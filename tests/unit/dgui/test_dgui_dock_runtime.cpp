@@ -146,13 +146,15 @@ auto Split(std::uint64_t id, DguiDockSemanticNodeId first, DguiDockSemanticNodeI
 }
 
 auto Pane(std::uint64_t id, std::optional<std::uint64_t> node, bool docked,
-          bool rawFloating = false) -> DguiDockPaneTopology {
+          bool rawFloating = false, DguiDockPaneSizeConstraints sizeConstraints = {})
+    -> DguiDockPaneTopology {
     return DguiDockPaneTopology{
         .id = PaneId(id),
         .semanticNode =
             node.has_value() ? std::optional<DguiDockSemanticNodeId>{NodeId(*node)} : std::nullopt,
         .docked = docked,
         .rawFloating = rawFloating,
+        .sizeConstraints = std::move(sizeConstraints),
     };
 }
 
@@ -648,14 +650,14 @@ TEST(DguiDockRuntime, ClampsPersistedExtremeSplitSizeRefsAfterDockSpace) {
         .root = rootNode,
         .nodes = {Split(100, mainNode, bottomNode, 274.0F / kHostHeight),
                   Leaf(101, {mainPane}, mainPane, true), Leaf(102, {bottomPane}, bottomPane)},
-        .panes = {Pane(1001, 101, true), Pane(1002, 102, true)},
-    };
-    const std::array constraints{
-        DguiDockSplitConstraint{
-            .node = rootNode,
-            .first = {.minimum = 300.0F},
-            .second = {.minimum = 160.0F, .maximum = kBottomMaximum},
-        },
+        .panes =
+            {
+                Pane(1001, 101, true, false,
+                     DguiDockPaneSizeConstraints{.height = {.minimum = 300.0F}}),
+                Pane(1002, 102, true, false,
+                     DguiDockPaneSizeConstraints{
+                         .height = {.minimum = 160.0F, .maximum = kBottomMaximum}}),
+            },
     };
 
     BeginNativeDockWindow(480.0F, 1300.0F);
@@ -670,7 +672,6 @@ TEST(DguiDockRuntime, ClampsPersistedExtremeSplitSizeRefsAfterDockSpace) {
                                                    .size = {.x = 440.0F, .y = kHostHeight},
                                                    .topology = topology,
                                                    .captureTopology = false,
-                                                   .splitConstraints = constraints,
                                                });
     ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
     const ImGuiDockNode* nativeRoot = ImGui::DockBuilderGetNode(nativeRootId);
@@ -704,12 +705,11 @@ TEST(DguiDockRuntime, RenormalizesConstrainedSplitWhenHostShrinks) {
     };
     ImGuiID nativeRootId = 0;
     const auto drawHost = [&](float hostHeight, float bottomMaximum) -> duct::Result<void> {
-        const std::array constraints{
-            DguiDockSplitConstraint{
-                .node = rootNode,
-                .first = {.minimum = 300.0F},
-                .second = {.minimum = 160.0F, .maximum = bottomMaximum},
-            },
+        auto constrainedTopology = topology;
+        constrainedTopology.panes[0].sizeConstraints.height.minimum = 300.0F;
+        constrainedTopology.panes[1].sizeConstraints.height = {
+            .minimum = 160.0F,
+            .maximum = bottomMaximum,
         };
         BeginNativeDockWindow(480.0F, hostHeight + 42.0F);
         auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
@@ -723,9 +723,8 @@ TEST(DguiDockRuntime, RenormalizesConstrainedSplitWhenHostShrinks) {
                                                        .id = hostId,
                                                        .stableId = "duct.test.constrained-resize",
                                                        .size = {.x = 440.0F, .y = hostHeight},
-                                                       .topology = topology,
+                                                       .topology = constrainedTopology,
                                                        .captureTopology = false,
-                                                       .splitConstraints = constraints,
                                                    });
         if (host.IsErr()) {
             return duct::Result<void>::Err(std::move(host).TakeError());
@@ -773,17 +772,19 @@ TEST(DguiDockRuntime, HostSmallerThanNominalMinimumsUsesProportionalEffectiveMin
         .root = rootNode,
         .nodes = {Split(130, mainNode, trayNode, 0.75F), Leaf(131, {mainPane}, mainPane, true),
                   Leaf(132, {trayPane}, trayPane)},
-        .panes = {Pane(1301, 131, true), Pane(1302, 132, true)},
+        .panes =
+            {
+                Pane(1301, 131, true, false,
+                     DguiDockPaneSizeConstraints{.height = {.minimum = 300.0F}}),
+                Pane(1302, 132, true, false,
+                     DguiDockPaneSizeConstraints{.height = {.minimum = 160.0F, .maximum = 220.0F}}),
+            },
     };
-    const std::array constraints{
-        DguiDockSplitConstraint{
-            .node = rootNode,
-            .first = {.minimum = 300.0F},
-            .second = {.minimum = 160.0F, .maximum = 220.0F},
-        },
-    };
-    auto resolved =
-        ResolveDguiDockSplitExtents(kAvailableHeight, constraints[0].first, constraints[0].second);
+    auto projected = ResolveDguiDockTopologySplitConstraints(topology, 0.0F);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    ASSERT_EQ(projected.Unwrap().size(), 1U);
+    auto resolved = ResolveDguiDockSplitExtents(kAvailableHeight, projected.Unwrap()[0].first,
+                                                projected.Unwrap()[0].second);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
     EXPECT_TRUE(resolved.Unwrap().minimumsCompressed);
     EXPECT_FLOAT_EQ(resolved.Unwrap().firstMinimum, kExpectedMainHeight);
@@ -804,7 +805,6 @@ TEST(DguiDockRuntime, HostSmallerThanNominalMinimumsUsesProportionalEffectiveMin
                                                    .size = {.x = 440.0F, .y = hostHeight},
                                                    .topology = topology,
                                                    .captureTopology = false,
-                                                   .splitConstraints = constraints,
                                                });
 
     ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
@@ -837,33 +837,25 @@ TEST(DguiDockRuntime, ActiveSplitterStopsAtConfiguredMaximumInTheSameFrame) {
         .root = rootNode,
         .nodes = {Split(120, mainNode, bottomNode, 0.60F), Leaf(121, {mainPane}, mainPane, true),
                   Leaf(122, {bottomPane}, bottomPane)},
-        .panes = {Pane(1201, 121, true), Pane(1202, 122, true)},
-    };
-    const std::array constraints{
-        DguiDockSplitConstraint{
-            .node = rootNode,
-            .first = {.minimum = 200.0F},
-            .second = {.minimum = 100.0F, .maximum = 225.0F},
-        },
+        .panes =
+            {
+                Pane(1201, 121, true, false,
+                     DguiDockPaneSizeConstraints{.height = {.minimum = 200.0F}}),
+                Pane(1202, 122, true, false,
+                     DguiDockPaneSizeConstraints{.height = {.minimum = 100.0F, .maximum = 225.0F}}),
+            },
     };
     const auto submitPanes = [&](DguiFrame& frame) -> duct::Result<void> {
         for (const auto [paneId, nodeId, title, stableId] :
              std::array{std::tuple{mainPane, mainNode, "Main", "duct.test.drag.main"},
                         std::tuple{bottomPane, bottomNode, "Bottom", "duct.test.drag.bottom"}}) {
-            const DguiDockPaneSizeConstraints paneConstraints{
-                .height = paneId == mainPane
-                              ? DguiDockExtentLimits{.minimum = 200.0F}
-                              : DguiDockExtentLimits{.minimum = 100.0F, .maximum = 225.0F},
-            };
-            auto pane =
-                dockRuntime.BeginPane(frame.Context(), DguiDockPaneDesc{
-                                                           .host = hostId,
-                                                           .id = paneId,
-                                                           .semanticNode = nodeId,
-                                                           .title = title,
-                                                           .stableWindowId = stableId,
-                                                           .sizeConstraints = paneConstraints,
-                                                       });
+            auto pane = dockRuntime.BeginPane(frame.Context(), DguiDockPaneDesc{
+                                                                   .host = hostId,
+                                                                   .id = paneId,
+                                                                   .semanticNode = nodeId,
+                                                                   .title = title,
+                                                                   .stableWindowId = stableId,
+                                                               });
             if (pane.IsErr()) {
                 return duct::Result<void>::Err(std::move(pane).TakeError());
             }
@@ -897,7 +889,6 @@ TEST(DguiDockRuntime, ActiveSplitterStopsAtConfiguredMaximumInTheSameFrame) {
                                                        .size = {.x = 440.0F, .y = 500.0F},
                                                        .topology = topology,
                                                        .captureTopology = false,
-                                                       .splitConstraints = constraints,
                                                    });
         if (host.IsErr()) {
             return duct::Result<void>::Err(std::move(host).TakeError());

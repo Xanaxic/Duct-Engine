@@ -52,6 +52,24 @@ struct DguiDockSemanticNodeId {
     std::uint64_t value_ = 0;
 };
 
+struct DguiDockExtentLimits {
+    float minimum = 0.0F;
+    std::optional<float> maximum;
+};
+
+struct DguiDockPaneSizeConstraints {
+    DguiDockExtentLimits width;
+    DguiDockExtentLimits height;
+};
+
+// A semantic node may replace the limits derived from its pane/subtree model on either axis.
+// This is reserved for semantic policies such as an exact collapsed Work Tray height or a fixed
+// compact Toolbox width. Ordinary pane minimums belong to DguiDockPaneTopology.
+struct DguiDockNodeSizeConstraints {
+    std::optional<DguiDockExtentLimits> width;
+    std::optional<DguiDockExtentLimits> height;
+};
+
 enum class DguiDockSplitAxis : std::uint8_t {
     Horizontal,
     Vertical,
@@ -76,6 +94,7 @@ struct DguiDockSemanticNode {
     DguiDockSemanticNodeId id;
     DguiDockSemanticNodeContent content;
     DguiRect rect;
+    DguiDockNodeSizeConstraints sizeConstraints;
 };
 
 struct DguiDockPaneTopology {
@@ -83,6 +102,7 @@ struct DguiDockPaneTopology {
     std::optional<DguiDockSemanticNodeId> semanticNode;
     bool docked = false;
     bool rawFloating = false;
+    DguiDockPaneSizeConstraints sizeConstraints;
 };
 
 struct DguiDockTopologySnapshot {

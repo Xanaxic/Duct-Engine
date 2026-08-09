@@ -62,6 +62,8 @@ struct EditorPaneExtent {
         -> bool = default;
 };
 
+inline constexpr EditorPaneExtent kDefaultEditorPaneMinimumExtent{240.0F, 160.0F};
+
 struct EditorPanePresetPlacement {
     EditorWorkspaceKind workspace = EditorWorkspaceKind::Scene;
     dgui::DguiDockSemanticNodeId semanticNode;
@@ -77,7 +79,7 @@ struct EditorPaneDefinition {
     bool canClose = true;
     bool canDock = true;
     bool canFloat = true;
-    EditorPaneExtent minimumExtent;
+    EditorPaneExtent minimumExtent = kDefaultEditorPaneMinimumExtent;
     EditorPaneExtent preferredExtent;
     std::vector<EditorPanePresetPlacement> presetPlacements;
     EditorPaneReturnAnchorPolicy returnAnchorPolicy =

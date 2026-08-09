@@ -91,6 +91,26 @@ template <typename T> [[nodiscard]] auto InvalidData(std::string message) -> Res
     return Result<EditorPaneExtent>::Ok(definition.Unwrap().get().minimumExtent);
 }
 
+[[nodiscard]] auto PopulatePaneConstraints(const EditorPaneCatalog& catalog,
+                                           std::span<const EditorPaneInstanceState> panes,
+                                           dgui::DguiDockTopologySnapshot& topology)
+    -> Result<void> {
+    for (auto& dockPane : topology.panes) {
+        const auto state =
+            std::ranges::find(panes, dockPane.id, &EditorPaneInstanceState::dockPane);
+        if (state == panes.end()) {
+            return InvalidData<void>(
+                "Workspace topology contains a pane outside its preset request");
+        }
+        DUCT_TRY_ASSIGN(auto definition, catalog.Definition(state->kind));
+        dockPane.sizeConstraints = {
+            .width = {.minimum = definition.get().minimumExtent.width},
+            .height = {.minimum = definition.get().minimumExtent.height},
+        };
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 auto BuildEditorSceneWorkspacePreset(const EditorPaneCatalog& catalog,
@@ -314,6 +334,7 @@ auto BuildEditorSceneWorkspacePreset(const EditorPaneCatalog& catalog,
         topology.root = workAreaRoot;
     }
 
+    DUCT_TRY(PopulatePaneConstraints(catalog, request.panes, topology));
     auto valid = dgui::ValidateDguiDockTopology(topology);
     if (valid.IsErr()) {
         return Result<dgui::DguiDockTopologySnapshot>::Err(std::move(valid).TakeError());
@@ -600,6 +621,7 @@ void AppendLeaf(dgui::DguiDockTopologySnapshot& topology, dgui::DguiDockSemantic
     } else {
         topology.root = mainRoot;
     }
+    DUCT_TRY(PopulatePaneConstraints(catalog, request.panes, topology));
     DUCT_TRY(dgui::ValidateDguiDockTopology(topology));
     return Result<dgui::DguiDockTopologySnapshot>::Ok(std::move(topology));
 }
@@ -708,6 +730,7 @@ void AppendLeaf(dgui::DguiDockTopologySnapshot& topology, dgui::DguiDockSemantic
     } else {
         topology.root = contentRoot;
     }
+    DUCT_TRY(PopulatePaneConstraints(catalog, request.panes, topology));
     DUCT_TRY(dgui::ValidateDguiDockTopology(topology));
     return Result<dgui::DguiDockTopologySnapshot>::Ok(std::move(topology));
 }
@@ -802,6 +825,7 @@ void AppendLeaf(dgui::DguiDockTopologySnapshot& topology, dgui::DguiDockSemantic
     } else {
         topology.root = contentRoot;
     }
+    DUCT_TRY(PopulatePaneConstraints(catalog, request.panes, topology));
     DUCT_TRY(dgui::ValidateDguiDockTopology(topology));
     return Result<dgui::DguiDockTopologySnapshot>::Ok(std::move(topology));
 }

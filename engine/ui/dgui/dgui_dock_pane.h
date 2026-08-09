@@ -25,7 +25,6 @@ struct DguiDockPaneDesc {
     std::string_view title;
     std::string_view stableWindowId;
     std::optional<ui_theme::EditorIconRole> iconRole;
-    std::optional<DguiDockPaneSizeConstraints> sizeConstraints;
     DguiDockPaneScrollOwner scrollOwner = DguiDockPaneScrollOwner::NativeWindow;
     bool iconOnlyWhenDocked = false;
     bool floatingCloseButton = false;

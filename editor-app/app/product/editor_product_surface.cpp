@@ -1295,13 +1295,13 @@ struct SceneDrawContext {
         return InvalidState("Scene dock topology was not initialized");
     }
     const auto inputTopology = *context.docking.State().topology;
-    DUCT_TRY_ASSIGN(auto workspaceConstraints,
-                    BuildEditorSceneWorkspaceConstraints({
+    DUCT_TRY_ASSIGN(auto dockModel,
+                    BuildEditorWorkspaceDockModel({
                         .catalog = &context.docking.Catalog(),
                         .topology = &inputTopology,
                         .panes = context.docking.PaneState().panes,
+                        .workspaceKind = EditorWorkspaceKind::Scene,
                         .uiScale = context.uiScale,
-                        .dockSeparatorExtent = 0.0F,
                         .collapsedWorkTrayExtent = collapsedHeight / context.uiScale,
                         .maximumWorkTrayExtent =
                             hostRect.Height() / context.uiScale * kWorkTrayMaximumHeightShare,
@@ -1313,27 +1313,22 @@ struct SceneDrawContext {
                                    {.id = kSceneDockHost,
                                     .stableId = kSceneDockHostStableId,
                                     .size = {.x = hostRect.Width(), .y = hostRect.Height()},
-                                    .topology = inputTopology,
+                                    .topology = dockModel,
                                     .tabFont = context.typography.body,
                                     .topologyRevision = context.docking.State().topologyRevision,
                                     .initializeNativeTopology = true,
-                                    .captureTopology = true,
-                                    .splitConstraints = workspaceConstraints.splitConstraints}));
+                                    .captureTopology = true}));
 
     for (const auto paneRef : context.docking.Panes()) {
         const auto& pane = paneRef.get();
         DUCT_TRY_ASSIGN(auto definitionRef, context.docking.Catalog().Definition(pane.kind));
         const auto& definition = definitionRef.get();
         const auto topologyPane =
-            std::ranges::find(inputTopology.panes, pane.dockPane, &dgui::DguiDockPaneTopology::id);
+            std::ranges::find(dockModel.panes, pane.dockPane, &dgui::DguiDockPaneTopology::id);
         const std::optional<dgui::DguiDockSemanticNodeId> semanticNode =
-            topologyPane == inputTopology.panes.end() ? std::nullopt : topologyPane->semanticNode;
+            topologyPane == dockModel.panes.end() ? std::nullopt : topologyPane->semanticNode;
         const std::string stableWindowId =
             definition.stableName + "." + std::to_string(pane.dockPane.Value());
-        const auto paneConstraints = workspaceConstraints.paneConstraints.find(pane.dockPane);
-        if (paneConstraints == workspaceConstraints.paneConstraints.end()) {
-            return InvalidState("Scene dock pane has no projected size constraints");
-        }
         DUCT_TRY_ASSIGN(auto paneScope,
                         context.docking.Runtime().BeginPane(
                             context.frame.Context(),
@@ -1343,7 +1338,6 @@ struct SceneDrawContext {
                              .title = definition.title,
                              .stableWindowId = stableWindowId,
                              .iconRole = definition.icon,
-                             .sizeConstraints = paneConstraints->second,
                              .scrollOwner = OwnsPaneContentScrolling(pane.kind)
                                                 ? dgui::DguiDockPaneScrollOwner::PaneContent
                                                 : dgui::DguiDockPaneScrollOwner::NativeWindow,
@@ -1645,10 +1639,9 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
     const float height = static_cast<float>(logicalSize.second);
     const float uiScale = desc.style->scale.userScale;
     if (!std::isfinite(uiScale) || uiScale <= 0.0F || uiScale > 8.0F) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Editor product surface requires a valid user scale projection",
-            ErrorSubsystem::Editor);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor product surface requires a valid user scale projection",
+                                 ErrorSubsystem::Editor);
     }
     const auto& typography = desc.style->typography;
     DUCT_TRY_ASSIGN(auto layout, BuildProductLayout(width, height, uiScale));

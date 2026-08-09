@@ -93,25 +93,6 @@ template <typename T>
         return topology;
     }
 
-    std::unordered_set<DguiDockSemanticNodeId> constrainedNodes;
-    for (const auto& constraint : desc.splitConstraints) {
-        auto resolvedLimits =
-            ResolveDguiDockSplitExtents(0.0F, constraint.first, constraint.second);
-        if (resolvedLimits.IsErr()) {
-            return Result<void>::Err(std::move(resolvedLimits).TakeError());
-        }
-        const auto* node = FindSemanticNode(desc.topology, constraint.node);
-        if (!constraint.node.IsValid() || node == nullptr ||
-            std::get_if<DguiDockSplitNode>(&node->content) == nullptr) {
-            return DockError<void>(
-                ErrorCode::InvalidData,
-                "DGUI dock split constraints require a unique split node and valid extents");
-        }
-        if (!constrainedNodes.insert(constraint.node).second) {
-            return DockError<void>(ErrorCode::AlreadyExists,
-                                   "DGUI dock split node has duplicate extent constraints");
-        }
-    }
     return Result<void>::Ok();
 }
 
@@ -365,17 +346,19 @@ struct NativeDockSplitBounds {
 }
 
 [[nodiscard]] auto ClampNativeDockSplitSizeRefs(NativeHostRecord& host,
-                                                const DguiDockHostDesc& desc) -> Result<void> {
-    if (desc.splitConstraints.empty()) {
-        return Result<void>::Ok();
+                                                const DguiDockTopologySnapshot& topology)
+    -> Result<void> {
+    auto projected =
+        ResolveDguiDockTopologySplitConstraints(topology, ImGui::GetStyle().DockingSeparatorSize);
+    if (projected.IsErr()) {
+        return Result<void>::Err(std::move(projected).TakeError());
     }
-
-    for (const auto& constraint : desc.splitConstraints) {
+    for (const auto& constraint : projected.Unwrap()) {
         const auto binding = host.semanticToNative.find(constraint.node);
         ImGuiDockNode* nativeNode = binding == host.semanticToNative.end()
                                         ? nullptr
                                         : ImGui::DockBuilderGetNode(binding->second);
-        const auto* semanticNode = FindSemanticNode(desc.topology, constraint.node);
+        const auto* semanticNode = FindSemanticNode(topology, constraint.node);
         const auto* semanticSplit = semanticNode != nullptr
                                         ? std::get_if<DguiDockSplitNode>(&semanticNode->content)
                                         : nullptr;
@@ -746,6 +729,10 @@ struct DguiDockRuntime::Impl {
                              .max = {.x = nativeNode->Pos.x + nativeNode->Size.x,
                                      .y = nativeNode->Pos.y + nativeNode->Size.y}},
         };
+        if (const auto* inputNode = FindSemanticNode(host.frameInput, semanticId);
+            inputNode != nullptr) {
+            output.sizeConstraints = inputNode->sizeConstraints;
+        }
 
         if (nativeNode->IsSplitNode()) {
             auto first = ExtractNode(host, nativeNode->ChildNodes[0], false, snapshot);
@@ -846,6 +833,11 @@ struct DguiDockRuntime::Impl {
                 .semanticNode = semanticNode,
                 .docked = observation.result.docked,
                 .rawFloating = observation.result.rawFloating,
+                .sizeConstraints =
+                    [input = FindPaneTopology(host.frameInput, observation.pane)] {
+                        return input != nullptr ? input->sizeConstraints
+                                                : DguiDockPaneSizeConstraints{};
+                    }(),
             });
         }
 
@@ -947,7 +939,7 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
         record.nativeTopologyAppliedThisFrame = true;
     }
     ImGui::DockSpace(nativeDockspace, ImVec2{desc.size.x, desc.size.y});
-    auto clampedSizeRefs = ClampNativeDockSplitSizeRefs(record, desc);
+    auto clampedSizeRefs = ClampNativeDockSplitSizeRefs(record, desc.topology);
     if (clampedSizeRefs.IsErr()) {
         detail::PopNativeDockStyle(nativeStyle.Unwrap());
         return Result<DguiDockHostScope>::Err(std::move(clampedSizeRefs).TakeError());
@@ -996,13 +988,6 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             "DGUI dock pane requires identity, title, scroll ownership, valid compact-tab "
             "content, and a native-free stable window id");
     }
-    if (desc.sizeConstraints.has_value()) {
-        auto validConstraints = ValidateDguiDockPaneSizeConstraints(*desc.sizeConstraints);
-        if (validConstraints.IsErr()) {
-            return Result<DguiDockPaneScope>::Err(std::move(validConstraints).TakeError());
-        }
-    }
-
     auto& host = impl_->hosts.at(desc.host);
     if (FindObservation(host, desc.id) != nullptr) {
         return DockError<DguiDockPaneScope>(ErrorCode::AlreadyExists,
@@ -1083,13 +1068,12 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         if (nativeOpen == nullptr && desc.floatingCloseButton && floatingChrome) {
             nativeOpen = &floatingOpen;
         }
-        if (desc.sizeConstraints.has_value()) {
-            const auto& constraints = *desc.sizeConstraints;
-            ImGui::SetNextWindowSizeConstraints(
-                ImVec2{constraints.width.minimum, constraints.height.minimum},
-                ImVec2{constraints.width.maximum.value_or(FLT_MAX),
-                       constraints.height.maximum.value_or(FLT_MAX)});
-        }
+        const DguiDockPaneSizeConstraints constraints =
+            inputPane != nullptr ? inputPane->sizeConstraints : DguiDockPaneSizeConstraints{};
+        ImGui::SetNextWindowSizeConstraints(
+            ImVec2{constraints.width.minimum, constraints.height.minimum},
+            ImVec2{constraints.width.maximum.value_or(FLT_MAX),
+                   constraints.height.maximum.value_or(FLT_MAX)});
         const bool beginVisible = ImGui::Begin(nativeName.c_str(), nativeOpen, nativeFlags);
         if (desc.scrollOwner == DguiDockPaneScrollOwner::PaneContent) {
             ImGui::SetScrollX(0.0F);

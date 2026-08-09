@@ -127,6 +127,12 @@ const auto* Constraint(const std::vector<duct::dgui::DguiDockSplitConstraint>& c
     return found == constraints.end() ? nullptr : &*found;
 }
 
+const auto* PaneTopology(const duct::dgui::DguiDockTopologySnapshot& topology,
+                         duct::dgui::DguiDockPaneId id) {
+    const auto found = std::ranges::find(topology.panes, id, &duct::dgui::DguiDockPaneTopology::id);
+    return found == topology.panes.end() ? nullptr : &*found;
+}
+
 auto Build(const EditorPaneCatalog& catalog, const std::vector<EditorPaneInstanceState>& panes,
            float width = 2560.0F, float height = 1200.0F)
     -> duct::Result<duct::dgui::DguiDockTopologySnapshot> {
@@ -203,24 +209,26 @@ TEST(EditorWorkspacePresets, SceneConstraintsProjectEveryPaneMinimumThroughTheSe
     auto topology = Build(catalog.Unwrap(), panes, 2560.0F, 1200.0F);
     ASSERT_TRUE(topology.IsOk()) << topology.GetError().Message();
 
-    auto constraints = BuildEditorSceneWorkspaceConstraints({
+    auto model = BuildEditorWorkspaceDockModel({
         .catalog = &catalog.Unwrap(),
         .topology = &topology.Unwrap(),
         .panes = panes,
+        .workspaceKind = EditorWorkspaceKind::Scene,
         .uiScale = 1.25F,
         .collapsedWorkTrayExtent = 24.0F,
         .maximumWorkTrayExtent = 300.0F,
         .workTrayOpen = true,
     });
 
+    ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
+    auto constraints = duct::dgui::ResolveDguiDockTopologySplitConstraints(model.Unwrap(), 0.0F);
     ASSERT_TRUE(constraints.IsOk()) << constraints.GetError().Message();
-    const auto& resolved = constraints.Unwrap();
-    ASSERT_EQ(resolved.splitConstraints.size(), 4U);
-    ASSERT_EQ(resolved.paneConstraints.size(), panes.size());
-    const auto* main = Constraint(resolved.splitConstraints, scene_preset_nodes::Main);
-    const auto* workArea = Constraint(resolved.splitConstraints, scene_preset_nodes::WorkArea);
-    const auto* rightStack = Constraint(resolved.splitConstraints, scene_preset_nodes::RightStack);
-    const auto* root = Constraint(resolved.splitConstraints, scene_preset_nodes::Root);
+    ASSERT_EQ(constraints.Unwrap().size(), 4U);
+    ASSERT_EQ(model.Unwrap().panes.size(), panes.size());
+    const auto* main = Constraint(constraints.Unwrap(), scene_preset_nodes::Main);
+    const auto* workArea = Constraint(constraints.Unwrap(), scene_preset_nodes::WorkArea);
+    const auto* rightStack = Constraint(constraints.Unwrap(), scene_preset_nodes::RightStack);
+    const auto* root = Constraint(constraints.Unwrap(), scene_preset_nodes::Root);
     ASSERT_NE(main, nullptr);
     ASSERT_NE(workArea, nullptr);
     ASSERT_NE(rightStack, nullptr);
@@ -237,14 +245,22 @@ TEST(EditorWorkspacePresets, SceneConstraintsProjectEveryPaneMinimumThroughTheSe
     EXPECT_FLOAT_EQ(rightStack->second.minimum, 240.0F * 1.25F);
     EXPECT_FLOAT_EQ(root->first.minimum, (263.0F + 480.0F) * 1.25F);
     EXPECT_FLOAT_EQ(root->second.minimum, 334.0F * 1.25F);
-    const auto& toolbox = resolved.paneConstraints.at(DockPane(1001));
-    EXPECT_FLOAT_EQ(toolbox.width.minimum, 263.0F * 1.25F);
-    ASSERT_TRUE(toolbox.width.maximum.has_value());
-    EXPECT_FLOAT_EQ(*toolbox.width.maximum, toolbox.width.minimum);
-    const auto& assetBrowser = resolved.paneConstraints.at(DockPane(1005));
-    EXPECT_FLOAT_EQ(assetBrowser.height.minimum, 160.0F * 1.25F);
-    ASSERT_TRUE(assetBrowser.height.maximum.has_value());
-    EXPECT_FLOAT_EQ(*assetBrowser.height.maximum, 300.0F * 1.25F);
+    const auto* toolbox = PaneTopology(model.Unwrap(), DockPane(1001));
+    const auto* assetBrowser = PaneTopology(model.Unwrap(), DockPane(1005));
+    ASSERT_NE(toolbox, nullptr);
+    ASSERT_NE(assetBrowser, nullptr);
+    EXPECT_FLOAT_EQ(toolbox->sizeConstraints.width.minimum, 40.0F * 1.25F);
+    EXPECT_FALSE(toolbox->sizeConstraints.width.maximum.has_value());
+    EXPECT_FLOAT_EQ(assetBrowser->sizeConstraints.height.minimum, 160.0F * 1.25F);
+    EXPECT_FALSE(assetBrowser->sizeConstraints.height.maximum.has_value());
+    const auto* toolboxNode = FindNode(model.Unwrap(), scene_preset_nodes::Toolbox);
+    const auto* bottomNode = FindNode(model.Unwrap(), scene_preset_nodes::Bottom);
+    ASSERT_NE(toolboxNode, nullptr);
+    ASSERT_NE(bottomNode, nullptr);
+    ASSERT_TRUE(toolboxNode->sizeConstraints.width.has_value());
+    ASSERT_TRUE(bottomNode->sizeConstraints.height.has_value());
+    EXPECT_FLOAT_EQ(toolboxNode->sizeConstraints.width->minimum, 263.0F * 1.25F);
+    EXPECT_FLOAT_EQ(*bottomNode->sizeConstraints.height->maximum, 300.0F * 1.25F);
 }
 
 TEST(EditorWorkspacePresets, CollapsedToolboxAndWorkTrayBecomeExactSemanticExtents) {
@@ -255,21 +271,23 @@ TEST(EditorWorkspacePresets, CollapsedToolboxAndWorkTrayBecomeExactSemanticExten
     auto topology = Build(catalog.Unwrap(), panes, 2560.0F, 1200.0F);
     ASSERT_TRUE(topology.IsOk()) << topology.GetError().Message();
 
-    auto constraints = BuildEditorSceneWorkspaceConstraints({
+    auto model = BuildEditorWorkspaceDockModel({
         .catalog = &catalog.Unwrap(),
         .topology = &topology.Unwrap(),
         .panes = panes,
+        .workspaceKind = EditorWorkspaceKind::Scene,
         .uiScale = 1.25F,
         .collapsedWorkTrayExtent = 24.0F,
         .maximumWorkTrayExtent = 300.0F,
         .workTrayOpen = false,
     });
 
+    ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
+    auto constraints = duct::dgui::ResolveDguiDockTopologySplitConstraints(model.Unwrap(), 0.0F);
     ASSERT_TRUE(constraints.IsOk()) << constraints.GetError().Message();
-    const auto& resolved = constraints.Unwrap();
-    const auto* main = Constraint(resolved.splitConstraints, scene_preset_nodes::Main);
-    const auto* workArea = Constraint(resolved.splitConstraints, scene_preset_nodes::WorkArea);
-    const auto* root = Constraint(resolved.splitConstraints, scene_preset_nodes::Root);
+    const auto* main = Constraint(constraints.Unwrap(), scene_preset_nodes::Main);
+    const auto* workArea = Constraint(constraints.Unwrap(), scene_preset_nodes::WorkArea);
+    const auto* root = Constraint(constraints.Unwrap(), scene_preset_nodes::Root);
     ASSERT_NE(main, nullptr);
     ASSERT_NE(workArea, nullptr);
     ASSERT_NE(root, nullptr);
@@ -280,14 +298,18 @@ TEST(EditorWorkspacePresets, CollapsedToolboxAndWorkTrayBecomeExactSemanticExten
     ASSERT_TRUE(workArea->second.maximum.has_value());
     EXPECT_FLOAT_EQ(*workArea->second.maximum, workArea->second.minimum);
     EXPECT_FLOAT_EQ(root->first.minimum, (40.0F + 480.0F) * 1.25F);
-    const auto& toolbox = resolved.paneConstraints.at(DockPane(1001));
-    EXPECT_FLOAT_EQ(toolbox.width.minimum, 40.0F * 1.25F);
-    ASSERT_TRUE(toolbox.width.maximum.has_value());
-    EXPECT_FLOAT_EQ(*toolbox.width.maximum, toolbox.width.minimum);
-    const auto& assetBrowser = resolved.paneConstraints.at(DockPane(1005));
-    EXPECT_FLOAT_EQ(assetBrowser.height.minimum, 24.0F * 1.25F);
-    ASSERT_TRUE(assetBrowser.height.maximum.has_value());
-    EXPECT_FLOAT_EQ(*assetBrowser.height.maximum, assetBrowser.height.minimum);
+    const auto* toolboxNode = FindNode(model.Unwrap(), scene_preset_nodes::Toolbox);
+    const auto* bottomNode = FindNode(model.Unwrap(), scene_preset_nodes::Bottom);
+    ASSERT_NE(toolboxNode, nullptr);
+    ASSERT_NE(bottomNode, nullptr);
+    ASSERT_TRUE(toolboxNode->sizeConstraints.width.has_value());
+    ASSERT_TRUE(bottomNode->sizeConstraints.height.has_value());
+    EXPECT_FLOAT_EQ(toolboxNode->sizeConstraints.width->minimum, 40.0F * 1.25F);
+    EXPECT_FLOAT_EQ(*toolboxNode->sizeConstraints.width->maximum,
+                    toolboxNode->sizeConstraints.width->minimum);
+    EXPECT_FLOAT_EQ(bottomNode->sizeConstraints.height->minimum, 24.0F * 1.25F);
+    EXPECT_FLOAT_EQ(*bottomNode->sizeConstraints.height->maximum,
+                    bottomNode->sizeConstraints.height->minimum);
 }
 
 TEST(EditorWorkspacePresets, RawFloatingPaneKeepsCatalogConstraintsOutsideSemanticLeaves) {
@@ -312,27 +334,29 @@ TEST(EditorWorkspacePresets, RawFloatingPaneKeepsCatalogConstraintsOutsideSemant
     floating->rawFloating = true;
     ASSERT_TRUE(duct::dgui::ValidateDguiDockTopology(topology.Unwrap()).IsOk());
 
-    auto constraints = BuildEditorSceneWorkspaceConstraints({
+    auto model = BuildEditorWorkspaceDockModel({
         .catalog = &catalog.Unwrap(),
         .topology = &topology.Unwrap(),
         .panes = panes,
+        .workspaceKind = EditorWorkspaceKind::Scene,
         .uiScale = 1.25F,
         .collapsedWorkTrayExtent = 24.0F,
         .maximumWorkTrayExtent = 300.0F,
         .workTrayOpen = true,
     });
 
-    ASSERT_TRUE(constraints.IsOk()) << constraints.GetError().Message();
-    ASSERT_EQ(constraints.Unwrap().paneConstraints.size(), panes.size());
-    const auto& assetBrowser = constraints.Unwrap().paneConstraints.at(DockPane(1005));
+    ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
+    ASSERT_EQ(model.Unwrap().panes.size(), panes.size());
+    const auto* assetBrowser = PaneTopology(model.Unwrap(), DockPane(1005));
+    ASSERT_NE(assetBrowser, nullptr);
     auto definition = catalog.Unwrap().Definition(EditorPaneKind::AssetBrowser);
     ASSERT_TRUE(definition.IsOk()) << definition.GetError().Message();
-    EXPECT_FLOAT_EQ(assetBrowser.width.minimum,
+    EXPECT_FLOAT_EQ(assetBrowser->sizeConstraints.width.minimum,
                     definition.Unwrap().get().minimumExtent.width * 1.25F);
-    EXPECT_FLOAT_EQ(assetBrowser.height.minimum,
+    EXPECT_FLOAT_EQ(assetBrowser->sizeConstraints.height.minimum,
                     definition.Unwrap().get().minimumExtent.height * 1.25F);
-    EXPECT_FALSE(assetBrowser.width.maximum.has_value());
-    EXPECT_FALSE(assetBrowser.height.maximum.has_value());
+    EXPECT_FALSE(assetBrowser->sizeConstraints.width.maximum.has_value());
+    EXPECT_FALSE(assetBrowser->sizeConstraints.height.maximum.has_value());
 }
 
 TEST(EditorWorkspacePresets, BottomGroupCollapsePreservesItsExpandedHeightAndViewportMinimum) {

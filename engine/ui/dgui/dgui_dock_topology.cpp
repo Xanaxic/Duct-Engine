@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_dock_topology.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_dock_constraints.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,6 +128,10 @@ auto ValidateDguiDockTopology(const DguiDockTopologySnapshot& snapshot) -> Resul
         if (!nodes.emplace(node.id, &node).second) {
             return InvalidTopology<void>("DGUI dock semantic node IDs must be unique");
         }
+        auto validConstraints = ValidateDguiDockNodeSizeConstraints(node.sizeConstraints);
+        if (validConstraints.IsErr()) {
+            return Result<void>::Err(std::move(validConstraints).TakeError());
+        }
         if (const auto* split = std::get_if<DguiDockSplitNode>(&node.content)) {
             if (!split->firstChild.IsValid() || !split->secondChild.IsValid() ||
                 split->firstChild == split->secondChild) {
@@ -173,6 +178,10 @@ auto ValidateDguiDockTopology(const DguiDockTopologySnapshot& snapshot) -> Resul
         }
         if (!panes.emplace(pane.id, &pane).second) {
             return InvalidTopology<void>("DGUI dock pane IDs must be unique");
+        }
+        auto validConstraints = ValidateDguiDockPaneSizeConstraints(pane.sizeConstraints);
+        if (validConstraints.IsErr()) {
+            return Result<void>::Err(std::move(validConstraints).TakeError());
         }
         if (pane.docked && pane.rawFloating) {
             return InvalidTopology<void>(

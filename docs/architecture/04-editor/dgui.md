@@ -108,16 +108,27 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   interaction 只有 `internal/dgui_native_interaction.cpp` 可以读取。该所有权由
   `tools/check_ui_architecture_boundaries.py` 执法。
 
-## Typed Dock Runtime 目标合同（planned）
+## Typed Dock Runtime 合同
 
-当前 `DguiDockLayoutService` v1 只提供单 dockspace、固定 placement、整 context payload 和 built-in
-layout bridge，仍由旧 `EditorShell` 消费。正式 Workspace migration 将其替换为 typed host/pane runtime：
+正式 Workspace 通过 typed host/pane runtime 使用 Dear ImGui docking：
 
 - opaque `DguiDockHostId`、`DguiDockPaneId`、`DguiDockSemanticNodeId`；
 - host/pane RAII scope 和 pane content rect；
-- host 可按 semantic split node 提供不进入持久格式的双子区最小/最大 extent 约束；DGUI 在
-  native splitter 输入生效的同一帧、pane 绘制之前归一化当前 Dock 子树，窗口尺寸变化和旧布局
-  restore 也必须走同一约束。产品层拥有具体阈值与折叠策略，持久层只能捕获归一后的合法比例；
+- pane minimum/maximum 是 semantic topology 的固有属性：pane catalog 提供全局默认 minimum，
+  每个 pane definition 可以覆盖；特殊产品策略（例如折叠后的 Work Tray 高度、Toolbox 固定宽度）
+  以 semantic node axis override 表达。`DguiDockHostDesc` 和 `DguiDockPaneDesc` 不接受调用方每帧
+  拼装的约束数组；约束必须随 topology capture/restore 一起保留；
+- DGUI 从整棵 semantic topology 递归投影每个 split 的双子区 extent limits，并计入实际
+  `DockingSeparatorSize`。`BeginPane` 在 native `Begin` 前调用
+  `SetNextWindowSizeConstraints`，把 splitter 拖拽交给 Dear ImGui；host resize 越界只通过
+  post-DockSpace `SizeRef` clamp 收敛，不篡改 `MousePos`、不猜 native splitter ID、也不自行重排
+  native dock 子树；
+- split 几何求解是 total clamp。令 `available = nodeExtent - DockingSeparatorSize`，两侧 nominal
+  minimum 之和为 `S`：当 `available >= S`，effective minimum 等于 nominal minimum；否则两侧
+  effective minimum 唯一地按 `available / S` 等比压缩，不允许其他优先级或启发式。在未压缩时，
+  `effectiveMaximum(i) = min(nominalMaximum(i), available - effectiveMinimum(other))`；压缩时
+  maximum 不参与。未 materialize geometry 和 semantic/native 瞬态未绑定只跳过本帧，不能成为
+  UI frame `Err`；
 - semantic topology snapshot/event，包括 dock/undock/move/collapse/focus/visibility；
 - current-frame geometry 和 typed platform viewport identity；
 - host-scoped opaque layout capture/restore；
@@ -130,8 +141,10 @@ geometry，不拥有 Workspace instance/tab order、Window Host close workflow�
 domain action。
 
 空 leaf、单 child split、持久 Documents drop target 等 collapse policy 由产品 semantic preset 与 DGUI
-topology facts共同验证，不能依赖 undocumented native cleanup。v1 在迁移期只允许作为旧正式 Editor 的
-private compatibility adapter，切换完成后删除。
+topology facts 共同验证，不能依赖 undocumented native cleanup。固定种子 property/fuzz 门以 4,096 次
+host resize、任意 splitter 拖拽、Work Tray 开合和 Workspace 切换验证每个 split：extent 有限且非负、
+两侧之和与 available 在 `0.5f` 内一致、effective minimum/maximum 成立，并要求同一事件序列的逐帧
+float 位模式完全一致。测试直接调用生产 `ResolveDguiDockSplitExtents`，不得复制约束公式。
 
 ## Native host 依赖账
 

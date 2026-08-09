@@ -8,7 +8,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string_view>
 
 namespace duct::dgui {
@@ -24,7 +23,6 @@ struct DguiDockHostDesc {
     std::uint64_t topologyRevision = 1;
     bool initializeNativeTopology = true;
     bool captureTopology = true;
-    std::span<const DguiDockSplitConstraint> splitConstraints;
 };
 
 class DguiDockHostScope final {

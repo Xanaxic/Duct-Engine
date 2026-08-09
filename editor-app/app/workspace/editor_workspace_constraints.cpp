@@ -5,218 +5,134 @@
 
 #include <algorithm>
 #include <cmath>
-#include <optional>
 #include <ranges>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 namespace duct::editor {
 
 namespace {
 
-struct AxisLimits {
-    float minimum = 0.0F;
-    std::optional<float> maximum;
-};
-
 template <typename T> [[nodiscard]] auto InvalidData(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] constexpr auto ExtentForAxis(const EditorPaneExtent& extent,
-                                           dgui::DguiDockSplitAxis axis) noexcept -> float {
-    return axis == dgui::DguiDockSplitAxis::Horizontal ? extent.width : extent.height;
+[[nodiscard]] auto FindNode(dgui::DguiDockTopologySnapshot& topology,
+                            dgui::DguiDockSemanticNodeId id) noexcept
+    -> dgui::DguiDockSemanticNode* {
+    const auto found = std::ranges::find(topology.nodes, id, &dgui::DguiDockSemanticNode::id);
+    return found == topology.nodes.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto CombineSubtreeLimits(const AxisLimits& first, const AxisLimits& second,
-                                        bool childrenSplitOnQueriedAxis, float separator)
-    -> AxisLimits {
-    if (childrenSplitOnQueriedAxis) {
-        AxisLimits combined{.minimum = first.minimum + separator + second.minimum};
-        if (first.maximum.has_value() && second.maximum.has_value()) {
-            combined.maximum = *first.maximum + separator + *second.maximum;
-        }
-        return combined;
-    }
-
-    AxisLimits combined{.minimum = std::max(first.minimum, second.minimum)};
-    if (first.maximum.has_value() && second.maximum.has_value()) {
-        combined.maximum = std::min(*first.maximum, *second.maximum);
-    } else if (first.maximum.has_value()) {
-        combined.maximum = first.maximum;
-    } else if (second.maximum.has_value()) {
-        combined.maximum = second.maximum;
-    }
-    return combined;
+[[nodiscard]] auto FindPane(const dgui::DguiDockTopologySnapshot& topology,
+                            dgui::DguiDockPaneId id) noexcept -> const dgui::DguiDockPaneTopology* {
+    const auto found = std::ranges::find(topology.panes, id, &dgui::DguiDockPaneTopology::id);
+    return found == topology.panes.end() ? nullptr : &*found;
 }
 
-class SceneConstraintResolver final {
-  public:
-    explicit SceneConstraintResolver(const EditorSceneWorkspaceConstraintRequest& request)
-        : request_(request) {
-        for (const auto& pane : request.panes) {
-            panes_.emplace(pane.dockPane, &pane);
+[[nodiscard]] auto LeafMinimumHeight(const dgui::DguiDockTopologySnapshot& topology,
+                                     const dgui::DguiDockLeafNode& leaf) -> Result<float> {
+    float minimum = 0.0F;
+    for (const auto paneId : leaf.tabs) {
+        const auto* pane = FindPane(topology, paneId);
+        if (pane == nullptr) {
+            return InvalidData<float>("Editor dock leaf references an unregistered pane");
         }
+        minimum = std::max(minimum, pane->sizeConstraints.height.minimum);
     }
-
-    [[nodiscard]] auto Build() -> Result<EditorSceneWorkspaceConstraints> {
-        EditorSceneWorkspaceConstraints constraints;
-        constraints.splitConstraints.reserve(request_.topology->nodes.size());
-        constraints.paneConstraints.reserve(request_.panes.size());
-        if (panes_.size() != request_.panes.size()) {
-            return InvalidData<EditorSceneWorkspaceConstraints>(
-                "Scene workspace constraint input contains duplicate pane ids");
-        }
-        for (const auto& pane : request_.panes) {
-            DUCT_TRY_ASSIGN(auto definition, request_.catalog->Definition(pane.kind));
-            constraints.paneConstraints.emplace(
-                pane.dockPane,
-                dgui::DguiDockPaneSizeConstraints{
-                    .width = {.minimum = definition.get().minimumExtent.width * request_.uiScale},
-                    .height = {.minimum = definition.get().minimumExtent.height * request_.uiScale},
-                });
-        }
-
-        std::unordered_set<dgui::DguiDockPaneId> projectedDockedPanes;
-        projectedDockedPanes.reserve(request_.panes.size());
-        for (const auto& node : request_.topology->nodes) {
-            const auto* split = std::get_if<dgui::DguiDockSplitNode>(&node.content);
-            if (split == nullptr) {
-                const auto* leaf = std::get_if<dgui::DguiDockLeafNode>(&node.content);
-                if (leaf == nullptr) {
-                    return InvalidData<EditorSceneWorkspaceConstraints>(
-                        "Scene workspace semantic node has invalid content");
-                }
-                DUCT_TRY_ASSIGN(auto width,
-                                ResolveLeaf(node, *leaf, dgui::DguiDockSplitAxis::Horizontal));
-                DUCT_TRY_ASSIGN(auto height,
-                                ResolveLeaf(node, *leaf, dgui::DguiDockSplitAxis::Vertical));
-                const dgui::DguiDockPaneSizeConstraints paneConstraints{
-                    .width = {.minimum = width.minimum, .maximum = width.maximum},
-                    .height = {.minimum = height.minimum, .maximum = height.maximum},
-                };
-                for (const auto pane : leaf->tabs) {
-                    if (!projectedDockedPanes.emplace(pane).second) {
-                        return InvalidData<EditorSceneWorkspaceConstraints>(
-                            "Scene workspace pane is present in more than one semantic leaf");
-                    }
-                    constraints.paneConstraints.insert_or_assign(pane, paneConstraints);
-                }
-                continue;
-            }
-            DUCT_TRY_ASSIGN(auto first, Resolve(split->firstChild, split->axis));
-            DUCT_TRY_ASSIGN(auto second, Resolve(split->secondChild, split->axis));
-            if ((first.maximum.has_value() && *first.maximum < first.minimum) ||
-                (second.maximum.has_value() && *second.maximum < second.minimum)) {
-                return InvalidData<EditorSceneWorkspaceConstraints>(
-                    "Scene workspace pane policy produced a maximum below its minimum");
-            }
-            constraints.splitConstraints.push_back({
-                .node = node.id,
-                .first = {.minimum = first.minimum, .maximum = first.maximum},
-                .second = {.minimum = second.minimum, .maximum = second.maximum},
-            });
-        }
-        return Result<EditorSceneWorkspaceConstraints>::Ok(std::move(constraints));
-    }
-
-  private:
-    [[nodiscard]] auto FindNode(dgui::DguiDockSemanticNodeId id) const
-        -> const dgui::DguiDockSemanticNode* {
-        const auto found =
-            std::ranges::find(request_.topology->nodes, id, &dgui::DguiDockSemanticNode::id);
-        return found == request_.topology->nodes.end() ? nullptr : &*found;
-    }
-
-    [[nodiscard]] auto ResolveLeaf(const dgui::DguiDockSemanticNode& node,
-                                   const dgui::DguiDockLeafNode& leaf,
-                                   dgui::DguiDockSplitAxis axis) const -> Result<AxisLimits> {
-        AxisLimits limits{};
-        bool toolboxOnly = leaf.tabs.size() == 1;
-        const EditorPaneInstanceState* toolbox = nullptr;
-        for (const auto tab : leaf.tabs) {
-            const auto pane = panes_.find(tab);
-            if (pane == panes_.end()) {
-                return InvalidData<AxisLimits>(
-                    "Scene workspace dock leaf references a pane outside its runtime state");
-            }
-            DUCT_TRY_ASSIGN(auto definition, request_.catalog->Definition(pane->second->kind));
-            limits.minimum =
-                std::max(limits.minimum,
-                         ExtentForAxis(definition.get().minimumExtent, axis) * request_.uiScale);
-            if (pane->second->kind == EditorPaneKind::Toolbox) {
-                toolbox = pane->second;
-            } else {
-                toolboxOnly = false;
-            }
-        }
-
-        if (axis == dgui::DguiDockSplitAxis::Horizontal && toolboxOnly && toolbox != nullptr) {
-            DUCT_TRY_ASSIGN(auto definition, request_.catalog->Definition(EditorPaneKind::Toolbox));
-            const float width =
-                (toolbox->toolboxContextDeckExpanded ? definition.get().preferredExtent.width
-                                                     : definition.get().minimumExtent.width) *
-                request_.uiScale;
-            limits.minimum = width;
-            limits.maximum = width;
-        }
-
-        if (axis == dgui::DguiDockSplitAxis::Vertical && node.id == scene_preset_nodes::Bottom) {
-            if (request_.workTrayOpen) {
-                limits.maximum =
-                    std::max(limits.minimum, request_.maximumWorkTrayExtent * request_.uiScale);
-            } else {
-                const float collapsed = request_.collapsedWorkTrayExtent * request_.uiScale;
-                limits.minimum = collapsed;
-                limits.maximum = collapsed;
-            }
-        }
-        return Result<AxisLimits>::Ok(limits);
-    }
-
-    [[nodiscard]] auto Resolve(dgui::DguiDockSemanticNodeId id,
-                               dgui::DguiDockSplitAxis queriedAxis) const -> Result<AxisLimits> {
-        const auto* node = FindNode(id);
-        if (node == nullptr) {
-            return InvalidData<AxisLimits>(
-                "Scene workspace split references a missing semantic child");
-        }
-        if (const auto* leaf = std::get_if<dgui::DguiDockLeafNode>(&node->content)) {
-            return ResolveLeaf(*node, *leaf, queriedAxis);
-        }
-        const auto* split = std::get_if<dgui::DguiDockSplitNode>(&node->content);
-        if (split == nullptr) {
-            return InvalidData<AxisLimits>("Scene workspace semantic node has invalid content");
-        }
-        DUCT_TRY_ASSIGN(auto first, Resolve(split->firstChild, queriedAxis));
-        DUCT_TRY_ASSIGN(auto second, Resolve(split->secondChild, queriedAxis));
-        return Result<AxisLimits>::Ok(CombineSubtreeLimits(
-            first, second, split->axis == queriedAxis,
-            split->axis == queriedAxis ? request_.dockSeparatorExtent * request_.uiScale : 0.0F));
-    }
-
-    const EditorSceneWorkspaceConstraintRequest& request_;
-    std::unordered_map<dgui::DguiDockPaneId, const EditorPaneInstanceState*> panes_;
-};
+    return Result<float>::Ok(minimum);
+}
 
 } // namespace
 
-auto BuildEditorSceneWorkspaceConstraints(const EditorSceneWorkspaceConstraintRequest& request)
-    -> Result<EditorSceneWorkspaceConstraints> {
+auto BuildEditorWorkspaceDockModel(const EditorWorkspaceDockModelRequest& request)
+    -> Result<dgui::DguiDockTopologySnapshot> {
     if (request.catalog == nullptr || request.topology == nullptr || request.panes.empty() ||
         !std::isfinite(request.uiScale) || request.uiScale <= 0.0F ||
-        !std::isfinite(request.dockSeparatorExtent) || request.dockSeparatorExtent < 0.0F ||
         !std::isfinite(request.collapsedWorkTrayExtent) ||
         request.collapsedWorkTrayExtent <= 0.0F || !std::isfinite(request.maximumWorkTrayExtent) ||
         request.maximumWorkTrayExtent <= 0.0F) {
-        return InvalidData<EditorSceneWorkspaceConstraints>(
-            "Scene workspace constraints require a catalog, topology, panes, scale, and extents");
+        return InvalidData<dgui::DguiDockTopologySnapshot>(
+            "Editor dock model requires a catalog, topology, panes, scale, and extents");
     }
     DUCT_TRY(dgui::ValidateDguiDockTopology(*request.topology));
-    SceneConstraintResolver resolver(request);
-    return resolver.Build();
+
+    std::unordered_map<dgui::DguiDockPaneId, const EditorPaneInstanceState*> paneStates;
+    paneStates.reserve(request.panes.size());
+    for (const auto& pane : request.panes) {
+        if (!paneStates.emplace(pane.dockPane, &pane).second) {
+            return InvalidData<dgui::DguiDockTopologySnapshot>(
+                "Editor dock model contains duplicate pane IDs");
+        }
+    }
+
+    dgui::DguiDockTopologySnapshot model = *request.topology;
+    for (auto& node : model.nodes) {
+        node.sizeConstraints = {};
+    }
+    for (auto& pane : model.panes) {
+        const auto state = paneStates.find(pane.id);
+        if (state == paneStates.end()) {
+            return InvalidData<dgui::DguiDockTopologySnapshot>(
+                "Editor dock topology contains a pane outside its runtime state");
+        }
+        DUCT_TRY_ASSIGN(auto definition, request.catalog->Definition(state->second->kind));
+        pane.sizeConstraints = {
+            .width = {.minimum = definition.get().minimumExtent.width * request.uiScale},
+            .height = {.minimum = definition.get().minimumExtent.height * request.uiScale},
+        };
+    }
+
+    for (const auto& paneState : request.panes) {
+        if (paneState.kind != EditorPaneKind::Toolbox) {
+            continue;
+        }
+        const auto pane =
+            std::ranges::find(model.panes, paneState.dockPane, &dgui::DguiDockPaneTopology::id);
+        if (pane == model.panes.end() || !pane->semanticNode.has_value()) {
+            continue;
+        }
+        auto* node = FindNode(model, *pane->semanticNode);
+        const auto* leaf =
+            node != nullptr ? std::get_if<dgui::DguiDockLeafNode>(&node->content) : nullptr;
+        if (leaf == nullptr || leaf->tabs.size() != 1 || leaf->tabs.front() != paneState.dockPane) {
+            continue;
+        }
+        DUCT_TRY_ASSIGN(auto definition, request.catalog->Definition(EditorPaneKind::Toolbox));
+        const float width =
+            (paneState.toolboxContextDeckExpanded ? definition.get().preferredExtent.width
+                                                  : definition.get().minimumExtent.width) *
+            request.uiScale;
+        node->sizeConstraints.width = dgui::DguiDockExtentLimits{
+            .minimum = width,
+            .maximum = width,
+        };
+    }
+
+    if (request.workspaceKind == EditorWorkspaceKind::Scene) {
+        auto* bottom = FindNode(model, scene_preset_nodes::Bottom);
+        const auto* leaf =
+            bottom != nullptr ? std::get_if<dgui::DguiDockLeafNode>(&bottom->content) : nullptr;
+        if (leaf != nullptr) {
+            DUCT_TRY_ASSIGN(const float minimum, LeafMinimumHeight(model, *leaf));
+            if (request.workTrayOpen) {
+                bottom->sizeConstraints.height = dgui::DguiDockExtentLimits{
+                    .minimum = minimum,
+                    .maximum = std::max(minimum, request.maximumWorkTrayExtent * request.uiScale),
+                };
+            } else {
+                const float collapsed = request.collapsedWorkTrayExtent * request.uiScale;
+                bottom->sizeConstraints.height = dgui::DguiDockExtentLimits{
+                    .minimum = collapsed,
+                    .maximum = collapsed,
+                };
+            }
+        }
+    }
+
+    DUCT_TRY(dgui::ValidateDguiDockTopology(model));
+    return Result<dgui::DguiDockTopologySnapshot>::Ok(std::move(model));
 }
 
 } // namespace duct::editor
