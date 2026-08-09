@@ -1,7 +1,8 @@
 #pragma once
 
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
+
 namespace duct::ui_theme {
-class IUiFontResolver;
 class UiThemeRuntimeStore;
 } // namespace duct::ui_theme
 
@@ -12,10 +13,9 @@ class UiTexturePolicy;
 
 struct UiDrawContext {
     const ui_theme::UiThemeRuntimeStore* theme = nullptr;
-    ui_theme::IUiFontResolver* fontResolver = nullptr;
     const UiIconRegistry* icons = nullptr;
     const UiTexturePolicy* texturePolicy = nullptr;
-    float dpiScale = 1.0F;
+    UiScaleEnvironment scale{};
 };
 
 } // namespace duct::ui_runtime

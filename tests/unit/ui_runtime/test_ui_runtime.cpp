@@ -51,15 +51,35 @@ TEST(EditorUiRuntime, NullFontResolverReturnsErr) {
     EXPECT_FALSE(runtime.IsInitialized());
 }
 
-TEST(EditorUiRuntime, InvalidDpiReturnsErr) {
+TEST(EditorUiRuntime, InvalidScaleEnvironmentReturnsErr) {
     StubFontResolver fonts;
-    duct::ui_runtime::EditorUiRuntimeDesc desc{.fontResolver = &fonts,
-                                               .iconAtlases = kGeneratedTestAtlases,
-                                               .iconManifest =
-                                                   duct::ui_runtime::GeneratedEditorIconManifest(),
-                                               .dpiScale = 0.0F};
+    duct::ui_runtime::EditorUiRuntimeDesc desc{
+        .fontResolver = &fonts,
+        .iconAtlases = kGeneratedTestAtlases,
+        .iconManifest = duct::ui_runtime::GeneratedEditorIconManifest(),
+        .scale = {.framebufferScale = 0.0F, .userScale = 1.0F, .fontRasterScale = 0.0F}};
     duct::ui_runtime::EditorUiRuntime runtime;
     auto result = runtime.Initialize(desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(UiScaleEnvironment, SeparatesLogicalAndRasterScale) {
+    auto environment = duct::ui_runtime::MakeUiScaleEnvironment(1.5F, 1.25F);
+    ASSERT_TRUE(environment.IsOk()) << environment.GetError().Message();
+    EXPECT_FLOAT_EQ(environment.Unwrap().framebufferScale, 1.5F);
+    EXPECT_FLOAT_EQ(environment.Unwrap().userScale, 1.25F);
+    EXPECT_FLOAT_EQ(environment.Unwrap().fontRasterScale, 1.875F);
+    EXPECT_TRUE(duct::ui_runtime::ValidateUiScaleEnvironment(environment.Unwrap()).IsOk());
+}
+
+TEST(UiScaleEnvironment, RejectsInconsistentRasterProjection) {
+    const duct::ui_runtime::UiScaleEnvironment environment{
+        .framebufferScale = 1.5F,
+        .userScale = 1.25F,
+        .fontRasterScale = 1.5F,
+    };
+    auto result = duct::ui_runtime::ValidateUiScaleEnvironment(environment);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -79,10 +99,11 @@ TEST(EditorUiRuntime, GraphiteThemeAndDrawContextResolve) {
     auto draw = runtime.CreateDrawContext();
     ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
     EXPECT_EQ(draw.Unwrap().theme, &runtime.ThemeStore());
-    EXPECT_EQ(draw.Unwrap().fontResolver, &fonts);
     EXPECT_EQ(draw.Unwrap().icons, &runtime.IconRegistry());
     EXPECT_EQ(draw.Unwrap().texturePolicy, &runtime.TexturePolicy());
-    EXPECT_FLOAT_EQ(draw.Unwrap().dpiScale, 1.0F);
+    EXPECT_FLOAT_EQ(draw.Unwrap().scale.framebufferScale, 1.0F);
+    EXPECT_FLOAT_EQ(draw.Unwrap().scale.userScale, 1.0F);
+    EXPECT_FLOAT_EQ(draw.Unwrap().scale.fontRasterScale, 1.0F);
 }
 
 TEST(EditorUiRuntime, ResetAllowsReinitialization) {

@@ -13,7 +13,7 @@ namespace duct::ui_theme {
                                             float a = 1.0F) noexcept -> duct::math::float4;
 [[nodiscard]] auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> UiSrgb8Color;
 
-[[nodiscard]] auto MakePreviewGraphiteSource() -> UiThemeSourceTokens;
+[[nodiscard]] auto MakeEditorGraphiteSource() -> UiThemeSourceTokens;
 [[nodiscard]] auto MakeThemeSource(UiThemeId id) -> Result<UiThemeSourceTokens>;
 
 class IUiFontResolver {
@@ -22,8 +22,8 @@ class IUiFontResolver {
     [[nodiscard]] virtual auto ResolveFont(const UiFontSpec& spec) -> Result<UiFontBinding> = 0;
 };
 
-[[nodiscard]] auto ResolveThemeTokens(const UiThemeSourceTokens& source,
-                                      IUiFontResolver& fonts, float dpiScale)
+[[nodiscard]] auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts,
+                                      float userScale, float fontRasterScale)
     -> Result<UiThemeRuntimeTokens>;
 
 class UiThemeRuntimeStore {

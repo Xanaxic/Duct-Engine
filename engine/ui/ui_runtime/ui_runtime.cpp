@@ -34,21 +34,22 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
         return Result<void>::Err(ErrorCode::InvalidData, "EditorUiRuntime requires a font resolver",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (desc.dpiScale <= 0.0F || desc.dpiScale > 8.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorUiRuntime dpiScale out of range (0,8]",
-                                 duct::ErrorSubsystem::Editor);
+    auto scaleValid = ValidateUiScaleEnvironment(desc.scale);
+    if (scaleValid.IsErr()) {
+        return duct::PropagateError(std::move(scaleValid).TakeError(),
+                                    "EditorUiRuntime scale environment");
     }
 
     fontResolver_ = desc.fontResolver;
-    dpiScale_ = desc.dpiScale;
+    scale_ = desc.scale;
 
     auto source = ui_theme::MakeThemeSource(desc.themeId);
     if (source.IsErr()) {
         return duct::PropagateError(std::move(source).TakeError(), "EditorUiRuntime theme source");
     }
 
-    auto runtime = ui_theme::ResolveThemeTokens(source.Unwrap(), *desc.fontResolver, desc.dpiScale);
+    auto runtime = ui_theme::ResolveThemeTokens(source.Unwrap(), *desc.fontResolver,
+                                                desc.scale.userScale, desc.scale.fontRasterScale);
     if (runtime.IsErr()) {
         return duct::PropagateError(std::move(runtime).TakeError(),
                                     "EditorUiRuntime theme resolve");
@@ -101,7 +102,7 @@ void EditorUiRuntime::Reset() noexcept {
     iconRegistry_ = UiIconRegistry{};
     texturePolicy_ = UiTexturePolicy{};
     fontResolver_ = nullptr;
-    dpiScale_ = 1.0F;
+    scale_ = {};
 }
 
 auto EditorUiRuntime::IsInitialized() const noexcept -> bool {
@@ -133,10 +134,9 @@ auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
     }
     return Result<UiDrawContext>::Ok(UiDrawContext{
         .theme = &themeStore_,
-        .fontResolver = fontResolver_,
         .icons = &iconRegistry_,
         .texturePolicy = &texturePolicy_,
-        .dpiScale = dpiScale_,
+        .scale = scale_,
     });
 }
 
@@ -152,7 +152,8 @@ auto EditorUiRuntime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> 
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto runtime = ui_theme::ResolveThemeTokens(src, *fontResolver_, dpiScale_);
+    auto runtime =
+        ui_theme::ResolveThemeTokens(src, *fontResolver_, scale_.userScale, scale_.fontRasterScale);
     if (runtime.IsErr()) {
         return duct::PropagateError(std::move(runtime).TakeError(),
                                     "EditorUiRuntime::ReapplyTheme resolve");

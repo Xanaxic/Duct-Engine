@@ -98,7 +98,6 @@ UI_DRAW_CONTEXT_PUBLIC_PREFIXES = (
 )
 
 ALLOWED_IMGUI_CMAKE_PATHS = {
-    # Temporary target-level dependency for the exact preview source exception above.
     "editor-app/app/CMakeLists.txt",
     "engine/ui/dgui/CMakeLists.txt",
     "engine/ui/imgui_backend/CMakeLists.txt",
@@ -336,6 +335,25 @@ NATIVE_FONT_ATLAS_ALLOWED_PREFIXES = (
     "engine/ui/imgui_backend/",
 )
 NATIVE_FONT_ATLAS_TOKENS = ("ImFontAtlas", "Fonts->", "GetTexDataAs")
+
+UI_SCALE_QUERY_OWNER = "editor-app/app/render/editor_product_ui_host.cpp"
+UI_SCALE_QUERY_SCAN_PREFIXES = (
+    "editor-app/app/render/",
+    "editor-app/app/product/",
+    "editor-app/app/workbench/",
+    "editor-app/app/manager/",
+)
+PRODUCT_FONT_RESOLUTION_SCAN_PREFIXES = (
+    "editor-app/app/product/",
+    "editor-app/app/workbench/",
+    "editor-app/app/manager/",
+    "engine/ui/editor_panels/",
+    "engine/ui/editor_surfaces/",
+    "engine/ui/editor_widgets/",
+)
+PRODUCT_FONT_RESOLUTION_TOKENS = ("IUiFontResolver", "ResolveFont(", "fontResolver")
+OBSOLETE_EDITOR_PREVIEW_PREFIX = "editor-app/app/preview/"
+OBSOLETE_EDITOR_PREVIEW_TOKENS = ("EditorUiPreview", "editor_ui_preview", "--editor-preview")
 
 
 def _repo_files(root: Path) -> Iterable[Path]:
@@ -798,6 +816,89 @@ def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
     return violations
 
 
+def _check_ui_environment_ownership(path: Path, root: Path) -> list[Violation]:
+    if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+        return []
+
+    rel = path.relative_to(root).as_posix()
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if _is_comment_only(line):
+            continue
+        if (
+            any(rel.startswith(prefix) for prefix in UI_SCALE_QUERY_SCAN_PREFIXES)
+            and rel != UI_SCALE_QUERY_OWNER
+            and "GetDisplayScale(" in line
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "EditorProductUiHost is the sole product UI display-scale query owner",
+                )
+            )
+        if any(rel.startswith(prefix) for prefix in PRODUCT_FONT_RESOLUTION_SCAN_PREFIXES):
+            for token in PRODUCT_FONT_RESOLUTION_TOKENS:
+                if token in line:
+                    violations.append(
+                        Violation(
+                            rel,
+                            line_no,
+                            line.strip(),
+                            "product surfaces must consume theme font roles instead of resolving private fonts",
+                        )
+                    )
+        if rel == "engine/ui/ui_runtime/ui_draw_context.h" and (
+            "IUiFontResolver" in line or "fontResolver" in line
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "UiDrawContext must expose the immutable scale environment, not a raw font resolver",
+                )
+            )
+    return violations
+
+
+def _check_removed_editor_preview_path(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    preview_root = root / OBSOLETE_EDITOR_PREVIEW_PREFIX
+    if preview_root.exists():
+        violations.append(
+            Violation(
+                OBSOLETE_EDITOR_PREVIEW_PREFIX,
+                1,
+                OBSOLETE_EDITOR_PREVIEW_PREFIX,
+                "the obsolete Editor preview product path must not be recreated",
+            )
+        )
+    for path in _repo_files(root):
+        rel = path.relative_to(root).as_posix()
+        if not (
+            rel.startswith("editor-app/")
+            or rel.startswith("tests/")
+            or rel.startswith("tools/")
+        ):
+            continue
+        for line_no, line in enumerate(_read_lines(path), start=1):
+            if _is_comment_only(line):
+                continue
+            for token in OBSOLETE_EDITOR_PREVIEW_TOKENS:
+                if token in line:
+                    violations.append(
+                        Violation(
+                            rel,
+                            line_no,
+                            line.strip(),
+                            "the obsolete Editor preview route must not return as a second product UI",
+                        )
+                    )
+    return violations
+
+
 def check_root(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in _repo_files(root):
@@ -813,8 +914,10 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
         violations.extend(_check_ui_remediation_contracts(path, root))
+        violations.extend(_check_ui_environment_ownership(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_surface_public_renderer(root))
+    violations.extend(_check_removed_editor_preview_path(root))
     return violations
 
 

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <array>
@@ -25,7 +26,7 @@ struct EditorProductResolvedStyle {
     EditorProductTypography typography{};
     float disabledAlpha = 0.5F;
     float modalDimOpacity = 0.68F;
-    float dpiScale = 1.0F;
+    ui_runtime::UiScaleEnvironment scale{};
     std::uint64_t themeRevision = 0;
     std::uint64_t dpiGeneration = 0;
     std::uint64_t styleGeneration = 0;
@@ -36,8 +37,7 @@ struct EditorProductResolvedStyle {
 
 struct EditorProductStyleSheetDesc {
     const ui_theme::UiThemeRuntimeStore* theme = nullptr;
-    ui_theme::IUiFontResolver* fontResolver = nullptr;
-    float dpiScale = 1.0F;
+    ui_runtime::UiScaleEnvironment scale{};
     // DGUI runtime generation. A DPI rebuild creates a new generation even if
     // the numerical scale happens to remain the same.
     std::uint64_t dpiGeneration = 0;
@@ -56,8 +56,7 @@ class EditorProductStyleSheet final {
   private:
     struct CacheKey {
         const ui_theme::UiThemeRuntimeStore* theme = nullptr;
-        ui_theme::IUiFontResolver* fontResolver = nullptr;
-        float dpiScale = 1.0F;
+        ui_runtime::UiScaleEnvironment scale{};
         std::uint64_t themeRevision = 0;
         std::uint64_t dpiGeneration = 0;
 

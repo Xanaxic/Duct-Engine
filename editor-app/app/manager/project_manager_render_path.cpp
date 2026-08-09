@@ -1,10 +1,6 @@
 #include "project_manager_render_path.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
-#include "editor-app/app/preview/editor_ui_preview_capture.h"
-#include "editor-app/app/preview/editor_ui_preview_scale.h"
-#include "editor-app/app/preview/editor_ui_preview_session.h"
-#include "editor-app/app/preview/editor_ui_preview_surface.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
@@ -27,7 +23,6 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 
 #include <chrono>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -50,61 +45,6 @@ namespace {
 constexpr log::Category kLogCategory{"ProjectManager"};
 constexpr render::OwnerThreadToken kProjectManagerRenderOwner{1};
 constexpr std::uint32_t kProjectManagerFramesInFlight = 2;
-
-[[nodiscard]] auto ResolvePreviewScale(app::EngineContext& engine, EditorUiPreviewScaleMode mode)
-    -> Result<EditorUiPreviewScale> {
-    if (engine.window == nullptr || engine.platform == nullptr) {
-        return Result<EditorUiPreviewScale>::Err(
-            ErrorCode::NotInitialized, "Editor UI preview scale requires platform and window",
-            ErrorSubsystem::Editor);
-    }
-    auto systemScale = engine.window->GetDisplayScale();
-    if (systemScale.IsErr()) {
-        return duct::PropagateError(std::move(systemScale).TakeError(),
-                                    "Editor UI preview system scale");
-    }
-    auto windowPosition = engine.window->GetPosition();
-    if (windowPosition.IsErr()) {
-        return duct::PropagateError(std::move(windowPosition).TakeError(),
-                                    "Editor UI preview window position");
-    }
-    auto windowSize = engine.window->GetLogicalSize();
-    if (windowSize.IsErr()) {
-        return duct::PropagateError(std::move(windowSize).TakeError(),
-                                    "Editor UI preview window size");
-    }
-    auto displays = engine.platform->GetDisplays();
-    if (displays.IsErr()) {
-        return duct::PropagateError(std::move(displays).TakeError(),
-                                    "Editor UI preview display topology");
-    }
-    const std::int64_t centerX = static_cast<std::int64_t>(windowPosition.Unwrap().x) +
-                                 static_cast<std::int64_t>(windowSize.Unwrap().first) / 2;
-    const std::int64_t centerY = static_cast<std::int64_t>(windowPosition.Unwrap().y) +
-                                 static_cast<std::int64_t>(windowSize.Unwrap().second) / 2;
-    for (const auto& display : displays.Unwrap()) {
-        const std::int64_t left = display.bounds.x;
-        const std::int64_t top = display.bounds.y;
-        const std::int64_t right = left + display.bounds.width;
-        const std::int64_t bottom = top + display.bounds.height;
-        if (centerX < left || centerX >= right || centerY < top || centerY >= bottom) {
-            continue;
-        }
-        const double physicalHeight =
-            static_cast<double>(display.bounds.height) * static_cast<double>(display.dpiScale);
-        if (!std::isfinite(physicalHeight) || physicalHeight < 1.0 ||
-            physicalHeight > static_cast<double>(std::numeric_limits<std::uint32_t>::max())) {
-            return Result<EditorUiPreviewScale>::Err(
-                ErrorCode::InvalidData, "Editor UI preview display has invalid physical height",
-                ErrorSubsystem::Editor);
-        }
-        return ResolveEditorUiPreviewScale(
-            mode, systemScale.Unwrap(), static_cast<std::uint32_t>(std::llround(physicalHeight)));
-    }
-    return Result<EditorUiPreviewScale>::Err(
-        ErrorCode::InvalidData, "Editor UI preview window center is outside display topology",
-        ErrorSubsystem::Editor);
-}
 
 [[nodiscard]] auto VisualTargetGeometryKindId(ProjectManagerVisualTargetGeometryKind kind) noexcept
     -> std::string_view {
@@ -252,15 +192,10 @@ struct ProjectManagerRenderPath::Impl {
     bool haveLastTime = false;
 
     std::unique_ptr<ProjectManagerSurfaceRoute> surfaceRoute;
-    bool editorUiPreview = false;
-    std::unique_ptr<EditorUiPreviewSession> editorUiPreviewSession;
-    std::unique_ptr<EditorUiPreviewCapture> editorUiPreviewCapture;
-    EditorUiPreviewScaleMode editorUiPreviewScaleMode = EditorUiPreviewScaleMode::Auto;
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario surfaceScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTargetSnapshot> pendingVisualTargetSnapshot;
     std::uint64_t visualPreviewPresentedFrame = 0;
-    std::optional<float> pendingDpiScale;
     EditorChromeController chromeController;
     detail::ProjectManagerNativeDialogCloseGuard nativeDialogCloseGuard;
 
@@ -276,14 +211,6 @@ struct ProjectManagerRenderPath::Impl {
                                      duct::ErrorSubsystem::Editor);
         }
 
-        float initialDpiScale = 0.0F;
-        if (editorUiPreview) {
-            auto previewScale = ResolvePreviewScale(engine, editorUiPreviewScaleMode);
-            if (previewScale.IsErr()) {
-                return Result<void>::Err(std::move(previewScale).TakeError());
-            }
-            initialDpiScale = previewScale.Unwrap().effectiveScale;
-        }
         auto initialized = uiHost->Initialize(
             engine, EditorProductUiHostDesc{
                         .shaderDir = shaderDir,
@@ -293,7 +220,7 @@ struct ProjectManagerRenderPath::Impl {
                             {
                                 .multiViewportPolicy = imgui_backend::MultiViewportPolicy::Disabled,
                             },
-                        .initialDpiScale = initialDpiScale,
+                        .initialUserScale = 1.0F,
                     });
         if (initialized.IsErr()) {
             ResetProductUiState();
@@ -356,49 +283,34 @@ struct ProjectManagerRenderPath::Impl {
         if (uiHost == nullptr || !uiHost->IsInitialized()) {
             return Result<void>::Ok();
         }
-        float desiredDpiScale = 0.0F;
-        if (editorUiPreview) {
-            auto previewScale = ResolvePreviewScale(engine, editorUiPreviewScaleMode);
-            if (previewScale.IsErr()) {
-                return Result<void>::Err(std::move(previewScale).TakeError());
-            }
-            desiredDpiScale = previewScale.Unwrap().effectiveScale;
-        } else {
-            auto dpiScale = engine.window->GetDisplayScale();
-            if (dpiScale.IsErr()) {
-                return duct::PropagateError(std::move(dpiScale).TakeError(),
-                                            "ProjectManager dpi scale");
-            }
-            desiredDpiScale = dpiScale.Unwrap();
-        }
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
-        const bool dpiChanged = std::abs(desiredDpiScale - uiHost->DpiScale()) > 0.01F;
-        if (rebuildPending || dpiChanged) {
+        bool scaleChanged = rebuildPending;
+        if (!rebuildPending) {
+            auto scaleChangedResult = uiHost->WouldScaleChange(*engine.window, 1.0F);
+            if (scaleChangedResult.IsErr()) {
+                return duct::PropagateError(std::move(scaleChangedResult).TakeError(),
+                                            "ProjectManager UI scale change detection");
+            }
+            scaleChanged = std::move(scaleChangedResult).Unwrap();
+        }
+        if (scaleChanged) {
             if (!rebuildPending) {
-                auto requested = uiHost->RequestDpiRebuild(desiredDpiScale);
+                auto requested = uiHost->RequestScaleRebuild(*engine.window, 1.0F);
                 if (requested.IsErr()) {
                     return duct::PropagateError(std::move(requested).TakeError(),
-                                                "ProjectManager DPI rebuild request");
+                                                "ProjectManager UI scale rebuild request");
                 }
-                pendingDpiScale = desiredDpiScale;
-            }
-            if (!pendingDpiScale.has_value()) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "ProjectManager lost the requested scale for a pending DPI rebuild",
-                    duct::ErrorSubsystem::Editor);
             }
             auto drained = DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
                 return duct::PropagateError(std::move(drained).TakeError(),
                                             "ProjectManager DPI drain");
             }
-            auto rebuilt = uiHost->RebuildAfterDrain(engine, *pendingDpiScale);
+            auto rebuilt = uiHost->RebuildAfterDrain(engine);
             if (rebuilt.IsErr()) {
                 return duct::PropagateError(std::move(rebuilt).TakeError(),
                                             "ProjectManager DPI rebuild");
             }
-            pendingDpiScale.reset();
             return Result<void>::Ok();
         }
 
@@ -412,16 +324,6 @@ struct ProjectManagerRenderPath::Impl {
             return Result<void>::Err(std::move(dguiFrameResult).TakeError());
         }
         auto& dguiFrame = dguiFrameResult.Unwrap().get();
-        if (editorUiPreview) {
-            if (editorUiPreviewSession == nullptr) {
-                return Result<void>::Err(ErrorCode::InvalidState,
-                                         "Editor UI preview render path has no session owner",
-                                         ErrorSubsystem::Editor);
-            }
-            return DrawEditorUiPreviewSurface(
-                engine, chromeController, dguiFrame, editorUiPreviewScaleMode, uiHost->DpiScale(),
-                editorUiPreviewCapture == nullptr, *editorUiPreviewSession);
-        }
         const bool customChrome =
             chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
         const float chromeInset =
@@ -497,27 +399,6 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
             "ProjectManager visual target requires protected capture synchronization",
             duct::ErrorSubsystem::Editor);
     }
-    if (desc.editorUiPreview &&
-        (desc.visualPreview || desc.visualPreviewCaptureSync ||
-         desc.visualPreviewTarget.has_value() || desc.launchRequestSink != nullptr ||
-         desc.startupError.has_value() || desc.workspaceRecovery.has_value())) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            ErrorCode::InvalidData,
-            "Editor UI preview cannot be combined with Project Manager launch state",
-            duct::ErrorSubsystem::Editor);
-    }
-    if (desc.editorUiPreviewCaptureOutput.has_value() && !desc.editorUiPreview) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            ErrorCode::InvalidData, "Editor UI capture output requires Editor UI preview mode",
-            duct::ErrorSubsystem::Editor);
-    }
-    if (desc.editorUiPreviewCaptureArmFile.has_value() &&
-        !desc.editorUiPreviewCaptureOutput.has_value()) {
-        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-            ErrorCode::InvalidData,
-            "Editor UI capture arm file requires an Editor UI capture output",
-            duct::ErrorSubsystem::Editor);
-    }
     auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
         return duct::PropagateError(std::move(setupDescResult).TakeError(),
@@ -534,9 +415,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
 
     auto chromeTokens = path->impl_->chromeController.LayoutTokens();
     chromeTokens.titleBarHeight =
-        desc.editorUiPreview
-            ? 44
-            : static_cast<std::int32_t>(ProjectManagerSurfaceRoute::ChromeHeight());
+        static_cast<std::int32_t>(ProjectManagerSurfaceRoute::ChromeHeight());
     chromeTokens.buttonWidth = 46;
     chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
     auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
@@ -566,71 +445,45 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
 
     path->impl_->shaderDir = shaderDir;
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
-    path->impl_->editorUiPreview = desc.editorUiPreview;
-    if (desc.editorUiPreview) {
-        path->impl_->editorUiPreviewSession = std::make_unique<EditorUiPreviewSession>();
-        auto initialized = InitializeEditorUiPreviewScenario(desc.editorUiPreviewScenario,
-                                                             *path->impl_->editorUiPreviewSession);
-        if (initialized.IsErr()) {
-            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-                std::move(initialized).TakeError());
-        }
-    }
-    if (desc.editorUiPreviewCaptureOutput.has_value()) {
-        auto capture = EditorUiPreviewCapture::Create(
-            std::move(*desc.editorUiPreviewCaptureOutput), desc.editorUiPreviewScenario,
-            std::move(desc.editorUiPreviewCaptureArmFile));
-        if (capture.IsErr()) {
-            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-                std::move(capture).TakeError());
-        }
-        path->impl_->editorUiPreviewCapture = std::move(capture).Unwrap();
-    }
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
     const auto surfaceScenario =
         desc.visualPreview ? desc.visualPreviewScenario : ProjectManagerPreviewScenario::Projects;
     path->impl_->surfaceScenario = surfaceScenario;
     path->impl_->setupDesc = std::move(setupDesc);
     path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
-    if (!desc.editorUiPreview) {
-        Result<ProjectManagerSurfaceRoute> route = [&desc, surfaceScenario]() {
-            if (desc.visualPreview) {
-                return ProjectManagerSurfaceRoute::CreatePreview(
-                    surfaceScenario, std::move(desc.startupError), desc.visualPreviewTarget);
-            }
-            auto indexPath = ResolveEditorRecentProjectsPath();
-            if (indexPath.IsErr()) {
-                return Result<ProjectManagerSurfaceRoute>::Err(std::move(indexPath).TakeError());
-            }
-            if (desc.launchRequestSink == nullptr) {
-                return Result<ProjectManagerSurfaceRoute>::Err(
-                    ErrorCode::InvalidData,
-                    "Formal Project Manager render path requires a workspace launch sink",
-                    ErrorSubsystem::Editor);
-            }
-            return ProjectManagerSurfaceRoute::CreateFormal(
-                std::move(indexPath).Unwrap(), *desc.launchRequestSink,
-                std::move(desc.startupError), std::move(desc.workspaceRecovery));
-        }();
-        if (route.IsErr()) {
-            return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
-                std::move(route).TakeError());
+    Result<ProjectManagerSurfaceRoute> route = [&desc, surfaceScenario]() {
+        if (desc.visualPreview) {
+            return ProjectManagerSurfaceRoute::CreatePreview(
+                surfaceScenario, std::move(desc.startupError), desc.visualPreviewTarget);
         }
-        path->impl_->surfaceRoute =
-            std::make_unique<ProjectManagerSurfaceRoute>(std::move(route).Unwrap());
+        auto indexPath = ResolveEditorRecentProjectsPath();
+        if (indexPath.IsErr()) {
+            return Result<ProjectManagerSurfaceRoute>::Err(std::move(indexPath).TakeError());
+        }
+        if (desc.launchRequestSink == nullptr) {
+            return Result<ProjectManagerSurfaceRoute>::Err(
+                ErrorCode::InvalidData,
+                "Formal Project Manager render path requires a workspace launch sink",
+                ErrorSubsystem::Editor);
+        }
+        return ProjectManagerSurfaceRoute::CreateFormal(
+            std::move(indexPath).Unwrap(), *desc.launchRequestSink, std::move(desc.startupError),
+            std::move(desc.workspaceRecovery));
+    }();
+    if (route.IsErr()) {
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(std::move(route).TakeError());
     }
+    path->impl_->surfaceRoute =
+        std::make_unique<ProjectManagerSurfaceRoute>(std::move(route).Unwrap());
 
-    DUCT_LOG_INFO(kLogCategory,
-                  desc.editorUiPreview
-                      ? "Editor UI app-local visual preview created"
-                      : (desc.visualPreview
-                             ? "Project Manager mock-backed dev scenario created"
-                             : "Project Manager ProjectIndex-backed formal surface created"));
+    DUCT_LOG_INFO(kLogCategory, desc.visualPreview
+                                    ? "Project Manager mock-backed dev scenario created"
+                                    : "Project Manager ProjectIndex-backed formal surface created");
     return Result<std::unique_ptr<ProjectManagerRenderPath>>::Ok(std::move(path));
 }
 
 auto ProjectManagerRenderPath::Name() const noexcept -> std::string_view {
-    return impl_->editorUiPreview ? "editor_ui_preview" : "project_manager";
+    return "project_manager";
 }
 
 auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
@@ -838,17 +691,6 @@ auto ProjectManagerRenderPath::BuildFrameGraph(app::RenderPathFrameContext& cont
     if (attachment.IsErr()) {
         return discardFinalizedUiFrameError(std::move(attachment).TakeError());
     }
-    if (impl_->editorUiPreviewCapture != nullptr) {
-        if (context.engine.rhiDevice == nullptr) {
-            return discardFinalizedUiFrame(ErrorCode::NotInitialized,
-                                           "Editor UI capture requires an initialized RHI device");
-        }
-        auto capturePass = impl_->editorUiPreviewCapture->AppendCapturePass(
-            *context.engine.rhiDevice, builder, backbuffer, primaryTarget->target, acquiredInfo);
-        if (capturePass.IsErr()) {
-            return discardFinalizedUiFrameError(std::move(capturePass).TakeError());
-        }
-    }
     return Result<void>::Ok();
 }
 
@@ -888,9 +730,6 @@ void ProjectManagerRenderPath::Shutdown(app::RenderPathShutdownContext context) 
                            std::string(drained.GetError().Message()).c_str());
             std::terminate();
         }
-        if (impl_->editorUiPreviewCapture != nullptr) {
-            impl_->editorUiPreviewCapture->Shutdown(*engine.rhiDevice);
-        }
         if (impl_->uiHostRetirementSubscriberRegistered) {
             auto unregistered =
                 impl_->lifecycle->UnregisterRetirementSubscriber(impl_->uiHost.get());
@@ -927,18 +766,6 @@ auto ProjectManagerRenderPath::BeginRenderFrame(app::EngineContext& engine) -> R
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager already has an active lifecycle frame",
                                  duct::ErrorSubsystem::Editor);
-    }
-    if (impl_->editorUiPreviewCapture != nullptr &&
-        impl_->editorUiPreviewCapture->NeedsReadback()) {
-        auto drained = impl_->DrainUiFramesForTransition(engine);
-        if (drained.IsErr()) {
-            return duct::PropagateError(std::move(drained).TakeError(),
-                                        "Editor UI capture GPU drain");
-        }
-        auto captured = impl_->editorUiPreviewCapture->CompleteReadback(*engine.rhiDevice);
-        if (captured.IsErr()) {
-            return captured;
-        }
     }
     auto transitions = impl_->PrepareUiTransitionsBeforeRenderFrame(engine);
     if (transitions.IsErr()) {
@@ -1116,9 +943,6 @@ auto ProjectManagerRenderPath::PresentRenderFrame() -> Result<void> {
                       << '\n'
                       << std::flush;
         }
-        if (impl_->editorUiPreviewCapture != nullptr) {
-            impl_->editorUiPreviewCapture->NotifyPresentSucceeded();
-        }
     }
     return present;
 }
@@ -1164,8 +988,7 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
 
     const bool hasPendingNativeDialog =
         impl_->surfaceRoute != nullptr && impl_->surfaceRoute->HasPendingNativeDialog();
-    if ((hasPendingNativeDialog || impl_->editorUiPreviewCapture != nullptr) &&
-        detail::ShouldConsumeUiInteractionEvent(event.type)) {
+    if (hasPendingNativeDialog && detail::ShouldConsumeUiInteractionEvent(event.type)) {
         return Result<ER>::Ok(ER::Consumed);
     }
 
@@ -1198,9 +1021,6 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
 
 auto ProjectManagerRenderPath::OnCloseRequested(app::EngineContext& /*engine*/)
     -> Result<app::CloseDecision> {
-    if (impl_ != nullptr && impl_->editorUiPreview) {
-        return Result<app::CloseDecision>::Ok(app::CloseDecision::Proceed);
-    }
     if (impl_ == nullptr || impl_->surfaceRoute == nullptr) {
         return Result<app::CloseDecision>::Err(ErrorCode::NotInitialized,
                                                "ProjectManager surface route is not initialized",

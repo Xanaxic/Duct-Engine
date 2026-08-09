@@ -33,48 +33,41 @@ class CountingFontResolver final : public ui_theme::IUiFontResolver {
 [[nodiscard]] auto BuildRuntimeTheme(ui_theme::UiThemeRuntimeStore& store,
                                      CountingFontResolver& resolver)
     -> Result<ui_theme::UiThemeRuntimeTokens> {
-    DUCT_TRY_ASSIGN(auto tokens, ui_theme::ResolveThemeTokens(ui_theme::MakePreviewGraphiteSource(),
-                                                              resolver, 1.0F));
+    DUCT_TRY_ASSIGN(auto tokens, ui_theme::ResolveThemeTokens(ui_theme::MakeEditorGraphiteSource(),
+                                                              resolver, 1.0F, 1.0F));
     DUCT_TRY(store.Apply(tokens));
     return Result<ui_theme::UiThemeRuntimeTokens>::Ok(std::move(tokens));
 }
 
-TEST(EditorProductStyleSheet, CachesUntilThemeOrDpiGenerationChanges) {
+TEST(EditorProductStyleSheet, ProjectsOnlyThemeOwnedBindingsAndCachesByGeneration) {
     ui_theme::UiThemeRuntimeStore theme;
     CountingFontResolver resolver;
     auto runtime = BuildRuntimeTheme(theme, resolver);
     ASSERT_TRUE(runtime.IsOk()) << runtime.GetError().Message();
     EXPECT_EQ(theme.Revision(), 1U);
-    resolver.requestCount = 0;
-    resolver.requests.clear();
+    const auto fontRequestsAfterThemeResolve = resolver.requestCount;
 
     EditorProductStyleSheet sheet;
     const EditorProductStyleSheetDesc desc{
         .theme = &theme,
-        .fontResolver = &resolver,
-        .dpiScale = 1.0F,
+        .scale = {.framebufferScale = 1.0F, .userScale = 1.0F, .fontRasterScale = 1.0F},
         .dpiGeneration = 11,
     };
     const auto first = sheet.Resolve(desc);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
-    EXPECT_EQ(resolver.requestCount, 5U);
+    EXPECT_EQ(resolver.requestCount, fontRequestsAfterThemeResolve);
     EXPECT_EQ(first.Unwrap().get().styleGeneration, 1U);
-    ASSERT_EQ(resolver.requests.size(), 5U);
-    EXPECT_EQ(resolver.requests[0].family, "Inter");
-    EXPECT_EQ(resolver.requests[0].style, "Regular");
-    EXPECT_FLOAT_EQ(resolver.requests[0].sizePx, 13.0F);
-    EXPECT_FLOAT_EQ(resolver.requests[1].sizePx, 12.0F);
-    EXPECT_EQ(resolver.requests[2].style, "SemiBold");
-    EXPECT_FLOAT_EQ(resolver.requests[2].sizePx, 12.0F);
-    EXPECT_FLOAT_EQ(resolver.requests[3].sizePx, 11.0F);
-    EXPECT_FLOAT_EQ(resolver.requests[4].sizePx, 10.0F);
+    const auto expectedChrome =
+        runtime.Unwrap().fonts[static_cast<std::size_t>(ui_theme::UiFontRole::ChromeTitle)];
+    EXPECT_EQ(first.Unwrap().get().typography.chromeTitle.handle, expectedChrome.handle);
+    EXPECT_FLOAT_EQ(first.Unwrap().get().typography.chromeTitle.sizePx, expectedChrome.sizePx);
 
     const auto cached = sheet.Resolve(desc);
     ASSERT_TRUE(cached.IsOk()) << cached.GetError().Message();
-    EXPECT_EQ(resolver.requestCount, 5U);
+    EXPECT_EQ(resolver.requestCount, fontRequestsAfterThemeResolve);
     EXPECT_EQ(cached.Unwrap().get().styleGeneration, 1U);
 
-    auto changedTokens = std::move(runtime).Unwrap();
+    auto changedTokens = runtime.Unwrap();
     theme.Reset();
     EXPECT_EQ(theme.Revision(), 1U);
     const auto resetTheme = sheet.Resolve(desc);
@@ -87,22 +80,21 @@ TEST(EditorProductStyleSheet, CachesUntilThemeOrDpiGenerationChanges) {
     EXPECT_EQ(theme.Revision(), 2U);
     const auto themeChanged = sheet.Resolve(desc);
     ASSERT_TRUE(themeChanged.IsOk()) << themeChanged.GetError().Message();
-    EXPECT_EQ(resolver.requestCount, 10U);
+    EXPECT_EQ(resolver.requestCount, fontRequestsAfterThemeResolve);
     EXPECT_EQ(themeChanged.Unwrap().get().styleGeneration, 2U);
 
     auto dpiDesc = desc;
     dpiDesc.dpiGeneration = 12;
     const auto dpiChanged = sheet.Resolve(dpiDesc);
     ASSERT_TRUE(dpiChanged.IsOk()) << dpiChanged.GetError().Message();
-    EXPECT_EQ(resolver.requestCount, 15U);
+    EXPECT_EQ(resolver.requestCount, fontRequestsAfterThemeResolve);
     EXPECT_EQ(dpiChanged.Unwrap().get().styleGeneration, 3U);
 }
 
-TEST(EditorProductStyleSheet, RejectsMissingThemeAndInvalidFontBindings) {
+TEST(EditorProductStyleSheet, RejectsMissingThemeAndInvalidScaleEnvironment) {
     CountingFontResolver resolver;
     EditorProductStyleSheet sheet;
     const auto missing = sheet.Resolve(EditorProductStyleSheetDesc{
-        .fontResolver = &resolver,
         .dpiGeneration = 1,
     });
     ASSERT_TRUE(missing.IsErr());
@@ -111,11 +103,9 @@ TEST(EditorProductStyleSheet, RejectsMissingThemeAndInvalidFontBindings) {
     ui_theme::UiThemeRuntimeStore theme;
     auto runtime = BuildRuntimeTheme(theme, resolver);
     ASSERT_TRUE(runtime.IsOk()) << runtime.GetError().Message();
-    resolver.returnInvalidBinding = true;
     const auto invalid = sheet.Resolve(EditorProductStyleSheetDesc{
         .theme = &theme,
-        .fontResolver = &resolver,
-        .dpiScale = 1.0F,
+        .scale = {.framebufferScale = 1.0F, .userScale = 1.0F, .fontRasterScale = 2.0F},
         .dpiGeneration = 1,
     });
     ASSERT_TRUE(invalid.IsErr());

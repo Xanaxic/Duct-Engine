@@ -4,6 +4,7 @@
 #include "editor-app/app/workbench/editor_workbench.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "editor_product_ui_host.h"
+#include "editor_ui_scale_policy.h"
 
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"
@@ -307,8 +308,7 @@ struct EditorRenderPath::Impl {
     ui_runtime::UiTextureHandle viewportTextureId{};
     bool viewportTextureRegistered = false;
     std::unique_ptr<EditorWorkbench> workbench;
-    std::optional<editor_framework::EditorLayoutSnapshot> pendingDpiLayoutSnapshot;
-    std::optional<float> pendingDpiScale;
+    std::optional<EditorWorkspaceLayoutBundle> pendingScaleLayoutSnapshot;
     std::optional<Error> recoverableFrameFailure;
     std::optional<std::string> pendingUiFrameErrorBanner;
     bool uiFrameErrorBannerDrawnThisFrame = false;
@@ -435,9 +435,17 @@ struct EditorRenderPath::Impl {
             }
             return EnsureUiHostRetirementSubscription();
         }
-        auto initialized =
-            uiHost->Initialize(engine, BuildFormalEditorProductUiHostDesc(
-                                           shaderDir, setupDesc.framesInFlight.maxFramesInFlight));
+        if (workbench == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorRenderPath has no workbench for initial UI scale",
+                                     duct::ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScaleChoice());
+        DUCT_TRY_ASSIGN(const float initialUserScale, ResolveEditorUserScale(scaleChoice));
+        auto hostDesc = BuildFormalEditorProductUiHostDesc(
+            shaderDir, setupDesc.framesInFlight.maxFramesInFlight);
+        hostDesc.initialUserScale = initialUserScale;
+        auto initialized = uiHost->Initialize(engine, hostDesc);
         if (initialized.IsErr()) {
             return initialized;
         }
@@ -509,41 +517,41 @@ struct EditorRenderPath::Impl {
 
     [[nodiscard]] auto PrepareUiTransitionsBeforeRenderFrame(app::EngineContext& engine)
         -> Result<void> {
-        if (uiHost == nullptr || !uiHost->IsInitialized()) {
+        if (uiHost == nullptr || uiHost->State() == EditorUiHostState::Cold ||
+            uiHost->State() == EditorUiHostState::Destroyed) {
             return Result<void>::Ok();
         }
-        auto dpiScale = engine.window->GetDisplayScale();
-        if (dpiScale.IsErr()) {
-            return duct::PropagateError(std::move(dpiScale).TakeError(),
-                                        "EditorRenderPath dpi scale");
+        if (workbench == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorRenderPath has no workbench for UI scale",
+                                     duct::ErrorSubsystem::Editor);
         }
+        DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScaleChoice());
+        DUCT_TRY_ASSIGN(const float userScale, ResolveEditorUserScale(scaleChoice));
 
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
-        const bool dpiChanged = std::abs(dpiScale.Unwrap() - uiHost->DpiScale()) > 0.01F;
-        if (rebuildPending || dpiChanged) {
+        bool scaleChanged = rebuildPending;
+        if (!rebuildPending) {
+            DUCT_TRY_ASSIGN(scaleChanged, uiHost->WouldScaleChange(*engine.window, userScale));
+        }
+        if (scaleChanged) {
             if (!rebuildPending) {
-                if (workbench == nullptr) {
-                    return Result<void>::Err(ErrorCode::InvalidData,
-                                             "EditorRenderPath has no workbench for DPI snapshot",
-                                             duct::ErrorSubsystem::Editor);
-                }
                 auto snapshot = workbench->CaptureLayoutSnapshot();
                 if (snapshot.IsErr()) {
                     return duct::PropagateError(std::move(snapshot).TakeError(),
                                                 "EditorRenderPath DPI layout snapshot");
                 }
-                auto requested = uiHost->RequestDpiRebuild(dpiScale.Unwrap());
+                auto requested = uiHost->RequestScaleRebuild(*engine.window, userScale);
                 if (requested.IsErr()) {
                     return duct::PropagateError(std::move(requested).TakeError(),
-                                                "EditorRenderPath DPI rebuild request");
+                                                "EditorRenderPath UI scale rebuild request");
                 }
-                pendingDpiLayoutSnapshot = std::move(snapshot).Unwrap();
-                pendingDpiScale = dpiScale.Unwrap();
+                pendingScaleLayoutSnapshot = std::move(snapshot).Unwrap();
             }
-            if (!pendingDpiLayoutSnapshot.has_value() || !pendingDpiScale.has_value()) {
+            if (!pendingScaleLayoutSnapshot.has_value()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "EditorRenderPath lost the layout snapshot for a pending DPI rebuild",
+                    "EditorRenderPath lost the layout snapshot for a pending UI scale rebuild",
                     duct::ErrorSubsystem::Editor);
             }
             auto drained = DrainUiFramesForTransition(engine);
@@ -551,7 +559,7 @@ struct EditorRenderPath::Impl {
                 return duct::PropagateError(std::move(drained).TakeError(),
                                             "EditorRenderPath DPI drain");
             }
-            auto rebuilt = uiHost->RebuildAfterDrain(engine, *pendingDpiScale);
+            auto rebuilt = uiHost->RebuildAfterDrain(engine);
             if (rebuilt.IsErr()) {
                 return duct::PropagateError(std::move(rebuilt).TakeError(),
                                             "EditorRenderPath DPI rebuild");
@@ -572,13 +580,12 @@ struct EditorRenderPath::Impl {
                                          "EditorRenderPath has no workbench for DPI restore",
                                          duct::ErrorSubsystem::Editor);
             }
-            auto restored = workbench->RestoreLayoutSnapshot(*pendingDpiLayoutSnapshot);
+            auto restored = workbench->RestoreLayoutSnapshot(*pendingScaleLayoutSnapshot);
             if (restored.IsErr()) {
                 return duct::PropagateError(std::move(restored).TakeError(),
                                             "EditorRenderPath DPI layout restore");
             }
-            pendingDpiLayoutSnapshot.reset();
-            pendingDpiScale.reset();
+            pendingScaleLayoutSnapshot.reset();
             return Result<void>::Ok();
         }
 
@@ -1608,11 +1615,14 @@ bool EditorRenderPath::OwnsSupplementalWindow(platform::WindowId window) const n
 auto EditorRenderPath::CollectPresentationTargets(app::EngineContext& engine)
     -> Result<std::vector<rhi::PresentationTargetHandle>> {
     (void)engine;
-    if (impl_ == nullptr || impl_->uiHost == nullptr || !impl_->uiHost->IsMultiViewportRequired()) {
+    if (impl_ == nullptr || impl_->uiHost == nullptr) {
         return Result<std::vector<rhi::PresentationTargetHandle>>::Err(
             ErrorCode::NotInitialized,
-            "Editor supplemental presentation collection requires a Required Product UI Host",
+            "Editor supplemental presentation collection requires an initialized Product UI Host",
             ErrorSubsystem::Editor);
+    }
+    if (!impl_->uiHost->IsMultiViewportRequired()) {
+        return Result<std::vector<rhi::PresentationTargetHandle>>::Ok({});
     }
     return impl_->uiHost->CollectSupplementalPresentationTargets();
 }
@@ -1621,11 +1631,14 @@ auto EditorRenderPath::OnSupplementalPresentationFrameResult(
     app::EngineContext& engine, const app::SupplementalPresentationFrameResult& result)
     -> Result<void> {
     (void)engine;
-    if (impl_ == nullptr || impl_->uiHost == nullptr || !impl_->uiHost->IsMultiViewportRequired()) {
+    if (impl_ == nullptr || impl_->uiHost == nullptr) {
         return Result<void>::Err(
             ErrorCode::NotInitialized,
-            "Editor supplemental presentation report requires a Required Product UI Host",
+            "Editor supplemental presentation report requires an initialized Product UI Host",
             ErrorSubsystem::Editor);
+    }
+    if (!impl_->uiHost->IsMultiViewportRequired()) {
+        return Result<void>::Ok();
     }
 
     imgui_backend::SupplementalPresentationFrameReportView report;
@@ -1665,11 +1678,14 @@ auto EditorRenderPath::OnSupplementalPresentationFrameResult(
 auto EditorRenderPath::ServiceSupplementalPresentationRetirementsAtSafePoint(
     app::EngineContext& engine) -> Result<void> {
     (void)engine;
-    if (impl_ == nullptr || impl_->uiHost == nullptr || !impl_->uiHost->IsMultiViewportRequired()) {
+    if (impl_ == nullptr || impl_->uiHost == nullptr) {
         return Result<void>::Err(
             ErrorCode::NotInitialized,
-            "Editor supplemental retirement service requires a Required Product UI Host",
+            "Editor supplemental retirement service requires an initialized Product UI Host",
             ErrorSubsystem::Editor);
+    }
+    if (!impl_->uiHost->IsMultiViewportRequired()) {
+        return Result<void>::Ok();
     }
     auto serviced = impl_->uiHost->ServiceSupplementalPresentationRetirements(
         rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);

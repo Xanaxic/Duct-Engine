@@ -578,3 +578,56 @@ def test_r9_compatibility_symbols_and_unregister_serial_are_rejected(tmp_path: P
 
     assert sum("compatibility overloads" in violation.description for violation in violations) == 2
     assert any("caller-supplied frame serials" in violation.description for violation in violations)
+
+
+def test_only_product_ui_host_may_query_product_display_scale(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/render/editor_render_path.cpp",
+        "auto scale = window.GetDisplayScale();\n",
+    )
+    _write(
+        tmp_path / "editor-app/app/render/editor_product_ui_host.cpp",
+        "auto scale = window.GetDisplayScale();\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("sole product UI display-scale" in v.description for v in violations) == 1
+    assert any(v.file.endswith("editor_render_path.cpp") for v in violations)
+
+
+def test_product_surface_private_font_resolution_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/product/private_typography.cpp",
+        "void Build(IUiFontResolver& fontResolver) { fontResolver.ResolveFont({}); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("consume theme font roles" in v.description for v in violations)
+
+
+def test_ui_draw_context_raw_font_resolver_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/ui_runtime/ui_draw_context.h",
+        "struct UiDrawContext { IUiFontResolver* fontResolver; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("immutable scale environment" in v.description for v in violations)
+
+
+def test_obsolete_editor_preview_route_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/preview/editor_ui_preview_surface.cpp",
+        "void DrawEditorUiPreview() {}\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("obsolete Editor preview" in v.description for v in violations)

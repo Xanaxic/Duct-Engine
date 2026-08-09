@@ -55,10 +55,10 @@ EditorRenderPath
 layout bundle、deterministic preset、真实 hierarchy/inspector/viewport projection/dispatch，以及显式
 Draw/Commit/Abort 状态机。`EditorProductUiBackend` 明确使用 `MultiViewportPolicy::Disabled`；辅助
 Workspace/Tool window 的原子 move、supplemental presentation、per-monitor DPI 与恢复合同仍是后续 rollout。
-dev-only
-`--editor-preview` 路径则通过一份绝对 `EditorWorkspaceLayout` 和
-`EditorWorkspaceSurface` variant 提供确定性 fixture。它们只是开发交互/截图工具与临时组合边界，
-不拥有 palette，不是迁移 oracle，也不是最终产品 root。
+
+旧的 Editor preview runtime、命令行入口、绝对布局 surface 和截图 harness 已删除。正式 Editor 的
+`EditorWorkbench -> EditorProductSurface` 是唯一 Editor UI 产品入口；开发验证必须启动这条真实路径，
+不得再创建第二个 top-level Editor surface。
 
 必须保留的现有资产是 pane 内部的 typed model/intent、DGUI primitive、主题角色、图标角色和经当前
 产品验收确认的实现；必须淘汰的是绝对页面布局、Preview fixture 作为顶层产品状态，以及历史截图作为
@@ -152,21 +152,22 @@ topology。
 
 ## 迁移边界
 
-下列旧绝对布局合同只作为 dev fixture bridge，pane migration 完成后删除：
+下列旧绝对布局合同已经从产品构建和源码中删除，不得恢复为兼容 bridge：
 
 - `EditorWorkspaceSurface`；
 - `EditorSceneWorkspaceSurface`；
 - `EditorWorkspaceLayout`；
 - `EditorWorkTrayRegionSurface`；
-- `EditorUiPreviewSession` fixture state owner 与 Preview-only runtime route。
+- preview-only session/runtime route 与 Editor preview capture harness。
 
 默认 Editor 已走 `EditorWorkbench -> EditorProductSurface`；legacy `EditorShell` 仍编译供清理前兼容测试，
-但不得重新接回产品绘制入口。Preview fixture 不得冒充真实服务。
+但不得重新接回产品绘制入口。Project Manager 自己的受控 visual fixture 只验证 Project Manager 正式
+surface，不是 Editor preview，也不能托管 Editor workspace。
 
 ## 验证
 
 - `unit/ui_theme` 锁定 `EditorGraphite` source 值和 selection/scrollbar 语义；DGUI/widget tests 锁定
   role 映射、geometry 与 interaction contract。
-- dev fixture 可用于复现交互和捕获当次证据，但没有 checked-in exact-pixel/PNG-hash gate。
+- 正式 Editor 路径可用于复现交互和捕获当次证据，但没有 checked-in exact-pixel/PNG-hash gate。
 - reducer、dock topology、host lifecycle、persistence、current-frame viewport geometry 和真实 product
   entry path 分别需要 unit/integration/manual evidence，单独 surface build 不证明架构闭合。

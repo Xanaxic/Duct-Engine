@@ -4,6 +4,7 @@
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
+#include "editor-app/app/product/editor_product_surface.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/command/editor_shortcuts.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
@@ -24,18 +25,12 @@
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_controls.h"
-#include "engine/ui/dgui/dgui_dock_layout_service.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/editor_layout_manager.h"
-#include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_settings.h"
-#include "engine/ui/editor_framework/editor_shell.h"
-#include "engine/ui/editor_framework/viewport_panel.h"
-#include "engine/ui/editor_panels/hierarchy_panel.h"
-#include "engine/ui/editor_panels/inspector_panel.h"
-#include "engine/ui/editor_panels/project_panel.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
+#include "engine/ui/editor_widgets/editor_viewport_rect.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
 #include <exception>
@@ -68,22 +63,6 @@ constexpr log::Category kLogCategory{"EditorWorkbench"};
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto
-LayoutSourceName(editor_framework::EditorLayoutLoadReport::Source source) noexcept -> const char* {
-    using Source = editor_framework::EditorLayoutLoadReport::Source;
-    switch (source) {
-    case Source::BuiltInDefault:
-        return "built-in default";
-    case Source::ProjectRecommended:
-        return "project recommended";
-    case Source::UserProject:
-        return "user project";
-    case Source::GlobalUser:
-        return "global user";
-    }
-    return "unknown";
-}
-
 class ScopedSceneWorldBorrow {
   public:
     ScopedSceneWorldBorrow(editor_framework::EditContext& editContext,
@@ -108,18 +87,13 @@ struct EditorWorkbench::Impl {
     EditorWorkbenchDesc desc{};
     bool initialized = false;
     EditorDomainSession domainSession{};
-    editor_framework::EditorPanelRegistry panelRegistry{};
     editor_framework::EditorLayoutManager layoutManager{};
-    dgui::DguiDockLayoutService dockLayoutService{};
-    editor_framework::EditorShell shell{};
-    editor_framework::ViewportPanel* viewportPanel = nullptr;
+    std::optional<EditorProductSurface> productSurface{};
 
     EditorInputCaptureState inputCapture{};
     float frameDeltaSeconds = 1.0F / 60.0F;
     EditorSettingsController settingsController{};
     EditorChromeController chromeController{};
-    std::filesystem::path globalLayoutPath;
-    std::filesystem::path projectRecommendedLayoutPath;
     bool layoutLoaded = false;
 
     dgui::DguiFrame* dguiFrame = nullptr;
@@ -128,6 +102,8 @@ struct EditorWorkbench::Impl {
     std::optional<editor_framework::EditorServices> frameServices;
     std::optional<EditorProductFrameSnapshot> frameSnapshot;
     EditorProductStyleSheet styleSheet{};
+    const EditorProductResolvedStyle* frameStyle = nullptr;
+    std::optional<EditorDirtyDecisionAction> pendingDirtyDecisionAction{};
 
     /// Persist editor_settings.toml (atomic). No-op when no settings path was
     /// resolved. Errors are logged, not fatal — a transient write failure must
@@ -147,10 +123,17 @@ struct EditorWorkbench::Impl {
                                      "EditorWorkbench viewport tools require an active DGUI frame",
                                      duct::ErrorSubsystem::Editor);
         }
-        if (viewportPanel == nullptr) {
+        const auto& pane = domainSession.Viewport().CurrentPane();
+        if (!pane.has_value()) {
             return Result<void>::Ok();
         }
-        const auto viewportRect = viewportPanel->ViewportRect();
+        const auto& image = pane->geometry.imageRect;
+        const editor_widgets::EditorViewportRect viewportRect{
+            .x = image.min.x,
+            .y = image.min.y,
+            .width = image.Width(),
+            .height = image.Height(),
+        };
         return domainSession.TickViewportTools(viewportRect, dguiFrame->Context(), deltaSeconds);
     }
 
@@ -166,11 +149,11 @@ struct EditorWorkbench::Impl {
             .theme = theme,
             .reflection = domainSession.Reflection(),
             .editContext = &domainSession.EditContext(),
-            .panels = &panelRegistry,
+            .panels = nullptr,
             .menus = &domainSession.Menus(),
             .commands = &domainSession.Commands(),
             .layout = &layoutManager,
-            .dockLayout = &dockLayoutService,
+            .dockLayout = nullptr,
             .input = domainSession.InputSystem(),
             .tools = &domainSession.Tools(),
             .activeToolName = domainSession.Tools().ActiveToolName(),
@@ -184,83 +167,56 @@ struct EditorWorkbench::Impl {
         });
     }
 
-    [[nodiscard]] auto BuildLayoutLoadDesc() const -> editor_framework::EditorLayoutLoadDesc {
-        editor_framework::EditorLayoutLoadDesc loadDesc{};
-        loadDesc.globalUserLayoutPath = globalLayoutPath;
-
-        if (domainSession.ProjectSession().HasProject()) {
-            const auto& project = *domainSession.ProjectSession().project;
-            loadDesc.projectScope = editor_framework::EditorLayoutProjectScope{
-                .projectId = project.id,
-                .projectRoot = project.projectRoot,
-                .projectRecommendedLayoutPath = projectRecommendedLayoutPath,
-                .userProjectLayoutPath = domainSession.ProjectSession().userLayoutPath,
-            };
-        }
-
-        return loadDesc;
-    }
-
     [[nodiscard]] auto LoadLayoutIfNeeded() -> Result<void> {
         if (layoutLoaded) {
             return Result<void>::Ok();
         }
 
-        auto loaded = layoutManager.Load(BuildLayoutLoadDesc());
-        if (loaded.IsErr()) {
-            return duct::PropagateError(std::move(loaded).TakeError(),
-                                        "EditorWorkbench layout load");
+        if (!productSurface.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Editor product surface is unavailable for layout load",
+                                     ErrorSubsystem::Editor);
         }
-
-        auto restored = layoutManager.RestoreLoadedLayout(dockLayoutService, panelRegistry);
-        if (restored.IsErr()) {
-            return duct::PropagateError(std::move(restored).TakeError(),
-                                        "EditorWorkbench layout restore");
-        }
-
-        const auto report = loaded.Unwrap();
-        if (report.recovered) {
-            DUCT_LOG_INFO(kLogCategory, "Editor layout source: %s (recovered: %s)",
-                          LayoutSourceName(report.source), report.message.c_str());
-        } else {
-            DUCT_LOG_INFO(kLogCategory, "Editor layout source: %s",
-                          LayoutSourceName(report.source));
-        }
-        layoutLoaded = true;
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto DrawCustomChrome(app::EngineContext& engine) -> Result<void> {
-        if (!chromeController.IsInitialized() || engine.window == nullptr) {
+        const auto& path = domainSession.ProjectSession().userWorkspaceLayoutPath;
+        if (path.empty()) {
+            DUCT_LOG_INFO(kLogCategory,
+                          "No user workspace-layout path; using deterministic Scene preset");
+            layoutLoaded = true;
             return Result<void>::Ok();
         }
-        if (dguiFrame == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Editor custom chrome requires an active DGUI frame",
-                                     duct::ErrorSubsystem::Editor);
+        std::error_code existsError;
+        const bool exists = std::filesystem::exists(path, existsError);
+        if (existsError) {
+            DUCT_LOG_WARN(kLogCategory, "Workspace layout path query failed: %s",
+                          existsError.message().c_str());
+            layoutLoaded = true;
+            return Result<void>::Ok();
         }
-        return chromeController.SubmitCustomChromeFrame(*dguiFrame, *engine.window);
-    }
-
-    [[nodiscard]] auto RegisterPanels() -> Result<void> {
-        auto viewport = std::make_unique<editor_framework::ViewportPanel>();
-        viewportPanel = viewport.get();
-        if (auto result = panelRegistry.Register(std::move(viewport)); result.IsErr()) {
-            return duct::PropagateError(std::move(result).TakeError(), "EditorWorkbench panels");
+        if (!exists) {
+            DUCT_LOG_INFO(kLogCategory,
+                          "No persisted workspace layout; using deterministic Scene preset");
+            layoutLoaded = true;
+            return Result<void>::Ok();
         }
-        if (auto result = panelRegistry.Register(std::make_unique<HierarchyPanel>());
-            result.IsErr()) {
-            return duct::PropagateError(std::move(result).TakeError(), "EditorWorkbench panels");
+        auto loaded = LoadEditorWorkspaceLayout(path);
+        if (loaded.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory,
+                          "Workspace layout load failed; using deterministic Scene preset: %s",
+                          std::string(loaded.GetError().Message()).c_str());
+            layoutLoaded = true;
+            return Result<void>::Ok();
         }
-        if (auto result = panelRegistry.Register(std::make_unique<InspectorPanel>());
-            result.IsErr()) {
-            return duct::PropagateError(std::move(result).TakeError(), "EditorWorkbench panels");
+        auto restored = productSurface->RestoreLayout(loaded.Unwrap());
+        if (restored.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory,
+                          "Workspace layout restore failed; using deterministic Scene preset: %s",
+                          std::string(restored.GetError().Message()).c_str());
+            layoutLoaded = true;
+            return Result<void>::Ok();
         }
-        if (auto result = panelRegistry.Register(std::make_unique<ProjectPanel>());
-            result.IsErr()) {
-            return duct::PropagateError(std::move(result).TakeError(), "EditorWorkbench panels");
-        }
-
+        DUCT_LOG_INFO(kLogCategory, "Restored product workspace layout from %s",
+                      path.string().c_str());
+        layoutLoaded = true;
         return Result<void>::Ok();
     }
 
@@ -359,27 +315,8 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                                     "EditorWorkbench domain session");
     }
 
-    if (engine.project != nullptr) {
-        auto recommendedLayout = ResolveEditorProjectRecommendedLayoutPath(*engine.project);
-        if (recommendedLayout.IsErr()) {
-            return duct::PropagateError(std::move(recommendedLayout).TakeError(),
-                                        "EditorWorkbench layout project path");
-        }
-        next->projectRecommendedLayoutPath = std::move(recommendedLayout).Unwrap();
-    }
-
-    if (auto globalLayout = ResolveEditorGlobalLayoutPath(); globalLayout.IsOk()) {
-        next->globalLayoutPath = std::move(globalLayout).Unwrap();
-    } else {
-        DUCT_LOG_INFO(kLogCategory,
-                      "No user-config path for global editor layout (%s) - using project/default "
-                      "layout sources only",
-                      std::string(globalLayout.GetError().Message()).c_str());
-    }
-
-    if (auto panelResult = next->RegisterPanels(); panelResult.IsErr()) {
-        return panelResult;
-    }
+    DUCT_TRY_ASSIGN(auto productSurface, EditorProductSurface::Create(engine.project));
+    next->productSurface.emplace(std::move(productSurface));
 
     // Load persisted camera tuning/window settings. Missing or corrupted
     // settings are non-fatal startup diagnostics; no silent path fallback.
@@ -432,24 +369,31 @@ auto EditorWorkbench::LoadLayoutIfNeeded() -> Result<void> {
     return impl_->LoadLayoutIfNeeded();
 }
 
-auto EditorWorkbench::CaptureLayoutSnapshot() const
-    -> Result<editor_framework::EditorLayoutSnapshot> {
+auto EditorWorkbench::CaptureLayoutSnapshot() const -> Result<EditorWorkspaceLayoutBundle> {
     if (!impl_ || !impl_->initialized) {
-        return Result<editor_framework::EditorLayoutSnapshot>::Err(
-            ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
-            duct::ErrorSubsystem::Editor);
+        return Result<EditorWorkspaceLayoutBundle>::Err(ErrorCode::NotInitialized,
+                                                        "EditorWorkbench is not initialized",
+                                                        duct::ErrorSubsystem::Editor);
     }
-    return impl_->layoutManager.CaptureSnapshot(impl_->dockLayoutService, impl_->panelRegistry);
+    if (!impl_->productSurface.has_value()) {
+        return Result<EditorWorkspaceLayoutBundle>::Err(ErrorCode::InvalidState,
+                                                        "Editor product surface is unavailable",
+                                                        duct::ErrorSubsystem::Editor);
+    }
+    return impl_->productSurface->CaptureLayout();
 }
 
-auto EditorWorkbench::RestoreLayoutSnapshot(const editor_framework::EditorLayoutSnapshot& snapshot)
+auto EditorWorkbench::RestoreLayoutSnapshot(const EditorWorkspaceLayoutBundle& snapshot)
     -> Result<void> {
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto restored = impl_->layoutManager.RestoreSnapshot(snapshot, impl_->dockLayoutService,
-                                                         impl_->panelRegistry);
+    if (!impl_->productSurface.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Editor product surface is unavailable",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto restored = impl_->productSurface->RestoreLayout(snapshot);
     if (restored.IsErr()) {
         return duct::PropagateError(std::move(restored).TakeError(),
                                     "EditorWorkbench layout snapshot restore");
@@ -524,6 +468,11 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         }
         impl_->frameSnapshot.reset();
         impl_->frameServices.reset();
+        impl_->frameStyle = nullptr;
+        impl_->pendingDirtyDecisionAction.reset();
+        if (impl_->productSurface.has_value()) {
+            impl_->productSurface->AbortFrame();
+        }
         impl_->dguiFrame = nullptr;
         impl_->theme = nullptr;
         impl_->frameInput = nullptr;
@@ -560,8 +509,7 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     }
     auto style = impl_->styleSheet.Resolve(EditorProductStyleSheetDesc{
         .theme = frame.theme,
-        .fontResolver = ui->fontResolver,
-        .dpiScale = ui->dpiScale,
+        .scale = ui->scale,
         .dpiGeneration = frame.dguiFrame->Context().RuntimeGeneration(),
     });
     if (style.IsErr()) {
@@ -571,6 +519,7 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         }
         return duct::PropagateError(std::move(style).TakeError(), "EditorWorkbench product style");
     }
+    impl_->frameStyle = &style.Unwrap().get();
 
     auto domainFrame = impl_->domainSession.BeginFrame(*engine.sceneWorld);
     if (domainFrame.IsErr()) {
@@ -582,7 +531,25 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
                                     "EditorWorkbench domain frame");
     }
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
-    auto snapshot = CaptureEditorProductFrameSnapshot(impl_->domainSession);
+    if (!impl_->productSurface.has_value()) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorWorkbench product surface is unavailable",
+                                 ErrorSubsystem::Editor);
+    }
+    auto paneInputs = impl_->productSurface->PaneFrameInputs();
+    if (paneInputs.IsErr()) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return duct::PropagateError(std::move(paneInputs).TakeError(),
+                                    "EditorWorkbench product pane snapshot");
+    }
+    auto snapshot = CaptureEditorProductFrameSnapshot(impl_->domainSession, paneInputs.Unwrap());
     if (snapshot.IsErr()) {
         auto aborted = abortFrame();
         if (aborted.IsErr()) {
@@ -612,9 +579,10 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                                  duct::ErrorSubsystem::Editor);
     }
 
-    if (!impl_->frameServices.has_value()) {
+    if (!impl_->frameServices.has_value() || !impl_->frameSnapshot.has_value() ||
+        impl_->frameStyle == nullptr || !impl_->productSurface.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench Draw requires active frame services",
+                                 "EditorWorkbench Draw requires an active product frame",
                                  duct::ErrorSubsystem::Editor);
     }
     auto& servicesValue = *impl_->frameServices;
@@ -626,12 +594,16 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                       std::string(pendingNativeDialog.GetError().Message()).c_str());
     }
 
-    editor_framework::EditorShellDrawDesc shellDesc{
-        .services = &servicesValue,
-        .viewportTexture = drawContext.viewportTexture,
-        .viewportTextureAvailable = drawContext.viewportTextureAvailable,
-    };
-    auto drawResult = impl_->shell.Draw(std::move(shellDesc));
+    auto drawResult = impl_->productSurface->Draw(
+        {.engine = &engine,
+         .domain = &impl_->domainSession,
+         .chrome = &impl_->chromeController,
+         .dguiFrame = servicesValue.dguiFrame,
+         .style = impl_->frameStyle,
+         .frame = impl_->frameSnapshot->View(),
+         .viewportTexture = drawContext.viewportTexture,
+         .viewportTextureAvailable = drawContext.viewportTextureAvailable,
+         .interactionEnabled = !impl_->HasPendingInteraction()});
     if (drawResult.IsErr()) {
         return drawResult;
     }
@@ -677,17 +649,11 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         }
         const auto surfaceResult = pendingSurface.Unwrap();
         if (surfaceResult.action.has_value()) {
-            auto completed = impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
-                engine, *surfaceResult.action);
-            if (completed.IsErr()) {
-                DUCT_LOG_WARN(kLogCategory, "Pending dirty decision failed: %s",
-                              std::string(completed.GetError().Message()).c_str());
-            } else {
-                auto closed = dgui::CloseCurrentPopup(servicesValue.dguiFrame->Context());
-                if (closed.IsErr()) {
-                    return duct::PropagateError(std::move(closed).TakeError(),
-                                                "EditorWorkbench pending-close modal close");
-                }
+            impl_->pendingDirtyDecisionAction = *surfaceResult.action;
+            auto closed = dgui::CloseCurrentPopup(servicesValue.dguiFrame->Context());
+            if (closed.IsErr()) {
+                return duct::PropagateError(std::move(closed).TakeError(),
+                                            "EditorWorkbench pending-close modal close");
             }
         }
         auto anchorEnd = anchor.End();
@@ -695,21 +661,6 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
             return duct::PropagateError(std::move(anchorEnd).TakeError(),
                                         "EditorWorkbench pending-close modal anchor");
         }
-    }
-
-    auto chromeResult = impl_->DrawCustomChrome(engine);
-    if (chromeResult.IsErr()) {
-        return chromeResult;
-    }
-
-    impl_->domainSession.Viewport().ObserveViewportPanelSize(impl_->viewportPanel);
-
-    if (impl_->frameInput != nullptr) {
-        DUCT_TRY(impl_->domainSession.TickViewportNavigation(
-            *impl_->frameInput, impl_->frameDeltaSeconds,
-            impl_->viewportPanel != nullptr &&
-                impl_->viewportPanel->ViewportImageInteraction().hovered,
-            impl_->inputCapture.wantCaptureKeyboard));
     }
 
     auto toolsResult = impl_->TickViewportTools(impl_->frameDeltaSeconds);
@@ -720,7 +671,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
     return Result<void>::Ok();
 }
 
-auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
+auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void> {
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -729,9 +680,32 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<v
         return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench has no active DGUI frame",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (!impl_->productSurface.has_value() || !impl_->frameServices.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorWorkbench product frame state is incomplete",
+                                 ErrorSubsystem::Editor);
+    }
+    DUCT_TRY(impl_->productSurface->Commit({.engine = &engine,
+                                            .domain = &impl_->domainSession,
+                                            .chrome = &impl_->chromeController,
+                                            .services = &*impl_->frameServices}));
+    if (impl_->pendingDirtyDecisionAction.has_value()) {
+        DUCT_TRY(impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
+            engine, *impl_->pendingDirtyDecisionAction));
+    }
+    if (impl_->frameInput != nullptr) {
+        const auto& pane = impl_->domainSession.Viewport().CurrentPane();
+        const bool viewportHovered =
+            pane.has_value() && (pane->geometry.imageHovered || pane->geometry.paneHovered);
+        DUCT_TRY(impl_->domainSession.TickViewportNavigation(
+            *impl_->frameInput, impl_->frameDeltaSeconds, viewportHovered,
+            impl_->inputCapture.wantCaptureKeyboard));
+    }
     DUCT_TRY(impl_->domainSession.EndFrame());
     impl_->frameSnapshot.reset();
     impl_->frameServices.reset();
+    impl_->frameStyle = nullptr;
+    impl_->pendingDirtyDecisionAction.reset();
     impl_->dguiFrame = nullptr;
     impl_->theme = nullptr;
     impl_->frameInput = nullptr;
@@ -747,9 +721,14 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result
         return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench has no active DGUI frame",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (impl_->productSurface.has_value()) {
+        impl_->productSurface->AbortFrame();
+    }
     DUCT_TRY(impl_->domainSession.AbortFrame());
     impl_->frameSnapshot.reset();
     impl_->frameServices.reset();
+    impl_->frameStyle = nullptr;
+    impl_->pendingDirtyDecisionAction.reset();
     impl_->dguiFrame = nullptr;
     impl_->theme = nullptr;
     impl_->frameInput = nullptr;
@@ -786,15 +765,17 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     case ET::MouseMove:
     case ET::MouseButtonDown:
     case ET::MouseButtonUp:
-    case ET::MouseWheel:
+    case ET::MouseWheel: {
         if (impl_->inputCapture.wantCaptureMouse) {
             return Result<ER>::Ok(ER::Consumed);
         }
-        if (impl_->viewportPanel != nullptr &&
-            impl_->viewportPanel->ViewportImageInteraction().hovered) {
+        const auto& viewportPane = impl_->domainSession.Viewport().CurrentPane();
+        if (viewportPane.has_value() &&
+            (viewportPane->geometry.imageHovered || viewportPane->geometry.paneHovered)) {
             return Result<ER>::Ok(ER::PassThrough);
         }
         return Result<ER>::Ok(ER::PassThrough);
+    }
 
     case ET::KeyDown:
     case ET::KeyUp:
@@ -878,6 +859,16 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine,
     switch (policy) {
     case EditorWorkbenchShutdownPolicy::PersistUserState:
         impl_->PersistEditorSettings(engine.window);
+        if (impl_->productSurface.has_value()) {
+            const auto& layoutPath = impl_->domainSession.ProjectSession().userWorkspaceLayoutPath;
+            if (!layoutPath.empty()) {
+                auto saved = impl_->productSurface->SaveLayout(layoutPath);
+                if (saved.IsErr()) {
+                    DUCT_LOG_WARN(kLogCategory, "Failed to persist workspace layout: %s",
+                                  std::string(saved.GetError().Message()).c_str());
+                }
+            }
+        }
         break;
     case EditorWorkbenchShutdownPolicy::DiscardTransientState:
         break;
@@ -892,7 +883,9 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine,
         std::terminate();
     }
     impl_->frameSnapshot.reset();
+    impl_->productSurface.reset();
     impl_->styleSheet.Reset();
+    impl_->frameStyle = nullptr;
     impl_->theme = nullptr;
     impl_->domainSession.Shutdown();
     impl_->initialized = false;
@@ -917,6 +910,15 @@ auto EditorWorkbench::Services() -> Result<editor_framework::EditorServices> {
         return Result<editor_framework::EditorServices>::Ok(*impl_->frameServices);
     }
     return impl_->BuildServices();
+}
+
+auto EditorWorkbench::UiScaleChoice() const -> Result<EditorUiScaleChoice> {
+    if (!impl_ || !impl_->initialized || !impl_->productSurface.has_value()) {
+        return Result<EditorUiScaleChoice>::Err(
+            ErrorCode::NotInitialized, "EditorWorkbench has no initialized product surface",
+            ErrorSubsystem::Editor);
+    }
+    return impl_->productSurface->UiScaleChoice();
 }
 
 auto EditorWorkbench::BuildAnalyticGridOverlayConfig() const

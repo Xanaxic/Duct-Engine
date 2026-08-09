@@ -7,36 +7,23 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <string>
-#include <string_view>
 #include <utility>
 
 namespace duct::editor {
 
 namespace {
 
-constexpr float kChromeTitleSize = 13.0F;
-constexpr float kPanelTitleSize = 12.0F;
-constexpr float kBodySize = 11.0F;
-constexpr float kAnnotationSize = 10.0F;
-
-[[nodiscard]] auto ResolveFont(ui_theme::IUiFontResolver& resolver, float logicalSize,
-                               float dpiScale, std::string_view style, std::string_view role)
-    -> Result<ui_theme::UiFontBinding> {
-    auto binding = resolver.ResolveFont(ui_theme::UiFontSpec{
-        .family = "Inter",
-        .style = std::string(style),
-        .sizePx = logicalSize * dpiScale,
-    });
-    if (binding.IsErr()) {
-        return duct::PropagateError(std::move(binding).TakeError(),
-                                    "Editor product " + std::string(role) + " font");
+[[nodiscard]] auto FontForRole(const ui_theme::UiThemeRuntimeTokens& tokens,
+                               ui_theme::UiFontRole role) -> Result<ui_theme::UiFontBinding> {
+    const auto index = static_cast<std::size_t>(role);
+    if (index >= tokens.fonts.size()) {
+        return Result<ui_theme::UiFontBinding>::Err(
+            ErrorCode::InvalidData, "Editor product font role is invalid", ErrorSubsystem::Editor);
     }
-    const auto value = binding.Unwrap();
+    const auto value = tokens.fonts[index];
     if (!value.handle.IsValid() || !std::isfinite(value.sizePx) || value.sizePx <= 0.0F) {
         return Result<ui_theme::UiFontBinding>::Err(
-            ErrorCode::InvalidData,
-            "Editor product style resolver returned an invalid font binding",
+            ErrorCode::InvalidData, "Editor product theme contains an invalid font binding",
             ErrorSubsystem::Editor);
     }
     return Result<ui_theme::UiFontBinding>::Ok(value);
@@ -44,20 +31,20 @@ constexpr float kAnnotationSize = 10.0F;
 
 [[nodiscard]] auto BuildStyle(const EditorProductStyleSheetDesc& desc,
                               std::uint64_t styleGeneration) -> Result<EditorProductResolvedStyle> {
-    if (desc.theme == nullptr || desc.fontResolver == nullptr || desc.theme->Current() == nullptr ||
-        desc.theme->Revision() == 0 || !std::isfinite(desc.dpiScale) || desc.dpiScale <= 0.0F ||
-        desc.dpiScale > 8.0F || desc.dpiGeneration == 0 || styleGeneration == 0) {
+    if (desc.theme == nullptr || desc.theme->Current() == nullptr || desc.theme->Revision() == 0 ||
+        desc.dpiGeneration == 0 || styleGeneration == 0) {
         return Result<EditorProductResolvedStyle>::Err(
             ErrorCode::InvalidData,
-            "Editor product style sheet requires live theme, font, and DPI generations",
+            "Editor product style sheet requires live theme and UI generations",
             ErrorSubsystem::Editor);
     }
+    DUCT_TRY(ui_runtime::ValidateUiScaleEnvironment(desc.scale));
 
     const auto& tokens = *desc.theme->Current();
     EditorProductResolvedStyle style{
         .disabledAlpha = tokens.disabledAlpha,
         .modalDimOpacity = tokens.modalDimOpacity,
-        .dpiScale = desc.dpiScale,
+        .scale = desc.scale,
         .themeRevision = desc.theme->Revision(),
         .dpiGeneration = desc.dpiGeneration,
         .styleGeneration = styleGeneration,
@@ -82,19 +69,14 @@ constexpr float kAnnotationSize = 10.0F;
     }
 
     DUCT_TRY_ASSIGN(style.typography.chromeTitle,
-                    ResolveFont(*desc.fontResolver, kChromeTitleSize, desc.dpiScale, "Regular",
-                                "chrome title"));
-    DUCT_TRY_ASSIGN(
-        style.typography.panelTitle,
-        ResolveFont(*desc.fontResolver, kPanelTitleSize, desc.dpiScale, "Regular", "panel title"));
+                    FontForRole(tokens, ui_theme::UiFontRole::ChromeTitle));
+    DUCT_TRY_ASSIGN(style.typography.panelTitle,
+                    FontForRole(tokens, ui_theme::UiFontRole::PanelTitle));
     DUCT_TRY_ASSIGN(style.typography.deckSectionTitle,
-                    ResolveFont(*desc.fontResolver, kPanelTitleSize, desc.dpiScale, "SemiBold",
-                                "deck section title"));
-    DUCT_TRY_ASSIGN(style.typography.body,
-                    ResolveFont(*desc.fontResolver, kBodySize, desc.dpiScale, "Regular", "body"));
-    DUCT_TRY_ASSIGN(
-        style.typography.annotation,
-        ResolveFont(*desc.fontResolver, kAnnotationSize, desc.dpiScale, "Regular", "annotation"));
+                    FontForRole(tokens, ui_theme::UiFontRole::PanelTitleStrong));
+    DUCT_TRY_ASSIGN(style.typography.body, FontForRole(tokens, ui_theme::UiFontRole::Body));
+    DUCT_TRY_ASSIGN(style.typography.annotation,
+                    FontForRole(tokens, ui_theme::UiFontRole::Annotation));
     return Result<EditorProductResolvedStyle>::Ok(std::move(style));
 }
 
@@ -121,18 +103,21 @@ auto EditorProductResolvedStyle::Metric(ui_theme::UiMetricRole role) const -> Re
 
 auto EditorProductStyleSheet::Resolve(const EditorProductStyleSheetDesc& desc)
     -> Result<std::reference_wrapper<const EditorProductResolvedStyle>> {
-    if (desc.theme == nullptr || desc.fontResolver == nullptr || desc.theme->Current() == nullptr ||
-        desc.theme->Revision() == 0 || !std::isfinite(desc.dpiScale) || desc.dpiScale <= 0.0F ||
-        desc.dpiScale > 8.0F || desc.dpiGeneration == 0) {
+    if (desc.theme == nullptr || desc.theme->Current() == nullptr || desc.theme->Revision() == 0 ||
+        desc.dpiGeneration == 0) {
         return Result<std::reference_wrapper<const EditorProductResolvedStyle>>::Err(
             ErrorCode::InvalidData,
-            "Editor product style sheet requires live theme, font, and DPI services",
+            "Editor product style sheet requires live theme and UI generation services",
             ErrorSubsystem::Editor);
+    }
+    auto scaleValid = ui_runtime::ValidateUiScaleEnvironment(desc.scale);
+    if (scaleValid.IsErr()) {
+        return Result<std::reference_wrapper<const EditorProductResolvedStyle>>::Err(
+            std::move(scaleValid).TakeError());
     }
     const CacheKey requested{
         .theme = desc.theme,
-        .fontResolver = desc.fontResolver,
-        .dpiScale = desc.dpiScale,
+        .scale = desc.scale,
         .themeRevision = desc.theme->Revision(),
         .dpiGeneration = desc.dpiGeneration,
     };

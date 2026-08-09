@@ -5,6 +5,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <cstddef>
@@ -35,14 +36,14 @@ struct EditorProductUiBackendOptions {
 struct EditorProductUiBackendInitResult {
     std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
-    float dpiScale = 1.0F;
+    ui_runtime::UiScaleEnvironment scale{};
     std::uint32_t framesInFlight = 0;
 };
 
 [[nodiscard]] auto InitializeEditorProductUiBackend(
     imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine, std::uint32_t framesInFlight,
     std::string_view shaderDir, std::string_view ownerName,
-    const EditorProductUiBackendOptions& options, float dpiScaleOverride = 0.0F)
+    const EditorProductUiBackendOptions& options, const ui_runtime::UiScaleEnvironment& scale)
     -> Result<EditorProductUiBackendInitResult>;
 
 } // namespace duct::editor

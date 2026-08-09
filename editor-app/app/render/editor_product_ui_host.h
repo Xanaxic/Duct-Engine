@@ -52,12 +52,12 @@ enum class EditorUiHostState : std::uint8_t {
 struct EditorProductUiHostDesc {
     std::string shaderDir;
     std::uint32_t framesInFlight = 0;
-    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::PreviewGraphite;
+    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::EditorGraphite;
     std::string ownerName;
     EditorProductUiBackendOptions backendOptions{};
-    // Zero follows the window display scale. A positive value is an explicit
-    // effective scale for app-owned accessibility/resolution policies.
-    float initialDpiScale = 0.0F;
+    // Product/accessibility multiplier only. Platform framebuffer scale is
+    // resolved and owned by EditorProductUiHost.
+    float initialUserScale = 1.0F;
 };
 
 [[nodiscard]] auto BuildFormalEditorProductUiHostDesc(std::string shaderDir,
@@ -143,9 +143,11 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
 
     [[nodiscard]] auto InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState>;
 
-    [[nodiscard]] auto RequestDpiRebuild(float newDpiScale) -> Result<void>;
-    [[nodiscard]] auto RebuildAfterDrain(app::EngineContext& engine, float dpiScale)
+    [[nodiscard]] auto WouldScaleChange(platform::Window& window, float userScale) const
+        -> Result<bool>;
+    [[nodiscard]] auto RequestScaleRebuild(platform::Window& window, float userScale)
         -> Result<void>;
+    [[nodiscard]] auto RebuildAfterDrain(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto ShutdownAfterDrain(app::EngineContext& engine) -> Result<void>;
 
     void OnFrameSlotRetired(render::RenderFrameSlot slot,
@@ -155,13 +157,15 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
 
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto State() const noexcept -> EditorUiHostState;
-    [[nodiscard]] auto DpiScale() const noexcept -> float;
+    [[nodiscard]] auto ScaleEnvironment() const noexcept -> const ui_runtime::UiScaleEnvironment&;
     [[nodiscard]] auto HasLiveGeneration() const noexcept -> bool;
     [[nodiscard]] auto UiRuntime() noexcept -> ui_runtime::EditorUiRuntime&;
     [[nodiscard]] auto DguiRuntime() noexcept -> dgui::DguiRuntime&;
 
   private:
     [[nodiscard]] auto InitializeGeneration(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto ResolveScaleEnvironment(platform::Window& window, float userScale) const
+        -> Result<ui_runtime::UiScaleEnvironment>;
     [[nodiscard]] auto DestroyGenerationAfterDrain() -> Result<void>;
     void RollbackPartialGeneration() noexcept;
     [[nodiscard]] auto RequireBackend(std::string_view operation) const
@@ -175,8 +179,8 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
     EditorInteractiveResizeController resizeController_{};
     std::optional<imgui_backend::UiBackendFinalizedFrameToken> finalizedFrame_;
     EditorUiHostState state_ = EditorUiHostState::Cold;
-    float dpiScale_ = 1.0F;
-    float requestedDpiScale_ = 0.0F;
+    ui_runtime::UiScaleEnvironment scaleEnvironment_{};
+    std::optional<ui_runtime::UiScaleEnvironment> requestedScaleEnvironment_;
     bool generationLive_ = false;
 };
 

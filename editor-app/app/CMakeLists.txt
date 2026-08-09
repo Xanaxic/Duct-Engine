@@ -46,6 +46,8 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_ui_frame_session.cpp
     render/editor_interactive_resize_controller.h
     render/editor_interactive_resize_controller.cpp
+    render/editor_ui_scale_policy.h
+    render/editor_ui_scale_policy.cpp
     render/editor_ui_runtime_assets.h
     render/editor_ui_runtime_assets.cpp
     render/editor_render_path.h
@@ -56,6 +58,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_product_frame_snapshot.cpp
     product/editor_product_style_sheet.h
     product/editor_product_style_sheet.cpp
+    product/editor_product_surface.h
+    product/editor_product_surface.cpp
     product/projection/editor_scene_projector.h
     product/projection/editor_scene_projector.cpp
     product/projection/editor_hierarchy_projector.h
@@ -98,40 +102,10 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_pane_runtime.cpp
     workspace/editor_workspace_presets.h
     workspace/editor_workspace_presets.cpp
+    workspace/editor_workspace_constraints.h
+    workspace/editor_workspace_constraints.cpp
     workspace/editor_workspace_persistence.h
     workspace/editor_workspace_persistence.cpp
-    preview/editor_ui_preview_layout.h
-    preview/editor_ui_preview_layout.cpp
-    preview/editor_ui_preview_capture.h
-    preview/editor_ui_preview_capture.cpp
-    preview/editor_ui_preview_scenarios.h
-    preview/editor_ui_preview_scenarios.cpp
-    preview/editor_ui_preview_asset_browser.h
-    preview/editor_ui_preview_asset_browser.cpp
-    preview/editor_ui_preview_work_tray.h
-    preview/editor_ui_preview_work_tray.cpp
-    preview/editor_ui_preview_animation.h
-    preview/editor_ui_preview_animation.cpp
-    preview/editor_ui_preview_profiler.h
-    preview/editor_ui_preview_profiler.cpp
-    preview/editor_ui_preview_material.h
-    preview/editor_ui_preview_material.cpp
-    preview/editor_ui_preview_viewport.h
-    preview/editor_ui_preview_viewport.cpp
-    preview/editor_ui_preview_scale.h
-    preview/editor_ui_preview_scale.cpp
-    preview/editor_ui_preview_status_bar.h
-    preview/editor_ui_preview_status_bar.cpp
-    preview/editor_ui_preview_typography.h
-    preview/editor_ui_preview_typography.cpp
-    preview/editor_ui_preview_docking.h
-    preview/editor_ui_preview_docking.cpp
-    preview/editor_ui_preview_session.h
-    preview/editor_ui_preview_session.cpp
-    preview/editor_ui_preview_workspace.h
-    preview/editor_ui_preview_workspace.cpp
-    preview/editor_ui_preview_surface.h
-    preview/editor_ui_preview_surface.cpp
     workbench/editor_workbench.h
     workbench/editor_workbench.cpp
     workbench/command/editor_command_router.h

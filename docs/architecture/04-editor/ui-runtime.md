@@ -21,10 +21,9 @@ standards:
 
 `duct_ui_runtime` 是每帧 UI service view 的 owner。它初始化并持有 `UiThemeRuntimeStore`、
 raster `UiIconRegistry`、UI texture policy 和 backend-owned icon/texture snapshots，
-然后借出 `UiDrawContext`。draw context 除只读 theme/icon/texture service 外，还借出当前
-generation 的字体 resolver 与 DPI scale；app adapter 可据此解析额外已烘焙字号的 opaque
-`UiFontBinding`，shared surface 和 DGUI 只消费该 binding，不接触 native atlas。正式产品 surface
-仍优先通过 theme font role 消费字体。runtime 不创建 native context、不运行
+然后借出 `UiDrawContext`。draw context 只暴露只读 theme/icon/texture service 与一份不可变的
+`UiScaleEnvironment`；它不暴露字体 resolver。所有 product surface 必须消费 theme 已解析的
+`UiFontBinding` role，不能自行请求字号或接触 native atlas。runtime 不创建 native context、不运行
 frame loop、不拥有 GPU texture 生命周期，也不决定产品页面或 workflow。
 
 ## 依赖
@@ -37,11 +36,13 @@ frame loop、不拥有 GPU texture 生命周期，也不决定产品页面或 wo
 
 ## 当前合同
 
-- `EditorUiRuntime::Initialize()` 要求 resolver、dpi、icon atlas 和 generated manifest 有效，
+- `EditorUiRuntime::Initialize()` 要求 resolver、scale environment、icon atlas 和 generated manifest 有效，
   解析正式 `EditorGraphite` tokens，并初始化 texture policy。缺 required role、非法 manifest、
   重复 role、零纹理句柄或不一致的预算返回 `Err`。
 - `CreateDrawContext()` 在 runtime 未初始化时返回 `Err`；成功值只借用 theme/icon/policy/
-  icon/texture snapshot，不能跨 frame 或跨 runtime 保存。
+  icon/texture snapshot 与当前 scale environment，不能跨 frame 或跨 runtime 保存。
+- `UiScaleEnvironment` 同时记录 platform framebuffer scale、用户/accessibility scale 和二者乘积
+  font raster scale。逻辑布局只使用 user scale；atlas 烘焙只使用 font raster scale。
 - `Reset()` 清空 runtime-owned 状态，不销毁 backend/native context、atlas 或 sampler。
 - `UiTextureHandle` 是 Duct-owned opaque packed handle；public runtime API 不暴露 `ImTextureID`。
 - `UiIconRegistry::Icon(EditorIconRole)` 只返回语义 role 对应的 texture handle、UV 和像素尺寸。
@@ -50,6 +51,8 @@ frame loop、不拥有 GPU texture 生命周期，也不决定产品页面或 wo
 ## 生命周期
 
 ```text
+EditorProductUiHost 解析 UiScaleEnvironment
+        ↓
 backend 创建 context/atlas/纹理
         ↓
 EditorUiRuntime.Initialize(resolver + atlas + policy)
@@ -61,9 +64,10 @@ DguiFrame::Begin(UiDrawContext)
 app/widget/surface 使用 DGUI
 ```
 
-backend teardown 或 DPI generation rebuild 前必须结束所有借用的 draw context；字体 resolver
-和 DPI scale 只在当前 runtime generation 内有效，DGUI 和 product surface 不得反向拥有 runtime
-或 backend。
+backend teardown 或 scale generation rebuild 前必须结束所有借用的 draw context；字体 binding
+与 scale environment 只在当前 runtime generation 内有效，DGUI 和 product surface 不得反向拥有
+runtime 或 backend。正式 Editor 与 Project Manager 共用 `EditorProductUiHost` 这一个 scale/font
+generation owner；render path、workbench、pane 和 surface 禁止再次查询 display scale。
 
 ## Multi-host 目标合同（planned）
 
@@ -71,7 +75,7 @@ backend teardown 或 DPI generation rebuild 前必须结束所有借用的 draw 
 theme/icon/font/texture service owner，不升级为 Window Host 或 dock owner。每个 host/pane frame snapshot
 借用当前 generation 的 opaque bindings，并使用 typed platform viewport 提供的 host-local DPI/focus facts。
 
-跨 monitor DPI rebuild 会使旧 generation 的 font/icon/texture binding 对所有 host 一并失效；产品必须在
+跨 monitor scale rebuild 会使旧 generation 的 font/icon/texture binding 对所有 host 一并失效；产品必须在
 下一份 owning frame snapshot 中重新解析，不能让 auxiliary host 继续使用主窗口 scale 或 stale binding。
 host 创建/关闭、supplemental presentation、dock persistence 与 fault recovery 分别属于
 Application/backend、DGUI dock runtime 和 Editor product runtime，均不得塞进 `EditorUiRuntime`。

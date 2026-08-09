@@ -76,14 +76,14 @@ TEST(EditorProductUiHost, InvalidDescriptorRemainsInvalidData) {
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
 }
 
-TEST(EditorProductUiHost, FormalEditorDescriptorRequiresMultiViewportWhileDefaultStaysDisabled) {
+TEST(EditorProductUiHost, FormalEditorDescriptorKeepsMultiViewportDisabledUntilRollout) {
     const auto defaultDesc = duct::editor::EditorProductUiHostDesc{};
     EXPECT_EQ(defaultDesc.backendOptions.multiViewportPolicy,
               duct::imgui_backend::MultiViewportPolicy::Disabled);
 
     const auto editorDesc = duct::editor::BuildFormalEditorProductUiHostDesc("shaders", 2);
     EXPECT_EQ(editorDesc.backendOptions.multiViewportPolicy,
-              duct::imgui_backend::MultiViewportPolicy::Required);
+              duct::imgui_backend::MultiViewportPolicy::Disabled);
     EXPECT_EQ(editorDesc.backendOptions.supplementalPresentMode, duct::rhi::PresentMode::Fifo);
     EXPECT_GT(editorDesc.backendOptions.multiViewportBudget.maxManagedAuxiliaryWindows, 0U);
     EXPECT_GT(editorDesc.backendOptions.multiViewportBudget.maxQueuedFaults, 0U);

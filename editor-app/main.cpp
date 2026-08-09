@@ -155,57 +155,6 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstr
             outArgs.engineResourceRoot = std::move(resourceRoot).Unwrap();
             continue;
         }
-        if (arg == DUCT_NATIVE_ARG("--editor-preview")) {
-            outArgs.editorUiPreview = true;
-            continue;
-        }
-        if (arg == DUCT_NATIVE_ARG("--editor-preview-scenario")) {
-            if (i + 1 >= argc) {
-                std::cerr << "--editor-preview-scenario requires an id\n";
-                return false;
-            }
-            auto scenarioText = ParseAsciiArgument(argv[++i]);
-            if (scenarioText.IsErr()) {
-                std::cerr << scenarioText.GetError().Message() << '\n';
-                return false;
-            }
-            auto scenario = duct::editor::ParseEditorUiPreviewScenario(scenarioText.Unwrap());
-            if (scenario.IsErr()) {
-                std::cerr << scenario.GetError().Message() << '\n';
-                return false;
-            }
-            outArgs.editorUiPreview = true;
-            outArgs.editorUiPreviewScenario = scenario.Unwrap();
-            continue;
-        }
-        if (arg == DUCT_NATIVE_ARG("--editor-preview-capture-output")) {
-            if (i + 1 >= argc) {
-                std::cerr << "--editor-preview-capture-output requires a path\n";
-                return false;
-            }
-            auto captureOutput = ParsePathArgument(argv[++i]);
-            if (captureOutput.IsErr()) {
-                std::cerr << captureOutput.GetError().Message() << '\n';
-                return false;
-            }
-            outArgs.editorUiPreview = true;
-            outArgs.editorUiPreviewCaptureOutput = std::move(captureOutput).Unwrap();
-            continue;
-        }
-        if (arg == DUCT_NATIVE_ARG("--editor-preview-capture-arm-file")) {
-            if (i + 1 >= argc) {
-                std::cerr << "--editor-preview-capture-arm-file requires a path\n";
-                return false;
-            }
-            auto armFile = ParsePathArgument(argv[++i]);
-            if (armFile.IsErr()) {
-                std::cerr << armFile.GetError().Message() << '\n';
-                return false;
-            }
-            outArgs.editorUiPreview = true;
-            outArgs.editorUiPreviewCaptureArmFile = std::move(armFile).Unwrap();
-            continue;
-        }
         if (arg == DUCT_NATIVE_ARG("--pm-visual-preview")) {
             outArgs.pmVisualPreview = true;
             continue;
@@ -260,13 +209,6 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstr
 #endif
         return false;
     }
-    if (outArgs.editorUiPreview &&
-        (outArgs.projectPath.has_value() || outArgs.pmVisualPreview ||
-         outArgs.pmVisualPreviewCaptureSync || outArgs.pmVisualPreviewTarget.has_value())) {
-        std::cerr << "--editor-preview cannot be combined with project or Project Manager preview "
-                     "arguments\n";
-        return false;
-    }
     return true;
 }
 
@@ -290,15 +232,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    duct::Result<void> result =
-        launchArgs.editorUiPreview
-            ? duct::editor::RunEditorUiPreview(duct::editor::EditorUiPreviewLaunchDesc{
-                  .engineResourceRoot = launchArgs.engineResourceRoot,
-                  .scenario = launchArgs.editorUiPreviewScenario,
-                  .visualCaptureOutput = launchArgs.editorUiPreviewCaptureOutput,
-                  .visualCaptureArmFile = launchArgs.editorUiPreviewCaptureArmFile,
-              })
-            : duct::editor::RunEditorBootstrap(launchArgs);
+    duct::Result<void> result = duct::editor::RunEditorBootstrap(launchArgs);
     if (result.IsErr()) {
         std::cerr << "Editor exited with error: " << result.GetError().Message() << '\n';
         return 1;

@@ -20,8 +20,8 @@ standards:
 ## 职责
 
 `duct_ui_theme` 是唯一的 Editor 主题 token、字体语义和 icon-role 所有者。正式产品的
-`EditorGraphite` source tokens 是唯一视觉数据源；Editor、Project Manager、开发 fixture 和截图工具
-都只能原样消费这份 source，不得再叠加 preview-only palette、局部主题覆盖或从历史截图反推颜色。
+`EditorGraphite` source tokens 是唯一视觉数据源；Editor、Project Manager 和开发工具
+都只能原样消费这份 source，不得再叠加 surface-private palette、局部主题覆盖或从历史截图反推颜色。
 模块输出 Duct-owned source/runtime tokens；不负责创建 native context、不绘制控件、不上传纹理。
 
 ## 依赖与边界
@@ -36,8 +36,12 @@ standards:
 
 - `UiThemeId::EditorGraphite`、`UiColorRole`、`UiMetricRole`、`UiFontRole` 和
   `UiFontBinding` 是唯一公共主题 API。
-- `ResolveThemeTokens()` 解析 dpi-scaled runtime tokens；字体、字号、role 越界和空
+- `ResolveThemeTokens()` 用 user scale 解析逻辑 metric/font size，并用 font raster scale 请求
+  backend atlas binding；字体、字号、role 越界和空
   resolver 均显式返回 `Result` 错误，不使用默认主题或静默 fallback。
+- `MakeEditorGraphiteSource()` 是字体 family/style/size 的唯一 authoring owner；backend font atlas
+  从同一 source 枚举并烘焙资产。Project Manager、Editor style sheet、pane 和 widget 只能引用
+  `UiFontRole`，不得持有 resolver、创建私有 `UiFontSpec` 或覆写 binding size。
 - `UiThemeRuntimeStore` 只拥有当前运行时 token；`Reset()` 不触碰 backend/native style。
 - `generated/editor_icon_roles.generated.h` 的 role namespace 是 `ui_theme`，生成来源和
   hash 由 `tools/ui_icon_atlas/build_editor_icon_atlas.py` 校验。
@@ -56,4 +60,5 @@ standards:
 绑到第三方类型上。旧 preview-only theme id、preview theme override、旧 `imgui_theme` target、旧
 `EditorTheme*` API 和旧 gallery 主题均已删除，不得重新引入兼容别名。历史 preview/Project Manager
 PNG 不是产品视觉合同，也不得作为 code review 或实现输入；视觉修改以本文件的语义和
-`MakeEditorGraphiteSource()` 的 token contract 为准，再通过正式产品路径人工验收。
+`MakeEditorGraphiteSource()` 的 token contract 为准，再通过正式产品路径人工验收。旧 Editor preview
+运行入口与第二套 top-level surface 已删除；只允许正式 Editor product route 生成 Editor UI。

@@ -48,7 +48,9 @@ auto BuildFormalEditorProductUiHostDesc(std::string shaderDir, std::uint32_t fra
         .framesInFlight = framesInFlight,
         .ownerName = "EditorRenderPath",
     };
-    desc.backendOptions.multiViewportPolicy = imgui_backend::MultiViewportPolicy::Required;
+    // Keep auxiliary native windows behind the explicit multi-window rollout. Enabling Required
+    // here makes every formal Editor session enter an unfinished presentation path.
+    desc.backendOptions.multiViewportPolicy = imgui_backend::MultiViewportPolicy::Disabled;
     desc.backendOptions.supplementalPresentMode = rhi::PresentMode::Fifo;
     return desc;
 }
@@ -68,10 +70,13 @@ auto EditorProductUiHost::Initialize(app::EngineContext& engine,
                                      std::string(StateName(state_)),
                                  duct::ErrorSubsystem::Editor);
     }
-    if (desc.shaderDir.empty() || desc.ownerName.empty() || desc.framesInFlight == 0) {
+    if (desc.shaderDir.empty() || desc.ownerName.empty() || desc.framesInFlight == 0 ||
+        !std::isfinite(desc.initialUserScale) || desc.initialUserScale <= 0.0F ||
+        desc.initialUserScale > 8.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorProductUiHost::Initialize requires shaderDir, ownerName, and framesInFlight",
+            "EditorProductUiHost::Initialize requires shaderDir, ownerName, framesInFlight, and "
+            "an initial user scale in (0,8]",
             duct::ErrorSubsystem::Editor);
     }
 
@@ -80,7 +85,7 @@ auto EditorProductUiHost::Initialize(app::EngineContext& engine,
     if (initialized.IsErr()) {
         RollbackPartialGeneration();
         desc_ = EditorProductUiHostDesc{};
-        requestedDpiScale_ = 0.0F;
+        requestedScaleEnvironment_.reset();
         state_ = EditorUiHostState::Cold;
         return initialized;
     }
@@ -183,7 +188,7 @@ auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Resul
         return Result<void>::Err(std::move(failure));
     }
     auto resizePresentation =
-        resizeController_.DrawPresentation(dguiFrame.Unwrap().get(), dpiScale_);
+        resizeController_.DrawPresentation(dguiFrame.Unwrap().get(), scaleEnvironment_.userScale);
     if (resizePresentation.IsErr()) {
         Error failure = std::move(resizePresentation).TakeError();
         auto aborted = session.Abort();
@@ -556,37 +561,61 @@ auto EditorProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiI
     return backend.Unwrap()->InputCaptureState();
 }
 
-auto EditorProductUiHost::RequestDpiRebuild(float newDpiScale) -> Result<void> {
+auto EditorProductUiHost::ResolveScaleEnvironment(platform::Window& window, float userScale) const
+    -> Result<ui_runtime::UiScaleEnvironment> {
+    auto framebufferScale = window.GetDisplayScale();
+    if (framebufferScale.IsErr()) {
+        return duct::PropagateError(std::move(framebufferScale).TakeError(),
+                                    "EditorProductUiHost framebuffer scale");
+    }
+    return ui_runtime::MakeUiScaleEnvironment(framebufferScale.Unwrap(), userScale);
+}
+
+auto EditorProductUiHost::WouldScaleChange(platform::Window& window, float userScale) const
+    -> Result<bool> {
+    if (!generationLive_) {
+        return Result<bool>::Err(ErrorCode::NotInitialized,
+                                 "EditorProductUiHost has no live scale generation",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto requested = ResolveScaleEnvironment(window, userScale);
+    if (requested.IsErr()) {
+        return Result<bool>::Err(std::move(requested).TakeError());
+    }
+    const auto& value = requested.Unwrap();
+    return Result<bool>::Ok(std::abs(value.framebufferScale - scaleEnvironment_.framebufferScale) >
+                                0.01F ||
+                            std::abs(value.userScale - scaleEnvironment_.userScale) > 0.01F);
+}
+
+auto EditorProductUiHost::RequestScaleRebuild(platform::Window& window, float userScale)
+    -> Result<void> {
     if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
-            "EditorProductUiHost::RequestDpiRebuild requires Ready state without finalized frame",
+            "EditorProductUiHost::RequestScaleRebuild requires Ready state without finalized frame",
             duct::ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(newDpiScale) || newDpiScale <= 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorProductUiHost::RequestDpiRebuild requires finite DPI",
-                                 duct::ErrorSubsystem::Editor);
+    auto requested = ResolveScaleEnvironment(window, userScale);
+    if (requested.IsErr()) {
+        return Result<void>::Err(std::move(requested).TakeError());
     }
-    requestedDpiScale_ = newDpiScale;
+    requestedScaleEnvironment_ = requested.Unwrap();
     state_ = EditorUiHostState::RebuildPending;
     return Result<void>::Ok();
 }
 
-auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine, float dpiScale)
-    -> Result<void> {
+auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine) -> Result<void> {
     if (state_ != EditorUiHostState::RebuildPending || finalizedFrame_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::RebuildAfterDrain requires RebuildPending "
                                  "without finalized frame",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(dpiScale) || dpiScale <= 0.0F ||
-        (requestedDpiScale_ > 0.0F && std::abs(requestedDpiScale_ - dpiScale) > 0.01F)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorProductUiHost::RebuildAfterDrain DPI does not match request",
-            duct::ErrorSubsystem::Editor);
+    if (!requestedScaleEnvironment_.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorProductUiHost rebuild has no requested scale environment",
+                                 duct::ErrorSubsystem::Editor);
     }
     if (engine.rhiDevice == nullptr || engine.window == nullptr) {
         return Result<void>::Err(ErrorCode::NotInitialized,
@@ -600,11 +629,11 @@ auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine, float dp
     auto initialized = InitializeGeneration(engine);
     if (initialized.IsErr()) {
         RollbackPartialGeneration();
-        requestedDpiScale_ = 0.0F;
+        requestedScaleEnvironment_.reset();
         TransitionToFailed();
         return initialized;
     }
-    requestedDpiScale_ = 0.0F;
+    requestedScaleEnvironment_.reset();
     state_ = EditorUiHostState::Ready;
     return Result<void>::Ok();
 }
@@ -638,8 +667,9 @@ auto EditorProductUiHost::State() const noexcept -> EditorUiHostState {
     return state_;
 }
 
-auto EditorProductUiHost::DpiScale() const noexcept -> float {
-    return dpiScale_;
+auto EditorProductUiHost::ScaleEnvironment() const noexcept
+    -> const ui_runtime::UiScaleEnvironment& {
+    return scaleEnvironment_;
 }
 
 auto EditorProductUiHost::HasLiveGeneration() const noexcept -> bool {
@@ -664,10 +694,20 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
         backend_ = std::make_unique<imgui_backend::ImGuiBackend>();
     }
 
-    auto backendInfo = InitializeEditorProductUiBackend(
-        *backend_, engine, desc_.framesInFlight, desc_.shaderDir, desc_.ownerName,
-        desc_.backendOptions,
-        requestedDpiScale_ > 0.0F ? requestedDpiScale_ : desc_.initialDpiScale);
+    ui_runtime::UiScaleEnvironment requestedScale;
+    if (requestedScaleEnvironment_.has_value()) {
+        requestedScale = *requestedScaleEnvironment_;
+    } else {
+        auto initialScale = ResolveScaleEnvironment(*engine.window, desc_.initialUserScale);
+        if (initialScale.IsErr()) {
+            return Result<void>::Err(std::move(initialScale).TakeError());
+        }
+        requestedScale = initialScale.Unwrap();
+    }
+
+    auto backendInfo =
+        InitializeEditorProductUiBackend(*backend_, engine, desc_.framesInFlight, desc_.shaderDir,
+                                         desc_.ownerName, desc_.backendOptions, requestedScale);
     if (backendInfo.IsErr()) {
         return Result<void>::Err(std::move(backendInfo).TakeError());
     }
@@ -678,7 +718,7 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
         .iconAtlases = info.iconAtlases,
         .iconManifest = ui_runtime::GeneratedEditorIconManifest(),
         .texturePolicy = info.texturePolicy,
-        .dpiScale = info.dpiScale,
+        .scale = info.scale,
     };
     auto runtime = uiRuntime_.Initialize(runtimeDesc);
     if (runtime.IsErr()) {
@@ -693,7 +733,7 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
         backend_->Shutdown();
         return duct::PropagateError(std::move(resize).TakeError(), "EditorProductUiHost resize");
     }
-    dpiScale_ = info.dpiScale;
+    scaleEnvironment_ = info.scale;
     generationLive_ = true;
     return Result<void>::Ok();
 }
@@ -709,7 +749,7 @@ auto EditorProductUiHost::DestroyGenerationAfterDrain() -> Result<void> {
     dguiRuntime_.Reset();
     uiRuntime_.Reset();
     finalizedFrame_.reset();
-    dpiScale_ = 1.0F;
+    scaleEnvironment_ = {};
     generationLive_ = false;
     return Result<void>::Ok();
 }
@@ -722,7 +762,7 @@ void EditorProductUiHost::RollbackPartialGeneration() noexcept {
     dguiRuntime_.Reset();
     uiRuntime_.Reset();
     finalizedFrame_.reset();
-    dpiScale_ = 1.0F;
+    scaleEnvironment_ = {};
     generationLive_ = false;
 }
 

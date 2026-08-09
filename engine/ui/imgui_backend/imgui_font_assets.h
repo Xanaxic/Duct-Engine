@@ -26,7 +26,7 @@ struct UiFontAssetDesc {
     UiFontGlyphCoverage glyphCoverage = UiFontGlyphCoverage::DefaultLatin;
 };
 
-[[nodiscard]] auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
+[[nodiscard]] auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float fontRasterScale)
     -> Result<std::vector<UiFontAssetDesc>>;
 
 } // namespace duct::imgui_backend

@@ -2,6 +2,7 @@
 
 #include "editor-app/app/workbench/document/editor_dirty_document_state.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
+#include "editor-app/app/workspace/editor_workspace_persistence.h"
 
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
@@ -9,6 +10,7 @@
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_services.h"
+#include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -50,10 +52,7 @@ enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
     DiscardTransientState,
 };
 
-struct EditorWorkbenchDesc {
-    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::PreviewGraphite;
-    float dpiScale = 1.0F;
-};
+struct EditorWorkbenchDesc {};
 
 struct EditorFrameDesc {
     dgui::DguiFrame* dguiFrame = nullptr;
@@ -97,12 +96,11 @@ class EditorWorkbench {
 
     /// Capture live dock placement and panel visibility before the active DGUI
     /// generation is destroyed. This is memory-only and never reloads disk.
-    [[nodiscard]] auto CaptureLayoutSnapshot() const
-        -> Result<editor_framework::EditorLayoutSnapshot>;
+    [[nodiscard]] auto CaptureLayoutSnapshot() const -> Result<EditorWorkspaceLayoutBundle>;
 
     /// Restore a previously captured layout after a new DGUI generation has
     /// been initialized and made current.
-    [[nodiscard]] auto RestoreLayoutSnapshot(const editor_framework::EditorLayoutSnapshot& snapshot)
+    [[nodiscard]] auto RestoreLayoutSnapshot(const EditorWorkspaceLayoutBundle& snapshot)
         -> Result<void>;
 
     [[nodiscard]] auto PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
@@ -134,6 +132,8 @@ class EditorWorkbench {
 
     [[nodiscard]] auto PendingDocumentAction() const noexcept
         -> const std::optional<EditorPendingDocumentActionState>&;
+
+    [[nodiscard]] auto UiScaleChoice() const -> Result<EditorUiScaleChoice>;
 
     void Shutdown(app::EngineContext& engine, EditorWorkbenchShutdownPolicy policy) noexcept;
 

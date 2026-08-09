@@ -113,33 +113,32 @@ auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> UiSrgb8Col
                         LinearChannelToSrgb8(linear.z), linear.w};
 }
 
-auto MakePreviewGraphiteSource() -> UiThemeSourceTokens {
+auto MakeEditorGraphiteSource() -> UiThemeSourceTokens {
     using C = UiColorRole;
     using M = UiMetricRole;
     using F = UiFontRole;
 
     UiThemeSourceTokens tokens{};
 
-    // Values confirmed from the approved fake preview baseline.  Text/status
-    // values remain explicit source tokens so the ledger can update them
-    // without changing any consumer contract.
-    SourceColor(tokens, C::SurfaceChrome, 0x13, 0x13, 0x12);
-    SourceColor(tokens, C::SurfaceCanvas, 0x16, 0x16, 0x16);
-    SourceColor(tokens, C::SurfacePanel, 0x1B, 0x1B, 0x1B);
-    SourceColor(tokens, C::SurfaceToolbar, 0x18, 0x18, 0x18);
-    SourceColor(tokens, C::SurfaceRaised, 0x1F, 0x1F, 0x1F);
-    SourceColor(tokens, C::SurfaceRaisedHover, 0x25, 0x25, 0x25);
-    SourceColor(tokens, C::SurfaceControl, 0x26, 0x26, 0x26);
-    SourceColor(tokens, C::SurfaceControlHover, 0x2E, 0x2E, 0x2E);
-    SourceColor(tokens, C::SurfaceInset, 0x14, 0x14, 0x14);
-    SourceColor(tokens, C::SurfacePreview, 0x19, 0x19, 0x19);
-    SourceColor(tokens, C::SurfaceThumbnail, 0x27, 0x27, 0x27);
-    SourceColor(tokens, C::Border, 0x33, 0x33, 0x33);
-    SourceColor(tokens, C::BorderStrong, 0x42, 0x42, 0x42);
+    // Formal Editor design tokens are the only visual source of truth. Preview and
+    // capture routes consume this source unchanged and have no theme override.
+    SourceColor(tokens, C::SurfaceChrome, 0x12, 0x12, 0x12);
+    SourceColor(tokens, C::SurfaceCanvas, 0x14, 0x14, 0x14);
+    SourceColor(tokens, C::SurfacePanel, 0x20, 0x20, 0x20);
+    SourceColor(tokens, C::SurfaceToolbar, 0x1C, 0x1C, 0x1C);
+    SourceColor(tokens, C::SurfaceRaised, 0x26, 0x26, 0x26);
+    SourceColor(tokens, C::SurfaceRaisedHover, 0x34, 0x34, 0x34);
+    SourceColor(tokens, C::SurfaceControl, 0x20, 0x20, 0x20);
+    SourceColor(tokens, C::SurfaceControlHover, 0x2A, 0x2A, 0x2A);
+    SourceColor(tokens, C::SurfaceInset, 0x17, 0x17, 0x17);
+    SourceColor(tokens, C::SurfacePreview, 0x1A, 0x1A, 0x1A);
+    SourceColor(tokens, C::SurfaceThumbnail, 0x2E, 0x2E, 0x2E);
+    SourceColor(tokens, C::Border, 0x38, 0x38, 0x38);
+    SourceColor(tokens, C::BorderStrong, 0x50, 0x50, 0x50);
 
-    SourceColor(tokens, C::TextPrimary, 0xDC, 0xE1, 0xDF);
-    SourceColor(tokens, C::TextSecondary, 0xA1, 0xAA, 0xA7);
-    SourceColor(tokens, C::TextDisabled, 0x5F, 0x66, 0x64);
+    SourceColor(tokens, C::TextPrimary, 0xD0, 0xD0, 0xD0);
+    SourceColor(tokens, C::TextSecondary, 0xA8, 0xA8, 0xA8);
+    SourceColor(tokens, C::TextDisabled, 0x78, 0x78, 0x78);
     SourceColor(tokens, C::TextOnAccent, 0xFF, 0xFF, 0xFF);
     SourceColor(tokens, C::Accent, 0xF5, 0x80, 0x20);
     SourceColor(tokens, C::AccentHovered, 0xFF, 0x9A, 0x3D);
@@ -163,25 +162,25 @@ auto MakePreviewGraphiteSource() -> UiThemeSourceTokens {
 
     SourceColor(tokens, C::ScrollbarBackground, 0x0B, 0x0B, 0x0B);
     SourceColor(tokens, C::ScrollbarTrack, 0x20, 0x20, 0x20);
-    SourceColor(tokens, C::ScrollbarGrab, 0x3D, 0x2E, 0x1E);
-    SourceColor(tokens, C::ScrollbarGrabHovered, 0x5B, 0x3B, 0x19);
+    SourceColor(tokens, C::ScrollbarGrab, 0x46, 0x46, 0x46);
+    SourceColor(tokens, C::ScrollbarGrabHovered, 0x5C, 0x5C, 0x5C);
     SourceColor(tokens, C::SurfaceActive, 0x22, 0x22, 0x22);
-    SourceColor(tokens, C::SurfaceSelected, 0x2D, 0x22, 0x18);
-    SourceColor(tokens, C::SurfacePopup, 0x1F, 0x1F, 0x1F);
-    SourceColor(tokens, C::SurfacePopupBorder, 0x3E, 0x3E, 0x3E);
-    SourceColor(tokens, C::SurfaceSearch, 0x14, 0x14, 0x14);
-    SourceColor(tokens, C::SurfacePathField, 0x17, 0x17, 0x17);
-    SourceColor(tokens, C::SurfaceMetadata, 0x19, 0x19, 0x19);
-    SourceColor(tokens, C::SurfaceModal, 0x1B, 0x1B, 0x1B);
-    SourceColor(tokens, C::SurfaceModalHeader, 0x16, 0x16, 0x16);
-    SourceColor(tokens, C::SurfaceModalFooter, 0x18, 0x18, 0x18);
-    SourceColor(tokens, C::SurfaceModalSidebar, 0x12, 0x12, 0x12);
+    SourceColor(tokens, C::SurfaceSelected, 0x33, 0x38, 0x3F);
+    SourceColor(tokens, C::SurfacePopup, 0x24, 0x24, 0x24);
+    SourceColor(tokens, C::SurfacePopupBorder, 0x50, 0x50, 0x50);
+    SourceColor(tokens, C::SurfaceSearch, 0x18, 0x18, 0x18);
+    SourceColor(tokens, C::SurfacePathField, 0x18, 0x18, 0x18);
+    SourceColor(tokens, C::SurfaceMetadata, 0x18, 0x18, 0x18);
+    SourceColor(tokens, C::SurfaceModal, 0x20, 0x20, 0x20);
+    SourceColor(tokens, C::SurfaceModalHeader, 0x1C, 0x1C, 0x1C);
+    SourceColor(tokens, C::SurfaceModalFooter, 0x1C, 0x1C, 0x1C);
+    SourceColor(tokens, C::SurfaceModalSidebar, 0x14, 0x14, 0x14);
     SourceColor(tokens, C::SurfaceModalSidebarInset, 0x0B, 0x0B, 0x0B);
-    SourceColor(tokens, C::SurfaceModalAccent, 0x43, 0x32, 0x20);
-    SourceColor(tokens, C::SurfaceModalAccentHovered, 0x5B, 0x3B, 0x19);
+    SourceColor(tokens, C::SurfaceModalAccent, 0x33, 0x38, 0x3F);
+    SourceColor(tokens, C::SurfaceModalAccentHovered, 0x41, 0x48, 0x51);
     SourceColor(tokens, C::SurfaceStatusBar, 0x14, 0x14, 0x14);
     SourceColor(tokens, C::NavigationShadow, 0x06, 0x06, 0x06);
-    SourceColor(tokens, C::Divider, 0x2D, 0x2D, 0x2D);
+    SourceColor(tokens, C::Divider, 0x32, 0x32, 0x32);
     SourceColor(tokens, C::OverlayTransparent, 0x00, 0x00, 0x00, 0.0F);
     SourceColor(tokens, C::OverlayDim, 0x00, 0x00, 0x00, 0.588F);
     SourceColor(tokens, C::TabInactive, 0x2A, 0x2A, 0x2A, 0.55F);
@@ -227,6 +226,11 @@ auto MakePreviewGraphiteSource() -> UiThemeSourceTokens {
     tokens.fonts[static_cast<std::size_t>(F::Ui)] = {"Inter", "Regular", 19.0F};
     tokens.fonts[static_cast<std::size_t>(F::Small)] = {"Inter", "Regular", 14.0F};
     tokens.fonts[static_cast<std::size_t>(F::Mono)] = {"JetBrains Mono", "Regular", 13.0F};
+    tokens.fonts[static_cast<std::size_t>(F::ChromeTitle)] = {"Inter", "Regular", 13.0F};
+    tokens.fonts[static_cast<std::size_t>(F::PanelTitle)] = {"Inter", "Regular", 12.0F};
+    tokens.fonts[static_cast<std::size_t>(F::PanelTitleStrong)] = {"Inter", "SemiBold", 12.0F};
+    tokens.fonts[static_cast<std::size_t>(F::Body)] = {"Inter", "Regular", 11.0F};
+    tokens.fonts[static_cast<std::size_t>(F::Annotation)] = {"Inter", "Regular", 10.0F};
     tokens.disabledAlpha = 0.55F;
     tokens.modalDimOpacity = 0.68F;
     return tokens;
@@ -234,19 +238,21 @@ auto MakePreviewGraphiteSource() -> UiThemeSourceTokens {
 
 auto MakeThemeSource(UiThemeId id) -> Result<UiThemeSourceTokens> {
     switch (id) {
-    case UiThemeId::PreviewGraphite:
-        return Result<UiThemeSourceTokens>::Ok(MakePreviewGraphiteSource());
+    case UiThemeId::EditorGraphite:
+        return Result<UiThemeSourceTokens>::Ok(MakeEditorGraphiteSource());
     }
     return Result<UiThemeSourceTokens>::Err(
         ErrorCode::InvalidData, "MakeThemeSource: unknown UiThemeId", duct::ErrorSubsystem::Editor);
 }
 
-auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts, float dpiScale)
-    -> Result<UiThemeRuntimeTokens> {
-    if (!std::isfinite(dpiScale) || dpiScale <= 0.0F || dpiScale > 8.0F) {
-        return Result<UiThemeRuntimeTokens>::Err(ErrorCode::InvalidData,
-                                                 "ResolveThemeTokens: dpiScale must be in (0,8]",
-                                                 duct::ErrorSubsystem::Editor);
+auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts, float userScale,
+                        float fontRasterScale) -> Result<UiThemeRuntimeTokens> {
+    if (!std::isfinite(userScale) || userScale <= 0.0F || userScale > 8.0F ||
+        !std::isfinite(fontRasterScale) || fontRasterScale <= 0.0F || fontRasterScale > 8.0F) {
+        return Result<UiThemeRuntimeTokens>::Err(
+            ErrorCode::InvalidData,
+            "ResolveThemeTokens: user and font raster scales must be in (0,8]",
+            duct::ErrorSubsystem::Editor);
     }
     auto valid = ValidateSource(source);
     if (valid.IsErr()) {
@@ -259,14 +265,14 @@ auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& font
         runtime.colors[i] = MakeLinearColorFromSrgb8(color.r, color.g, color.b, color.a);
     }
     for (std::size_t i = 0; i < source.metrics.size(); ++i) {
-        runtime.metrics[i] = source.metrics[i] * dpiScale;
+        runtime.metrics[i] = source.metrics[i] * userScale;
     }
     runtime.disabledAlpha = source.disabledAlpha;
     runtime.modalDimOpacity = source.modalDimOpacity;
 
     for (std::size_t i = 0; i < source.fonts.size(); ++i) {
         UiFontSpec request = source.fonts[i];
-        request.sizePx *= dpiScale;
+        request.sizePx *= fontRasterScale;
         auto resolved = fonts.ResolveFont(request);
         if (resolved.IsErr()) {
             return duct::PropagateError(std::move(resolved).TakeError(),
@@ -280,6 +286,7 @@ auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& font
                 duct::ErrorSubsystem::Editor);
         }
         runtime.fonts[i] = binding;
+        runtime.fonts[i].sizePx = source.fonts[i].sizePx * userScale;
     }
     return Result<UiThemeRuntimeTokens>::Ok(runtime);
 }
