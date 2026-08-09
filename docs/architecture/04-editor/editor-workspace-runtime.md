@@ -2,7 +2,7 @@
 id: editor-workspace-runtime
 layer: 12
 title: Editor Workspace Runtime
-status: planned
+status: v0
 group: tools
 cmake_targets: []
 depends_on: [core, editor-framework, editor-widgets, dgui, ui-runtime, editor-window-hosts]
@@ -39,22 +39,30 @@ EditorRenderPath
 
 ## 当前源码基线
 
-本文件描述目标合同，不代表它已经实现。当前真实路径仍为：
+首批 primary Scene workspace product runtime 已实现。当前真实路径为：
 
 ```text
 EditorRenderPath
-  -> EditorWorkbench::Draw
-  -> EditorShell::Draw
-  -> DguiDockLayoutService v1
-  -> EditorPanelRegistry / IEditorPanel
+  -> EditorWorkbench (domain frame + owning snapshot + style)
+  -> EditorProductSurface::Draw
+  -> DguiDockRuntime host/pane scopes
+  -> pane-local editor surfaces
+  -> UI finalization
+  -> EditorProductSurface::Commit / AbortFrame
 ```
 
-当前 `EditorProductUiBackend` 明确使用 `MultiViewportPolicy::Disabled`。dev-only
+当前实现覆盖 primary Scene workspace、pane catalog/topology、Context Deck/Work Tray fold、versioned
+layout bundle、deterministic preset、真实 hierarchy/inspector/viewport projection/dispatch，以及显式
+Draw/Commit/Abort 状态机。`EditorProductUiBackend` 明确使用 `MultiViewportPolicy::Disabled`；辅助
+Workspace/Tool window 的原子 move、supplemental presentation、per-monitor DPI 与恢复合同仍是后续 rollout。
+dev-only
 `--editor-preview` 路径则通过一份绝对 `EditorWorkspaceLayout` 和
-`EditorWorkspaceSurface` variant 组合批准视觉。它们是迁移 oracle 与临时组合边界，不是最终产品 root。
+`EditorWorkspaceSurface` variant 提供确定性 fixture。它们只是开发交互/截图工具与临时组合边界，
+不拥有 palette，不是迁移 oracle，也不是最终产品 root。
 
-必须保留的现有资产是 pane 内部的视觉代码、typed model/intent、DGUI primitive、主题角色、图标角色和
-exact-RGBA baseline；必须淘汰的是绝对页面布局和 Preview fixture 作为顶层产品状态的做法。
+必须保留的现有资产是 pane 内部的 typed model/intent、DGUI primitive、主题角色、图标角色和经当前
+产品验收确认的实现；必须淘汰的是绝对页面布局、Preview fixture 作为顶层产品状态，以及历史截图作为
+视觉真值的做法。
 
 ## 所有权划分
 
@@ -78,7 +86,8 @@ splitter preference、modal 和 focus。document dirty、selection、transform�
 
 Pane 是 dock tree 的叶内容。Scene 初始 catalog 至少包含 Toolbox、Scene Viewport、Hierarchy、
 Inspector、Asset Browser、Console、Output Log。Materials、Animation、Profiler 的现有单页 surface
-在迁移时拆成 pane-local surface，但其批准的内部视觉算法不得照截图重写。
+在迁移时拆成 pane-local surface；视觉只从 `EditorGraphite` 语义 token 和当前 surface contract 产生，
+不得照历史截图重写。
 
 Scene Context Bar 是 Workspace 固定区域，随整个 Scene Workspace 移动；Tool Rail 与 Context Deck
 共同组成一个 Toolbox Pane；Viewport toolbar/HUD 属于 Viewport Pane。
@@ -124,9 +133,10 @@ Workspace Host 在 chrome/workspace bar 下先绘制连续 backdrop；DGUI 只�
 pane-local surface 在各自 content rect 内绘制。backdrop 必须在 pane 外缘、4 px pane gap、splitter gap、
 空 Documents drop target 和 detached host 周围可见。
 
-迁移以现有代码为实现真值，以 approved screenshot/exact pixel+PNG hash matrix 为验收真值。Dock runtime
-只替换 geometry/host ownership，不得依据旧 Editor 截图重画 pane。当前 Object 选中等视觉状态必须继续由
-现有 theme role、widget/surface 和几何代码产生。
+视觉数据的唯一真值是 `MakeEditorGraphiteSource()` 与 `ui-theme.md` 的语义映射；Dock runtime 只替换
+geometry/host ownership，不得依据旧 Editor 或 preview 截图重画 pane。当前 Object 选中等视觉状态必须由
+theme role、widget/surface 和几何代码产生，并在正式产品路径上人工验收。截图只能记录本次运行证据，
+不能成为下一次实现的输入。
 
 ## 持久化与恢复
 
@@ -142,20 +152,21 @@ topology。
 
 ## 迁移边界
 
-下列当前合同只作为 visual comparison bridge，pane migration 完成后删除：
+下列旧绝对布局合同只作为 dev fixture bridge，pane migration 完成后删除：
 
 - `EditorWorkspaceSurface`；
 - `EditorSceneWorkspaceSurface`；
 - `EditorWorkspaceLayout`；
 - `EditorWorkTrayRegionSurface`；
-- `EditorUiPreviewSession` product-style owner 与 Preview-only runtime route。
+- `EditorUiPreviewSession` fixture state owner 与 Preview-only runtime route。
 
-正式切换前，默认 Editor 仍走旧 `EditorWorkbench`/`EditorShell`；Preview fixture 不得冒充真实服务。
+默认 Editor 已走 `EditorWorkbench -> EditorProductSurface`；legacy `EditorShell` 仍编译供清理前兼容测试，
+但不得重新接回产品绘制入口。Preview fixture 不得冒充真实服务。
 
 ## 验证
 
-- `tools/ui_visual/editor_ui_preview_visual_matrix.json` 的 `contract_scenarios` 是后续批次统一的视觉和
-  交互证据目录；未实现状态必须标记 `planned`，不能伪造 baseline。
-- 每次 pane extraction 继续执行现有 25 场景 exact pixel / PNG SHA gate。
+- `unit/ui_theme` 锁定 `EditorGraphite` source 值和 selection/scrollbar 语义；DGUI/widget tests 锁定
+  role 映射、geometry 与 interaction contract。
+- dev fixture 可用于复现交互和捕获当次证据，但没有 checked-in exact-pixel/PNG-hash gate。
 - reducer、dock topology、host lifecycle、persistence、current-frame viewport geometry 和真实 product
   entry path 分别需要 unit/integration/manual evidence，单独 surface build 不证明架构闭合。

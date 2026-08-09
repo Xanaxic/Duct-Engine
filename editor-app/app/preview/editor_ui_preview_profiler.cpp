@@ -18,8 +18,9 @@ namespace {
 constexpr std::uint64_t kFirstFrame = 1190;
 constexpr std::size_t kFrameCount = 48;
 
-// Approved Preview fixture data is explicit so the visual oracle is independent of the platform
-// math library. Product profiling samples must come from the real profiler owner instead.
+// Deterministic fixture data is explicit so interaction/capture reproduction is
+// platform-independent math library. Product profiling samples must come from the real profiler
+// owner instead.
 constexpr std::array<float, kFrameCount> kApprovedFrameFixture{
     0x1.851eb8p-2F, 0x1.18d1dep-1F, 0x1.23f1c8p-1F, 0x1.f9b316p-2F, 0x1.e5124cp-2F, 0x1.104762p-1F,
     0x1.0dc4d8p-1F, 0x1.8117d0p-2F, 0x1.942a44p-3F, 0x1.42837cp-3F, 0x1.f76278p-3F, 0x1.388406p-2F,

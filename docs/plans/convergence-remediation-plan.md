@@ -828,10 +828,9 @@ draw/result 签名未改变。
 
 ### 8.7 边界情况与停止条件
 
-- 步骤 2/3 造成**任何未经审查的视觉变化** → 是 bug。DGUI 单测 + Project Manager 视觉基线
-  （`tools/tests/test_project_manager_visual_baselines.py`）是保护。CV-5 fresh capture 发现 4 个
-  maximized template 场景的旧批准图仍是过大的三列缩略图；用户明确裁决当前紧凑五列为正确，
-  因此只重批这 4 个 100% DPI 文件，其余 29 个 fresh 100% DPI 场景逐像素不变。
+- 步骤 2/3 造成**任何未经审查的视觉变化** → 是 bug。当前保护由 `EditorGraphite` token、DGUI/widget
+  contract tests 与正式产品人工验收组成；历史 Project Manager/Editor preview PNG 已因会反向误导
+  产品样式而删除，不得恢复为 golden-image source。
 - 若步骤 3 发现某个交互状态无法脱离 ImGui item 状态机（例如依赖 ImGui 内部的 active id 传播）→ **停止并把该项标为"已知锁定"**，不要为它自建一套并行状态机。
 - 若步骤 4 发现某个"看起来不可失败"的调用仍承担 frame/window/font/texture/geometry 校验 → 保留 `Result`，不得降级为 assertion、silent no-op 或默认值。
 - **停止条件**：若步骤 1 的点名过程发现 ImGui 依赖数量或性质与 §8.3 显著不符（代码已变化）→ 停止，重新统计后更新本节再继续。
@@ -839,10 +838,8 @@ draw/result 签名未改变。
 ### 8.8 测试与验证
 
 1. DGUI 现有单测全绿，行为合同不变。
-2. Project Manager 批准 corpus 通过
-   `pytest tools/tests/test_project_manager_visual_baselines.py`；100% DPI fresh capture 中 29 个
-   场景 exact RGBA 不变，4 个 maximized template 场景按用户视觉裁决更新。当前物理显示器为
-   100% DPI，150% capture 被脚本 fail-closed 拒绝，不以软件缩放伪造证据。
+2. `unit/ui_theme`、DGUI/widget contracts 全绿；在正式 Editor/Project Manager build 上完成当前任务要求的
+   DPI 与交互人工验收。截图只作为本次证据，不登记为永久颜色或布局真值。
 3. 边界检查能拒绝一个新增的越界 `#include <imgui.h>`（在 `tools/tests/` 中加合成违规用例，仓库已有此模式）。
 
 ```powershell
@@ -923,7 +920,7 @@ implementation、owner tests 与认证 lab 外的越界 native include 被机器
 | **`vk_presentation_owner.cpp`（1,671 行）是否拆** | **不拆，结论已定。** 49 个平坦方法、无嵌套巨块、职责分组连续；与 D3D12 版（708 行）的差距来自 Vulkan 显式同步而非代码质量。后续仅以行数为由重提拆分应引用 §1.4-A-1 驳回 | §1.4-A-1 |
 | **`imgui_viewport_owner_internal.cpp`（1,854 行）是否拆** | **待拆，但绑定到 UI 重写批次。** 846 行单结构体 + `ViewportRecord` 20 字段含无效状态组合（`borrowed`/`borrowedWindow`/`ownedWindow`）+ 14 个回调样板。拆法已写明；本期不动，因它在 OVR-004 冻结区内且 UI 重写会重定 viewport 所有权模型 | §1.4-A-2；`CODEBASE_REALITY.md` 第四部分 |
 | **CV-4 的 `CODEBASE_REALITY.md` 压缩** | **已达标（395 行 ≤ 400），本批次不做。** 事实内容更新归各批次自己的文档步骤 | §1.4-B；§7.3 B |
-| **CV-4 归档范围** | 已按代码、生成物、人工验收与引用图证据归档 5 份闭合文档，`docs/plans/` 由 22 份收敛到 17 份。UI0 与 UI industrial remediation 两份继续挂起，等 UI 重写方案确定后再定废弃与否 | §7.1；§7.3；§7.4 |
+| **CV-4 归档范围** | 已按代码、生成物、人工验收与引用图证据归档 5 份闭合文档。旧 UI0、UI industrial remediation 与 preview-graduation 路线后续已被正式 Editor product surface 和 `EditorGraphite` 唯一源决策取代并删除，不再作为活跃输入 | §7.1；§7.3；§7.4 |
 | **CV-5 include 边界规则的形状** | 生产树默认拒绝；native module owner 是 `dgui/**` 与 `imgui_backend/**`，另有 3 个认证 lab 文件和点名 owner tests。DGUI 内部再把 raw style/item-state 分别锁到两个 `internal/` adapter；3 处顶层 `imgui_internal.h` 仍是 docking/frame private implementation，不伪装成已物理迁移 | §8.3 分布表；§8.5 步骤 6 |
 
 **第五轮（CV-6 与 Editor 重写的顺序裁决，2026-07-26）：**
@@ -936,9 +933,8 @@ implementation、owner tests 与认证 lab 外的越界 native include 被机器
 
 ### 9.3 仍然开放的问题
 
-一项，且**不阻塞已关闭的 CV-0 ~ CV-5 执行窗口**：
-
-- **`batch-ui0-editor-ui-foundation-reconstruction-spec.md` 与 `ui-refactor-industrial-remediation-implementation.md` 的处置**，取决于尚未提出的 UI 重写方案——这两份描述的是旧 UI 地基路线，可能整体废弃而非完成。CV-4 执行到该项时若方案仍未定，**保持这两份活跃并跳过**，不要判定作废。
+无。旧 UI0、UI industrial remediation 和 preview-graduation 文档已经由正式 Editor product surface 与
+`EditorGraphite` 唯一视觉源决策取代并删除，不再是开放项或实现输入。
 
 CV-6 的技术合同与激活门已写入正式规格，不再是“缺计划”的开放项。其余问题已关闭。
 未来执行过程中若触发任何“停止并报告”条件，届时再向用户提出。

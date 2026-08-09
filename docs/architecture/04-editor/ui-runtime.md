@@ -38,7 +38,7 @@ frame loop、不拥有 GPU texture 生命周期，也不决定产品页面或 wo
 ## 当前合同
 
 - `EditorUiRuntime::Initialize()` 要求 resolver、dpi、icon atlas 和 generated manifest 有效，
-  解析 `PreviewGraphite` tokens，并初始化 texture policy。缺 required role、非法 manifest、
+  解析正式 `EditorGraphite` tokens，并初始化 texture policy。缺 required role、非法 manifest、
   重复 role、零纹理句柄或不一致的预算返回 `Err`。
 - `CreateDrawContext()` 在 runtime 未初始化时返回 `Err`；成功值只借用 theme/icon/policy/
   icon/texture snapshot，不能跨 frame 或跨 runtime 保存。

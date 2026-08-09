@@ -51,9 +51,9 @@ filesystem/platform/application operations.
 ## 当前产品入口
 
 - `duct_editor` 无参数进入真实 Project Manager；`--project` 先校验项目再进入 workspace。
-- `--pm-visual-preview` 是 dev-only visual oracle；`--pm-visual-preview-scenario <id>` 只初始化
-  确定性 scenario/capture state。它与无参数入口、startup-error 共用正式 renderer，不选择另一套
-  composition tree。
+- `--pm-visual-preview` 是 dev-only 确定性 fixture/capture 入口；
+  `--pm-visual-preview-scenario <id>` 只初始化 scenario/capture state。它与无参数入口、startup-error
+  共用正式 renderer、`EditorGraphite` 和 composition tree，不选择或覆盖另一套视觉。
 - 正式 Project Manager surface 的 graphite runtime bindings、layout/style 和按钮、徽章、search、select、
   text field、toggle、form label、project row、template card、modal shell、navigation、
   project/template toolbar、status bar、project/template detail panel、panel frame、empty
@@ -71,10 +71,10 @@ filesystem/platform/application operations.
   readiness tone、font/style/layout，并通过 `DuctCompactDivider` 仅绘制短小 segment 分隔。它不伪造
   Command Palette 点击语义，app-private adapter 只负责按 workspace 状态组装同步借用的 view model。
   Workspace Shell 负责 workspace 底色、Scene 右侧 stack 底板和长结构边界；结构边界的 profile
-  私有于 shell，不冒充短小 component divider。Preview 共用的 `EditorWorkspaceSurface` 以 typed variant
-  表达唯一活动页面，单点解析一份绝对 workspace layout，并按 shell background、活动页面、Work Tray、
-  shell divider、Status Bar 的固定顺序组合当前 approved visual oracle。它是 pane/docking 迁移前的比较
-  bridge，不是正式产品最终 composition root。Preview typography bridge 只解析并传递 opaque
+  私有于 shell，不冒充短小 component divider。开发 fixture 共用的 `EditorWorkspaceSurface` 以 typed
+  variant 表达唯一活动页面，单点解析一份绝对 workspace layout，并按 shell background、活动页面、
+  Work Tray、shell divider、Status Bar 的固定顺序组合确定性场景。它只是 pane/docking 迁移前的开发
+  bridge，不拥有视觉真值，也不是正式产品最终 composition root。Preview typography bridge 只解析并传递 opaque
   `UiFontBinding`，不再反查 native font atlas。
   这些 surface 接收
   model/style/fonts/input 并返回 typed intents；Scene Viewport 使用稳定 cell ID、Single / Quad layout、
@@ -123,13 +123,14 @@ finalized intent commit`。
   retirement 由产品 host runtime 协调；
 - domain、product UI、DGUI native dock 和 platform/GPU state 各有唯一 owner；
 - 当前 `EditorWorkspaceSurface`、`EditorSceneWorkspaceSurface`、`EditorWorkspaceLayout`、
-  `EditorWorkTrayRegionSurface` 在 pane fixture 迁移完成后删除；pane 内批准视觉代码继续复用，禁止按旧
-  Editor 截图重画；
+  `EditorWorkTrayRegionSurface` 在 pane fixture 迁移完成后删除；pane 内 typed surface 继续复用，视觉
+  只读 `EditorGraphite`，禁止按旧 Editor/preview 截图重画；
 - 正式路径缺少 real service 时显式 disabled/error，不接 Preview fixture。
 
-详细合同见 `editor-workspace-runtime.md` 与 `editor-window-hosts.md`。两份文档当前为 `planned`，当前正式
-入口仍是 `EditorWorkbench::Draw -> EditorShell::Draw -> DguiDockLayoutService v1`，不得把目标设计写成
-已实现事实。
+详细合同见 `editor-workspace-runtime.md` 与 `editor-window-hosts.md`。首批 primary Scene workspace 已走
+`EditorWorkbench -> EditorProductSurface -> DguiDockRuntime -> pane-local surfaces -> finalized Commit`；
+multi-window/auxiliary host rollout 仍按 `editor-window-hosts.md` staged，默认 multi-viewport 明确关闭，
+不得把尚未接通的辅助窗口能力写成已完成事实。
 
 ## 验证
 
@@ -138,5 +139,5 @@ finalized intent commit`。
   调用或链接 native Dear ImGui 绘制 API，历史 preview exact-file allowlist 已删除。
 - backend/DGUI native tests 位于显式 allowlist；其余高层测试只验证纯模型、intent、document
   和 workflow contract。
-- 受保护 preview baseline 位于 `docs/reference/editor-ui/`，25 个确定性 workspace scenario 在
-  2560×1392、100% DPI、maximized 矩阵中做逐像素和 PNG SHA 回归。
+- `unit/ui_theme`、DGUI/widget/surface contract tests 锁定主题语义、几何和交互；dev fixture 只用于
+  复现与当次截图，不存在可反向定义产品样式的 checked-in preview baseline。

@@ -47,16 +47,17 @@ registered.
 | GPU evidence planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | classifies changed paths and emits a non-blocking PR summary when rendering/RHI/shader/resource residency/GPU upload/window/application GPU integration/shared rendering helper/CI gate changes need fresh local GPU evidence |
 | Strict GPU rendering | `.github/workflows/ci.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | local certification path plus explicit `workflow_dispatch(run_gpu_gate=true)` support for a future registered self-hosted runner; configures `debug-msvc-vcpkg-ninja-gpu-assets`, fetches real-content assets, builds `debug-msvc-vcpkg-ninja-gpu`, and treats zero-test/disabled/skipped results as failures |
 | Fixed-runner performance gate | `.github/workflows/ci.yml`, `tools/benchmark/*` | workflow-dispatch only on a fixed baseline runner; runs `release-benchmark`, aggregates results, and compares with `compare_results.py --gate` |
-| Project Manager baseline integrity | `tools/ui_visual/project_manager_visual_baselines.py`, `tools/tests/test_project_manager_visual_baselines.py` | the normal Python tools/unit gate validates corpus completeness, hashes, provenance and fail-closed approval behavior; it does not capture windows or approve new images |
+| Editor theme semantics | `unit/ui_theme`, `unit/editor_widgets`, `unit/dgui` | locks the sole `EditorGraphite` source, neutral selection/scrollbar roles, and dock-tab role mapping without treating historical screenshots as expected output |
 
 Hosted Ubuntu CI does not run Windows MSVC, Windows clang-cl, GPU/window tests, golden image tests,
 or performance thresholds. GPU correctness is a local certification result unless a compatible
 self-hosted runner is deliberately registered; hard performance gates remain fixed-runner-only.
 
-Project Manager exact-RGBA comparison is a Windows reference-environment gate. Its checked-in corpus
-is versioned under `docs/reference/editor-ui/project-manager-preview/matrix-v4/`; the matrix runner
-validates the complete approved manifest before comparing. Automated capture/compare lane wiring and
-the 100%/150% manual interaction gate are PM4 C4 work, not part of the hosted Ubuntu gate.
+Editor and Project Manager UI no longer have checked-in preview golden-image corpora. A developer may
+capture the current formal product for diagnosis or review, but captures are evidence for that review,
+not an alternate theme source. Stable semantics are gated through token/widget/docking tests; visual
+acceptance is performed against the current formal build and the product decisions recorded in the
+relevant architecture contract.
 
 ## Current Local Gates
 

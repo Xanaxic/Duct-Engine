@@ -1681,7 +1681,7 @@ multi-target public/backend migration 同时 build/test 闭合。
 按顺序执行：
 
 1. 先嵌入 editor Per-Monitor V2 manifest，并用 Windows integration seam 证明进程首个 HWND 前已生效；
-   不自动更新或放宽受保护 Project Manager visual baseline；
+   记录正式产品的当前视觉与交互证据，不依赖历史 Project Manager preview baseline；
 2. 落纯 visual validation/latest-wins mailbox tests；
 3. 按 S1-0 结论增加 `Deferred`/`Show`/visibility-query/activate contract 和 SDL/platform policy tests；
    platform API 不出现 Prepared/Present 语义，Show 后 extent drift 作为 fact 交给 Application 重渲染，
@@ -1693,13 +1693,13 @@ multi-target public/backend migration 同时 build/test 闭合。
 8. 机器化 include/link 边界：production 只允许 `duct_editor_app -> duct_startup_presentation`（unit
    tests 可直接链接），禁止 presentation 引用 application/editor UI/RHI/SDL internals，且
    `duct_platform` 不链接 d2d1/dwrite/windowscodecs；
-9. 跑受保护 Project Manager 的既有 DPI/visual contract，任何像素或交互漂移都是 stop gate，不改 baseline
-   掩盖 manifest 回归。
+9. 跑正式 Project Manager 的 DPI/interaction contract 与人工视觉 gate；任何交互或 DPI 漂移都是 stop
+   gate，不用历史截图掩盖 manifest 回归，也不让截图反向定义主题。
 
 步骤 1 已于 2026-07-21 通过：`duct_test_editor_process_dpi_awareness` 启动真实
 `duct_editor.exe --diagnose-process-dpi-awareness`，该入口在 `wmain` 的 bootstrap/SDL/HWND 之前早退，
 同时验证嵌入 manifest 的两代 DPI declaration 与 Windows 建立的 effective Per-Monitor V2 context；测试
-标记为 `no_window`，不会触发产品窗口或受保护 Project Manager baseline。
+标记为 `no_window`，不会触发产品窗口。
 
 步骤 2 已于 2026-07-21 通过：独立 `duct_startup_presentation` target 已建立纯数据 visual contract、
 完整 spec/snapshot validation 与跨线程 owned latest-wins mailbox；`duct_test_startup_window_model` 覆盖
@@ -1849,8 +1849,8 @@ versioned `editor_startup_assets.json` 锁定实际尺寸、媒体类型、ICC p
 最终图替换政策均已显式记录。Pillow 12.1.1 generator 的第二次执行对 6 个生成/metadata 输出产生
 0 个 hash 变化；标准库 checker 拒绝 hash、ICC、density、font/license 与 repo path 漂移。Windows 与
 WSL 聚焦测试均为 7/7，Windows Python tools 全量为 175/175。当前只声明 repo-run bootstrap loose
-bundle；install/package staging 继续明确为未实现。S1-D 的真实 150% Project Manager 视觉门仍保留，
-未修改或提升任何受保护 baseline。
+bundle；install/package staging 继续明确为未实现。S1-D 的真实 150% Project Manager 人工 DPI/视觉门仍
+保留，但没有 checked-in preview baseline，也不以旧图作为实现输入。
 
 步骤 2 已于 2026-07-22 通过：`editor_startup_visual_spec.*` 成为 800 × 450 DIP client、固定文字/进度
 slots、100/200/400 density loose paths、JetBrains Mono/Inter 路径、120 ms reveal delay 与

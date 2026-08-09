@@ -122,8 +122,6 @@ set(DUCT_EDITOR_APP_SOURCES
     preview/editor_ui_preview_scale.cpp
     preview/editor_ui_preview_status_bar.h
     preview/editor_ui_preview_status_bar.cpp
-    preview/editor_ui_preview_theme.h
-    preview/editor_ui_preview_theme.cpp
     preview/editor_ui_preview_typography.h
     preview/editor_ui_preview_typography.cpp
     preview/editor_ui_preview_docking.h

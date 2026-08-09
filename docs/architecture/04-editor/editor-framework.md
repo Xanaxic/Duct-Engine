@@ -54,5 +54,5 @@ controls 提交到 document command stack；不把旧 native implementation 搬�
 ## 验证
 
 framework unit tests 只验证 registry/command/reflection/layout/error contracts；native UI
-behavior 由 DGUI tests、editor app smoke 和 fake preview visual baseline 验证。production
-framework 目录的 include/call scan 必须没有 ImGui native access。
+behavior 由 DGUI tests、editor app smoke、正式产品交互 gate 和人工视觉验收验证。历史 fake preview
+图片不定义 framework 行为。production framework 目录的 include/call scan 必须没有 ImGui native access。

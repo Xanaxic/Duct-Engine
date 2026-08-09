@@ -60,7 +60,8 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - `ProjectManagerRenderPath` 创建 DGUI frame/window，并固定委托 app-private
   `ProjectManagerSurfaceRoute` 进入唯一 `DrawProjectManagerSurface` renderer。无参数正式入口、
   startup-error 与 `--pm-visual-preview` 共用同一 Product UI Host、DGUI runtime/backend、GPU
-  lifecycle 和 composition tree；dev-only preview 参数只覆盖确定性 scenario/capture 行为。
+  lifecycle、`EditorGraphite` 主题和 composition tree；dev-only preview 参数只覆盖确定性
+  scenario/capture 行为，不得覆盖主题或充当视觉基准。
   capture-sync 可额外携带 typed `--pm-visual-preview-target <id>`；route 从同帧 chrome hit-test
   provider 或 DGUI semantic probe 取得 logical rect，RenderPath 只在该 UI frame 成功 Present 后输出
   app-private target record。target 不兼容 scenario、缺 capture-sync 或 geometry kind 不匹配均显式失败。
@@ -141,10 +142,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   新扫描取消旧 worker 并仅保留最新请求，旧结果不得回写。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
-- 正式 `EditorRenderPath` 通过 product-owned descriptor 显式选择 `MultiViewportPolicy::Required`，
-  `RunEditor` 在 Application 创建期选择 `CrossWindowDrag`。它实现 Application supplemental owner contract，
-  由同一 render transaction 收集/acquire 主辅 target、构建多 viewport UI passes、回报 target-local fault 并在
-  safe point service retirement。Project Manager/Preview 继续显式 `Disabled`，不继承正式 Editor 策略；
+- 正式 `EditorRenderPath` 当前通过 product-owned descriptor 显式选择
+  `MultiViewportPolicy::Disabled`。supplemental owner、target acquisition、multi-viewport UI pass、
+  target-local fault 与 safe-point retirement 能力保留，但在完整的 Workspace/Tool window transaction、
+  persistence、DPI 和恢复合同接入前不得由默认 Editor 强制启用。Project Manager 和开发 fixture 同样
+  `Disabled`；
   backend 不提供 BestEffort 或 silent fallback。当前批不修改 Preview panel/layout/theme，也尚未声明自定义
   Workspace/Tool Host chrome 与持久化已实现。
 - `EditorRenderPath` 仍要求每帧已 acquire 的 primary target，不支持 aux-only active batch。Required backend
@@ -188,7 +190,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
    Open/Create owner。
 10. Manager/Workspace 是同一进程中的顺序 Application lifetime，不是 Workspace 内项目热切换；
     两个 Application 不得重叠、泄漏 singleton 或跳过 shutdown。
-11. visual target snapshot 必须来自当前 preview UI frame，且只能随成功 Present 的 frame marker 对外；
+11. dev capture target snapshot 必须来自当前 fixture UI frame，且只能随成功 Present 的 frame marker 对外；
     snapshot 使用最终 client input coordinate，capture harness 直接使用其 center，不得再按 DPI 二次缩放；
     chrome target 还必须通过
     `WM_NCHITTEST` 返回产品实际提交的 region（minimize/close 为 client-owned，maximize 为
@@ -223,12 +225,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 ## 验证
 
 `duct_editor.exe --pm-visual-preview`、`--pm-visual-preview-scenario <id>` 与 capture-only
-`--pm-visual-preview-target <id>` 是同一正式 surface 的 dev-only visual oracle 入口；
-`docs/reference/editor-ui/` 保存基准截图/颜色 ledger。v4 Project Manager corpus 由版本化 manifest
-锁定 matrix/source/environment/asset/PNG SHA256，compare 前必须通过 completeness checker；baseline
-候选只能生成在 `build/`，批准与提升是独立人工步骤。全量
-CMake/CTest、include-boundary checker、UI architecture checker 和 icon-role generator check
-必须通过。
+`--pm-visual-preview-target <id>` 只是同一正式 surface 的 dev-only 确定性 fixture/capture 入口。
+它们不拥有 palette、不携带 checked-in golden image，也不得反向定义产品布局或颜色。主题由
+`EditorGraphite` token tests 锁定；视觉验收在当前正式产品 build 上人工执行并保留本次证据，不把旧截图
+登记为永久 oracle。全量 CMake/CTest、include-boundary checker、UI architecture checker 和 icon-role
+generator check 必须通过。
 
 Startup 产品组合的自动证据包括：`duct_test_editor_startup_visual_spec` 3/3、
 `duct_test_editor_startup_session` 18/18、`duct_test_editor_bootstrap` 22/22、Windows-only

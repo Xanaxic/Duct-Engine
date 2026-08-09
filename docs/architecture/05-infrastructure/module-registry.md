@@ -71,7 +71,7 @@
 | 63 | editor-project | L12 | v0 | duct_editor_project | core, serialization, scene, ecs |
 | 64 | editor-app | L12 | v1 | duct_editor_app | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation |
 | 65 | editor-window-hosts | L12 | planned |  | core, platform, application, imgui-backend, dgui, ui-runtime |
-| 66 | editor-workspace-runtime | L12 | planned |  | core, editor-framework, editor-widgets, dgui, ui-runtime, editor-window-hosts |
+| 66 | editor-workspace-runtime | L12 | v0 |  | core, editor-framework, editor-widgets, dgui, ui-runtime, editor-window-hosts |
 | 67 | localization | L12 | planned |  | resource, runtime-ui |
 | 68 | networking | L12 | v0 | duct_networking | core |
 | 69 | replication | L12 | v0 | duct_replication | core, ecs, scene, networking |
