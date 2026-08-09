@@ -13,8 +13,10 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <optional>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace {
 
@@ -73,7 +75,8 @@ struct ControlsFixture {
         FontResolver resolver;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, dpiScale, dpiScale);
+        auto tokens =
+            duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, dpiScale, dpiScale);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
 
@@ -385,6 +388,109 @@ TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) 
     EXPECT_TRUE(state.operationFeedbackOpen);
     EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
     EXPECT_TRUE(frame.End().IsOk());
+}
+
+TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissIntent) {
+    constexpr float kCanvasWidth = 1200.0F;
+    constexpr float kCanvasHeight = 800.0F;
+    duct::dgui::test::ImGuiContextGuard guard{kCanvasWidth, kCanvasHeight};
+    ControlsFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const std::array<duct::editor::ProjectManagerTemplateView, 1> templates{{
+        duct::editor::ProjectManagerTemplateView{
+            .stableId = "empty-project",
+            .name = "Empty Project",
+            .category = "Built-in",
+            .descriptionLine1 = "A clean project.",
+            .descriptionLine2 = "Start with the foundation.",
+            .engineVersion = "Duct 0.1.0-dev",
+        },
+    }};
+    const duct::editor::ProjectManagerContentView content{
+        .projects = {},
+        .templates = templates,
+        .summary =
+            duct::editor::ProjectManagerSummaryView{
+                .statusEngineText = "Duct 0.1.0-dev",
+                .projectCountText = "0 projects",
+                .lastScanText = "Recent projects index",
+                .updateActionLabel = "Check for Updates",
+                .templateCountText = "1 built-in template",
+                .newProjectEngineText = "Duct 0.1.0-dev",
+                .customTemplateEngineText = "Duct 0.1.0-dev",
+            },
+    };
+    duct::editor::ProjectManagerSurfaceState state{};
+    state.operationFeedbackOpen = true;
+    const duct::editor::ProjectManagerOperationFeedbackView feedback{
+        .title = "Open Project Failed",
+        .summary = "Project path does not exist.",
+        .detail = "D:/Missing/Project.ductproj",
+    };
+    struct FrameOutcome {
+        duct::editor::ProjectManagerSurfaceResult surface;
+        std::optional<duct::dgui::DguiRect> observedTarget;
+    };
+    const auto drawFrame = [&](bool observeTarget) -> duct::Result<FrameOutcome> {
+        duct::dgui::test::ImGuiWindowScope window{"project manager feedback dismiss", kCanvasWidth,
+                                                  kCanvasHeight};
+        auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+        if (frameResult.IsErr()) {
+            return duct::Result<FrameOutcome>::Err(std::move(frameResult).TakeError());
+        }
+        auto frame = std::move(frameResult).Unwrap();
+        if (observeTarget) {
+            auto observed = frame.ObserveSemanticTarget("pm_operation_feedback_primary");
+            if (observed.IsErr()) {
+                return duct::Result<FrameOutcome>::Err(std::move(observed).TakeError());
+            }
+        }
+        auto drawn = duct::editor::DrawProjectManagerSurface(frame, fixture.fonts, content, state,
+                                                             std::nullopt, 0.0F, feedback);
+        if (drawn.IsErr()) {
+            return duct::Result<FrameOutcome>::Err(std::move(drawn).TakeError());
+        }
+        FrameOutcome outcome{.surface = std::move(drawn).Unwrap()};
+        if (observeTarget) {
+            auto observed = frame.ObservedSemanticTarget();
+            if (observed.IsErr()) {
+                return duct::Result<FrameOutcome>::Err(std::move(observed).TakeError());
+            }
+            outcome.observedTarget = observed.Unwrap().logicalRect;
+        }
+        auto ended = frame.End();
+        if (ended.IsErr()) {
+            return duct::Result<FrameOutcome>::Err(std::move(ended).TakeError());
+        }
+        return duct::Result<FrameOutcome>::Ok(std::move(outcome));
+    };
+
+    auto initial = drawFrame(true);
+    ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    ASSERT_TRUE(initial.Unwrap().observedTarget.has_value());
+    const auto target = *initial.Unwrap().observedTarget;
+    const float targetX = (target.min.x + target.max.x) * 0.5F;
+    const float targetY = (target.min.y + target.max.y) * 0.5F;
+
+    auto settled = drawFrame(false);
+    ASSERT_TRUE(settled.IsOk()) << settled.GetError().Message();
+    EXPECT_TRUE(settled.Unwrap().surface.intents.empty());
+
+    duct::dgui::test::QueueMousePosition(targetX, targetY);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    auto pressed = drawFrame(false);
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+    EXPECT_TRUE(pressed.Unwrap().surface.intents.empty());
+
+    duct::dgui::test::QueueMousePosition(targetX, targetY);
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto released = drawFrame(false);
+
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+    ASSERT_EQ(released.Unwrap().surface.intents.size(), 1U);
+    EXPECT_TRUE(std::holds_alternative<duct::editor::ProjectManagerDismissOperationFeedback>(
+        released.Unwrap().surface.intents.front()));
+    EXPECT_FALSE(state.operationFeedbackOpen);
 }
 
 TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion) {

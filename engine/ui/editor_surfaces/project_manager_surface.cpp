@@ -188,7 +188,7 @@ auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfa
                                              .summary = startupError->summary,
                                              .detail = startupError->detail,
                                          },
-                                         true, state);
+                                         true, state, surfaceResult);
         if (startup.IsErr()) {
             return Result<ProjectManagerSurfaceResult>::Err(std::move(startup).TakeError());
         }
@@ -199,7 +199,8 @@ auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfa
                 "ProjectManager operation feedback state requires presentation data",
                 duct::ErrorSubsystem::Editor);
         }
-        auto feedback = DrawFeedbackModal(context, origin, size, *operationFeedback, false, state);
+        auto feedback = DrawFeedbackModal(context, origin, size, *operationFeedback, false, state,
+                                          surfaceResult);
         if (feedback.IsErr()) {
             return Result<ProjectManagerSurfaceResult>::Err(std::move(feedback).TakeError());
         }

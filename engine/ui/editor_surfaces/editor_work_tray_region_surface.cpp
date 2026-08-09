@@ -17,7 +17,7 @@ namespace {
            std::isfinite(state.sourceScroll) && state.sourceScroll >= 0.0F &&
            std::isfinite(state.contentScroll) && state.contentScroll >= 0.0F &&
            static_cast<std::size_t>(state.openMenu) <=
-               static_cast<std::size_t>(EditorAssetBrowserMenu::Add);
+               static_cast<std::size_t>(EditorAssetBrowserMenu::Filter);
 }
 
 template <typename ChildIntent>

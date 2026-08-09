@@ -327,8 +327,7 @@ auto ComputeEditorAssetBrowserSourceLayout(float availableWidth, float available
     return Result<EditorAssetBrowserSourceLayout>::Ok(layout);
 }
 
-auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar, bool filterActive,
-                                            float uiScale)
+auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar, float uiScale)
     -> Result<EditorAssetBrowserToolbarLayout> {
     if (!std::isfinite(toolbar.min.x) || !std::isfinite(toolbar.min.y) ||
         !std::isfinite(toolbar.max.x) || !std::isfinite(toolbar.max.y) || toolbar.Width() <= 0.0F ||
@@ -341,7 +340,7 @@ auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar, bool 
         auto logical = ComputeEditorAssetBrowserToolbarLayout(
             {.min = {.x = toolbar.min.x / uiScale, .y = toolbar.min.y / uiScale},
              .max = {.x = toolbar.max.x / uiScale, .y = toolbar.max.y / uiScale}},
-            filterActive, 1.0F);
+            1.0F);
         if (logical.IsErr()) {
             return logical;
         }
@@ -354,7 +353,6 @@ auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar, bool 
         };
         scaleRect(scaled.search);
         scaleRect(scaled.filter);
-        scaleRect(scaled.filterClear);
         scaleRect(scaled.sort);
         scaleRect(scaled.grid);
         scaleRect(scaled.list);
@@ -366,8 +364,7 @@ auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar, bool 
     const float gap = 4.0F * uiScale;
     const bool compact = toolbar.Width() < 850.0F * uiScale;
     const float searchWidth = (compact ? 100.0F : 150.0F) * uiScale;
-    const float filterWidth = (compact ? 82.0F : 100.0F) * uiScale;
-    const float filterClearWidth = 20.0F * uiScale;
+    const float filterWidth = 30.0F * uiScale;
     const float sortWidth = (compact ? 82.0F : 98.0F) * uiScale;
     const float viewWidth = (compact ? 26.0F : 28.0F) * uiScale;
     const float sizeWidth = (compact ? 58.0F : 74.0F) * uiScale;
@@ -381,11 +378,7 @@ auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar, bool 
     layout.compact = compact;
     layout.search = MakeRect(x, y, searchWidth, height);
     x += searchWidth + gap;
-    const bool showClear = filterActive && !compact;
-    layout.filter =
-        MakeRect(x, y, showClear ? filterWidth - filterClearWidth : filterWidth, height);
-    layout.filterClear = MakeRect(x + filterWidth - filterClearWidth, y,
-                                  showClear ? filterClearWidth : 0.0F, height);
+    layout.filter = MakeRect(x, y, filterWidth, height);
     x += filterWidth + gap;
     layout.sort = MakeRect(x, y, sortWidth, height);
     x += sortWidth + gap;

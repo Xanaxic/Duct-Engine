@@ -72,8 +72,9 @@ TEST(ProjectManagerExternalIntent, StoresEveryNonModalIntentAlternative) {
         .target = ProjectManagerBrowseTarget::NewProjectLocation,
     });
     result.intents.emplace_back(ProjectManagerRequestResetRecentIndex{});
+    result.intents.emplace_back(ProjectManagerDismissOperationFeedback{});
 
-    ASSERT_EQ(result.intents.size(), 12U);
+    ASSERT_EQ(result.intents.size(), 13U);
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestImportProject>(result.intents[0]));
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestScanFolder>(result.intents[1]));
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestCancelScan>(result.intents[2]));
@@ -88,6 +89,7 @@ TEST(ProjectManagerExternalIntent, StoresEveryNonModalIntentAlternative) {
     EXPECT_EQ(std::get<ProjectManagerBrowseProjectLocation>(result.intents[10]).target,
               ProjectManagerBrowseTarget::NewProjectLocation);
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestResetRecentIndex>(result.intents[11]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerDismissOperationFeedback>(result.intents[12]));
 }
 
 TEST(ProjectManagerExternalIntent, OwnsStableIdsAfterSourceStorageChanges) {

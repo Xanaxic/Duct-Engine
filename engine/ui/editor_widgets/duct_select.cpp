@@ -18,6 +18,8 @@ namespace duct::editor_widgets {
 
 namespace {
 
+constexpr float kOrdinarySelectRoundingRatio = 0.375F;
+
 struct ResolvedSelectStyle {
     ui_theme::UiFontBinding font{};
     dgui::DguiColor surface = 0;
@@ -147,7 +149,7 @@ struct ResolvedSelectStyle {
     const bool highlighted = !desc.disabled && (interaction.hovered || interaction.active || open);
     const auto fill = highlighted ? style.surfaceHover : style.surface;
     const auto stroke = interaction.focused || open ? style.borderStrong : style.border;
-    const float radius = context.Style().metrics.radiusSm;
+    const float radius = context.Style().metrics.radiusSm * kOrdinarySelectRoundingRatio;
     DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, radius));
     DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, stroke, radius,
                             context.Style().metrics.border));
@@ -203,12 +205,13 @@ auto DuctSelect(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = desc.rect.Width(), .y = 0.0F}));
     DUCT_TRY_ASSIGN(
         auto popupStyle,
-        dgui::DguiStyleScope::Begin(context, {.preset = dgui::DguiStylePreset::Popup,
-                                              .padding = {.x = context.Style().metrics.padXs,
-                                                          .y = context.Style().metrics.padXs},
-                                              .firstColor = style.popup,
-                                              .secondColor = style.popupBorder,
-                                              .popupRounding = context.Style().metrics.radiusSm}));
+        dgui::DguiStyleScope::Begin(
+            context,
+            {.preset = dgui::DguiStylePreset::Popup,
+             .padding = {.x = context.Style().metrics.padXs, .y = context.Style().metrics.padXs},
+             .firstColor = style.popup,
+             .secondColor = style.popupBorder,
+             .popupRounding = context.Style().metrics.radiusSm * kOrdinarySelectRoundingRatio}));
     DUCT_TRY_ASSIGN(auto popup, dgui::DguiPopupScope::Begin(
                                     context, {.stableId = popupId, .autoResize = true}));
     if (popup.IsVisible()) {

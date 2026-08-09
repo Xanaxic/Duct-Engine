@@ -104,7 +104,6 @@ struct EditorAssetBrowserToolbarLayout {
     bool compact = false;
     dgui::DguiRect search{};
     dgui::DguiRect filter{};
-    dgui::DguiRect filterClear{};
     dgui::DguiRect sort{};
     dgui::DguiRect grid{};
     dgui::DguiRect list{};
@@ -134,7 +133,7 @@ ComputeEditorAssetBrowserSourceLayout(float availableWidth, float availableHeigh
                                       std::size_t visibleFolderCount, float uiScale = 1.0F)
     -> Result<EditorAssetBrowserSourceLayout>;
 [[nodiscard]] auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar,
-                                                          bool filterActive, float uiScale = 1.0F)
+                                                          float uiScale = 1.0F)
     -> Result<EditorAssetBrowserToolbarLayout>;
 [[nodiscard]] auto
 ComputeEditorAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth, bool sourcesOpen)

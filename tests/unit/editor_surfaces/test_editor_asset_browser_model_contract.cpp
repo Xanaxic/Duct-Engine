@@ -175,13 +175,12 @@ TEST(EditorAssetBrowserLayoutContract, SourceScrollbarReservesARealGutter) {
 
 TEST(EditorAssetBrowserLayoutContract, ToolbarPreservesApprovedRegularGeometry) {
     const auto layout = ComputeEditorAssetBrowserToolbarLayout(
-        {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1100.0F, .y = 69.0F}}, true);
+        {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1100.0F, .y = 69.0F}});
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FALSE(layout.Unwrap().compact);
     EXPECT_FLOAT_EQ(layout.Unwrap().search.Width(), 150.0F);
-    EXPECT_FLOAT_EQ(layout.Unwrap().filter.Width(), 80.0F);
-    EXPECT_FLOAT_EQ(layout.Unwrap().filterClear.Width(), 20.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().filter.Width(), 30.0F);
     EXPECT_FLOAT_EQ(layout.Unwrap().grid.Width(), 28.0F);
     EXPECT_FLOAT_EQ(layout.Unwrap().size.Width(), 74.0F);
 }
@@ -200,12 +199,13 @@ TEST(EditorAssetBrowserLayoutContract, TransientNarrowWidthDoesNotChangePreferre
 
 TEST(EditorAssetBrowserLayoutContract, ScalesApprovedGeometryAtHighDpi) {
     const auto toolbar = ComputeEditorAssetBrowserToolbarLayout(
-        {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1350.0F, .y = 76.25F}}, false, 1.25F);
+        {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1350.0F, .y = 76.25F}}, 1.25F);
     const auto sources = ComputeEditorAssetBrowserSplitLayout(1200.0F, 290.0F, true, 1.25F);
 
     ASSERT_TRUE(toolbar.IsOk()) << toolbar.GetError().Message();
     ASSERT_TRUE(sources.IsOk()) << sources.GetError().Message();
     EXPECT_FLOAT_EQ(toolbar.Unwrap().search.Width(), 187.5F);
+    EXPECT_FLOAT_EQ(toolbar.Unwrap().filter.Width(), 37.5F);
     EXPECT_FLOAT_EQ(toolbar.Unwrap().grid.Width(), 35.0F);
     EXPECT_FLOAT_EQ(sources.Unwrap().effectiveSourcesWidth, 290.0F);
     EXPECT_FLOAT_EQ(sources.Unwrap().maximumSourcesWidth, 450.0F);

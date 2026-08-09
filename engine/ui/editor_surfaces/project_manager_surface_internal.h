@@ -175,7 +175,8 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
 [[nodiscard]] auto DrawFeedbackModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                      const dgui::DguiVec2& canvasSize,
                                      ProjectManagerOperationFeedbackView feedback, bool startup,
-                                     ProjectManagerSurfaceState& state) -> Result<void>;
+                                     ProjectManagerSurfaceState& state,
+                                     ProjectManagerSurfaceResult& surfaceResult) -> Result<void>;
 [[nodiscard]] auto DrawNavigation(const DrawContext& context, const dgui::DguiVec2& origin,
                                   const ProjectManagerSurfaceLayout& layout,
                                   ProjectManagerSurfaceState& state) -> Result<void>;

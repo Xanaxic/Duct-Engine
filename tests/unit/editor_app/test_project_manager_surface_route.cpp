@@ -328,6 +328,30 @@ TEST(ProjectManagerSurfaceRoute, NewOperationFeedbackRequestsOneScrollReset) {
     EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
 }
 
+TEST(ProjectManagerSurfaceRoute, FinalizedDismissClearsFeedbackOwnerAndPresentationState) {
+    auto temp = duct::tests::TempDir::Create("project_manager_route_dismiss_feedback").Unwrap();
+    ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
+    session.RecordOperationFailure("Open Project Failed",
+                                   duct::Error{duct::ErrorCode::FileNotFound,
+                                               "Project path does not exist",
+                                               duct::ErrorSubsystem::Editor});
+    ProjectManagerSurfaceState state;
+    detail::SyncProjectManagerOperationFeedbackPresentation(state, true);
+    duct::app::EngineContext engine;
+    std::vector<ProjectManagerExternalIntent> actions;
+    actions.emplace_back(ProjectManagerDismissOperationFeedback{});
+
+    auto committed = detail::CommitProjectManagerProductActions(state, session, launchSink,
+                                                                std::move(actions), engine);
+
+    ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+    EXPECT_FALSE(session.OperationFeedbackView().has_value());
+    EXPECT_FALSE(state.operationFeedbackOpen);
+    EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
+}
+
 TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
     auto temp = duct::tests::TempDir::Create("project_manager_route_action_commit").Unwrap();
     ProjectManagerLaunchRequestSink launchSink;

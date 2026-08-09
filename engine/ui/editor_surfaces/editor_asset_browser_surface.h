@@ -17,6 +17,7 @@ namespace duct::editor {
 enum class EditorAssetBrowserMenu : std::uint8_t {
     None,
     Add,
+    Filter,
 };
 
 enum class EditorAssetBrowserAction : std::uint8_t {

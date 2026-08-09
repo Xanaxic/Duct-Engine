@@ -5,18 +5,14 @@
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
-#include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
-#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -588,36 +584,124 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
         }
     }
 
-    constexpr std::array<editor_widgets::DuctSelectOptionDesc, 4> kScaleOptions{{
-        {{.value = "auto"}, "UI Scale  Auto"},
-        {{.value = "100"}, "UI Scale  100%"},
-        {{.value = "125"}, "UI Scale  125%"},
-        {{.value = "150"}, "UI Scale  150%"},
-    }};
-    const Rect scaleSelect{toolbar.x + toolbar.width - scaled(144.0F), toolbar.y + scaled(5.0F),
-                           scaled(136.0F), scaled(26.0F)};
-    auto scaleSelection = editor_widgets::DuctSelect(
-        context, canvas,
-        {.id = {.value = "editor.global_toolbar.ui_scale"},
-         .rect = ToDguiRect(scaleSelect),
-         .options = kScaleOptions,
-         .selectedOption = kScaleOptions[static_cast<std::size_t>(model.uiScaleChoice)].id,
-         .fontRole = ui_theme::UiFontRole::Annotation,
-         .disabled = !desc.interactionEnabled});
-    if (scaleSelection.IsErr()) {
-        return Result<EditorGlobalToolbarResult>::Err(std::move(scaleSelection).TakeError());
+    const Rect settingsButton{toolbar.x + toolbar.width - scaled(36.0F), toolbar.y + scaled(4.0F),
+                              scaled(28.0F), scaled(28.0F)};
+    auto settingsInteraction = canvas.HitTarget({.id = {.value = "editor.global_toolbar.settings"},
+                                                 .rect = ToDguiRect(settingsButton),
+                                                 .disabled = !desc.interactionEnabled});
+    if (settingsInteraction.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(settingsInteraction).TakeError());
     }
-    if (scaleSelection.Unwrap().committedOption.has_value()) {
-        const auto selected =
-            std::ranges::find(kScaleOptions, scaleSelection.Unwrap().committedOption->value,
-                              [](const auto& option) { return option.id.value; });
-        if (selected == kScaleOptions.end()) {
-            return Result<EditorGlobalToolbarResult>::Err(
-                ErrorCode::InvalidState, "UI Scale Select committed an unknown option identity",
-                ErrorSubsystem::Editor);
+    const bool settingsHovered = settingsInteraction.Unwrap().hovered;
+    const bool settingsPressed = settingsInteraction.Unwrap().active;
+    const float settingsPressedOffset = settingsPressed ? 1.0F : 0.0F;
+    auto settingsSurface = DrawCommandButtonSurface(canvas, settingsButton, settingsHovered,
+                                                    settingsPressed, desc.style);
+    if (settingsSurface.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(settingsSurface).TakeError());
+    }
+    if (settingsInteraction.Unwrap().pressed) {
+        auto opened = dgui::OpenPopup(context, "editor-global-toolbar-scale-popup");
+        if (opened.IsErr()) {
+            return Result<EditorGlobalToolbarResult>::Err(std::move(opened).TakeError());
         }
-        result.intents.emplace_back(EditorSelectUiScaleIntent{
-            static_cast<EditorUiScaleChoice>(std::distance(kScaleOptions.begin(), selected))});
+    }
+    auto settingsIcon = DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorSettings,
+                                      {settingsButton.x + scaled(4.0F),
+                                       settingsButton.y + scaled(4.0F) + settingsPressedOffset,
+                                       scaled(20.0F), scaled(20.0F)},
+                                      settingsHovered ? desc.style.text : desc.style.secondary);
+    if (settingsIcon.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(settingsIcon).TakeError());
+    }
+    constexpr std::array<std::string_view, 4> kScaleLabels{"UI Scale  Auto", "UI Scale  100%",
+                                                           "UI Scale  125%", "UI Scale  150%"};
+    auto scalePopupPosition = dgui::SetNextWindowPosition(
+        context, {settingsButton.x + settingsButton.width - scaled(196.0F),
+                  settingsButton.y + settingsButton.height + scaled(4.0F)});
+    if (scalePopupPosition.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(scalePopupPosition).TakeError());
+    }
+    auto scalePopupSize = dgui::SetNextWindowSize(context, {scaled(196.0F), scaled(122.0F)});
+    if (scalePopupSize.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(scalePopupSize).TakeError());
+    }
+    auto scalePopupStyle =
+        dgui::DguiStyleScope::Begin(context, {.preset = dgui::DguiStylePreset::Popup,
+                                              .padding = {scaled(5.0F), scaled(5.0F)},
+                                              .firstColor = desc.style.inset,
+                                              .secondColor = desc.style.border,
+                                              .popupRounding = scaled(2.0F)});
+    if (scalePopupStyle.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(scalePopupStyle).TakeError());
+    }
+    auto activeScalePopupStyle = std::move(scalePopupStyle).Unwrap();
+    auto scalePopup = dgui::DguiPopupScope::Begin(
+        context, {.stableId = "editor-global-toolbar-scale-popup", .noMove = true});
+    if (scalePopup.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(scalePopup).TakeError());
+    }
+    auto activeScalePopup = std::move(scalePopup).Unwrap();
+    if (activeScalePopup.IsVisible()) {
+        const auto popupOrigin = canvas.CursorScreenPosition();
+        constexpr std::array<std::string_view, 4> kScaleRowIds{
+            "editor.global_toolbar.scale.auto", "editor.global_toolbar.scale.100",
+            "editor.global_toolbar.scale.125", "editor.global_toolbar.scale.150"};
+        for (std::size_t index = 0; index < kScaleLabels.size(); ++index) {
+            const Rect row{popupOrigin.x, popupOrigin.y + static_cast<float>(index) * scaled(28.0F),
+                           scaled(184.0F), scaled(27.0F)};
+            const auto candidate = static_cast<EditorUiScaleChoice>(index);
+            const bool selected = model.uiScaleChoice == candidate;
+            auto interaction = canvas.HitTarget({.id = {.value = kScaleRowIds[index]},
+                                                 .rect = ToDguiRect(row),
+                                                 .disabled = !desc.interactionEnabled});
+            if (interaction.IsErr()) {
+                return Result<EditorGlobalToolbarResult>::Err(std::move(interaction).TakeError());
+            }
+            const bool hovered = interaction.Unwrap().hovered;
+            if (selected) {
+                auto fill = canvas.AddRectFilled(ToMin(row), ToMax(row), desc.style.surfaceSelected,
+                                                 scaled(1.5F));
+                if (fill.IsErr()) {
+                    return Result<EditorGlobalToolbarResult>::Err(std::move(fill).TakeError());
+                }
+                auto accent =
+                    canvas.AddRectFilled(ToMin(row), {row.x + scaled(2.0F), row.y + row.height},
+                                         desc.style.accent, scaled(2.0F));
+                if (accent.IsErr()) {
+                    return Result<EditorGlobalToolbarResult>::Err(std::move(accent).TakeError());
+                }
+            } else if (hovered) {
+                auto fill = canvas.AddRectFilled(ToMin(row), ToMax(row), desc.style.raisedHover,
+                                                 scaled(1.5F));
+                if (fill.IsErr()) {
+                    return Result<EditorGlobalToolbarResult>::Err(std::move(fill).TakeError());
+                }
+            }
+            if (interaction.Unwrap().pressed) {
+                model.uiScaleChoice = candidate;
+                result.intents.emplace_back(EditorSelectUiScaleIntent{candidate});
+                auto closed = dgui::CloseCurrentPopup(context);
+                if (closed.IsErr()) {
+                    return Result<EditorGlobalToolbarResult>::Err(std::move(closed).TakeError());
+                }
+            }
+            auto label = DrawLabel(canvas, desc.fonts.annotation, row, kScaleLabels[index],
+                                   selected ? desc.style.accent
+                                            : (hovered ? desc.style.text : desc.style.secondary),
+                                   kFontAnnotation, desc.uiScale, 12.0F);
+            if (label.IsErr()) {
+                return Result<EditorGlobalToolbarResult>::Err(std::move(label).TakeError());
+            }
+        }
+        auto ended = activeScalePopup.End();
+        if (ended.IsErr()) {
+            return Result<EditorGlobalToolbarResult>::Err(std::move(ended).TakeError());
+        }
+    }
+    auto scaleStyleEnded = activeScalePopupStyle.End();
+    if (scaleStyleEnded.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(scaleStyleEnded).TakeError());
     }
     return Result<EditorGlobalToolbarResult>::Ok(std::move(result));
 }

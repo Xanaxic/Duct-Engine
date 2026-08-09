@@ -19,7 +19,8 @@ namespace duct::editor::detail {
 [[nodiscard]] auto DrawFeedbackModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                      const dgui::DguiVec2& canvasSize,
                                      ProjectManagerOperationFeedbackView feedback, bool startup,
-                                     ProjectManagerSurfaceState& state) -> Result<void> {
+                                     ProjectManagerSurfaceState& state,
+                                     ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
     if (feedback.title.empty() || feedback.summary.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager feedback modal requires a title and message",
@@ -203,8 +204,12 @@ namespace duct::editor::detail {
         if (!startup && canReset && continueButton.Unwrap()) {
             OpenConfirmationModal(state, ProjectManagerConfirmation::ResetRecentProjects, -1);
         }
-        if (header.Unwrap().closeClicked || escape.Unwrap().pressed || continueButton.Unwrap() ||
-            dismissClicked) {
+        const bool closeRequested = header.Unwrap().closeClicked || escape.Unwrap().pressed ||
+                                    continueButton.Unwrap() || dismissClicked;
+        if (closeRequested) {
+            if (!startup) {
+                surfaceResult.intents.emplace_back(ProjectManagerDismissOperationFeedback{});
+            }
             open = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {

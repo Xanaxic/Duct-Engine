@@ -27,6 +27,11 @@ struct ProjectManagerRequestResetRecentIndex {
         -> bool = default;
 };
 
+struct ProjectManagerDismissOperationFeedback {
+    constexpr auto operator==(const ProjectManagerDismissOperationFeedback&) const noexcept
+        -> bool = default;
+};
+
 struct ProjectManagerOpenProject {
     std::string projectId;
 
@@ -109,12 +114,12 @@ struct ProjectManagerDeleteTemplate {
 using ProjectManagerExternalIntent =
     std::variant<ProjectManagerRequestImportProject, ProjectManagerRequestScanFolder,
                  ProjectManagerRequestCancelScan, ProjectManagerRequestResetRecentIndex,
-                 ProjectManagerOpenProject, ProjectManagerOpenProjectFolder,
-                 ProjectManagerRequestDuplicateProject, ProjectManagerRequestRenameProject,
-                 ProjectManagerOpenTemplateFolder, ProjectManagerCheckForUpdates,
-                 ProjectManagerBrowseProjectLocation, ProjectManagerCreateProject,
-                 ProjectManagerSaveProjectAsTemplate, ProjectManagerRemoveProject,
-                 ProjectManagerDeleteTemplate>;
+                 ProjectManagerDismissOperationFeedback, ProjectManagerOpenProject,
+                 ProjectManagerOpenProjectFolder, ProjectManagerRequestDuplicateProject,
+                 ProjectManagerRequestRenameProject, ProjectManagerOpenTemplateFolder,
+                 ProjectManagerCheckForUpdates, ProjectManagerBrowseProjectLocation,
+                 ProjectManagerCreateProject, ProjectManagerSaveProjectAsTemplate,
+                 ProjectManagerRemoveProject, ProjectManagerDeleteTemplate>;
 
 struct ProjectManagerSurfaceResult {
     std::vector<ProjectManagerExternalIntent> intents;
