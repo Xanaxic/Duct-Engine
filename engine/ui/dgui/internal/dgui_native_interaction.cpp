@@ -29,6 +29,18 @@ auto SubmitNativeInvisibleButton(const char* nativeId, float width, float height
     return CaptureNativeInteraction(pressed, false, disabled);
 }
 
+auto CaptureNativePointerInteraction(bool hovered, bool disabled) noexcept
+    -> DguiInteractionResult {
+    const bool enabledHover = !disabled && hovered;
+    return DguiInteractionResult{
+        .pressed = enabledHover && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
+        .contextPressed = enabledHover && ImGui::IsMouseClicked(ImGuiMouseButton_Right),
+        .doublePressed = enabledHover && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
+        .hovered = enabledHover,
+        .active = enabledHover && ImGui::IsMouseDown(ImGuiMouseButton_Left),
+    };
+}
+
 auto NativeItemHovered() noexcept -> bool {
     return ImGui::IsItemHovered();
 }

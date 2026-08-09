@@ -40,11 +40,11 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
                                    duct::ui_runtime::UiTexturePolicy& texturePolicy)
     -> duct::Result<duct::ui_runtime::UiDrawContext> {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
     if (source.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(std::move(source).TakeError());
     }
-    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     if (tokens.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(std::move(tokens).TakeError());
     }

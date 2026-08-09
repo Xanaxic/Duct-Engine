@@ -28,7 +28,7 @@ struct DuctProjectCardTag {
 
 // Optional geometry overrides for DuctProjectCard. All fields default to the
 // widget's built-in hardcoded values, so a nullptr DuctProjectCardDesc::style
-// (the default) reproduces the exact pixel layout of the original widget.
+// (the default) preserves the component's deterministic compact geometry.
 // Optional style overrides for live tuning / experiments. Production callers
 // should leave style unset and rely on the defaults below.
 struct DuctProjectCardStyle {

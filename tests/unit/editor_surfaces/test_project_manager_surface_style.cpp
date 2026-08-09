@@ -22,14 +22,14 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
     }
 };
 
-[[nodiscard]] auto ApplyPreviewGraphite(duct::ui_theme::UiThemeRuntimeStore& store)
+[[nodiscard]] auto ApplyEditorGraphite(duct::ui_theme::UiThemeRuntimeStore& store)
     -> duct::Result<void> {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
     if (source.IsErr()) {
         return duct::Result<void>::Err(std::move(source).TakeError());
     }
-    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     if (tokens.IsErr()) {
         return duct::Result<void>::Err(std::move(tokens).TakeError());
     }
@@ -47,9 +47,9 @@ TEST(ProjectManagerSurfaceStyle, EmptyThemeReturnsErr) {
     EXPECT_EQ(colors.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
-TEST(ProjectManagerSurfaceStyle, ResolvesPreviewGraphiteSemanticColors) {
+TEST(ProjectManagerSurfaceStyle, ResolvesEditorGraphiteSemanticColors) {
     duct::ui_theme::UiThemeRuntimeStore theme;
-    auto applied = ApplyPreviewGraphite(theme);
+    auto applied = ApplyEditorGraphite(theme);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
     auto colors = duct::editor::ResolveProjectManagerSurfaceColors(theme);
@@ -74,7 +74,7 @@ TEST(ProjectManagerSurfaceRuntime, RejectsEmptyTheme) {
 
 TEST(ProjectManagerSurfaceRuntime, BorrowsExactThemeRoleBindings) {
     duct::ui_theme::UiThemeRuntimeStore theme;
-    auto applied = ApplyPreviewGraphite(theme);
+    auto applied = ApplyEditorGraphite(theme);
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
 
     auto resolved = duct::editor::ResolveProjectManagerSurfaceFonts(theme);

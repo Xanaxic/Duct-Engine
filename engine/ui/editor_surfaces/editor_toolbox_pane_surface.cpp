@@ -118,11 +118,11 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     if (!desc.model.contextDeckOpen) {
         return desc.contentRect;
     }
-    return {.min = desc.contentRect.min,
-            .max = {.x = std::min(desc.contentRect.max.x,
-                                  desc.contentRect.min.x +
-                                      desc.metrics.toolRailWidth * desc.uiScale),
-                    .y = desc.contentRect.max.y}};
+    return {
+        .min = desc.contentRect.min,
+        .max = {.x = std::min(desc.contentRect.max.x,
+                              desc.contentRect.min.x + desc.metrics.toolRailWidth * desc.uiScale),
+                .y = desc.contentRect.max.y}};
 }
 
 [[nodiscard]] auto ToolRailMetrics(const EditorToolboxPaneDesc& desc,
@@ -234,8 +234,7 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
     }
 
     const float contextDeckStart =
-        desc.contentRect.min.x +
-        (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale;
+        desc.contentRect.min.x + (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale;
     if (desc.model.contextDeckOpen && contextDeckStart < desc.contentRect.max.x) {
         const std::size_t toolIndex = EditorSceneToolIndex(effectiveTool);
         const auto& tool = kSceneTools[toolIndex];
@@ -255,6 +254,7 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
                  .style = desc.style.contextDeck,
                  .input = desc.input,
                  .uiScale = desc.uiScale,
+                 .chromeInteractionEnabled = desc.interactionEnabled,
                  .interactionEnabled =
                      desc.interactionEnabled && desc.model.contextDeckControlsEnabled}));
         for (auto& intent : deck.intents) {

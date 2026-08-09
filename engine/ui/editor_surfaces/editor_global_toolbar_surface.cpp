@@ -213,10 +213,11 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                                                              "editor.global_toolbar.file.open",
                                                              "editor.global_toolbar.file.save"};
     for (std::size_t index = 0; index < fileRoles.size(); ++index) {
+        const bool available = index != 2U || model.saveDocumentAvailable;
         const Rect button{leftX, buttonY, buttonSize, buttonSize};
         auto interaction = canvas.HitTarget({.id = {.value = kFileButtonIds[index]},
                                              .rect = ToDguiRect(button),
-                                             .disabled = !desc.interactionEnabled});
+                                             .disabled = !desc.interactionEnabled || !available});
         if (interaction.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(interaction).TakeError());
         }
@@ -229,8 +230,10 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
         const Rect icon{button.x + (button.width - fileIconSize) * 0.5F,
                         button.y + (button.height - fileIconSize) * 0.5F, fileIconSize,
                         fileIconSize};
-        auto drawn = DrawAtlasIcon(canvas, context, fileRoles[index], icon,
-                                   hovered ? actionIconActive : actionIconRest);
+        const auto iconTint =
+            available ? (hovered ? actionIconActive : actionIconRest)
+                      : WithAlpha(actionIconRest, 96);
+        auto drawn = DrawAtlasIcon(canvas, context, fileRoles[index], icon, iconTint);
         if (drawn.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(drawn).TakeError());
         }
@@ -252,10 +255,11 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     constexpr std::array<std::string_view, 2> kHistoryButtonIds{
         "editor.global_toolbar.history.undo", "editor.global_toolbar.history.redo"};
     for (std::size_t index = 0; index < historyRoles.size(); ++index) {
+        const bool available = index == 0U ? model.undoAvailable : model.redoAvailable;
         const Rect button{leftX, buttonY, buttonSize, buttonSize};
         auto interaction = canvas.HitTarget({.id = {.value = kHistoryButtonIds[index]},
                                              .rect = ToDguiRect(button),
-                                             .disabled = !desc.interactionEnabled});
+                                             .disabled = !desc.interactionEnabled || !available});
         if (interaction.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(interaction).TakeError());
         }
@@ -268,8 +272,10 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
         const Rect icon{button.x + (button.width - historyIconSize) * 0.5F,
                         button.y + (button.height - historyIconSize) * 0.5F, historyIconSize,
                         historyIconSize};
-        auto drawn = DrawAtlasIcon(canvas, context, historyRoles[index], icon,
-                                   hovered ? actionIconActive : actionIconRest);
+        const auto iconTint =
+            available ? (hovered ? actionIconActive : actionIconRest)
+                      : WithAlpha(actionIconRest, 96);
+        auto drawn = DrawAtlasIcon(canvas, context, historyRoles[index], icon, iconTint);
         if (drawn.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(drawn).TakeError());
         }

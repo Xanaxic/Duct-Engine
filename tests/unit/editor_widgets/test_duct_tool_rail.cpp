@@ -56,9 +56,9 @@ struct ToolRailFixture {
 
     ToolRailFixture() {
         TestFontResolver fonts;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(store.Apply(tokens.Unwrap()).IsOk());
 

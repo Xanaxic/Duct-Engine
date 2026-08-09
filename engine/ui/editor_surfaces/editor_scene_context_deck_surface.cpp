@@ -229,9 +229,9 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
                 text, color, size);
 }
 
-[[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect)
-    -> Result<Interaction> {
-    if (!context.desc.interactionEnabled) {
+[[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
+                       bool interactionEnabled) -> Result<Interaction> {
+    if (!interactionEnabled) {
         return Result<Interaction>::Ok({});
     }
     auto hit = context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)});
@@ -241,6 +241,11 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     return Result<Interaction>::Ok({.hovered = hit.Unwrap().hovered,
                                     .pressed = hit.Unwrap().active,
                                     .clicked = hit.Unwrap().pressed});
+}
+
+[[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect)
+    -> Result<Interaction> {
+    return Hit(context, id, rect, context.desc.interactionEnabled);
 }
 
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
@@ -342,7 +347,8 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
         return shadow;
     }
 
-    auto interaction = Hit(context, "editor.scene.deck.collapse", header);
+    auto interaction =
+        Hit(context, "editor.scene.deck.collapse", header, context.desc.chromeInteractionEnabled);
     if (interaction.IsErr()) {
         return Result<void>::Err(std::move(interaction).TakeError());
     }

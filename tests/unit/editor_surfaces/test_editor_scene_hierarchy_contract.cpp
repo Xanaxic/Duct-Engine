@@ -86,9 +86,9 @@ struct HierarchyFixture {
 
     HierarchyFixture() {
         TestFontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F);
+        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
         EXPECT_TRUE(icons
@@ -146,7 +146,7 @@ struct HierarchyFixture {
                    .border = 0xFF303030U,
                    .raisedHover = 0xFF282828U,
                    .tabSelected = 0xFF202020U,
-                   .surfaceSelected = 0xFF302820U,
+                   .surfaceSelected = 0xFF3F3833U,
                    .accent = 0xFF0080FFU,
                    .text = 0xFFFFFFFFU,
                    .textSecondary = 0xFFB0B0B0U,

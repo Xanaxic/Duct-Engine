@@ -64,13 +64,13 @@ class ImGuiContextGuard {
 [[nodiscard]] auto ApplyThemeStore(duct::ui_theme::UiThemeRuntimeStore& store, float dpiScale)
     -> duct::Result<void> {
     StubFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
     if (source.IsErr()) {
         return duct::Result<void>::Err(std::move(source).TakeError().Code(),
                                        "MakeThemeStore: source failed",
                                        duct::ErrorSubsystem::Editor);
     }
-    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, dpiScale);
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, dpiScale, dpiScale);
     if (tokens.IsErr()) {
         return duct::Result<void>::Err(std::move(tokens).TakeError().Code(),
                                        "MakeThemeStore: token resolve failed",

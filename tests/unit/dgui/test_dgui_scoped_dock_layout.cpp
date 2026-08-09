@@ -41,9 +41,9 @@ struct DockFixture {
     DockFixture() {
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         FontResolver fonts;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
 
@@ -119,10 +119,10 @@ auto HostBTopology() -> DguiDockTopologySnapshot {
     };
 }
 
-void BeginNativeWindow() {
+void BeginNativeWindow(ImVec2 windowSize = {640.0F, 400.0F}) {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos({0.0F, 0.0F});
-    ImGui::SetNextWindowSize({640.0F, 400.0F});
+    ImGui::SetNextWindowSize(windowSize);
     ImGui::Begin("Scoped dock fixture");
 }
 
@@ -134,14 +134,15 @@ void EndNativeWindow() {
 void SubmitHost(DguiRuntime& frames, DockFixture& fixture, DguiDockRuntime& docks,
                 const DguiDockTopologySnapshot& topology, std::string_view hostStableId,
                 DguiDockPaneId paneId, DguiDockSemanticNodeId nodeId,
-                std::string_view paneStableId) {
-    BeginNativeWindow();
+                std::string_view paneStableId, DguiVec2 hostSize = {600.0F, 360.0F},
+                ImVec2 windowSize = {640.0F, 400.0F}) {
+    BeginNativeWindow(windowSize);
     auto frameResult = duct::dgui::test::BeginFrame(frames, fixture.draw);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto host = docks.BeginHost(frame.Context(), {.id = topology.host,
                                                   .stableId = hostStableId,
-                                                  .size = {.x = 600.0F, .y = 360.0F},
+                                                  .size = hostSize,
                                                   .topology = topology});
     ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
     auto pane = docks.BeginPane(frame.Context(), {.host = topology.host,
@@ -217,6 +218,40 @@ TEST(DguiScopedDockLayout, RestoresSemanticMappingAndEmptyCentralNodeAcrossNativ
     ASSERT_NE(leaf, nullptr);
     EXPECT_TRUE(leaf->persistent);
     EXPECT_TRUE(leaf->tabs.empty());
+}
+
+TEST(DguiScopedDockLayout, RestoredHostUsesCurrentExtentInsteadOfCapturedExtent) {
+    DguiScopedDockLayoutBlob saved;
+    {
+        duct::dgui::test::ImGuiContextGuard guard(1200.0F, 800.0F);
+        DockFixture fixture;
+        DguiRuntime frames;
+        DguiDockRuntime docks;
+        SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101),
+                   Node(11), "duct.test.host.a.pane", {1160.0F, 760.0F}, {1200.0F, 800.0F});
+        auto captured = docks.CaptureLayout(Host(1));
+        ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+        saved = std::move(captured).Unwrap();
+    }
+
+    duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
+    DockFixture fixture;
+    DguiRuntime frames;
+    DguiDockRuntime docks;
+    ASSERT_TRUE(docks.RestoreLayout(Host(1), saved).IsOk());
+    SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
+               "duct.test.host.a.pane", {600.0F, 360.0F}, {640.0F, 400.0F});
+
+    auto topology = docks.Topology(Host(1));
+    ASSERT_TRUE(topology.IsOk()) << topology.GetError().Message();
+    const auto root = std::ranges::find(topology.Unwrap().nodes, topology.Unwrap().root,
+                                        &DguiDockSemanticNode::id);
+    ASSERT_NE(root, topology.Unwrap().nodes.end());
+    EXPECT_NEAR(root->rect.Width(), 600.0F, 1.0F);
+    EXPECT_NEAR(root->rect.Height(), 360.0F, 1.0F);
+    ASSERT_EQ(topology.Unwrap().panes.size(), 1U);
+    EXPECT_TRUE(topology.Unwrap().panes.front().docked);
+    EXPECT_FALSE(topology.Unwrap().panes.front().rawFloating);
 }
 
 TEST(DguiScopedDockLayout, RestoresMultipleScopedHostsWithoutOverwritingEarlierHost) {

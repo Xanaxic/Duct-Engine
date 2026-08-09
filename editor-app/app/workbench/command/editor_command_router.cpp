@@ -80,6 +80,12 @@ auto EditorCommandRouter::UndoSceneEdit() -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "UndoSceneEdit: scene unavailable",
                                  duct::ErrorSubsystem::Editor);
     }
+    // Command availability is product UI state, not an exceptional condition. The command stack
+    // intentionally remains strict so direct misuse is still diagnosed; the router is the
+    // boundary that turns an unavailable user action into a no-op.
+    if (!desc_.editContext->commandStack.CanUndo()) {
+        return Result<void>::Ok();
+    }
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
     return desc_.editContext->commandStack.Undo(cmdCtx);
 }
@@ -88,6 +94,9 @@ auto EditorCommandRouter::RedoSceneEdit() -> Result<void> {
     if (desc_.editContext == nullptr || desc_.editContext->sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "RedoSceneEdit: scene unavailable",
                                  duct::ErrorSubsystem::Editor);
+    }
+    if (!desc_.editContext->commandStack.CanRedo()) {
+        return Result<void>::Ok();
     }
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
     return desc_.editContext->commandStack.Redo(cmdCtx);

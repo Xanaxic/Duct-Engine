@@ -80,9 +80,9 @@ struct AssetBrowserFixture {
 
     AssetBrowserFixture() {
         TestFontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F);
+        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
         EXPECT_TRUE(icons
@@ -153,7 +153,7 @@ struct AssetBrowserFixture {
                    .textMuted = 0xFF707070U,
                    .accent = 0xFF0080FFU,
                    .accentHigh = 0xFF2090FFU,
-                   .surfaceSelected = 0xFF302820U,
+                   .surfaceSelected = 0xFF3F3833U,
                    .folder = 0xFF49A4C9U,
                    .meshStrip = 0xFFC08050U,
                    .prefabStrip = 0xFFA0A050U,

@@ -23,9 +23,9 @@ class FontResolver final : public duct::ui_theme::IUiFontResolver {
 
 TEST(DuctDockTabStyle, UsesNeutralDuctRolesWithoutAnAccentRail) {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
-    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
 
     const auto style = duct::editor_widgets::ResolveDuctDockTabStyle(tokens.Unwrap());
@@ -34,7 +34,7 @@ TEST(DuctDockTabStyle, UsesNeutralDuctRolesWithoutAnAccentRail) {
     EXPECT_EQ(style.Unwrap().backdropRole, duct::ui_theme::UiColorRole::SurfaceCanvas);
     EXPECT_EQ(style.Unwrap().inactiveRole, duct::ui_theme::UiColorRole::TabInactive);
     EXPECT_EQ(style.Unwrap().hoveredRole, duct::ui_theme::UiColorRole::SurfaceRaisedHover);
-    EXPECT_EQ(style.Unwrap().selectedRole, duct::ui_theme::UiColorRole::SurfaceActive);
+    EXPECT_EQ(style.Unwrap().selectedRole, duct::ui_theme::UiColorRole::SurfaceSelected);
     EXPECT_EQ(style.Unwrap().separatorRole, duct::ui_theme::UiColorRole::SurfaceCanvas);
     EXPECT_EQ(style.Unwrap().iconTintRole, duct::ui_theme::UiColorRole::TextSecondary);
     EXPECT_FLOAT_EQ(style.Unwrap().selectedRailThickness, 0.0F);

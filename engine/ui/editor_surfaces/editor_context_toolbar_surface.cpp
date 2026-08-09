@@ -209,15 +209,14 @@ constexpr std::array<Availability, 7> kAvailability{
     if (interaction.IsErr()) {
         return Result<bool>::Err(std::move(interaction).TakeError());
     }
-    auto background = DrawButtonBackground(canvas, rect, interaction.Unwrap(),
-                                           active && capabilityEnabled, style, scale);
+    auto background =
+        DrawButtonBackground(canvas, rect, interaction.Unwrap(), active, style, scale);
     if (background.IsErr()) {
         return Result<bool>::Err(std::move(background).TakeError());
     }
-    auto labelDrawn = TextCentered(canvas, fonts.body, rect, label,
-                                   capabilityEnabled ? (active ? style.text : style.textSecondary)
-                                                     : style.textMuted,
-                                   kFontBody, scale);
+    const dgui::DguiColor labelColor =
+        active ? style.text : (capabilityEnabled ? style.textSecondary : style.textMuted);
+    auto labelDrawn = TextCentered(canvas, fonts.body, rect, label, labelColor, kFontBody, scale);
     if (labelDrawn.IsErr()) {
         return Result<bool>::Err(std::move(labelDrawn).TakeError());
     }
@@ -364,8 +363,9 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         {.x = objectStartX, .y = objectTab.y + (objectTab.height - scaled(15.0F)) * 0.5F},
         {.x = objectStartX + scaled(15.0F),
          .y = objectTab.y + (objectTab.height + scaled(15.0F)) * 0.5F},
-        !model.objectModeEnabled ? WithAlpha(desc.style.textMuted, 96)
-                                 : (desc.model.objectModeActive ? desc.style.text : 0xFFFFFFFFU));
+        desc.model.objectModeActive
+            ? desc.style.text
+            : (!model.objectModeEnabled ? WithAlpha(desc.style.textMuted, 96) : 0xFFFFFFFFU));
     if (objectIcon.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(objectIcon).TakeError());
     }
@@ -374,9 +374,9 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
              {.x = objectStartX + scaled(21.0F),
               .y = objectTab.y + (objectTab.height - objectSize.Unwrap().y) * 0.5F},
              "OBJECT",
-             !model.objectModeEnabled
-                 ? desc.style.textMuted
-                 : (desc.model.objectModeActive ? desc.style.text : desc.style.textSecondary),
+             desc.model.objectModeActive
+                 ? desc.style.text
+                 : (model.objectModeEnabled ? desc.style.textSecondary : desc.style.textMuted),
              kFontBody, desc.uiScale);
     if (objectLabel.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(objectLabel).TakeError());
@@ -448,18 +448,22 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         if (pivotBackground.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(pivotBackground).TakeError());
         }
-        auto pivotIcon =
-            canvas.AddIcon(ui_theme::EditorIconRole::EditorPivot,
-                           {.x = pivotButton.x + scaled(5.0F), .y = pivotButton.y + scaled(3.0F)},
-                           {.x = pivotButton.x + scaled(19.0F), .y = pivotButton.y + scaled(17.0F)},
-                           model.pivotModeEnabled ? desc.style.text : desc.style.textMuted);
+        auto pivotIcon = canvas.AddIcon(
+            ui_theme::EditorIconRole::EditorPivot,
+            {.x = pivotButton.x + scaled(5.0F), .y = pivotButton.y + scaled(3.0F)},
+            {.x = pivotButton.x + scaled(19.0F), .y = pivotButton.y + scaled(17.0F)},
+            model.pivotMode == EditorPivotMode::Pivot
+                ? desc.style.text
+                : (model.pivotModeEnabled ? desc.style.textSecondary : desc.style.textMuted));
         if (pivotIcon.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(pivotIcon).TakeError());
         }
-        auto pivotLabel =
-            TextVerticalCenter(canvas, desc.fonts.body, pivotButton, "Pivot",
-                               model.pivotModeEnabled ? desc.style.text : desc.style.textMuted,
-                               scaled(22.0F), kFontBody, desc.uiScale);
+        auto pivotLabel = TextVerticalCenter(
+            canvas, desc.fonts.body, pivotButton, "Pivot",
+            model.pivotMode == EditorPivotMode::Pivot
+                ? desc.style.text
+                : (model.pivotModeEnabled ? desc.style.textSecondary : desc.style.textMuted),
+            scaled(22.0F), kFontBody, desc.uiScale);
         if (pivotLabel.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(pivotLabel).TakeError());
         }
@@ -504,7 +508,7 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
                                                                         : restingTint;
         auto icon = canvas.AddIcon(role, {.x = rect.x + scaled(4.5F), .y = rect.y + scaled(3.5F)},
                                    {.x = rect.x + scaled(22.5F), .y = rect.y + scaled(21.5F)},
-                                   active && enabled ? desc.style.text : resolvedRestingTint);
+                                   active ? desc.style.text : resolvedRestingTint);
         if (icon.IsErr()) {
             return icon;
         }

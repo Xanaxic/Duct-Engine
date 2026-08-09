@@ -103,7 +103,7 @@ auto EditorHierarchyProjection::Project(const EditorHierarchyProjectorInput& inp
         .label = std::string(input.frame.activeDocumentName),
         .kind = EditorSceneHierarchyRowKind::SceneRoot,
         .expandable = !entities.empty(),
-        .expanded = input.uiState->sceneRootExpanded,
+        .expanded = !entities.empty() && input.uiState->sceneRootExpanded,
         .selectable = false,
     });
 

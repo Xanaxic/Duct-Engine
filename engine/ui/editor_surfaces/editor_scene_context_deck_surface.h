@@ -164,6 +164,9 @@ struct EditorSceneContextDeckDesc {
     EditorSceneContextDeckStyle style{};
     dgui::DguiInputState input{};
     float uiScale = 1.0F;
+    // Panel chrome remains operable even when the projected tool backend does not yet own the
+    // deck's content controls. Product-wide interaction freezes must disable both flags.
+    bool chromeInteractionEnabled = true;
     bool interactionEnabled = true;
 };
 

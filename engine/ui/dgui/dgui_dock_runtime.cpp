@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 #include "engine/ui/dgui/internal/dgui_scoped_dock_layout_internal.h"
@@ -184,24 +185,19 @@ void RequestNativeDockTabFillWidth(ImGuiWindow* window) noexcept {
 [[nodiscard]] auto NativeDockTabPressed(const ImGuiWindow* window,
                                         bool fillDockNode = false) noexcept -> bool {
     if (window == nullptr || window->DockNode == nullptr || window->DockNode->TabBar == nullptr ||
-        !PointerBelongsToNode(window->DockNode) || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        !PointerBelongsToNode(window->DockNode)) {
         return false;
     }
     const auto tabRect = NativeDockTabRect(window, fillDockNode);
-    return tabRect.has_value() && tabRect->Contains(ImGui::GetIO().MousePos);
+    const bool hovered = tabRect.has_value() && tabRect->Contains(ImGui::GetIO().MousePos);
+    return detail::CaptureNativePointerInteraction(hovered).pressed;
 }
 
 [[nodiscard]] auto CaptureNativeRectInteraction(const ImRect& rect, const ImGuiDockNode* node,
                                                 bool disabled) noexcept -> DguiInteractionResult {
     const bool hovered =
         !disabled && PointerBelongsToNode(node) && rect.Contains(ImGui::GetIO().MousePos);
-    return {
-        .pressed = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
-        .contextPressed = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right),
-        .doublePressed = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
-        .hovered = hovered,
-        .active = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left),
-    };
+    return detail::CaptureNativePointerInteraction(hovered, disabled);
 }
 
 [[nodiscard]] auto BuildNativePaneName(const DguiDockPaneDesc& desc,
@@ -742,8 +738,7 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
 }
 
 [[nodiscard]] auto CapturePaneResult(ImGuiWindow* window, DguiDockPaneScrollOwner scrollOwner,
-                                     bool fillDockNodeTab)
-    -> Result<DguiDockPaneResult> {
+                                     bool fillDockNodeTab) -> Result<DguiDockPaneResult> {
     if (window == nullptr || window->Viewport == nullptr) {
         return DockError<DguiDockPaneResult>(
             ErrorCode::InvalidData,
@@ -1220,9 +1215,8 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             }
             return Result<DguiDockPaneScope>::Err(std::move(nativeStyle).TakeError());
         }
-        const std::string nativeName =
-            BuildNativePaneName(desc, floatingChrome ? 0.0F : ImGui::GetStyle().FramePadding.x,
-                                !iconOnlyTab);
+        const std::string nativeName = BuildNativePaneName(
+            desc, floatingChrome ? 0.0F : ImGui::GetStyle().FramePadding.x, !iconOnlyTab);
         ImGuiWindowFlags nativeFlags = ImGuiWindowFlags_NoCollapse;
         if (desc.scrollOwner == DguiDockPaneScrollOwner::PaneContent) {
             nativeFlags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;

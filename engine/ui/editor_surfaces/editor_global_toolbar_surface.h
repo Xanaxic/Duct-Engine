@@ -41,6 +41,10 @@ struct EditorGlobalToolbarModel {
     EditorBuildConfiguration buildConfiguration = EditorBuildConfiguration::Debug;
     EditorUiScaleChoice uiScaleChoice = EditorUiScaleChoice::Auto;
     bool debugSessionActive = false;
+    // Defaults preserve existing consumers. Product hosts must project live command availability.
+    bool saveDocumentAvailable = true;
+    bool undoAvailable = true;
+    bool redoAvailable = true;
 };
 
 struct EditorGlobalToolbarFonts {

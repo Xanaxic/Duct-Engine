@@ -12,7 +12,7 @@ struct DuctDockTabStyle {
     ui_theme::UiColorRole backdropRole = ui_theme::UiColorRole::SurfaceCanvas;
     ui_theme::UiColorRole inactiveRole = ui_theme::UiColorRole::TabInactive;
     ui_theme::UiColorRole hoveredRole = ui_theme::UiColorRole::SurfaceRaisedHover;
-    ui_theme::UiColorRole selectedRole = ui_theme::UiColorRole::SurfaceActive;
+    ui_theme::UiColorRole selectedRole = ui_theme::UiColorRole::SurfaceSelected;
     ui_theme::UiColorRole separatorRole = ui_theme::UiColorRole::SurfaceCanvas;
     ui_theme::UiColorRole primaryTextRole = ui_theme::UiColorRole::TextPrimary;
     ui_theme::UiColorRole secondaryTextRole = ui_theme::UiColorRole::TextSecondary;

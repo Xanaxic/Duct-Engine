@@ -115,6 +115,9 @@ layout bridge，仍由旧 `EditorShell` 消费。正式 Workspace migration 将�
 
 - opaque `DguiDockHostId`、`DguiDockPaneId`、`DguiDockSemanticNodeId`；
 - host/pane RAII scope 和 pane content rect；
+- host 可按 semantic split node 提供不进入持久格式的双子区最小/最大 extent 约束；DGUI 在
+  native splitter 输入生效的同一帧、pane 绘制之前归一化当前 Dock 子树，窗口尺寸变化和旧布局
+  restore 也必须走同一约束。产品层拥有具体阈值与折叠策略，持久层只能捕获归一后的合法比例；
 - semantic topology snapshot/event，包括 dock/undock/move/collapse/focus/visibility；
 - current-frame geometry 和 typed platform viewport identity；
 - host-scoped opaque layout capture/restore；
@@ -180,13 +183,13 @@ backend.BeginFrame
   -> backend.EndFrame / Render
 ```
 
-engine unit tests 覆盖 DGUI frame/layout/style/draw/widget contracts；正式 Project Manager surface
-与 dev-only preview scenario 共用受保护视觉基准，boundary checker 强制 production editor 不得
-直接调用 native UI。
+engine unit tests 覆盖 DGUI frame/layout/style/draw/widget contracts；正式 Editor 与 Project Manager
+共同消费 `EditorGraphite` runtime tokens，boundary checker 强制 production editor 不得直接调用
+native UI。开发 scenario 只提供确定性交互/截图输入，不提供另一套 style 或 golden-image 权威。
 
 ## 设计决策
 
-DGUI 是“谁能画 native UI”的唯一答案，而不是又一套页面状态层。`DguiCanvas` 允许正式
-Project Manager surface 保留经 preview oracle 批准的精确布局，同时把 draw list、popup、
-text input、font atlas 和 texture conversion 锁在 DGUI 内部；这让后续替换 native substrate
-不需要重写 Project Manager workflow。
+DGUI 是“谁能画 native UI”的唯一答案，而不是又一套页面状态层。`DguiCanvas` 让正式产品 surface
+在 Duct-owned 几何与语义主题合同上绘制，同时把 draw list、popup、text input、font atlas 和 texture
+conversion 锁在 DGUI 内部；这让后续替换 native substrate 不需要重写产品 workflow。历史 preview
+截图不参与 DGUI contract。

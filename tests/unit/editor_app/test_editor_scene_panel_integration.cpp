@@ -59,6 +59,20 @@ namespace {
     return nullptr;
 }
 
+TEST(EditorScenePanelIntegration, EmptySceneProjectsANonExpandedHierarchyLeaf) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    EditorHierarchyUiState state;
+
+    auto projected = EditorHierarchyProjection::Project(
+        {.sceneWorld = &sceneWorld, .frame = MakeFrame({}, std::nullopt), .uiState = &state});
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    ASSERT_EQ(projected.Unwrap().Model().rows.size(), 1U);
+    EXPECT_EQ(projected.Unwrap().Model().rows.front().kind, EditorSceneHierarchyRowKind::SceneRoot);
+    EXPECT_FALSE(projected.Unwrap().Model().rows.front().expandable);
+    EXPECT_FALSE(projected.Unwrap().Model().rows.front().expanded);
+}
+
 TEST(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRealSelection) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -227,6 +241,21 @@ TEST(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCa
         EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Create}};
     EXPECT_TRUE(DispatchEditorToolboxIntents(state, unsupportedTool, tools).IsErr());
     EXPECT_EQ(tools.ActiveToolName(), "translate");
+
+    const std::array<EditorToolboxPaneIntent, 1> collapseDeck{
+        EditorSceneContextDeckIntent{EditorCollapseSceneContextDeckIntent{}}};
+    ASSERT_TRUE(DispatchEditorToolboxIntents(state, collapseDeck, tools).IsOk());
+    EXPECT_FALSE(state.contextDeckOpen);
+    const std::array<EditorToolboxPaneIntent, 1> reopenDeck{
+        EditorSetToolboxContextDeckOpenIntent{true}};
+    ASSERT_TRUE(DispatchEditorToolboxIntents(state, reopenDeck, tools).IsOk());
+    EXPECT_TRUE(state.contextDeckOpen);
+
+    const std::array<EditorToolboxPaneIntent, 1> unsupportedDeckControl{
+        EditorSceneContextDeckIntent{
+            EditorToggleSceneContextDeckSectionIntent{EditorSceneContextDeckSection::Help}}};
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, unsupportedDeckControl, tools).IsErr());
+    EXPECT_TRUE(state.contextDeckOpen);
 
     const std::array<EditorContextToolbarIntent, 1> unsupportedContext{
         EditorToggleSceneContextOptionIntent{.option = EditorSceneContextOption::GridSnap}};

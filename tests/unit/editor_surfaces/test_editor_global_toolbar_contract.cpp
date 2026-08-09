@@ -13,6 +13,21 @@ TEST(EditorGlobalToolbarContract, DefaultsToTheSceneDebugAndAutomaticScaleModel)
     EXPECT_EQ(model.buildConfiguration, EditorBuildConfiguration::Debug);
     EXPECT_EQ(model.uiScaleChoice, EditorUiScaleChoice::Auto);
     EXPECT_FALSE(model.debugSessionActive);
+    EXPECT_TRUE(model.saveDocumentAvailable);
+    EXPECT_TRUE(model.undoAvailable);
+    EXPECT_TRUE(model.redoAvailable);
+}
+
+TEST(EditorGlobalToolbarContract, StoresProjectedCommandAvailability) {
+    const EditorGlobalToolbarModel model{
+        .saveDocumentAvailable = false,
+        .undoAvailable = true,
+        .redoAvailable = false,
+    };
+
+    EXPECT_FALSE(model.saveDocumentAvailable);
+    EXPECT_TRUE(model.undoAvailable);
+    EXPECT_FALSE(model.redoAvailable);
 }
 
 TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
