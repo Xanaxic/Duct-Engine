@@ -5,6 +5,8 @@ add_library(duct_editor_widgets STATIC
     duct_badge.cpp
     duct_button.h
     duct_button.cpp
+    duct_select.h
+    duct_select.cpp
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
@@ -76,6 +78,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_badge.cpp
     duct_button.h
     duct_button.cpp
+    duct_select.h
+    duct_select.cpp
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
