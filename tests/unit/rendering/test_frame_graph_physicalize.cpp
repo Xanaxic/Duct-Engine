@@ -873,6 +873,58 @@ TEST(Physicalize, ResizeForcesReallocation) {
     (void)pool->Destroy(*device, sink, CompletedToken());
 }
 
+TEST(Physicalize, DynamicGraphPolicyDefersRetiredSlotReleaseUntilSafeBoundary) {
+    auto device = std::make_unique<MockDevice>();
+    device->SetPlacedResourceCompatibilityMask(0x1);
+    FakeLedgerSink sink;
+    auto pool = MakePool(2);
+
+    auto initial = BuildSingleTransientTexturePhysPlan(*device, 64, 64);
+    auto first = Physicalize(initial.compilePlan, initial.physPlan, *pool, *device, sink,
+                             RenderFrameSlot{0}, CompletedToken(), PhysicalizePolicy{});
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+
+    duct::render::RenderFrameLifecycleDesc lifecycleDesc{
+        .framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::ExplicitRenderThread,
+        .ownerToken{1},
+    };
+    auto lifecycleCreate = duct::render::RenderFrameLifecycle::Create(lifecycleDesc);
+    ASSERT_TRUE(lifecycleCreate.IsOk());
+    auto lifecycle = std::move(lifecycleCreate).Unwrap();
+    ASSERT_TRUE(pool->SubscribeTo(lifecycle).IsOk());
+    auto token = lifecycle.BeginFrame(MakeLifecycleBeginDesc());
+    ASSERT_TRUE(token.IsOk());
+    ASSERT_TRUE(lifecycle.AcquireOutputs(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.BeginGraphBuild(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.PrepareSubmission(token.Unwrap()).IsOk());
+    ASSERT_TRUE(lifecycle.ConfirmGpuSubmission(duct::render::RenderFrameSerial{1}).IsOk());
+    ASSERT_TRUE(pool->Submit(RenderFrameSlot{0}, sink, CompletedToken()).IsOk());
+    ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(duct::render::RenderFrameSerial{1}).IsOk());
+
+    auto resized = BuildSingleTransientTexturePhysPlan(*device, 256, 256);
+    auto second = Physicalize(
+        resized.compilePlan, resized.physPlan, *pool, *device, sink, RenderFrameSlot{0},
+        CompletedToken(),
+        PhysicalizePolicy{.replaceIncompatibleCachedSlot = true, .deferRhiResourceRelease = true});
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    EXPECT_EQ(device->GetAllocateBackingBlockCount(), 2U);
+    EXPECT_EQ(second.Unwrap().newlyAllocatedBackingBlocks, 1U);
+    EXPECT_TRUE(pool->HasQueuedResources());
+    EXPECT_EQ(device->CaptureResourceLeakReport().backingResources.size(), 2U);
+
+    ASSERT_TRUE(pool->ReleaseQueuedResources(*device, sink, CompletedToken()).IsOk());
+    EXPECT_FALSE(pool->HasQueuedResources());
+    EXPECT_EQ(device->CaptureResourceLeakReport().backingResources.size(), 1U);
+
+    ASSERT_TRUE(
+        pool->AbortSlotResources(RenderFrameSlot{0}, *device, sink, CompletedToken()).IsOk());
+    EXPECT_TRUE(device->CaptureResourceLeakReport().backingResources.empty());
+    ASSERT_TRUE(pool->UnsubscribeFrom(lifecycle).IsOk());
+    pool->Destroy(*device, sink, CompletedToken());
+}
+
 // ── Failed physicalize leaves no leak ──────────────────────────────────────
 
 TEST(Physicalize, FailedCreatePlacedTextureRollsBackWithoutLeak) {

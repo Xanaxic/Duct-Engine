@@ -133,6 +133,7 @@ class VulkanResourceManager {
         std::uint32_t generation = 0;
         std::uint32_t livePlacedResourceCount = 0;
         bool inUse = false;
+        bool releaseRequested = false;
     };
 
     struct SamplerEntry {
@@ -181,6 +182,7 @@ class VulkanResourceManager {
     void DestroyBufferNow(std::uint32_t index) noexcept;
     void DestroyTextureNow(std::uint32_t index) noexcept;
     void DestroySamplerNow(std::uint32_t index) noexcept;
+    void ReleaseBackingBlockNow(std::uint32_t index) noexcept;
     void QueueRetiredObject(RetiredObjectKind kind, std::uint32_t index);
     void ReleasePlacedBackingReference(RhiBackingBlockHandle backingBlock,
                                        const char* operation) noexcept;

@@ -22,6 +22,14 @@ struct PhysicalizePolicy {
     // alias groups. When false, all placed resources are created with physicalAliasingEnabled=false
     // and no alias hazards are recorded — execute will not emit aliasing barriers.
     bool enablePhysicalAliasing = false;
+    // When true, preflight the complete plan and replace a retired cached slot before allocating a
+    // changed topology or extent. The slot must already be reusable; active or submitted entries
+    // still fail through the pool state machine.
+    bool replaceIncompatibleCachedSlot = false;
+    // When true, replacement and rollback transfer owned RHI resources to the pool's queued-release
+    // list instead of destroying them inside Physicalize. The concrete pipeline must flush that
+    // list after the enclosing RHI presentation batch has submitted or aborted.
+    bool deferRhiResourceRelease = false;
     const char* debugNamePrefix = nullptr;
 };
 
@@ -43,7 +51,11 @@ struct PhysicalizeResult {
 // and placed resources are reused and re-tracked in the GPU runtime ledger (no new RHI alloc).
 // On a miss, the step calls MergePlacedRequirements (already done by the planner — we re-derive
 // the merged requirement from the plan's alias group fields), AllocateBackingBlock, then
-// CreatePlacedBuffer / CreatePlacedTexture per member, and TrackAllocation in the ledger.
+// CreatePlacedBuffer / CreatePlacedTexture per member, and TrackAllocation in the ledger. A caller
+// that owns a dynamic graph may opt into preflight replacement of an incompatible retired slot;
+// the default remains strict and requires an explicit ReleaseSlotResources call. A caller running
+// inside an active RHI presentation batch must also defer RHI release and flush the pool's queued
+// resources after that batch closes.
 //
 // `compilePlan` is the FrameGraph's compiled plan (the same one BuildPhysicalizationPlan
 // consumed). It is used to look up each after-resource's first-use pass index for alias barrier

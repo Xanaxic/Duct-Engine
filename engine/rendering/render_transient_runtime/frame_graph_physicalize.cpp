@@ -228,6 +228,14 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
     return Result<void>::Ok();
 }
 
+void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) {
+    pool.QueueOwnedResourcesForRelease(group.backingBlock, std::move(group.placedResources),
+                                       std::move(group.ledgerRecords));
+    group.backingBlock = {};
+    group.placedResources.clear();
+    group.ledgerRecords.clear();
+}
+
 [[nodiscard]] auto ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
                                         ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
     -> Result<void> {
@@ -361,6 +369,28 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
             duct::ErrorSubsystem::Rendering);
     }
 
+    std::vector<TransientPlanKey> planKeys;
+    planKeys.reserve(plan.aliasGroups.size());
+    bool incompatibleCachedSlot = false;
+    for (const auto& group : plan.aliasGroups) {
+        auto key = BuildPlanKey(group, plan);
+        if (key.IsErr()) {
+            return Result<PhysicalizeResult>::Err(std::move(key).TakeError());
+        }
+        incompatibleCachedSlot =
+            incompatibleCachedSlot || pool.SlotHoldsIncompatibleKey(slot, key.Unwrap());
+        planKeys.push_back(std::move(key).Unwrap());
+    }
+    if (policy.replaceIncompatibleCachedSlot && incompatibleCachedSlot) {
+        auto replaced = policy.deferRhiResourceRelease
+                            ? pool.QueueSlotResourcesForRelease(slot)
+                            : pool.ReleaseSlotResources(slot, device, sink, rollbackToken);
+        if (replaced.IsErr()) {
+            return Result<PhysicalizeResult>::Err(std::move(replaced).TakeError().WithContext(
+                "Physicalize incompatible retired slot replacement failed"));
+        }
+    }
+
     PhysicalizeResult result;
     result.slot = slot;
     bool committedNeverSubmittedPoolEntry = false;
@@ -369,7 +399,9 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
         if (!committedNeverSubmittedPoolEntry) {
             return Result<void>::Ok();
         }
-        auto abort = pool.AbortSlotResources(slot, device, sink, rollbackToken);
+        auto abort = policy.deferRhiResourceRelease
+                         ? pool.QueueAbortSlotResourcesForRelease(slot, sink, rollbackToken)
+                         : pool.AbortSlotResources(slot, device, sink, rollbackToken);
         if (abort.IsErr()) {
             return Result<void>::Err(std::move(abort).TakeError().WithContext(
                 "Physicalize rollback of committed pool entries failed"));
@@ -408,10 +440,14 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
 
     auto failAfterLocalRollbackError = [&](LocalGroupTransaction& local,
                                            Error error) -> Result<PhysicalizeResult> {
-        auto release = ReleaseLocalGroup(local, device, sink, rollbackToken);
-        if (release.IsErr()) {
-            error = std::move(error).WithRelated(std::move(release).TakeError().WithContext(
-                "Local transient group rollback failed"));
+        if (policy.deferRhiResourceRelease) {
+            QueueLocalGroup(local, pool);
+        } else {
+            auto release = ReleaseLocalGroup(local, device, sink, rollbackToken);
+            if (release.IsErr()) {
+                error = std::move(error).WithRelated(std::move(release).TakeError().WithContext(
+                    "Local transient group rollback failed"));
+            }
         }
         return failAfterCommittedRollbackError(std::move(error));
     };
@@ -421,12 +457,9 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
             local, Error(code, std::move(message), ErrorSubsystem::Rendering));
     };
 
-    for (const auto& group : plan.aliasGroups) {
-        auto keyResult = BuildPlanKey(group, plan);
-        if (keyResult.IsErr()) {
-            return failAfterCommittedRollbackError(std::move(keyResult).TakeError());
-        }
-        auto key = std::move(keyResult).Unwrap();
+    for (std::size_t groupIndex = 0; groupIndex < plan.aliasGroups.size(); ++groupIndex) {
+        const auto& group = plan.aliasGroups[groupIndex];
+        auto key = std::move(planKeys[groupIndex]);
         const bool physicalAliasingForMembers =
             policy.enablePhysicalAliasing && group.members.size() > 1;
 

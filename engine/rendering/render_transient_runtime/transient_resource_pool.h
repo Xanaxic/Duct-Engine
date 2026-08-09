@@ -175,6 +175,35 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
                                             ITransientLedgerSink& sink,
                                             rhi::GpuRetirementToken token) -> Result<void>;
 
+    // Detach every non-active entry from a retired slot and queue its RHI resources for release at
+    // a caller-owned safe boundary. This is the resize/topology-change path used while an RHI
+    // presentation batch is active: it transfers ownership without calling Destroy* or
+    // ReleaseBackingBlock. Active or submitted entries are rejected.
+    [[nodiscard]] auto QueueSlotResourcesForRelease(render::RenderFrameSlot slot) -> Result<void>;
+
+    // Queue an owned, not-yet-stored physicalization group for deferred release. Used by
+    // Physicalize rollback when the surrounding RHI presentation batch is still active.
+    void QueueOwnedResourcesForRelease(rhi::RhiBackingBlockHandle backingBlock,
+                                       std::vector<TransientPlacedResource> placedResources,
+                                       std::vector<TransientLedgerRecord> ledgerRecords);
+
+    // Roll back active slot ownership without issuing RHI destruction. Fresh entries are moved to
+    // the deferred-release queue; reused entries release only their never-submitted ledger records
+    // and return to CachedRetired.
+    [[nodiscard]] auto QueueAbortSlotResourcesForRelease(render::RenderFrameSlot slot,
+                                                         ITransientLedgerSink& sink,
+                                                         rhi::GpuRetirementToken token)
+        -> Result<void>;
+
+    // Destroy everything previously queued by the methods above. The caller must invoke this only
+    // after the enclosing RHI presentation batch has submitted or aborted. The supplied token owns
+    // ledger retirement; RHI placed resources and backing blocks are destroyed in dependency order.
+    [[nodiscard]] auto ReleaseQueuedResources(rhi::RHIDevice& device, ITransientLedgerSink& sink,
+                                              rhi::GpuRetirementToken token) -> Result<void>;
+    [[nodiscard]] auto HasQueuedResources() const noexcept -> bool {
+        return !queuedReleases_.empty();
+    }
+
     // Rollback a slot's in-flight (not-yet-submitted) physicalization: destroy the RHI resources
     // this frame created, release ledger records, and reset the slot to everAllocated=false.
     // Reused (pool-cached) resources are NOT destroyed — they stay cached for future frames. The
@@ -222,6 +251,7 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     std::uint32_t maxFramesInFlight_ = 0;
     TransientPoolPolicy policy_{};
     std::vector<TransientFrameSlotEntries> slots_;
+    std::vector<TransientSlotEntry> queuedReleases_;
     render::RenderFrameLifecycle* subscribedLifecycle_ = nullptr;
     bool destroying_ = false;
 };

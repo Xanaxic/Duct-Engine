@@ -371,6 +371,99 @@ auto TransientResourcePool::ReleaseSlotResources(render::RenderFrameSlot slot,
     return Result<void>::Ok();
 }
 
+auto TransientResourcePool::QueueSlotResourcesForRelease(render::RenderFrameSlot slot)
+    -> Result<void> {
+    if (!ValidateSlot(slot)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
+                                     " out of range",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    auto& entries = slots_[slot.value].entries;
+    for (const auto& entry : entries) {
+        if (IsActiveState(entry.state)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "TransientResourcePool: QueueSlotResourcesForRelease on in-use slot " +
+                    std::to_string(slot.value) + " (must wait for retirement)",
+                duct::ErrorSubsystem::Rendering);
+        }
+    }
+    queuedReleases_.insert(queuedReleases_.end(), std::make_move_iterator(entries.begin()),
+                           std::make_move_iterator(entries.end()));
+    entries.clear();
+    return Result<void>::Ok();
+}
+
+void TransientResourcePool::QueueOwnedResourcesForRelease(
+    rhi::RhiBackingBlockHandle backingBlock, std::vector<TransientPlacedResource> placedResources,
+    std::vector<TransientLedgerRecord> ledgerRecords) {
+    queuedReleases_.push_back(TransientSlotEntry{
+        .state = TransientSlotState::Poisoned,
+        .backingBlock = backingBlock,
+        .placedResources = std::move(placedResources),
+        .activeLedgerRecords = std::move(ledgerRecords),
+    });
+}
+
+auto TransientResourcePool::QueueAbortSlotResourcesForRelease(render::RenderFrameSlot slot,
+                                                              ITransientLedgerSink& sink,
+                                                              rhi::GpuRetirementToken token)
+    -> Result<void> {
+    if (!ValidateSlot(slot)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransientResourcePool: slot " + std::to_string(slot.value) +
+                                     " out of range",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    auto& entries = slots_[slot.value].entries;
+    bool abortedAny = false;
+    for (auto& entry : entries) {
+        if (entry.state == TransientSlotState::ActiveReused) {
+            auto release = ReleaseActiveLedgerRecords(entry, sink, token);
+            if (release.IsErr()) {
+                return Result<void>::Err(std::move(release).TakeError());
+            }
+        }
+        abortedAny = abortedAny || entry.state == TransientSlotState::ActiveFresh ||
+                     entry.state == TransientSlotState::ActiveReused;
+    }
+    if (!abortedAny) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "TransientResourcePool: QueueAbortSlotResourcesForRelease on slot " +
+                std::to_string(slot.value) + " with no active never-submitted entries",
+            duct::ErrorSubsystem::Rendering);
+    }
+    for (auto& entry : entries) {
+        if (entry.state == TransientSlotState::ActiveFresh) {
+            queuedReleases_.push_back(std::move(entry));
+            entry = TransientSlotEntry{};
+        } else if (entry.state == TransientSlotState::ActiveReused) {
+            entry.state = TransientSlotState::CachedRetired;
+        }
+    }
+    entries.erase(std::remove_if(entries.begin(), entries.end(),
+                                 [](const TransientSlotEntry& entry) {
+                                     return entry.state == TransientSlotState::Empty;
+                                 }),
+                  entries.end());
+    return Result<void>::Ok();
+}
+
+auto TransientResourcePool::ReleaseQueuedResources(rhi::RHIDevice& device,
+                                                   ITransientLedgerSink& sink,
+                                                   rhi::GpuRetirementToken token) -> Result<void> {
+    while (!queuedReleases_.empty()) {
+        auto release = ReleaseEntryResources(queuedReleases_.front(), device, sink, token);
+        if (release.IsErr()) {
+            return Result<void>::Err(std::move(release).TakeError());
+        }
+        queuedReleases_.erase(queuedReleases_.begin());
+    }
+    return Result<void>::Ok();
+}
+
 auto TransientResourcePool::AbortSlotResources(render::RenderFrameSlot slot, rhi::RHIDevice& device,
                                                ITransientLedgerSink& sink,
                                                rhi::GpuRetirementToken token) -> Result<void> {
@@ -433,6 +526,14 @@ void TransientResourcePool::Destroy(rhi::RHIDevice& device, ITransientLedgerSink
         }
         frameSlot.entries.clear();
     }
+    for (auto& entry : queuedReleases_) {
+        auto release = ReleaseEntryResources(entry, device, sink, alreadyCompletedToken);
+        if (release.IsErr()) {
+            DUCT_LOG_ERROR(kLogCategory, "Destroy queued ledger release failed: %s",
+                           std::string(release.GetError().Message()).c_str());
+        }
+    }
+    queuedReleases_.clear();
     slots_.clear();
     maxFramesInFlight_ = 0;
     destroying_ = false;

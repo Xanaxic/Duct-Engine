@@ -469,7 +469,7 @@ auto D3D12Device::CaptureResourceLeakReport() const -> RhiResourceLeakReport {
                 .bytes = record.desc.size,
                 .handleIndex = index,
                 .handleGeneration = record.generation,
-                .lateDestroy = record.livePlacedResourceCount != 0,
+                .lateDestroy = record.releaseRequested,
             });
         });
     return report;

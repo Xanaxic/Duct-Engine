@@ -150,6 +150,7 @@ struct D3D12BackingBlockRecord {
     RhiBackingBlockDesc desc{};
     D3D12GpuAllocation allocation{};
     std::uint32_t livePlacedResourceCount = 0;
+    bool releaseRequested = false;
 };
 
 [[nodiscard]] auto
