@@ -38,7 +38,7 @@
 - Asset Browser Filter 与 Sort；
 - Output Log Channel；
 - Inspector Enum；
-- Scene Context Bar Grid Size；
+- Scene Context Bar Grid Size 与 Angle Step；
 - Scene Context Deck Choices；
 - Console Context。
 
