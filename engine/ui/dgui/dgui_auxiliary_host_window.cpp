@@ -1,12 +1,14 @@
 #include "engine/ui/dgui/dgui_auxiliary_host_window.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/hash/fnv1a.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <string>
 #include <utility>
@@ -112,7 +114,9 @@ auto DguiAuxiliaryHostWindowScope::Begin(const DguiContext& context,
     }
 
     ImGuiWindowClass windowClass{};
-    windowClass.ClassId = ImHashStr(desc.stableId.data(), desc.stableId.size());
+    const std::uint64_t stableHash = core::Fnv1a64HashStringBytes(desc.stableId);
+    windowClass.ClassId =
+        static_cast<ImGuiID>(stableHash ^ static_cast<std::uint32_t>(stableHash >> 32U));
     windowClass.DockingAllowUnclassed = false;
     windowClass.ViewportFlagsOverrideSet =
         ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;

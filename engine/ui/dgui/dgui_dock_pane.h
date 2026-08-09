@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_dock_constraints.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
@@ -24,6 +25,7 @@ struct DguiDockPaneDesc {
     std::string_view title;
     std::string_view stableWindowId;
     std::optional<ui_theme::EditorIconRole> iconRole;
+    std::optional<DguiDockPaneSizeConstraints> sizeConstraints;
     DguiDockPaneScrollOwner scrollOwner = DguiDockPaneScrollOwner::NativeWindow;
     bool iconOnlyWhenDocked = false;
     bool floatingCloseButton = false;

@@ -12,6 +12,11 @@ struct DguiDockExtentLimits {
     std::optional<float> maximum;
 };
 
+struct DguiDockPaneSizeConstraints {
+    DguiDockExtentLimits width;
+    DguiDockExtentLimits height;
+};
+
 struct DguiDockSplitConstraint {
     DguiDockSemanticNodeId node;
     DguiDockExtentLimits first;
@@ -26,6 +31,10 @@ struct DguiDockResolvedSplitExtents {
     float secondMaximum = 0.0F;
     bool minimumsCompressed = false;
 };
+
+/// Validate the static width/height limits submitted for a dock pane.
+[[nodiscard]] auto
+ValidateDguiDockPaneSizeConstraints(const DguiDockPaneSizeConstraints& constraints) -> Result<void>;
 
 /// Resolve nominal split limits against the current available extent.
 ///

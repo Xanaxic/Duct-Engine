@@ -1295,7 +1295,7 @@ struct SceneDrawContext {
         return InvalidState("Scene dock topology was not initialized");
     }
     const auto inputTopology = *context.docking.State().topology;
-    DUCT_TRY_ASSIGN(auto splitConstraints,
+    DUCT_TRY_ASSIGN(auto workspaceConstraints,
                     BuildEditorSceneWorkspaceConstraints({
                         .catalog = &context.docking.Catalog(),
                         .topology = &inputTopology,
@@ -1318,7 +1318,7 @@ struct SceneDrawContext {
                                     .topologyRevision = context.docking.State().topologyRevision,
                                     .initializeNativeTopology = true,
                                     .captureTopology = true,
-                                    .splitConstraints = splitConstraints}));
+                                    .splitConstraints = workspaceConstraints.splitConstraints}));
 
     for (const auto paneRef : context.docking.Panes()) {
         const auto& pane = paneRef.get();
@@ -1330,6 +1330,10 @@ struct SceneDrawContext {
             topologyPane == inputTopology.panes.end() ? std::nullopt : topologyPane->semanticNode;
         const std::string stableWindowId =
             definition.stableName + "." + std::to_string(pane.dockPane.Value());
+        const auto paneConstraints = workspaceConstraints.paneConstraints.find(pane.dockPane);
+        if (paneConstraints == workspaceConstraints.paneConstraints.end()) {
+            return InvalidState("Scene dock pane has no projected size constraints");
+        }
         DUCT_TRY_ASSIGN(auto paneScope,
                         context.docking.Runtime().BeginPane(
                             context.frame.Context(),
@@ -1339,6 +1343,7 @@ struct SceneDrawContext {
                              .title = definition.title,
                              .stableWindowId = stableWindowId,
                              .iconRole = definition.icon,
+                             .sizeConstraints = paneConstraints->second,
                              .scrollOwner = OwnsPaneContentScrolling(pane.kind)
                                                 ? dgui::DguiDockPaneScrollOwner::PaneContent
                                                 : dgui::DguiDockPaneScrollOwner::NativeWindow,

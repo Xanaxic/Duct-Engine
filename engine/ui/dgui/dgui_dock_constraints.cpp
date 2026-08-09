@@ -18,6 +18,18 @@ namespace {
 
 } // namespace
 
+auto ValidateDguiDockPaneSizeConstraints(const DguiDockPaneSizeConstraints& constraints)
+    -> Result<void> {
+    if (!ValidateLimits(constraints.width) || !ValidateLimits(constraints.height)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "DGUI dock pane limits require finite non-negative minimums and maximums with "
+            "minimum <= maximum",
+            ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
 auto ResolveDguiDockSplitExtents(float availableExtent, const DguiDockExtentLimits& first,
                                  const DguiDockExtentLimits& second)
     -> Result<DguiDockResolvedSplitExtents> {

@@ -214,11 +214,13 @@ TEST(EditorWorkspacePresets, SceneConstraintsProjectEveryPaneMinimumThroughTheSe
     });
 
     ASSERT_TRUE(constraints.IsOk()) << constraints.GetError().Message();
-    ASSERT_EQ(constraints.Unwrap().size(), 4U);
-    const auto* main = Constraint(constraints.Unwrap(), scene_preset_nodes::Main);
-    const auto* workArea = Constraint(constraints.Unwrap(), scene_preset_nodes::WorkArea);
-    const auto* rightStack = Constraint(constraints.Unwrap(), scene_preset_nodes::RightStack);
-    const auto* root = Constraint(constraints.Unwrap(), scene_preset_nodes::Root);
+    const auto& resolved = constraints.Unwrap();
+    ASSERT_EQ(resolved.splitConstraints.size(), 4U);
+    ASSERT_EQ(resolved.paneConstraints.size(), panes.size());
+    const auto* main = Constraint(resolved.splitConstraints, scene_preset_nodes::Main);
+    const auto* workArea = Constraint(resolved.splitConstraints, scene_preset_nodes::WorkArea);
+    const auto* rightStack = Constraint(resolved.splitConstraints, scene_preset_nodes::RightStack);
+    const auto* root = Constraint(resolved.splitConstraints, scene_preset_nodes::Root);
     ASSERT_NE(main, nullptr);
     ASSERT_NE(workArea, nullptr);
     ASSERT_NE(rightStack, nullptr);
@@ -235,6 +237,14 @@ TEST(EditorWorkspacePresets, SceneConstraintsProjectEveryPaneMinimumThroughTheSe
     EXPECT_FLOAT_EQ(rightStack->second.minimum, 240.0F * 1.25F);
     EXPECT_FLOAT_EQ(root->first.minimum, (263.0F + 480.0F) * 1.25F);
     EXPECT_FLOAT_EQ(root->second.minimum, 334.0F * 1.25F);
+    const auto& toolbox = resolved.paneConstraints.at(DockPane(1001));
+    EXPECT_FLOAT_EQ(toolbox.width.minimum, 263.0F * 1.25F);
+    ASSERT_TRUE(toolbox.width.maximum.has_value());
+    EXPECT_FLOAT_EQ(*toolbox.width.maximum, toolbox.width.minimum);
+    const auto& assetBrowser = resolved.paneConstraints.at(DockPane(1005));
+    EXPECT_FLOAT_EQ(assetBrowser.height.minimum, 160.0F * 1.25F);
+    ASSERT_TRUE(assetBrowser.height.maximum.has_value());
+    EXPECT_FLOAT_EQ(*assetBrowser.height.maximum, 300.0F * 1.25F);
 }
 
 TEST(EditorWorkspacePresets, CollapsedToolboxAndWorkTrayBecomeExactSemanticExtents) {
@@ -256,9 +266,10 @@ TEST(EditorWorkspacePresets, CollapsedToolboxAndWorkTrayBecomeExactSemanticExten
     });
 
     ASSERT_TRUE(constraints.IsOk()) << constraints.GetError().Message();
-    const auto* main = Constraint(constraints.Unwrap(), scene_preset_nodes::Main);
-    const auto* workArea = Constraint(constraints.Unwrap(), scene_preset_nodes::WorkArea);
-    const auto* root = Constraint(constraints.Unwrap(), scene_preset_nodes::Root);
+    const auto& resolved = constraints.Unwrap();
+    const auto* main = Constraint(resolved.splitConstraints, scene_preset_nodes::Main);
+    const auto* workArea = Constraint(resolved.splitConstraints, scene_preset_nodes::WorkArea);
+    const auto* root = Constraint(resolved.splitConstraints, scene_preset_nodes::Root);
     ASSERT_NE(main, nullptr);
     ASSERT_NE(workArea, nullptr);
     ASSERT_NE(root, nullptr);
@@ -269,6 +280,59 @@ TEST(EditorWorkspacePresets, CollapsedToolboxAndWorkTrayBecomeExactSemanticExten
     ASSERT_TRUE(workArea->second.maximum.has_value());
     EXPECT_FLOAT_EQ(*workArea->second.maximum, workArea->second.minimum);
     EXPECT_FLOAT_EQ(root->first.minimum, (40.0F + 480.0F) * 1.25F);
+    const auto& toolbox = resolved.paneConstraints.at(DockPane(1001));
+    EXPECT_FLOAT_EQ(toolbox.width.minimum, 40.0F * 1.25F);
+    ASSERT_TRUE(toolbox.width.maximum.has_value());
+    EXPECT_FLOAT_EQ(*toolbox.width.maximum, toolbox.width.minimum);
+    const auto& assetBrowser = resolved.paneConstraints.at(DockPane(1005));
+    EXPECT_FLOAT_EQ(assetBrowser.height.minimum, 24.0F * 1.25F);
+    ASSERT_TRUE(assetBrowser.height.maximum.has_value());
+    EXPECT_FLOAT_EQ(*assetBrowser.height.maximum, assetBrowser.height.minimum);
+}
+
+TEST(EditorWorkspacePresets, RawFloatingPaneKeepsCatalogConstraintsOutsideSemanticLeaves) {
+    auto catalog = EditorPaneCatalog::CreateBuiltIn();
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    const auto panes = ScenePanes();
+    auto topology = Build(catalog.Unwrap(), panes, 2560.0F, 1200.0F);
+    ASSERT_TRUE(topology.IsOk()) << topology.GetError().Message();
+
+    auto bottomNode = std::ranges::find(topology.Unwrap().nodes, scene_preset_nodes::Bottom,
+                                        &duct::dgui::DguiDockSemanticNode::id);
+    ASSERT_NE(bottomNode, topology.Unwrap().nodes.end());
+    auto* bottom = std::get_if<duct::dgui::DguiDockLeafNode>(&bottomNode->content);
+    ASSERT_NE(bottom, nullptr);
+    std::erase(bottom->tabs, DockPane(1005));
+    bottom->activeTab = bottom->tabs.front();
+    auto floating = std::ranges::find(topology.Unwrap().panes, DockPane(1005),
+                                      &duct::dgui::DguiDockPaneTopology::id);
+    ASSERT_NE(floating, topology.Unwrap().panes.end());
+    floating->semanticNode.reset();
+    floating->docked = false;
+    floating->rawFloating = true;
+    ASSERT_TRUE(duct::dgui::ValidateDguiDockTopology(topology.Unwrap()).IsOk());
+
+    auto constraints = BuildEditorSceneWorkspaceConstraints({
+        .catalog = &catalog.Unwrap(),
+        .topology = &topology.Unwrap(),
+        .panes = panes,
+        .uiScale = 1.25F,
+        .collapsedWorkTrayExtent = 24.0F,
+        .maximumWorkTrayExtent = 300.0F,
+        .workTrayOpen = true,
+    });
+
+    ASSERT_TRUE(constraints.IsOk()) << constraints.GetError().Message();
+    ASSERT_EQ(constraints.Unwrap().paneConstraints.size(), panes.size());
+    const auto& assetBrowser = constraints.Unwrap().paneConstraints.at(DockPane(1005));
+    auto definition = catalog.Unwrap().Definition(EditorPaneKind::AssetBrowser);
+    ASSERT_TRUE(definition.IsOk()) << definition.GetError().Message();
+    EXPECT_FLOAT_EQ(assetBrowser.width.minimum,
+                    definition.Unwrap().get().minimumExtent.width * 1.25F);
+    EXPECT_FLOAT_EQ(assetBrowser.height.minimum,
+                    definition.Unwrap().get().minimumExtent.height * 1.25F);
+    EXPECT_FALSE(assetBrowser.width.maximum.has_value());
+    EXPECT_FALSE(assetBrowser.height.maximum.has_value());
 }
 
 TEST(EditorWorkspacePresets, BottomGroupCollapsePreservesItsExpandedHeightAndViewportMinimum) {

@@ -1,0 +1,140 @@
+diff --git a/imgui.cpp b/imgui.cpp
+index 09971db0..3aadfc49 100644
+--- a/imgui.cpp
++++ b/imgui.cpp
+@@ -7057,6 +7057,25 @@ static ImVec2 CalcWindowSizeAfterConstraint(ImGuiWindow* window, const ImVec2& s
+     return ImMax(new_size, size_min);
+ }
+-
++
++static void DockNodeGetLeafSizeConstraints(ImGuiDockNode* node, ImGuiAxis axis, float* out_minimum, float* out_maximum)
++{
++    ImGuiContext& g = *GImGui;
++    float minimum = g.Style.WindowMinSize[axis];
++    float maximum = FLT_MAX;
++    for (ImGuiWindow* window : node->Windows)
++    {
++        if (!window->DockSizeConstraintSet || window->DockSizeConstraintFrame < g.FrameCount - 1)
++            continue;
++        const ImRect& constraints = window->DockSizeConstraintRect;
++        if (constraints.Min[axis] >= 0.0f)
++            minimum = ImMax(minimum, constraints.Min[axis]);
++        if (constraints.Max[axis] >= 0.0f)
++            maximum = ImMin(maximum, constraints.Max[axis]);
++    }
++    *out_minimum = minimum;
++    *out_maximum = ImMax(minimum, maximum);
++}
++
+ static void CalcWindowContentSizes(ImGuiWindow* window, ImVec2* content_size_current, ImVec2* content_size_ideal)
+ {
+     bool preserve_old_content_sizes = false;
+@@ -7897,7 +7916,13 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
+             if (window->DockIsActive)
+             {
+                 IM_ASSERT(window->DockNode != NULL);
+-                g.NextWindowData.HasFlags &= ~ImGuiNextWindowDataFlags_HasSizeConstraint; // Docking currently override constraints
++                window->DockSizeConstraintSet = (g.NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) != 0;
++                if (window->DockSizeConstraintSet)
++                {
++                    window->DockSizeConstraintRect = g.NextWindowData.SizeConstraintRect;
++                    window->DockSizeConstraintFrame = g.FrameCount;
++                }
++                g.NextWindowData.HasFlags &= ~ImGuiNextWindowDataFlags_HasSizeConstraint; // Docking applies constraints through native splitter bounds.
+             }
+-
++
+             // Amend the Appearing flag
+@@ -20404,6 +20429,8 @@ void ImGui::DockNodeTreeUpdateSplitter(ImGuiDockNode* node)
+             // Find resizing limits by gathering list of nodes that are touching the splitter line.
+             ImVector<ImGuiDockNode*> touching_nodes[2];
+             float min_size = g.Style.WindowMinSize[axis];
++            float max_size_0 = FLT_MAX;
++            float max_size_1 = FLT_MAX;
+             float resize_limits[2];
+             resize_limits[0] = node->ChildNodes[0]->Pos[axis] + min_size;
+             resize_limits[1] = node->ChildNodes[1]->Pos[axis] + node->ChildNodes[1]->Size[axis] - min_size;
+@@ -20414,9 +20441,46 @@ void ImGui::DockNodeTreeUpdateSplitter(ImGuiDockNode* node)
+                 DockNodeTreeUpdateSplitterFindTouchingNode(child_0, axis, 1, &touching_nodes[0]);
+                 DockNodeTreeUpdateSplitterFindTouchingNode(child_1, axis, 0, &touching_nodes[1]);
+                 for (int touching_node_n = 0; touching_node_n < touching_nodes[0].Size; touching_node_n++)
+-                    resize_limits[0] = ImMax(resize_limits[0], touching_nodes[0][touching_node_n]->Rect().Min[axis] + min_size);
++                {
++                    ImGuiDockNode* touching_node = touching_nodes[0][touching_node_n];
++                    float touching_minimum, touching_maximum;
++                    DockNodeGetLeafSizeConstraints(touching_node, axis, &touching_minimum, &touching_maximum);
++                    const float leading_extent = touching_node->Rect().Min[axis] - child_0->Pos[axis];
++                    min_size = ImMax(min_size, leading_extent + touching_minimum);
++                    max_size_0 = ImMin(max_size_0, leading_extent + touching_maximum);
++                }
++                float min_size_1 = g.Style.WindowMinSize[axis];
+                 for (int touching_node_n = 0; touching_node_n < touching_nodes[1].Size; touching_node_n++)
+-                    resize_limits[1] = ImMin(resize_limits[1], touching_nodes[1][touching_node_n]->Rect().Max[axis] - min_size);
++                {
++                    ImGuiDockNode* touching_node = touching_nodes[1][touching_node_n];
++                    float touching_minimum, touching_maximum;
++                    DockNodeGetLeafSizeConstraints(touching_node, axis, &touching_minimum, &touching_maximum);
++                    const float trailing_extent = child_1->Rect().Max[axis] - touching_node->Rect().Max[axis];
++                    min_size_1 = ImMax(min_size_1, trailing_extent + touching_minimum);
++                    max_size_1 = ImMin(max_size_1, trailing_extent + touching_maximum);
++                }
++
++                const float available_size = child_0->Size[axis] + child_1->Size[axis];
++                if (min_size + min_size_1 > available_size)
++                {
++                    const float scale = available_size > 0.0f ? available_size / (min_size + min_size_1) : 0.0f;
++                    min_size *= scale;
++                    min_size_1 *= scale;
++                    max_size_0 = max_size_1 = FLT_MAX;
++                }
++                else if (max_size_0 + max_size_1 < available_size)
++                {
++                    // Both maximums cannot be satisfied while the split still fills its node.
++                    // Keep minimums authoritative and release maximums for this interaction.
++                    max_size_0 = max_size_1 = FLT_MAX;
++                }
++
++                const float effective_max_size_0 = ImMin(max_size_0, available_size - min_size_1);
++                const float effective_max_size_1 = ImMin(max_size_1, available_size - min_size);
++                min_size = ImMax(min_size, available_size - effective_max_size_1);
++                min_size_1 = ImMax(min_size_1, available_size - effective_max_size_0);
++                resize_limits[0] = child_0->Pos[axis] + min_size;
++                resize_limits[1] = child_1->Rect().Max[axis] - min_size_1;
+-
++
+                 // [DEBUG] Render touching nodes & limits
+                 /*
+@@ -20438,8 +20502,17 @@ void ImGui::DockNodeTreeUpdateSplitter(ImGuiDockNode* node)
+             float cur_size_1 = child_1->Size[axis];
+             float min_size_0 = resize_limits[0] - child_0->Pos[axis];
+             float min_size_1 = child_1->Pos[axis] + child_1->Size[axis] - resize_limits[1];
++            bool size_clamped_by_constraints = false;
++            if (g.ActiveId == splitter_id)
++            {
++                const float available_size = cur_size_0 + cur_size_1;
++                const float constrained_size_0 = ImClamp(cur_size_0, min_size_0, available_size - min_size_1);
++                size_clamped_by_constraints = constrained_size_0 != cur_size_0;
++                cur_size_0 = constrained_size_0;
++                cur_size_1 = available_size - constrained_size_0;
++            }
+             ImU32 bg_col = GetColorU32(ImGuiCol_WindowBg);
+-            if (SplitterBehavior(bb, GetID("##Splitter"), axis, &cur_size_0, &cur_size_1, min_size_0, min_size_1, g.WindowsBorderHoverPadding, WINDOWS_RESIZE_FROM_EDGES_FEEDBACK_TIMER, bg_col))
++            if (SplitterBehavior(bb, GetID("##Splitter"), axis, &cur_size_0, &cur_size_1, min_size_0, min_size_1, g.WindowsBorderHoverPadding, WINDOWS_RESIZE_FROM_EDGES_FEEDBACK_TIMER, bg_col) || size_clamped_by_constraints)
+             {
+                 if (touching_nodes[0].Size > 0 && touching_nodes[1].Size > 0)
+                 {
+diff --git a/imgui_internal.h b/imgui_internal.h
+index e7a95476..e30a5a51 100644
+--- a/imgui_internal.h
++++ b/imgui_internal.h
+@@ -3003,6 +3003,9 @@ struct IMGUI_API ImGuiWindow
+     ImGuiDockNode*          DockNode;                           // Which node are we docked into. Important: Prefer testing DockIsActive in many cases as this will still be set when the dock node is hidden.
+     ImGuiDockNode*          DockNodeAsHost;                     // Which node are we owning (for parent windows)
+     ImGuiID                 DockId;                             // Backup of last valid DockNode->ID, so single window remember their dock node id even when they are not bound any more
++    ImRect                  DockSizeConstraintRect;             // Last size constraints submitted while docked. Consumed by native splitter bounds on the next frame.
++    int                     DockSizeConstraintFrame;            // Frame in which DockSizeConstraintRect was submitted.
++    bool                    DockSizeConstraintSet;              // Whether the last docked Begin() submitted size constraints.
+-
++
+ public:
+     ImGuiWindow(ImGuiContext* context, const char* name);

@@ -12,9 +12,9 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -364,79 +364,11 @@ struct NativeDockSplitBounds {
     });
 }
 
-[[nodiscard]] auto ProjectNativeFirstChildExtent(const ImGuiDockNode& node,
-                                                 float availableExtent) noexcept -> float {
-    const ImGuiAxis axis = node.SplitAxis;
-    const ImGuiDockNode* first = node.ChildNodes[0];
-    const ImGuiDockNode* second = node.ChildNodes[1];
-    availableExtent = std::isfinite(availableExtent) ? std::max(0.0F, availableExtent) : 0.0F;
-    const float sizeMinimumEach =
-        std::trunc(std::min(availableExtent, ImGui::GetStyle().WindowMinSize[axis] * 2.0F) * 0.5F);
-
-    if (std::isfinite(first->SizeRef[axis]) && first->SizeRef[axis] > 0.0F &&
-        second->HasCentralNodeChild) {
-        return std::min(availableExtent - sizeMinimumEach, first->SizeRef[axis]);
-    }
-    if (std::isfinite(second->SizeRef[axis]) && second->SizeRef[axis] > 0.0F &&
-        first->HasCentralNodeChild) {
-        const float secondExtent =
-            std::min(availableExtent - sizeMinimumEach, second->SizeRef[axis]);
-        return availableExtent - secondExtent;
-    }
-
-    const float firstReference =
-        std::isfinite(first->SizeRef[axis]) ? std::max(0.0F, first->SizeRef[axis]) : 0.0F;
-    const float secondReference =
-        std::isfinite(second->SizeRef[axis]) ? std::max(0.0F, second->SizeRef[axis]) : 0.0F;
-    const float firstCurrent =
-        std::isfinite(first->Size[axis]) ? std::max(0.0F, first->Size[axis]) : 0.0F;
-    const float secondCurrent =
-        std::isfinite(second->Size[axis]) ? std::max(0.0F, second->Size[axis]) : 0.0F;
-    const float referenceExtent = firstReference + secondReference;
-    const float currentExtent = firstCurrent + secondCurrent;
-    const float ratio = referenceExtent > 0.0F
-                            ? firstReference / referenceExtent
-                            : (currentExtent > 0.0F ? firstCurrent / currentExtent : 0.5F);
-    return availableExtent * std::clamp(ratio, 0.0F, 1.0F);
-}
-
-void RelayoutNativeDockSubtree(ImGuiDockNode& node, ImVec2 position, ImVec2 size) noexcept {
-    size.x = std::isfinite(size.x) ? std::max(0.0F, size.x) : 0.0F;
-    size.y = std::isfinite(size.y) ? std::max(0.0F, size.y) : 0.0F;
-    node.Pos = position;
-    node.Size = size;
-    if (node.IsLeafNode() || node.ChildNodes[0] == nullptr || node.ChildNodes[1] == nullptr) {
-        return;
-    }
-
-    ImVec2 firstPosition = position;
-    ImVec2 secondPosition = position;
-    ImVec2 firstSize = size;
-    ImVec2 secondSize = size;
-    const ImGuiAxis axis = node.SplitAxis;
-    const float availableExtent =
-        std::max(0.0F, size[axis] - ImGui::GetStyle().DockingSeparatorSize);
-    const float firstExtent =
-        std::clamp(ProjectNativeFirstChildExtent(node, availableExtent), 0.0F, availableExtent);
-    firstSize[axis] = firstExtent;
-    secondSize[axis] = availableExtent - firstExtent;
-    secondPosition[axis] += firstExtent + ImGui::GetStyle().DockingSeparatorSize;
-
-    RelayoutNativeDockSubtree(*node.ChildNodes[0], firstPosition, firstSize);
-    RelayoutNativeDockSubtree(*node.ChildNodes[1], secondPosition, secondSize);
-}
-
-[[nodiscard]] auto NormalizeNativeDockSplitConstraints(NativeHostRecord& host,
-                                                       const DguiDockHostDesc& desc)
-    -> Result<void> {
+[[nodiscard]] auto ClampNativeDockSplitSizeRefs(NativeHostRecord& host,
+                                                const DguiDockHostDesc& desc) -> Result<void> {
     if (desc.splitConstraints.empty()) {
         return Result<void>::Ok();
     }
-    ImGuiDockNode* nativeRoot = ImGui::DockBuilderGetNode(host.nativeDockspace);
-    if (nativeRoot == nullptr) {
-        return Result<void>::Ok();
-    }
-    RelayoutNativeDockSubtree(*nativeRoot, nativeRoot->Pos, ImVec2{desc.size.x, desc.size.y});
 
     for (const auto& constraint : desc.splitConstraints) {
         const auto binding = host.semanticToNative.find(constraint.node);
@@ -467,79 +399,14 @@ void RelayoutNativeDockSubtree(ImGuiDockNode& node, ImVec2 position, ImVec2 size
         }
         const auto& resolvedBounds = *bounds.Unwrap();
 
-        const float currentFirst = std::isfinite(nativeNode->ChildNodes[0]->Size[expectedAxis])
-                                       ? nativeNode->ChildNodes[0]->Size[expectedAxis]
-                                       : resolvedBounds.firstMinimum;
+        const float currentFirst = nativeNode->ChildNodes[0]->Size[expectedAxis];
         const float constrainedFirst =
             std::clamp(currentFirst, resolvedBounds.firstMinimum, resolvedBounds.firstMaximum);
-        if (std::abs(constrainedFirst - currentFirst) <= 0.5F) {
-            continue;
-        }
         nativeNode->ChildNodes[0]->SizeRef[expectedAxis] = constrainedFirst;
         nativeNode->ChildNodes[1]->SizeRef[expectedAxis] =
             resolvedBounds.availableExtent - constrainedFirst;
-        RelayoutNativeDockSubtree(*nativeNode, nativeNode->Pos, nativeNode->Size);
     }
     return Result<void>::Ok();
-}
-
-[[nodiscard]] auto
-ClampActiveNativeDockSplitterPointer(NativeHostRecord& host,
-                                     std::span<const DguiDockSplitConstraint> constraints)
-    -> Result<std::optional<ImVec2>> {
-    if (GImGui == nullptr || GImGui->ActiveId == 0 || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        return Result<std::optional<ImVec2>>::Ok(std::nullopt);
-    }
-
-    for (const auto& constraint : constraints) {
-        const auto binding = host.semanticToNative.find(constraint.node);
-        ImGuiDockNode* nativeNode = binding == host.semanticToNative.end()
-                                        ? nullptr
-                                        : ImGui::DockBuilderGetNode(binding->second);
-        const auto* semanticNode = FindSemanticNode(host.frameInput, constraint.node);
-        const auto* semanticSplit = semanticNode != nullptr
-                                        ? std::get_if<DguiDockSplitNode>(&semanticNode->content)
-                                        : nullptr;
-        if (nativeNode == nullptr || !nativeNode->IsSplitNode() || semanticSplit == nullptr ||
-            nativeNode->HostWindow == nullptr || nativeNode->HostWindow->IDStack.empty()) {
-            continue;
-        }
-        const ImGuiAxis expectedAxis =
-            semanticSplit->axis == DguiDockSplitAxis::Horizontal ? ImGuiAxis_X : ImGuiAxis_Y;
-        if (nativeNode->SplitAxis != expectedAxis) {
-            continue;
-        }
-
-        const ImGuiID splitterScope =
-            nativeNode->HostWindow->GetID(static_cast<int>(nativeNode->ID));
-        const ImGuiID splitterId = ImHashStr("##Splitter", 0, splitterScope);
-        if (GImGui->ActiveId != splitterId) {
-            continue;
-        }
-
-        const ImGuiAxis axis = nativeNode->SplitAxis;
-        const float availableExtent =
-            nativeNode->ChildNodes[0]->Size[axis] + nativeNode->ChildNodes[1]->Size[axis];
-        auto bounds = ResolveNativeDockSplitBounds(*nativeNode, constraint, availableExtent);
-        if (bounds.IsErr()) {
-            return Result<std::optional<ImVec2>>::Err(std::move(bounds).TakeError());
-        }
-        if (!bounds.Unwrap().has_value()) {
-            continue;
-        }
-        const auto& resolvedBounds = *bounds.Unwrap();
-
-        const float currentFirst = nativeNode->ChildNodes[0]->Size[axis];
-        const float splitterInteractionMinimum =
-            nativeNode->ChildNodes[0]->Pos[axis] + currentFirst - GImGui->WindowsBorderHoverPadding;
-        const float pointerAnchor = splitterInteractionMinimum + GImGui->ActiveIdClickOffset[axis];
-        const float pointerMinimum = pointerAnchor + resolvedBounds.firstMinimum - currentFirst;
-        const float pointerMaximum = pointerAnchor + resolvedBounds.firstMaximum - currentFirst;
-        const ImVec2 original = ImGui::GetIO().MousePos;
-        ImGui::GetIO().MousePos[axis] = std::clamp(original[axis], pointerMinimum, pointerMaximum);
-        return Result<std::optional<ImVec2>>::Ok(original);
-    }
-    return Result<std::optional<ImVec2>>::Ok(std::nullopt);
 }
 
 [[nodiscard]] auto FindObservation(NativeHostRecord& host, DguiDockPaneId pane)
@@ -1079,27 +946,11 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
         }
         record.nativeTopologyAppliedThisFrame = true;
     }
-    auto normalizedConstraints = NormalizeNativeDockSplitConstraints(record, desc);
-    if (normalizedConstraints.IsErr()) {
-        detail::PopNativeDockStyle(nativeStyle.Unwrap());
-        return Result<DguiDockHostScope>::Err(std::move(normalizedConstraints).TakeError());
-    }
-    auto constrainedPointer = ClampActiveNativeDockSplitterPointer(record, desc.splitConstraints);
-    if (constrainedPointer.IsErr()) {
-        detail::PopNativeDockStyle(nativeStyle.Unwrap());
-        return Result<DguiDockHostScope>::Err(std::move(constrainedPointer).TakeError());
-    }
     ImGui::DockSpace(nativeDockspace, ImVec2{desc.size.x, desc.size.y});
-    if (constrainedPointer.Unwrap().has_value()) {
-        ImGui::GetIO().MousePos = *constrainedPointer.Unwrap();
-    }
-    // DockSpace materializes native geometry and may reapply stale SizeRef values after the
-    // pre-submit normalization above. Normalize the materialized tree as the authoritative
-    // result of this frame as well, so host resize and splitter input converge in one frame.
-    normalizedConstraints = NormalizeNativeDockSplitConstraints(record, desc);
-    if (normalizedConstraints.IsErr()) {
+    auto clampedSizeRefs = ClampNativeDockSplitSizeRefs(record, desc);
+    if (clampedSizeRefs.IsErr()) {
         detail::PopNativeDockStyle(nativeStyle.Unwrap());
-        return Result<DguiDockHostScope>::Err(std::move(normalizedConstraints).TakeError());
+        return Result<DguiDockHostScope>::Err(std::move(clampedSizeRefs).TakeError());
     }
     detail::PopNativeDockStyle(nativeStyle.Unwrap());
     NormalizeNativeLeafTabBars(ImGui::DockBuilderGetNode(nativeDockspace));
@@ -1144,6 +995,12 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             ErrorCode::InvalidData,
             "DGUI dock pane requires identity, title, scroll ownership, valid compact-tab "
             "content, and a native-free stable window id");
+    }
+    if (desc.sizeConstraints.has_value()) {
+        auto validConstraints = ValidateDguiDockPaneSizeConstraints(*desc.sizeConstraints);
+        if (validConstraints.IsErr()) {
+            return Result<DguiDockPaneScope>::Err(std::move(validConstraints).TakeError());
+        }
     }
 
     auto& host = impl_->hosts.at(desc.host);
@@ -1225,6 +1082,13 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         bool* nativeOpen = desc.open;
         if (nativeOpen == nullptr && desc.floatingCloseButton && floatingChrome) {
             nativeOpen = &floatingOpen;
+        }
+        if (desc.sizeConstraints.has_value()) {
+            const auto& constraints = *desc.sizeConstraints;
+            ImGui::SetNextWindowSizeConstraints(
+                ImVec2{constraints.width.minimum, constraints.height.minimum},
+                ImVec2{constraints.width.maximum.value_or(FLT_MAX),
+                       constraints.height.maximum.value_or(FLT_MAX)});
         }
         const bool beginVisible = ImGui::Begin(nativeName.c_str(), nativeOpen, nativeFlags);
         if (desc.scrollOwner == DguiDockPaneScrollOwner::PaneContent) {
