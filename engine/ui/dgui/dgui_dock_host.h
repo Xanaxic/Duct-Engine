@@ -2,11 +2,13 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_dock_constraints.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace duct::dgui {
@@ -22,6 +24,7 @@ struct DguiDockHostDesc {
     std::uint64_t topologyRevision = 1;
     bool initializeNativeTopology = true;
     bool captureTopology = true;
+    std::span<const DguiDockSplitConstraint> splitConstraints;
 };
 
 class DguiDockHostScope final {

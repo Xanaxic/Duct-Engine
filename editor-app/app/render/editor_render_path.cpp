@@ -10,7 +10,9 @@
 #include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
+#include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
@@ -29,6 +31,10 @@
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <array>
 #include <chrono>
@@ -303,6 +309,90 @@ struct EditorRenderPath::Impl {
     std::unique_ptr<EditorWorkbench> workbench;
     std::optional<editor_framework::EditorLayoutSnapshot> pendingDpiLayoutSnapshot;
     std::optional<float> pendingDpiScale;
+    std::optional<Error> recoverableFrameFailure;
+    std::optional<std::string> pendingUiFrameErrorBanner;
+    bool uiFrameErrorBannerDrawnThisFrame = false;
+
+    void RecordRecoverableUiFrameFailure(Error failure) {
+        pendingUiFrameErrorBanner = FormatError(failure);
+        recoverableFrameFailure = std::move(failure);
+        uiFrameErrorBannerDrawnThisFrame = false;
+    }
+
+    [[nodiscard]] auto DrawUiFrameErrorPresentation(platform::Window& window,
+                                                    EditorUiFrameSession& session) -> Result<void> {
+        if (!pendingUiFrameErrorBanner.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Editor UI error presentation requires a diagnostic",
+                                     ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(auto frameRef, session.ActiveDguiFrame());
+        auto& frame = frameRef.get();
+        DUCT_TRY_ASSIGN(auto logicalSize, window.GetLogicalSize());
+        const float width = static_cast<float>(logicalSize.first);
+        const float height = static_cast<float>(logicalSize.second);
+        if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0F || height <= 0.0F) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Editor UI error presentation requires a visible window",
+                                     ErrorSubsystem::Editor);
+        }
+
+        const auto& theme = uiHost->UiRuntime().ThemeStore();
+        DUCT_TRY_ASSIGN(auto canvasColor,
+                        ui_theme::TryColor(theme, ui_theme::UiColorRole::SurfaceCanvas));
+        DUCT_TRY_ASSIGN(auto bannerColor,
+                        ui_theme::TryColor(theme, ui_theme::UiColorRole::SurfacePopup));
+        DUCT_TRY_ASSIGN(auto errorColor, ui_theme::TryColor(theme, ui_theme::UiColorRole::Error));
+        DUCT_TRY_ASSIGN(auto textColor,
+                        ui_theme::TryColor(theme, ui_theme::UiColorRole::TextPrimary));
+        DUCT_TRY_ASSIGN(auto secondaryColor,
+                        ui_theme::TryColor(theme, ui_theme::UiColorRole::TextSecondary));
+        DUCT_TRY_ASSIGN(auto heading, ui_theme::TryFont(theme, ui_theme::UiFontRole::Heading));
+        DUCT_TRY_ASSIGN(auto body, ui_theme::TryFont(theme, ui_theme::UiFontRole::Ui));
+
+        DUCT_TRY_ASSIGN(auto root,
+                        dgui::DguiWindowScope::Begin(
+                            frame, {.stableId = "duct.editor.ui_frame_error",
+                                    .title = "Editor UI Frame Error",
+                                    .placement = dgui::DguiWindowPlacement::MainViewportOverlay,
+                                    .overlayHeight = height,
+                                    .noSavedState = true,
+                                    .noBackground = true,
+                                    .noTitleBar = true,
+                                    .noCollapse = true,
+                                    .noResize = true,
+                                    .noMove = true,
+                                    .noBringToFront = true,
+                                    .noNavigation = true,
+                                    .noScrollbar = true,
+                                    .noScrollWithMouse = true,
+                                    .noWindowPadding = true,
+                                    .noWindowBorder = true}));
+        DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(frame));
+        DUCT_TRY(canvas.AddRectFilled({0.0F, 0.0F}, {width, height}, dgui::PackColor(canvasColor)));
+
+        const float margin = std::clamp(width * 0.04F, 8.0F, 24.0F);
+        const float top = std::clamp(height * 0.12F, 8.0F, 96.0F);
+        const dgui::DguiRect banner{
+            .min = {margin, top},
+            .max = {std::max(margin, width - margin),
+                    std::max(top, std::min(height - margin, top + 190.0F))},
+        };
+        DUCT_TRY(canvas.AddRectFilled(banner.min, banner.max, dgui::PackColor(bannerColor), 6.0F));
+        DUCT_TRY(canvas.AddRect(banner.min, banner.max, dgui::PackColor(errorColor), 6.0F, 1.0F));
+        DUCT_TRY(canvas.AddRectFilled(banner.min, {banner.min.x + 4.0F, banner.max.y},
+                                      dgui::PackColor(errorColor), 6.0F));
+        const float contentLeft = banner.min.x + 20.0F;
+        const float contentRight = std::max(contentLeft, banner.max.x - 20.0F);
+        DUCT_TRY(canvas.AddTextClipped(heading, {contentLeft, banner.min.y + 18.0F},
+                                       dgui::PackColor(textColor), "Editor UI frame recovered",
+                                       {contentLeft, banner.min.y}, {contentRight, banner.max.y}));
+        DUCT_TRY(canvas.AddTextClipped(body, {contentLeft, banner.min.y + 55.0F},
+                                       dgui::PackColor(secondaryColor), *pendingUiFrameErrorBanner,
+                                       {contentLeft, banner.min.y + 45.0F},
+                                       {contentRight, banner.max.y - 16.0F}));
+        return root.End();
+    }
 
     // Lazily initialise the ImGui backend on the first Tick().
     // The frame slot is only needed later when updating per-frame descriptors.
@@ -751,6 +841,7 @@ auto EditorRenderPath::Name() const noexcept -> std::string_view {
 }
 
 auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
+    impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorRenderPath Tick: scene missing",
                                  duct::ErrorSubsystem::Editor);
@@ -796,8 +887,11 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
     auto uiSession = std::move(sessionResult).Unwrap();
     bool workbenchFrameActive = false;
+    const bool drawingErrorPresentation = impl_->pendingUiFrameErrorBanner.has_value();
 
-    auto semanticResult = [&]() -> Result<void> {
+    auto semanticResult = drawingErrorPresentation
+                              ? impl_->DrawUiFrameErrorPresentation(*engine.window, uiSession)
+                              : [&]() -> Result<void> {
         auto captureState = impl_->uiHost->InputCaptureState();
         if (captureState.IsErr()) {
             return Result<void>::Err(std::move(captureState).TakeError());
@@ -852,63 +946,139 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         if (drawResult.IsErr()) {
             return Result<void>::Err(std::move(drawResult).TakeError());
         }
-
-        auto workbenchEnd = impl_->workbench->EndEditorFrame(engine);
-        if (workbenchEnd.IsErr()) {
-            return Result<void>::Err(std::move(workbenchEnd).TakeError());
-        }
-        workbenchFrameActive = false;
-
-        auto previewPrepare = impl_->workbench->PrepareScenePreviewFrame(
-            *impl_->scene, impl_->fallbackViewportSize->width, impl_->fallbackViewportSize->height);
-        if (previewPrepare.IsErr()) {
-            return duct::PropagateError(std::move(previewPrepare).TakeError(),
-                                        "EditorRenderPath scene preview same-frame extent");
-        }
-        auto sceneBegin = impl_->BeginSceneFrameAfterLayout(engine, previewPrepare.Unwrap());
-        if (sceneBegin.IsErr()) {
-            return sceneBegin;
-        }
-        auto camera = impl_->workbench->SubmitScenePreviewCamera(*impl_->scene);
-        if (camera.IsErr()) {
-            return duct::PropagateError(std::move(camera).TakeError(),
-                                        "EditorRenderPath scene preview camera");
-        }
-        auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
-        if (sceneResult.IsErr()) {
-            return Result<void>::Err(std::move(sceneResult).TakeError());
-        }
-        regResult = impl_->EnsureViewportTextureRegistered();
-        if (regResult.IsErr()) {
-            return Result<void>::Err(std::move(regResult).TakeError());
-        }
         return Result<void>::Ok();
     }();
+    if (semanticResult.IsOk() && drawingErrorPresentation) {
+        impl_->uiFrameErrorBannerDrawnThisFrame = true;
+    }
 
     if (semanticResult.IsErr()) {
+        Error failure =
+            std::move(semanticResult)
+                .TakeError()
+                .WithContext(drawingErrorPresentation ? "Editor UI error presentation frame failed"
+                                                      : "Editor semantic UI frame failed");
+        bool cleanupFailed = false;
         if (workbenchFrameActive) {
             auto aborted = impl_->workbench->AbortEditorFrame(engine);
+            workbenchFrameActive = false;
             if (aborted.IsErr()) {
-                auto hostAbort = impl_->uiHost->AbortFrame(std::move(uiSession));
-                if (hostAbort.IsErr()) {
-                    return Result<void>::Err(std::move(hostAbort).TakeError());
-                }
-                return Result<void>::Err(std::move(aborted).TakeError());
+                cleanupFailed = true;
+                failure = std::move(failure).WithRelated(std::move(aborted).TakeError().WithContext(
+                    "Editor workbench abort after semantic UI failure"));
             }
         }
         auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
         if (aborted.IsErr()) {
-            return aborted;
+            cleanupFailed = true;
+            failure = std::move(failure).WithRelated(std::move(aborted).TakeError().WithContext(
+                "Editor Product UI Host abort after semantic UI failure"));
         }
-        return Result<void>::Err(std::move(semanticResult).TakeError());
+        if (cleanupFailed) {
+            return Result<void>::Err(std::move(failure));
+        }
+        if (drawingErrorPresentation) {
+            return Result<void>::Err(std::move(failure));
+        }
+        impl_->RecordRecoverableUiFrameFailure(std::move(failure));
+        return Result<void>::Ok();
     }
 
     auto endResult = impl_->uiHost->FinalizeFrame(std::move(uiSession));
     if (endResult.IsErr()) {
-        return Result<void>::Err(std::move(endResult).TakeError());
+        Error failure =
+            std::move(endResult).TakeError().WithContext("Editor UI frame finalization failed");
+        bool cleanupFailed = impl_->uiHost->State() != EditorUiHostState::Ready;
+        if (workbenchFrameActive) {
+            auto aborted = impl_->workbench->AbortEditorFrame(engine);
+            workbenchFrameActive = false;
+            if (aborted.IsErr()) {
+                cleanupFailed = true;
+                failure = std::move(failure).WithRelated(std::move(aborted).TakeError().WithContext(
+                    "Editor workbench abort after UI finalization failure"));
+            }
+        }
+        if (cleanupFailed) {
+            return Result<void>::Err(std::move(failure));
+        }
+        impl_->RecordRecoverableUiFrameFailure(std::move(failure));
+        return Result<void>::Ok();
+    }
+
+    const auto discardFinalizedError = [&](Error error) -> Result<void> {
+        auto discarded = impl_->uiHost->DiscardFinalizedFrame();
+        if (discarded.IsErr()) {
+            error = std::move(error).WithRelated(
+                std::move(discarded).TakeError().WithContext("Editor finalized UI frame discard"));
+        }
+        return Result<void>::Err(std::move(error));
+    };
+
+    if (workbenchFrameActive) {
+        auto workbenchEnd = impl_->workbench->EndEditorFrame(engine);
+        if (workbenchEnd.IsErr()) {
+            Error failure =
+                std::move(workbenchEnd).TakeError().WithContext("Editor product UI commit failed");
+            bool cleanupFailed = false;
+            auto aborted = impl_->workbench->AbortEditorFrame(engine);
+            workbenchFrameActive = false;
+            if (aborted.IsErr()) {
+                cleanupFailed = true;
+                failure = std::move(failure).WithRelated(std::move(aborted).TakeError().WithContext(
+                    "Editor workbench abort after product commit failure"));
+            }
+            auto discarded = impl_->uiHost->DiscardFinalizedFrame();
+            if (discarded.IsErr()) {
+                cleanupFailed = true;
+                failure =
+                    std::move(failure).WithRelated(std::move(discarded).TakeError().WithContext(
+                        "Editor finalized UI frame discard after product commit failure"));
+            }
+            if (cleanupFailed) {
+                return Result<void>::Err(std::move(failure));
+            }
+            impl_->RecordRecoverableUiFrameFailure(std::move(failure));
+            return Result<void>::Ok();
+        }
+        workbenchFrameActive = false;
+    }
+
+    auto previewPrepare = impl_->workbench->PrepareScenePreviewFrame(
+        *impl_->scene, impl_->fallbackViewportSize->width, impl_->fallbackViewportSize->height);
+    if (previewPrepare.IsErr()) {
+        return discardFinalizedError(
+            std::move(previewPrepare)
+                .TakeError()
+                .WithContext("EditorRenderPath scene preview same-frame extent"));
+    }
+    auto sceneBegin = impl_->BeginSceneFrameAfterLayout(engine, previewPrepare.Unwrap());
+    if (sceneBegin.IsErr()) {
+        return discardFinalizedError(std::move(sceneBegin).TakeError());
+    }
+    auto camera = impl_->workbench->SubmitScenePreviewCamera(*impl_->scene);
+    if (camera.IsErr()) {
+        return discardFinalizedError(
+            std::move(camera).TakeError().WithContext("EditorRenderPath scene preview camera"));
+    }
+    auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
+    if (sceneResult.IsErr()) {
+        return discardFinalizedError(std::move(sceneResult).TakeError());
+    }
+    auto regResult = impl_->EnsureViewportTextureRegistered();
+    if (regResult.IsErr()) {
+        return discardFinalizedError(std::move(regResult).TakeError());
     }
 
     return Result<void>::Ok();
+}
+
+auto EditorRenderPath::TakeRecoverableFrameFailure() -> std::optional<Error> {
+    if (!impl_) {
+        return std::nullopt;
+    }
+    auto failure = std::move(impl_->recoverableFrameFailure);
+    impl_->recoverableFrameFailure.reset();
+    return failure;
 }
 
 auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
@@ -1269,6 +1439,7 @@ auto EditorRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void>
 }
 
 auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -> Result<void> {
+    impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (!impl_->activeToken.has_value()) {
         impl_->renderFramePreparationActive = false;
         impl_->fallbackViewportSize.reset();
@@ -1305,6 +1476,7 @@ auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -
 auto EditorRenderPath::AbortPreparedRenderFrameWithoutGpuWork(render::RenderFrameAbortReason reason)
     -> Result<void> {
     (void)reason;
+    impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (!impl_->activeToken.has_value()) {
         impl_->renderFramePreparationActive = false;
         impl_->fallbackViewportSize.reset();
@@ -1336,6 +1508,7 @@ auto EditorRenderPath::AbortPreparedRenderFrameWithoutGpuWork(render::RenderFram
 
 auto EditorRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
     -> Result<void> {
+    impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (impl_->workbench) {
         impl_->workbench->RecordPreviewDeviceLost(message);
     }
@@ -1382,6 +1555,10 @@ auto EditorRenderPath::PresentRenderFrame() -> Result<void> {
     if (present.IsOk() && impl_->uiHost != nullptr) {
         const auto& extent = impl_->setupDesc.outputSet.outputs[1].extent;
         impl_->uiHost->NotifyPresentSucceeded(extent.width, extent.height);
+        if (impl_->uiFrameErrorBannerDrawnThisFrame) {
+            impl_->pendingUiFrameErrorBanner.reset();
+        }
+        impl_->uiFrameErrorBannerDrawnThisFrame = false;
     }
     return present;
 }
@@ -1400,6 +1577,7 @@ auto EditorRenderPath::RetireRenderFrame() -> Result<void> {
     impl_->activeFrameResource.reset();
     impl_->renderFramePreparationActive = false;
     impl_->fallbackViewportSize.reset();
+    impl_->uiFrameErrorBannerDrawnThisFrame = false;
     auto track = impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
     if (retire.IsErr()) {
         return retire;

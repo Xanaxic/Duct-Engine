@@ -15,6 +15,7 @@
 #include "engine/application/supplemental_presentation_path.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     // IRenderPath overrides
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     auto Tick(duct::app::EngineContext& engine) -> duct::Result<void> override;
+    [[nodiscard]] auto TakeRecoverableFrameFailure() -> std::optional<duct::Error> override;
     auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> duct::Result<void> override;
     void OnFramebufferResized(duct::app::EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;

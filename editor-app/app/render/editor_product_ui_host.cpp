@@ -176,8 +176,10 @@ auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Resul
         auto aborted = session.Abort();
         if (aborted.IsErr()) {
             failure = std::move(failure).WithRelated(std::move(aborted).TakeError());
+            TransitionToFailed();
+        } else {
+            state_ = EditorUiHostState::Ready;
         }
-        TransitionToFailed();
         return Result<void>::Err(std::move(failure));
     }
     auto resizePresentation =
@@ -187,13 +189,18 @@ auto EditorProductUiHost::FinalizeFrame(EditorUiFrameSession&& session) -> Resul
         auto aborted = session.Abort();
         if (aborted.IsErr()) {
             failure = std::move(failure).WithRelated(std::move(aborted).TakeError());
+            TransitionToFailed();
+        } else {
+            state_ = EditorUiHostState::Ready;
         }
-        TransitionToFailed();
         return Result<void>::Err(std::move(failure));
     }
     auto finalized = session.End();
     if (finalized.IsErr()) {
-        TransitionToFailed();
+        // EditorUiFrameSession::End either aborts the semantic/backend frame or clears the
+        // backend's active token before returning an error. The generation remains reusable; the
+        // caller decides whether its own product transaction was also restored successfully.
+        state_ = EditorUiHostState::Ready;
         return Result<void>::Err(std::move(finalized).TakeError());
     }
     state_ = EditorUiHostState::Ready;

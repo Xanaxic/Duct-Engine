@@ -81,10 +81,10 @@ struct NativeDockFixture {
     }
 };
 
-void BeginNativeDockWindow() {
+void BeginNativeDockWindow(float width = 480.0F, float height = 320.0F) {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
-    ImGui::SetNextWindowSize(ImVec2{480.0F, 320.0F});
+    ImGui::SetNextWindowSize(ImVec2{width, height});
     ImGui::Begin("DGUI typed dock runtime");
 }
 
@@ -422,6 +422,304 @@ TEST(DguiDockRuntime, ReapplyingCollapsedBottomTabGroupKeepsEveryPaneInAValidTop
     ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
     EXPECT_TRUE(ValidateDguiDockTopology(observed.Unwrap()).IsOk());
     ASSERT_TRUE(collapsedFrame.End().IsOk());
+    EndNativeDockWindow();
+}
+
+TEST(DguiDockRuntime, NormalizesPersistedExtremeSplitBeforePaneDrawing) {
+    duct::dgui::test::ImGuiContextGuard guard(480.0F, 1320.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(10);
+    const auto rootNode = NodeId(100);
+    const auto mainNode = NodeId(101);
+    const auto bottomNode = NodeId(102);
+    const auto mainPane = PaneId(1001);
+    const auto bottomPane = PaneId(1002);
+    constexpr float kHostHeight = 1258.0F;
+    constexpr float kBottomMaximum = kHostHeight * 0.45F;
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = rootNode,
+        .nodes = {Split(100, mainNode, bottomNode, 274.0F / kHostHeight),
+                  Leaf(101, {mainPane}, mainPane, true), Leaf(102, {bottomPane}, bottomPane)},
+        .panes = {Pane(1001, 101, true), Pane(1002, 102, true)},
+    };
+    const std::array constraints{
+        DguiDockSplitConstraint{
+            .node = rootNode,
+            .first = {.minimum = 300.0F},
+            .second = {.minimum = 160.0F, .maximum = kBottomMaximum},
+        },
+    };
+
+    BeginNativeDockWindow(480.0F, 1300.0F);
+    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    const ImGuiID nativeRootId = ImGui::GetID("duct.test.constrained-restore");
+    auto host =
+        dockRuntime.BeginHost(frame.Context(), DguiDockHostDesc{
+                                                   .id = hostId,
+                                                   .stableId = "duct.test.constrained-restore",
+                                                   .size = {.x = 440.0F, .y = kHostHeight},
+                                                   .topology = topology,
+                                                   .captureTopology = false,
+                                                   .splitConstraints = constraints,
+                                               });
+    ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
+    const ImGuiDockNode* nativeRoot = ImGui::DockBuilderGetNode(nativeRootId);
+    ASSERT_NE(nativeRoot, nullptr);
+    ASSERT_NE(nativeRoot->ChildNodes[0], nullptr);
+    ASSERT_NE(nativeRoot->ChildNodes[1], nullptr);
+    EXPECT_GE(nativeRoot->ChildNodes[0]->Size.y, 300.0F);
+    EXPECT_LE(nativeRoot->ChildNodes[1]->Size.y, kBottomMaximum + 0.5F);
+    ASSERT_TRUE(host.Unwrap().End().IsOk());
+    ASSERT_TRUE(frame.End().IsOk());
+    EndNativeDockWindow();
+}
+
+TEST(DguiDockRuntime, RenormalizesConstrainedSplitWhenHostShrinks) {
+    duct::dgui::test::ImGuiContextGuard guard(480.0F, 1040.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(11);
+    const auto rootNode = NodeId(110);
+    const auto mainNode = NodeId(111);
+    const auto bottomNode = NodeId(112);
+    const auto mainPane = PaneId(1101);
+    const auto bottomPane = PaneId(1102);
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = rootNode,
+        .nodes = {Split(110, mainNode, bottomNode, 0.70F), Leaf(111, {mainPane}, mainPane, true),
+                  Leaf(112, {bottomPane}, bottomPane)},
+        .panes = {Pane(1101, 111, true), Pane(1102, 112, true)},
+    };
+    ImGuiID nativeRootId = 0;
+    const auto drawHost = [&](float hostHeight, float bottomMaximum) -> duct::Result<void> {
+        const std::array constraints{
+            DguiDockSplitConstraint{
+                .node = rootNode,
+                .first = {.minimum = 300.0F},
+                .second = {.minimum = 160.0F, .maximum = bottomMaximum},
+            },
+        };
+        BeginNativeDockWindow(480.0F, hostHeight + 42.0F);
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        if (frameResult.IsErr()) {
+            return duct::Result<void>::Err(std::move(frameResult).TakeError());
+        }
+        auto frame = std::move(frameResult).Unwrap();
+        nativeRootId = ImGui::GetID("duct.test.constrained-resize");
+        auto host =
+            dockRuntime.BeginHost(frame.Context(), DguiDockHostDesc{
+                                                       .id = hostId,
+                                                       .stableId = "duct.test.constrained-resize",
+                                                       .size = {.x = 440.0F, .y = hostHeight},
+                                                       .topology = topology,
+                                                       .captureTopology = false,
+                                                       .splitConstraints = constraints,
+                                                   });
+        if (host.IsErr()) {
+            return duct::Result<void>::Err(std::move(host).TakeError());
+        }
+        auto hostEnded = host.Unwrap().End();
+        if (hostEnded.IsErr()) {
+            return duct::Result<void>::Err(std::move(hostEnded).TakeError());
+        }
+        auto frameEnded = frame.End();
+        if (frameEnded.IsErr()) {
+            return duct::Result<void>::Err(std::move(frameEnded).TakeError());
+        }
+        EndNativeDockWindow();
+        return duct::Result<void>::Ok();
+    };
+
+    auto initial = drawHost(1000.0F, 450.0F);
+    ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    auto resized = drawHost(506.0F, 506.0F * 0.45F);
+    ASSERT_TRUE(resized.IsOk()) << resized.GetError().Message();
+    const ImGuiDockNode* nativeRoot = ImGui::DockBuilderGetNode(nativeRootId);
+    ASSERT_NE(nativeRoot, nullptr);
+    ASSERT_NE(nativeRoot->ChildNodes[0], nullptr);
+    ASSERT_NE(nativeRoot->ChildNodes[1], nullptr);
+    EXPECT_GE(nativeRoot->ChildNodes[0]->Size.y, 300.0F);
+    EXPECT_LE(nativeRoot->ChildNodes[1]->Size.y, 506.0F * 0.45F + 0.5F);
+}
+
+TEST(DguiDockRuntime, HostSmallerThanNominalMinimumsUsesProportionalEffectiveMinimums) {
+    constexpr float kAvailableHeight = 230.0F;
+    constexpr float kExpectedMainHeight = 150.0F;
+    constexpr float kExpectedTrayHeight = 80.0F;
+    duct::dgui::test::ImGuiContextGuard guard(480.0F, 360.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(13);
+    const auto rootNode = NodeId(130);
+    const auto mainNode = NodeId(131);
+    const auto trayNode = NodeId(132);
+    const auto mainPane = PaneId(1301);
+    const auto trayPane = PaneId(1302);
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = rootNode,
+        .nodes = {Split(130, mainNode, trayNode, 0.75F), Leaf(131, {mainPane}, mainPane, true),
+                  Leaf(132, {trayPane}, trayPane)},
+        .panes = {Pane(1301, 131, true), Pane(1302, 132, true)},
+    };
+    const std::array constraints{
+        DguiDockSplitConstraint{
+            .node = rootNode,
+            .first = {.minimum = 300.0F},
+            .second = {.minimum = 160.0F, .maximum = 220.0F},
+        },
+    };
+    auto resolved =
+        ResolveDguiDockSplitExtents(kAvailableHeight, constraints[0].first, constraints[0].second);
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+    EXPECT_TRUE(resolved.Unwrap().minimumsCompressed);
+    EXPECT_FLOAT_EQ(resolved.Unwrap().firstMinimum, kExpectedMainHeight);
+    EXPECT_FLOAT_EQ(resolved.Unwrap().secondMinimum, kExpectedTrayHeight);
+
+    // DGUI's native dock style owns a zero-width separator; the host extent is therefore the
+    // exact available split extent used by the shared production solver.
+    const float hostHeight = kAvailableHeight;
+    BeginNativeDockWindow(480.0F, hostHeight + 42.0F);
+    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    const ImGuiID nativeRootId = ImGui::GetID("duct.test.proportional-minimums");
+    auto host =
+        dockRuntime.BeginHost(frame.Context(), DguiDockHostDesc{
+                                                   .id = hostId,
+                                                   .stableId = "duct.test.proportional-minimums",
+                                                   .size = {.x = 440.0F, .y = hostHeight},
+                                                   .topology = topology,
+                                                   .captureTopology = false,
+                                                   .splitConstraints = constraints,
+                                               });
+
+    ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
+    const ImGuiDockNode* nativeRoot = ImGui::DockBuilderGetNode(nativeRootId);
+    ASSERT_NE(nativeRoot, nullptr);
+    ASSERT_NE(nativeRoot->ChildNodes[0], nullptr);
+    ASSERT_NE(nativeRoot->ChildNodes[1], nullptr);
+    EXPECT_NEAR(nativeRoot->ChildNodes[0]->Size.y, kExpectedMainHeight, 0.5F);
+    EXPECT_NEAR(nativeRoot->ChildNodes[1]->Size.y, kExpectedTrayHeight, 0.5F);
+    EXPECT_NEAR(nativeRoot->ChildNodes[0]->Size.y + nativeRoot->ChildNodes[1]->Size.y,
+                kAvailableHeight, 0.5F);
+    ASSERT_TRUE(host.Unwrap().End().IsOk());
+    ASSERT_TRUE(frame.End().IsOk());
+    EndNativeDockWindow();
+}
+
+TEST(DguiDockRuntime, ActiveSplitterStopsAtConfiguredMaximumInTheSameFrame) {
+    duct::dgui::test::ImGuiContextGuard guard(480.0F, 560.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(12);
+    const auto rootNode = NodeId(120);
+    const auto mainNode = NodeId(121);
+    const auto bottomNode = NodeId(122);
+    const auto mainPane = PaneId(1201);
+    const auto bottomPane = PaneId(1202);
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = rootNode,
+        .nodes = {Split(120, mainNode, bottomNode, 0.60F), Leaf(121, {mainPane}, mainPane, true),
+                  Leaf(122, {bottomPane}, bottomPane)},
+        .panes = {Pane(1201, 121, true), Pane(1202, 122, true)},
+    };
+    const std::array constraints{
+        DguiDockSplitConstraint{
+            .node = rootNode,
+            .first = {.minimum = 200.0F},
+            .second = {.minimum = 100.0F, .maximum = 225.0F},
+        },
+    };
+    const auto beginHost = [&](DguiFrame& frame) {
+        return dockRuntime.BeginHost(frame.Context(), DguiDockHostDesc{
+                                                          .id = hostId,
+                                                          .stableId = "duct.test.constrained-drag",
+                                                          .size = {.x = 440.0F, .y = 500.0F},
+                                                          .topology = topology,
+                                                          .captureTopology = false,
+                                                          .splitConstraints = constraints,
+                                                      });
+    };
+    const auto submitPanes = [&](DguiFrame& frame) -> duct::Result<void> {
+        for (const auto [paneId, nodeId, title, stableId] :
+             std::array{std::tuple{mainPane, mainNode, "Main", "duct.test.drag.main"},
+                        std::tuple{bottomPane, bottomNode, "Bottom", "duct.test.drag.bottom"}}) {
+            auto pane = dockRuntime.BeginPane(frame.Context(), DguiDockPaneDesc{
+                                                                   .host = hostId,
+                                                                   .id = paneId,
+                                                                   .semanticNode = nodeId,
+                                                                   .title = title,
+                                                                   .stableWindowId = stableId,
+                                                               });
+            if (pane.IsErr()) {
+                return duct::Result<void>::Err(std::move(pane).TakeError());
+            }
+            auto ended = pane.Unwrap().End();
+            if (ended.IsErr()) {
+                return duct::Result<void>::Err(std::move(ended).TakeError());
+            }
+        }
+        return duct::Result<void>::Ok();
+    };
+
+    BeginNativeDockWindow(480.0F, 542.0F);
+    auto initialFrameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    ASSERT_TRUE(initialFrameResult.IsOk()) << initialFrameResult.GetError().Message();
+    auto initialFrame = std::move(initialFrameResult).Unwrap();
+    const ImGuiID nativeRootId = ImGui::GetID("duct.test.constrained-drag");
+    auto initialHost = beginHost(initialFrame);
+    ASSERT_TRUE(initialHost.IsOk()) << initialHost.GetError().Message();
+    const ImGuiDockNode* nativeRoot = ImGui::DockBuilderGetNode(nativeRootId);
+    ASSERT_NE(nativeRoot, nullptr);
+    ASSERT_NE(nativeRoot->ChildNodes[0], nullptr);
+    const float splitterX = nativeRoot->Pos.x + nativeRoot->Size.x * 0.5F;
+    const float splitterY = nativeRoot->ChildNodes[0]->Pos.y + nativeRoot->ChildNodes[0]->Size.y +
+                            ImGui::GetStyle().DockingSeparatorSize * 0.5F;
+    auto initialPanes = submitPanes(initialFrame);
+    ASSERT_TRUE(initialPanes.IsOk()) << initialPanes.GetError().Message();
+    ASSERT_TRUE(initialHost.Unwrap().End().IsOk());
+    ASSERT_TRUE(initialFrame.End().IsOk());
+    EndNativeDockWindow();
+
+    duct::dgui::test::QueueMousePosition(splitterX, -1000.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    BeginNativeDockWindow(480.0F, 542.0F);
+    auto dragFrameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    ASSERT_TRUE(dragFrameResult.IsOk()) << dragFrameResult.GetError().Message();
+    auto dragFrame = std::move(dragFrameResult).Unwrap();
+    nativeRoot = ImGui::DockBuilderGetNode(nativeRootId);
+    ASSERT_NE(nativeRoot, nullptr);
+    ASSERT_NE(nativeRoot->HostWindow, nullptr);
+    const ImGuiID splitterScope = nativeRoot->HostWindow->GetID(static_cast<int>(nativeRoot->ID));
+    const ImGuiID splitterId = ImHashStr("##Splitter", 0, splitterScope);
+    ImGui::SetActiveID(splitterId, nativeRoot->HostWindow);
+    GImGui->ActiveIdMouseButton = ImGuiMouseButton_Left;
+    GImGui->ActiveIdClickOffset.y =
+        splitterY - (nativeRoot->ChildNodes[0]->Pos.y + nativeRoot->ChildNodes[0]->Size.y -
+                     GImGui->WindowsBorderHoverPadding);
+    auto dragHost = beginHost(dragFrame);
+    ASSERT_TRUE(dragHost.IsOk()) << dragHost.GetError().Message();
+    nativeRoot = ImGui::DockBuilderGetNode(nativeRootId);
+    ASSERT_NE(nativeRoot, nullptr);
+    ASSERT_NE(nativeRoot->ChildNodes[0], nullptr);
+    ASSERT_NE(nativeRoot->ChildNodes[1], nullptr);
+    EXPECT_GE(nativeRoot->ChildNodes[0]->Size.y, 274.0F - 0.5F);
+    EXPECT_LE(nativeRoot->ChildNodes[1]->Size.y, 225.0F + 0.5F);
+    auto dragPanes = submitPanes(dragFrame);
+    ASSERT_TRUE(dragPanes.IsOk()) << dragPanes.GetError().Message();
+    ASSERT_TRUE(dragHost.Unwrap().End().IsOk());
+    ASSERT_TRUE(dragFrame.End().IsOk());
     EndNativeDockWindow();
 }
 

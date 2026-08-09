@@ -95,6 +95,13 @@ class IRenderPath {
 
     [[nodiscard]] virtual auto Name() const noexcept -> std::string_view = 0;
     virtual auto Tick(EngineContext& engine) -> Result<void> = 0;
+    /// Consume a frame-local failure that Tick already recovered inside the concrete path.
+    ///
+    /// A returned diagnostic requests that the application abort the still-unsubmitted render
+    /// lifecycle, report the error, and continue without presenting this frame. Implementations
+    /// must return a value only after restoring their own frame state; ordinary Tick errors remain
+    /// fatal to the current application run.
+    [[nodiscard]] virtual auto TakeRecoverableFrameFailure() -> std::optional<Error>;
     virtual auto BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> = 0;
     virtual void OnFramebufferResized(EngineContext& engine, std::uint32_t width,
                                       std::uint32_t height) = 0;

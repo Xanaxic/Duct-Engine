@@ -4,6 +4,7 @@
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/application/supplemental_presentation_path.h"
 #include "engine/core/error/assert.h"
+#include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
@@ -96,6 +97,11 @@ struct RenderFrameTransaction::Impl {
         bool abortRhiBatch = false;
         bool abortPhysicalizedResources = false;
         LifecycleAbortKind lifecycle = LifecycleAbortKind::None;
+    };
+
+    struct UnsubmittedCleanupResult {
+        Error diagnostic;
+        bool cleanupFailed = false;
     };
 
     Impl(rhi::RHIDevice& deviceRef, RenderPathRuntimeContract& runtimeRef,
@@ -403,6 +409,13 @@ struct RenderFrameTransaction::Impl {
                     .WithContext("Render path '" + std::string(path.Name()) + "' tick failed");
             return AbortUnsubmitted(std::move(error),
                                     render::RenderFrameAbortReason::ValidationFailed);
+        }
+        if (auto recovered = path.TakeRecoverableFrameFailure(); recovered.has_value()) {
+            return CompleteRecoverableUnsubmitted(
+                std::move(*recovered)
+                    .WithContext("Render path '" + std::string(path.Name()) +
+                                 "' recovered its frame-local failure"),
+                render::RenderFrameAbortReason::ValidationFailed);
         }
 
         auto collectResult = CollectAndValidatePresentationTargets();
@@ -912,9 +925,35 @@ struct RenderFrameTransaction::Impl {
                      std::optional<PhysicalizedFrameAbortReason> physicalizedReason = std::nullopt,
                      std::string_view physicalizedAbortContext = {})
         -> Result<RenderFrameCompletion> {
+        auto cleanup = CleanupUnsubmitted(std::move(root), lifecycleReason, physicalizedReason,
+                                          physicalizedAbortContext);
+        return Result<RenderFrameCompletion>::Err(std::move(cleanup.diagnostic));
+    }
+
+    [[nodiscard]] auto
+    CompleteRecoverableUnsubmitted(Error diagnostic, render::RenderFrameAbortReason lifecycleReason)
+        -> Result<RenderFrameCompletion> {
+        auto cleanup = CleanupUnsubmitted(std::move(diagnostic), lifecycleReason, std::nullopt, {});
+        if (cleanup.cleanupFailed) {
+            return Result<RenderFrameCompletion>::Err(std::move(cleanup.diagnostic));
+        }
+        const std::string formatted = FormatError(cleanup.diagnostic);
+        DUCT_LOG_ERROR(kLogCategory, "Recoverable unsubmitted render frame aborted: %s",
+                       formatted.c_str());
+        return Result<RenderFrameCompletion>::Ok(RenderFrameNotPresented{
+            .reason = FrameNotPresentedReason::RecoverableRenderPathFailure,
+        });
+    }
+
+    [[nodiscard]] auto
+    CleanupUnsubmitted(Error root, render::RenderFrameAbortReason lifecycleReason,
+                       std::optional<PhysicalizedFrameAbortReason> physicalizedReason,
+                       std::string_view physicalizedAbortContext) -> UnsubmittedCleanupResult {
+        bool cleanupFailed = false;
         const auto abortPlan = ResolveAbortPlan(phase);
         if (abortPlan.abortRhiBatch) {
             if (!activeBatch.has_value()) {
+                cleanupFailed = true;
                 root = std::move(root).WithRelated(
                     Error(ErrorCode::InvalidState,
                           "Render-frame cleanup expected an active presentation batch",
@@ -923,6 +962,7 @@ struct RenderFrameTransaction::Impl {
                 auto abort = device.AbortPresentationBatch(std::move(*activeBatch));
                 activeBatch.reset();
                 if (abort.IsErr()) {
+                    cleanupFailed = true;
                     root = std::move(root).WithRelated(std::move(abort).TakeError().WithContext(
                         "RHI presentation-batch abort failed"));
                 }
@@ -933,6 +973,7 @@ struct RenderFrameTransaction::Impl {
             HasPhysicalizedTransientResources(physicalization)) {
             auto physicalizedAbort = AbortPhysicalized(*physicalizedReason);
             if (physicalizedAbort.IsErr()) {
+                cleanupFailed = true;
                 root = std::move(root).WithRelated(
                     std::move(physicalizedAbort)
                         .TakeError()
@@ -954,6 +995,7 @@ struct RenderFrameTransaction::Impl {
             }
         }
         if (lifecycleAbort.IsErr()) {
+            cleanupFailed = true;
             const auto contextMessage =
                 abortPlan.lifecycle == LifecycleAbortKind::Prepared
                     ? "Prepared lifecycle cleanup failed"
@@ -964,13 +1006,17 @@ struct RenderFrameTransaction::Impl {
         physicalizeRollbackToken.reset();
         auto retirementService = ServiceRetirementsPollOnly();
         if (retirementService.IsErr()) {
+            cleanupFailed = true;
             root = std::move(root).WithRelated(
                 std::move(retirementService)
                     .TakeError()
                     .WithContext("Aborted-frame presentation retirement service failed"));
         }
         phase = Phase::Aborted;
-        return Result<RenderFrameCompletion>::Err(std::move(root));
+        return UnsubmittedCleanupResult{
+            .diagnostic = std::move(root),
+            .cleanupFailed = cleanupFailed,
+        };
     }
 
     [[nodiscard]] static auto ResolveAbortPlan(Phase abortPhase) noexcept -> AbortPlan {

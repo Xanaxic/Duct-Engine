@@ -28,6 +28,8 @@ add_library(duct_dgui STATIC
     dgui_controls.cpp
     dgui_dock_topology.h
     dgui_dock_topology.cpp
+    dgui_dock_constraints.h
+    dgui_dock_constraints.cpp
     dgui_dock_runtime.h
     dgui_dock_runtime.cpp
     dgui_dock_host.h
@@ -107,6 +109,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_controls.cpp
     dgui_dock_topology.h
     dgui_dock_topology.cpp
+    dgui_dock_constraints.h
+    dgui_dock_constraints.cpp
     dgui_dock_runtime.h
     dgui_dock_runtime.cpp
     dgui_dock_host.h
