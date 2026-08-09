@@ -1,6 +1,6 @@
 # 项目级代码准则覆盖（Template）
 
-更新时间：2026-07-25
+更新时间：2026-08-10
 适用范围：仅覆盖 `docs/engineering/agent-coding-guidelines.md` 中不适合本项目的差异项。
 
 ## 使用原则
@@ -87,6 +87,20 @@
 - Reason: `tests/unit/math/` 已有 39 个单 TEST 文件和 1,025 个 TRUE 类断言，失败时主要只报告 `Actual: false`；这些测试有覆盖价值，但诊断能力不足。该模式已批量复制，必须阻止它扩散到 rendering、editor 等新测试，而不是返工现有覆盖。
 - Risk: 自定义类型可能需要逐字段断言或提供可打印表达，单个测试会比布尔比较更啰嗦；这是为了换取失败时可定位证据而接受的成本。
 - Verification: Review 新增或修改断言时检查比较宏、容差来源、私有近似 helper 与测试命名；出现 `EXPECT_TRUE(` 或 `ASSERT_TRUE(` 且表达式内包含 `==`、`!=`、`<`、`>` 时必须质询。当前不增加脚本强制；若后续出现规则漂移，再在 `tools/` 增加轻量检查。
+
+### OVR-007: UI 视觉语言裁决权
+
+- Base Rule: `AGENTS.md` Non-Negotiable Rules 第 5、6 条；Base 第 5 章 架构与设计约束；Base 第 7 章 变更策略
+- Override:
+  > **UI 视觉语言裁决权**:所有 UI 视觉/交互语言决策——语义控件的样式、变体集合、
+  > 变体与产品区域的映射、颜色语义分配、affordance 契约——由用户裁定,以控件目录
+  > 规范文档为唯一裁决源。AI 执行方仅负责盘点、按已裁定规范实现与迁移。规范未覆盖
+  > 的视觉决策一律停下询问,禁止现场发明画法。新增或修改任何用户可见控件时,必须
+  > 引用控件目录中的对应条目;目录中不存在的控件语义,先提交目录变更请求。
+- Scope: 全仓所有用户可见 UI，重点包括 `editor-app/**`、`engine/ui/dgui/**`、`engine/ui/editor_widgets/**`、`engine/ui/editor_surfaces/**`、Project Manager、Editor、runtime UI、工具与辅助窗口。本文所称控件目录规范文档固定指向 [`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md)。
+- Reason: 将 UI 裁定入口固定到 AGENTS 强制阅读链中的单一仓库文档，避免不同会话、产品区域或实现层各自形成未获批准的视觉与交互约定。
+- Risk: 控件目录尚未覆盖的用户可见改动必须等待明确裁定，因此可能阻塞原本可直接实现的局部 UI 需求；该阻塞用于保护裁决边界。
+- Verification: Review 任何新增或修改用户可见控件的变更时，必须核对提交说明引用 [`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md) 中的现有条目；引用缺失、条目不存在或实现自行扩展条目语义时拒绝合入。
 
 ## 典型示例（按需删除）
 
