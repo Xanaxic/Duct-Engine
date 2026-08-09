@@ -4,13 +4,16 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <ranges>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace duct::editor::detail::controls {
 
@@ -381,93 +384,47 @@ auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context, c
 auto DrawProjectManagerSelect(const ProjectManagerCanvasContext& context, const char* stableId,
                               std::span<const char* const> items, int& selectedIndex,
                               dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void> {
-    if (items.empty()) {
+    if (stableId == nullptr || *stableId == '\0' || items.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager surface select requires options",
+                                 "ProjectManager surface select requires an id and options",
                                  duct::ErrorSubsystem::Editor);
     }
-    selectedIndex = std::clamp(selectedIndex, 0, static_cast<int>(items.size()) - 1);
+    if (selectedIndex < 0 || selectedIndex >= static_cast<int>(items.size())) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager surface select value is outside its option set",
+                                 duct::ErrorSubsystem::Editor);
+    }
 
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = stableId},
-        .rect = dgui::DguiRect{.min = min, .max = max},
-    });
-    if (hit.IsErr()) {
-        return Result<void>::Err(std::move(hit).TakeError());
+    std::vector<std::string> optionIds;
+    optionIds.reserve(items.size());
+    for (std::size_t index = 0; index < items.size(); ++index) {
+        optionIds.push_back(std::string(stableId) + ".option." + std::to_string(index));
     }
-    const std::string popupId = std::string(stableId) + ".popup";
-    const bool hovered = hit.Unwrap().hovered;
-    auto popupOpen = dgui::IsPopupOpen(*context.dgui, popupId);
-    if (popupOpen.IsErr()) {
-        return Result<void>::Err(std::move(popupOpen).TakeError());
+    std::vector<editor_widgets::DuctSelectOptionDesc> options;
+    options.reserve(items.size());
+    for (std::size_t index = 0; index < items.size(); ++index) {
+        options.push_back({.id = {.value = optionIds[index]}, .label = items[index]});
     }
-    const bool active = hit.Unwrap().active || popupOpen.Unwrap();
-    if (hit.Unwrap().pressed) {
-        auto opened = dgui::OpenPopup(*context.dgui, popupId);
-        if (opened.IsErr()) {
-            return opened;
+    auto selection = editor_widgets::DuctSelect(
+        *context.dgui, context.canvas,
+        {.id = {.value = stableId},
+         .rect = {.min = min, .max = max},
+         .options = options,
+         .selectedOption = options[static_cast<std::size_t>(selectedIndex)].id,
+         .fontRole = ui_theme::UiFontRole::Ui});
+    if (selection.IsErr()) {
+        return Result<void>::Err(std::move(selection).TakeError());
+    }
+    if (selection.Unwrap().committedOption.has_value()) {
+        const auto selected = std::ranges::find(options, selection.Unwrap().committedOption->value,
+                                                [](const auto& option) { return option.id.value; });
+        if (selected == options.end()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "ProjectManager surface select committed an unknown option identity",
+                duct::ErrorSubsystem::Editor);
         }
-    }
-
-    DrawControlFrame(context, min, max, hovered, active);
-    const char* selected = items[static_cast<std::size_t>(selectedIndex)];
-    const dgui::DguiVec2 selectedSize = TextSize(context.fonts.ui, selected);
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{min.x + 14.0F, min.y + (max.y - min.y - selectedSize.y) * 0.5F - 1.0F},
-             context.colors.text, selected);
-    constexpr float kChevronSize = 20.0F;
-    const dgui::DguiVec2 chevronMin{max.x - 30.0F, min.y + (max.y - min.y - kChevronSize) * 0.5F};
-    auto chevron =
-        DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSortChevron, chevronMin,
-                 dgui::DguiVec2{chevronMin.x + kChevronSize, chevronMin.y + kChevronSize},
-                 context.colors.secondary);
-
-    auto popupPlacement =
-        dgui::SetNextWindowPosition(*context.dgui, dgui::DguiVec2{min.x, max.y + 4.0F});
-    if (popupPlacement.IsErr()) {
-        return popupPlacement;
-    }
-    auto popupSize = dgui::SetNextWindowSize(*context.dgui, dgui::DguiVec2{max.x - min.x, 0.0F});
-    if (popupSize.IsErr()) {
-        return popupSize;
-    }
-    auto popupStyleResult =
-        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
-                                                       .preset = dgui::DguiStylePreset::Popup,
-                                                       .padding = dgui::DguiVec2{6.0F, 6.0F},
-                                                       .firstColor = context.colors.popup,
-                                                       .secondColor = context.colors.popupBorder,
-                                                   });
-    if (popupStyleResult.IsErr()) {
-        return Result<void>::Err(std::move(popupStyleResult).TakeError());
-    }
-    auto popupStyle = std::move(popupStyleResult).Unwrap();
-    auto popupScopeResult =
-        dgui::DguiPopupScope::Begin(*context.dgui, dgui::DguiPopupDesc{.stableId = popupId});
-    if (popupScopeResult.IsErr()) {
-        return Result<void>::Err(std::move(popupScopeResult).TakeError());
-    }
-    auto popupScope = std::move(popupScopeResult).Unwrap();
-    if (popupScope.IsVisible()) {
-        for (int index = 0; index < static_cast<int>(items.size()); ++index) {
-            auto option = dgui::SelectOption(
-                *context.dgui,
-                dgui::DguiSelectOptionDesc{
-                    .id = dgui::DguiId{.value = popupId + "." + std::to_string(index)},
-                    .label = items[static_cast<std::size_t>(index)],
-                    .selected = selectedIndex == index,
-                });
-            if (option.IsErr()) {
-                return Result<void>::Err(std::move(option).TakeError());
-            }
-            if (option.Unwrap().interaction.pressed) {
-                selectedIndex = index;
-            }
-        }
-    }
-
-    if (chevron.IsErr()) {
-        return chevron;
+        selectedIndex = static_cast<int>(std::distance(options.begin(), selected));
     }
     return Result<void>::Ok();
 }

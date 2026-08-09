@@ -4,6 +4,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,6 +31,7 @@ struct Rect {
 
 struct DrawContext {
     dgui::DguiCanvas& canvas;
+    const dgui::DguiContext& dguiContext;
     const EditorInspectorDesc& desc;
     EditorInspectorResult result;
     float scale = 1.0F;
@@ -671,10 +673,8 @@ template <typename Row>
 
 [[nodiscard]] auto DrawEnumRow(DrawContext& context, const Rect& section, float y,
                                const EditorInspectorEnumRowModel& row) -> Result<void> {
-    auto selected =
+    const auto selected =
         std::ranges::find(row.options, row.rawValue, &EditorInspectorEnumOptionModel::rawValue);
-    const std::string_view label =
-        selected == row.options.end() ? std::string_view{"<invalid>"} : selected->label;
     auto propertyLabel = DrawPropertyLabel(context, section, y, row.label);
     if (propertyLabel.IsErr()) {
         return propertyLabel;
@@ -685,22 +685,39 @@ template <typename Row>
                      .y = y + Scaled(context, 1.0F),
                      .width = contentWidth * 0.72F,
                      .height = Scaled(context, 22.0F)};
-    auto fieldDrawn = DrawDropdownField(context, field, label);
-    if (fieldDrawn.IsErr() || row.access != EditorInspectorPropertyAccess::Editable) {
-        return fieldDrawn;
+    std::vector<std::string> optionIds;
+    std::vector<editor_widgets::DuctSelectOptionDesc> options;
+    optionIds.reserve(row.options.size());
+    options.reserve(row.options.size());
+    for (std::size_t index = 0; index < row.options.size(); ++index) {
+        optionIds.push_back(PropertyId("editor.inspector.enum.option.", row.key, index));
+        options.push_back({.id = {.value = optionIds.back()}, .label = row.options[index].label});
     }
-    const std::string id = PropertyId("editor.inspector.enum.", row.key);
-    auto interaction = HitProperty(context, id, field, true);
-    if (interaction.IsErr()) {
-        return Result<void>::Err(std::move(interaction).TakeError());
+    const auto selectedIndex =
+        static_cast<std::size_t>(std::distance(row.options.begin(), selected));
+    const std::string controlId = PropertyId("editor.inspector.enum.", row.key);
+    auto selection = editor_widgets::DuctSelect(
+        context.dguiContext, context.canvas,
+        {.id = {.value = controlId},
+         .rect = ToDguiRect(field),
+         .options = options,
+         .selectedOption = options[selectedIndex].id,
+         .fontRole = ui_theme::UiFontRole::Body,
+         .disabled = !context.desc.interactionEnabled ||
+                     row.access != EditorInspectorPropertyAccess::Editable});
+    if (selection.IsErr()) {
+        return Result<void>::Err(std::move(selection).TakeError());
     }
-    if (interaction.Unwrap().committed) {
-        const std::size_t current =
-            selected == row.options.end()
-                ? 0
-                : static_cast<std::size_t>(std::distance(row.options.begin(), selected));
-        const auto& next = row.options[(current + 1) % row.options.size()];
-        AppendDiscretePropertyEdit(context, row.key, next.rawValue);
+    if (selection.Unwrap().committedOption.has_value()) {
+        const auto chosen = std::ranges::find(options, selection.Unwrap().committedOption->value,
+                                              [](const auto& option) { return option.id.value; });
+        if (chosen == options.end()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Inspector enum Select committed an unknown option identity",
+                                     ErrorSubsystem::Editor);
+        }
+        const auto index = static_cast<std::size_t>(std::distance(options.begin(), chosen));
+        AppendDiscretePropertyEdit(context, row.key, row.options[index].rawValue);
     }
     return Result<void>::Ok();
 }
@@ -1132,8 +1149,8 @@ auto ValidateEditorInspectorModel(const EditorInspectorModel& model) -> Result<v
     return Result<void>::Ok();
 }
 
-auto DrawEditorInspector(dgui::DguiCanvas& canvas, const EditorInspectorDesc& desc)
-    -> Result<EditorInspectorResult> {
+auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+                         const EditorInspectorDesc& desc) -> Result<EditorInspectorResult> {
     auto modelValid = ValidateEditorInspectorModel(desc.model);
     if (modelValid.IsErr()) {
         return Result<EditorInspectorResult>::Err(std::move(modelValid).TakeError());
@@ -1146,7 +1163,8 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const EditorInspectorDesc& de
             ErrorSubsystem::Editor);
     }
 
-    DrawContext context{.canvas = canvas, .desc = desc, .scale = desc.uiScale};
+    DrawContext context{
+        .canvas = canvas, .dguiContext = dguiContext, .desc = desc, .scale = desc.uiScale};
     const Rect panel = ToRect(desc.rect);
     auto chrome = DrawPanelChrome(context, panel);
     if (chrome.IsErr()) {

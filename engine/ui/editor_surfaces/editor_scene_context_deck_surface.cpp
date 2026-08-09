@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
 #include <array>
@@ -29,6 +30,7 @@ struct Interaction {
 
 struct DrawContext {
     dgui::DguiCanvas& canvas;
+    const dgui::DguiContext& dguiContext;
     const EditorSceneContextDeckDesc& desc;
     EditorSceneContextDeckResult result;
     Rect deck;
@@ -526,7 +528,8 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 }
 
 [[nodiscard]] auto DrawCycleRow(DrawContext& context, EditorSceneContextDeckChoice choice,
-                                std::string_view label, std::span<const std::string_view> values,
+                                std::string_view label,
+                                std::span<const editor_widgets::DuctSelectOptionDesc> options,
                                 std::size_t selected) -> Result<void> {
     auto rowLabel = DrawRowLabel(context, label);
     if (rowLabel.IsErr()) {
@@ -535,24 +538,22 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     const Rect field{context.deck.x + Scaled(context, kDeckControlX),
                      context.y + Scaled(context, 2.0F), context.deck.width - Scaled(context, 98.0F),
                      Scaled(context, kDeckControlHeight)};
-    auto interaction = Hit(context, kChoiceIds[ChoiceIndex(choice)], field);
-    if (interaction.IsErr()) {
-        return Result<void>::Err(std::move(interaction).TakeError());
+    auto selection = editor_widgets::DuctSelect(
+        context.dguiContext, context.canvas,
+        {.id = {.value = kChoiceIds[ChoiceIndex(choice)]},
+         .rect = ToDguiRect(field),
+         .options = options,
+         .selectedOption = options[std::min(selected, options.size() - 1)].id,
+         .fontRole = ui_theme::UiFontRole::Body,
+         .disabled = !context.desc.interactionEnabled});
+    if (selection.IsErr()) {
+        return Result<void>::Err(std::move(selection).TakeError());
     }
-    if (interaction.Unwrap().clicked) {
-        context.result.intents.emplace_back(EditorActivateSceneContextDeckChoiceIntent{choice});
-    }
-    auto drawn = DrawField(context, field, values[std::min(selected, values.size() - 1)]);
-    if (drawn.IsErr()) {
-        return drawn;
-    }
-    auto chevron = context.canvas.AddIcon(
-        ui_theme::EditorIconRole::EditorChevronDown,
-        {.x = field.x + field.width - Scaled(context, 17.0F), .y = field.y + Scaled(context, 5.0F)},
-        {.x = field.x + field.width - Scaled(context, 5.0F), .y = field.y + Scaled(context, 17.0F)},
-        context.desc.style.textSecondary);
-    if (chevron.IsErr()) {
-        return chevron;
+    if (selection.Unwrap().committedOption.has_value()) {
+        context.result.intents.emplace_back(EditorSelectSceneContextDeckChoiceIntent{
+            .choice = choice,
+            .stableOptionId = std::string(selection.Unwrap().committedOption->value),
+        });
     }
     context.y += Scaled(context, kDeckRowHeight);
     return Result<void>::Ok();
@@ -643,7 +644,11 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
         return Result<void>::Err(std::move(toolOptions).TakeError());
     }
     if (toolOptions.Unwrap()) {
-        constexpr std::array<std::string_view, 3> kScopes{"Object", "Prefab Root", "Parent"};
+        constexpr std::array<editor_widgets::DuctSelectOptionDesc, 3> kScopes{{
+            {.id = {.value = "object"}, .label = "Object"},
+            {.id = {.value = "prefab-root"}, .label = "Prefab Root"},
+            {.id = {.value = "parent"}, .label = "Parent"},
+        }};
         auto scope = DrawCycleRow(context, EditorSceneContextDeckChoice::SelectionScope,
                                   "Selection Scope", kScopes, model.selectionScope);
         if (scope.IsErr()) {
@@ -755,9 +760,20 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 
 [[nodiscard]] auto DrawTransformDeck(DrawContext& context,
                                      const EditorSceneTransformDeckModel& model) -> Result<void> {
-    constexpr std::array<std::string_view, 4> kConstraints{"X", "Y", "Z", "Free"};
-    constexpr std::array<std::string_view, 2> kInputModes{"Delta", "Absolute"};
-    constexpr std::array<std::string_view, 2> kScaleInputs{"Factor", "Percent"};
+    constexpr std::array<editor_widgets::DuctSelectOptionDesc, 4> kConstraints{{
+        {.id = {.value = "x"}, .label = "X"},
+        {.id = {.value = "y"}, .label = "Y"},
+        {.id = {.value = "z"}, .label = "Z"},
+        {.id = {.value = "free"}, .label = "Free"},
+    }};
+    constexpr std::array<editor_widgets::DuctSelectOptionDesc, 2> kInputModes{{
+        {.id = {.value = "delta"}, .label = "Delta"},
+        {.id = {.value = "absolute"}, .label = "Absolute"},
+    }};
+    constexpr std::array<editor_widgets::DuctSelectOptionDesc, 2> kScaleInputs{{
+        {.id = {.value = "factor"}, .label = "Factor"},
+        {.id = {.value = "percent"}, .label = "Percent"},
+    }};
 
     auto toolOptions =
         BeginSection(context, EditorSceneContextDeckSection::ToolOptions, "TOOL OPTIONS");
@@ -850,11 +866,12 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     }
     if (precise.Unwrap()) {
         if (model.tool != EditorSceneTool::Pivot) {
-            auto mode = DrawCycleRow(context, EditorSceneContextDeckChoice::InputMode, "Input Mode",
-                                     model.tool == EditorSceneTool::Scale
-                                         ? std::span<const std::string_view>(kScaleInputs)
-                                         : std::span<const std::string_view>(kInputModes),
-                                     model.inputMode);
+            auto mode = DrawCycleRow(
+                context, EditorSceneContextDeckChoice::InputMode, "Input Mode",
+                model.tool == EditorSceneTool::Scale
+                    ? std::span<const editor_widgets::DuctSelectOptionDesc>(kScaleInputs)
+                    : std::span<const editor_widgets::DuctSelectOptionDesc>(kInputModes),
+                model.inputMode);
             if (mode.IsErr()) {
                 return mode;
             }
@@ -887,8 +904,15 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
             if (snap.IsErr()) {
                 return snap;
             }
-            constexpr std::array<std::string_view, 7> kSteps{"1°",  "5°",  "10°", "15°",
-                                                             "30°", "45°", "90°"};
+            constexpr std::array<editor_widgets::DuctSelectOptionDesc, 7> kSteps{{
+                {.id = {.value = "1-degree"}, .label = "1°"},
+                {.id = {.value = "5-degrees"}, .label = "5°"},
+                {.id = {.value = "10-degrees"}, .label = "10°"},
+                {.id = {.value = "15-degrees"}, .label = "15°"},
+                {.id = {.value = "30-degrees"}, .label = "30°"},
+                {.id = {.value = "45-degrees"}, .label = "45°"},
+                {.id = {.value = "90-degrees"}, .label = "90°"},
+            }};
             auto step = DrawCycleRow(context, EditorSceneContextDeckChoice::AngleStep, "Increment",
                                      kSteps, model.angleStep);
             if (step.IsErr()) {
@@ -1061,20 +1085,30 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
         }
         context.y += Scaled(context, 78.0F);
 
-        constexpr std::array<std::string_view, 2> kPlacement{"Click", "Drag"};
+        constexpr std::array<editor_widgets::DuctSelectOptionDesc, 2> kPlacement{{
+            {.id = {.value = "click"}, .label = "Click"},
+            {.id = {.value = "drag"}, .label = "Drag"},
+        }};
         auto placement = DrawCycleRow(context, EditorSceneContextDeckChoice::CreatePlacement,
                                       "Placement", kPlacement, model.placement);
         if (placement.IsErr()) {
             return placement;
         }
-        constexpr std::array<std::string_view, 3> kOrigins{"Center", "Base", "Corner"};
+        constexpr std::array<editor_widgets::DuctSelectOptionDesc, 3> kOrigins{{
+            {.id = {.value = "center"}, .label = "Center"},
+            {.id = {.value = "base"}, .label = "Base"},
+            {.id = {.value = "corner"}, .label = "Corner"},
+        }};
         auto origin = DrawCycleRow(context, EditorSceneContextDeckChoice::CreateOrigin, "Origin",
                                    kOrigins, model.origin);
         if (origin.IsErr()) {
             return origin;
         }
-        constexpr std::array<std::string_view, 3> kParents{"Scene Root", "Selected Object",
-                                                           "Selected Folder"};
+        constexpr std::array<editor_widgets::DuctSelectOptionDesc, 3> kParents{{
+            {.id = {.value = "scene-root"}, .label = "Scene Root"},
+            {.id = {.value = "selected-object"}, .label = "Selected Object"},
+            {.id = {.value = "selected-folder"}, .label = "Selected Folder"},
+        }};
         auto parent = DrawCycleRow(context, EditorSceneContextDeckChoice::CreateParent, "Parent",
                                    kParents, model.parent);
         if (parent.IsErr()) {
@@ -1139,7 +1173,11 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
                 return field;
             }
         } else if (category == 3 && model.type == 0) {
-            constexpr std::array<std::string_view, 3> kShapes{"Box", "Sphere", "Capsule"};
+            constexpr std::array<editor_widgets::DuctSelectOptionDesc, 3> kShapes{{
+                {.id = {.value = "box"}, .label = "Box"},
+                {.id = {.value = "sphere"}, .label = "Sphere"},
+                {.id = {.value = "capsule"}, .label = "Capsule"},
+            }};
             auto shape = DrawCycleRow(context, EditorSceneContextDeckChoice::VolumeShape, "Shape",
                                       kShapes, model.volumeShape);
             if (shape.IsErr()) {
@@ -1285,14 +1323,18 @@ auto ValidateEditorSceneContextDeckModel(const EditorSceneContextDeckModel& mode
     return Result<void>::Ok();
 }
 
-auto DrawEditorSceneContextDeck(dgui::DguiCanvas& canvas, const EditorSceneContextDeckDesc& desc)
+auto DrawEditorSceneContextDeck(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+                                const EditorSceneContextDeckDesc& desc)
     -> Result<EditorSceneContextDeckResult> {
     auto valid = ValidateDesc(desc);
     if (valid.IsErr()) {
         return Result<EditorSceneContextDeckResult>::Err(std::move(valid).TakeError());
     }
-    DrawContext context{
-        .canvas = canvas, .desc = desc, .deck = ToRect(desc.rect), .scale = desc.uiScale};
+    DrawContext context{.canvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = desc,
+                        .deck = ToRect(desc.rect),
+                        .scale = desc.uiScale};
     auto header = DrawHeader(context);
     if (header.IsErr()) {
         return Result<EditorSceneContextDeckResult>::Err(std::move(header).TakeError());

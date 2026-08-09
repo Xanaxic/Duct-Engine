@@ -175,7 +175,7 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                     next.surface.preferredSourcesWidth = typed.width;
                 } else if constexpr (std::is_same_v<T, EditorSetAssetBrowserOpenMenuIntent>) {
                     if (static_cast<std::uint8_t>(typed.menu) >
-                        static_cast<std::uint8_t>(EditorAssetBrowserMenu::Sort)) {
+                        static_cast<std::uint8_t>(EditorAssetBrowserMenu::Add)) {
                         return Result<void>::Err(ErrorCode::InvalidData,
                                                  "Asset Browser menu is invalid",
                                                  ErrorSubsystem::Editor);

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -43,9 +44,21 @@ struct Availability {
 
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
-constexpr std::array<std::string_view, 4> kGridSizes{"8 cm", "16 cm", "32 cm", "64 cm"};
-constexpr std::array<std::string_view, 7> kAngleSteps{"1°",  "5°",  "10°", "15°",
-                                                      "30°", "45°", "90°"};
+constexpr std::array<editor_widgets::DuctSelectOptionDesc, 4> kGridSizeOptions{{
+    {.id = {.value = "8-centimeters"}, .label = "8 cm"},
+    {.id = {.value = "16-centimeters"}, .label = "16 cm"},
+    {.id = {.value = "32-centimeters"}, .label = "32 cm"},
+    {.id = {.value = "64-centimeters"}, .label = "64 cm"},
+}};
+constexpr std::array<editor_widgets::DuctSelectOptionDesc, 7> kAngleStepOptions{{
+    {.id = {.value = "1-degree"}, .label = "1°"},
+    {.id = {.value = "5-degrees"}, .label = "5°"},
+    {.id = {.value = "10-degrees"}, .label = "10°"},
+    {.id = {.value = "15-degrees"}, .label = "15°"},
+    {.id = {.value = "30-degrees"}, .label = "30°"},
+    {.id = {.value = "45-degrees"}, .label = "45°"},
+    {.id = {.value = "90-degrees"}, .label = "90°"},
+}};
 constexpr std::array<Availability, 7> kAvailability{
     Availability{false, false, false, false, false, false, true},
     Availability{true, true, true, false, true, true, true},
@@ -292,15 +305,15 @@ constexpr std::array<Availability, 7> kAvailability{
 
 } // namespace
 
-auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
+auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                                    const EditorSceneContextToolbarDesc& desc)
     -> Result<EditorContextToolbarResult> {
     auto valid = ValidateCommon(desc.rect, desc.fonts, desc.uiScale);
     if (valid.IsErr() ||
         static_cast<std::uint8_t>(desc.model.selectedTool) >
             static_cast<std::uint8_t>(EditorSceneTool::Create) ||
-        desc.model.gridSizeIndex >= kGridSizes.size() ||
-        desc.model.angleStepIndex >= kAngleSteps.size()) {
+        desc.model.gridSizeIndex >= kGridSizeOptions.size() ||
+        desc.model.angleStepIndex >= kAngleStepOptions.size()) {
         if (valid.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(valid).TakeError());
         }
@@ -531,33 +544,29 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         }
         x += scaled(29.0F);
         const Rect gridValue{x, y + scaled(3.0F), scaled(62.0F), scaled(23.0F)};
-        auto inset = DrawInsetSurface(canvas, gridValue, desc.style, desc.uiScale);
-        if (inset.IsErr()) {
-            return Result<EditorContextToolbarResult>::Err(std::move(inset).TakeError());
+        auto gridSelection = editor_widgets::DuctSelect(
+            dguiContext, canvas,
+            {.id = {.value = "editor.context.scene.grid.size"},
+             .rect = ToDguiRect(gridValue),
+             .options = kGridSizeOptions,
+             .selectedOption = kGridSizeOptions[model.gridSizeIndex].id,
+             .fontRole = ui_theme::UiFontRole::Body,
+             .disabled = !desc.interactionEnabled || !model.gridSizeEnabled});
+        if (gridSelection.IsErr()) {
+            return Result<EditorContextToolbarResult>::Err(std::move(gridSelection).TakeError());
         }
-        auto gridHit = Hit(canvas, "editor.context.scene.grid.size", gridValue,
-                           desc.interactionEnabled && model.gridSizeEnabled);
-        if (gridHit.IsErr()) {
-            return Result<EditorContextToolbarResult>::Err(std::move(gridHit).TakeError());
-        }
-        if (gridHit.Unwrap().clicked) {
-            model.gridSizeIndex = (model.gridSizeIndex + 1) % kGridSizes.size();
-            result.intents.emplace_back(EditorSetGridSizeIntent{model.gridSizeIndex});
-        }
-        auto label =
-            TextVerticalCenter(canvas, desc.fonts.body, gridValue, kGridSizes[model.gridSizeIndex],
-                               model.gridSizeEnabled ? desc.style.text : desc.style.textMuted,
-                               scaled(9.0F), kFontBody, desc.uiScale);
-        if (label.IsErr()) {
-            return Result<EditorContextToolbarResult>::Err(std::move(label).TakeError());
-        }
-        auto chevron = canvas.AddIcon(
-            ui_theme::EditorIconRole::EditorChevronDown,
-            {.x = gridValue.x + gridValue.width - scaled(17.0F), .y = gridValue.y + scaled(5.0F)},
-            {.x = gridValue.x + gridValue.width - scaled(5.0F), .y = gridValue.y + scaled(17.0F)},
-            model.gridSizeEnabled ? desc.style.textSecondary : desc.style.textMuted);
-        if (chevron.IsErr()) {
-            return Result<EditorContextToolbarResult>::Err(std::move(chevron).TakeError());
+        if (gridSelection.Unwrap().committedOption.has_value()) {
+            const auto selected =
+                std::ranges::find(kGridSizeOptions, gridSelection.Unwrap().committedOption->value,
+                                  [](const auto& option) { return option.id.value; });
+            if (selected == kGridSizeOptions.end()) {
+                return Result<EditorContextToolbarResult>::Err(
+                    ErrorCode::InvalidState,
+                    "Scene grid size Select committed an unknown option identity",
+                    ErrorSubsystem::Editor);
+            }
+            result.intents.emplace_back(EditorSetGridSizeIntent{
+                static_cast<std::size_t>(std::distance(kGridSizeOptions.begin(), selected))});
         }
         x += scaled(66.0F);
     }
@@ -575,25 +584,29 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
         }
         x += scaled(29.0F);
         const Rect angleValue{x, y + scaled(3.0F), scaled(49.0F), scaled(23.0F)};
-        auto inset = DrawInsetSurface(canvas, angleValue, desc.style, desc.uiScale);
-        if (inset.IsErr()) {
-            return Result<EditorContextToolbarResult>::Err(std::move(inset).TakeError());
+        auto angleSelection = editor_widgets::DuctSelect(
+            dguiContext, canvas,
+            {.id = {.value = "editor.context.scene.angle.step"},
+             .rect = ToDguiRect(angleValue),
+             .options = kAngleStepOptions,
+             .selectedOption = kAngleStepOptions[model.angleStepIndex].id,
+             .fontRole = ui_theme::UiFontRole::Body,
+             .disabled = !desc.interactionEnabled || !model.angleStepEnabled});
+        if (angleSelection.IsErr()) {
+            return Result<EditorContextToolbarResult>::Err(std::move(angleSelection).TakeError());
         }
-        auto angleHit = Hit(canvas, "editor.context.scene.angle.step", angleValue,
-                            desc.interactionEnabled && model.angleStepEnabled);
-        if (angleHit.IsErr()) {
-            return Result<EditorContextToolbarResult>::Err(std::move(angleHit).TakeError());
-        }
-        if (angleHit.Unwrap().clicked) {
-            model.angleStepIndex = (model.angleStepIndex + 1) % kAngleSteps.size();
-            result.intents.emplace_back(EditorSetAngleStepIntent{model.angleStepIndex});
-        }
-        auto label = TextVerticalCenter(
-            canvas, desc.fonts.body, angleValue, kAngleSteps[model.angleStepIndex],
-            model.angleStepEnabled ? desc.style.text : desc.style.textMuted, scaled(8.0F),
-            kFontBody, desc.uiScale);
-        if (label.IsErr()) {
-            return Result<EditorContextToolbarResult>::Err(std::move(label).TakeError());
+        if (angleSelection.Unwrap().committedOption.has_value()) {
+            const auto selected =
+                std::ranges::find(kAngleStepOptions, angleSelection.Unwrap().committedOption->value,
+                                  [](const auto& option) { return option.id.value; });
+            if (selected == kAngleStepOptions.end()) {
+                return Result<EditorContextToolbarResult>::Err(
+                    ErrorCode::InvalidState,
+                    "Scene angle step Select committed an unknown option identity",
+                    ErrorSubsystem::Editor);
+            }
+            result.intents.emplace_back(EditorSetAngleStepIntent{
+                static_cast<std::size_t>(std::distance(kAngleStepOptions.begin(), selected))});
         }
         x += scaled(52.0F);
     }

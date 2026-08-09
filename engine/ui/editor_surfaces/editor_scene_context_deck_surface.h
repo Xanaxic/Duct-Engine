@@ -180,8 +180,9 @@ struct EditorSetSceneContextDeckScrollIntent {
     float offset = 0.0F;
 };
 
-struct EditorActivateSceneContextDeckChoiceIntent {
+struct EditorSelectSceneContextDeckChoiceIntent {
     EditorSceneContextDeckChoice choice = EditorSceneContextDeckChoice::SelectionScope;
+    std::string stableOptionId;
 };
 
 struct EditorSetSceneContextDeckOptionIntent {
@@ -208,7 +209,7 @@ struct EditorExecuteScenePivotActionIntent {
 
 using EditorSceneContextDeckIntent =
     std::variant<EditorCollapseSceneContextDeckIntent, EditorToggleSceneContextDeckSectionIntent,
-                 EditorSetSceneContextDeckScrollIntent, EditorActivateSceneContextDeckChoiceIntent,
+                 EditorSetSceneContextDeckScrollIntent, EditorSelectSceneContextDeckChoiceIntent,
                  EditorSetSceneContextDeckOptionIntent, EditorSetSceneSelectionFilterIntent,
                  EditorSelectSceneCreateCategoryIntent, EditorSelectSceneCreateTypeIntent,
                  EditorExecuteScenePivotActionIntent>;
@@ -222,6 +223,7 @@ struct EditorSceneContextDeckResult {
 [[nodiscard]] auto ValidateEditorSceneContextDeckModel(const EditorSceneContextDeckModel& model)
     -> Result<void>;
 [[nodiscard]] auto DrawEditorSceneContextDeck(dgui::DguiCanvas& canvas,
+                                              const dgui::DguiContext& dguiContext,
                                               const EditorSceneContextDeckDesc& desc)
     -> Result<EditorSceneContextDeckResult>;
 

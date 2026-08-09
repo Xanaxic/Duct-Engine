@@ -132,12 +132,13 @@ DrawInspector(duct::dgui::DguiRuntime& runtime, InspectorFixture& fixture,
     if (input.IsErr()) {
         return duct::Result<duct::editor::EditorInspectorResult>::Err(std::move(input).TakeError());
     }
-    auto result = duct::editor::DrawEditorInspector(
-        canvas, {.rect = rect,
-                 .model = model,
-                 .fonts = fixture.fonts,
-                 .style = MakeStyle(),
-                 .input = inputOverride.value_or(input.Unwrap())});
+    auto result =
+        duct::editor::DrawEditorInspector(canvas, frame.Context(),
+                                          {.rect = rect,
+                                           .model = model,
+                                           .fonts = fixture.fonts,
+                                           .style = MakeStyle(),
+                                           .input = inputOverride.value_or(input.Unwrap())});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;

@@ -68,7 +68,8 @@ TEST(EditorSceneContextDeckContract, StoresEveryTypedIntentWithoutPreviewTypes) 
             EditorCollapseSceneContextDeckIntent{},
             EditorToggleSceneContextDeckSectionIntent{EditorSceneContextDeckSection::PreciseInput},
             EditorSetSceneContextDeckScrollIntent{18.0F},
-            EditorActivateSceneContextDeckChoiceIntent{EditorSceneContextDeckChoice::Constraint},
+            EditorSelectSceneContextDeckChoiceIntent{EditorSceneContextDeckChoice::Constraint,
+                                                     "free"},
             EditorSetSceneContextDeckOptionIntent{EditorSceneContextDeckOption::GridSnap, false},
             EditorSetSceneSelectionFilterIntent{EditorSceneSelectionFilter::Prefab, false},
             EditorSelectSceneCreateCategoryIntent{EditorSceneCreateCategory::Light},
@@ -82,7 +83,7 @@ TEST(EditorSceneContextDeckContract, StoresEveryTypedIntentWithoutPreviewTypes) 
         std::holds_alternative<EditorToggleSceneContextDeckSectionIntent>(result.intents[1]));
     EXPECT_TRUE(std::holds_alternative<EditorSetSceneContextDeckScrollIntent>(result.intents[2]));
     EXPECT_TRUE(
-        std::holds_alternative<EditorActivateSceneContextDeckChoiceIntent>(result.intents[3]));
+        std::holds_alternative<EditorSelectSceneContextDeckChoiceIntent>(result.intents[3]));
     EXPECT_TRUE(std::holds_alternative<EditorSetSceneContextDeckOptionIntent>(result.intents[4]));
     EXPECT_TRUE(std::holds_alternative<EditorSetSceneSelectionFilterIntent>(result.intents[5]));
     EXPECT_TRUE(std::holds_alternative<EditorSelectSceneCreateCategoryIntent>(result.intents[6]));

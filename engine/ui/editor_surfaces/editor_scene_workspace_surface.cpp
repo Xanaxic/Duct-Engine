@@ -81,14 +81,15 @@ auto DrawEditorSceneWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregr
 
     auto toolbarModel = desc.model.contextToolbar;
     toolbarModel.selectedTool = desc.model.selectedTool;
-    DUCT_TRY_ASSIGN(auto toolbar, DrawEditorSceneContextToolbar(
-                                      canvas, {.rect = desc.layout.contextToolbar,
-                                               .model = toolbarModel,
-                                               .fonts = {.body = desc.fonts.body,
-                                                         .annotation = desc.fonts.annotation},
-                                               .style = desc.style.contextToolbar,
-                                               .uiScale = desc.uiScale,
-                                               .interactionEnabled = desc.interactionEnabled}));
+    DUCT_TRY_ASSIGN(auto toolbar,
+                    DrawEditorSceneContextToolbar(
+                        canvas, dguiContext,
+                        {.rect = desc.layout.contextToolbar,
+                         .model = toolbarModel,
+                         .fonts = {.body = desc.fonts.body, .annotation = desc.fonts.annotation},
+                         .style = desc.style.contextToolbar,
+                         .uiScale = desc.uiScale,
+                         .interactionEnabled = desc.interactionEnabled}));
     AppendIntents(result, toolbar.intents);
 
     const dgui::DguiRect toolboxRect{
@@ -152,14 +153,15 @@ auto DrawEditorSceneWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregr
     AppendIntents(result, hierarchy.intents);
 
     DUCT_TRY_ASSIGN(auto inspector,
-                    DrawEditorInspector(canvas, {.rect = desc.layout.inspector,
-                                                 .model = desc.model.inspector,
-                                                 .fonts = {.body = desc.fonts.body,
-                                                           .panelTitle = desc.fonts.panelTitle},
-                                                 .style = desc.style.inspector,
-                                                 .input = desc.input,
-                                                 .uiScale = desc.uiScale,
-                                                 .interactionEnabled = desc.interactionEnabled}));
+                    DrawEditorInspector(
+                        canvas, dguiContext,
+                        {.rect = desc.layout.inspector,
+                         .model = desc.model.inspector,
+                         .fonts = {.body = desc.fonts.body, .panelTitle = desc.fonts.panelTitle},
+                         .style = desc.style.inspector,
+                         .input = desc.input,
+                         .uiScale = desc.uiScale,
+                         .interactionEnabled = desc.interactionEnabled}));
     AppendIntents(result, inspector.intents);
     return Result<EditorSceneWorkspaceResult>::Ok(std::move(result));
 }

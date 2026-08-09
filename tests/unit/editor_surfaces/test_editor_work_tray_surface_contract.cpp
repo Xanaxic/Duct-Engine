@@ -41,6 +41,10 @@ inline constexpr std::array kOutputChannels{
     EditorOutputLogChannelModel{.stableId = "all", .label = "All Channels", .allChannels = true},
     EditorOutputLogChannelModel{.stableId = "compiler", .label = "Compiler"},
 };
+inline constexpr std::array kConsoleContexts{
+    EditorConsoleContextModel{.stableId = "editor", .label = "Editor"},
+    EditorConsoleContextModel{.stableId = "game", .label = "Game"},
+};
 
 class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
   public:
@@ -90,6 +94,29 @@ struct OutputLogFixture {
     }
 };
 
+[[nodiscard]] constexpr auto MakeWorkTrayStyle() noexcept -> EditorWorkTrayStyle {
+    return {.canvas = 0xFF141414U,
+            .browser = 0xFF181818U,
+            .panel = 0xFF202020U,
+            .toolbar = 0xFF1C1C1CU,
+            .raised = 0xFF262626U,
+            .raisedHover = 0xFF343434U,
+            .inset = 0xFF171717U,
+            .border = 0xFF383838U,
+            .borderStrong = 0xFF505050U,
+            .divider = 0xFF323232U,
+            .shadow = 0x66000000U,
+            .text = 0xFFD0D0D0U,
+            .textSecondary = 0xFFA8A8A8U,
+            .textMuted = 0xFF787878U,
+            .accent = 0xFF2080F5U,
+            .accentHigh = 0xFF3D9AFFU,
+            .surfaceSelected = 0xFF3F3833U,
+            .warning = 0xFF4FC7F9U,
+            .error = 0xFF665BF0U,
+            .success = 0xFF8BD273U};
+}
+
 [[nodiscard]] auto DrawOutputLog(duct::dgui::DguiRuntime& runtime, OutputLogFixture& fixture)
     -> duct::Result<EditorOutputLogResult> {
     duct::dgui::test::ImGuiWindowScope window{"output-log", 900.0F, 400.0F};
@@ -112,26 +139,7 @@ struct OutputLogFixture {
         {.rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 880.0F, .y = 370.0F}},
          .model = {.channels = kOutputChannels, .activeChannelId = "all"},
          .fonts = fixture.fonts,
-         .style = {.canvas = 0xFF141414U,
-                   .browser = 0xFF181818U,
-                   .panel = 0xFF202020U,
-                   .toolbar = 0xFF1C1C1CU,
-                   .raised = 0xFF262626U,
-                   .raisedHover = 0xFF343434U,
-                   .inset = 0xFF171717U,
-                   .border = 0xFF383838U,
-                   .borderStrong = 0xFF505050U,
-                   .divider = 0xFF323232U,
-                   .shadow = 0x66000000U,
-                   .text = 0xFFD0D0D0U,
-                   .textSecondary = 0xFFA8A8A8U,
-                   .textMuted = 0xFF787878U,
-                   .accent = 0xFF2080F5U,
-                   .accentHigh = 0xFF3D9AFFU,
-                   .surfaceSelected = 0xFF3F3833U,
-                   .warning = 0xFF4FC7F9U,
-                   .error = 0xFF665BF0U,
-                   .success = 0xFF8BD273U},
+         .style = MakeWorkTrayStyle(),
          .input = input.Unwrap()});
     auto ended = frame.End();
     if (result.IsErr()) {
@@ -139,6 +147,40 @@ struct OutputLogFixture {
     }
     if (ended.IsErr()) {
         return duct::Result<EditorOutputLogResult>::Err(std::move(ended).TakeError());
+    }
+    return result;
+}
+
+[[nodiscard]] auto DrawConsole(duct::dgui::DguiRuntime& runtime, OutputLogFixture& fixture)
+    -> duct::Result<EditorConsoleResult> {
+    duct::dgui::test::ImGuiWindowScope window{"console", 900.0F, 400.0F};
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    if (frameResult.IsErr()) {
+        return duct::Result<EditorConsoleResult>::Err(std::move(frameResult).TakeError());
+    }
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    if (canvasResult.IsErr()) {
+        return duct::Result<EditorConsoleResult>::Err(std::move(canvasResult).TakeError());
+    }
+    auto canvas = std::move(canvasResult).Unwrap();
+    auto input = duct::dgui::QueryInputState(frame.Context());
+    if (input.IsErr()) {
+        return duct::Result<EditorConsoleResult>::Err(std::move(input).TakeError());
+    }
+    auto result = DrawEditorConsole(
+        canvas, frame.Context(),
+        {.rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 880.0F, .y = 370.0F}},
+         .model = {.contexts = kConsoleContexts, .activeContextId = "editor"},
+         .fonts = fixture.fonts,
+         .style = MakeWorkTrayStyle(),
+         .input = input.Unwrap()});
+    auto ended = frame.End();
+    if (result.IsErr()) {
+        return result;
+    }
+    if (ended.IsErr()) {
+        return duct::Result<EditorConsoleResult>::Err(std::move(ended).TakeError());
     }
     return result;
 }
@@ -332,6 +374,44 @@ TEST(EditorOutputLogInteraction, ChannelDropdownCommitsTheChosenStableIdentity) 
         std::get_if<EditorSetOutputLogChannelIntent>(&selected.Unwrap().intents.front());
     ASSERT_NE(channel, nullptr);
     EXPECT_EQ(channel->stableId, "compiler");
+}
+
+TEST(EditorConsoleInteraction, ContextDropdownOpensWithoutCyclingAndCommitsChosenIdentity) {
+    duct::dgui::test::ImGuiContextGuard guard(900.0F, 400.0F);
+    OutputLogFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+
+    ASSERT_TRUE(DrawConsole(runtime, fixture).IsOk());
+    duct::dgui::test::QueueMousePosition(76.0F, 28.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawConsole(runtime, fixture).IsOk());
+    duct::dgui::test::QueueMousePosition(76.0F, 28.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto opened = DrawConsole(runtime, fixture);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    EXPECT_TRUE(opened.Unwrap().intents.empty());
+    ASSERT_TRUE(DrawConsole(runtime, fixture).IsOk());
+
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    ASSERT_TRUE(popup->DC.CursorMaxPos.y > popup->DC.CursorStartPos.y);
+    const float optionX = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float optionY = popup->DC.CursorStartPos.y +
+                          (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) * 0.75F;
+
+    duct::dgui::test::QueueMousePosition(optionX, optionY);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawConsole(runtime, fixture).IsOk());
+    duct::dgui::test::QueueMousePosition(optionX, optionY);
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto selected = DrawConsole(runtime, fixture);
+
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+    ASSERT_EQ(selected.Unwrap().intents.size(), 1U);
+    const auto* context =
+        std::get_if<EditorSetConsoleContextIntent>(&selected.Unwrap().intents.front());
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(context->stableId, "game");
 }
 
 } // namespace

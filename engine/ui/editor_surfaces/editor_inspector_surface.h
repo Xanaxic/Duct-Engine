@@ -229,7 +229,9 @@ struct EditorInspectorResult {
 };
 
 [[nodiscard]] auto ValidateEditorInspectorModel(const EditorInspectorModel& model) -> Result<void>;
-[[nodiscard]] auto DrawEditorInspector(dgui::DguiCanvas& canvas, const EditorInspectorDesc& desc)
+[[nodiscard]] auto DrawEditorInspector(dgui::DguiCanvas& canvas,
+                                       const dgui::DguiContext& dguiContext,
+                                       const EditorInspectorDesc& desc)
     -> Result<EditorInspectorResult>;
 
 } // namespace duct::editor

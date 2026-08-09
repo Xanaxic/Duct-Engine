@@ -3,12 +3,15 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -250,8 +253,7 @@ constexpr float kScrollbarWidth = 11.0F;
 }
 
 [[nodiscard]] auto DrawLabeledControl(DrawContext& context, std::string_view id, const Rect& rect,
-                                      std::string_view label, bool active = false,
-                                      bool dropDown = false) -> Result<bool> {
+                                      std::string_view label, bool active = false) -> Result<bool> {
     DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect));
     const auto fill = active ? context.desc.style.surfaceSelected
                              : (interaction.hovered ? context.desc.style.raisedHover
@@ -266,17 +268,7 @@ constexpr float kScrollbarWidth = 11.0F;
     }
     const auto textColor =
         active || interaction.hovered ? context.desc.style.text : context.desc.style.textSecondary;
-    if (dropDown) {
-        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, rect, label, textColor, 7.0F,
-                                    kFontBody));
-        DUCT_TRY(
-            Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-                 {rect.x + rect.width - Scaled(context, 15.0F), rect.y + Scaled(context, 7.0F),
-                  Scaled(context, 10.0F), Scaled(context, 10.0F)},
-                 interaction.hovered ? context.desc.style.text : context.desc.style.textMuted));
-    } else {
-        DUCT_TRY(TextCentered(context, context.desc.fonts.body, rect, label, textColor, kFontBody));
-    }
+    DUCT_TRY(TextCentered(context, context.desc.fonts.body, rect, label, textColor, kFontBody));
     return Result<bool>::Ok(interaction.clicked);
 }
 
@@ -528,24 +520,38 @@ constexpr float kScrollbarWidth = 11.0F;
     }
 
     DUCT_TRY(DrawSearch(context, ToRect(controls.search)));
-    constexpr std::array<std::string_view, 5> kFilterLabels{"Filter", "Mesh", "Prefab", "Material",
-                                                            "Texture"};
+    constexpr std::array<editor_widgets::DuctSelectOptionDesc, 5> kFilterOptions{{
+        {{.value = "all"}, "All assets"},
+        {{.value = "static-mesh"}, "Static Mesh"},
+        {{.value = "prefab"}, "Prefab"},
+        {{.value = "material"}, "Material"},
+        {{.value = "texture"}, "Texture"},
+    }};
     const bool filterActive = context.desc.model.filter != EditorAssetBrowserFilter::All;
-    Result<bool> filter =
-        controls.compact
-            ? DrawIconToggle(context, "editor.asset_browser.filter", ToRect(controls.filter),
-                             ui_theme::EditorIconRole::EditorAssetFilter, filterActive)
-            : DrawLabeledControl(context, "editor.asset_browser.filter", ToRect(controls.filter),
-                                 kFilterLabels[static_cast<std::size_t>(context.desc.model.filter)],
-                                 filterActive, true);
+    auto filter = editor_widgets::DuctSelect(
+        context.dguiContext, context.canvas,
+        {.id = {.value = "editor.asset_browser.filter"},
+         .rect = controls.filter,
+         .options = kFilterOptions,
+         .selectedOption = kFilterOptions[static_cast<std::size_t>(context.desc.model.filter)].id,
+         .fontRole = ui_theme::UiFontRole::Body,
+         .disabled = !context.desc.interactionEnabled});
     if (filter.IsErr()) {
         return Result<void>::Err(std::move(filter).TakeError());
     }
-    if (filter.Unwrap()) {
-        context.result.intents.emplace_back(EditorSetAssetBrowserOpenMenuIntent{
-            .menu = context.desc.uiState.openMenu == EditorAssetBrowserMenu::Filter
-                        ? EditorAssetBrowserMenu::None
-                        : EditorAssetBrowserMenu::Filter});
+    if (filter.Unwrap().committedOption.has_value()) {
+        const auto selected =
+            std::ranges::find(kFilterOptions, filter.Unwrap().committedOption->value,
+                              [](const auto& option) { return option.id.value; });
+        if (selected == kFilterOptions.end()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Asset Browser filter Select committed an unknown option identity",
+                ErrorSubsystem::Editor);
+        }
+        context.result.intents.emplace_back(EditorSetAssetBrowserFilterIntent{
+            .filter = static_cast<EditorAssetBrowserFilter>(
+                std::distance(kFilterOptions.begin(), selected))});
     }
     if (filterActive && controls.filterClear.Width() > 0.0F) {
         DUCT_TRY_ASSIGN(auto clear, DrawLabeledControl(context, "editor.asset_browser.filter_clear",
@@ -557,15 +563,33 @@ constexpr float kScrollbarWidth = 11.0F;
                 EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::None});
         }
     }
-    const std::string_view sortLabel =
-        context.desc.model.sort == EditorAssetBrowserSort::Name ? "Sort: Name" : "Sort: Type";
-    DUCT_TRY_ASSIGN(auto sort, DrawLabeledControl(context, "editor.asset_browser.sort",
-                                                  ToRect(controls.sort), sortLabel, false, true));
-    if (sort) {
-        context.result.intents.emplace_back(EditorSetAssetBrowserOpenMenuIntent{
-            .menu = context.desc.uiState.openMenu == EditorAssetBrowserMenu::Sort
-                        ? EditorAssetBrowserMenu::None
-                        : EditorAssetBrowserMenu::Sort});
+    constexpr std::array<editor_widgets::DuctSelectOptionDesc, 2> kSortOptions{{
+        {{.value = "name"}, "Sort: Name"},
+        {{.value = "asset-type"}, "Sort: Type"},
+    }};
+    auto sort = editor_widgets::DuctSelect(
+        context.dguiContext, context.canvas,
+        {.id = {.value = "editor.asset_browser.sort"},
+         .rect = controls.sort,
+         .options = kSortOptions,
+         .selectedOption = kSortOptions[static_cast<std::size_t>(context.desc.model.sort)].id,
+         .fontRole = ui_theme::UiFontRole::Body,
+         .disabled = !context.desc.interactionEnabled});
+    if (sort.IsErr()) {
+        return Result<void>::Err(std::move(sort).TakeError());
+    }
+    if (sort.Unwrap().committedOption.has_value()) {
+        const auto selected = std::ranges::find(kSortOptions, sort.Unwrap().committedOption->value,
+                                                [](const auto& option) { return option.id.value; });
+        if (selected == kSortOptions.end()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Asset Browser sort Select committed an unknown option identity",
+                ErrorSubsystem::Editor);
+        }
+        context.result.intents.emplace_back(
+            EditorSetAssetBrowserSortIntent{.sort = static_cast<EditorAssetBrowserSort>(
+                                                std::distance(kSortOptions.begin(), selected))});
     }
     DUCT_TRY_ASSIGN(
         auto grid, DrawIconToggle(context, "editor.asset_browser.grid", ToRect(controls.grid),
@@ -969,89 +993,6 @@ constexpr float kScrollbarWidth = 11.0F;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawFilterMenu(DrawContext& context, const Rect& toolbar) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto controls,
-                    ComputeEditorAssetBrowserToolbarLayout(
-                        ToDguiRect(toolbar),
-                        context.desc.model.filter != EditorAssetBrowserFilter::All, context.scale));
-    constexpr std::array<std::string_view, 5> kLabels{"All assets", "Static Mesh", "Prefab",
-                                                      "Material", "Texture"};
-    const float itemHeight = Scaled(context, 23.0F);
-    const Rect filterControl = ToRect(controls.filter);
-    const Rect menu{filterControl.x, toolbar.y + toolbar.height + Scaled(context, 2.0F),
-                    Scaled(context, 120.0F),
-                    Scaled(context, 6.0F) + itemHeight * static_cast<float>(kLabels.size())};
-    DUCT_TRY(Fill(context, menu, context.desc.style.popup, Scaled(context, 2.0F)));
-    DUCT_TRY(Stroke(context, menu, context.desc.style.borderStrong, Scaled(context, 2.0F),
-                    context.scale));
-    for (std::size_t index = 0; index < kLabels.size(); ++index) {
-        const Rect item{menu.x + Scaled(context, 3.0F),
-                        menu.y + Scaled(context, 3.0F) + static_cast<float>(index) * itemHeight,
-                        menu.width - Scaled(context, 6.0F), itemHeight};
-        const std::string id = "editor.asset_browser.filter_menu." + std::to_string(index);
-        DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, item));
-        const bool selected = static_cast<std::size_t>(context.desc.model.filter) == index;
-        if (selected || interaction.hovered) {
-            DUCT_TRY(
-                Fill(context, item,
-                     selected ? context.desc.style.surfaceSelected : context.desc.style.raisedHover,
-                     context.scale));
-        }
-        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, item, kLabels[index],
-                                    selected ? context.desc.style.text
-                                             : context.desc.style.textSecondary,
-                                    7.0F, kFontBody));
-        if (interaction.clicked) {
-            context.result.intents.emplace_back(EditorSetAssetBrowserFilterIntent{
-                .filter = static_cast<EditorAssetBrowserFilter>(index)});
-            context.result.intents.emplace_back(
-                EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::None});
-        }
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawSortMenu(DrawContext& context, const Rect& toolbar) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto controls,
-                    ComputeEditorAssetBrowserToolbarLayout(
-                        ToDguiRect(toolbar),
-                        context.desc.model.filter != EditorAssetBrowserFilter::All, context.scale));
-    constexpr std::array<std::string_view, 2> kLabels{"Name", "Asset Type"};
-    const float itemHeight = Scaled(context, 23.0F);
-    const Rect sortControl = ToRect(controls.sort);
-    const Rect menu{sortControl.x, toolbar.y + toolbar.height + Scaled(context, 2.0F),
-                    sortControl.width,
-                    Scaled(context, 6.0F) + itemHeight * static_cast<float>(kLabels.size())};
-    DUCT_TRY(Fill(context, menu, context.desc.style.popup, Scaled(context, 2.0F)));
-    DUCT_TRY(Stroke(context, menu, context.desc.style.borderStrong, Scaled(context, 2.0F),
-                    context.scale));
-    for (std::size_t index = 0; index < kLabels.size(); ++index) {
-        const Rect item{menu.x + Scaled(context, 3.0F),
-                        menu.y + Scaled(context, 3.0F) + static_cast<float>(index) * itemHeight,
-                        menu.width - Scaled(context, 6.0F), itemHeight};
-        const std::string id = "editor.asset_browser.sort_menu." + std::to_string(index);
-        DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, item));
-        const bool selected = static_cast<std::size_t>(context.desc.model.sort) == index;
-        if (selected || interaction.hovered) {
-            DUCT_TRY(
-                Fill(context, item,
-                     selected ? context.desc.style.surfaceSelected : context.desc.style.raisedHover,
-                     context.scale));
-        }
-        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, item, kLabels[index],
-                                    selected ? context.desc.style.text
-                                             : context.desc.style.textSecondary,
-                                    7.0F, kFontBody));
-        if (interaction.clicked) {
-            context.result.intents.emplace_back(EditorSetAssetBrowserSortIntent{
-                .sort = static_cast<EditorAssetBrowserSort>(index)});
-            context.result.intents.emplace_back(
-                EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::None});
-        }
-    }
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto DrawAddMenu(DrawContext& context, const Rect& surface) -> Result<void> {
     constexpr std::array<std::string_view, 3> kLabels{"New Folder", "New Material", "New Prefab"};
     constexpr std::array<EditorAssetBrowserAction, 3> kActions{
@@ -1090,17 +1031,12 @@ constexpr float kScrollbarWidth = 11.0F;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawMenus(DrawContext& context, const Rect& surface, const Rect& toolbar)
-    -> Result<void> {
+[[nodiscard]] auto DrawMenus(DrawContext& context, const Rect& surface) -> Result<void> {
     switch (context.desc.uiState.openMenu) {
     case EditorAssetBrowserMenu::None:
         return Result<void>::Ok();
     case EditorAssetBrowserMenu::Add:
         return DrawAddMenu(context, surface);
-    case EditorAssetBrowserMenu::Filter:
-        return DrawFilterMenu(context, toolbar);
-    case EditorAssetBrowserMenu::Sort:
-        return DrawSortMenu(context, toolbar);
     }
     return Result<void>::Err(ErrorCode::InvalidData, "Asset browser menu state is invalid",
                              ErrorSubsystem::Editor);
@@ -1133,7 +1069,7 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
         desc.uiState.sourceScroll < 0.0F || !std::isfinite(desc.uiState.contentScroll) ||
         desc.uiState.contentScroll < 0.0F ||
         static_cast<std::size_t>(desc.uiState.openMenu) >
-            static_cast<std::size_t>(EditorAssetBrowserMenu::Sort) ||
+            static_cast<std::size_t>(EditorAssetBrowserMenu::Add) ||
         !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation) ||
         !IsFinitePoint(desc.input.pointerPosition) || !IsFinitePoint(desc.input.pointerDelta) ||
         !IsFinitePoint(desc.input.scrollDelta)) {
@@ -1186,7 +1122,7 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
                                   : WithAlpha(desc.style.divider, 96),
                               interaction.hovered || interaction.active ? 2.0F : 1.0F));
     }
-    DUCT_TRY(DrawMenus(context, surface, toolbar));
+    DUCT_TRY(DrawMenus(context, surface));
     return Result<EditorAssetBrowserResult>::Ok(std::move(context.result));
 }
 

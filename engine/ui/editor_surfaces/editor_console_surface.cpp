@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -285,33 +286,27 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                           inputBar.y - (toolbar.y + toolbar.height)};
     DUCT_TRY(DrawHeader(context, toolbar));
 
-    const auto active =
-        std::find_if(desc.model.contexts.begin(), desc.model.contexts.end(),
-                     [&](const auto& item) { return item.stableId == desc.model.activeContextId; });
     float x = toolbar.x + Scaled(context, 7.0F);
     const Rect contextButton{x, toolbar.y + Scaled(context, 5.0F), Scaled(context, 126.0F),
                              Scaled(context, 26.0F)};
-    DUCT_TRY(DrawInset(context, contextButton));
-    DUCT_TRY_ASSIGN(auto contextInteraction, Hit(context, "editor.console.context", contextButton));
-    if (contextInteraction.hovered) {
-        DUCT_TRY(Fill(context, contextButton, WithAlpha(desc.style.raisedHover, 90),
-                      Scaled(context, 2.0F)));
+    std::vector<editor_widgets::DuctSelectOptionDesc> contextOptions;
+    contextOptions.reserve(desc.model.contexts.size());
+    for (const auto& option : desc.model.contexts) {
+        contextOptions.push_back({.id = {.value = option.stableId}, .label = option.label});
     }
-    if (contextInteraction.pressed) {
-        const auto index =
-            static_cast<std::size_t>(std::distance(desc.model.contexts.begin(), active));
-        const auto& next = desc.model.contexts[(index + 1) % desc.model.contexts.size()];
-        context.result.intents.emplace_back(
-            EditorSetConsoleContextIntent{.stableId = std::string(next.stableId)});
+    DUCT_TRY_ASSIGN(
+        auto contextSelection,
+        editor_widgets::DuctSelect(dguiContext, canvas,
+                                   {.id = {.value = "editor.console.context"},
+                                    .rect = ToDguiRect(contextButton),
+                                    .options = contextOptions,
+                                    .selectedOption = {.value = desc.model.activeContextId},
+                                    .fontRole = ui_theme::UiFontRole::Body,
+                                    .disabled = !desc.interactionEnabled}));
+    if (contextSelection.committedOption.has_value()) {
+        context.result.intents.emplace_back(EditorSetConsoleContextIntent{
+            .stableId = std::string(contextSelection.committedOption->value)});
     }
-    DUCT_TRY(TextVerticalCenter(context, contextButton, "Context: " + std::string(active->label),
-                                desc.style.textSecondary, 8.0F));
-    DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown,
-                            {.x = contextButton.x + contextButton.width - Scaled(context, 17.0F),
-                             .y = contextButton.y + Scaled(context, 7.0F)},
-                            {.x = contextButton.x + contextButton.width - Scaled(context, 6.0F),
-                             .y = contextButton.y + Scaled(context, 18.0F)},
-                            desc.style.textMuted));
     x += contextButton.width + Scaled(context, 7.0F);
 
     DUCT_TRY_ASSIGN(bool clear, DrawAction(context, "editor.console.clear",

@@ -241,7 +241,7 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
         DUCT_TRY_ASSIGN(
             auto deck,
             DrawEditorSceneContextDeck(
-                canvas,
+                canvas, dguiContext,
                 {.rect = ContextDeckRect(desc),
                  .headerHeight = desc.metrics.contextDeckHeaderHeight * desc.uiScale,
                  .title = tool.label,

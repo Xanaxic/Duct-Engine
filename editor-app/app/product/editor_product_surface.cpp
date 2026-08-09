@@ -1219,16 +1219,16 @@ struct SceneDrawContext {
         if (!context.pending.inspector.has_value()) {
             return InvalidState("Inspector projection is not available");
         }
-        DUCT_TRY_ASSIGN(
-            auto result,
-            DrawEditorInspector(canvas, {.rect = paneFrame.contentRect,
-                                         .model = context.pending.inspector->Model(),
-                                         .fonts = {.body = context.typography.body,
-                                                   .panelTitle = context.typography.panelTitle},
-                                         .style = BuildInspectorStyle(context.palette),
-                                         .input = context.input,
-                                         .uiScale = context.uiScale,
-                                         .interactionEnabled = context.interactionEnabled}));
+        DUCT_TRY_ASSIGN(auto result,
+                        DrawEditorInspector(canvas, context.frame.Context(),
+                                            {.rect = paneFrame.contentRect,
+                                             .model = context.pending.inspector->Model(),
+                                             .fonts = {.body = context.typography.body,
+                                                       .panelTitle = context.typography.panelTitle},
+                                             .style = BuildInspectorStyle(context.palette),
+                                             .input = context.input,
+                                             .uiScale = context.uiScale,
+                                             .interactionEnabled = context.interactionEnabled}));
         context.pending.inspectorIntents = std::move(result.intents);
         return Result<void>::Ok();
     }
@@ -1725,15 +1725,15 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                   palette.canvas));
 
     if (impl_->state.activePage == EditorWorkspacePage::Scene) {
-        DUCT_TRY_ASSIGN(
-            auto contextResult,
-            DrawEditorSceneContextToolbar(
-                canvas, {.rect = layout.contextToolbar,
-                         .model = controls.contextToolbar,
-                         .fonts = {.body = typography.body, .annotation = typography.annotation},
-                         .style = BuildContextToolbarStyle(palette),
-                         .uiScale = uiScale,
-                         .interactionEnabled = desc.interactionEnabled}));
+        DUCT_TRY_ASSIGN(auto contextResult, DrawEditorSceneContextToolbar(
+                                                canvas, desc.dguiFrame->Context(),
+                                                {.rect = layout.contextToolbar,
+                                                 .model = controls.contextToolbar,
+                                                 .fonts = {.body = typography.body,
+                                                           .annotation = typography.annotation},
+                                                 .style = BuildContextToolbarStyle(palette),
+                                                 .uiScale = uiScale,
+                                                 .interactionEnabled = desc.interactionEnabled}));
         next.contextIntents = std::move(contextResult.intents);
         SceneDrawContext sceneContext{
             .engine = *desc.engine,

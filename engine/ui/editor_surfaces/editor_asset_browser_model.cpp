@@ -366,7 +366,7 @@ auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar, bool 
     const float gap = 4.0F * uiScale;
     const bool compact = toolbar.Width() < 850.0F * uiScale;
     const float searchWidth = (compact ? 100.0F : 150.0F) * uiScale;
-    const float filterWidth = (compact ? 30.0F : 100.0F) * uiScale;
+    const float filterWidth = (compact ? 82.0F : 100.0F) * uiScale;
     const float filterClearWidth = 20.0F * uiScale;
     const float sortWidth = (compact ? 82.0F : 98.0F) * uiScale;
     const float viewWidth = (compact ? 26.0F : 28.0F) * uiScale;

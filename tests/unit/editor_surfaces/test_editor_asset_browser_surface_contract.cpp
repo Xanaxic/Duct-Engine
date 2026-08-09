@@ -184,7 +184,7 @@ TEST(EditorAssetBrowserSurfaceContract, StoresOwningTypedIntents) {
                 EditorNavigateAssetBrowserFolderIntent{.stableId = "meshes"},
                 EditorSetAssetBrowserSearchIntent{.search = "pipe"},
                 EditorSelectAssetBrowserAssetIntent{.stableId = "mesh.pipe"},
-                EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::Filter},
+                EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::Add},
             },
     };
 

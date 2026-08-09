@@ -259,7 +259,7 @@ auto ValidateEditorAssetBrowserProductState(const EditorProjectContentCatalog& c
         !IsFiniteNonNegative(state.surface.sourceScroll) ||
         !IsFiniteNonNegative(state.surface.contentScroll) ||
         static_cast<std::size_t>(state.surface.openMenu) >
-            static_cast<std::size_t>(EditorAssetBrowserMenu::Sort)) {
+            static_cast<std::size_t>(EditorAssetBrowserMenu::Add)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset Browser product state is inconsistent with its catalog",
                                  ErrorSubsystem::Editor);

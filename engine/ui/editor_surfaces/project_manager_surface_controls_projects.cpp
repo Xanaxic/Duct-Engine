@@ -209,83 +209,10 @@ auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context
              dgui::DguiVec2{sortLabelX, sortMin.y + (kHeight - sortLabelSize.y) * 0.5F - 1.0F},
              context.colors.secondary, kSortLabel);
 
-    auto sort = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = "pm_visual_sort"},
-        .rect = dgui::DguiRect{.min = sortMin, .max = sortMax},
-    });
+    auto sort = DrawProjectManagerSelect(context, "pm.projects.sort", sortItems, result.sortPreset,
+                                         sortMin, sortMax);
     if (sort.IsErr()) {
         return Result<ProjectManagerProjectToolbarResult>::Err(std::move(sort).TakeError());
-    }
-    if (sort.Unwrap().pressed) {
-        auto opened = dgui::OpenPopup(*context.dgui, "pm_visual_sort_popup");
-        if (opened.IsErr()) {
-            return Result<ProjectManagerProjectToolbarResult>::Err(std::move(opened).TakeError());
-        }
-    }
-    const bool sortHovered = sort.Unwrap().hovered;
-    context.canvas
-        .AddRectFilled(sortMin, sortMax,
-                       sortHovered ? context.colors.controlHover : context.colors.control, 4.0F)
-        .Unwrap();
-    context.canvas.AddRect(sortMin, sortMax, context.colors.border, 4.0F).Unwrap();
-    DrawClippedText(
-        context.canvas, context.fonts.ui, dgui::DguiVec2{sortMin.x + 16.0F, sortMin.y + 14.0F},
-        context.colors.text, sortItems[static_cast<std::size_t>(result.sortPreset)],
-        dgui::DguiVec2{sortMin.x + 16.0F, sortMin.y}, dgui::DguiVec2{sortMax.x - 42.0F, sortMax.y});
-    auto chevron =
-        DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSortChevron,
-                 dgui::DguiVec2{sortMax.x - 32.0F, sortMin.y + 13.0F},
-                 dgui::DguiVec2{sortMax.x - 10.0F, sortMin.y + 35.0F}, context.colors.secondary);
-    if (chevron.IsErr()) {
-        return Result<ProjectManagerProjectToolbarResult>::Err(std::move(chevron).TakeError());
-    }
-
-    auto popupPlacement =
-        dgui::SetNextWindowPosition(*context.dgui, dgui::DguiVec2{sortMin.x, sortMax.y + 4.0F});
-    if (popupPlacement.IsErr()) {
-        return Result<ProjectManagerProjectToolbarResult>::Err(
-            std::move(popupPlacement).TakeError());
-    }
-    auto popupSize = dgui::SetNextWindowSize(*context.dgui, dgui::DguiVec2{sortWidth, 0.0F});
-    if (popupSize.IsErr()) {
-        return Result<ProjectManagerProjectToolbarResult>::Err(std::move(popupSize).TakeError());
-    }
-    auto popupStyleResult =
-        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
-                                                       .preset = dgui::DguiStylePreset::Popup,
-                                                       .padding = dgui::DguiVec2{6.0F, 6.0F},
-                                                       .firstColor = context.colors.scrollbarTrack,
-                                                       .secondColor = context.colors.popupBorder,
-                                                   });
-    if (popupStyleResult.IsErr()) {
-        return Result<ProjectManagerProjectToolbarResult>::Err(
-            std::move(popupStyleResult).TakeError());
-    }
-    auto popupStyle = std::move(popupStyleResult).Unwrap();
-    auto popupScopeResult = dgui::DguiPopupScope::Begin(
-        *context.dgui, dgui::DguiPopupDesc{.stableId = "pm_visual_sort_popup"});
-    if (popupScopeResult.IsErr()) {
-        return Result<ProjectManagerProjectToolbarResult>::Err(
-            std::move(popupScopeResult).TakeError());
-    }
-    auto popupScope = std::move(popupScopeResult).Unwrap();
-    if (popupScope.IsVisible()) {
-        for (int index = 0; index < static_cast<int>(sortItems.size()); ++index) {
-            auto option = dgui::SelectOption(
-                *context.dgui, dgui::DguiSelectOptionDesc{
-                                   .id = dgui::DguiId{.value = std::string("pm.projects.sort.") +
-                                                               std::to_string(index)},
-                                   .label = sortItems[static_cast<std::size_t>(index)],
-                                   .selected = result.sortPreset == index,
-                               });
-            if (option.IsErr()) {
-                return Result<ProjectManagerProjectToolbarResult>::Err(
-                    std::move(option).TakeError());
-            }
-            if (option.Unwrap().interaction.pressed) {
-                result.sortPreset = index;
-            }
-        }
     }
     return Result<ProjectManagerProjectToolbarResult>::Ok(result);
 }

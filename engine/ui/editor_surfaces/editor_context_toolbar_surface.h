@@ -129,6 +129,7 @@ struct EditorContextToolbarResult {
 };
 
 [[nodiscard]] auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas,
+                                                 const dgui::DguiContext& dguiContext,
                                                  const EditorSceneContextToolbarDesc& desc)
     -> Result<EditorContextToolbarResult>;
 
