@@ -18,6 +18,12 @@ enum class DguiDockPaneScrollOwner : std::uint8_t {
     PaneContent,
 };
 
+enum class DguiDockPanePresentationState : std::uint8_t {
+    Hidden,
+    Transitioning,
+    Ready,
+};
+
 struct DguiDockPaneDesc {
     DguiDockHostId host;
     DguiDockPaneId id;
@@ -32,6 +38,7 @@ struct DguiDockPaneDesc {
 };
 
 struct DguiDockPaneResult {
+    DguiDockPanePresentationState presentation = DguiDockPanePresentationState::Hidden;
     bool visible = false;
     bool focused = false;
     bool hovered = false;

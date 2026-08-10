@@ -59,6 +59,8 @@ class DguiDockRuntime final {
     [[nodiscard]] auto EndHost(DguiDockHostId host, std::uint64_t hostFrameSerial) -> Result<void>;
     [[nodiscard]] auto EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial)
         -> Result<DguiDockPaneResult>;
+    void AbortHost(DguiDockHostId host, std::uint64_t hostFrameSerial) noexcept;
+    void AbortPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial) noexcept;
 
     struct Impl;
     std::unique_ptr<Impl> impl_;

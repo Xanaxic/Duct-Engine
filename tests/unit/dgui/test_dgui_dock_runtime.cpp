@@ -1209,4 +1209,367 @@ TEST(DguiDockRuntime, SinglePaneRetainsVisibleDuctStyledDragTab) {
     EndNativeDockWindow();
 }
 
+TEST(DguiDockRuntime, TabMergeWithDisjointRangesUsesTheStrongestMinimum) {
+    const auto hostId = HostId(81);
+    const auto leafId = NodeId(810);
+    const auto firstPane = PaneId(811);
+    const auto secondPane = PaneId(812);
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = leafId,
+        .nodes = {Leaf(810, {firstPane, secondPane}, firstPane, true)},
+        .panes = {Pane(811, 810, true, false,
+                       {.width = {.minimum = 100.0F, .maximum = 150.0F},
+                        .height = {.minimum = 80.0F, .maximum = 120.0F}}),
+                  Pane(812, 810, true, false,
+                       {.width = {.minimum = 200.0F, .maximum = 260.0F},
+                        .height = {.minimum = 140.0F, .maximum = 180.0F}})},
+    };
+
+    auto resolved = ResolveDguiDockLeafSizeConstraints(topology, leafId);
+
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+    EXPECT_FLOAT_EQ(resolved.Unwrap().width.minimum, 200.0F);
+    ASSERT_TRUE(resolved.Unwrap().width.maximum.has_value());
+    EXPECT_FLOAT_EQ(*resolved.Unwrap().width.maximum, 200.0F);
+    EXPECT_FLOAT_EQ(resolved.Unwrap().height.minimum, 140.0F);
+    ASSERT_TRUE(resolved.Unwrap().height.maximum.has_value());
+    EXPECT_FLOAT_EQ(*resolved.Unwrap().height.maximum, 140.0F);
+}
+
+TEST(DguiDockRuntime, ConstrainedTransientPaneGeometryIsPresentationStateNotError) {
+    duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(82);
+    const auto leafId = NodeId(820);
+    const auto paneId = PaneId(821);
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = leafId,
+        .nodes = {Leaf(820, {paneId}, paneId, true)},
+        .panes = {Pane(821, 820, true, false,
+                       {.width = {.minimum = 300.0F}, .height = {.minimum = 200.0F}})},
+    };
+
+    bool visible = false;
+    DguiDockPanePresentationState presentation = DguiDockPanePresentationState::Hidden;
+    for (int frameIndex = 0; frameIndex < 2; ++frameIndex) {
+        BeginNativeDockWindow();
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+        auto frame = std::move(frameResult).Unwrap();
+        auto host = dockRuntime.BeginHost(frame.Context(), {.id = hostId,
+                                                            .stableId = "duct.test.transient-pane",
+                                                            .size = {.x = 120.0F, .y = 90.0F},
+                                                            .topology = topology});
+        ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
+        auto pane = dockRuntime.BeginPane(frame.Context(),
+                                          {.host = hostId,
+                                           .id = paneId,
+                                           .semanticNode = leafId,
+                                           .title = "Constrained",
+                                           .stableWindowId = "duct.test.transient-pane.content"});
+        ASSERT_TRUE(pane.IsOk()) << pane.GetError().Message();
+        visible = pane.Unwrap().FrameResult().visible;
+        presentation = pane.Unwrap().FrameResult().presentation;
+        ASSERT_TRUE(pane.Unwrap().End().IsOk());
+        ASSERT_TRUE(host.Unwrap().End().IsOk());
+        ASSERT_TRUE(frame.End().IsOk());
+        EndNativeDockWindow();
+    }
+    EXPECT_TRUE(visible);
+    EXPECT_EQ(presentation, DguiDockPanePresentationState::Transitioning);
+}
+
+TEST(DguiDockRuntime, ImplicitDockScopeRollbackLeavesTheRuntimeReusable) {
+    duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(83);
+    const auto leafId = NodeId(830);
+    const auto paneId = PaneId(831);
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = leafId,
+        .nodes = {Leaf(830, {paneId}, paneId, true)},
+        .panes = {Pane(831, 830, true)},
+    };
+
+    const auto drawFrame = [&](bool explicitEnd) -> duct::Result<void> {
+        BeginNativeDockWindow();
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        if (frameResult.IsErr()) {
+            return duct::Result<void>::Err(std::move(frameResult).TakeError());
+        }
+        auto frame = std::move(frameResult).Unwrap();
+        {
+            auto host =
+                dockRuntime.BeginHost(frame.Context(), {.id = hostId,
+                                                        .stableId = "duct.test.scope-rollback",
+                                                        .size = {.x = 440.0F, .y = 280.0F},
+                                                        .topology = topology});
+            if (host.IsErr()) {
+                return duct::Result<void>::Err(std::move(host).TakeError());
+            }
+            auto pane = dockRuntime.BeginPane(
+                frame.Context(), {.host = hostId,
+                                  .id = paneId,
+                                  .semanticNode = leafId,
+                                  .title = "Rollback",
+                                  .stableWindowId = "duct.test.scope-rollback.content"});
+            if (pane.IsErr()) {
+                return duct::Result<void>::Err(std::move(pane).TakeError());
+            }
+            if (explicitEnd) {
+                auto paneEnded = pane.Unwrap().End();
+                if (paneEnded.IsErr()) {
+                    return duct::Result<void>::Err(std::move(paneEnded).TakeError());
+                }
+                auto hostEnded = host.Unwrap().End();
+                if (hostEnded.IsErr()) {
+                    return hostEnded;
+                }
+            }
+        }
+        auto frameEnded = frame.End();
+        EndNativeDockWindow();
+        if (frameEnded.IsErr()) {
+            return duct::Result<void>::Err(std::move(frameEnded).TakeError());
+        }
+        return duct::Result<void>::Ok();
+    };
+
+    auto rolledBack = drawFrame(false);
+    ASSERT_TRUE(rolledBack.IsOk()) << rolledBack.GetError().Message();
+    auto reused = drawFrame(true);
+    ASSERT_TRUE(reused.IsOk()) << reused.GetError().Message();
+}
+
+TEST(DguiDockRuntime, ArbitraryNativeSplitMergeUndockAndRedockRemainValid) {
+    duct::dgui::test::ImGuiContextGuard guard(760.0F, 520.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(84);
+    const auto firstPane = PaneId(841);
+    const auto secondPane = PaneId(842);
+    const auto thirdPane = PaneId(843);
+    const auto firstLeaf = NodeId(8410);
+    const auto secondLeaf = NodeId(8420);
+    const auto thirdLeaf = NodeId(8430);
+    const auto nestedSplit = NodeId(8440);
+    const auto root = NodeId(8450);
+    DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = root,
+        .nodes = {Split(8450, firstLeaf, nestedSplit, 0.55F),
+                  Leaf(8410, {firstPane}, firstPane, true),
+                  Split(8440, secondLeaf, thirdLeaf, 0.5F), Leaf(8420, {secondPane}, secondPane),
+                  Leaf(8430, {thirdPane}, thirdPane)},
+        .panes = {Pane(841, 8410, true, false,
+                       {.width = {.minimum = 260.0F}, .height = {.minimum = 180.0F}}),
+                  Pane(842, 8420, true, false,
+                       {.width = {.minimum = 180.0F, .maximum = 360.0F},
+                        .height = {.minimum = 140.0F}}),
+                  Pane(843, 8430, true, false,
+                       {.width = {.minimum = 220.0F}, .height = {.minimum = 160.0F}})},
+    };
+    const std::array paneIds{firstPane, secondPane, thirdPane};
+    const std::array<std::string_view, 3> titles{"First", "Second", "Third"};
+    const std::array<std::string_view, 3> stableIds{
+        "duct.test.arbitrary.first", "duct.test.arbitrary.second", "duct.test.arbitrary.third"};
+
+    const auto drawFrame =
+        [&](const DguiDockTopologySnapshot& input) -> duct::Result<DguiDockTopologySnapshot> {
+        BeginNativeDockWindow(720.0F, 480.0F);
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        if (frameResult.IsErr()) {
+            return duct::Result<DguiDockTopologySnapshot>::Err(std::move(frameResult).TakeError());
+        }
+        auto frame = std::move(frameResult).Unwrap();
+        auto host = dockRuntime.BeginHost(frame.Context(), {.id = hostId,
+                                                            .stableId = "duct.test.arbitrary-host",
+                                                            .size = {.x = 680.0F, .y = 420.0F},
+                                                            .topology = input});
+        if (host.IsErr()) {
+            return duct::Result<DguiDockTopologySnapshot>::Err(std::move(host).TakeError());
+        }
+        for (std::size_t index = 0; index < paneIds.size(); ++index) {
+            const auto paneInput =
+                std::ranges::find(input.panes, paneIds[index], &DguiDockPaneTopology::id);
+            if (paneInput == input.panes.end()) {
+                return duct::Result<DguiDockTopologySnapshot>::Err(duct::ErrorCode::InvalidData,
+                                                                   "Test input lost a pane",
+                                                                   duct::ErrorSubsystem::Editor);
+            }
+            auto pane =
+                dockRuntime.BeginPane(frame.Context(), {.host = hostId,
+                                                        .id = paneIds[index],
+                                                        .semanticNode = paneInput->semanticNode,
+                                                        .title = titles[index],
+                                                        .stableWindowId = stableIds[index],
+                                                        .floatingCloseButton = true});
+            if (pane.IsErr()) {
+                return duct::Result<DguiDockTopologySnapshot>::Err(std::move(pane).TakeError());
+            }
+            auto paneEnded = pane.Unwrap().End();
+            if (paneEnded.IsErr()) {
+                return duct::Result<DguiDockTopologySnapshot>::Err(
+                    std::move(paneEnded).TakeError());
+            }
+        }
+        auto hostEnded = host.Unwrap().End();
+        if (hostEnded.IsErr()) {
+            return duct::Result<DguiDockTopologySnapshot>::Err(std::move(hostEnded).TakeError());
+        }
+        auto observed = dockRuntime.Topology(hostId);
+        auto frameEnded = frame.End();
+        EndNativeDockWindow();
+        if (observed.IsErr()) {
+            return duct::Result<DguiDockTopologySnapshot>::Err(std::move(observed).TakeError());
+        }
+        if (frameEnded.IsErr()) {
+            return duct::Result<DguiDockTopologySnapshot>::Err(std::move(frameEnded).TakeError());
+        }
+        return observed;
+    };
+
+    const auto advanceFrames = [&](DguiDockTopologySnapshot input,
+                                   int frameCount) -> duct::Result<DguiDockTopologySnapshot> {
+        for (int frameIndex = 0; frameIndex < frameCount; ++frameIndex) {
+            auto drawn = drawFrame(input);
+            if (drawn.IsErr()) {
+                return drawn;
+            }
+            input = std::move(drawn).Unwrap();
+        }
+        return duct::Result<DguiDockTopologySnapshot>::Ok(std::move(input));
+    };
+
+    auto materialized = advanceFrames(topology, 2);
+    ASSERT_TRUE(materialized.IsOk()) << materialized.GetError().Message();
+    topology = std::move(materialized).Unwrap();
+
+    const auto findWindow = [&](std::size_t index) {
+        const std::string nativeName =
+            std::string(titles[index]) + "###" + std::string(stableIds[index]);
+        return ImGui::FindWindowByName(nativeName.c_str());
+    };
+    const auto queueDock = [&](std::size_t payloadIndex, std::size_t targetIndex,
+                               ImGuiDir splitDirection) {
+        ImGuiWindow* payload = findWindow(payloadIndex);
+        ImGuiWindow* target = findWindow(targetIndex);
+        ASSERT_NE(payload, nullptr);
+        ASSERT_NE(target, nullptr);
+        ASSERT_NE(target->DockNode, nullptr);
+        if (payload->DockNode == target->DockNode && splitDirection == ImGuiDir_None) {
+            return;
+        }
+        ImGui::DockContextQueueDock(ImGui::GetCurrentContext(), target, target->DockNode, payload,
+                                    splitDirection, 0.5F, false);
+    };
+
+    queueDock(1, 0, ImGuiDir_None);
+    auto merged = advanceFrames(topology, 3);
+    ASSERT_TRUE(merged.IsOk()) << merged.GetError().Message();
+    topology = std::move(merged).Unwrap();
+    ASSERT_TRUE(ValidateDguiDockTopology(topology).IsOk());
+    const auto mergedFirst =
+        std::ranges::find(topology.panes, firstPane, &DguiDockPaneTopology::id);
+    const auto mergedSecond =
+        std::ranges::find(topology.panes, secondPane, &DguiDockPaneTopology::id);
+    ASSERT_NE(mergedFirst, topology.panes.end());
+    ASSERT_NE(mergedSecond, topology.panes.end());
+    EXPECT_EQ(mergedFirst->semanticNode, mergedSecond->semanticNode);
+
+    queueDock(2, 0, ImGuiDir_Right);
+    auto resplit = advanceFrames(topology, 3);
+    ASSERT_TRUE(resplit.IsOk()) << resplit.GetError().Message();
+    topology = std::move(resplit).Unwrap();
+    ASSERT_TRUE(ValidateDguiDockTopology(topology).IsOk());
+    const auto resplitFirst =
+        std::ranges::find(topology.panes, firstPane, &DguiDockPaneTopology::id);
+    const auto resplitThird =
+        std::ranges::find(topology.panes, thirdPane, &DguiDockPaneTopology::id);
+    ASSERT_NE(resplitFirst, topology.panes.end());
+    ASSERT_NE(resplitThird, topology.panes.end());
+    EXPECT_NE(resplitFirst->semanticNode, resplitThird->semanticNode);
+
+    ImGuiWindow* second = findWindow(1);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(second->DockNode, nullptr);
+    ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), second);
+    auto undocked = advanceFrames(topology, 3);
+    ASSERT_TRUE(undocked.IsOk()) << undocked.GetError().Message();
+    topology = std::move(undocked).Unwrap();
+    const auto floatingSecond =
+        std::ranges::find(topology.panes, secondPane, &DguiDockPaneTopology::id);
+    ASSERT_NE(floatingSecond, topology.panes.end());
+    EXPECT_TRUE(floatingSecond->rawFloating);
+    EXPECT_FALSE(floatingSecond->semanticNode.has_value());
+
+    queueDock(1, 2, ImGuiDir_None);
+    auto redocked = advanceFrames(topology, 3);
+    ASSERT_TRUE(redocked.IsOk()) << redocked.GetError().Message();
+    topology = std::move(redocked).Unwrap();
+    ASSERT_TRUE(ValidateDguiDockTopology(topology).IsOk());
+    for (const auto& pane : topology.panes) {
+        EXPECT_TRUE(pane.docked);
+        EXPECT_FALSE(pane.rawFloating);
+        EXPECT_TRUE(pane.semanticNode.has_value());
+    }
+    const auto redockedSecond =
+        std::ranges::find(topology.panes, secondPane, &DguiDockPaneTopology::id);
+    const auto redockedThird =
+        std::ranges::find(topology.panes, thirdPane, &DguiDockPaneTopology::id);
+    ASSERT_NE(redockedSecond, topology.panes.end());
+    ASSERT_NE(redockedThird, topology.panes.end());
+    EXPECT_EQ(redockedSecond->semanticNode, redockedThird->semanticNode);
+
+    // Repeat real native requests instead of mutating the semantic model directly. This covers
+    // ImGui's multi-frame node cleanup and ID reuse paths, which are where stale bindings used to
+    // turn legal user docking into fatal contract errors.
+    constexpr int kDockOperationCycles = 24;
+    for (int cycle = 0; cycle < kDockOperationCycles; ++cycle) {
+        queueDock(1, 0, ImGuiDir_None);
+        auto movedToFirst = advanceFrames(topology, 3);
+        ASSERT_TRUE(movedToFirst.IsOk()) << movedToFirst.GetError().Message();
+        topology = std::move(movedToFirst).Unwrap();
+        ASSERT_TRUE(ValidateDguiDockTopology(topology).IsOk());
+
+        queueDock(1, 2, ImGuiDir_None);
+        auto movedToThird = advanceFrames(topology, 3);
+        ASSERT_TRUE(movedToThird.IsOk()) << movedToThird.GetError().Message();
+        topology = std::move(movedToThird).Unwrap();
+        ASSERT_TRUE(ValidateDguiDockTopology(topology).IsOk());
+
+        second = findWindow(1);
+        ASSERT_NE(second, nullptr);
+        ASSERT_NE(second->DockNode, nullptr);
+        ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), second);
+        auto floated = advanceFrames(topology, 3);
+        ASSERT_TRUE(floated.IsOk()) << floated.GetError().Message();
+        topology = std::move(floated).Unwrap();
+        const auto floatedPane =
+            std::ranges::find(topology.panes, secondPane, &DguiDockPaneTopology::id);
+        ASSERT_NE(floatedPane, topology.panes.end());
+        EXPECT_TRUE(floatedPane->rawFloating);
+        EXPECT_FALSE(floatedPane->semanticNode.has_value());
+
+        queueDock(1, cycle % 2 == 0 ? 0 : 2, ImGuiDir_None);
+        auto settled = advanceFrames(topology, 3);
+        ASSERT_TRUE(settled.IsOk()) << settled.GetError().Message();
+        topology = std::move(settled).Unwrap();
+        ASSERT_TRUE(ValidateDguiDockTopology(topology).IsOk());
+        for (const auto& pane : topology.panes) {
+            EXPECT_TRUE(pane.docked);
+            EXPECT_FALSE(pane.rawFloating);
+            EXPECT_TRUE(pane.semanticNode.has_value());
+        }
+    }
+}
+
 } // namespace

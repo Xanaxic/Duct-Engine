@@ -124,9 +124,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   以 semantic node axis override 表达。`DguiDockHostDesc` 和 `DguiDockPaneDesc` 不接受调用方每帧
   拼装的约束数组；约束必须随 topology capture/restore 一起保留；
 - DGUI 从整棵 semantic topology 递归投影每个 split 的双子区 extent limits，并计入实际
-  `DockingSeparatorSize`。`BeginPane` 将 pane 自身约束与沿正交 split 继承的等宽/等高 semantic node
-  override 合成为 native window 约束，并在 native `Begin` 前调用 `SetNextWindowSizeConstraints`，把
-  splitter 拖拽交给 Dear ImGui。host resize 时先把本帧 host extent 投影到 native root，再在
+  `DockingSeparatorSize`。一个 leaf/tab well 是一个 native resize region，因此 `BeginPane` 为该 leaf
+  的所有 tab 提交同一份聚合约束：minimum 取最大值，maximum 取交集；合法 pane 在任意 tab merge 后
+  出现空交集时，minimum 优先，maximum 收敛到 minimum。聚合结果再与沿正交 split 继承的等宽/等高
+  semantic node override 合成，并在 native `Begin` 前调用 `SetNextWindowSizeConstraints`，把 splitter
+  拖拽交给 Dear ImGui。host resize 时先把本帧 host extent 投影到 native root，再在
   `DockSpace` 布局前 clamp `SizeRef`，因此当前帧直接使用收敛后的布局输入；不篡改 `MousePos`、不猜
   native splitter ID、也不自行重排 native dock 子树；
 - split 几何求解是 total clamp。令 `available = nodeExtent - DockingSeparatorSize`，两侧 nominal
@@ -135,11 +137,22 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   `effectiveMaximum(i) = min(nominalMaximum(i), available - effectiveMinimum(other))`；压缩时
   maximum 不参与。未 materialize geometry 和 semantic/native 瞬态未绑定只跳过本帧，不能成为
   UI frame `Err`；
-- semantic topology snapshot/event，包括 dock/undock/move/collapse/focus/visibility；
+- semantic topology snapshot/event，包括 dock/undock/move/collapse/focus/visibility。每次 capture 以
+  当前 native tree 和 window membership 为事实源重建 semantic/native binding；上一份 binding 只作为
+  身份提示，不作为存活拓扑。Dear ImGui 分阶段提交 dock 操作期间，如果 tree、tab bar 和 window
+  membership 尚未形成可验证快照，runtime 返回成功并保留上一份稳定 snapshot，下一帧继续自然收敛；
+- pane presentation 显式分为 `Hidden`、`Transitioning`、`Ready`。native geometry、viewport 或 DPI 尚未
+  materialize，或当前 native pane extent 尚未达到约束时是 `Transitioning`，不是错误；产品层仍提交 pane
+  chrome/tab，但只在 `Ready` 时调用要求完整几何的 surface；
 - current-frame geometry 和 typed platform viewport identity；
 - host-scoped opaque layout capture/restore；
 - raw floating pane 归一化为产品管理的 Tool Host；
 - Duct dock tab/splitter style，但不复制 Dear ImGui docking state machine。
+
+Host/pane scope 的显式 `End()` 保持严格且可失败；析构与 move-overwrite 只执行 no-throw rollback，关闭
+native/semantic scope 并把 cleanup contract failure 延迟到下一次 `BeginHost` 显式返回。RAII cleanup
+不得调用 `terminate`，所以 surface/UI frame 错误仍能进入 Editor 的 abort-current-frame、保留上一帧并
+显示错误横幅的恢复路径。
 
 所有 Dear ImGui docking/internal API 继续限制在 DGUI `.cpp`；DGUI public header 以及更上层不得暴露
 `ImGuiID`、`ImGuiViewport`、`ImGuiDockNode` 或 native payload结构。DGUI 拥有 pane dock tree/native
@@ -151,6 +164,8 @@ topology facts 共同验证，不能依赖 undocumented native cleanup。固定�
 host resize、任意 splitter 拖拽、Work Tray 开合和 Workspace 切换验证每个 split：extent 有限且非负、
 两侧之和与 available 在 `0.5f` 内一致、effective minimum/maximum 成立，并要求同一事件序列的逐帧
 float 位模式完全一致。测试直接调用生产 `ResolveDguiDockSplitExtents`，不得复制约束公式。
+另有 native docking 回归门通过 ImGui 的真实 dock request state machine 执行 split、tab merge、
+undock、redock，并重复节点清理和 native ID 复用；测试不得用直接改 semantic snapshot 代替用户操作。
 
 ## Native host 依赖账
 

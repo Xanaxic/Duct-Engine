@@ -1403,7 +1403,8 @@ struct SceneDrawContext {
             context.pending.requestedWorkTrayOpen = true;
             context.pending.requestedWorkTrayTab = pane.dockPane;
         }
-        if (paneScope.FrameResult().visible && !collapsedWorkTray) {
+        if (paneScope.FrameResult().presentation == dgui::DguiDockPanePresentationState::Ready &&
+            !collapsedWorkTray) {
             DUCT_TRY_ASSIGN(auto paneCanvas, dgui::DguiCanvas::Create(context.frame));
             DUCT_TRY_ASSIGN(
                 auto paneForeground,

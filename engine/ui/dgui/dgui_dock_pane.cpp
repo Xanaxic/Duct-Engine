@@ -3,18 +3,13 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_dock_runtime.h"
 
-#include <exception>
 #include <utility>
 
 namespace duct::dgui {
 
 DguiDockPaneScope::~DguiDockPaneScope() {
-    if (!active_) {
-        return;
-    }
-    auto ended = End();
-    if (ended.IsErr()) {
-        std::terminate();
+    if (active_ && runtime_ != nullptr) {
+        runtime_->AbortPane(pane_, hostFrameSerial_);
     }
 }
 
@@ -32,11 +27,8 @@ auto DguiDockPaneScope::operator=(DguiDockPaneScope&& other) noexcept -> DguiDoc
     if (this == &other) {
         return *this;
     }
-    if (active_) {
-        auto ended = End();
-        if (ended.IsErr()) {
-            std::terminate();
-        }
+    if (active_ && runtime_ != nullptr) {
+        runtime_->AbortPane(pane_, hostFrameSerial_);
     }
     runtime_ = other.runtime_;
     pane_ = other.pane_;

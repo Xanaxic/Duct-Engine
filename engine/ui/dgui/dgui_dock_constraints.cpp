@@ -42,6 +42,16 @@ namespace {
     return found == topology.panes.end() ? nullptr : &*found;
 }
 
+[[nodiscard]] auto FindParent(const DguiDockTopologySnapshot& topology,
+                              DguiDockSemanticNodeId child) noexcept
+    -> const DguiDockSemanticNode* {
+    const auto found = std::ranges::find_if(topology.nodes, [child](const auto& node) {
+        const auto* split = std::get_if<DguiDockSplitNode>(&node.content);
+        return split != nullptr && (split->firstChild == child || split->secondChild == child);
+    });
+    return found == topology.nodes.end() ? nullptr : &*found;
+}
+
 [[nodiscard]] auto CombineLimits(const DguiDockExtentLimits& first,
                                  const DguiDockExtentLimits& second, bool splitOnQueriedAxis,
                                  float separator) -> DguiDockExtentLimits {
@@ -60,6 +70,12 @@ namespace {
         combined.maximum = first.maximum;
     } else if (second.maximum.has_value()) {
         combined.maximum = second.maximum;
+    }
+    if (combined.maximum.has_value() && *combined.maximum < combined.minimum) {
+        // A user may tab or orthogonally dock panes whose independently valid ranges do not
+        // intersect. The shared native region still needs one total answer: preserve the strongest
+        // usability minimum and contract the preference maximum to that point.
+        combined.maximum = combined.minimum;
     }
     return combined;
 }
@@ -112,6 +128,9 @@ namespace {
         overrideLimits.has_value()) {
         limits = *overrideLimits;
     }
+    if (limits.maximum.has_value() && *limits.maximum < limits.minimum) {
+        limits.maximum = limits.minimum;
+    }
     if (!ValidateLimits(limits)) {
         return Result<DguiDockExtentLimits>::Err(
             ErrorCode::InvalidData,
@@ -119,6 +138,25 @@ namespace {
             ErrorSubsystem::Editor);
     }
     return Result<DguiDockExtentLimits>::Ok(limits);
+}
+
+void ApplyEquivalentAncestorOverrides(const DguiDockTopologySnapshot& topology,
+                                      DguiDockSemanticNodeId leaf, DguiDockSplitAxis queriedAxis,
+                                      DguiDockExtentLimits& limits) noexcept {
+    const DguiDockSemanticNode* current = FindNode(topology, leaf);
+    while (current != nullptr) {
+        const DguiDockSemanticNode* parent = FindParent(topology, current->id);
+        const auto* split =
+            parent != nullptr ? std::get_if<DguiDockSplitNode>(&parent->content) : nullptr;
+        if (split == nullptr || split->axis == queriedAxis) {
+            return;
+        }
+        const auto& overrideLimits = OverrideForAxis(parent->sizeConstraints, queriedAxis);
+        if (overrideLimits.has_value()) {
+            limits = *overrideLimits;
+        }
+        current = parent;
+    }
 }
 
 } // namespace
@@ -187,6 +225,40 @@ auto ResolveDguiDockTopologySplitConstraints(const DguiDockTopologySnapshot& top
         });
     }
     return Result<std::vector<DguiDockSplitConstraint>>::Ok(std::move(constraints));
+}
+
+auto ResolveDguiDockLeafSizeConstraints(const DguiDockTopologySnapshot& topology,
+                                        DguiDockSemanticNodeId leaf)
+    -> Result<DguiDockPaneSizeConstraints> {
+    auto valid = ValidateDguiDockTopology(topology);
+    if (valid.IsErr()) {
+        return Result<DguiDockPaneSizeConstraints>::Err(std::move(valid).TakeError());
+    }
+    const auto* node = FindNode(topology, leaf);
+    if (node == nullptr || !std::holds_alternative<DguiDockLeafNode>(node->content)) {
+        return Result<DguiDockPaneSizeConstraints>::Err(
+            ErrorCode::InvalidData,
+            "DGUI dock leaf constraint resolution requires an existing semantic leaf",
+            ErrorSubsystem::Editor);
+    }
+
+    auto width = ResolveNodeLimits(topology, leaf, DguiDockSplitAxis::Horizontal, 0.0F);
+    if (width.IsErr()) {
+        return Result<DguiDockPaneSizeConstraints>::Err(std::move(width).TakeError());
+    }
+    auto height = ResolveNodeLimits(topology, leaf, DguiDockSplitAxis::Vertical, 0.0F);
+    if (height.IsErr()) {
+        return Result<DguiDockPaneSizeConstraints>::Err(std::move(height).TakeError());
+    }
+    DguiDockPaneSizeConstraints constraints{
+        .width = width.Unwrap(),
+        .height = height.Unwrap(),
+    };
+    ApplyEquivalentAncestorOverrides(topology, leaf, DguiDockSplitAxis::Horizontal,
+                                     constraints.width);
+    ApplyEquivalentAncestorOverrides(topology, leaf, DguiDockSplitAxis::Vertical,
+                                     constraints.height);
+    return Result<DguiDockPaneSizeConstraints>::Ok(constraints);
 }
 
 auto ResolveDguiDockSplitExtents(float availableExtent, const DguiDockExtentLimits& first,

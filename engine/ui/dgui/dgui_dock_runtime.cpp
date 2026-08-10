@@ -45,63 +45,13 @@ template <typename T>
     return found != snapshot.panes.end() ? &*found : nullptr;
 }
 
-[[nodiscard]] auto FindSemanticParent(const DguiDockTopologySnapshot& snapshot,
-                                      DguiDockSemanticNodeId child) -> const DguiDockSemanticNode* {
-    const auto found = std::find_if(
-        snapshot.nodes.begin(), snapshot.nodes.end(), [child](const DguiDockSemanticNode& node) {
-            const auto* split = std::get_if<DguiDockSplitNode>(&node.content);
-            return split != nullptr && (split->firstChild == child || split->secondChild == child);
-        });
-    return found != snapshot.nodes.end() ? &*found : nullptr;
-}
-
-[[nodiscard]] auto LimitsForAxis(DguiDockPaneSizeConstraints& constraints,
-                                 DguiDockSplitAxis axis) noexcept -> DguiDockExtentLimits& {
-    return axis == DguiDockSplitAxis::Horizontal ? constraints.width : constraints.height;
-}
-
-[[nodiscard]] auto OverrideForAxis(const DguiDockNodeSizeConstraints& constraints,
-                                   DguiDockSplitAxis axis) noexcept
-    -> const std::optional<DguiDockExtentLimits>& {
-    return axis == DguiDockSplitAxis::Horizontal ? constraints.width : constraints.height;
-}
-
-void ApplyEquivalentNodeLimits(const DguiDockTopologySnapshot& topology,
-                               DguiDockSemanticNodeId leaf, DguiDockSplitAxis axis,
-                               DguiDockExtentLimits& limits) noexcept {
-    const DguiDockSemanticNode* node = FindSemanticNode(topology, leaf);
-    while (node != nullptr) {
-        const auto& overrideLimits = OverrideForAxis(node->sizeConstraints, axis);
-        if (overrideLimits.has_value()) {
-            limits = *overrideLimits;
-        }
-
-        const DguiDockSemanticNode* parent = FindSemanticParent(topology, node->id);
-        if (parent == nullptr) {
-            break;
-        }
-        const auto* parentSplit = std::get_if<DguiDockSplitNode>(&parent->content);
-        if (parentSplit == nullptr || parentSplit->axis == axis) {
-            // A child and parent have equal extent only across an orthogonal split. Once a split
-            // divides the queried axis, an aggregate parent limit cannot be copied to one leaf.
-            break;
-        }
-        node = parent;
-    }
-}
-
 [[nodiscard]] auto ResolveNativePaneSizeConstraints(const DguiDockTopologySnapshot& topology,
-                                                    const DguiDockPaneTopology& pane) noexcept
-    -> DguiDockPaneSizeConstraints {
-    DguiDockPaneSizeConstraints constraints = pane.sizeConstraints;
+                                                    const DguiDockPaneTopology& pane)
+    -> Result<DguiDockPaneSizeConstraints> {
     if (!pane.docked || !pane.semanticNode.has_value()) {
-        return constraints;
+        return Result<DguiDockPaneSizeConstraints>::Ok(pane.sizeConstraints);
     }
-    ApplyEquivalentNodeLimits(topology, *pane.semanticNode, DguiDockSplitAxis::Horizontal,
-                              LimitsForAxis(constraints, DguiDockSplitAxis::Horizontal));
-    ApplyEquivalentNodeLimits(topology, *pane.semanticNode, DguiDockSplitAxis::Vertical,
-                              LimitsForAxis(constraints, DguiDockSplitAxis::Vertical));
-    return constraints;
+    return ResolveDguiDockLeafSizeConstraints(topology, *pane.semanticNode);
 }
 
 [[nodiscard]] auto IsSemanticLeaf(const DguiDockTopologySnapshot& snapshot,
@@ -330,6 +280,7 @@ struct NativePaneObservation {
     bool beginVisible = false;
     bool fillDockNodeTab = false;
     DguiDockPaneScrollOwner scrollOwner = DguiDockPaneScrollOwner::NativeWindow;
+    DguiDockPaneSizeConstraints sizeConstraints{};
     DguiDockPaneResult result;
 };
 
@@ -645,21 +596,45 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
 }
 
 [[nodiscard]] auto CapturePaneResult(ImGuiWindow* window, DguiDockPaneScrollOwner scrollOwner,
-                                     bool fillDockNodeTab) -> Result<DguiDockPaneResult> {
-    if (window == nullptr || window->Viewport == nullptr) {
-        return DockError<DguiDockPaneResult>(
-            ErrorCode::InvalidData,
-            "DGUI dock pane requires a native window with a platform viewport");
-    }
-    if (!std::isfinite(window->Viewport->DpiScale) || window->Viewport->DpiScale <= 0.0F) {
-        return DockError<DguiDockPaneResult>(ErrorCode::InvalidData,
-                                             "DGUI dock pane viewport DPI must be positive");
+                                     bool fillDockNodeTab,
+                                     const DguiDockPaneSizeConstraints& constraints) noexcept
+    -> DguiDockPaneResult {
+    if (window == nullptr) {
+        return {};
     }
 
     const bool docked = window->DockNode != nullptr && window->DockId != 0;
     const bool selected = !docked || window->DockNode->VisibleWindow == window;
-    return Result<DguiDockPaneResult>::Ok(DguiDockPaneResult{
-        .visible = !window->Hidden && !window->Collapsed && selected,
+    const bool visible = !window->Hidden && !window->Collapsed && selected;
+    DguiRect contentRect = NativeRect(
+        scrollOwner == DguiDockPaneScrollOwner::PaneContent ? window->InnerRect : window->WorkRect);
+    const bool finiteRect = std::isfinite(contentRect.min.x) && std::isfinite(contentRect.min.y) &&
+                            std::isfinite(contentRect.max.x) && std::isfinite(contentRect.max.y);
+    if (!finiteRect) {
+        contentRect = {};
+    } else {
+        contentRect.max.x = std::max(contentRect.min.x, contentRect.max.x);
+        contentRect.max.y = std::max(contentRect.min.y, contentRect.max.y);
+    }
+
+    const bool validViewport = window->Viewport != nullptr;
+    const float dpiScale = validViewport ? window->Viewport->DpiScale : 0.0F;
+    const bool validDpi = std::isfinite(dpiScale) && dpiScale > 0.0F;
+    constexpr float kGeometryEpsilon = 0.5F;
+    // Catalog constraints describe the native pane/node extent, while contentRect excludes tab
+    // chrome and padding. Comparing content against the outer constraint would keep every pane at
+    // its exact legal minimum permanently in Transitioning.
+    const bool finitePaneExtent = std::isfinite(window->Size.x) && std::isfinite(window->Size.y);
+    const bool meetsMinimums = finitePaneExtent &&
+                               window->Size.x + kGeometryEpsilon >= constraints.width.minimum &&
+                               window->Size.y + kGeometryEpsilon >= constraints.height.minimum;
+    const auto presentation = !visible ? DguiDockPanePresentationState::Hidden
+                              : validViewport && validDpi && meetsMinimums
+                                  ? DguiDockPanePresentationState::Ready
+                                  : DguiDockPanePresentationState::Transitioning;
+    return DguiDockPaneResult{
+        .presentation = presentation,
+        .visible = visible,
         .focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows),
         .hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows |
                                           ImGuiHoveredFlags_AllowWhenBlockedByActiveItem),
@@ -667,12 +642,11 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
         .rawFloating = !docked,
         .tabPressed = NativeDockTabPressed(window, fillDockNodeTab),
         .closeRequested = false,
-        .contentRect =
-            NativeRect(scrollOwner == DguiDockPaneScrollOwner::PaneContent ? window->InnerRect
-                                                                           : window->WorkRect),
-        .platformViewport = DguiPlatformViewportId{window->Viewport->ID},
-        .dpiScale = window->Viewport->DpiScale,
-    });
+        .contentRect = contentRect,
+        .platformViewport =
+            validViewport ? DguiPlatformViewportId{window->Viewport->ID} : DguiPlatformViewportId{},
+        .dpiScale = validDpi ? dpiScale : 0.0F,
+    };
 }
 
 } // namespace
@@ -687,6 +661,14 @@ struct DguiDockRuntime::Impl {
     std::uint64_t activeHostScopeId = 0;
     std::uint64_t activePaneScopeId = 0;
     std::uint64_t nextDynamicSemanticNode = std::uint64_t{1} << 63U;
+    std::optional<Error> deferredCleanupError;
+
+    void RecordCleanupFailure(Result<void> failure) noexcept {
+        if (failure.IsErr() && !deferredCleanupError.has_value()) {
+            deferredCleanupError =
+                std::move(failure).TakeError().WithContext("DGUI dock scope rollback failed");
+        }
+    }
 
     [[nodiscard]] auto AllocateSemanticNode(NativeHostRecord& host)
         -> Result<DguiDockSemanticNodeId> {
@@ -706,16 +688,19 @@ struct DguiDockRuntime::Impl {
         }
     }
 
-    [[nodiscard]] auto ResolveNativeSemantic(NativeHostRecord& host, ImGuiDockNode* node, bool root)
-        -> Result<DguiDockSemanticNodeId> {
-        const auto existing = host.nativeToSemantic.find(node->ID);
-        if (existing != host.nativeToSemantic.end()) {
-            return Result<DguiDockSemanticNodeId>::Ok(existing->second);
-        }
-
+    [[nodiscard]] auto
+    ResolveNativeSemantic(NativeHostRecord& host,
+                          const std::unordered_map<ImGuiID, DguiDockSemanticNodeId>& bindingHints,
+                          ImGuiDockNode* node, bool root) -> Result<DguiDockSemanticNodeId> {
         std::optional<DguiDockSemanticNodeId> candidate;
-        if (root && host.frameInput.root.has_value()) {
+        if (root && host.frameInput.root.has_value() &&
+            !host.semanticToNative.contains(*host.frameInput.root)) {
             candidate = host.frameInput.root;
+        }
+        const auto hinted = bindingHints.find(node->ID);
+        if (!candidate.has_value() && hinted != bindingHints.end() &&
+            !host.semanticToNative.contains(hinted->second)) {
+            candidate = hinted->second;
         }
         if (!candidate.has_value() && node->IsCentralNode()) {
             for (const auto& semanticNode : host.frameInput.nodes) {
@@ -753,29 +738,35 @@ struct DguiDockRuntime::Impl {
     }
 
     [[nodiscard]] auto ResolveSplitRatio(const NativeHostRecord& host, ImGuiDockNode* node,
-                                         DguiDockSemanticNodeId semantic) const -> Result<float> {
+                                         DguiDockSemanticNodeId semantic) const noexcept -> float {
         const float parentExtent = node->SplitAxis == ImGuiAxis_X ? node->Size.x : node->Size.y;
         const float childExtent = node->SplitAxis == ImGuiAxis_X ? node->ChildNodes[0]->Size.x
                                                                  : node->ChildNodes[0]->Size.y;
         const float nativeRatio = childExtent / parentExtent;
         if (std::isfinite(nativeRatio) && nativeRatio > 0.0F && nativeRatio < 1.0F) {
-            return Result<float>::Ok(nativeRatio);
+            return nativeRatio;
         }
         const auto* inputNode = FindSemanticNode(host.frameInput, semantic);
         const auto* inputSplit =
             inputNode != nullptr ? std::get_if<DguiDockSplitNode>(&inputNode->content) : nullptr;
         if (inputSplit != nullptr) {
-            return Result<float>::Ok(inputSplit->splitRatio);
+            return inputSplit->splitRatio;
         }
-        return DockError<float>(
-            ErrorCode::InvalidData,
-            "Native dock split reported invalid geometry and has no semantic ratio");
+        const float firstReference = node->ChildNodes[0]->SizeRef[node->SplitAxis];
+        const float secondReference = node->ChildNodes[1]->SizeRef[node->SplitAxis];
+        const float referenceSum = firstReference + secondReference;
+        const float referenceRatio = firstReference / referenceSum;
+        return std::isfinite(referenceRatio) && referenceRatio > 0.0F && referenceRatio < 1.0F
+                   ? referenceRatio
+                   : 0.5F;
     }
 
-    [[nodiscard]] auto ExtractNode(NativeHostRecord& host, ImGuiDockNode* nativeNode, bool root,
-                                   DguiDockTopologySnapshot& snapshot)
+    [[nodiscard]] auto
+    ExtractNode(NativeHostRecord& host,
+                const std::unordered_map<ImGuiID, DguiDockSemanticNodeId>& bindingHints,
+                ImGuiDockNode* nativeNode, bool root, DguiDockTopologySnapshot& snapshot)
         -> Result<DguiDockSemanticNodeId> {
-        auto semantic = ResolveNativeSemantic(host, nativeNode, root);
+        auto semantic = ResolveNativeSemantic(host, bindingHints, nativeNode, root);
         if (semantic.IsErr()) {
             return semantic;
         }
@@ -792,51 +783,59 @@ struct DguiDockRuntime::Impl {
         }
 
         if (nativeNode->IsSplitNode()) {
-            auto first = ExtractNode(host, nativeNode->ChildNodes[0], false, snapshot);
+            auto first =
+                ExtractNode(host, bindingHints, nativeNode->ChildNodes[0], false, snapshot);
             if (first.IsErr()) {
                 return first;
             }
-            auto second = ExtractNode(host, nativeNode->ChildNodes[1], false, snapshot);
+            auto second =
+                ExtractNode(host, bindingHints, nativeNode->ChildNodes[1], false, snapshot);
             if (second.IsErr()) {
                 return second;
-            }
-            auto ratio = ResolveSplitRatio(host, nativeNode, semanticId);
-            if (ratio.IsErr()) {
-                return Result<DguiDockSemanticNodeId>::Err(std::move(ratio).TakeError());
             }
             output.content = DguiDockSplitNode{
                 .axis = nativeNode->SplitAxis == ImGuiAxis_X ? DguiDockSplitAxis::Horizontal
                                                              : DguiDockSplitAxis::Vertical,
                 .firstChild = first.Unwrap(),
                 .secondChild = second.Unwrap(),
-                .splitRatio = ratio.Unwrap(),
+                .splitRatio = ResolveSplitRatio(host, nativeNode, semanticId),
             };
         } else {
             DguiDockLeafNode leaf;
-            const auto* inputNode = FindSemanticNode(host.frameInput, semanticId);
-            const auto* inputLeaf =
-                inputNode != nullptr ? std::get_if<DguiDockLeafNode>(&inputNode->content) : nullptr;
-            leaf.persistent =
-                nativeNode->IsCentralNode() || (inputLeaf != nullptr && inputLeaf->persistent);
+            // Central/drop-target status belongs to the current native tree. Carrying it from an
+            // old semantic leaf after a split/merge can manufacture two persistent leaves.
+            leaf.persistent = nativeNode->IsCentralNode();
 
+            std::unordered_set<DguiDockPaneId> includedPanes;
+            const auto appendObservation = [&](const NativePaneObservation* observation) {
+                if (observation != nullptr && observation->result.docked &&
+                    observation->nativeNode == nativeNode->ID &&
+                    includedPanes.insert(observation->pane).second) {
+                    leaf.tabs.push_back(observation->pane);
+                }
+            };
             if (nativeNode->TabBar != nullptr) {
                 for (const ImGuiTabItem& tab : nativeNode->TabBar->Tabs) {
-                    const auto* observation = FindObservation(host, tab.Window);
-                    if (observation != nullptr) {
-                        leaf.tabs.push_back(observation->pane);
-                    }
+                    appendObservation(FindObservation(host, tab.Window));
                 }
-            } else {
-                std::vector<const NativePaneObservation*> observations;
-                for (ImGuiWindow* window : nativeNode->Windows) {
-                    const auto* observation = FindObservation(host, window);
-                    if (observation != nullptr) {
-                        observations.push_back(observation);
-                    }
+            }
+            std::vector<const NativePaneObservation*> nativeWindows;
+            for (ImGuiWindow* window : nativeNode->Windows) {
+                if (const auto* observation = FindObservation(host, window);
+                    observation != nullptr && !includedPanes.contains(observation->pane)) {
+                    nativeWindows.push_back(observation);
                 }
-                std::ranges::sort(observations, {}, &NativePaneObservation::dockOrder);
-                for (const auto* observation : observations) {
-                    leaf.tabs.push_back(observation->pane);
+            }
+            std::ranges::sort(nativeWindows, {}, &NativePaneObservation::dockOrder);
+            for (const auto* observation : nativeWindows) {
+                appendObservation(observation);
+            }
+            // During a native drag/drop commit the tab bar and node window list can lag the
+            // window's factual DockNode pointer by one frame. Include those windows as the final
+            // deterministic source instead of classifying the legal transition as invalid data.
+            for (const auto& observation : host.framePanes) {
+                if (observation.window != nullptr && observation.window->DockNode == nativeNode) {
+                    appendObservation(&observation);
                 }
             }
 
@@ -859,14 +858,43 @@ struct DguiDockRuntime::Impl {
         return Result<DguiDockSemanticNodeId>::Ok(semanticId);
     }
 
+    [[nodiscard]] static auto NativeTreeMaterialized(const ImGuiDockNode* node) noexcept -> bool {
+        if (node == nullptr) {
+            return false;
+        }
+        if (!node->IsSplitNode()) {
+            return true;
+        }
+        return (node->SplitAxis == ImGuiAxis_X || node->SplitAxis == ImGuiAxis_Y) &&
+               NativeTreeMaterialized(node->ChildNodes[0]) &&
+               NativeTreeMaterialized(node->ChildNodes[1]);
+    }
+
     [[nodiscard]] auto ExtractTopology(NativeHostRecord& host, DguiDockHostId hostId)
-        -> Result<DguiDockTopologySnapshot> {
+        -> Result<std::optional<DguiDockTopologySnapshot>> {
         DguiDockTopologySnapshot snapshot{.host = hostId};
         ImGuiDockNode* nativeRoot = ImGui::DockBuilderGetNode(host.nativeDockspace);
+        const bool hasDockedPane = std::ranges::any_of(
+            host.framePanes, [](const auto& pane) { return pane.result.docked; });
+        if ((nativeRoot == nullptr && hasDockedPane) ||
+            (nativeRoot != nullptr && !NativeTreeMaterialized(nativeRoot))) {
+            return Result<std::optional<DguiDockTopologySnapshot>>::Ok(std::nullopt);
+        }
+
+        const auto previousNativeToSemantic = host.nativeToSemantic;
+        const auto previousSemanticToNative = host.semanticToNative;
+        host.nativeToSemantic.clear();
+        host.semanticToNative.clear();
+        const auto restoreBindings = [&]() {
+            host.nativeToSemantic = previousNativeToSemantic;
+            host.semanticToNative = previousSemanticToNative;
+        };
         if (nativeRoot != nullptr) {
-            auto root = ExtractNode(host, nativeRoot, true, snapshot);
+            auto root = ExtractNode(host, previousNativeToSemantic, nativeRoot, true, snapshot);
             if (root.IsErr()) {
-                return Result<DguiDockTopologySnapshot>::Err(std::move(root).TakeError());
+                restoreBindings();
+                return Result<std::optional<DguiDockTopologySnapshot>>::Err(
+                    std::move(root).TakeError());
             }
             snapshot.root = root.Unwrap();
         }
@@ -875,13 +903,14 @@ struct DguiDockRuntime::Impl {
             if (observation.result.docked && observation.nativeNode != 0) {
                 const auto semantic = host.nativeToSemantic.find(observation.nativeNode);
                 if (semantic == host.nativeToSemantic.end()) {
-                    return DockError<DguiDockTopologySnapshot>(
-                        ErrorCode::InvalidData, "Docked native pane has no resolved semantic node");
+                    restoreBindings();
+                    return Result<std::optional<DguiDockTopologySnapshot>>::Ok(std::nullopt);
                 }
                 observation.resolvedNode = semantic->second;
             }
             std::optional<DguiDockSemanticNodeId> semanticNode = observation.resolvedNode;
-            if (!semanticNode.has_value() && observation.preferredNode.has_value() &&
+            if (observation.result.docked && !semanticNode.has_value() &&
+                observation.preferredNode.has_value() &&
                 FindSemanticNode(snapshot, *observation.preferredNode) != nullptr) {
                 semanticNode = observation.preferredNode;
             }
@@ -900,9 +929,13 @@ struct DguiDockRuntime::Impl {
 
         auto validation = ValidateDguiDockTopology(snapshot);
         if (validation.IsErr()) {
-            return Result<DguiDockTopologySnapshot>::Err(std::move(validation).TakeError());
+            restoreBindings();
+            return Result<std::optional<DguiDockTopologySnapshot>>::Err(
+                std::move(validation)
+                    .TakeError()
+                    .WithContext("Captured DGUI native dock topology violated its contract"));
         }
-        return Result<DguiDockTopologySnapshot>::Ok(std::move(snapshot));
+        return Result<std::optional<DguiDockTopologySnapshot>>::Ok(std::move(snapshot));
     }
 };
 
@@ -923,6 +956,11 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     }
     if (!impl_) {
         impl_ = std::make_unique<Impl>();
+    }
+    if (impl_->deferredCleanupError.has_value()) {
+        Error failure = std::move(*impl_->deferredCleanupError);
+        impl_->deferredCleanupError.reset();
+        return Result<DguiDockHostScope>::Err(std::move(failure));
     }
     if (impl_->activeHost.has_value()) {
         return DockError<DguiDockHostScope>(ErrorCode::InvalidState,
@@ -955,6 +993,9 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     record.stableId = desc.stableId;
     record.nativeDockspace = nativeDockspace;
     record.frameInput = desc.topology;
+    if (!record.lastSnapshot.has_value()) {
+        record.lastSnapshot = desc.topology;
+    }
     record.tabFont = desc.tabFont;
     record.framePanes.clear();
     record.captureTopology = desc.captureTopology;
@@ -1079,11 +1120,21 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             "DGUI dock pane preferred semantic node must be an existing leaf");
     }
 
+    DguiDockPaneSizeConstraints sizeConstraints{};
+    if (inputPane != nullptr) {
+        auto resolved = ResolveNativePaneSizeConstraints(host.frameInput, *inputPane);
+        if (resolved.IsErr()) {
+            return Result<DguiDockPaneScope>::Err(std::move(resolved).TakeError());
+        }
+        sizeConstraints = resolved.Unwrap();
+    }
+
     NativePaneObservation observation{
         .pane = desc.id,
         .stableWindowId = std::string(desc.stableWindowId),
         .preferredNode = preferredNode,
         .scrollOwner = desc.scrollOwner,
+        .sizeConstraints = sizeConstraints,
     };
     auto semanticScope = context.RegisterSemanticScope(DguiSemanticScopeKind::DockPane, true);
     if (semanticScope.IsErr()) {
@@ -1131,13 +1182,10 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         if (nativeOpen == nullptr && desc.floatingCloseButton && floatingChrome) {
             nativeOpen = &floatingOpen;
         }
-        const DguiDockPaneSizeConstraints constraints =
-            inputPane != nullptr ? ResolveNativePaneSizeConstraints(host.frameInput, *inputPane)
-                                 : DguiDockPaneSizeConstraints{};
         ImGui::SetNextWindowSizeConstraints(
-            ImVec2{constraints.width.minimum, constraints.height.minimum},
-            ImVec2{constraints.width.maximum.value_or(FLT_MAX),
-                   constraints.height.maximum.value_or(FLT_MAX)});
+            ImVec2{sizeConstraints.width.minimum, sizeConstraints.height.minimum},
+            ImVec2{sizeConstraints.width.maximum.value_or(FLT_MAX),
+                   sizeConstraints.height.maximum.value_or(FLT_MAX)});
         const bool beginVisible = ImGui::Begin(nativeName.c_str(), nativeOpen, nativeFlags);
         if (desc.scrollOwner == DguiDockPaneScrollOwner::PaneContent) {
             ImGui::SetScrollX(0.0F);
@@ -1151,20 +1199,12 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         if (iconOnlyTab) {
             RequestNativeDockTabFillWidth(observation.window);
         }
-        auto captured = CapturePaneResult(observation.window, desc.scrollOwner, iconOnlyTab);
-        if (captured.IsErr()) {
-            ImGui::End();
-            detail::PopNativeDockStyle(observation.nativeStyle);
-            observation.nativeStylePushed = false;
-            auto closed = context.CloseSemanticScope(semanticScope.Unwrap(),
-                                                     DguiSemanticScopeKind::DockPane, true);
-            if (closed.IsErr()) {
-                return Result<DguiDockPaneScope>::Err(std::move(closed).TakeError());
-            }
-            return Result<DguiDockPaneScope>::Err(std::move(captured).TakeError());
-        }
-        observation.result = captured.Unwrap();
+        observation.result =
+            CapturePaneResult(observation.window, desc.scrollOwner, iconOnlyTab, sizeConstraints);
         observation.result.visible = beginVisible && observation.result.visible;
+        if (!observation.result.visible) {
+            observation.result.presentation = DguiDockPanePresentationState::Hidden;
+        }
         observation.result.closeRequested = nativeOpen == &floatingOpen && !floatingOpen;
         if (desc.iconRole.has_value()) {
             auto iconDraw =
@@ -1278,25 +1318,25 @@ auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial
     Result<DguiDockPaneResult> result = Result<DguiDockPaneResult>::Ok(observation->result);
     if (observation->nativeEndRequired) {
         const bool closeRequested = observation->result.closeRequested;
-        auto captured = CapturePaneResult(ImGui::GetCurrentWindowRead(), observation->scrollOwner,
-                                          observation->fillDockNodeTab);
+        auto captured =
+            CapturePaneResult(ImGui::GetCurrentWindowRead(), observation->scrollOwner,
+                              observation->fillDockNodeTab, observation->sizeConstraints);
         ImGui::End();
         observation->nativeEndRequired = false;
         if (observation->nativeStylePushed) {
             detail::PopNativeDockStyle(observation->nativeStyle);
             observation->nativeStylePushed = false;
         }
-        if (captured.IsErr()) {
-            result = Result<DguiDockPaneResult>::Err(std::move(captured).TakeError());
-        } else {
-            observation->result = captured.Unwrap();
-            observation->result.visible = observation->beginVisible && observation->result.visible;
-            observation->result.closeRequested = closeRequested;
-            observation->nativeNode =
-                observation->window->DockNode != nullptr ? observation->window->DockNode->ID : 0;
-            observation->dockOrder = observation->window->DockOrder;
-            result = Result<DguiDockPaneResult>::Ok(observation->result);
+        observation->result = captured;
+        observation->result.visible = observation->beginVisible && observation->result.visible;
+        if (!observation->result.visible) {
+            observation->result.presentation = DguiDockPanePresentationState::Hidden;
         }
+        observation->result.closeRequested = closeRequested;
+        observation->nativeNode =
+            observation->window->DockNode != nullptr ? observation->window->DockNode->ID : 0;
+        observation->dockOrder = observation->window->DockOrder;
+        result = Result<DguiDockPaneResult>::Ok(observation->result);
     }
     auto closed = impl_->activeContext->CloseSemanticScope(impl_->activePaneScopeId,
                                                            DguiSemanticScopeKind::DockPane, true);
@@ -1306,6 +1346,38 @@ auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial
         return Result<DguiDockPaneResult>::Err(std::move(closed).TakeError());
     }
     return result;
+}
+
+void DguiDockRuntime::AbortPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial) noexcept {
+    if (!impl_ || !impl_->activeHost.has_value() || !impl_->activePane.has_value() ||
+        *impl_->activePane != pane || impl_->activeHostFrameSerial != hostFrameSerial) {
+        if (impl_) {
+            impl_->RecordCleanupFailure(
+                DockError<void>(ErrorCode::InvalidState,
+                                "DGUI dock pane rollback does not match the active runtime scope"));
+        }
+        return;
+    }
+
+    const auto hostRecord = impl_->hosts.find(*impl_->activeHost);
+    NativePaneObservation* observation =
+        hostRecord != impl_->hosts.end() ? FindObservation(hostRecord->second, pane) : nullptr;
+    if (observation != nullptr && ImGui::GetCurrentContext() != nullptr) {
+        if (observation->nativeEndRequired) {
+            ImGui::End();
+            observation->nativeEndRequired = false;
+        }
+        if (observation->nativeStylePushed) {
+            detail::PopNativeDockStyle(observation->nativeStyle);
+            observation->nativeStylePushed = false;
+        }
+    }
+    if (impl_->activeContext != nullptr) {
+        impl_->RecordCleanupFailure(impl_->activeContext->CloseSemanticScope(
+            impl_->activePaneScopeId, DguiSemanticScopeKind::DockPane, true));
+    }
+    impl_->activePane.reset();
+    impl_->activePaneScopeId = 0;
 }
 
 auto DguiDockRuntime::EndHost(DguiDockHostId host, std::uint64_t hostFrameSerial) -> Result<void> {
@@ -1344,16 +1416,44 @@ auto DguiDockRuntime::EndHost(DguiDockHostId host, std::uint64_t hostFrameSerial
         return Result<void>::Err(std::move(extracted).TakeError());
     }
 
+    if (!extracted.Unwrap().has_value()) {
+        return Result<void>::Ok();
+    }
+    auto stableTopology = std::move(*extracted.Unwrap());
+
     const auto& previous =
         record.lastSnapshot.has_value() ? *record.lastSnapshot : record.frameInput;
-    auto events = DiffDguiDockTopology(previous, extracted.Unwrap());
+    auto events = DiffDguiDockTopology(previous, stableTopology);
     if (events.IsErr()) {
         return Result<void>::Err(std::move(events).TakeError());
     }
     record.pendingEvents.insert(record.pendingEvents.end(), events.Unwrap().begin(),
                                 events.Unwrap().end());
-    record.lastSnapshot = std::move(extracted).Unwrap();
+    record.lastSnapshot = std::move(stableTopology);
     return Result<void>::Ok();
+}
+
+void DguiDockRuntime::AbortHost(DguiDockHostId host, std::uint64_t hostFrameSerial) noexcept {
+    if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != host ||
+        impl_->activeHostFrameSerial != hostFrameSerial) {
+        if (impl_) {
+            impl_->RecordCleanupFailure(
+                DockError<void>(ErrorCode::InvalidState,
+                                "DGUI dock host rollback does not match the active runtime scope"));
+        }
+        return;
+    }
+    if (impl_->activePane.has_value()) {
+        AbortPane(*impl_->activePane, hostFrameSerial);
+    }
+    if (impl_->activeContext != nullptr) {
+        impl_->RecordCleanupFailure(impl_->activeContext->CloseSemanticScope(
+            impl_->activeHostScopeId, DguiSemanticScopeKind::DockHost, false));
+    }
+    impl_->activeHost.reset();
+    impl_->activeContext = nullptr;
+    impl_->activeHostFrameSerial = 0;
+    impl_->activeHostScopeId = 0;
 }
 
 auto DguiDockRuntime::Topology(DguiDockHostId host) const -> Result<DguiDockTopologySnapshot> {

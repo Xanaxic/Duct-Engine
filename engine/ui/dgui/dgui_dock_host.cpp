@@ -3,17 +3,11 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_dock_runtime.h"
 
-#include <exception>
-
 namespace duct::dgui {
 
 DguiDockHostScope::~DguiDockHostScope() {
-    if (!active_) {
-        return;
-    }
-    auto ended = End();
-    if (ended.IsErr()) {
-        std::terminate();
+    if (active_ && runtime_ != nullptr) {
+        runtime_->AbortHost(host_, hostFrameSerial_);
     }
 }
 
@@ -30,11 +24,8 @@ auto DguiDockHostScope::operator=(DguiDockHostScope&& other) noexcept -> DguiDoc
     if (this == &other) {
         return *this;
     }
-    if (active_) {
-        auto ended = End();
-        if (ended.IsErr()) {
-            std::terminate();
-        }
+    if (active_ && runtime_ != nullptr) {
+        runtime_->AbortHost(host_, hostFrameSerial_);
     }
     runtime_ = other.runtime_;
     host_ = other.host_;

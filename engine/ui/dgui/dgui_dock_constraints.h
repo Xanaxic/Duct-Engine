@@ -38,6 +38,16 @@ ValidateDguiDockNodeSizeConstraints(const DguiDockNodeSizeConstraints& constrain
                                                            float dockingSeparatorSize)
     -> Result<std::vector<DguiDockSplitConstraint>>;
 
+/// Resolve the common native window constraints for every tab in one semantic leaf.
+///
+/// A dock leaf is one native resizable region, so all of its tabs must submit the same aggregate
+/// limits to the native docking host. Minimums are unioned by taking the largest requirement;
+/// maximums are intersected. If an arbitrary tab merge creates an empty intersection, the minimum
+/// wins and the maximum contracts to that minimum. Invalid static topology still returns Err.
+[[nodiscard]] auto ResolveDguiDockLeafSizeConstraints(const DguiDockTopologySnapshot& topology,
+                                                      DguiDockSemanticNodeId leaf)
+    -> Result<DguiDockPaneSizeConstraints>;
+
 /// Resolve nominal split limits against the current available extent.
 ///
 /// Geometry is a total function: negative or non-finite transient extent is treated as zero. When
