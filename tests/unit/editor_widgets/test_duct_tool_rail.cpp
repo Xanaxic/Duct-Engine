@@ -84,9 +84,9 @@ struct ToolRailFixture {
     [[nodiscard]] auto Style() const -> duct::editor_widgets::DuctToolRailStyle {
         const auto* tokens = store.Current();
         EXPECT_NE(tokens, nullptr);
-        const auto body = tokens->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Ui)];
+        const auto body = tokens->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Body)];
         const auto annotation =
-            tokens->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Small)];
+            tokens->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Annotation)];
         return duct::editor_widgets::DuctToolRailStyle{
             .bodyFont = body,
             .annotationFont = annotation,

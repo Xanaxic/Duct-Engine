@@ -448,9 +448,9 @@ auto DguiFrame::DrawMainViewportResizePresentation(
                                  "DguiFrame resize presentation requires closed window scopes",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (desc.label.empty() || !std::isfinite(desc.fontSizePx) || desc.fontSizePx <= 0.0F) {
+    if (desc.label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiFrame resize presentation requires a label and font size",
+                                 "DguiFrame resize presentation requires a label",
                                  duct::ErrorSubsystem::Editor);
     }
     if ((desc.backgroundColor & 0xFF000000U) != 0xFF000000U) {
@@ -480,7 +480,7 @@ auto DguiFrame::DrawMainViewportResizePresentation(
                                  "DguiFrame resize presentation requires a theme store",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto fontBinding = ui_theme::TryFont(*ui->theme, ui_theme::UiFontRole::Heading);
+    auto fontBinding = ui_theme::TryFont(*ui->theme, ui_theme::UiFontRole::ResizePresentation);
     if (fontBinding.IsErr()) {
         return Result<void>::Err(std::move(fontBinding).TakeError());
     }
@@ -493,8 +493,9 @@ auto DguiFrame::DrawMainViewportResizePresentation(
     const char* textBegin = desc.label.data();
     const char* textEnd = textBegin + desc.label.size();
     ImFont* font = nativeFont.Unwrap();
-    const ImVec2 textSize = font->CalcTextSizeA(desc.fontSizePx, std::numeric_limits<float>::max(),
-                                                0.0F, textBegin, textEnd);
+    const float fontSizePx = fontBinding.Unwrap().sizePx;
+    const ImVec2 textSize = font->CalcTextSizeA(fontSizePx, std::numeric_limits<float>::max(), 0.0F,
+                                                textBegin, textEnd);
     const ImVec2 textPosition{
         viewport->Pos.x + (viewport->Size.x - textSize.x) * 0.5F,
         viewport->Pos.y + (viewport->Size.y - textSize.y) * 0.5F,
@@ -504,7 +505,7 @@ auto DguiFrame::DrawMainViewportResizePresentation(
         viewport->Pos,
         ImVec2{viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y},
         static_cast<ImU32>(desc.backgroundColor));
-    foreground->AddText(font, desc.fontSizePx, textPosition, static_cast<ImU32>(desc.labelColor),
+    foreground->AddText(font, fontSizePx, textPosition, static_cast<ImU32>(desc.labelColor),
                         textBegin, textEnd);
     return Result<void>::Ok();
 }

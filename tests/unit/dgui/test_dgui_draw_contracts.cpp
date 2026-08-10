@@ -202,8 +202,7 @@ TEST(DguiDrawContracts, InvalidContextReturnsErr) {
 
 TEST(DguiDrawContracts, MainViewportResizePresentationRequiresActiveFrame) {
     auto result = duct::dgui::DguiFrame{}.DrawMainViewportResizePresentation(
-        duct::dgui::DguiMainViewportResizePresentationDesc{.label = "Resizing...",
-                                                           .fontSizePx = 16.0F});
+        duct::dgui::DguiMainViewportResizePresentationDesc{.label = "Resizing..."});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);
@@ -246,7 +245,7 @@ TEST(DguiDrawContracts, MainViewportResizePresentationRejectsTransparentBackgrou
     auto frame = std::move(frameResult).Unwrap();
     auto result =
         frame.DrawMainViewportResizePresentation(duct::dgui::DguiMainViewportResizePresentationDesc{
-            .label = "Resizing...", .backgroundColor = 0x00131313U, .fontSizePx = 16.0F});
+            .label = "Resizing...", .backgroundColor = 0x00131313U});
     auto aborted = frame.Abort();
     ImGui::EndFrame();
 
@@ -278,7 +277,6 @@ TEST(DguiDrawContracts, MainViewportResizePresentationUsesForegroundDrawList) {
             .label = "Resizing...",
             .backgroundColor = IM_COL32(19, 19, 18, 255),
             .labelColor = IM_COL32(214, 214, 210, 255),
-            .fontSizePx = 16.0F,
         });
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -313,9 +311,8 @@ TEST(DguiDrawContracts, MainViewportResizePresentationRejectsOpenDguiWindowScope
     ASSERT_TRUE(scopeResult.IsOk()) << scopeResult.GetError().Message();
     auto scope = std::move(scopeResult).Unwrap();
 
-    auto result =
-        frame.DrawMainViewportResizePresentation(duct::dgui::DguiMainViewportResizePresentationDesc{
-            .label = "Resizing...", .fontSizePx = 16.0F});
+    auto result = frame.DrawMainViewportResizePresentation(
+        duct::dgui::DguiMainViewportResizePresentationDesc{.label = "Resizing..."});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);
@@ -603,6 +600,38 @@ TEST(DguiDrawContracts, CanvasBindsActiveFrameSerial) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, CanvasAndControlsUseTheImmutableFrameScaleProjection) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+    draw.Unwrap().scale = {
+        .framebufferScale = 1.5F,
+        .userScale = 1.0F,
+        .fontRasterScale = 1.5F,
+    };
+    ImGui::GetIO().DisplayFramebufferScale = ImVec2{2.0F, 2.0F};
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvas = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvas.IsOk()) << canvas.GetError().Message();
+    auto controlScale = duct::dgui::CurrentFramebufferScale(frame.Context());
+    ASSERT_TRUE(controlScale.IsOk()) << controlScale.GetError().Message();
+
+    EXPECT_FLOAT_EQ(canvas.Unwrap().FramebufferScale(), 1.5F);
+    EXPECT_FLOAT_EQ(controlScale.Unwrap(), 1.5F);
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, ForegroundCanvasRoutesDrawsAndRejectsInteraction) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -818,13 +847,18 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                     .AddText(duct::ui_theme::UiFontBinding{}, duct::dgui::DguiVec2{1.0F, 1.0F},
                              0xFFFFFFFFU, "bad font")
                     .IsErr());
-    auto measuredAtExplicitSize = canvas.MeasureText(font, 11.0F, "explicit draw size");
-    ASSERT_TRUE(measuredAtExplicitSize.IsOk()) << measuredAtExplicitSize.GetError().Message();
-    EXPECT_GT(measuredAtExplicitSize.Unwrap().x, 0.0F);
+    auto measuredAtBindingSize = canvas.MeasureText(font, font.sizePx, "binding draw size");
+    ASSERT_TRUE(measuredAtBindingSize.IsOk()) << measuredAtBindingSize.GetError().Message();
+    EXPECT_GT(measuredAtBindingSize.Unwrap().x, 0.0F);
     EXPECT_TRUE(canvas
-                    .AddText(font, 11.0F, duct::dgui::DguiVec2{1.0F, 1.0F}, 0xFFFFFFFFU,
-                             "explicit draw size")
+                    .AddText(font, font.sizePx, duct::dgui::DguiVec2{1.0F, 1.0F}, 0xFFFFFFFFU,
+                             "binding draw size")
                     .IsOk());
+    EXPECT_TRUE(canvas.MeasureText(font, font.sizePx + 1.0F, "resampled draw size").IsErr());
+    EXPECT_TRUE(canvas
+                    .AddText(font, font.sizePx + 1.0F, duct::dgui::DguiVec2{1.0F, 1.0F},
+                             0xFFFFFFFFU, "resampled draw size")
+                    .IsErr());
     EXPECT_TRUE(canvas.MeasureText(font, 0.0F, "invalid draw size").IsErr());
     EXPECT_TRUE(
         canvas

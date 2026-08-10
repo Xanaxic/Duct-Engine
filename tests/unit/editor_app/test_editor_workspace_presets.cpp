@@ -172,7 +172,7 @@ TEST(EditorWorkspacePresets, SceneDefaultBuildsExactSemanticTreeAndCodeDerivedSi
     EXPECT_EQ(workArea->axis, duct::dgui::DguiDockSplitAxis::Vertical);
     EXPECT_EQ(workArea->firstChild, scene_preset_nodes::Main);
     EXPECT_EQ(workArea->secondChild, scene_preset_nodes::Bottom);
-    EXPECT_NEAR((1.0F - workArea->splitRatio) * 1200.0F, 300.0F, 0.01F);
+    EXPECT_NEAR((1.0F - workArea->splitRatio) * 1200.0F, 420.0F, 0.01F);
     EXPECT_EQ(main->firstChild, scene_preset_nodes::Toolbox);
     EXPECT_EQ(main->secondChild, scene_preset_nodes::Documents);
     EXPECT_NEAR(main->splitRatio * (2560.0F - 334.0F), 263.0F, 0.01F);
@@ -238,7 +238,7 @@ TEST(EditorWorkspacePresets, SceneConstraintsProjectEveryPaneMinimumThroughTheSe
     EXPECT_FLOAT_EQ(*main->first.maximum, main->first.minimum);
     EXPECT_FLOAT_EQ(main->second.minimum, 480.0F * 1.25F);
     EXPECT_FLOAT_EQ(workArea->first.minimum, 270.0F * 1.25F);
-    EXPECT_FLOAT_EQ(workArea->second.minimum, 160.0F * 1.25F);
+    EXPECT_FLOAT_EQ(workArea->second.minimum, 260.0F * 1.25F);
     ASSERT_TRUE(workArea->second.maximum.has_value());
     EXPECT_FLOAT_EQ(*workArea->second.maximum, 300.0F * 1.25F);
     EXPECT_FLOAT_EQ(rightStack->first.minimum, 180.0F * 1.25F);
@@ -251,7 +251,7 @@ TEST(EditorWorkspacePresets, SceneConstraintsProjectEveryPaneMinimumThroughTheSe
     ASSERT_NE(assetBrowser, nullptr);
     EXPECT_FLOAT_EQ(toolbox->sizeConstraints.width.minimum, 40.0F * 1.25F);
     EXPECT_FALSE(toolbox->sizeConstraints.width.maximum.has_value());
-    EXPECT_FLOAT_EQ(assetBrowser->sizeConstraints.height.minimum, 160.0F * 1.25F);
+    EXPECT_FLOAT_EQ(assetBrowser->sizeConstraints.height.minimum, 260.0F * 1.25F);
     EXPECT_FALSE(assetBrowser->sizeConstraints.height.maximum.has_value());
     const auto* toolboxNode = FindNode(model.Unwrap(), scene_preset_nodes::Toolbox);
     const auto* bottomNode = FindNode(model.Unwrap(), scene_preset_nodes::Bottom);

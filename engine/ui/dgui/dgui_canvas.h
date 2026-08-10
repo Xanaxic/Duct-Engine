@@ -107,7 +107,9 @@ class DguiCanvas final {
 
     [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
         -> Result<DguiVec2>;
-    [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, float drawSizePx,
+    // Compatibility assertion for bespoke surfaces that still carry an authored expected size.
+    // The expected size must match font.sizePx; DGUI never rescales a baked font binding.
+    [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
                                    std::string_view text) const -> Result<DguiVec2>;
     [[nodiscard]] auto FramebufferScale() const noexcept -> float;
     [[nodiscard]] auto CursorScreenPosition() const noexcept -> DguiVec2;
@@ -144,7 +146,7 @@ class DguiCanvas final {
         -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
                                DguiColor color, std::string_view text) -> Result<void>;
-    [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, float drawSizePx,
+    [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
                                DguiVec2 position, DguiColor color, std::string_view text)
         -> Result<void>;
     [[nodiscard]] auto AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position,

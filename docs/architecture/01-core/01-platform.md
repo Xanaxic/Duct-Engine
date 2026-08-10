@@ -161,8 +161,9 @@ non-interactive suppression，不得伪装成交互拖边。产品发起的异�
 `WindowChromeCapabilities::interactiveResizePresentationOwner` 是 resize presentation 的 exactly-once
 合同：Win32 custom chrome 由 Platform native child overlay 呈现，SDL Linux custom chrome 由 Product UI
 在正常帧中呈现；native decorated window 仍由 Platform/desktop 负责。两种 custom executor 共用
-`kInteractiveResizeBackground`、`kInteractiveResizeLabelColor`、`kInteractiveResizeLabelLogicalSize` 和
-`kInteractiveResizeLabel`，产品层不得再按平台宏复制颜色、字号或文案。
+`kInteractiveResizeBackground`、`kInteractiveResizeLabelColor` 和 `kInteractiveResizeLabel`；Product UI
+通过 theme `ResizePresentation` role 消费与 `kInteractiveResizeLabelLogicalSize` 相同的 16px 已烘焙
+binding，产品层不得再按平台宏复制颜色、字号或文案，也不得重采样其他 font role。
 
 Win32 API 失败在调用点立即捕获 `GetLastError()`，DWM/COM 失败保留原始 `HRESULT`；两者通过
 Platform-local error factory 写入 `NativeErrorCode`，不得在后续清理调用之后重新读取或只拼进

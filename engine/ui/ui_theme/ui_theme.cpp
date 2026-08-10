@@ -226,6 +226,7 @@ auto MakeEditorGraphiteSource() -> UiThemeSourceTokens {
     tokens.fonts[static_cast<std::size_t>(F::Ui)] = {"Inter", "Regular", 19.0F};
     tokens.fonts[static_cast<std::size_t>(F::Small)] = {"Inter", "Regular", 14.0F};
     tokens.fonts[static_cast<std::size_t>(F::Mono)] = {"JetBrains Mono", "Regular", 13.0F};
+    tokens.fonts[static_cast<std::size_t>(F::ResizePresentation)] = {"Inter", "Medium", 16.0F};
     tokens.fonts[static_cast<std::size_t>(F::ChromeTitle)] = {"Inter", "Regular", 13.0F};
     tokens.fonts[static_cast<std::size_t>(F::PanelTitle)] = {"Inter", "Regular", 12.0F};
     tokens.fonts[static_cast<std::size_t>(F::PanelTitleStrong)] = {"Inter", "SemiBold", 12.0F};

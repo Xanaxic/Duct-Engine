@@ -29,8 +29,7 @@ class EditorInteractiveResizeController final {
     void HandleEvent(const platform::Event& event) noexcept;
     [[nodiscard]] auto OnFramebufferResized(std::uint32_t width, std::uint32_t height)
         -> Result<void>;
-    [[nodiscard]] auto DrawPresentation(dgui::DguiFrame& frame, float dpiScale) const
-        -> Result<void>;
+    [[nodiscard]] auto DrawPresentation(dgui::DguiFrame& frame) const -> Result<void>;
     void NotifyPresentSucceeded(std::uint32_t width, std::uint32_t height) noexcept;
     void Cancel() noexcept;
 

@@ -73,10 +73,12 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   伪装成业务 intent。
 - Canvas 的绘制层由 `DguiCanvasLayer` 显式声明：`Window` 允许绘制与 hit-target，`Foreground`
   只允许绘制。clip scope 必须在创建它的同一绘制层闭合；产品层不得取得或切换 native draw list。
-- Canvas text primitive 将 opaque font binding 与本次 draw size 分开表达，使 DPI 已解析的字体资源
-  可以在 bespoke surface 的独立逻辑坐标缩放中保持批准过的字形尺寸，而不伪造或改写 font binding；
-  DGUI 在 native draw boundary 按当前 framebuffer scale 把文字基线吸附到物理像素，surface 不得先按
-  逻辑整数取整，否则 125% / 150% DPI 会把文字重新推回子像素位置。
+- Canvas text primitive 以 `UiFontBinding::sizePx` 作为唯一实际逻辑字号；surface 不得把同一个
+  opaque font handle 以另一个字号重采样。保留的 expected-size overload 只用于验证 surface 的局部
+  metric 与 binding 相等，不相等时返回 `InvalidData`，不会缩放绘制；
+  DGUI 在 native draw boundary 只使用当前 `UiDrawContext::scale.framebufferScale` 把文字基线吸附到
+  物理像素，禁止再次查询 native/global framebuffer scale。surface 不得先按逻辑整数取整，否则
+  125% / 150% DPI 会把文字重新推回子像素位置。
 - Canvas icon primitive 接受 typed `EditorIconRole` 与精确 packed tint，由 DGUI 在 native boundary
   内按 framebuffer scale × user scale 选择 icon 密度档，并按 framebuffer scale 把目标矩形吸附到物理像素；上层
   不得固定查询 1x variant，也不得再次取得 raw texture id 来重画同一图标。
@@ -102,8 +104,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   size、scroll position 与 style minimum grab size，不由产品层估算。probe 不拥有跨帧状态，未绘制的
   target 通过 query 返回显式错误；产品 interaction 仍只走正常 DGUI input path。
 - `DguiFrame::DrawMainViewportResizePresentation()` 是全 client viewport、foreground z-order 的实色
-  resize presentation seam。它接受 Duct-owned label/color/font-size 描述，要求 opaque background，
-  使用 theme 的 heading font，并要求 active frame、有效 main viewport 且所有 DGUI window scopes 已
+  resize presentation seam。它接受 Duct-owned label/color 描述，要求 opaque background，
+  使用 theme 的 `ResizePresentation` font binding 及其逻辑字号，并要求 active frame、有效 main viewport 且所有 DGUI window scopes 已
   关闭；它不拥有 resize 状态、事件分类、
   平台选择或产品 workflow。当前正式消费者是 Linux SDL custom chrome 下的 `EditorProductUiHost`。
 - DGUI public headers 只暴露 Duct-owned types；native headers 仅允许出现在 `duct_dgui` private

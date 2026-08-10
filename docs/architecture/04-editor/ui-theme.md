@@ -42,6 +42,8 @@ standards:
 - `MakeEditorGraphiteSource()` 是字体 family/style/size 的唯一 authoring owner；backend font atlas
   从同一 source 枚举并烘焙资产。Project Manager、Editor style sheet、pane 和 widget 只能引用
   `UiFontRole`，不得持有 resolver、创建私有 `UiFontSpec` 或覆写 binding size。
+- `ResizePresentation` role 为 Product UI resize overlay 提供独立的 16px atlas binding，避免把
+  `Heading` binding 重采样到平台约定的 resize label 尺寸。
 - `UiThemeRuntimeStore` 只拥有当前运行时 token；`Reset()` 不触碰 backend/native style。
 - `generated/editor_icon_roles.generated.h` 的 role namespace 是 `ui_theme`，生成来源和
   hash 由 `tools/ui_icon_atlas/build_editor_icon_atlas.py` 校验。

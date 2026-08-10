@@ -123,6 +123,7 @@ enum class UiFontRole {
     Ui,
     Small,
     Mono,
+    ResizePresentation,
     ChromeTitle,
     PanelTitle,
     PanelTitleStrong,

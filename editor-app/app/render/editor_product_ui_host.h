@@ -23,6 +23,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace duct::frame_graph {
@@ -39,6 +40,11 @@ class RHIDevice;
 } // namespace duct::rhi
 
 namespace duct::editor {
+
+[[nodiscard]] auto
+ResolveEditorFramebufferScale(std::pair<std::uint32_t, std::uint32_t> logicalSize,
+                              std::pair<std::uint32_t, std::uint32_t> framebufferSize)
+    -> Result<float>;
 
 enum class EditorUiHostState : std::uint8_t {
     Cold,

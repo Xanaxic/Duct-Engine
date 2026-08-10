@@ -90,6 +90,15 @@ Asset Browser Filter 是带状态的过滤命令入口，不是普通下拉选�
 - 选择 `All assets` 是清除过滤的唯一菜单动作；不得再增加独立文本 `x` 清除按钮；
 - Asset Browser Sort 仍使用普通下拉选择框，Filter 的图标入口不得扩散到 Sort。
 
+## Editor 工作托盘默认高度
+
+Scene Workspace 的 Asset Browser / Console / Output Log 共用底部工作托盘。默认打开 Asset Browser
+时，托盘使用 `420` logical px 的首选高度；Asset Browser 的最小高度为 `260` logical px。两者随
+用户 UI Scale 缩放，用户仍可通过 splitter 在约束范围内调整高度。
+
+字体和图标的物理像素吸附只消费当前 UI generation 的 `UiScaleEnvironment`；surface 不得再次从
+native UI 全局状态查询 framebuffer scale，也不得建立局部 DPI policy。
+
 ## 动作按钮
 
 动作语义与绘制方式是两件事。V2 统一“这个动作是什么”，不把 Project Manager、Asset Browser、

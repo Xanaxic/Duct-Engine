@@ -30,7 +30,7 @@ struct Rect {
 constexpr float kEditorShellPrimaryDividerX = 167.0F;
 constexpr float kEditorShellPrimaryContentX = 177.0F;
 constexpr float kFontLabel = 12.0F;
-constexpr float kFontAnnotation = 11.0F;
+constexpr float kFontBody = 11.0F;
 constexpr float kCommandButtonRounding = 1.5F;
 
 [[nodiscard]] auto ToRect(const dgui::DguiRect& rect) noexcept -> Rect {
@@ -151,8 +151,8 @@ constexpr float kCommandButtonRounding = 1.5F;
         desc.rect.max.x <= desc.rect.min.x || desc.rect.max.y <= desc.rect.min.y ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !desc.fonts.label.handle.IsValid() || !std::isfinite(desc.fonts.label.sizePx) ||
-        desc.fonts.label.sizePx <= 0.0F || !desc.fonts.annotation.handle.IsValid() ||
-        !std::isfinite(desc.fonts.annotation.sizePx) || desc.fonts.annotation.sizePx <= 0.0F ||
+        desc.fonts.label.sizePx <= 0.0F || !desc.fonts.body.handle.IsValid() ||
+        !std::isfinite(desc.fonts.body.sizePx) || desc.fonts.body.sizePx <= 0.0F ||
         static_cast<std::uint8_t>(desc.model.activePage) >
             static_cast<std::uint8_t>(EditorWorkspacePage::Profiler) ||
         static_cast<std::uint8_t>(desc.model.buildConfiguration) >
@@ -543,10 +543,10 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                     return Result<EditorGlobalToolbarResult>::Err(std::move(closed).TakeError());
                 }
             }
-            auto label = DrawLabel(canvas, desc.fonts.annotation, row, kDebugConfigurations[index],
+            auto label = DrawLabel(canvas, desc.fonts.body, row, kDebugConfigurations[index],
                                    selected ? desc.style.accent
                                             : (hovered ? desc.style.text : desc.style.secondary),
-                                   kFontAnnotation, desc.uiScale, 12.0F);
+                                   kFontBody, desc.uiScale, 12.0F);
             if (label.IsErr()) {
                 return Result<EditorGlobalToolbarResult>::Err(std::move(label).TakeError());
             }
@@ -568,9 +568,9 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
         if (dot.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(dot).TakeError());
         }
-        auto label = DrawLabel(canvas, desc.fonts.annotation,
+        auto label = DrawLabel(canvas, desc.fonts.body,
                                {statusX + scaled(11.0F), toolbar.y, scaled(84.0F), toolbar.height},
-                               "RUNNING", desc.style.success, kFontAnnotation, desc.uiScale, 0.0F);
+                               "RUNNING", desc.style.success, kFontBody, desc.uiScale, 0.0F);
         if (label.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(label).TakeError());
         }
@@ -678,10 +678,10 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                     return Result<EditorGlobalToolbarResult>::Err(std::move(closed).TakeError());
                 }
             }
-            auto label = DrawLabel(canvas, desc.fonts.annotation, row, kScaleLabels[index],
+            auto label = DrawLabel(canvas, desc.fonts.body, row, kScaleLabels[index],
                                    selected ? desc.style.accent
                                             : (hovered ? desc.style.text : desc.style.secondary),
-                                   kFontAnnotation, desc.uiScale, 12.0F);
+                                   kFontBody, desc.uiScale, 12.0F);
             if (label.IsErr()) {
                 return Result<EditorGlobalToolbarResult>::Err(std::move(label).TakeError());
             }

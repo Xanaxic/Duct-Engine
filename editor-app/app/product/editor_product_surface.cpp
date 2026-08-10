@@ -174,7 +174,7 @@ struct ProductDockState {
     std::uint64_t topologyRevision = 1;
     bool presetDirty = true;
     bool appliedWorkTrayOpen = true;
-    float rememberedWorkTrayHeight = 300.0F;
+    float rememberedWorkTrayHeight = 0.0F;
 };
 
 struct PendingProductFrame {
@@ -372,6 +372,9 @@ class ProductDocking final {
                         EditorPaneRuntime::Create(std::move(catalog), std::move(paneState)));
         DUCT_TRY_ASSIGN(auto workspaces, EditorWorkspaceRuntime::Create(document.workspaceRuntime));
         ProductDockState dockState;
+        DUCT_TRY_ASSIGN(auto assetBrowserDefinition,
+                        panes.Catalog().Definition(EditorPaneKind::AssetBrowser));
+        dockState.rememberedWorkTrayHeight = assetBrowserDefinition.get().preferredExtent.height;
         const auto toolbox = std::ranges::find_if(panes.State().panes, [](const auto& pane) {
             return pane.kind == EditorPaneKind::Toolbox;
         });
@@ -1787,7 +1790,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                        .saveDocumentAvailable = desc.domain->DocumentController().CanSaveSceneNow(),
                        .undoAvailable = desc.domain->EditContext().commandStack.CanUndo(),
                        .redoAvailable = desc.domain->EditContext().commandStack.CanRedo()},
-             .fonts = {.label = typography.panelTitle, .annotation = typography.annotation},
+             .fonts = {.label = typography.panelTitle, .body = typography.body},
              .style = {.background = palette.panel,
                        .raisedHover = palette.raisedHover,
                        .inset = palette.inset,

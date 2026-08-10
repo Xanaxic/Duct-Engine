@@ -37,13 +37,13 @@ TEST(EditorUiScalePolicy, WindowMinimumTracksUserScale) {
     ASSERT_TRUE(scale125.IsOk()) << scale125.GetError().Message();
     ASSERT_TRUE(scale150.IsOk()) << scale150.GetError().Message();
     EXPECT_EQ(autoScale.Unwrap().minimumWidth, 960U);
-    EXPECT_EQ(autoScale.Unwrap().minimumHeight, 640U);
+    EXPECT_EQ(autoScale.Unwrap().minimumHeight, 680U);
     EXPECT_EQ(scale100.Unwrap().minimumWidth, autoScale.Unwrap().minimumWidth);
     EXPECT_EQ(scale100.Unwrap().minimumHeight, autoScale.Unwrap().minimumHeight);
     EXPECT_EQ(scale125.Unwrap().minimumWidth, 1200U);
-    EXPECT_EQ(scale125.Unwrap().minimumHeight, 800U);
+    EXPECT_EQ(scale125.Unwrap().minimumHeight, 850U);
     EXPECT_EQ(scale150.Unwrap().minimumWidth, 1440U);
-    EXPECT_EQ(scale150.Unwrap().minimumHeight, 960U);
+    EXPECT_EQ(scale150.Unwrap().minimumHeight, 1020U);
     EXPECT_EQ(autoScale.Unwrap().workAreaPolicy,
               duct::platform::WindowWorkAreaPolicy::KeepAccessible);
 }

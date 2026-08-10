@@ -49,7 +49,7 @@ struct EditorGlobalToolbarModel {
 
 struct EditorGlobalToolbarFonts {
     ui_theme::UiFontBinding label{};
-    ui_theme::UiFontBinding annotation{};
+    ui_theme::UiFontBinding body{};
 };
 
 struct EditorGlobalToolbarStyle {

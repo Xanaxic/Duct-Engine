@@ -74,8 +74,9 @@ struct InspectorFixture {
         const auto* current = theme.Current();
         EXPECT_NE(current, nullptr);
         fonts = {
-            .body = current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Ui)],
-            .panelTitle = current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Ui)],
+            .body = current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Body)],
+            .panelTitle =
+                current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::PanelTitle)],
         };
     }
 };

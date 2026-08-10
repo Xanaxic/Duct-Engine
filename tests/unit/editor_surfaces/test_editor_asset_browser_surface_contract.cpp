@@ -101,9 +101,9 @@ struct AssetBrowserFixture {
         const auto* current = theme.Current();
         EXPECT_NE(current, nullptr);
         fonts = {
-            .body = current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Ui)],
+            .body = current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Body)],
             .annotation =
-                current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Small)],
+                current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Annotation)],
         };
     }
 };

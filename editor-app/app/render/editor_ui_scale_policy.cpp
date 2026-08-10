@@ -29,7 +29,7 @@ auto ResolveEditorWindowSizeConstraints(EditorUiScaleChoice choice)
     }
 
     constexpr std::uint32_t kBaseMinimumWidth = 960;
-    constexpr std::uint32_t kBaseMinimumHeight = 640;
+    constexpr std::uint32_t kBaseMinimumHeight = 680;
     const float userScale = scale.Unwrap();
     return Result<platform::WindowSizeConstraints>::Ok(platform::WindowSizeConstraints{
         .minimumWidth = static_cast<std::uint32_t>(std::lround(kBaseMinimumWidth * userScale)),

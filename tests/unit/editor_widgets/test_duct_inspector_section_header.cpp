@@ -71,7 +71,7 @@ struct InspectorHeaderFixture {
         ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
         const auto* current = theme.Current();
         EXPECT_NE(current, nullptr);
-        font = current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Ui)];
+        font = current->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::PanelTitle)];
     }
 };
 

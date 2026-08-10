@@ -369,7 +369,7 @@ auto CurrentFramebufferScale(const DguiContext& context) -> Result<float> {
     auto valid = ValidateContext(context, false);
     if (valid.IsErr())
         return Result<float>::Err(std::move(valid).TakeError());
-    const float scale = ImGui::GetIO().DisplayFramebufferScale.x;
+    const float scale = context.Ui()->scale.framebufferScale;
     if (!std::isfinite(scale) || scale <= 0.0F) {
         return Result<float>::Err(ErrorCode::InvalidData,
                                   "DGUI framebuffer scale must be positive and finite",
@@ -1422,9 +1422,9 @@ auto KeyPressed(const DguiContext& context, DguiKey key, bool repeat)
         nativeKey = ImGuiKey_Insert;
         break;
     case DguiKey::Enter:
-        return Result<DguiKeyPressResult>::Ok(DguiKeyPressResult{
-            .pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, repeat) ||
-                       ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, repeat)});
+        return Result<DguiKeyPressResult>::Ok(
+            DguiKeyPressResult{.pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, repeat) ||
+                                          ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, repeat)});
     case DguiKey::Tab:
         nativeKey = ImGuiKey_Tab;
         break;

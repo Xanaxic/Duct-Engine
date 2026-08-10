@@ -1,3 +1,4 @@
+#include "engine/platform/window_chrome.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
@@ -64,6 +65,8 @@ TEST(UiTheme, EditorSourceUsesTheFormalSurfaceRamp) {
     EXPECT_FLOAT_EQ(source.metrics[static_cast<std::size_t>(UiMetricRole::ControlHeight)], 32.0F);
     EXPECT_EQ(source.fonts[static_cast<std::size_t>(UiFontRole::Ui)].family, "Inter");
     EXPECT_FLOAT_EQ(source.fonts[static_cast<std::size_t>(UiFontRole::Ui)].sizePx, 19.0F);
+    EXPECT_FLOAT_EQ(source.fonts[static_cast<std::size_t>(UiFontRole::ResizePresentation)].sizePx,
+                    duct::platform::kInteractiveResizeLabelLogicalSize);
 }
 
 TEST(UiTheme, EditorSourceKeepsSelectionAndScrollbarsNeutral) {

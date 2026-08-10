@@ -26,6 +26,9 @@ raster `UiIconRegistry`、UI texture policy 和 backend-owned icon/texture snaps
 `UiFontBinding` role，不能自行请求字号或接触 native atlas。runtime 不创建 native context、不运行
 frame loop、不拥有 GPU texture 生命周期，也不决定产品页面或 workflow。
 
+DGUI 始终使用 binding 携带的逻辑字号绘制；surface 传入的 expected size 只做一致性校验。局部常量
+与主题 role 尺寸不一致时必须显式失败，禁止通过 native font resampling 隐藏合同漂移。
+
 ## 依赖
 
 - `duct_core`：`Result`、错误码和数据类型。
@@ -41,9 +44,10 @@ frame loop、不拥有 GPU texture 生命周期，也不决定产品页面或 wo
   重复 role、零纹理句柄或不一致的预算返回 `Err`。
 - `CreateDrawContext()` 在 runtime 未初始化时返回 `Err`；成功值只借用 theme/icon/policy/
   icon/texture snapshot 与当前 scale environment，不能跨 frame 或跨 runtime 保存。
-- `UiScaleEnvironment` 同时记录 platform framebuffer scale、用户/accessibility scale 和二者乘积
+- `UiScaleEnvironment` 同时记录由 window framebuffer/logical extent 比值解析出的 framebuffer scale、用户/accessibility scale 和二者乘积
   font raster scale。逻辑布局只使用 user scale；字体 atlas 烘焙与图标 registry 都使用 composite
   font raster scale，图标从 manifest 的 1x / 2x SVG raster variants 中选择不低于目标密度的资源。
+  Display/content scale 不是 framebuffer scale，不能替代 extent 比值参与字体或图标采样。
 - `Reset()` 清空 runtime-owned 状态，不销毁 backend/native context、atlas 或 sampler。
 - `UiTextureHandle` 是 Duct-owned opaque packed handle；public runtime API 不暴露 `ImTextureID`。
 - `UiIconRegistry::Icon(EditorIconRole, rasterScale)` 只返回语义 role 对应密度档的 texture handle、
