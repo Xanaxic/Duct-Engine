@@ -74,7 +74,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - Canvas 的绘制层由 `DguiCanvasLayer` 显式声明：`Window` 允许绘制与 hit-target，`Foreground`
   只允许绘制。clip scope 必须在创建它的同一绘制层闭合；产品层不得取得或切换 native draw list。
 - Canvas text primitive 将 opaque font binding 与本次 draw size 分开表达，使 DPI 已解析的字体资源
-  可以在 bespoke surface 的独立逻辑坐标缩放中保持批准过的字形尺寸，而不伪造或改写 font binding。
+  可以在 bespoke surface 的独立逻辑坐标缩放中保持批准过的字形尺寸，而不伪造或改写 font binding；
+  DGUI 在 native draw boundary 按当前 framebuffer scale 把文字基线吸附到物理像素，surface 不得先按
+  逻辑整数取整，否则 125% / 150% DPI 会把文字重新推回子像素位置。
 - Canvas icon primitive 接受 typed `EditorIconRole` 与精确 packed tint，由 DGUI 在 native boundary
   内解析 icon registry、texture 和 UV；上层不得再次取得 raw texture id 来重画同一图标。
 - Canvas 的 filled ellipse、cubic Bezier 与 filled convex polygon primitive 接受 Duct-owned

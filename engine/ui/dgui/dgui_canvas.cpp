@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
@@ -570,6 +571,7 @@ auto DguiCanvas::AddText(const ui_theme::UiFontBinding& font, float drawSizePx, 
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas text size must be positive",
                                  duct::ErrorSubsystem::Editor);
     }
+    position = SnapToFramebufferPixelGrid(position, FramebufferScale());
     NativeDrawList(layer_)->AddText(resolved.Unwrap(), drawSizePx, ToImVec2(position), color,
                                     text.data(), text.data() + text.size());
     return Result<void>::Ok();

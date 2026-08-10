@@ -115,3 +115,16 @@ TEST(DguiLayout, PixelSnappingRoundsToNearestPixel) {
     EXPECT_FLOAT_EQ(rect.max.x, 11.0F);
     EXPECT_FLOAT_EQ(rect.max.y, 20.0F);
 }
+
+TEST(DguiLayout, FramebufferPixelSnappingPreservesFractionalLogicalCoordinates) {
+    EXPECT_FLOAT_EQ(duct::dgui::SnapToFramebufferPixel(10.1F, 1.25F), 10.4F);
+    EXPECT_FLOAT_EQ(duct::dgui::SnapToFramebufferPixel(10.6F, 1.25F), 10.4F);
+    EXPECT_NEAR(duct::dgui::SnapToFramebufferPixel(10.4F, 1.5F), 10.666666F, 0.00001F);
+    EXPECT_FLOAT_EQ(duct::dgui::SnapToFramebufferPixel(10.4F, 2.0F), 10.5F);
+
+    const auto position = duct::dgui::SnapToFramebufferPixelGrid({.x = 4.2F, .y = 7.7F}, 1.25F);
+    EXPECT_FLOAT_EQ(position.x, 4.0F);
+    EXPECT_FLOAT_EQ(position.y, 8.0F);
+
+    EXPECT_FLOAT_EQ(duct::dgui::SnapToFramebufferPixel(3.25F, 0.0F), 3.25F);
+}

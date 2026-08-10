@@ -86,8 +86,6 @@ constexpr float kEntryHeight = 46.0F;
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
                         dgui::DguiVec2 position, std::string_view value, dgui::DguiColor color,
                         float size) -> Result<void> {
-    position.x = std::round(position.x);
-    position.y = std::round(position.y);
     return context.canvas.AddText(font, Scaled(context, size), position, color, value);
 }
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,

@@ -384,11 +384,14 @@ auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole 
     }
 
     const auto resolved = binding.Unwrap();
-    const DguiRect snapped = SnapRectToPixelGrid(rect);
+    const float framebufferScale = ctx.Ui()->scale.framebufferScale;
+    const DguiRect snapped = SnapRectToFramebufferPixelGrid(rect, framebufferScale);
     const ScopedFontBinding scopedFont{resolved.nativeFont, resolved.binding.sizePx};
     const ImVec2 textSize = ImGui::CalcTextSize(text);
-    const float x = SnapToPixel(TextXForAlign(snapped, textSize, align));
-    const float y = SnapToPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F);
+    const float x =
+        SnapToFramebufferPixel(TextXForAlign(snapped, textSize, align), framebufferScale);
+    const float y = SnapToFramebufferPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F,
+                                           framebufferScale);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(ToImVec2(snapped.min), ToImVec2(snapped.max), true);
     drawList->AddText(ImVec2{x, y}, ToImColor(TextColor(ctx.Style(), role)), text);
@@ -420,12 +423,15 @@ auto DrawThemeTextClipped(const DguiContext& ctx, const DguiRect& rect,
     if (binding.IsErr()) {
         return Result<void>::Err(std::move(binding).TakeError());
     }
-    const DguiRect snapped = SnapRectToPixelGrid(rect);
+    const float framebufferScale = ctx.Ui()->scale.framebufferScale;
+    const DguiRect snapped = SnapRectToFramebufferPixelGrid(rect, framebufferScale);
     const auto resolved = binding.Unwrap();
     const ScopedFontBinding scopedFont{resolved.nativeFont, resolved.binding.sizePx};
     const ImVec2 textSize = ImGui::CalcTextSize(text);
-    const float x = SnapToPixel(TextXForAlign(snapped, textSize, align));
-    const float y = SnapToPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F);
+    const float x =
+        SnapToFramebufferPixel(TextXForAlign(snapped, textSize, align), framebufferScale);
+    const float y = SnapToFramebufferPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F,
+                                           framebufferScale);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(ToImVec2(snapped.min), ToImVec2(snapped.max), true);
     drawList->AddText(ImVec2{x, y}, ToImColor(color.Unwrap()), text);

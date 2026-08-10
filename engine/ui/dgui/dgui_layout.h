@@ -37,6 +37,11 @@ struct DguiRowColumns {
 
 [[nodiscard]] auto SnapToPixel(float value) noexcept -> float;
 [[nodiscard]] auto SnapRectToPixelGrid(DguiRect rect) noexcept -> DguiRect;
+[[nodiscard]] auto SnapToFramebufferPixel(float value, float framebufferScale) noexcept -> float;
+[[nodiscard]] auto SnapToFramebufferPixelGrid(DguiVec2 value, float framebufferScale) noexcept
+    -> DguiVec2;
+[[nodiscard]] auto SnapRectToFramebufferPixelGrid(DguiRect rect, float framebufferScale) noexcept
+    -> DguiRect;
 [[nodiscard]] auto Split3(const DguiSplit3Desc& desc) -> Result<DguiSplit3>;
 [[nodiscard]] auto RowColumns(const DguiRowColumnsDesc& desc) -> Result<DguiRowColumns>;
 

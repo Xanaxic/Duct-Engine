@@ -25,6 +25,27 @@ auto SnapRectToPixelGrid(DguiRect rect) noexcept -> DguiRect {
     };
 }
 
+auto SnapToFramebufferPixel(float value, float framebufferScale) noexcept -> float {
+    if (!std::isfinite(value) || !std::isfinite(framebufferScale) || framebufferScale <= 0.0F) {
+        return value;
+    }
+    return std::round(value * framebufferScale) / framebufferScale;
+}
+
+auto SnapToFramebufferPixelGrid(DguiVec2 value, float framebufferScale) noexcept -> DguiVec2 {
+    return {
+        .x = SnapToFramebufferPixel(value.x, framebufferScale),
+        .y = SnapToFramebufferPixel(value.y, framebufferScale),
+    };
+}
+
+auto SnapRectToFramebufferPixelGrid(DguiRect rect, float framebufferScale) noexcept -> DguiRect {
+    return {
+        .min = SnapToFramebufferPixelGrid(rect.min, framebufferScale),
+        .max = SnapToFramebufferPixelGrid(rect.max, framebufferScale),
+    };
+}
+
 auto Split3(const DguiSplit3Desc& desc) -> Result<DguiSplit3> {
     if (!IsRectValid(desc.rect)) {
         return Result<DguiSplit3>::Err(ErrorCode::InvalidData, "Split3: rect max is below min",
