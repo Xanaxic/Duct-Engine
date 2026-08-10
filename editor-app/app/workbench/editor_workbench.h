@@ -46,6 +46,7 @@ class DguiFrame;
 namespace duct::editor {
 
 class EditorToolManager;
+class EditorSettingsSession;
 
 enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
     PersistUserState,
@@ -54,6 +55,7 @@ enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
 
 struct EditorWorkbenchDesc {
     bool consoleVisualReview = false;
+    EditorSettingsSession* settings = nullptr;
 };
 
 struct EditorFrameDesc {
@@ -135,7 +137,7 @@ class EditorWorkbench {
     [[nodiscard]] auto PendingDocumentAction() const noexcept
         -> const std::optional<EditorPendingDocumentActionState>&;
 
-    [[nodiscard]] auto UiScaleChoice() const -> Result<EditorUiScaleChoice>;
+    [[nodiscard]] auto UiScale() const -> Result<ui_runtime::UiUserScale>;
 
     void Shutdown(app::EngineContext& engine, EditorWorkbenchShutdownPolicy policy) noexcept;
 

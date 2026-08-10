@@ -45,6 +45,65 @@ template <typename T>
     return found != snapshot.panes.end() ? &*found : nullptr;
 }
 
+[[nodiscard]] auto FindSemanticParent(const DguiDockTopologySnapshot& snapshot,
+                                      DguiDockSemanticNodeId child) -> const DguiDockSemanticNode* {
+    const auto found = std::find_if(
+        snapshot.nodes.begin(), snapshot.nodes.end(), [child](const DguiDockSemanticNode& node) {
+            const auto* split = std::get_if<DguiDockSplitNode>(&node.content);
+            return split != nullptr && (split->firstChild == child || split->secondChild == child);
+        });
+    return found != snapshot.nodes.end() ? &*found : nullptr;
+}
+
+[[nodiscard]] auto LimitsForAxis(DguiDockPaneSizeConstraints& constraints,
+                                 DguiDockSplitAxis axis) noexcept -> DguiDockExtentLimits& {
+    return axis == DguiDockSplitAxis::Horizontal ? constraints.width : constraints.height;
+}
+
+[[nodiscard]] auto OverrideForAxis(const DguiDockNodeSizeConstraints& constraints,
+                                   DguiDockSplitAxis axis) noexcept
+    -> const std::optional<DguiDockExtentLimits>& {
+    return axis == DguiDockSplitAxis::Horizontal ? constraints.width : constraints.height;
+}
+
+void ApplyEquivalentNodeLimits(const DguiDockTopologySnapshot& topology,
+                               DguiDockSemanticNodeId leaf, DguiDockSplitAxis axis,
+                               DguiDockExtentLimits& limits) noexcept {
+    const DguiDockSemanticNode* node = FindSemanticNode(topology, leaf);
+    while (node != nullptr) {
+        const auto& overrideLimits = OverrideForAxis(node->sizeConstraints, axis);
+        if (overrideLimits.has_value()) {
+            limits = *overrideLimits;
+        }
+
+        const DguiDockSemanticNode* parent = FindSemanticParent(topology, node->id);
+        if (parent == nullptr) {
+            break;
+        }
+        const auto* parentSplit = std::get_if<DguiDockSplitNode>(&parent->content);
+        if (parentSplit == nullptr || parentSplit->axis == axis) {
+            // A child and parent have equal extent only across an orthogonal split. Once a split
+            // divides the queried axis, an aggregate parent limit cannot be copied to one leaf.
+            break;
+        }
+        node = parent;
+    }
+}
+
+[[nodiscard]] auto ResolveNativePaneSizeConstraints(const DguiDockTopologySnapshot& topology,
+                                                    const DguiDockPaneTopology& pane) noexcept
+    -> DguiDockPaneSizeConstraints {
+    DguiDockPaneSizeConstraints constraints = pane.sizeConstraints;
+    if (!pane.docked || !pane.semanticNode.has_value()) {
+        return constraints;
+    }
+    ApplyEquivalentNodeLimits(topology, *pane.semanticNode, DguiDockSplitAxis::Horizontal,
+                              LimitsForAxis(constraints, DguiDockSplitAxis::Horizontal));
+    ApplyEquivalentNodeLimits(topology, *pane.semanticNode, DguiDockSplitAxis::Vertical,
+                              LimitsForAxis(constraints, DguiDockSplitAxis::Vertical));
+    return constraints;
+}
+
 [[nodiscard]] auto IsSemanticLeaf(const DguiDockTopologySnapshot& snapshot,
                                   DguiDockSemanticNodeId id) -> bool {
     const auto* node = FindSemanticNode(snapshot, id);
@@ -936,12 +995,18 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
         }
         record.nativeTopologyAppliedThisFrame = true;
     }
-    ImGui::DockSpace(nativeDockspace, ImVec2{desc.size.x, desc.size.y});
+    // DockSpace applies its requested host extent later in this call. Project that factual extent
+    // onto the native root first so the total split solver clamps against this frame's geometry,
+    // not the previous frame's root size.
+    ImGui::DockBuilderSetNodeSize(nativeDockspace, ImVec2{desc.size.x, desc.size.y});
     auto clampedSizeRefs = ClampNativeDockSplitSizeRefs(record, desc.topology);
     if (clampedSizeRefs.IsErr()) {
         detail::PopNativeDockStyle(nativeStyle.Unwrap());
         return Result<DguiDockHostScope>::Err(std::move(clampedSizeRefs).TakeError());
     }
+    // SizeRef is an input to DockSpace layout. Clamp it before native layout so host resize and
+    // restored extreme geometry cannot produce one out-of-policy visible frame before converging.
+    ImGui::DockSpace(nativeDockspace, ImVec2{desc.size.x, desc.size.y});
     detail::PopNativeDockStyle(nativeStyle.Unwrap());
     NormalizeNativeLeafTabBars(ImGui::DockBuilderGetNode(nativeDockspace));
 
@@ -1067,7 +1132,8 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             nativeOpen = &floatingOpen;
         }
         const DguiDockPaneSizeConstraints constraints =
-            inputPane != nullptr ? inputPane->sizeConstraints : DguiDockPaneSizeConstraints{};
+            inputPane != nullptr ? ResolveNativePaneSizeConstraints(host.frameInput, *inputPane)
+                                 : DguiDockPaneSizeConstraints{};
         ImGui::SetNextWindowSizeConstraints(
             ImVec2{constraints.width.minimum, constraints.height.minimum},
             ImVec2{constraints.width.maximum.value_or(FLT_MAX),

@@ -35,30 +35,33 @@ auto DrawProjectManagerChrome(dgui::DguiFrame& frame, const ProjectManagerSurfac
                  dgui::DguiVec2{chromeMax.x, chromeMax.y}, context.colors.border)
         .Unwrap();
 
-    const float brandX = windowOrigin.x + kProjectManagerChromeBrandInset;
-    auto logo = Icon(context, ui_theme::EditorIconRole::DuctLogo,
-                     dgui::DguiVec2{brandX, windowOrigin.y + 8.0F},
-                     dgui::DguiVec2{brandX + kProjectManagerChromeLogoSize,
-                                    windowOrigin.y + 8.0F + kProjectManagerChromeLogoSize},
-                     0xFFFFFFFFU);
+    const float brandX = windowOrigin.x + Scaled(context, kProjectManagerChromeBrandInset);
+    const float logoSize = Scaled(context, kProjectManagerChromeLogoSize);
+    const float logoTop = windowOrigin.y + Scaled(context, 8.0F);
+    auto logo = Icon(context, ui_theme::EditorIconRole::DuctLogo, dgui::DguiVec2{brandX, logoTop},
+                     dgui::DguiVec2{brandX + logoSize, logoTop + logoSize}, 0xFFFFFFFFU);
     if (logo.IsErr()) {
         return Result<ProjectManagerChromeResult>::Err(std::move(logo).TakeError());
     }
-    const dgui::DguiVec2 wordmarkMin{brandX + 58.0F, windowOrigin.y + 22.0F};
-    auto wordmark = Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
-                         dgui::DguiVec2{wordmarkMin.x + kProjectManagerChromeWordmarkWidth,
-                                        wordmarkMin.y + kProjectManagerChromeWordmarkHeight},
-                         0xFFFFFFFFU);
+    const dgui::DguiVec2 wordmarkMin{brandX + Scaled(context, 58.0F),
+                                     windowOrigin.y + Scaled(context, 22.0F)};
+    auto wordmark =
+        Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
+             dgui::DguiVec2{wordmarkMin.x + Scaled(context, kProjectManagerChromeWordmarkWidth),
+                            wordmarkMin.y + Scaled(context, kProjectManagerChromeWordmarkHeight)},
+             0xFFFFFFFFU);
     if (wordmark.IsErr()) {
         return Result<ProjectManagerChromeResult>::Err(std::move(wordmark).TakeError());
     }
-    Text(context.canvas, context.fonts.ui, dgui::DguiVec2{brandX + 192.0F, windowOrigin.y + 22.0F},
+    Text(context.canvas, context.fonts.ui,
+         dgui::DguiVec2{brandX + Scaled(context, 192.0F), windowOrigin.y + Scaled(context, 22.0F)},
          context.colors.secondary, "Project Manager");
 
     const float buttonY = windowOrigin.y;
-    const float closeX = windowOrigin.x + windowSize.x - kProjectManagerChromeButtonWidth;
-    const float maximizeX = closeX - kProjectManagerChromeButtonWidth;
-    const float minimizeX = maximizeX - kProjectManagerChromeButtonWidth;
+    const float buttonWidth = Scaled(context, kProjectManagerChromeButtonWidth);
+    const float closeX = windowOrigin.x + windowSize.x - buttonWidth;
+    const float maximizeX = closeX - buttonWidth;
+    const float minimizeX = maximizeX - buttonWidth;
 
     ProjectManagerChromeResult result{};
     auto minimize = DrawChromeButton(
@@ -114,11 +117,12 @@ auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfa
     }
     const dgui::DguiVec2 origin{windowOrigin.x, windowOrigin.y + contentTopInset};
     const dgui::DguiVec2 size{windowSize.x, windowSize.y - contentTopInset};
-    auto layoutResult = ResolveProjectManagerSurfaceLayout(size.x, size.y);
+    auto layoutResult =
+        ResolveProjectManagerSurfaceLayout(size.x / context.uiScale, size.y / context.uiScale);
     if (layoutResult.IsErr()) {
         return Result<ProjectManagerSurfaceResult>::Err(std::move(layoutResult).TakeError());
     }
-    const auto layout = layoutResult.Unwrap();
+    const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
     state.activeTab = std::clamp(state.activeTab, 0, 1);
     if (content.projects.empty()) {
         state.selectedIndex = -1;

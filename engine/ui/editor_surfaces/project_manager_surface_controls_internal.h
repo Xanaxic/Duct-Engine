@@ -14,6 +14,11 @@ inline constexpr float kProjectManagerButtonIconTextGap = 10.0F;
 inline constexpr float kProjectManagerButtonHorizontalInset = 8.0F;
 inline constexpr float kProjectManagerToolbarActionHorizontalPadding = 12.0F;
 
+[[nodiscard]] inline auto Scaled(const ProjectManagerCanvasContext& context, float value) noexcept
+    -> float {
+    return value * context.uiScale;
+}
+
 [[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept
     -> dgui::DguiVec2;
 void DrawText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,

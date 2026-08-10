@@ -124,10 +124,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   以 semantic node axis override 表达。`DguiDockHostDesc` 和 `DguiDockPaneDesc` 不接受调用方每帧
   拼装的约束数组；约束必须随 topology capture/restore 一起保留；
 - DGUI 从整棵 semantic topology 递归投影每个 split 的双子区 extent limits，并计入实际
-  `DockingSeparatorSize`。`BeginPane` 在 native `Begin` 前调用
-  `SetNextWindowSizeConstraints`，把 splitter 拖拽交给 Dear ImGui；host resize 越界只通过
-  post-DockSpace `SizeRef` clamp 收敛，不篡改 `MousePos`、不猜 native splitter ID、也不自行重排
-  native dock 子树；
+  `DockingSeparatorSize`。`BeginPane` 将 pane 自身约束与沿正交 split 继承的等宽/等高 semantic node
+  override 合成为 native window 约束，并在 native `Begin` 前调用 `SetNextWindowSizeConstraints`，把
+  splitter 拖拽交给 Dear ImGui。host resize 时先把本帧 host extent 投影到 native root，再在
+  `DockSpace` 布局前 clamp `SizeRef`，因此当前帧直接使用收敛后的布局输入；不篡改 `MousePos`、不猜
+  native splitter ID、也不自行重排 native dock 子树；
 - split 几何求解是 total clamp。令 `available = nodeExtent - DockingSeparatorSize`，两侧 nominal
   minimum 之和为 `S`：当 `available >= S`，effective minimum 等于 nominal minimum；否则两侧
   effective minimum 唯一地按 `available / S` 等比压缩，不允许其他优先级或启发式。在未压缩时，

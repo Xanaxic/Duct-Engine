@@ -55,17 +55,17 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
         question = "Reset the recent projects list?";
     }
 
-    constexpr float kConfirmationHorizontalPadding = 20.0F;
-    constexpr float kTextButtonHorizontalPadding = 5.0F;
-    constexpr float kFooterButtonGap = 8.0F;
+    const float confirmationHorizontalPadding = Scaled(context, 20.0F);
+    const float textButtonHorizontalPadding = Scaled(context, 5.0F);
+    const float footerButtonGap = Scaled(context, 8.0F);
     std::array<std::string_view, 3> descriptionLines{};
     std::size_t descriptionLineCount = 0;
-    float descriptionTopOffset = 45.0F;
+    float descriptionTopOffset = Scaled(context, 45.0F);
     if (removeProject) {
         descriptionLines = {
             "The project files will remain on disk.", "You can add the project again later.", {}};
         descriptionLineCount = 2;
-        descriptionTopOffset = 49.0F;
+        descriptionTopOffset = Scaled(context, 49.0F);
     } else if (deleteTemplate) {
         descriptionLines = {"This removes the template and its template files.",
                             "The source project and projects created from this template",
@@ -79,35 +79,36 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
     }
 
     auto cancelWidthResult = ResolveProjectManagerTextButtonWidth(
-        88.0F, TextSize(context.fonts.ui, "Cancel").x, kTextButtonHorizontalPadding);
+        Scaled(context, 88.0F), TextSize(context.fonts.ui, "Cancel").x,
+        textButtonHorizontalPadding);
     if (cancelWidthResult.IsErr()) {
         return Result<void>::Err(std::move(cancelWidthResult).TakeError());
     }
-    const float minimumDangerWidth = removeProject || resetRecent ? 96.0F : 132.0F;
+    const float minimumDangerWidth = Scaled(context, removeProject || resetRecent ? 96.0F : 132.0F);
     auto dangerWidthResult = ResolveProjectManagerTextButtonWidth(
-        minimumDangerWidth, TextSize(context.fonts.ui, dangerLabel).x,
-        kTextButtonHorizontalPadding);
+        minimumDangerWidth, TextSize(context.fonts.ui, dangerLabel).x, textButtonHorizontalPadding);
     if (dangerWidthResult.IsErr()) {
         return Result<void>::Err(std::move(dangerWidthResult).TakeError());
     }
 
     float preferredModalWidth =
-        TextSize(context.fonts.ui, question).x + kConfirmationHorizontalPadding * 2.0F;
+        TextSize(context.fonts.ui, question).x + confirmationHorizontalPadding * 2.0F;
     for (std::size_t index = 0; index < descriptionLineCount; ++index) {
         preferredModalWidth =
             std::max(preferredModalWidth, TextSize(context.fonts.small, descriptionLines[index]).x +
-                                              kConfirmationHorizontalPadding * 2.0F);
+                                              confirmationHorizontalPadding * 2.0F);
     }
     preferredModalWidth =
-        std::max(preferredModalWidth, kConfirmationHorizontalPadding + cancelWidthResult.Unwrap() +
-                                          kFooterButtonGap + dangerWidthResult.Unwrap() +
-                                          kConfirmationHorizontalPadding);
-    auto layoutResult = ResolveProjectManagerConfirmationModalLayout(canvasSize.x, canvasSize.y,
-                                                                     preferredModalWidth);
+        std::max(preferredModalWidth, confirmationHorizontalPadding + cancelWidthResult.Unwrap() +
+                                          footerButtonGap + dangerWidthResult.Unwrap() +
+                                          confirmationHorizontalPadding);
+    auto layoutResult = ResolveProjectManagerConfirmationModalLayout(
+        canvasSize.x / context.uiScale, canvasSize.y / context.uiScale,
+        preferredModalWidth / context.uiScale);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
-    const auto layout = layoutResult.Unwrap();
+    const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
 
     const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
@@ -160,24 +161,26 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
         }
 
         ClippedText(modalContext.canvas, context.fonts.ui,
-                    dgui::DguiVec2{min.x + kConfirmationHorizontalPadding, headerMax.y + 17.0F},
+                    dgui::DguiVec2{min.x + confirmationHorizontalPadding,
+                                   headerMax.y + Scaled(context, 17.0F)},
                     context.colors.text, question,
-                    dgui::DguiVec2{min.x + kConfirmationHorizontalPadding, headerMax.y},
-                    dgui::DguiVec2{max.x - kConfirmationHorizontalPadding, footerMin.y});
+                    dgui::DguiVec2{min.x + confirmationHorizontalPadding, headerMax.y},
+                    dgui::DguiVec2{max.x - confirmationHorizontalPadding, footerMin.y});
         for (std::size_t index = 0; index < descriptionLineCount; ++index) {
-            const float textY =
-                headerMax.y + descriptionTopOffset + static_cast<float>(index) * 20.0F;
+            const float textY = headerMax.y + descriptionTopOffset +
+                                static_cast<float>(index) * Scaled(context, 20.0F);
             ClippedText(modalContext.canvas, context.fonts.small,
-                        dgui::DguiVec2{min.x + kConfirmationHorizontalPadding, textY},
+                        dgui::DguiVec2{min.x + confirmationHorizontalPadding, textY},
                         context.colors.secondary, descriptionLines[index],
-                        dgui::DguiVec2{min.x + kConfirmationHorizontalPadding, headerMax.y},
-                        dgui::DguiVec2{max.x - kConfirmationHorizontalPadding, footerMin.y});
+                        dgui::DguiVec2{min.x + confirmationHorizontalPadding, headerMax.y},
+                        dgui::DguiVec2{max.x - confirmationHorizontalPadding, footerMin.y});
         }
 
-        const dgui::DguiVec2 dangerMax{max.x - 20.0F, max.y - 11.0F};
+        const dgui::DguiVec2 dangerMax{max.x - Scaled(context, 20.0F),
+                                       max.y - Scaled(context, 11.0F)};
         const dgui::DguiVec2 dangerMin{dangerMax.x - dangerWidthResult.Unwrap(),
-                                       dangerMax.y - 42.0F};
-        const dgui::DguiVec2 cancelMax{dangerMin.x - kFooterButtonGap, dangerMax.y};
+                                       dangerMax.y - Scaled(context, 42.0F)};
+        const dgui::DguiVec2 cancelMax{dangerMin.x - footerButtonGap, dangerMax.y};
         const dgui::DguiVec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), dangerMin.y};
         auto cancel =
             TextAction(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin, cancelMax, {});

@@ -328,8 +328,8 @@ auto Replay(const EditorPaneCatalog& catalog, std::span<const FuzzEvent> events,
             .panes = current.panes,
             .workspaceKind = current.kind,
             .uiScale = 1.0F,
+            .hostExtent = {.x = hostWidth, .y = hostHeight},
             .collapsedWorkTrayExtent = 24.0F,
-            .maximumWorkTrayExtent = hostHeight * 0.45F,
             .workTrayOpen = workTrayOpen,
         });
         if (model.IsErr()) {

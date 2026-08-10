@@ -1,4 +1,5 @@
 #include "editor-app/app/product/editor_product_surface.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
 
 #include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
@@ -86,7 +87,6 @@ constexpr float kMinimumWorkspaceWidth = 720.0F;
 constexpr float kMinimumWorkspaceHeight = 360.0F;
 constexpr float kPrimaryDividerX = 167.0F;
 constexpr float kPrimaryContentX = 177.0F;
-constexpr float kWorkTrayMaximumHeightShare = 0.45F;
 
 enum class ProductWindowAction : std::uint8_t {
     None,
@@ -157,7 +157,7 @@ struct ProductChromeInteractions {
 struct ProductUiState {
     EditorWorkspacePage activePage = EditorWorkspacePage::Scene;
     EditorBuildConfiguration buildConfiguration = EditorBuildConfiguration::Debug;
-    EditorUiScaleChoice scaleChoice = EditorUiScaleChoice::Auto;
+    ui_runtime::UiUserScale uiScale = ui_runtime::UiUserScale::Percent100;
     EditorSceneControlsUiState sceneControls{};
     EditorSceneViewportUiState viewport{};
     EditorHierarchyUiState hierarchy{};
@@ -941,23 +941,13 @@ void AddHitTestRegion(platform::WindowHitTestProvider& provider,
     return chrome.SubmitHitTestProvider(window, std::move(provider));
 }
 
-[[nodiscard]] auto SnapText(dgui::DguiVec2 position, float framebufferScale) noexcept
-    -> dgui::DguiVec2 {
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
-    return position;
-}
-
 [[nodiscard]] auto DrawCenteredText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                                     const dgui::DguiRect& rect, std::string_view text,
                                     dgui::DguiColor color) -> Result<void> {
     DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, text));
     return canvas.AddText(font, font.sizePx,
-                          SnapText({.x = rect.min.x + (rect.Width() - size.x) * 0.5F,
-                                    .y = rect.min.y + (rect.Height() - size.y) * 0.5F},
-                                   canvas.FramebufferScale()),
+                          {.x = rect.min.x + (rect.Width() - size.x) * 0.5F,
+                           .y = rect.min.y + (rect.Height() - size.y) * 0.5F},
                           color, text);
 }
 
@@ -967,9 +957,7 @@ void AddHitTestRegion(platform::WindowHitTestProvider& provider,
     DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, text));
     return canvas.AddText(
         font, font.sizePx,
-        SnapText({.x = rect.min.x + inset, .y = rect.min.y + (rect.Height() - size.y) * 0.5F},
-                 canvas.FramebufferScale()),
-        color, text);
+        {.x = rect.min.x + inset, .y = rect.min.y + (rect.Height() - size.y) * 0.5F}, color, text);
 }
 
 [[nodiscard]] auto ResolveChromeInteractions(dgui::DguiCanvas& canvas,
@@ -1368,9 +1356,8 @@ struct SceneDrawContext {
                         .panes = context.docking.PaneState().panes,
                         .workspaceKind = EditorWorkspaceKind::Scene,
                         .uiScale = context.uiScale,
+                        .hostExtent = {.x = hostRect.Width(), .y = hostRect.Height()},
                         .collapsedWorkTrayExtent = collapsedHeight / context.uiScale,
-                        .maximumWorkTrayExtent =
-                            hostRect.Height() / context.uiScale * kWorkTrayMaximumHeightShare,
                         .workTrayOpen = context.state.workTrayOpen,
                     }));
     DUCT_TRY(dgui::SetCursorScreenPosition(context.frame.Context(), hostRect.min));
@@ -1640,6 +1627,10 @@ auto EditorProductSurface::operator=(EditorProductSurface&&) noexcept
 
 auto EditorProductSurface::Create(const EditorProductSurfaceCreateDesc& desc)
     -> Result<EditorProductSurface> {
+    auto validScale = ui_runtime::ResolveUiUserScaleMultiplier(desc.initialUiScale);
+    if (validScale.IsErr()) {
+        return Result<EditorProductSurface>::Err(std::move(validScale).TakeError());
+    }
     DUCT_TRY_ASSIGN(auto document, BuildDefaultProductDocument());
     DUCT_TRY_ASSIGN(
         auto docking,
@@ -1665,6 +1656,7 @@ auto EditorProductSurface::Create(const EditorProductSurfaceCreateDesc& desc)
                                         .outputLogReady = true}));
     auto impl = std::make_unique<Impl>(std::move(docking), std::move(assetCatalog),
                                        std::move(assetReason), std::move(services));
+    impl->state.uiScale = desc.initialUiScale;
     if (desc.consoleVisualReview) {
         DUCT_TRY_ASSIGN(auto review, EditorConsoleVisualReview::Create());
         impl->state.consoleVisualReview.emplace(std::move(review));
@@ -1785,7 +1777,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             {.rect = layout.globalToolbar,
              .model = {.activePage = impl_->state.activePage,
                        .buildConfiguration = impl_->state.buildConfiguration,
-                       .uiScaleChoice = impl_->state.scaleChoice,
+                       .uiScale = impl_->state.uiScale,
                        .debugSessionActive = false,
                        .saveDocumentAvailable = desc.domain->DocumentController().CanSaveSceneNow(),
                        .undoAvailable = desc.domain->EditContext().commandStack.CanUndo(),
@@ -1859,7 +1851,8 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
     }
     if (desc.engine == nullptr || desc.engine->window == nullptr ||
         desc.engine->sceneWorld == nullptr || desc.domain == nullptr || desc.chrome == nullptr ||
-        desc.services == nullptr || desc.domain->Reflection() == nullptr) {
+        desc.services == nullptr || desc.settings == nullptr ||
+        desc.domain->Reflection() == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor product commit requires live product services",
                                  ErrorSubsystem::Editor);
@@ -1879,7 +1872,12 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             DUCT_LOG_WARN(kLogCategory,
                           "Build configuration controls are unavailable on the product path");
         } else if (const auto* scale = std::get_if<EditorSelectUiScaleIntent>(&intent)) {
-            next.scaleChoice = scale->choice;
+            auto validScale = ui_runtime::ResolveUiUserScaleMultiplier(scale->scale);
+            if (validScale.IsErr()) {
+                return Result<void>::Err(std::move(validScale).TakeError());
+            }
+            desc.settings->SetUiScale(scale->scale);
+            next.uiScale = scale->scale;
         }
     }
 
@@ -1970,13 +1968,13 @@ auto EditorProductSurface::HasPendingFrame() const noexcept -> bool {
     return impl_ != nullptr && impl_->pending.has_value();
 }
 
-auto EditorProductSurface::UiScaleChoice() const -> Result<EditorUiScaleChoice> {
+auto EditorProductSurface::UiScale() const -> Result<ui_runtime::UiUserScale> {
     if (!impl_) {
-        return Result<EditorUiScaleChoice>::Err(ErrorCode::NotInitialized,
-                                                "Editor product surface is not initialized",
-                                                ErrorSubsystem::Editor);
+        return Result<ui_runtime::UiUserScale>::Err(ErrorCode::NotInitialized,
+                                                    "Editor product surface is not initialized",
+                                                    ErrorSubsystem::Editor);
     }
-    return Result<EditorUiScaleChoice>::Ok(impl_->state.scaleChoice);
+    return Result<ui_runtime::UiUserScale>::Ok(impl_->state.uiScale);
 }
 
 auto EditorProductSurface::CaptureLayout() const -> Result<EditorWorkspaceLayoutBundle> {

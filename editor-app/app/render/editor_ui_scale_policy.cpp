@@ -1,43 +1,41 @@
 #include "editor_ui_scale_policy.h"
 
-#include "engine/core/error/error_code.h"
-
 #include <cmath>
 #include <utility>
 
 namespace duct::editor {
 
-auto ResolveEditorUserScale(EditorUiScaleChoice choice) -> Result<float> {
-    switch (choice) {
-    case EditorUiScaleChoice::Auto:
-    case EditorUiScaleChoice::Percent100:
-        return Result<float>::Ok(1.0F);
-    case EditorUiScaleChoice::Percent125:
-        return Result<float>::Ok(1.25F);
-    case EditorUiScaleChoice::Percent150:
-        return Result<float>::Ok(1.5F);
-    }
-    return Result<float>::Err(ErrorCode::InvalidData, "Editor UI scale choice is invalid",
-                              ErrorSubsystem::Editor);
-}
+namespace {
 
-auto ResolveEditorWindowSizeConstraints(EditorUiScaleChoice choice)
+[[nodiscard]] auto ResolveWindowSizeConstraints(ui_runtime::UiUserScale scale,
+                                                std::uint32_t baseMinimumWidth,
+                                                std::uint32_t baseMinimumHeight)
     -> Result<platform::WindowSizeConstraints> {
-    auto scale = ResolveEditorUserScale(choice);
-    if (scale.IsErr()) {
-        return Result<platform::WindowSizeConstraints>::Err(std::move(scale).TakeError());
+    auto multiplier = ui_runtime::ResolveUiUserScaleMultiplier(scale);
+    if (multiplier.IsErr()) {
+        return Result<platform::WindowSizeConstraints>::Err(std::move(multiplier).TakeError());
     }
 
-    constexpr std::uint32_t kBaseMinimumWidth = 960;
-    constexpr std::uint32_t kBaseMinimumHeight = 680;
-    const float userScale = scale.Unwrap();
+    const float userScale = multiplier.Unwrap();
     return Result<platform::WindowSizeConstraints>::Ok(platform::WindowSizeConstraints{
-        .minimumWidth = static_cast<std::uint32_t>(std::lround(kBaseMinimumWidth * userScale)),
-        .minimumHeight = static_cast<std::uint32_t>(std::lround(kBaseMinimumHeight * userScale)),
+        .minimumWidth = static_cast<std::uint32_t>(std::lround(baseMinimumWidth * userScale)),
+        .minimumHeight = static_cast<std::uint32_t>(std::lround(baseMinimumHeight * userScale)),
         .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
         .accessibleTitleBarHeight = 64,
         .accessibleHorizontalSpan = 64,
     });
+}
+
+} // namespace
+
+auto ResolveEditorWindowSizeConstraints(ui_runtime::UiUserScale scale)
+    -> Result<platform::WindowSizeConstraints> {
+    return ResolveWindowSizeConstraints(scale, 960, 680);
+}
+
+auto ResolveProjectManagerWindowSizeConstraints(ui_runtime::UiUserScale scale)
+    -> Result<platform::WindowSizeConstraints> {
+    return ResolveWindowSizeConstraints(scale, 760, 624);
 }
 
 } // namespace duct::editor

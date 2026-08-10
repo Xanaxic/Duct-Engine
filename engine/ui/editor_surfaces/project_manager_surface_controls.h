@@ -34,6 +34,7 @@ struct ProjectManagerCanvasContext {
     const ui_runtime::UiIconRegistry& icons;
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
+    float uiScale = 1.0F;
 };
 
 struct ProjectManagerActionButtonDesc {

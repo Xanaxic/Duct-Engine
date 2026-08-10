@@ -14,8 +14,8 @@ struct EditorWorkspaceDockModelRequest {
     std::span<const EditorPaneInstanceState> panes;
     EditorWorkspaceKind workspaceKind = EditorWorkspaceKind::Scene;
     float uiScale = 1.0F;
+    dgui::DguiVec2 hostExtent;
     float collapsedWorkTrayExtent = 24.0F;
-    float maximumWorkTrayExtent = 300.0F;
     bool workTrayOpen = true;
 };
 

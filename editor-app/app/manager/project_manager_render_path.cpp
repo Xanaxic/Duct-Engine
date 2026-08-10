@@ -1,4 +1,6 @@
 #include "project_manager_render_path.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "editor-app/app/render/editor_ui_scale_policy.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
@@ -10,6 +12,7 @@
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
@@ -22,7 +25,9 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -198,6 +203,36 @@ struct ProjectManagerRenderPath::Impl {
     std::uint64_t visualPreviewPresentedFrame = 0;
     EditorChromeController chromeController;
     detail::ProjectManagerNativeDialogCloseGuard nativeDialogCloseGuard;
+    EditorSettingsSession* settings = nullptr;
+    std::optional<ui_runtime::UiUserScale> appliedUiScale;
+
+    [[nodiscard]] auto ApplyUserScalePolicy(platform::Window& window) -> Result<void> {
+        if (settings == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Project Manager settings session is unavailable",
+                                     ErrorSubsystem::Editor);
+        }
+        const auto scale = settings->Settings().uiScale;
+        DUCT_TRY_ASSIGN(const float multiplier, ui_runtime::ResolveUiUserScaleMultiplier(scale));
+        DUCT_TRY_ASSIGN(const auto constraints, ResolveProjectManagerWindowSizeConstraints(scale));
+        DUCT_TRY(window.SetSizeConstraints(constraints));
+        DUCT_TRY_ASSIGN(auto placement, window.GetPlacement());
+        if (!placement.maximized && (placement.width < constraints.minimumWidth ||
+                                     placement.height < constraints.minimumHeight)) {
+            placement.width = std::max(placement.width, constraints.minimumWidth);
+            placement.height = std::max(placement.height, constraints.minimumHeight);
+            DUCT_TRY(window.SetPlacement(placement));
+        }
+
+        auto chromeTokens = chromeController.LayoutTokens();
+        chromeTokens.titleBarHeight = static_cast<std::int32_t>(
+            std::lround(ProjectManagerSurfaceRoute::ChromeHeight() * multiplier));
+        chromeTokens.buttonWidth = static_cast<std::int32_t>(std::lround(46.0F * multiplier));
+        chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
+        DUCT_TRY(chromeController.SetLayoutTokens(chromeTokens));
+        appliedUiScale = scale;
+        return Result<void>::Ok();
+    }
 
     void ResetProductUiState() noexcept { haveLastTime = false; }
 
@@ -211,6 +246,13 @@ struct ProjectManagerRenderPath::Impl {
                                      duct::ErrorSubsystem::Editor);
         }
 
+        if (settings == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Project Manager settings session is unavailable",
+                                     ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(const float userScale,
+                        ui_runtime::ResolveUiUserScaleMultiplier(settings->Settings().uiScale));
         auto initialized = uiHost->Initialize(
             engine, EditorProductUiHostDesc{
                         .shaderDir = shaderDir,
@@ -220,7 +262,7 @@ struct ProjectManagerRenderPath::Impl {
                             {
                                 .multiViewportPolicy = imgui_backend::MultiViewportPolicy::Disabled,
                             },
-                        .initialUserScale = 1.0F,
+                        .initialUserScale = userScale,
                     });
         if (initialized.IsErr()) {
             ResetProductUiState();
@@ -283,10 +325,20 @@ struct ProjectManagerRenderPath::Impl {
         if (uiHost == nullptr || !uiHost->IsInitialized()) {
             return Result<void>::Ok();
         }
+        if (!appliedUiScale.has_value() || *appliedUiScale != settings->Settings().uiScale) {
+            DUCT_TRY(ApplyUserScalePolicy(*engine.window));
+        }
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
         bool scaleChanged = rebuildPending;
         if (!rebuildPending) {
-            auto scaleChangedResult = uiHost->WouldScaleChange(*engine.window, 1.0F);
+            if (settings == nullptr) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Project Manager settings session is unavailable",
+                                         ErrorSubsystem::Editor);
+            }
+            DUCT_TRY_ASSIGN(const float userScale,
+                            ui_runtime::ResolveUiUserScaleMultiplier(settings->Settings().uiScale));
+            auto scaleChangedResult = uiHost->WouldScaleChange(*engine.window, userScale);
             if (scaleChangedResult.IsErr()) {
                 return duct::PropagateError(std::move(scaleChangedResult).TakeError(),
                                             "ProjectManager UI scale change detection");
@@ -295,7 +347,9 @@ struct ProjectManagerRenderPath::Impl {
         }
         if (scaleChanged) {
             if (!rebuildPending) {
-                auto requested = uiHost->RequestScaleRebuild(*engine.window, 1.0F);
+                DUCT_TRY_ASSIGN(const float userScale, ui_runtime::ResolveUiUserScaleMultiplier(
+                                                           settings->Settings().uiScale));
+                auto requested = uiHost->RequestScaleRebuild(*engine.window, userScale);
                 if (requested.IsErr()) {
                     return duct::PropagateError(std::move(requested).TakeError(),
                                                 "ProjectManager UI scale rebuild request");
@@ -399,6 +453,12 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
             "ProjectManager visual target requires protected capture synchronization",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.settings == nullptr) {
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager render path requires the bootstrap settings session",
+            ErrorSubsystem::Editor);
+    }
     auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
         return duct::PropagateError(std::move(setupDescResult).TakeError(),
@@ -412,17 +472,6 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
     auto path = std::make_unique<ProjectManagerRenderPath>();
     path->impl_ = std::make_unique<Impl>();
-
-    auto chromeTokens = path->impl_->chromeController.LayoutTokens();
-    chromeTokens.titleBarHeight =
-        static_cast<std::int32_t>(ProjectManagerSurfaceRoute::ChromeHeight());
-    chromeTokens.buttonWidth = 46;
-    chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
-    auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
-    if (chromeTokensResult.IsErr()) {
-        return duct::PropagateError(std::move(chromeTokensResult).TakeError(),
-                                    "ProjectManager chrome layout");
-    }
 
     editor_framework::EditorWindowSettings windowSettings;
     windowSettings.chromeMode = desc.windowChromeMode;
@@ -444,6 +493,8 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
 
     path->impl_->shaderDir = shaderDir;
+    path->impl_->settings = desc.settings;
+    DUCT_TRY(path->impl_->ApplyUserScalePolicy(*context.window));
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
     const auto surfaceScenario =
@@ -475,6 +526,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
     path->impl_->surfaceRoute =
         std::make_unique<ProjectManagerSurfaceRoute>(std::move(route).Unwrap());
+    path->impl_->surfaceRoute->SetUiScaleProjection(desc.settings->Settings().uiScale);
 
     DUCT_LOG_INFO(kLogCategory, desc.visualPreview
                                     ? "Project Manager mock-backed dev scenario created"
@@ -567,7 +619,7 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
         if (actionsFinalized.IsErr()) {
             return actionsFinalized;
         }
-        auto committed = impl_->surfaceRoute->CommitFinalizedFrameActions(engine);
+        auto committed = impl_->surfaceRoute->CommitFinalizedFrameActions(engine, *impl_->settings);
         if (committed.IsErr()) {
             return committed;
         }

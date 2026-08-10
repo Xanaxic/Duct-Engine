@@ -13,6 +13,8 @@
 
 namespace duct::editor {
 
+class EditorSettingsSession;
+
 namespace detail {
 
 class ProjectManagerNativeDialogCloseGuard {
@@ -38,6 +40,7 @@ struct ProjectManagerRenderPathDesc {
     std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
     ProjectManagerLaunchRequestSink* launchRequestSink = nullptr;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
+    EditorSettingsSession* settings = nullptr;
 };
 
 class ProjectManagerRenderPath final : public app::IRenderPath,

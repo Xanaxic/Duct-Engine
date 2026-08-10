@@ -277,7 +277,8 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
 }
 
 [[nodiscard]] auto ApplyEditorWindowSizePolicy(platform::Window& window,
-                                               EditorUiScaleChoice scaleChoice) -> Result<void> {
+                                               ui_runtime::UiUserScale scaleChoice)
+    -> Result<void> {
     DUCT_TRY_ASSIGN(const auto constraints, ResolveEditorWindowSizeConstraints(scaleChoice));
     DUCT_TRY(window.SetSizeConstraints(constraints));
     DUCT_TRY_ASSIGN(auto placement, window.GetPlacement());
@@ -300,7 +301,7 @@ struct EditorRenderPath::Impl {
 
     std::unique_ptr<render_runtime::RenderRuntimeInstance> scene;
     std::unique_ptr<EditorProductUiHost> uiHost;
-    std::optional<EditorUiScaleChoice> windowSizeScaleChoice;
+    std::optional<ui_runtime::UiUserScale> windowSizeScaleChoice;
     bool uiHostRetirementSubscriberRegistered = false;
     render::RenderSetupDesc setupDesc;
     app::RhiFrameRetirementWaiter retirementWaiter;
@@ -457,8 +458,9 @@ struct EditorRenderPath::Impl {
                                      "EditorRenderPath has no workbench for initial UI scale",
                                      duct::ErrorSubsystem::Editor);
         }
-        DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScaleChoice());
-        DUCT_TRY_ASSIGN(const float initialUserScale, ResolveEditorUserScale(scaleChoice));
+        DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScale());
+        DUCT_TRY_ASSIGN(const float initialUserScale,
+                        ui_runtime::ResolveUiUserScaleMultiplier(scaleChoice));
         if (engine.window == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "EditorRenderPath has no window for initial UI scale",
@@ -550,8 +552,9 @@ struct EditorRenderPath::Impl {
                                      "EditorRenderPath has no workbench for UI scale",
                                      duct::ErrorSubsystem::Editor);
         }
-        DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScaleChoice());
-        DUCT_TRY_ASSIGN(const float userScale, ResolveEditorUserScale(scaleChoice));
+        DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScale());
+        DUCT_TRY_ASSIGN(const float userScale,
+                        ui_runtime::ResolveUiUserScaleMultiplier(scaleChoice));
 
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
         bool scaleChanged = rebuildPending;
@@ -708,6 +711,11 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                               const EditorRenderPathDesc& desc)
     -> Result<std::unique_ptr<EditorRenderPath>> {
     auto& context = createContext.engine;
+    if (desc.settings == nullptr) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            ErrorCode::InvalidData, "EditorRenderPath requires the bootstrap settings session",
+            ErrorSubsystem::Editor);
+    }
     const std::string shaderDir(createContext.shaderDirectory);
     auto* startupGates =
         createContext.startupGates.has_value() ? &*createContext.startupGates : nullptr;
@@ -860,7 +868,8 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     }
 
     auto workbenchResult = path->impl_->workbench->Initialize(
-        context, {.consoleVisualReview = desc.consoleVisualReview}, startupGates);
+        context, {.consoleVisualReview = desc.consoleVisualReview, .settings = desc.settings},
+        startupGates);
     if (workbenchResult.IsErr()) {
         return duct::PropagateError(std::move(workbenchResult).TakeError(),
                                     "EditorRenderPath workbench");

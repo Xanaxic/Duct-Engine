@@ -48,6 +48,9 @@ DGUI 始终使用 binding 携带的逻辑字号绘制；surface 传入的 expect
   font raster scale。逻辑布局只使用 user scale；字体 atlas 烘焙与图标 registry 都使用 composite
   font raster scale，图标从 manifest 的 1x / 2x SVG raster variants 中选择不低于目标密度的资源。
   Display/content scale 不是 framebuffer scale，不能替代 extent 比值参与字体或图标采样。
+- `UiUserScale` 是 Manager、Workspace、settings schema 与产品 window policy 共用的离散语义值，
+  当前闭合集合为 100% / 125% / 150%；`ResolveUiUserScaleMultiplier()` 是该语义到 logical scale 的
+  唯一转换。surface 只能消费 frame 中已解析的 user scale，不得保存另一套比例枚举。
 - `Reset()` 清空 runtime-owned 状态，不销毁 backend/native context、atlas 或 sampler。
 - `UiTextureHandle` 是 Duct-owned opaque packed handle；public runtime API 不暴露 `ImTextureID`。
 - `UiIconRegistry::Icon(EditorIconRole, rasterScale)` 只返回语义 role 对应密度档的 texture handle、

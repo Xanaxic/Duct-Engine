@@ -115,7 +115,9 @@ Retiring 后才允许 parent retirement。正常 owner 必须按 child-before-pa
 不得让 SDL 的递归 parent destruction 造成 child UAF。
 
 `WindowSizeConstraints` 以逻辑像素声明最小尺寸和工作区可达策略。平台默认 `320 x 200`；
-Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor 使用 `960 x 640`。
+100% user scale 时 Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor 使用
+`960 x 680`；更高 user scale 的产品最小值由 editor-app policy 解析后通过同一 typed constraints API
+提交。Platform 不解释用户偏好，只按当前窗口 DPI 把 logical constraints 转换为 native bounds。
 Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在
 `WM_EXITSIZEMOVE` 后归一化到最近显示器工作区；跨屏拖拽过程中不钳制位置。
 

@@ -38,14 +38,19 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
 
     std::array<Result<void>, 61> colorResults = {
         assign(colors.chrome, ui_theme::UiColorRole::SurfaceChrome),
-        assign(colors.canvas, ui_theme::UiColorRole::SurfaceCanvas),
+        // The content workspace continues the toolbar's neutral backdrop. Card/detail panels stay
+        // on SurfacePanel and therefore remain visually distinct from the surrounding workspace.
+        assign(colors.canvas, ui_theme::UiColorRole::SurfaceToolbar),
         assign(colors.navigation, ui_theme::UiColorRole::SurfacePanel),
         assign(colors.toolbar, ui_theme::UiColorRole::SurfaceToolbar),
         assign(colors.panel, ui_theme::UiColorRole::SurfacePanel),
         assign(colors.inset, ui_theme::UiColorRole::SurfaceInset),
         assign(colors.card, ui_theme::UiColorRole::SurfaceRaised),
         assign(colors.cardHover, ui_theme::UiColorRole::SurfaceRaisedHover),
-        assign(colors.control, ui_theme::UiColorRole::SurfaceControl),
+        // Project Manager's registered visual family uses a raised neutral rest surface for form
+        // controls, Secondary actions, and disabled Primary actions. SurfaceControl currently
+        // matches the modal/panel background and would erase that state distinction.
+        assign(colors.control, ui_theme::UiColorRole::SurfaceRaised),
         assign(colors.controlHover, ui_theme::UiColorRole::SurfaceControlHover),
         assign(colors.border, ui_theme::UiColorRole::Border),
         assign(colors.borderStrong, ui_theme::UiColorRole::BorderStrong),

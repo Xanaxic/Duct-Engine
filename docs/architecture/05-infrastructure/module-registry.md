@@ -59,7 +59,7 @@
 | 51 | editor-widgets | L9 | v1 | duct_editor_widgets | core, ui-theme, ui-runtime, dgui |
 | 52 | runtime-ui | L9 | planned |  | rendering-rhi, ecs |
 | 53 | blueprint | L10 | planned |  | ecs, scripting, serialization |
-| 54 | editor-framework | L10 | v1 | duct_editor_framework | core, editor-widgets, dgui, ecs, scene, resource, camera, serialization, platform |
+| 54 | editor-framework | L10 | v1 | duct_editor_framework | core, editor-widgets, dgui, ui-runtime, ecs, scene, resource, camera, serialization, platform |
 | 55 | editor-documents | L10 | v0 | duct_editor_documents | core, editor-framework, ecs, scene |
 | 56 | material-editor | L10 | planned |  | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | 57 | editor | L11 | v0 | duct_editor_panels | core, camera, editor-framework, editor-documents, ecs, scene |
@@ -263,7 +263,7 @@
 - `duct_dgui` -> `duct_core`, `duct_ui_theme`, `duct_ui_runtime`
 - `duct_editor_widgets` -> `duct_core`, `duct_ui_theme`, `duct_ui_runtime`, `duct_dgui`
 - `duct_editor_documents` -> `duct_core`, `duct_editor_framework`, `duct_ecs`, `duct_scene`
-- `duct_editor_framework` -> `duct_core`, `duct_editor_widgets`, `duct_dgui`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_camera`, `duct_serialization`, `duct_platform`
+- `duct_editor_framework` -> `duct_core`, `duct_editor_widgets`, `duct_dgui`, `duct_ui_runtime`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_camera`, `duct_serialization`, `duct_platform`
 - `duct_editor_panels` -> `duct_core`, `duct_camera`, `duct_editor_framework`, `duct_editor_documents`, `duct_ecs`, `duct_scene`
 - `duct_editor_tools` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_editor_framework`, `duct_editor_widgets`, `duct_editor_documents`
 - `duct_application` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_pipeline_forward`, `duct_render_pipeline_forward_runtime_provider`, `duct_shader_system`, `duct_gpu_runtime`, `duct_jobs`, `duct_resource`, `duct_ecs`, `duct_scene`, `duct_camera`

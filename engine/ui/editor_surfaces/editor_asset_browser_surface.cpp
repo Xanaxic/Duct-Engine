@@ -115,11 +115,6 @@ constexpr float kScrollbarWidth = 11.0F;
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
                         dgui::DguiVec2 position, std::string_view text, dgui::DguiColor color,
                         float size) -> Result<void> {
-    const float framebufferScale = context.canvas.FramebufferScale();
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
     return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 

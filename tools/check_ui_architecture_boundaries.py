@@ -352,6 +352,14 @@ PRODUCT_FONT_RESOLUTION_SCAN_PREFIXES = (
     "engine/ui/editor_widgets/",
 )
 PRODUCT_FONT_RESOLUTION_TOKENS = ("IUiFontResolver", "ResolveFont(", "fontResolver")
+UPPER_UI_FRAMEBUFFER_SCALE_SCAN_PREFIXES = (
+    "editor-app/app/product/",
+    "editor-app/app/manager/",
+    "editor-app/app/workbench/",
+    "engine/ui/editor_panels/",
+    "engine/ui/editor_surfaces/",
+    "engine/ui/editor_widgets/",
+)
 OBSOLETE_EDITOR_PREVIEW_PREFIX = "editor-app/app/preview/"
 OBSOLETE_EDITOR_PREVIEW_TOKENS = ("EditorUiPreview", "editor_ui_preview", "--editor-preview")
 
@@ -858,6 +866,18 @@ def _check_ui_environment_ownership(path: Path, root: Path) -> list[Violation]:
                     line_no,
                     line.strip(),
                     "UiDrawContext must expose the immutable scale environment, not a raw font resolver",
+                )
+            )
+        if (
+            any(rel.startswith(prefix) for prefix in UPPER_UI_FRAMEBUFFER_SCALE_SCAN_PREFIXES)
+            and "FramebufferScale(" in line
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "upper UI layers must leave physical-pixel projection to DGUI",
                 )
             )
     return violations

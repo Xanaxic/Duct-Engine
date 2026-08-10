@@ -31,6 +31,8 @@
 
 namespace duct::editor {
 
+class EditorSettingsSession;
+
 struct ProjectManagerUserExit {
     constexpr auto operator==(const ProjectManagerUserExit&) const noexcept -> bool = default;
 };
@@ -100,6 +102,7 @@ struct EditorLaunchDesc {
     // ownership only until Ready/Failed/Aborted and never expose it to EngineContext or Workbench.
     std::shared_ptr<app::StartupTransaction> startupTransaction;
     bool consoleVisualReview = false;
+    EditorSettingsSession* settings = nullptr;
 };
 
 struct EditorWorkspaceUserExit {
@@ -123,6 +126,7 @@ struct EditorProjectManagerLaunchDesc {
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
+    EditorSettingsSession* settings = nullptr;
 };
 
 /// Build and run the editor application: injects EditorRenderPath via

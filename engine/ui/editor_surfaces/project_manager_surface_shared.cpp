@@ -22,6 +22,7 @@ namespace duct::editor::detail {
         .icons = *context.dgui->Ui()->icons,
         .colors = context.colors,
         .fonts = context.fonts,
+        .uiScale = context.uiScale,
     };
 }
 
@@ -63,6 +64,7 @@ namespace duct::editor::detail {
         .canvas = std::move(canvas).Unwrap(),
         .colors = colors.Unwrap(),
         .fonts = fonts,
+        .uiScale = context.Ui()->scale.userScale,
     });
 }
 
@@ -82,22 +84,15 @@ namespace duct::editor::detail {
     return measured.IsOk() ? measured.Unwrap() : dgui::DguiVec2{};
 }
 
-[[nodiscard]] auto SnapTextPosition(const dgui::DguiCanvas& canvas,
-                                    const dgui::DguiVec2& pos) noexcept -> dgui::DguiVec2 {
-    const float value = canvas.FramebufferScale();
-    return dgui::DguiVec2{std::round(pos.x * value) / value, std::round(pos.y * value) / value};
-}
-
 auto Text(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font, const dgui::DguiVec2& pos,
           dgui::DguiColor color, std::string_view text) noexcept -> void {
-    canvas.AddText(font, SnapTextPosition(canvas, pos), color, text).Unwrap();
+    canvas.AddText(font, pos, color, text).Unwrap();
 }
 
 auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                  const dgui::DguiVec2& pos, dgui::DguiColor color, std::string_view text,
                  const dgui::DguiVec2& clipMin, const dgui::DguiVec2& clipMax) noexcept -> void {
-    canvas.AddTextClipped(font, SnapTextPosition(canvas, pos), color, text, clipMin, clipMax)
-        .Unwrap();
+    canvas.AddTextClipped(font, pos, color, text, clipMin, clipMax).Unwrap();
 }
 
 [[nodiscard]] auto OpenPopup(const DrawContext& context, std::string_view id) -> Result<void> {
@@ -149,7 +144,9 @@ auto ClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                                  "ProjectManager surface chrome height must fit the window",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (windowSize.x <= kProjectManagerChromeButtonWidth * 3.0F || windowSize.y <= desc.height) {
+    const float buttonWidth =
+        desc.height * (kProjectManagerChromeButtonWidth / kProjectManagerChromeHeight);
+    if (windowSize.x <= buttonWidth * 3.0F || windowSize.y <= desc.height) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ProjectManager surface chrome requires a non-empty window",
                                  duct::ErrorSubsystem::Editor);
@@ -180,7 +177,9 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
 [[nodiscard]] auto DrawChromeButton(const DrawContext& context, const char* stableId,
                                     ui_theme::EditorIconRole icon, const dgui::DguiVec2& min,
                                     float height, dgui::DguiColor hoverColor) -> Result<bool> {
-    const dgui::DguiVec2 max{min.x + kProjectManagerChromeButtonWidth, min.y + height};
+    const float buttonWidth = Scaled(context, kProjectManagerChromeButtonWidth);
+    const float iconSize = Scaled(context, kProjectManagerChromeIconSize);
+    const dgui::DguiVec2 max{min.x + buttonWidth, min.y + height};
     auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
         .id = dgui::DguiId{.value = stableId},
         .rect = dgui::DguiRect{.min = min, .max = max},
@@ -192,13 +191,11 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
     if (hitResult.hovered) {
         context.canvas.AddRectFilled(min, max, hoverColor).Unwrap();
     }
-    const dgui::DguiVec2 iconMin{
-        min.x + (kProjectManagerChromeButtonWidth - kProjectManagerChromeIconSize) * 0.5F,
-        min.y + (height - kProjectManagerChromeIconSize) * 0.5F};
-    auto drawn = Icon(context, icon, iconMin,
-                      dgui::DguiVec2{iconMin.x + kProjectManagerChromeIconSize,
-                                     iconMin.y + kProjectManagerChromeIconSize},
-                      hitResult.hovered ? context.colors.text : context.colors.secondary);
+    const dgui::DguiVec2 iconMin{min.x + (buttonWidth - iconSize) * 0.5F,
+                                 min.y + (height - iconSize) * 0.5F};
+    auto drawn =
+        Icon(context, icon, iconMin, dgui::DguiVec2{iconMin.x + iconSize, iconMin.y + iconSize},
+             hitResult.hovered ? context.colors.text : context.colors.secondary);
     if (drawn.IsErr()) {
         return Result<bool>::Err(std::move(drawn).TakeError());
     }
@@ -268,28 +265,28 @@ void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view
 void DrawEmptyState(const DrawContext& context, std::string_view title,
                     std::string_view detailLine1, std::string_view detailLine2,
                     const dgui::DguiVec2& min, const dgui::DguiVec2& max) noexcept {
-    constexpr float kTitleToDetailGap = 12.0F;
-    constexpr float kDetailLineGap = 4.0F;
+    const float titleToDetailGap = Scaled(context, 12.0F);
+    const float detailLineGap = Scaled(context, 4.0F);
     const dgui::DguiVec2 titleSize = TextSize(context.fonts.ui, title);
     const dgui::DguiVec2 detailLine1Size = TextSize(context.fonts.small, detailLine1);
     const dgui::DguiVec2 detailLine2Size =
         detailLine2.empty() ? dgui::DguiVec2{} : TextSize(context.fonts.small, detailLine2);
     const float detailHeight =
-        detailLine1Size.y + (detailLine2.empty() ? 0.0F : kDetailLineGap + detailLine2Size.y);
-    const float blockHeight = titleSize.y + kTitleToDetailGap + detailHeight;
+        detailLine1Size.y + (detailLine2.empty() ? 0.0F : detailLineGap + detailLine2Size.y);
+    const float blockHeight = titleSize.y + titleToDetailGap + detailHeight;
     const float blockTop = min.y + (max.y - min.y - blockHeight) * 0.5F;
 
     Text(context.canvas, context.fonts.ui,
          dgui::DguiVec2{min.x + (max.x - min.x - titleSize.x) * 0.5F, blockTop},
          context.colors.text, title);
-    const float detailTop = blockTop + titleSize.y + kTitleToDetailGap;
+    const float detailTop = blockTop + titleSize.y + titleToDetailGap;
     Text(context.canvas, context.fonts.small,
          dgui::DguiVec2{min.x + (max.x - min.x - detailLine1Size.x) * 0.5F, detailTop},
          context.colors.secondary, detailLine1);
     if (!detailLine2.empty()) {
         Text(context.canvas, context.fonts.small,
              dgui::DguiVec2{min.x + (max.x - min.x - detailLine2Size.x) * 0.5F,
-                            detailTop + detailLine1Size.y + kDetailLineGap},
+                            detailTop + detailLine1Size.y + detailLineGap},
              context.colors.secondary, detailLine2);
     }
 }

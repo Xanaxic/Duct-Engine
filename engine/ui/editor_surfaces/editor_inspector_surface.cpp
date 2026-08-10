@@ -89,15 +89,6 @@ constexpr float kScrollbarWidth = 6.0F;
     return value * context.scale;
 }
 
-[[nodiscard]] auto SnapTextPosition(dgui::DguiVec2 position, float framebufferScale) noexcept
-    -> dgui::DguiVec2 {
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
-    return position;
-}
-
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
            point.y < rect.y + rect.height;
@@ -187,9 +178,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
                         dgui::DguiVec2 position, std::string_view value, dgui::DguiColor color,
                         float logicalSize) -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, logicalSize),
-                                  SnapTextPosition(position, context.canvas.FramebufferScale()),
-                                  color, value);
+    return context.canvas.AddText(font, Scaled(context, logicalSize), position, color, value);
 }
 
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,

@@ -292,6 +292,7 @@ flowchart TB
   m_editor_framework --> m_core
   m_editor_framework --> m_editor_widgets
   m_editor_framework --> m_dgui
+  m_editor_framework --> m_ui_runtime
   m_editor_framework --> m_ecs
   m_editor_framework --> m_scene
   m_editor_framework --> m_resource
@@ -602,7 +603,7 @@ flowchart TB
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |
 | blueprint | L10 | Blueprint | planned |  | [04-editor/21-blueprint.md](04-editor/21-blueprint.md) | ecs, scripting, serialization |
 | editor-documents | L10 | Editor Documents | v0 | duct_editor_documents | [04-editor/editor-documents.md](04-editor/editor-documents.md) | core, editor-framework, ecs, scene |
-| editor-framework | L10 | Editor Framework | v1 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-widgets, dgui, ecs, scene, resource, camera, serialization, platform |
+| editor-framework | L10 | Editor Framework | v1 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-widgets, dgui, ui-runtime, ecs, scene, resource, camera, serialization, platform |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
 | editor-tools | L11 | Editor Tools | v0 | duct_editor_tools | [04-editor/editor-tools.md](04-editor/editor-tools.md) | core, ecs, scene, editor-framework, editor-widgets, editor-documents |

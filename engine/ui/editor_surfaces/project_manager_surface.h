@@ -36,7 +36,7 @@ struct ProjectManagerSurfaceState {
     bool operationFeedbackDetailScrollResetPending = false;
     int sortPreset = 0;
     int settingsLanguage = 0;
-    int settingsDisplayScale = 0;
+    ui_runtime::UiUserScale settingsDisplayScale = ui_runtime::UiUserScale::Percent100;
     int settingsStartupBehavior = 0;
     int settingsUpdateChannel = 0;
     bool settingsCheckUpdatesAutomatically = true;

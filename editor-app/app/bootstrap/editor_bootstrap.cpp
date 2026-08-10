@@ -1,4 +1,5 @@
 #include "editor_bootstrap.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
 
 #include "editor-app/app/startup/editor_startup_session.h"
 #include "editor-app/app/startup/editor_startup_visual_spec.h"
@@ -7,6 +8,7 @@
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 
@@ -528,14 +530,35 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     resolvedDesc.engineResourceRoot = std::move(resourceRoot).Unwrap();
     const std::filesystem::path startupResourceRoot = *resolvedDesc.engineResourceRoot;
 
-    return detail::RunEditorBootstrapCoordinator(
+    EditorSettingsSession settingsSession;
+    DUCT_TRY_ASSIGN(auto settingsReport, settingsSession.Load());
+    switch (settingsReport.status) {
+    case EditorSettingsLoadStatus::Loaded:
+        break;
+    case EditorSettingsLoadStatus::DefaultsNoPath:
+        DUCT_LOG_INFO(kLogCategory, "No editor settings path: %s", settingsReport.message.c_str());
+        break;
+    case EditorSettingsLoadStatus::DefaultsLoadFailed:
+        DUCT_LOG_WARN(kLogCategory, "Editor settings load failed; using defaults: %s",
+                      settingsReport.message.c_str());
+        break;
+    }
+
+    auto run = detail::RunEditorBootstrapCoordinator(
         resolvedDesc,
         detail::EditorBootstrapOperations{
             .runProjectManager =
-                [](const EditorProjectManagerLaunchDesc& launchDesc) {
-                    return RunProjectManager(launchDesc);
+                [&settingsSession](const EditorProjectManagerLaunchDesc& launchDesc) {
+                    auto resolved = launchDesc;
+                    resolved.settings = &settingsSession;
+                    return RunProjectManager(resolved);
                 },
-            .runEditor = [](const EditorLaunchDesc& launchDesc) { return RunEditor(launchDesc); },
+            .runEditor =
+                [&settingsSession](const EditorLaunchDesc& launchDesc) {
+                    auto resolved = launchDesc;
+                    resolved.settings = &settingsSession;
+                    return RunEditor(resolved);
+                },
             .createStartupSession =
                 [startupResourceRoot](std::vector<app::StartupGateSpec> productPlan,
                                       EditorStartupLaunchSource launchSource) {
@@ -547,6 +570,19 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
                         std::move(productPlan), std::move(visualSpec).Unwrap(), launchSource);
                 },
         });
+    auto persisted = settingsSession.Persist();
+    if (run.IsErr()) {
+        auto failure = std::move(run).TakeError();
+        if (persisted.IsErr()) {
+            failure = std::move(failure).WithRelated(
+                std::move(persisted).TakeError().WithContext("Editor settings persistence"));
+        }
+        return Result<void>::Err(std::move(failure));
+    }
+    if (persisted.IsErr()) {
+        return Result<void>::Err(std::move(persisted).TakeError());
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor

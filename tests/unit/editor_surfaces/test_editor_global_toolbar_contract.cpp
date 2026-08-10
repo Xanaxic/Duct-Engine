@@ -6,12 +6,12 @@
 
 namespace duct::editor::test {
 
-TEST(EditorGlobalToolbarContract, DefaultsToTheSceneDebugAndAutomaticScaleModel) {
+TEST(EditorGlobalToolbarContract, DefaultsToTheSceneDebugAndHundredPercentScaleModel) {
     const EditorGlobalToolbarModel model{};
 
     EXPECT_EQ(model.activePage, EditorWorkspacePage::Scene);
     EXPECT_EQ(model.buildConfiguration, EditorBuildConfiguration::Debug);
-    EXPECT_EQ(model.uiScaleChoice, EditorUiScaleChoice::Auto);
+    EXPECT_EQ(model.uiScale, ui_runtime::UiUserScale::Percent100);
     EXPECT_FALSE(model.debugSessionActive);
     EXPECT_TRUE(model.saveDocumentAvailable);
     EXPECT_TRUE(model.undoAvailable);
@@ -38,7 +38,7 @@ TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
                 EditorSelectWorkspacePageIntent{EditorWorkspacePage::Materials},
                 EditorToggleDebugSessionIntent{},
                 EditorSelectBuildConfigurationIntent{EditorBuildConfiguration::Development},
-                EditorSelectUiScaleIntent{EditorUiScaleChoice::Percent125},
+                EditorSelectUiScaleIntent{ui_runtime::UiUserScale::Percent125},
             },
     };
 

@@ -30,6 +30,15 @@ template <typename T> [[nodiscard]] auto InvalidData(std::string message) -> Res
            extent.height > 0.0F;
 }
 
+[[nodiscard]] auto IsValid(const EditorPaneMaximumExtent& maximum,
+                           EditorPaneExtent preferred) noexcept -> bool {
+    const auto validAxis = [](const std::optional<float>& value, float preferredValue) {
+        return !value.has_value() ||
+               (std::isfinite(*value) && *value > 0.0F && *value >= preferredValue);
+    };
+    return validAxis(maximum.width, preferred.width) && validAxis(maximum.height, preferred.height);
+}
+
 [[nodiscard]] auto Placement(EditorWorkspaceKind workspace, dgui::DguiDockSemanticNodeId node,
                              std::size_t tabIndex = 0) -> EditorPanePresetPlacement {
     return {.workspace = workspace, .semanticNode = node, .tabIndex = tabIndex};
@@ -52,9 +61,16 @@ Definition(EditorPaneKind kind, std::string stableName, std::string title,
         .canFloat = true,
         .minimumExtent = minimum,
         .preferredExtent = preferred,
+        .maximumExtent = {},
         .presetPlacements = {placements.begin(), placements.end()},
         .returnAnchorPolicy = EditorPaneReturnAnchorPolicy::PreviousDockOrPreset,
     };
+}
+
+[[nodiscard]] auto WithMaximumWidth(EditorPaneDefinition definition, float maximumWidth)
+    -> EditorPaneDefinition {
+    definition.maximumExtent.width = maximumWidth;
+    return definition;
 }
 
 [[nodiscard]] auto BuiltInDefinitions() -> std::vector<EditorPaneDefinition> {
@@ -72,12 +88,15 @@ Definition(EditorPaneKind kind, std::string stableName, std::string title,
                    {480.0F, 270.0F}, {1280.0F, 720.0F},
                    {Placement(Scene, scene_preset_nodes::Documents)},
                    EditorPaneMultiplicity::MultiplePerWorkspace),
-        Definition(Hierarchy, "scene.hierarchy", "Hierarchy", EditorIconRole::EditorCollection,
-                   {334.0F, 180.0F}, {334.0F, 360.0F},
-                   {Placement(Scene, scene_preset_nodes::Hierarchy)}),
-        Definition(Inspector, "scene.inspector", "Inspector", EditorIconRole::EditorPanel,
-                   {334.0F, 240.0F}, {334.0F, 720.0F},
-                   {Placement(Scene, scene_preset_nodes::Inspector)}),
+        WithMaximumWidth(Definition(Hierarchy, "scene.hierarchy", "Hierarchy",
+                                    EditorIconRole::EditorCollection, {334.0F, 180.0F},
+                                    {334.0F, 360.0F},
+                                    {Placement(Scene, scene_preset_nodes::Hierarchy)}),
+                         520.0F),
+        WithMaximumWidth(Definition(Inspector, "scene.inspector", "Inspector",
+                                    EditorIconRole::EditorPanel, {334.0F, 240.0F}, {334.0F, 720.0F},
+                                    {Placement(Scene, scene_preset_nodes::Inspector)}),
+                         520.0F),
         Definition(AssetBrowser, "scene.asset_browser", "Asset Browser",
                    EditorIconRole::EditorAssetBrowser, {420.0F, 260.0F}, {900.0F, 420.0F},
                    {Placement(Scene, scene_preset_nodes::Bottom, 0)}),
@@ -146,6 +165,7 @@ auto EditorPaneCatalog::Create(std::vector<EditorPaneDefinition> definitions)
             definition.title.empty() || !kinds.insert(definition.kind).second ||
             !stableNames.insert(definition.stableName).second ||
             !IsValid(definition.minimumExtent) || !IsValid(definition.preferredExtent) ||
+            !IsValid(definition.maximumExtent, definition.preferredExtent) ||
             definition.minimumExtent.width > definition.preferredExtent.width ||
             definition.minimumExtent.height > definition.preferredExtent.height ||
             definition.presetPlacements.empty() || (!definition.canDock && definition.canFloat)) {

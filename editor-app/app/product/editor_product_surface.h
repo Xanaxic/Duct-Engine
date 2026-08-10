@@ -32,10 +32,12 @@ namespace duct::editor {
 
 class EditorChromeController;
 class EditorDomainSession;
+class EditorSettingsSession;
 
 struct EditorProductSurfaceCreateDesc {
     const config::Project* project = nullptr;
     bool consoleVisualReview = false;
+    ui_runtime::UiUserScale initialUiScale = ui_runtime::UiUserScale::Percent100;
 };
 
 struct EditorProductSurfaceDrawDesc {
@@ -55,6 +57,7 @@ struct EditorProductSurfaceCommitDesc {
     EditorDomainSession* domain = nullptr;
     EditorChromeController* chrome = nullptr;
     editor_framework::EditorServices* services = nullptr;
+    EditorSettingsSession* settings = nullptr;
 };
 
 // Formal owner of the Editor product UI. Preview fixtures and preview route state are deliberately
@@ -77,7 +80,7 @@ class EditorProductSurface final {
     [[nodiscard]] auto Commit(const EditorProductSurfaceCommitDesc& desc) -> Result<void>;
     void AbortFrame() noexcept;
     [[nodiscard]] auto HasPendingFrame() const noexcept -> bool;
-    [[nodiscard]] auto UiScaleChoice() const -> Result<EditorUiScaleChoice>;
+    [[nodiscard]] auto UiScale() const -> Result<ui_runtime::UiUserScale>;
 
     [[nodiscard]] auto CaptureLayout() const -> Result<EditorWorkspaceLayoutBundle>;
     [[nodiscard]] auto RestoreLayout(const EditorWorkspaceLayoutBundle& bundle) -> Result<void>;

@@ -122,16 +122,9 @@ namespace {
                                     "DuctToolRail auxiliary action");
 }
 
-[[nodiscard]] auto SnapToFramebufferPixel(float value, float framebufferScale) noexcept -> float {
-    return std::round(value * framebufferScale) / framebufferScale;
-}
-
 [[nodiscard]] auto AddTooltipText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                                   float drawSize, dgui::DguiVec2 position, dgui::DguiColor color,
                                   std::string_view text) -> Result<void> {
-    const float framebufferScale = canvas.FramebufferScale();
-    position.x = SnapToFramebufferPixel(position.x, framebufferScale);
-    position.y = SnapToFramebufferPixel(position.y, framebufferScale);
     return canvas.AddText(font, drawSize, position, color, text);
 }
 

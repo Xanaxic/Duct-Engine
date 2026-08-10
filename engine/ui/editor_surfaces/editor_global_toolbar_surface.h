@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/editor_surfaces/editor_workspace_page.h"
+#include "engine/ui/ui_runtime/ui_user_scale.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
@@ -21,13 +22,6 @@ enum class EditorBuildConfiguration : std::uint8_t {
     Release,
 };
 
-enum class EditorUiScaleChoice : std::uint8_t {
-    Auto,
-    Percent100,
-    Percent125,
-    Percent150,
-};
-
 enum class EditorGlobalCommand : std::uint8_t {
     NewDocument,
     OpenDocument,
@@ -39,7 +33,7 @@ enum class EditorGlobalCommand : std::uint8_t {
 struct EditorGlobalToolbarModel {
     EditorWorkspacePage activePage = EditorWorkspacePage::Scene;
     EditorBuildConfiguration buildConfiguration = EditorBuildConfiguration::Debug;
-    EditorUiScaleChoice uiScaleChoice = EditorUiScaleChoice::Auto;
+    ui_runtime::UiUserScale uiScale = ui_runtime::UiUserScale::Percent100;
     bool debugSessionActive = false;
     // Defaults preserve existing consumers. Product hosts must project live command availability.
     bool saveDocumentAvailable = true;
@@ -89,7 +83,7 @@ struct EditorSelectBuildConfigurationIntent {
 };
 
 struct EditorSelectUiScaleIntent {
-    EditorUiScaleChoice choice = EditorUiScaleChoice::Auto;
+    ui_runtime::UiUserScale scale = ui_runtime::UiUserScale::Percent100;
 };
 
 using EditorGlobalToolbarIntent =

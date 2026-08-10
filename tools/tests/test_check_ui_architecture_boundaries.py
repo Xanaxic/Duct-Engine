@@ -247,6 +247,28 @@ def test_upper_layer_direct_imgui_call_is_rejected(tmp_path: Path) -> None:
     assert any("must not call Dear ImGui" in violation.description for violation in violations)
 
 
+def test_upper_layer_framebuffer_scale_projection_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/illegal_text_snap.cpp",
+        "float Snap(DguiCanvas& canvas) { return canvas.FramebufferScale(); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("physical-pixel projection" in violation.description for violation in violations)
+
+
+def test_dgui_owns_framebuffer_scale_projection(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_canvas.cpp",
+        "float Scale() { return FramebufferScale(); }\n",
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
 def test_dgui_native_implementation_is_explicitly_allowed(tmp_path: Path) -> None:
     module = _load_module()
     _write(tmp_path / "engine/ui/dgui/dgui_native.cpp", "#include <imgui.h>\nvoid Draw() { ImGui::Button(\"x\"); }\n")

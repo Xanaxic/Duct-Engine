@@ -26,9 +26,11 @@ struct RenderPathCreateContext;
 namespace duct::editor {
 
 enum class EditorWorkbenchShutdownPolicy : std::uint8_t;
+class EditorSettingsSession;
 
 struct EditorRenderPathDesc {
     bool consoleVisualReview = false;
+    EditorSettingsSession* settings = nullptr;
 };
 
 [[nodiscard]] auto

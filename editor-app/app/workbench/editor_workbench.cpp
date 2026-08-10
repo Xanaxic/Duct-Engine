@@ -1,6 +1,7 @@
 #include "editor_workbench.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
@@ -9,7 +10,6 @@
 #include "editor-app/app/workbench/command/editor_shortcuts.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_pending_close_surface.h"
-#include "editor-app/app/workbench/settings/editor_settings_controller.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
@@ -92,7 +92,7 @@ struct EditorWorkbench::Impl {
 
     EditorInputCaptureState inputCapture{};
     float frameDeltaSeconds = 1.0F / 60.0F;
-    EditorSettingsController settingsController{};
+    EditorSettingsSession* settings = nullptr;
     EditorChromeController chromeController{};
     bool layoutLoaded = false;
 
@@ -105,16 +105,18 @@ struct EditorWorkbench::Impl {
     const EditorProductResolvedStyle* frameStyle = nullptr;
     std::optional<EditorDirtyDecisionAction> pendingDirtyDecisionAction{};
 
-    /// Persist editor_settings.toml (atomic). No-op when no settings path was
-    /// resolved. Errors are logged, not fatal — a transient write failure must
-    /// not abort the editor frame.
-    void PersistEditorSettings(platform::Window* window) {
-        auto saved =
-            settingsController.Persist(window, domainSession.CameraTuning(), chromeController);
-        if (saved.IsErr()) {
-            DUCT_LOG_WARN(kLogCategory, "Failed to persist editor_settings.toml: %s",
-                          std::string(saved.GetError().Message()).c_str());
+    [[nodiscard]] auto CaptureEditorSettings(platform::Window* window) -> Result<void> {
+        if (settings == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Editor settings session is unavailable",
+                                     ErrorSubsystem::Editor);
         }
+        settings->SetViewportCamera(domainSession.CameraTuning());
+        if (window != nullptr && chromeController.IsInitialized()) {
+            DUCT_TRY_ASSIGN(auto captured, chromeController.CaptureSettings(*window));
+            settings->SetWindowSettings(std::move(captured));
+        }
+        return Result<void>::Ok();
     }
 
     [[nodiscard]] auto TickViewportTools(float deltaSeconds) -> Result<void> {
@@ -300,14 +302,15 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         return Result<void>::Err(ErrorCode::InvalidState, "EditorWorkbench already initialized",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (engine.sceneWorld == nullptr) {
+    if (engine.sceneWorld == nullptr || desc.settings == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorWorkbench Initialize: SceneWorld is required",
+                                 "EditorWorkbench Initialize requires SceneWorld and settings",
                                  duct::ErrorSubsystem::Editor);
     }
 
     auto next = std::make_unique<Impl>();
     next->desc = desc;
+    next->settings = desc.settings;
 
     auto domain = next->domainSession.Initialize(engine, next->layoutManager, startupGates);
     if (domain.IsErr()) {
@@ -315,39 +318,19 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                                     "EditorWorkbench domain session");
     }
 
-    DUCT_TRY_ASSIGN(auto productSurface, EditorProductSurface::Create(
-                                             {.project = engine.project,
-                                              .consoleVisualReview = desc.consoleVisualReview}));
+    DUCT_TRY_ASSIGN(
+        auto productSurface,
+        EditorProductSurface::Create({.project = engine.project,
+                                      .consoleVisualReview = desc.consoleVisualReview,
+                                      .initialUiScale = desc.settings->Settings().uiScale}));
     next->productSurface.emplace(std::move(productSurface));
 
-    // Load persisted camera tuning/window settings. Missing or corrupted
-    // settings are non-fatal startup diagnostics; no silent path fallback.
-    auto settingsLoad = next->settingsController.Load();
-    if (settingsLoad.IsErr()) {
-        return duct::PropagateError(std::move(settingsLoad).TakeError(),
-                                    "EditorWorkbench settings");
-    }
-    auto settingsReport = settingsLoad.Unwrap();
-    switch (settingsReport.status) {
-    case EditorSettingsLoadStatus::Loaded:
-        next->domainSession.CameraTuning() = next->settingsController.Settings().viewportCamera;
-        break;
-    case EditorSettingsLoadStatus::DefaultsNoPath:
-        DUCT_LOG_INFO(kLogCategory,
-                      "No user-config path for editor_settings.toml (%s) - tuning not persisted",
-                      settingsReport.message.c_str());
-        break;
-    case EditorSettingsLoadStatus::DefaultsLoadFailed:
-        DUCT_LOG_WARN(kLogCategory,
-                      "editor_settings.toml load failed (%s) - using default editor settings",
-                      settingsReport.message.c_str());
-        break;
-    }
+    next->domainSession.CameraTuning() = desc.settings->Settings().viewportCamera;
     editor::ClampCameraTuning(next->domainSession.CameraTuning());
 
     if (engine.window != nullptr) {
-        auto chrome = next->chromeController.Initialize(*engine.window,
-                                                        next->settingsController.Settings().window);
+        auto chrome =
+            next->chromeController.Initialize(*engine.window, desc.settings->Settings().window);
         if (chrome.IsErr()) {
             return duct::PropagateError(std::move(chrome).TakeError(), "EditorWorkbench chrome");
         }
@@ -690,7 +673,8 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
     DUCT_TRY(impl_->productSurface->Commit({.engine = &engine,
                                             .domain = &impl_->domainSession,
                                             .chrome = &impl_->chromeController,
-                                            .services = &*impl_->frameServices}));
+                                            .services = &*impl_->frameServices,
+                                            .settings = impl_->settings}));
     if (impl_->pendingDirtyDecisionAction.has_value()) {
         DUCT_TRY(impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
             engine, *impl_->pendingDirtyDecisionAction));
@@ -860,7 +844,10 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine,
     }
     switch (policy) {
     case EditorWorkbenchShutdownPolicy::PersistUserState:
-        impl_->PersistEditorSettings(engine.window);
+        if (auto captured = impl_->CaptureEditorSettings(engine.window); captured.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory, "Failed to capture editor settings: %s",
+                          std::string(captured.GetError().Message()).c_str());
+        }
         if (impl_->productSurface.has_value()) {
             const auto& layoutPath = impl_->domainSession.ProjectSession().userWorkspaceLayoutPath;
             if (!layoutPath.empty()) {
@@ -914,13 +901,13 @@ auto EditorWorkbench::Services() -> Result<editor_framework::EditorServices> {
     return impl_->BuildServices();
 }
 
-auto EditorWorkbench::UiScaleChoice() const -> Result<EditorUiScaleChoice> {
+auto EditorWorkbench::UiScale() const -> Result<ui_runtime::UiUserScale> {
     if (!impl_ || !impl_->initialized || !impl_->productSurface.has_value()) {
-        return Result<EditorUiScaleChoice>::Err(
+        return Result<ui_runtime::UiUserScale>::Err(
             ErrorCode::NotInitialized, "EditorWorkbench has no initialized product surface",
             ErrorSubsystem::Editor);
     }
-    return impl_->productSurface->UiScaleChoice();
+    return impl_->productSurface->UiScale();
 }
 
 auto EditorWorkbench::BuildAnalyticGridOverlayConfig() const

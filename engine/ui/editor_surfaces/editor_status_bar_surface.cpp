@@ -58,15 +58,6 @@ struct Rect {
     return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 
-[[nodiscard]] auto SnapTextPosition(dgui::DguiVec2 position, float framebufferScale) noexcept
-    -> dgui::DguiVec2 {
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
-    return position;
-}
-
 [[nodiscard]] auto TextColor(const EditorStatusBarStyle& style,
                              EditorStatusBarTextTone tone) noexcept -> dgui::DguiColor {
     switch (tone) {
@@ -115,11 +106,8 @@ struct Rect {
     DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(desc.fonts.annotation, drawSize, segment.label));
     DUCT_TRY(canvas.AddText(
         desc.fonts.annotation, drawSize,
-        SnapTextPosition(
-            {.x = (logicalX + 8.0F) * desc.uiScale,
-             .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale) * 0.5F) *
-                  desc.uiScale},
-            canvas.FramebufferScale()),
+        {.x = (logicalX + 8.0F) * desc.uiScale,
+         .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale) * 0.5F) * desc.uiScale},
         TextColor(desc.style, segment.tone), segment.label));
     logicalX += size.x / desc.uiScale + 16.0F;
     return DrawDivider(canvas, logicalX, logicalRect, desc);
@@ -216,11 +204,9 @@ auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& de
         DUCT_TRY(DrawDivider(canvas, rightX, logicalRect, desc));
         DUCT_TRY(canvas.AddText(
             desc.fonts.body, bodyDrawSize,
-            SnapTextPosition(
-                {.x = (rightX + 8.0F) * desc.uiScale,
-                 .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale) * 0.5F) *
-                      desc.uiScale},
-                canvas.FramebufferScale()),
+            {.x = (rightX + 8.0F) * desc.uiScale,
+             .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale) * 0.5F) *
+                  desc.uiScale},
             TextColor(desc.style, segment.tone), segment.label));
     }
 
@@ -233,11 +219,9 @@ auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& de
         3.0F * desc.uiScale, ReadinessColor(desc.style, desc.model.readinessTone)));
     return canvas.AddText(
         desc.fonts.body, bodyDrawSize,
-        SnapTextPosition(
-            {.x = (readyX + 17.0F) * desc.uiScale,
-             .y = (logicalRect.y + (logicalRect.height - readySize.y / desc.uiScale) * 0.5F) *
-                  desc.uiScale},
-            canvas.FramebufferScale()),
+        {.x = (readyX + 17.0F) * desc.uiScale,
+         .y = (logicalRect.y + (logicalRect.height - readySize.y / desc.uiScale) * 0.5F) *
+              desc.uiScale},
         desc.style.textSecondary, desc.model.readinessLabel);
 }
 

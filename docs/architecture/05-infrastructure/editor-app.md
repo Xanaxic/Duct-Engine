@@ -131,6 +131,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - `RunEditorBootstrap()` 在进入 Manager/Workspace coordinator 前解析一次产品 engine resource root，
   并把同一 resolved root 显式传入两种 Application。Project Manager 不依赖 frame-scoped theme 来完成
   Workspace 初始化，也不通过 cwd、默认路径或 silent fallback 猜测资源根。
+- `RunEditorBootstrap()` 同时创建唯一 bootstrap-lifetime `EditorSettingsSession`：进程内只加载一次
+  `editor_settings.toml`，Manager 与 Workspace 的 launch descriptor、render path、surface projection 和
+  window size policy 都借用该 owner。Project Manager Settings 与 Workspace 临时 Settings 齿轮提交的是
+  同一个 `UiUserScale`；选择在下一帧触发同一 `EditorProductUiHost` generation rebuild，并在 coordinator
+  终止后由 session 原子保存一次。Workbench 与各 surface 不得再次加载、保存或持有第二份 settings。
 - Project Manager product session 是错误展示边界：反馈摘要与详情只呈现用户可行动的消息、
   subsystem/code、native code 和 related error，不显示 `source_location` 的 `.cpp`、行号、函数签名或
   内部 context；完整 `FormatError()` 诊断写入 `ProjectManager` 日志，不得通过删减 core `Error` 合同来
@@ -213,7 +218,8 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 16. `EditorRenderPath` 只把 Application-owned shutdown disposition 映射成 Workbench policy：
     `NormalExit` / `RuntimeFailure` 保持 `PersistUserState`，`StartupFailed` 使用
     `DiscardTransientState`；未知 disposition 显式失败。Workbench 不依赖 `StartupTransaction`，且
-    `editor_settings.toml` 的唯一 commit point 已收敛到 shutdown，启动中相机调速只更新内存状态。
+    只把相机与窗口状态写回 bootstrap settings session；`editor_settings.toml` 的唯一 commit point 是
+    bootstrap coordinator 的进程级 terminal path，Manager/Workspace 切换期间不得写盘。
 17. Workspace run outcome 是 closed variant：`EditorWorkspaceUserExit` 结束 coordinator；
     `EditorWorkspaceStartupFailed` 必须携 typed gate ID 与原始 `Error` 并回到 Manager；外层 `Err` 保持 fatal。
     direct CLI failure 不得生成虚假 recent/create recovery，连续失败不得复用上一轮 recovery。managed
@@ -221,11 +227,15 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 18. Editor startup gate IDs/text catalog 与 frozen plan 一一对应；render-path writer 必须在 factory 返回前
     耗尽且不得存入 RenderPath/Workbench。只有 Application-owned handoff writer 可以跨帧；Ready/Failed/
     Aborted 后 transaction 不再保活任何 Application、Window 或未来 startup-presentation resource。
-19. Editor 产品最小窗口尺寸与用户/accessibility scale 使用同一份 policy：Auto/100% 为 `960×640`，
-    125% 为 `1200×800`，150% 为 `1440×960`；platform framebuffer DPI 仍只由 Window 转换。scale
+19. 产品最小窗口尺寸与用户/accessibility scale 使用同一份 policy。Workspace 在 100% / 125% / 150%
+    分别为 `960×680` / `1200×850` / `1440×1020`；Project Manager 分别为
+    `760×624` / `950×780` / `1140×936`。platform framebuffer DPI 仍只由 Window 转换。scale
     transaction 在 UI generation rebuild 前更新约束，最大化窗口的 restore 不能回到容纳不下当前
     semantic UI 的旧 normal placement；普通窗口若小于新最小值则由产品事务显式扩展，不允许 surface
     以 `DuctToolRail` overlap 错误接管整帧，也不允许 widget 临时隐藏或重排工具动作。
+20. Project Manager 的 bespoke geometry 与字体、图标、custom chrome 必须消费同一 frame user scale；
+    responsive layout resolver 在 design logical units 中求解后整体投影。surface 不得查询 framebuffer
+    scale 做文本吸附；physical-pixel projection 只属于 DGUI。
 
 ## 验证
 

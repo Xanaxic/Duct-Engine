@@ -97,15 +97,6 @@ constexpr std::array<Availability, 7> kAvailability{
     return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 
-[[nodiscard]] auto SnapTextPosition(dgui::DguiVec2 position, float framebufferScale) noexcept
-    -> dgui::DguiVec2 {
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
-    return position;
-}
-
 [[nodiscard]] auto Measure(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                            std::string_view text, float size, float scale)
     -> Result<dgui::DguiVec2> {
@@ -115,8 +106,7 @@ constexpr std::array<Availability, 7> kAvailability{
 [[nodiscard]] auto Text(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                         dgui::DguiVec2 position, std::string_view text, dgui::DguiColor color,
                         float size, float scale) -> Result<void> {
-    return canvas.AddText(font, size * scale, SnapTextPosition(position, canvas.FramebufferScale()),
-                          color, text);
+    return canvas.AddText(font, size * scale, position, color, text);
 }
 
 [[nodiscard]] auto TextCentered(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,

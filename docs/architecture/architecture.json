@@ -1301,6 +1301,7 @@
         "core",
         "editor-widgets",
         "dgui",
+        "ui-runtime",
         "ecs",
         "scene",
         "resource",
@@ -1314,7 +1315,7 @@
         "layer-discipline": "implements",
         "result-error-handling": "implements",
         "stable-guid-identity": "n/a",
-        "versioned-persistent-format": "n/a",
+        "versioned-persistent-format": "implements",
         "components-pure-data": "n/a"
       }
     },
@@ -2709,6 +2710,11 @@
     {
       "from": "editor-framework",
       "to": "dgui",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-framework",
+      "to": "ui-runtime",
       "kind": "depends_on"
     },
     {

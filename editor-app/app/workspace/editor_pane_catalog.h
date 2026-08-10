@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -62,6 +63,14 @@ struct EditorPaneExtent {
         -> bool = default;
 };
 
+struct EditorPaneMaximumExtent {
+    std::optional<float> width;
+    std::optional<float> height;
+
+    friend constexpr auto operator==(const EditorPaneMaximumExtent&,
+                                     const EditorPaneMaximumExtent&) noexcept -> bool = default;
+};
+
 inline constexpr EditorPaneExtent kDefaultEditorPaneMinimumExtent{240.0F, 160.0F};
 
 struct EditorPanePresetPlacement {
@@ -81,6 +90,7 @@ struct EditorPaneDefinition {
     bool canFloat = true;
     EditorPaneExtent minimumExtent = kDefaultEditorPaneMinimumExtent;
     EditorPaneExtent preferredExtent;
+    EditorPaneMaximumExtent maximumExtent;
     std::vector<EditorPanePresetPlacement> presetPlacements;
     EditorPaneReturnAnchorPolicy returnAnchorPolicy =
         EditorPaneReturnAnchorPolicy::PreviousDockOrPreset;

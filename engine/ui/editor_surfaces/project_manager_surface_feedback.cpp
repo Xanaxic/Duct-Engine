@@ -28,11 +28,12 @@ namespace duct::editor::detail {
     }
     bool& open = startup ? state.startupErrorOpen : state.operationFeedbackOpen;
     const char* popupId = startup ? kStartupErrorModalId : kOperationFeedbackModalId;
-    auto layoutResult = ResolveProjectManagerStartupErrorModalLayout(canvasSize.x, canvasSize.y);
+    auto layoutResult = ResolveProjectManagerStartupErrorModalLayout(
+        canvasSize.x / context.uiScale, canvasSize.y / context.uiScale);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
-    const auto layout = layoutResult.Unwrap();
+    const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
     const dgui::DguiVec2 modalPos{origin.x + layout.modal.x, origin.y + layout.modal.y};
     auto modalPlacement = SetCanvasWindowPlacement(
         context, modalPos, dgui::DguiVec2{layout.modal.width, layout.modal.height});
@@ -84,7 +85,7 @@ namespace duct::editor::detail {
         }
         const dgui::DguiVec2 summaryPos{
             min.x + layout.summary.x - layout.modal.x,
-            feedback.detail.empty() ? headerMax.y + 27.0F
+            feedback.detail.empty() ? headerMax.y + Scaled(context, 27.0F)
                                     : min.y + layout.summary.y - layout.modal.y,
         };
         const dgui::DguiVec2 summaryMax{summaryPos.x + layout.summary.width,
@@ -96,18 +97,17 @@ namespace duct::editor::detail {
                                            min.y + layout.detail.y - layout.modal.y};
             const dgui::DguiVec2 detailMax{detailMin.x + layout.detail.width,
                                            detailMin.y + layout.detail.height};
-            constexpr float kDetailRounding = 4.0F;
-            constexpr float kDetailPadding = 10.0F;
+            const float detailRounding = Scaled(context, 4.0F);
+            const float detailPadding = Scaled(context, 10.0F);
             context.canvas
                 .AddRectFilled(detailMin, detailMax, context.colors.modalSidebarInset,
-                               kDetailRounding)
+                               detailRounding)
                 .Unwrap();
-            context.canvas
-                .AddRect(detailMin, detailMax, context.colors.popupBorder, kDetailRounding)
+            context.canvas.AddRect(detailMin, detailMax, context.colors.popupBorder, detailRounding)
                 .Unwrap();
 
-            auto cursor = SetCanvasCursor(context, dgui::DguiVec2{detailMin.x + kDetailPadding,
-                                                                  detailMin.y + kDetailPadding});
+            auto cursor = SetCanvasCursor(
+                context, dgui::DguiVec2{detailMin.x + detailPadding, detailMin.y + detailPadding});
             if (cursor.IsErr()) {
                 return cursor;
             }
@@ -130,8 +130,8 @@ namespace duct::editor::detail {
                 dgui::DguiChildDesc{
                     .stableId =
                         startup ? "pm.startup_error.detail" : "pm.operation_feedback.detail",
-                    .size = dgui::DguiVec2{layout.detail.width - kDetailPadding * 2.0F,
-                                           layout.detail.height - kDetailPadding * 2.0F},
+                    .size = dgui::DguiVec2{layout.detail.width - detailPadding * 2.0F,
+                                           layout.detail.height - detailPadding * 2.0F},
                     .border = false,
                     .resetScrollToTop = !startup && state.operationFeedbackDetailScrollResetPending,
                 });
@@ -153,20 +153,22 @@ namespace duct::editor::detail {
             }
         }
 
-        const dgui::DguiVec2 continueMax{max.x - 20.0F, max.y - 11.0F};
+        const dgui::DguiVec2 continueMax{max.x - Scaled(context, 20.0F),
+                                         max.y - Scaled(context, 11.0F)};
         const bool canReset =
             feedback.recovery == ProjectManagerRecoveryAction::ResetRecentProjects;
         const std::string_view continueLabel =
             startup ? "Back to Projects" : (canReset ? "Reset Recent List" : "Dismiss");
-        constexpr float kTextButtonHorizontalPadding = 12.0F;
+        const float textButtonHorizontalPadding = Scaled(context, 12.0F);
         auto continueWidthResult = ResolveProjectManagerTextButtonWidth(
-            startup ? 168.0F : (canReset ? 184.0F : 96.0F),
-            TextSize(context.fonts.ui, continueLabel).x, kTextButtonHorizontalPadding);
+            Scaled(context, startup ? 168.0F : (canReset ? 184.0F : 96.0F)),
+            TextSize(context.fonts.ui, continueLabel).x, textButtonHorizontalPadding);
         if (continueWidthResult.IsErr()) {
             return Result<void>::Err(std::move(continueWidthResult).TakeError());
         }
         const float continueWidth = continueWidthResult.Unwrap();
-        const dgui::DguiVec2 continueMin{continueMax.x - continueWidth, continueMax.y - 42.0F};
+        const dgui::DguiVec2 continueMin{continueMax.x - continueWidth,
+                                         continueMax.y - Scaled(context, 42.0F)};
         const editor_widgets::DuctActionSemantics continueSemantics =
             startup
                 ? editor_widgets::DuctActionSemantics{.role =
@@ -182,9 +184,10 @@ namespace duct::editor::detail {
         }
         bool dismissClicked = false;
         if (!startup && canReset) {
-            const dgui::DguiVec2 dismissMax{continueMin.x - 8.0F, continueMax.y};
+            const dgui::DguiVec2 dismissMax{continueMin.x - Scaled(context, 8.0F), continueMax.y};
             auto dismissWidthResult = ResolveProjectManagerTextButtonWidth(
-                88.0F, TextSize(context.fonts.ui, "Dismiss").x, kTextButtonHorizontalPadding);
+                Scaled(context, 88.0F), TextSize(context.fonts.ui, "Dismiss").x,
+                textButtonHorizontalPadding);
             if (dismissWidthResult.IsErr()) {
                 return Result<void>::Err(std::move(dismissWidthResult).TakeError());
             }

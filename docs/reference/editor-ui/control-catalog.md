@@ -76,7 +76,9 @@ Editor Global Toolbar 的 UI Scale 不是普通下拉选择框。当前 Settings
 Settings 齿轮图标作为临时入口：
 
 - toolbar 只显示 Settings 齿轮图标，不常驻显示 `UI Scale` 文本 trigger；
-- 点击齿轮打开临时 UI Scale popup，候选项为 Auto、100%、125%、150%；
+- 点击齿轮打开临时 UI Scale popup，候选项固定为 100%、125%、150%；不提供 Auto 或其他比例；
+- Project Manager Settings 的 Display Scale 与该临时入口编辑同一个全局用户偏好，不得各自保存、
+  投影或解释第二份 scale 状态；Manager 与 Workspace 在同一进程切换时必须延续当前选择；
 - 该 popup 只是在 Settings 窗口缺席期间承载现有 UI Scale 设置的占位方案，不定义未来 Settings
   窗口的视觉或信息架构；
 - Settings 窗口接入后，UI Scale 应迁入该窗口；不得把当前临时 popup 扩展为第二套 Settings 系统。
@@ -94,7 +96,14 @@ Asset Browser Filter 是带状态的过滤命令入口，不是普通下拉选�
 
 Scene Workspace 的 Asset Browser / Console / Output Log 共用底部工作托盘。默认打开 Asset Browser
 时，托盘使用 `420` logical px 的首选高度；Asset Browser 的最小高度为 `260` logical px。两者随
-用户 UI Scale 缩放，用户仍可通过 splitter 在约束范围内调整高度。
+用户 UI Scale 缩放，用户仍可通过 splitter 在约束范围内调整高度。展开状态的最大高度按
+`max(preferred, min(560 logical px, hostHeight * 45%))` 求解；host 空间不足时使用统一
+effective-minimum 等比压缩规则，不单独发明 Work Tray fallback。
+
+Context Deck 展开/折叠分别固定为 `263` / `40` logical px，不提供 splitter 拉伸。Hierarchy 与
+Inspector 所在右侧 stack 以 `334` logical px 为默认和最小宽度，以 `520` logical px 为最大宽度。
+这些尺寸是 semantic pane/node policy，由 pane catalog 与 topology 投影到 DGUI；surface 不得另建
+局部 clamp 或维护第二份尺寸常量。
 
 字体和图标的物理像素吸附只消费当前 UI generation 的 `UiScaleEnvironment`；surface 不得再次从
 native UI 全局状态查询 framebuffer scale，也不得建立局部 DPI policy。
@@ -176,3 +185,10 @@ Project Manager operation feedback 模态保留现有视觉，本条目只裁定
 - 每次用户关闭只提交一次 dismiss action，不得执行其他项目操作；
 - 带 `Reset Recent List` recovery 的 feedback 在进入确认流程时也必须先结束当前 feedback 模态，
   不能让 feedback 在下一帧覆盖确认模态。
+
+## Project Manager 主内容工作区底板
+
+Project Manager 的主内容工作区使用一整面连续的 `SurfaceToolbar` 中性底板，与项目工具栏的
+背景保持一致。项目列表、列表外的响应式留白和窗口内容边缘不得露出更黑的 application canvas；
+项目卡片、详情面板、顶部导航与 status bar 继续使用各自既有语义角色，本条目不改变这些构件的
+颜色。

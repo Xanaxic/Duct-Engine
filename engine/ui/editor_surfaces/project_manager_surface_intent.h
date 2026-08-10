@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ui/ui_runtime/ui_user_scale.h"
+
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -67,6 +69,12 @@ struct ProjectManagerCheckForUpdates {
         -> bool = default;
 };
 
+struct ProjectManagerSelectUiScale {
+    ui_runtime::UiUserScale scale = ui_runtime::UiUserScale::Percent100;
+
+    constexpr auto operator==(const ProjectManagerSelectUiScale&) const noexcept -> bool = default;
+};
+
 enum class ProjectManagerBrowseTarget : std::uint8_t {
     DefaultLocation,
     NewProjectLocation,
@@ -119,7 +127,8 @@ using ProjectManagerExternalIntent =
                  ProjectManagerRequestRenameProject, ProjectManagerOpenTemplateFolder,
                  ProjectManagerCheckForUpdates, ProjectManagerBrowseProjectLocation,
                  ProjectManagerCreateProject, ProjectManagerSaveProjectAsTemplate,
-                 ProjectManagerRemoveProject, ProjectManagerDeleteTemplate>;
+                 ProjectManagerRemoveProject, ProjectManagerDeleteTemplate,
+                 ProjectManagerSelectUiScale>;
 
 struct ProjectManagerSurfaceResult {
     std::vector<ProjectManagerExternalIntent> intents;

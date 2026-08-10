@@ -1,3 +1,4 @@
+#include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
@@ -212,8 +213,9 @@ TEST(EditorWorkbenchInitialization, DoesNotRequireFrameScopedTheme) {
         .sceneWorld = &sceneWorld,
     };
     duct::editor::EditorWorkbench workbench;
+    duct::editor::EditorSettingsSession settings;
 
-    auto initialized = workbench.Initialize(engine, {});
+    auto initialized = workbench.Initialize(engine, {.settings = &settings});
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     workbench.Shutdown(engine, duct::editor::EditorWorkbenchShutdownPolicy::PersistUserState);
@@ -259,8 +261,9 @@ TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGate
         .sceneWorld = &sceneWorld,
     };
     duct::editor::EditorWorkbench workbench;
+    duct::editor::EditorSettingsSession settings;
 
-    auto initialized = workbench.Initialize(engine, {}, &editorWriter);
+    auto initialized = workbench.Initialize(engine, {.settings = &settings}, &editorWriter);
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_TRUE(

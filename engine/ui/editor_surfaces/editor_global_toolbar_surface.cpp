@@ -63,15 +63,6 @@ constexpr float kCommandButtonRounding = 1.5F;
         ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
 }
 
-[[nodiscard]] auto SnapTextPosition(dgui::DguiVec2 position, float framebufferScale) noexcept
-    -> dgui::DguiVec2 {
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
-    return position;
-}
-
 [[nodiscard]] auto MeasureText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                                std::string_view text, float fontSize, float uiScale)
     -> Result<dgui::DguiVec2> {
@@ -91,8 +82,7 @@ constexpr float kCommandButtonRounding = 1.5F;
                                  "Editor global toolbar requires valid fonts",
                                  ErrorSubsystem::Editor);
     }
-    return canvas.AddText(font, fontSize * uiScale,
-                          SnapTextPosition(position, canvas.FramebufferScale()), color, text);
+    return canvas.AddText(font, fontSize * uiScale, position, color, text);
 }
 
 [[nodiscard]] auto DrawLabel(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
@@ -157,8 +147,8 @@ constexpr float kCommandButtonRounding = 1.5F;
             static_cast<std::uint8_t>(EditorWorkspacePage::Profiler) ||
         static_cast<std::uint8_t>(desc.model.buildConfiguration) >
             static_cast<std::uint8_t>(EditorBuildConfiguration::Release) ||
-        static_cast<std::uint8_t>(desc.model.uiScaleChoice) >
-            static_cast<std::uint8_t>(EditorUiScaleChoice::Percent150)) {
+        static_cast<std::uint8_t>(desc.model.uiScale) >
+            static_cast<std::uint8_t>(ui_runtime::UiUserScale::Percent150)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor global toolbar requires valid geometry, scale, and fonts",
                                  ErrorSubsystem::Editor);
@@ -606,21 +596,29 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     if (settingsIcon.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(settingsIcon).TakeError());
     }
-    constexpr std::array<std::string_view, 4> kScaleLabels{"UI Scale  Auto", "UI Scale  100%",
-                                                           "UI Scale  125%", "UI Scale  150%"};
+    constexpr std::array<std::string_view, 3> kScaleLabels{"UI Scale  100%", "UI Scale  125%",
+                                                           "UI Scale  150%"};
+    constexpr float kScalePopupWidth = 196.0F;
+    constexpr float kScalePopupPadding = 5.0F;
+    constexpr float kScaleRowPitch = 28.0F;
+    constexpr float kScaleRowHeight = 27.0F;
+    constexpr float kScalePopupHeight =
+        kScalePopupPadding * 2.0F + kScaleRowPitch * static_cast<float>(kScaleLabels.size());
     auto scalePopupPosition = dgui::SetNextWindowPosition(
-        context, {settingsButton.x + settingsButton.width - scaled(196.0F),
+        context, {settingsButton.x + settingsButton.width - scaled(kScalePopupWidth),
                   settingsButton.y + settingsButton.height + scaled(4.0F)});
     if (scalePopupPosition.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(scalePopupPosition).TakeError());
     }
-    auto scalePopupSize = dgui::SetNextWindowSize(context, {scaled(196.0F), scaled(122.0F)});
+    auto scalePopupSize =
+        dgui::SetNextWindowSize(context, {scaled(kScalePopupWidth), scaled(kScalePopupHeight)});
     if (scalePopupSize.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(scalePopupSize).TakeError());
     }
     auto scalePopupStyle =
         dgui::DguiStyleScope::Begin(context, {.preset = dgui::DguiStylePreset::Popup,
-                                              .padding = {scaled(5.0F), scaled(5.0F)},
+                                              .padding = {scaled(kScalePopupPadding),
+                                                          scaled(kScalePopupPadding)},
                                               .firstColor = desc.style.inset,
                                               .secondColor = desc.style.border,
                                               .popupRounding = scaled(2.0F)});
@@ -636,14 +634,15 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     auto activeScalePopup = std::move(scalePopup).Unwrap();
     if (activeScalePopup.IsVisible()) {
         const auto popupOrigin = canvas.CursorScreenPosition();
-        constexpr std::array<std::string_view, 4> kScaleRowIds{
-            "editor.global_toolbar.scale.auto", "editor.global_toolbar.scale.100",
-            "editor.global_toolbar.scale.125", "editor.global_toolbar.scale.150"};
+        constexpr std::array<std::string_view, 3> kScaleRowIds{"editor.global_toolbar.scale.100",
+                                                               "editor.global_toolbar.scale.125",
+                                                               "editor.global_toolbar.scale.150"};
         for (std::size_t index = 0; index < kScaleLabels.size(); ++index) {
-            const Rect row{popupOrigin.x, popupOrigin.y + static_cast<float>(index) * scaled(28.0F),
-                           scaled(184.0F), scaled(27.0F)};
-            const auto candidate = static_cast<EditorUiScaleChoice>(index);
-            const bool selected = model.uiScaleChoice == candidate;
+            const Rect row{popupOrigin.x,
+                           popupOrigin.y + static_cast<float>(index) * scaled(kScaleRowPitch),
+                           scaled(184.0F), scaled(kScaleRowHeight)};
+            const auto candidate = static_cast<ui_runtime::UiUserScale>(index);
+            const bool selected = model.uiScale == candidate;
             auto interaction = canvas.HitTarget({.id = {.value = kScaleRowIds[index]},
                                                  .rect = ToDguiRect(row),
                                                  .disabled = !desc.interactionEnabled});
@@ -671,7 +670,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                 }
             }
             if (interaction.Unwrap().pressed) {
-                model.uiScaleChoice = candidate;
+                model.uiScale = candidate;
                 result.intents.emplace_back(EditorSelectUiScaleIntent{candidate});
                 auto closed = dgui::CloseCurrentPopup(context);
                 if (closed.IsErr()) {

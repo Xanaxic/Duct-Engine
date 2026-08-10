@@ -66,6 +66,7 @@ target_link_libraries(duct_editor_framework
             duct_core
             duct_scene
             duct_platform
+            duct_ui_runtime
     PRIVATE
             duct_camera
             duct_serialization

@@ -160,15 +160,6 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     return value * context.scale;
 }
 
-[[nodiscard]] auto SnapTextPosition(dgui::DguiVec2 position, float framebufferScale) noexcept
-    -> dgui::DguiVec2 {
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
-    return position;
-}
-
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
                         float rounding = 0.0F) -> Result<void> {
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
@@ -199,9 +190,7 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
                         dgui::DguiVec2 position, std::string_view text, dgui::DguiColor color,
                         float size) -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, size),
-                                  SnapTextPosition(position, context.canvas.FramebufferScale()),
-                                  color, text);
+    return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::UiFontBinding& font,

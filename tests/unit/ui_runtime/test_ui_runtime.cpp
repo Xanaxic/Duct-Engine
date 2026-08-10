@@ -1,5 +1,6 @@
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
+#include "engine/ui/ui_runtime/ui_user_scale.h"
 
 #include <gtest/gtest.h>
 
@@ -80,6 +81,30 @@ TEST(UiScaleEnvironment, RejectsInconsistentRasterProjection) {
         .fontRasterScale = 1.5F,
     };
     auto result = duct::ui_runtime::ValidateUiScaleEnvironment(environment);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(UiUserScale, ResolvesEverySupportedPreference) {
+    auto percent100 =
+        duct::ui_runtime::ResolveUiUserScaleMultiplier(duct::ui_runtime::UiUserScale::Percent100);
+    auto percent125 =
+        duct::ui_runtime::ResolveUiUserScaleMultiplier(duct::ui_runtime::UiUserScale::Percent125);
+    auto percent150 =
+        duct::ui_runtime::ResolveUiUserScaleMultiplier(duct::ui_runtime::UiUserScale::Percent150);
+
+    ASSERT_TRUE(percent100.IsOk()) << percent100.GetError().Message();
+    ASSERT_TRUE(percent125.IsOk()) << percent125.GetError().Message();
+    ASSERT_TRUE(percent150.IsOk()) << percent150.GetError().Message();
+    EXPECT_FLOAT_EQ(percent100.Unwrap(), 1.0F);
+    EXPECT_FLOAT_EQ(percent125.Unwrap(), 1.25F);
+    EXPECT_FLOAT_EQ(percent150.Unwrap(), 1.5F);
+}
+
+TEST(UiUserScale, RejectsValuesOutsideTheClosedPreferenceSet) {
+    auto result = duct::ui_runtime::ResolveUiUserScaleMultiplier(
+        static_cast<duct::ui_runtime::UiUserScale>(255));
+
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }

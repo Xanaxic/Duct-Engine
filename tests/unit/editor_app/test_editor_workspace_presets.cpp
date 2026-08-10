@@ -215,8 +215,8 @@ TEST(EditorWorkspacePresets, SceneConstraintsProjectEveryPaneMinimumThroughTheSe
         .panes = panes,
         .workspaceKind = EditorWorkspaceKind::Scene,
         .uiScale = 1.25F,
+        .hostExtent = {.x = 2560.0F, .y = 1000.0F},
         .collapsedWorkTrayExtent = 24.0F,
-        .maximumWorkTrayExtent = 300.0F,
         .workTrayOpen = true,
     });
 
@@ -240,11 +240,13 @@ TEST(EditorWorkspacePresets, SceneConstraintsProjectEveryPaneMinimumThroughTheSe
     EXPECT_FLOAT_EQ(workArea->first.minimum, 270.0F * 1.25F);
     EXPECT_FLOAT_EQ(workArea->second.minimum, 260.0F * 1.25F);
     ASSERT_TRUE(workArea->second.maximum.has_value());
-    EXPECT_FLOAT_EQ(*workArea->second.maximum, 300.0F * 1.25F);
+    EXPECT_FLOAT_EQ(*workArea->second.maximum, 420.0F * 1.25F);
     EXPECT_FLOAT_EQ(rightStack->first.minimum, 180.0F * 1.25F);
     EXPECT_FLOAT_EQ(rightStack->second.minimum, 240.0F * 1.25F);
     EXPECT_FLOAT_EQ(root->first.minimum, (263.0F + 480.0F) * 1.25F);
     EXPECT_FLOAT_EQ(root->second.minimum, 334.0F * 1.25F);
+    ASSERT_TRUE(root->second.maximum.has_value());
+    EXPECT_FLOAT_EQ(*root->second.maximum, 520.0F * 1.25F);
     const auto* toolbox = PaneTopology(model.Unwrap(), DockPane(1001));
     const auto* assetBrowser = PaneTopology(model.Unwrap(), DockPane(1005));
     ASSERT_NE(toolbox, nullptr);
@@ -260,7 +262,7 @@ TEST(EditorWorkspacePresets, SceneConstraintsProjectEveryPaneMinimumThroughTheSe
     ASSERT_TRUE(toolboxNode->sizeConstraints.width.has_value());
     ASSERT_TRUE(bottomNode->sizeConstraints.height.has_value());
     EXPECT_FLOAT_EQ(toolboxNode->sizeConstraints.width->minimum, 263.0F * 1.25F);
-    EXPECT_FLOAT_EQ(*bottomNode->sizeConstraints.height->maximum, 300.0F * 1.25F);
+    EXPECT_FLOAT_EQ(*bottomNode->sizeConstraints.height->maximum, 420.0F * 1.25F);
 }
 
 TEST(EditorWorkspacePresets, CollapsedToolboxAndWorkTrayBecomeExactSemanticExtents) {
@@ -277,8 +279,8 @@ TEST(EditorWorkspacePresets, CollapsedToolboxAndWorkTrayBecomeExactSemanticExten
         .panes = panes,
         .workspaceKind = EditorWorkspaceKind::Scene,
         .uiScale = 1.25F,
+        .hostExtent = {.x = 2560.0F, .y = 1000.0F},
         .collapsedWorkTrayExtent = 24.0F,
-        .maximumWorkTrayExtent = 300.0F,
         .workTrayOpen = false,
     });
 
@@ -312,6 +314,33 @@ TEST(EditorWorkspacePresets, CollapsedToolboxAndWorkTrayBecomeExactSemanticExten
                     bottomNode->sizeConstraints.height->minimum);
 }
 
+TEST(EditorWorkspacePresets, WorkTrayMaximumDoesNotContractBelowItsCatalogPreferredHeight) {
+    auto catalogResult = EditorPaneCatalog::CreateBuiltIn();
+    ASSERT_TRUE(catalogResult.IsOk()) << catalogResult.GetError().Message();
+    const auto& catalog = catalogResult.Unwrap();
+    const auto panes = ScenePanes();
+    auto topologyResult = Build(catalog, panes, 1600.0F, 800.0F);
+    ASSERT_TRUE(topologyResult.IsOk()) << topologyResult.GetError().Message();
+
+    auto model = BuildEditorWorkspaceDockModel({
+        .catalog = &catalog,
+        .topology = &topologyResult.Unwrap(),
+        .panes = panes,
+        .workspaceKind = EditorWorkspaceKind::Scene,
+        .uiScale = 1.0F,
+        .hostExtent = {.x = 1600.0F, .y = 800.0F},
+        .collapsedWorkTrayExtent = 24.0F,
+        .workTrayOpen = true,
+    });
+    ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
+
+    const auto* bottom = FindNode(model.Unwrap(), scene_preset_nodes::Bottom);
+    ASSERT_NE(bottom, nullptr);
+    ASSERT_TRUE(bottom->sizeConstraints.height.has_value());
+    ASSERT_TRUE(bottom->sizeConstraints.height->maximum.has_value());
+    EXPECT_FLOAT_EQ(*bottom->sizeConstraints.height->maximum, 420.0F);
+}
+
 TEST(EditorWorkspacePresets, RawFloatingPaneKeepsCatalogConstraintsOutsideSemanticLeaves) {
     auto catalog = EditorPaneCatalog::CreateBuiltIn();
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
@@ -340,8 +369,8 @@ TEST(EditorWorkspacePresets, RawFloatingPaneKeepsCatalogConstraintsOutsideSemant
         .panes = panes,
         .workspaceKind = EditorWorkspaceKind::Scene,
         .uiScale = 1.25F,
+        .hostExtent = {.x = 2560.0F, .y = 1000.0F},
         .collapsedWorkTrayExtent = 24.0F,
-        .maximumWorkTrayExtent = 300.0F,
         .workTrayOpen = true,
     });
 

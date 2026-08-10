@@ -21,15 +21,15 @@ namespace duct::editor::detail {
                                   ProjectManagerSurfaceState& state) -> Result<void> {
     const dgui::DguiVec2 min = Min(origin, layout.navigation);
     const dgui::DguiVec2 max = Max(origin, layout.navigation);
-    constexpr ProjectManagerNavigationTabDesc kTabs[] = {
-        {"pm_visual_projects", "Projects", 150.0F, 0},
-        {"pm_visual_templates", "Templates", 146.0F, 1},
+    const ProjectManagerNavigationTabDesc tabs[] = {
+        {"pm_visual_projects", "Projects", Scaled(context, 150.0F), 0},
+        {"pm_visual_templates", "Templates", Scaled(context, 146.0F), 1},
     };
     auto navigation =
         DrawProjectManagerNavigation(Controls(context), ProjectManagerNavigationDesc{
                                                             .min = min,
                                                             .max = max,
-                                                            .tabs = kTabs,
+                                                            .tabs = tabs,
                                                             .outerMargin = layout.outerMargin,
                                                             .activeTab = state.activeTab,
                                                         });
@@ -54,20 +54,20 @@ namespace duct::editor::detail {
         {.stableId = "pm_visual_new",
          .label = "New Project",
          .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
-         .width = 164.0F,
+         .width = Scaled(context, 164.0F),
          .semantics = {.role = editor_widgets::DuctActionRole::Utility},
          .iconTone = ButtonIconTone::Accent,
          .enabled = content.capabilities.newProject},
         {.stableId = "pm_visual_import",
          .label = "Import",
          .iconRole = ui_theme::EditorIconRole::ProjectManagerImport,
-         .width = 124.0F,
+         .width = Scaled(context, 124.0F),
          .semantics = {.role = editor_widgets::DuctActionRole::Utility},
          .enabled = content.capabilities.importProject},
         {.stableId = "pm_visual_scan",
          .label = content.scanInProgress ? "Cancel Scan" : "Scan Folder",
          .iconRole = ui_theme::EditorIconRole::ProjectManagerScanFolder,
-         .width = 164.0F,
+         .width = Scaled(context, 164.0F),
          .semantics = {.role = editor_widgets::DuctActionRole::Utility},
          .enabled = content.scanInProgress || content.capabilities.scanFolder},
     };

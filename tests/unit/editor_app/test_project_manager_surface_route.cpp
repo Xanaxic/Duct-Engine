@@ -1,4 +1,5 @@
 #include "editor-app/app/bootstrap/editor_app.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/manager/project_manager_render_path.h"
 #include "editor-app/app/manager/project_manager_surface_route.h"
 
@@ -359,11 +360,12 @@ TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
                                                           launchSink, std::nullopt)
                      .Unwrap();
     duct::app::EngineContext engine;
+    EditorSettingsSession settings;
 
     ASSERT_TRUE(route.BeginActionFrame().IsOk());
     ASSERT_TRUE(route.FinalizeActionFrame().IsOk());
-    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsOk());
-    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsErr());
+    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine, settings).IsOk());
+    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine, settings).IsErr());
 }
 
 TEST(ProjectManagerSurfaceRoute, AbortedActionFrameCannotCommit) {
@@ -373,10 +375,11 @@ TEST(ProjectManagerSurfaceRoute, AbortedActionFrameCannotCommit) {
                                                           launchSink, std::nullopt)
                      .Unwrap();
     duct::app::EngineContext engine;
+    EditorSettingsSession settings;
 
     ASSERT_TRUE(route.BeginActionFrame().IsOk());
     ASSERT_TRUE(route.AbortActionFrame().IsOk());
-    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsErr());
+    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine, settings).IsErr());
 }
 
 TEST(ProjectManagerSurfaceRoute, WorkspaceLaunchRequestsQuitAndStopsRemainingActions) {

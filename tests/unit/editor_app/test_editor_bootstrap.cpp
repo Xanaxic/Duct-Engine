@@ -23,34 +23,35 @@
 namespace {
 
 TEST(EditorUiScalePolicy, WindowMinimumTracksUserScale) {
-    const auto autoScale =
-        duct::editor::ResolveEditorWindowSizeConstraints(duct::editor::EditorUiScaleChoice::Auto);
-    const auto scale100 = duct::editor::ResolveEditorWindowSizeConstraints(
-        duct::editor::EditorUiScaleChoice::Percent100);
-    const auto scale125 = duct::editor::ResolveEditorWindowSizeConstraints(
-        duct::editor::EditorUiScaleChoice::Percent125);
-    const auto scale150 = duct::editor::ResolveEditorWindowSizeConstraints(
-        duct::editor::EditorUiScaleChoice::Percent150);
+    const auto scale100 =
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UiUserScale::Percent100);
+    const auto scale125 =
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UiUserScale::Percent125);
+    const auto scale150 =
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UiUserScale::Percent150);
 
-    ASSERT_TRUE(autoScale.IsOk()) << autoScale.GetError().Message();
     ASSERT_TRUE(scale100.IsOk()) << scale100.GetError().Message();
     ASSERT_TRUE(scale125.IsOk()) << scale125.GetError().Message();
     ASSERT_TRUE(scale150.IsOk()) << scale150.GetError().Message();
-    EXPECT_EQ(autoScale.Unwrap().minimumWidth, 960U);
-    EXPECT_EQ(autoScale.Unwrap().minimumHeight, 680U);
-    EXPECT_EQ(scale100.Unwrap().minimumWidth, autoScale.Unwrap().minimumWidth);
-    EXPECT_EQ(scale100.Unwrap().minimumHeight, autoScale.Unwrap().minimumHeight);
+    EXPECT_EQ(scale100.Unwrap().minimumWidth, 960U);
+    EXPECT_EQ(scale100.Unwrap().minimumHeight, 680U);
     EXPECT_EQ(scale125.Unwrap().minimumWidth, 1200U);
     EXPECT_EQ(scale125.Unwrap().minimumHeight, 850U);
     EXPECT_EQ(scale150.Unwrap().minimumWidth, 1440U);
     EXPECT_EQ(scale150.Unwrap().minimumHeight, 1020U);
-    EXPECT_EQ(autoScale.Unwrap().workAreaPolicy,
+    EXPECT_EQ(scale100.Unwrap().workAreaPolicy,
               duct::platform::WindowWorkAreaPolicy::KeepAccessible);
+
+    const auto manager125 = duct::editor::ResolveProjectManagerWindowSizeConstraints(
+        duct::ui_runtime::UiUserScale::Percent125);
+    ASSERT_TRUE(manager125.IsOk()) << manager125.GetError().Message();
+    EXPECT_EQ(manager125.Unwrap().minimumWidth, 950U);
+    EXPECT_EQ(manager125.Unwrap().minimumHeight, 780U);
 }
 
 TEST(EditorUiScalePolicy, WindowMinimumRejectsInvalidChoice) {
     const auto invalid = duct::editor::ResolveEditorWindowSizeConstraints(
-        static_cast<duct::editor::EditorUiScaleChoice>(255));
+        static_cast<duct::ui_runtime::UiUserScale>(255));
     EXPECT_TRUE(invalid.IsErr());
 }
 

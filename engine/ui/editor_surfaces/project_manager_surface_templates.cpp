@@ -68,14 +68,15 @@ namespace duct::editor::detail {
         return cursor;
     }
     auto childStyleResult = dgui::DguiStyleScope::Begin(
-        *context.dgui, dgui::DguiStyleScopeDesc{
-                           .preset = dgui::DguiStylePreset::ChildList,
-                           .padding = dgui::DguiVec2{12.0F, 12.0F},
-                           .firstColor = context.colors.modal,
-                           .secondColor = context.colors.modalSidebarInset,
-                           .thirdColor = context.colors.scrollbarGrab,
-                           .fourthColor = context.colors.modalAccentHover,
-                       });
+        *context.dgui,
+        dgui::DguiStyleScopeDesc{
+            .preset = dgui::DguiStylePreset::ChildList,
+            .padding = dgui::DguiVec2{Scaled(context, 12.0F), Scaled(context, 12.0F)},
+            .firstColor = context.colors.modal,
+            .secondColor = context.colors.modalSidebarInset,
+            .thirdColor = context.colors.scrollbarGrab,
+            .fourthColor = context.colors.modalAccentHover,
+        });
     if (childStyleResult.IsErr()) {
         return Result<void>::Err(std::move(childStyleResult).TakeError());
     }
@@ -96,30 +97,29 @@ namespace duct::editor::detail {
 
         const dgui::DguiVec2 gridOrigin = context.canvas.CursorScreenPosition();
         const float availableWidth = context.canvas.ContentRegionAvailable().x;
-        auto columnCount =
-            ResolveProjectManagerTemplateColumnCount(availableWidth, layout.responsiveClass);
+        auto columnCount = ResolveProjectManagerTemplateColumnCount(
+            availableWidth / context.uiScale, layout.responsiveClass);
         if (columnCount.IsErr()) {
             result = Result<void>::Err(std::move(columnCount).TakeError());
         } else {
             const int columns = columnCount.Unwrap();
-            const float cardWidth = (availableWidth - kProjectManagerTemplateCardGap *
-                                                          static_cast<float>(columns - 1)) /
+            const float cardGap = Scaled(context, kProjectManagerTemplateCardGap);
+            const float cardWidth = (availableWidth - cardGap * static_cast<float>(columns - 1)) /
                                     static_cast<float>(columns);
-            auto previewHeight = ResolveProjectManagerTemplatePreviewHeight(cardWidth - 20.0F);
+            auto previewHeight =
+                ResolveProjectManagerTemplatePreviewHeight(cardWidth - Scaled(context, 20.0F));
             if (previewHeight.IsErr()) {
                 result = Result<void>::Err(std::move(previewHeight).TakeError());
             } else {
-                const float cardHeight = previewHeight.Unwrap() + 140.0F;
+                const float cardHeight = previewHeight.Unwrap() + Scaled(context, 140.0F);
                 for (std::size_t visibleIndex = 0; visibleIndex < visible.size(); ++visibleIndex) {
                     const int column =
                         static_cast<int>(visibleIndex % static_cast<std::size_t>(columns));
                     const int row =
                         static_cast<int>(visibleIndex / static_cast<std::size_t>(columns));
                     const dgui::DguiVec2 cardMin{
-                        gridOrigin.x + static_cast<float>(column) *
-                                           (cardWidth + kProjectManagerTemplateCardGap),
-                        gridOrigin.y + static_cast<float>(row) *
-                                           (cardHeight + kProjectManagerTemplateCardGap)};
+                        gridOrigin.x + static_cast<float>(column) * (cardWidth + cardGap),
+                        gridOrigin.y + static_cast<float>(row) * (cardHeight + cardGap)};
                     const dgui::DguiVec2 cardMax{cardMin.x + cardWidth, cardMin.y + cardHeight};
                     const std::size_t itemIndex = visible[visibleIndex];
                     auto card =
@@ -133,8 +133,9 @@ namespace duct::editor::detail {
                 if (visible.empty()) {
                     DrawProjectManagerCenteredMessage(
                         Controls(child), "No matching templates",
-                        dgui::DguiVec2{gridOrigin.x, gridOrigin.y + 48.0F},
-                        dgui::DguiVec2{gridOrigin.x + availableWidth, gridOrigin.y + 48.0F});
+                        dgui::DguiVec2{gridOrigin.x, gridOrigin.y + Scaled(context, 48.0F)},
+                        dgui::DguiVec2{gridOrigin.x + availableWidth,
+                                       gridOrigin.y + Scaled(context, 48.0F)});
                 }
                 const std::size_t rowCount =
                     (visible.size() + static_cast<std::size_t>(columns) - 1U) /
@@ -144,9 +145,8 @@ namespace duct::editor::detail {
                     result = scrollCursor;
                 } else {
                     auto dummy = AddCanvasDummy(
-                        context, dgui::DguiVec2{availableWidth,
-                                                static_cast<float>(rowCount) *
-                                                    (cardHeight + kProjectManagerTemplateCardGap)});
+                        context, dgui::DguiVec2{availableWidth, static_cast<float>(rowCount) *
+                                                                    (cardHeight + cardGap)});
                     if (dummy.IsErr()) {
                         result = dummy;
                     }

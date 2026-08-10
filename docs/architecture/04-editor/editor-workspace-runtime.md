@@ -125,6 +125,18 @@ Hierarchy/Inspector，Bottom 为 Asset Browser/Console/Output Log。
 - Viewport detach：`Scene.Documents` 保留为空的永久 drop target。
 - 普通空 leaf 删除；只剩一个 child 的 split 收折且 child 继承 parent rect。
 
+Scene 的尺寸策略属于 pane catalog 与 semantic topology，不由 product surface 每帧拼装：
+
+- Context Deck 展开时宽度固定为 `263` logical px，折叠时固定为 `40` logical px，不允许 splitter
+  改写这两个状态的宽度；
+- Hierarchy/Inspector 所在 RightStack 的默认与最小宽度均为 `334` logical px，最大宽度为 `520`
+  logical px；
+- Work Tray 首选高度为 `420` logical px，最小高度为 `260` logical px；展开状态的最大高度按
+  `max(preferred, min(560 logical px, hostHeight * 45%))` 求解。host 小到无法同时容纳各区 minimum
+  时，统一进入 DGUI 的 effective-minimum 等比压缩规则；
+- Scene Viewport nominal minimum 为 `480 x 270` logical px。以上 logical extent 都随统一 UI Scale
+  缩放，当前帧 host resize 和 splitter drag 必须在首次可见布局前收敛。
+
 这些规则由产品 pane runtime 与 DGUI topology facts共同验证，不能依赖未记录的 Dear ImGui 自动清理行为。
 
 ## 视觉合同

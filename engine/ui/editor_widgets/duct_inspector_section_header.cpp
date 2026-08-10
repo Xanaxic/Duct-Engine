@@ -67,15 +67,6 @@ struct GradientRect {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto SnapTextPosition(dgui::DguiVec2 position, float framebufferScale) noexcept
-    -> dgui::DguiVec2 {
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
-    return position;
-}
-
 } // namespace
 
 auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
@@ -271,10 +262,10 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
     if (measured.IsErr()) {
         return Result<DuctInspectorSectionHeaderResult>::Err(std::move(measured).TakeError());
     }
-    const dgui::DguiVec2 textPosition =
-        SnapTextPosition({.x = headerX + scaled(29.0F),
-                          .y = headerY + (desc.rect.Height() - measured.Unwrap().y) * 0.5F},
-                         canvas.FramebufferScale());
+    const dgui::DguiVec2 textPosition{
+        .x = headerX + scaled(29.0F),
+        .y = headerY + (desc.rect.Height() - measured.Unwrap().y) * 0.5F,
+    };
     auto text =
         canvas.AddText(desc.font, scaled(kLabelSize), textPosition, desc.style.text, desc.label);
     if (text.IsErr()) {

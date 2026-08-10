@@ -139,15 +139,6 @@ constexpr std::array<std::string_view, 3> kTabIds{
     return value * context.scale;
 }
 
-[[nodiscard]] auto SnapTextPosition(dgui::DguiVec2 position, float framebufferScale) noexcept
-    -> dgui::DguiVec2 {
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
-    return position;
-}
-
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
            point.y < rect.y + rect.height;
@@ -178,9 +169,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::UiFontBinding& font,
                         dgui::DguiVec2 position, std::string_view text, dgui::DguiColor color,
                         float size) -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, size),
-                                  SnapTextPosition(position, context.canvas.FramebufferScale()),
-                                  color, text);
+    return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::UiFontBinding& font,
@@ -422,10 +411,9 @@ constexpr std::array<std::string_view, 3> kTabIds{
             return background;
         }
         if (row.selected) {
-            auto accent =
-                Fill(context, {rowRect.x, rowRect.y, Scaled(context, 2.0F), rowRect.height},
-                     hidden ? WithAlpha(context.desc.style.accent, 128)
-                            : context.desc.style.accent);
+            auto accent = Fill(
+                context, {rowRect.x, rowRect.y, Scaled(context, 2.0F), rowRect.height},
+                hidden ? WithAlpha(context.desc.style.accent, 128) : context.desc.style.accent);
             if (accent.IsErr()) {
                 return accent;
             }
@@ -434,11 +422,11 @@ constexpr std::array<std::string_view, 3> kTabIds{
 
     const dgui::DguiColor hiddenContent = WithAlpha(context.desc.style.textMuted, 160);
     if (row.expandable) {
-        auto chevron = context.canvas.AddIcon(
-            row.expanded ? ui_theme::EditorIconRole::EditorChevronDown
-                         : ui_theme::EditorIconRole::EditorChevronRight,
-            Min(chevronRect), Max(chevronRect),
-            hidden ? hiddenContent : context.desc.style.textMuted);
+        auto chevron =
+            context.canvas.AddIcon(row.expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                                                : ui_theme::EditorIconRole::EditorChevronRight,
+                                   Min(chevronRect), Max(chevronRect),
+                                   hidden ? hiddenContent : context.desc.style.textMuted);
         if (chevron.IsErr()) {
             return chevron;
         }
@@ -449,8 +437,8 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const dgui::DguiColor rowForeground =
         hidden ? hiddenContent
                : (row.selected ? context.desc.style.text : context.desc.style.textSecondary);
-    auto icon = context.canvas.AddIcon(IconForKind(row.kind), Min(iconRect), Max(iconRect),
-                                       rowForeground);
+    auto icon =
+        context.canvas.AddIcon(IconForKind(row.kind), Min(iconRect), Max(iconRect), rowForeground);
     if (icon.IsErr()) {
         return icon;
     }
@@ -467,8 +455,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
         : row.visible
             ? (eyeInteraction.Unwrap().hovered ? context.desc.style.text
                                                : context.desc.style.textMuted)
-            : (eyeInteraction.Unwrap().hovered ? context.desc.style.textSecondary
-                                               : hiddenContent));
+            : (eyeInteraction.Unwrap().hovered ? context.desc.style.textSecondary : hiddenContent));
     if (eye.IsErr()) {
         return eye;
     }
@@ -476,14 +463,12 @@ constexpr std::array<std::string_view, 3> kTabIds{
         row.locked ? ui_theme::EditorIconRole::EditorLock : ui_theme::EditorIconRole::EditorUnlock,
         Min(lockRect), Max(lockRect),
         !row.lockActionEnabled ? WithAlpha(context.desc.style.textMuted, 48)
-        : row.locked
-            ? (lockInteraction.Unwrap().hovered ? context.desc.style.text
-                                                : hidden ? hiddenContent
-                                                         : context.desc.style.textSecondary)
-            : (lockInteraction.Unwrap().hovered ? context.desc.style.textSecondary
-                                                : hidden
-                                                    ? hiddenContent
-                                                    : WithAlpha(context.desc.style.textMuted, 72)));
+        : row.locked           ? (lockInteraction.Unwrap().hovered ? context.desc.style.text
+                                  : hidden                         ? hiddenContent
+                                                                   : context.desc.style.textSecondary)
+                     : (lockInteraction.Unwrap().hovered ? context.desc.style.textSecondary
+                        : hidden                         ? hiddenContent
+                                 : WithAlpha(context.desc.style.textMuted, 72)));
 }
 
 [[nodiscard]] auto DrawRows(DrawContext& context, const Rect& panel,

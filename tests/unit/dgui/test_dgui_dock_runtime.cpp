@@ -685,7 +685,7 @@ TEST(DguiDockRuntime, ClampsPersistedExtremeSplitSizeRefsAfterDockSpace) {
     EndNativeDockWindow();
 }
 
-TEST(DguiDockRuntime, RenormalizesConstrainedSplitWhenHostShrinks) {
+TEST(DguiDockRuntime, RenormalizesConstrainedSplitBeforeShrunkenHostIsLaidOut) {
     duct::dgui::test::ImGuiContextGuard guard(480.0F, 1040.0F);
     NativeDockFixture fixture;
     DguiRuntime frameRuntime;
@@ -702,6 +702,27 @@ TEST(DguiDockRuntime, RenormalizesConstrainedSplitWhenHostShrinks) {
         .nodes = {Split(110, mainNode, bottomNode, 0.70F), Leaf(111, {mainPane}, mainPane, true),
                   Leaf(112, {bottomPane}, bottomPane)},
         .panes = {Pane(1101, 111, true), Pane(1102, 112, true)},
+    };
+    const auto submitPanes = [&](DguiFrame& frame) -> duct::Result<void> {
+        for (const auto [paneId, nodeId, title, stableId] :
+             std::array{std::tuple{mainPane, mainNode, "Main", "duct.test.resize.main"},
+                        std::tuple{bottomPane, bottomNode, "Bottom", "duct.test.resize.bottom"}}) {
+            auto pane = dockRuntime.BeginPane(frame.Context(), DguiDockPaneDesc{
+                                                                   .host = hostId,
+                                                                   .id = paneId,
+                                                                   .semanticNode = nodeId,
+                                                                   .title = title,
+                                                                   .stableWindowId = stableId,
+                                                               });
+            if (pane.IsErr()) {
+                return duct::Result<void>::Err(std::move(pane).TakeError());
+            }
+            auto ended = pane.Unwrap().End();
+            if (ended.IsErr()) {
+                return duct::Result<void>::Err(std::move(ended).TakeError());
+            }
+        }
+        return duct::Result<void>::Ok();
     };
     ImGuiID nativeRootId = 0;
     const auto drawHost = [&](float hostHeight, float bottomMaximum) -> duct::Result<void> {
@@ -729,6 +750,10 @@ TEST(DguiDockRuntime, RenormalizesConstrainedSplitWhenHostShrinks) {
         if (host.IsErr()) {
             return duct::Result<void>::Err(std::move(host).TakeError());
         }
+        auto panes = submitPanes(frame);
+        if (panes.IsErr()) {
+            return panes;
+        }
         auto hostEnded = host.Unwrap().End();
         if (hostEnded.IsErr()) {
             return duct::Result<void>::Err(std::move(hostEnded).TakeError());
@@ -749,6 +774,12 @@ TEST(DguiDockRuntime, RenormalizesConstrainedSplitWhenHostShrinks) {
     ASSERT_NE(nativeRoot, nullptr);
     ASSERT_NE(nativeRoot->ChildNodes[0], nullptr);
     ASSERT_NE(nativeRoot->ChildNodes[1], nullptr);
+    EXPECT_NEAR(nativeRoot->Size.y, 506.0F, 0.5F)
+        << "child sizes=" << nativeRoot->ChildNodes[0]->Size.y << ","
+        << nativeRoot->ChildNodes[1]->Size.y << " refs=" << nativeRoot->ChildNodes[0]->SizeRef.y
+        << "," << nativeRoot->ChildNodes[1]->SizeRef.y;
+    EXPECT_GE(nativeRoot->ChildNodes[0]->Size.y, 300.0F - 0.5F);
+    EXPECT_LE(nativeRoot->ChildNodes[1]->Size.y, 506.0F * 0.45F + 0.5F);
     EXPECT_GE(nativeRoot->ChildNodes[0]->SizeRef.y, 300.0F);
     EXPECT_LE(nativeRoot->ChildNodes[1]->SizeRef.y, 506.0F * 0.45F + 0.5F);
 }
@@ -767,7 +798,7 @@ TEST(DguiDockRuntime, HostSmallerThanNominalMinimumsUsesProportionalEffectiveMin
     const auto trayNode = NodeId(132);
     const auto mainPane = PaneId(1301);
     const auto trayPane = PaneId(1302);
-    const DguiDockTopologySnapshot topology{
+    DguiDockTopologySnapshot topology{
         .host = hostId,
         .root = rootNode,
         .nodes = {Split(130, mainNode, trayNode, 0.75F), Leaf(131, {mainPane}, mainPane, true),
@@ -832,7 +863,7 @@ TEST(DguiDockRuntime, ActiveSplitterStopsAtConfiguredMaximumInTheSameFrame) {
     const auto bottomNode = NodeId(122);
     const auto mainPane = PaneId(1201);
     const auto bottomPane = PaneId(1202);
-    const DguiDockTopologySnapshot topology{
+    DguiDockTopologySnapshot topology{
         .host = hostId,
         .root = rootNode,
         .nodes = {Split(120, mainNode, bottomNode, 0.60F), Leaf(121, {mainPane}, mainPane, true),
@@ -842,9 +873,11 @@ TEST(DguiDockRuntime, ActiveSplitterStopsAtConfiguredMaximumInTheSameFrame) {
                 Pane(1201, 121, true, false,
                      DguiDockPaneSizeConstraints{.height = {.minimum = 200.0F}}),
                 Pane(1202, 122, true, false,
-                     DguiDockPaneSizeConstraints{.height = {.minimum = 100.0F, .maximum = 225.0F}}),
+                     DguiDockPaneSizeConstraints{.height = {.minimum = 100.0F}}),
             },
     };
+    topology.nodes[2].sizeConstraints.height =
+        DguiDockExtentLimits{.minimum = 100.0F, .maximum = 225.0F};
     const auto submitPanes = [&](DguiFrame& frame) -> duct::Result<void> {
         for (const auto [paneId, nodeId, title, stableId] :
              std::array{std::tuple{mainPane, mainNode, "Main", "duct.test.drag.main"},

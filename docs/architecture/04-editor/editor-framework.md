@@ -6,12 +6,12 @@ status: v1
 path: engine/ui/editor_framework/
 group: editor-ui
 cmake_targets: [duct_editor_framework]
-depends_on: [core, editor-widgets, dgui, ecs, scene, resource, camera, serialization, platform]
+depends_on: [core, editor-widgets, dgui, ui-runtime, ecs, scene, resource, camera, serialization, platform]
 standards:
   layer-discipline: implements
   result-error-handling: implements
   stable-guid-identity: n/a
-  versioned-persistent-format: n/a
+  versioned-persistent-format: implements
   components-pure-data: n/a
 ---
 
@@ -44,6 +44,10 @@ command stack，以及 panel/menu/command registries。它持有每帧 borrowed 
 `EditorServices` 借用 theme/runtime、reflection、edit context、registries、layout、input、tools、
 documents、project session 和 owner window。panel/widget 只返回本帧 `Result`/interaction，
 命令执行、dirty state、native dialog 和持久化仍由 editor-app/document owners 管理。
+
+`EditorSettings` 是 version 3 的进程级偏好数据合同；`[ui].scale` 只接受
+`100_percent`、`125_percent`、`150_percent`，旧版本缺少该字段时迁移为 100%。framework 只负责
+解析与原子写入，不拥有加载时机、产品切换或 commit point；这些属于 editor-app 的 bootstrap session。
 
 ## 已移除的旧面
 

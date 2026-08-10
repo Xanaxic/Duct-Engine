@@ -6,6 +6,8 @@ set(DUCT_EDITOR_APP_SOURCES
     bootstrap/editor_bootstrap.cpp
     bootstrap/editor_project_paths.h
     bootstrap/editor_project_paths.cpp
+    bootstrap/editor_settings_session.h
+    bootstrap/editor_settings_session.cpp
     bootstrap/editor_startup_gates.h
     bootstrap/editor_startup_gates.cpp
     startup/editor_startup_visual_spec.h
@@ -129,8 +131,6 @@ set(DUCT_EDITOR_APP_SOURCES
     workbench/document/editor_dirty_document_state.h
     workbench/document/editor_pending_close_surface.h
     workbench/document/editor_pending_close_surface.cpp
-    workbench/settings/editor_settings_controller.h
-    workbench/settings/editor_settings_controller.cpp
     workbench/viewport/editor_viewport_camera.h
     workbench/viewport/editor_viewport_camera.cpp
     workbench/viewport/editor_viewport_controller.h

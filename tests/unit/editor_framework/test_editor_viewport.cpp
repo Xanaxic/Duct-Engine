@@ -299,6 +299,7 @@ TEST(EditorSettings, MissingFileReturnsDefaults) {
     EXPECT_EQ(s.viewportCamera.speedAdjustFactor, defaults.viewportCamera.speedAdjustFactor);
     EXPECT_EQ(s.window.chromeMode, defaults.window.chromeMode);
     EXPECT_FALSE(s.window.placement.has_value());
+    EXPECT_EQ(s.uiScale, duct::ui_runtime::UiUserScale::Percent100);
 }
 
 TEST(EditorSettings, WriteReadRoundTrip) {
@@ -309,6 +310,7 @@ TEST(EditorSettings, WriteReadRoundTrip) {
     std::filesystem::create_directories(dir, ec);
 
     duct::editor_framework::EditorSettings written;
+    written.uiScale = duct::ui_runtime::UiUserScale::Percent150;
     written.viewportCamera.moveSpeed = 12.5F;
     written.viewportCamera.boostMultiplier = 3.0F;
     written.viewportCamera.mouseSensitivity = 0.005F;
@@ -340,6 +342,7 @@ TEST(EditorSettings, WriteReadRoundTrip) {
     EXPECT_NEAR(read.viewportCamera.speedAdjustFactor, written.viewportCamera.speedAdjustFactor,
                 1e-5F);
     EXPECT_EQ(read.version, duct::editor_framework::EditorSettings::kCurrentVersion);
+    EXPECT_EQ(read.uiScale, written.uiScale);
     EXPECT_EQ(read.window.chromeMode, written.window.chromeMode);
     ASSERT_TRUE(read.window.placement.has_value());
     EXPECT_EQ(read.window.placement->x, written.window.placement->x);
@@ -415,7 +418,24 @@ TEST(EditorSettings, MissingFieldsFilledWithDefaults) {
     EXPECT_NEAR(s.viewportCamera.mouseSensitivity, defaults.viewportCamera.mouseSensitivity, 1e-6F);
     EXPECT_EQ(s.window.chromeMode, defaults.window.chromeMode);
     EXPECT_FALSE(s.window.placement.has_value());
+    EXPECT_EQ(s.uiScale, duct::ui_runtime::UiUserScale::Percent100);
 
+    std::filesystem::remove(path, ec);
+}
+
+TEST(EditorSettings, InvalidUiScaleReturnsErr) {
+    const auto dir = TestTempDir();
+    const auto path = dir / "editor_settings_invalid_ui_scale.toml";
+
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    {
+        std::ofstream f(path);
+        f << "version = 3\n[ui]\nscale = \"automatic\"\n";
+    }
+
+    auto result = duct::editor_framework::LoadEditorSettings(path);
+    EXPECT_TRUE(result.IsErr());
     std::filesystem::remove(path, ec);
 }
 

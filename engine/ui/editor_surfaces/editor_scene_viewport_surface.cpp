@@ -75,20 +75,10 @@ struct DrawContext {
     return context.canvas.MeasureText(context.desc.fonts.body, Scaled(context, kBodySize), text);
 }
 
-[[nodiscard]] auto SnapToPhysicalPixel(DrawContext& context, dgui::DguiVec2 position) noexcept
-    -> dgui::DguiVec2 {
-    const float framebufferScale = context.canvas.FramebufferScale();
-    if (std::isfinite(framebufferScale) && framebufferScale > 0.0F) {
-        position.x = std::round(position.x * framebufferScale) / framebufferScale;
-        position.y = std::round(position.y * framebufferScale) / framebufferScale;
-    }
-    return position;
-}
-
 [[nodiscard]] auto Text(DrawContext& context, dgui::DguiVec2 position, std::string_view text,
                         dgui::DguiColor color) -> Result<void> {
-    return context.canvas.AddText(context.desc.fonts.body, Scaled(context, kBodySize),
-                                  SnapToPhysicalPixel(context, position), color, text);
+    return context.canvas.AddText(context.desc.fonts.body, Scaled(context, kBodySize), position,
+                                  color, text);
 }
 
 [[nodiscard]] auto OverlayText(DrawContext& context, dgui::DguiVec2 position, std::string_view text,

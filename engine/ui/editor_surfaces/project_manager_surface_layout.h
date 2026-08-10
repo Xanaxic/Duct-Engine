@@ -14,6 +14,15 @@ struct ProjectManagerRect {
     float height = 0.0F;
 };
 
+[[nodiscard]] inline auto ScaleProjectManagerRect(ProjectManagerRect rect, float scale) noexcept
+    -> ProjectManagerRect {
+    rect.x *= scale;
+    rect.y *= scale;
+    rect.width *= scale;
+    rect.height *= scale;
+    return rect;
+}
+
 struct ProjectManagerSurfaceLayout {
     ui::ProjectManagerResponsiveClass responsiveClass = ui::ProjectManagerResponsiveClass::Wide;
     ProjectManagerRect navigation{};

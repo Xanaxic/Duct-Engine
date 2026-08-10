@@ -1,4 +1,6 @@
 #include "project_manager_surface_route.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "engine/core/error/result_macros.h"
 
 #include "editor-app/app/manager/project_manager/mock/project_manager_mock_catalog.h"
 
@@ -678,7 +680,8 @@ auto ProjectManagerSurfaceRoute::FinalizeActionFrame() -> Result<void> {
     return actionQueue_.FinalizeFrame();
 }
 
-auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext& engine)
+auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext& engine,
+                                                             EditorSettingsSession& settings)
     -> Result<void> {
     auto actions = actionQueue_.ConsumeFinalized();
     if (actions.IsErr()) {
@@ -686,17 +689,30 @@ auto ProjectManagerSurfaceRoute::CommitFinalizedFrameActions(app::EngineContext&
     }
     auto* preview = std::get_if<PreviewMode>(&mode_);
     auto finalizedActions = std::move(actions).Unwrap();
+    std::vector<ProjectManagerExternalIntent> productActions;
+    productActions.reserve(finalizedActions.size());
+    for (auto& intent : finalizedActions) {
+        if (const auto* scale = std::get_if<ProjectManagerSelectUiScale>(&intent)) {
+            auto validScale = ui_runtime::ResolveUiUserScaleMultiplier(scale->scale);
+            if (validScale.IsErr()) {
+                return Result<void>::Err(std::move(validScale).TakeError());
+            }
+            settings.SetUiScale(scale->scale);
+            state_.settingsDisplayScale = scale->scale;
+        } else {
+            productActions.push_back(std::move(intent));
+        }
+    }
     if (preview != nullptr) {
-        for (auto& intent : finalizedActions) {
+        for (auto& intent : productActions) {
             static_cast<void>(preview->intentHandler.Handle(std::move(intent)));
         }
         return Result<void>::Ok();
     }
 
     auto& formal = std::get<FormalMode>(mode_);
-    return detail::CommitProjectManagerProductActions(state_, formal.session,
-                                                      formal.launchRequestSink.get(),
-                                                      std::move(finalizedActions), engine);
+    return detail::CommitProjectManagerProductActions(
+        state_, formal.session, formal.launchRequestSink.get(), std::move(productActions), engine);
 }
 
 } // namespace duct::editor

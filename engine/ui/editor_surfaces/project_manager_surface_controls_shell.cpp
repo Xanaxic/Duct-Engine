@@ -28,8 +28,8 @@ auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
     ProjectManagerNavigationResult result{.activeTab = desc.activeTab};
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.navigation).Unwrap();
     context.canvas
-        .AddLine(dgui::DguiVec2{desc.min.x, desc.max.y - 1.0F}, desc.max,
-                 context.colors.navigationShadow)
+        .AddLine(dgui::DguiVec2{desc.min.x, desc.max.y - Scaled(context, 1.0F)}, desc.max,
+                 context.colors.navigationShadow, Scaled(context, 1.0F))
         .Unwrap();
 
     float x = desc.min.x;
@@ -61,21 +61,22 @@ auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
         }
         if (selected) {
             context.canvas
-                .AddRectFilled(dgui::DguiVec2{tabMin.x, tabMax.y - 2.0F}, tabMax,
+                .AddRectFilled(dgui::DguiVec2{tabMin.x, tabMax.y - Scaled(context, 2.0F)}, tabMax,
                                context.colors.accent)
                 .Unwrap();
         }
         const dgui::DguiVec2 size = TextSize(context.fonts.ui, tab.label);
         DrawText(context.canvas, context.fonts.ui,
                  dgui::DguiVec2{tabMin.x + (tab.width - size.x) * 0.5F,
-                                tabMin.y + (tabMax.y - tabMin.y - size.y) * 0.5F - 1.0F},
+                                tabMin.y + (tabMax.y - tabMin.y - size.y) * 0.5F -
+                                    Scaled(context, 1.0F)},
                  selected ? context.colors.accent : context.colors.secondary, tab.label);
         x += tab.width;
     }
 
-    constexpr float kSettingsWidth = 142.0F;
-    const dgui::DguiVec2 settingsMin{desc.max.x - desc.outerMargin - kSettingsWidth, desc.min.y};
-    const dgui::DguiVec2 settingsMax{settingsMin.x + kSettingsWidth, desc.max.y};
+    const float settingsWidth = Scaled(context, 142.0F);
+    const dgui::DguiVec2 settingsMin{desc.max.x - desc.outerMargin - settingsWidth, desc.min.y};
+    const dgui::DguiVec2 settingsMax{settingsMin.x + settingsWidth, desc.max.y};
     auto settings = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
         .id = dgui::DguiId{.value = "pm_visual_settings"},
         .rect = dgui::DguiRect{.min = settingsMin, .max = settingsMax},
@@ -90,14 +91,14 @@ auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
             .Unwrap();
     }
 
-    constexpr float kSettingsIconSize = 24.0F;
-    constexpr float kSettingsIconTextGap = 10.0F;
+    const float settingsIconSize = Scaled(context, 24.0F);
+    const float settingsIconTextGap = Scaled(context, 10.0F);
     constexpr std::string_view kSettingsLabel = "Settings";
     const dgui::DguiVec2 settingsLabelSize = TextSize(context.fonts.ui, kSettingsLabel);
     auto horizontal = ResolveProjectManagerCenteredContentLayout(
-        kSettingsWidth, kSettingsIconSize, kSettingsIconTextGap, settingsLabelSize.x);
+        settingsWidth, settingsIconSize, settingsIconTextGap, settingsLabelSize.x);
     auto vertical = ResolveProjectManagerButtonVerticalLayout(
-        settingsMax.y - settingsMin.y, kSettingsIconSize, settingsLabelSize.y);
+        settingsMax.y - settingsMin.y, settingsIconSize, settingsLabelSize.y);
     if (horizontal.IsErr() || vertical.IsErr()) {
         return Result<ProjectManagerNavigationResult>::Err(
             ErrorCode::InvalidData, "ProjectManager surface navigation settings content is invalid",
@@ -105,10 +106,9 @@ auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
     }
     const dgui::DguiVec2 iconMin{settingsMin.x + horizontal.Unwrap().iconX,
                                  settingsMin.y + vertical.Unwrap().iconY};
-    auto icon =
-        DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSettings, iconMin,
-                 dgui::DguiVec2{iconMin.x + kSettingsIconSize, iconMin.y + kSettingsIconSize},
-                 settingsHovered ? context.colors.text : context.colors.secondary);
+    auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSettings, iconMin,
+                         dgui::DguiVec2{iconMin.x + settingsIconSize, iconMin.y + settingsIconSize},
+                         settingsHovered ? context.colors.text : context.colors.secondary);
     if (icon.IsErr()) {
         return Result<ProjectManagerNavigationResult>::Err(std::move(icon).TakeError());
     }
@@ -128,15 +128,16 @@ auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
         .Unwrap();
     if (desc.activeTab == 1) {
         const dgui::DguiVec2 engineSize = TextSize(context.fonts.small, desc.engineText);
-        DrawText(
-            context.canvas, context.fonts.small,
-            dgui::DguiVec2{desc.min.x + desc.outerMargin,
-                           desc.min.y + (desc.max.y - desc.min.y - engineSize.y) * 0.5F - 1.0F},
-            context.colors.secondary, desc.engineText);
+        DrawText(context.canvas, context.fonts.small,
+                 dgui::DguiVec2{desc.min.x + desc.outerMargin,
+                                desc.min.y + (desc.max.y - desc.min.y - engineSize.y) * 0.5F -
+                                    Scaled(context, 1.0F)},
+                 context.colors.secondary, desc.engineText);
         const dgui::DguiVec2 countSize = TextSize(context.fonts.small, desc.templateCountText);
         DrawText(context.canvas, context.fonts.small,
                  dgui::DguiVec2{desc.max.x - desc.outerMargin - countSize.x,
-                                desc.min.y + (desc.max.y - desc.min.y - countSize.y) * 0.5F - 1.0F},
+                                desc.min.y + (desc.max.y - desc.min.y - countSize.y) * 0.5F -
+                                    Scaled(context, 1.0F)},
                  context.colors.secondary, desc.templateCountText);
         return Result<ProjectManagerStatusBarResult>::Ok(result);
     }
@@ -146,7 +147,7 @@ auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
         desc.projectCountText,
         desc.lastScanText,
     };
-    float x = desc.min.x + 24.0F;
+    float x = desc.min.x + Scaled(context, 24.0F);
     const std::size_t statusCount =
         desc.responsiveClass == ui::ProjectManagerResponsiveClass::Wide
             ? statuses.size()
@@ -154,21 +155,23 @@ auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
     for (std::size_t index = 0; index < statusCount; ++index) {
         const dgui::DguiVec2 size = TextSize(context.fonts.small, statuses[index]);
         DrawText(context.canvas, context.fonts.small,
-                 dgui::DguiVec2{x, desc.min.y + (desc.max.y - desc.min.y - size.y) * 0.5F - 1.0F},
+                 dgui::DguiVec2{x, desc.min.y + (desc.max.y - desc.min.y - size.y) * 0.5F -
+                                       Scaled(context, 1.0F)},
                  context.colors.secondary, statuses[index]);
-        x += size.x + 18.0F;
+        x += size.x + Scaled(context, 18.0F);
         if (index + 1 < statusCount) {
             context.canvas
-                .AddLine(dgui::DguiVec2{x, desc.min.y + 14.0F},
-                         dgui::DguiVec2{x, desc.max.y - 14.0F}, context.colors.border)
+                .AddLine(dgui::DguiVec2{x, desc.min.y + Scaled(context, 14.0F)},
+                         dgui::DguiVec2{x, desc.max.y - Scaled(context, 14.0F)},
+                         context.colors.border, Scaled(context, 1.0F))
                 .Unwrap();
-            x += 18.0F;
+            x += Scaled(context, 18.0F);
         }
     }
 
     const dgui::DguiVec2 updateSize = TextSize(context.fonts.ui, desc.updateActionLabel);
-    constexpr float kIconSize = 24.0F;
-    const float groupWidth = kIconSize + 10.0F + updateSize.x;
+    const float iconSize = Scaled(context, 24.0F);
+    const float groupWidth = iconSize + Scaled(context, 10.0F) + updateSize.x;
     const dgui::DguiVec2 hitMin{desc.max.x - desc.outerMargin - groupWidth, desc.min.y};
     auto updateHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
         .id = dgui::DguiId{.value = "pm.status.update"},
@@ -188,15 +191,16 @@ auto DrawProjectManagerStatusBar(const ProjectManagerCanvasContext& context,
         !desc.updateActionEnabled ? context.colors.muted
                                   : (hovered ? context.colors.text : context.colors.secondary);
     const dgui::DguiVec2 iconMin{hitMin.x,
-                                 desc.min.y + (desc.max.y - desc.min.y - kIconSize) * 0.5F};
+                                 desc.min.y + (desc.max.y - desc.min.y - iconSize) * 0.5F};
     auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerUpdate, iconMin,
-                         dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize}, foreground);
+                         dgui::DguiVec2{iconMin.x + iconSize, iconMin.y + iconSize}, foreground);
     if (icon.IsErr()) {
         return Result<ProjectManagerStatusBarResult>::Err(std::move(icon).TakeError());
     }
     DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{iconMin.x + kIconSize + 10.0F,
-                            desc.min.y + (desc.max.y - desc.min.y - updateSize.y) * 0.5F - 1.0F},
+             dgui::DguiVec2{iconMin.x + iconSize + Scaled(context, 10.0F),
+                            desc.min.y + (desc.max.y - desc.min.y - updateSize.y) * 0.5F -
+                                Scaled(context, 1.0F)},
              foreground, desc.updateActionLabel);
     return Result<ProjectManagerStatusBarResult>::Ok(result);
 }

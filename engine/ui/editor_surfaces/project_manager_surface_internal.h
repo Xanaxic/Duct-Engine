@@ -45,7 +45,117 @@ struct DrawContext {
     mutable dgui::DguiCanvas canvas{};
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
+    float uiScale = 1.0F;
 };
+
+[[nodiscard]] inline auto Scaled(const DrawContext& context, float value) noexcept -> float {
+    return value * context.uiScale;
+}
+
+[[nodiscard]] inline auto Scaled(const ProjectManagerCanvasContext& context, float value) noexcept
+    -> float {
+    return value * context.uiScale;
+}
+
+[[nodiscard]] inline auto ScaleRect(ProjectManagerRect rect, float scale) noexcept
+    -> ProjectManagerRect {
+    return ScaleProjectManagerRect(rect, scale);
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerSurfaceLayout layout, float scale) noexcept
+    -> ProjectManagerSurfaceLayout {
+    layout.navigation = ScaleRect(layout.navigation, scale);
+    layout.toolbar = ScaleRect(layout.toolbar, scale);
+    layout.projectList = ScaleRect(layout.projectList, scale);
+    layout.detailPanel = ScaleRect(layout.detailPanel, scale);
+    layout.statusBar = ScaleRect(layout.statusBar, scale);
+    layout.outerMargin *= scale;
+    layout.panelGap *= scale;
+    layout.projectRowHeight *= scale;
+    layout.projectRowGap *= scale;
+    layout.thumbnailSize *= scale;
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerTemplateToolbarLayout layout,
+                                      float scale) noexcept -> ProjectManagerTemplateToolbarLayout {
+    layout.allFilter = ScaleRect(layout.allFilter, scale);
+    layout.builtInFilter = ScaleRect(layout.builtInFilter, scale);
+    layout.customFilter = ScaleRect(layout.customFilter, scale);
+    layout.search = ScaleRect(layout.search, scale);
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerSettingsModalLayout layout,
+                                      float scale) noexcept -> ProjectManagerSettingsModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    layout.contentPadding *= scale;
+    layout.controlWidth *= scale;
+    layout.rowHeight *= scale;
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerNewProjectModalLayout layout,
+                                      float scale) noexcept -> ProjectManagerNewProjectModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    layout.leftColumn = ScaleRect(layout.leftColumn, scale);
+    layout.rightColumn = ScaleRect(layout.rightColumn, scale);
+    layout.dividerX *= scale;
+    layout.contentPadding *= scale;
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerSaveTemplateModalLayout layout,
+                                      float scale) noexcept
+    -> ProjectManagerSaveTemplateModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    layout.leftColumn = ScaleRect(layout.leftColumn, scale);
+    layout.rightColumn = ScaleRect(layout.rightColumn, scale);
+    layout.dividerX *= scale;
+    layout.contentPadding *= scale;
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerConfirmationModalLayout layout,
+                                      float scale) noexcept
+    -> ProjectManagerConfirmationModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerStartupErrorModalLayout layout,
+                                      float scale) noexcept
+    -> ProjectManagerStartupErrorModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    layout.summary = ScaleRect(layout.summary, scale);
+    layout.detail = ScaleRect(layout.detail, scale);
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerTemplateDetailActionsLayout layout,
+                                      float scale) noexcept
+    -> ProjectManagerTemplateDetailActionsLayout {
+    layout.create = ScaleRect(layout.create, scale);
+    layout.openFolder = ScaleRect(layout.openFolder, scale);
+    layout.deleteTemplate = ScaleRect(layout.deleteTemplate, scale);
+    layout.compatibleEngineY *= scale;
+    return layout;
+}
 
 [[nodiscard]] auto Controls(const DrawContext& context) noexcept -> ProjectManagerCanvasContext;
 [[nodiscard]] auto MakeDrawContext(dgui::DguiFrame& frame, const ProjectManagerSurfaceFonts& fonts)

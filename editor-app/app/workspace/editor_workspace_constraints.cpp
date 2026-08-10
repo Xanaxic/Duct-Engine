@@ -14,6 +14,9 @@ namespace duct::editor {
 
 namespace {
 
+constexpr float kSceneWorkTrayMaximumLogicalHeight = 560.0F;
+constexpr float kSceneWorkTrayMaximumHostShare = 0.45F;
+
 template <typename T> [[nodiscard]] auto InvalidData(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
@@ -44,15 +47,32 @@ template <typename T> [[nodiscard]] auto InvalidData(std::string message) -> Res
     return Result<float>::Ok(minimum);
 }
 
+[[nodiscard]] auto LeafPreferredHeight(
+    const EditorPaneCatalog& catalog,
+    const std::unordered_map<dgui::DguiDockPaneId, const EditorPaneInstanceState*>& paneStates,
+    const dgui::DguiDockLeafNode& leaf, float uiScale) -> Result<float> {
+    float preferred = 0.0F;
+    for (const auto paneId : leaf.tabs) {
+        const auto state = paneStates.find(paneId);
+        if (state == paneStates.end()) {
+            return InvalidData<float>("Editor dock leaf references an unregistered pane");
+        }
+        DUCT_TRY_ASSIGN(auto definition, catalog.Definition(state->second->kind));
+        preferred = std::max(preferred, definition.get().preferredExtent.height * uiScale);
+    }
+    return Result<float>::Ok(preferred);
+}
+
 } // namespace
 
 auto BuildEditorWorkspaceDockModel(const EditorWorkspaceDockModelRequest& request)
     -> Result<dgui::DguiDockTopologySnapshot> {
     if (request.catalog == nullptr || request.topology == nullptr || request.panes.empty() ||
         !std::isfinite(request.uiScale) || request.uiScale <= 0.0F ||
+        !std::isfinite(request.hostExtent.x) || !std::isfinite(request.hostExtent.y) ||
+        request.hostExtent.x <= 0.0F || request.hostExtent.y <= 0.0F ||
         !std::isfinite(request.collapsedWorkTrayExtent) ||
-        request.collapsedWorkTrayExtent <= 0.0F || !std::isfinite(request.maximumWorkTrayExtent) ||
-        request.maximumWorkTrayExtent <= 0.0F) {
+        request.collapsedWorkTrayExtent <= 0.0F) {
         return InvalidData<dgui::DguiDockTopologySnapshot>(
             "Editor dock model requires a catalog, topology, panes, scale, and extents");
     }
@@ -79,8 +99,22 @@ auto BuildEditorWorkspaceDockModel(const EditorWorkspaceDockModelRequest& reques
         }
         DUCT_TRY_ASSIGN(auto definition, request.catalog->Definition(state->second->kind));
         pane.sizeConstraints = {
-            .width = {.minimum = definition.get().minimumExtent.width * request.uiScale},
-            .height = {.minimum = definition.get().minimumExtent.height * request.uiScale},
+            .width =
+                {
+                    .minimum = definition.get().minimumExtent.width * request.uiScale,
+                    .maximum = definition.get().maximumExtent.width.has_value()
+                                   ? std::optional<float>{*definition.get().maximumExtent.width *
+                                                          request.uiScale}
+                                   : std::nullopt,
+                },
+            .height =
+                {
+                    .minimum = definition.get().minimumExtent.height * request.uiScale,
+                    .maximum = definition.get().maximumExtent.height.has_value()
+                                   ? std::optional<float>{*definition.get().maximumExtent.height *
+                                                          request.uiScale}
+                                   : std::nullopt,
+                },
         };
     }
 
@@ -117,9 +151,15 @@ auto BuildEditorWorkspaceDockModel(const EditorWorkspaceDockModelRequest& reques
         if (leaf != nullptr) {
             DUCT_TRY_ASSIGN(const float minimum, LeafMinimumHeight(model, *leaf));
             if (request.workTrayOpen) {
+                DUCT_TRY_ASSIGN(
+                    const float preferred,
+                    LeafPreferredHeight(*request.catalog, paneStates, *leaf, request.uiScale));
+                const float responsiveMaximum =
+                    std::min(kSceneWorkTrayMaximumLogicalHeight * request.uiScale,
+                             request.hostExtent.y * kSceneWorkTrayMaximumHostShare);
                 bottom->sizeConstraints.height = dgui::DguiDockExtentLimits{
                     .minimum = minimum,
-                    .maximum = std::max(minimum, request.maximumWorkTrayExtent * request.uiScale),
+                    .maximum = std::max({minimum, preferred, responsiveMaximum}),
                 };
             } else {
                 const float collapsed = request.collapsedWorkTrayExtent * request.uiScale;
