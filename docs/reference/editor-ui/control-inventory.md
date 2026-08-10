@@ -641,7 +641,7 @@ command service，也不改变产品 readiness 结论。
 
 ### 12.5 人工审查问题修复
 
-V2 自动门之后的人工审查发现了六组真实问题，已按根因分开提交：
+V2 自动门之后的人工审查发现了七组真实问题，已按根因分开提交：
 
 ```text
 7024c6ea fix(rendering): preserve transient states across pool reuse
@@ -651,6 +651,7 @@ c38bac34 fix(editor-ui): show live output log diagnostics
 1f9af741 fix(dgui): snap text to framebuffer pixels
 ddb97d80 test(dgui): honor transparent surface semantics
 930bc933 fix(editor-ui): add high-density functional icons
+bdd7e390 fix(editor): scale minimum window with UI
 ```
 
 - Output Log 的 Error / Warning 数字改为真实模型计数；折叠行显示完整错误的首行根因，不再把多行
@@ -664,8 +665,12 @@ ddb97d80 test(dgui): honor transparent surface semantics
 - DGUI 文字在 native draw boundary 按 framebuffer 物理像素吸附；99 个功能图标增加同源 SVG 的
   1x / 2x atlas variant，并按 `framebuffer scale × user scale` 选择密度档。125% / 150% 用户缩放不会
   再把 1x 图标放大采样；几何、字号、颜色和区域视觉族未改变。
+- Editor 最小窗口约束与用户缩放共用一份 policy：Auto/100%、125%、150% 分别为 `960×640`、
+  `1200×800`、`1440×960`。scale transaction 在 UI generation rebuild 前更新约束，恢复窗口不能
+  回到容纳不下 Tool Rail 的旧 normal placement；Tool Rail 视觉、顺序和动作没有重排或隐藏。
 - 自动证据：UI runtime / DGUI / editor widgets / editor surfaces 为 `322/322`；
-  `ctest -R "editor|widgets|manager"` 为 `762/762`；frame graph 与 SDL 定向门为 `206/206`；icon
+  `ctest -R "editor|widgets|manager"` 为 `764/764`；window scale / bootstrap / Tool Rail 定向门为
+  `33/33`；frame graph 与 SDL 定向门为 `206/206`；icon
   generator `--check` 通过且 pytest 为 `28 passed`；两类边界 checker 无违规，checker pytest
   `48 passed`；`git diff --check` 通过。
 
