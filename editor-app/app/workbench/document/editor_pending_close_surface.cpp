@@ -68,18 +68,17 @@ constexpr std::string_view kPendingCloseModalId{"editor.pending_close.modal"};
     const editor_widgets::DuctWidgetActionDesc save{
         .actionId = kSaveActionId,
         .label = "Save",
-        .variant = editor_widgets::DuctButtonVariant::Primary,
+        .semantics = {.role = editor_widgets::DuctActionRole::Primary},
     };
     const editor_widgets::DuctWidgetActionDesc discard{
         .actionId = kDiscardActionId,
         .label = "Discard",
-        .variant = editor_widgets::DuctButtonVariant::Danger,
-        .dangerEmphasis = editor_widgets::DuctButtonDangerEmphasis::Solid,
+        .semantics = {.role = editor_widgets::DuctActionRole::Secondary,
+                      .effect = editor_widgets::DuctActionEffect::DestructiveCommit},
     };
     const editor_widgets::DuctWidgetActionDesc cancel{
         .actionId = kCancelActionId,
         .label = "Cancel",
-        .variant = editor_widgets::DuctButtonVariant::Secondary,
     };
     auto opened = dgui::OpenPopup(*desc.dgui, kPendingCloseModalId);
     if (opened.IsErr()) {

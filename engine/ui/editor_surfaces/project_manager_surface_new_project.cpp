@@ -311,10 +311,11 @@ namespace duct::editor::detail {
         const dgui::DguiVec2 cancelMin{cancelMax.x - 88.0F, createMin.y};
         const bool createEnabled = IsProjectManagerCreateDraftReady(
             content.createDraft, state.newProjectName, state.newProjectLocation);
-        auto cancel = TextAction(modalContext, "pm_new_project_cancel", "Cancel", cancelMin,
-                                 cancelMax, ButtonTone::Secondary);
-        auto create = TextAction(modalContext, "pm_new_project_create", "Create", createMin,
-                                 createMax, ButtonTone::Primary, createEnabled);
+        auto cancel =
+            TextAction(modalContext, "pm_new_project_cancel", "Cancel", cancelMin, cancelMax, {});
+        auto create =
+            TextAction(modalContext, "pm_new_project_create", "Create", createMin, createMax,
+                       {.role = editor_widgets::DuctActionRole::Primary}, createEnabled);
         if (cancel.IsErr() || create.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : create;
             return Result<void>::Err(std::move(error).TakeError());

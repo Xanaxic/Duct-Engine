@@ -270,10 +270,11 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
                     dgui::DguiVec2{cancelMin.x - 8.0F, max.y});
 
         const bool saveEnabled = !nameMissing && !nameInvalid;
-        auto cancel = TextAction(modalContext, "pm_save_template_cancel", "Cancel", cancelMin,
-                                 cancelMax, ButtonTone::Secondary);
-        auto save = TextAction(modalContext, "pm_save_template_save", "Save Template", saveMin,
-                               saveMax, ButtonTone::Primary, saveEnabled);
+        auto cancel =
+            TextAction(modalContext, "pm_save_template_cancel", "Cancel", cancelMin, cancelMax, {});
+        auto save =
+            TextAction(modalContext, "pm_save_template_save", "Save Template", saveMin, saveMax,
+                       {.role = editor_widgets::DuctActionRole::Primary}, saveEnabled);
         if (cancel.IsErr() || save.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : save;
             return Result<void>::Err(std::move(error).TakeError());

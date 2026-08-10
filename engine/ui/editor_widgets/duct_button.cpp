@@ -23,14 +23,8 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctButton requires a stable DGUI id",
                                  duct::ErrorSubsystem::Editor);
     }
-    switch (desc.variant) {
-    case DuctButtonVariant::Primary:
-    case DuctButtonVariant::Secondary:
-    case DuctButtonVariant::Danger:
-    case DuctButtonVariant::Ghost:
-        break;
-    default:
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctButton variant is invalid",
+    if (!IsValid(desc.semantics)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctButton semantics are invalid",
                                  duct::ErrorSubsystem::Editor);
     }
     if (requireIcon) {
@@ -39,19 +33,23 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ToDguiVariant(DuctButtonVariant variant,
-                                 DuctButtonDangerEmphasis dangerEmphasis) noexcept
+[[nodiscard]] auto ToDguiVariant(DuctActionSemantics semantics) noexcept
     -> dgui::DguiButtonVariant {
-    switch (variant) {
-    case DuctButtonVariant::Primary:
+    switch (semantics.effect) {
+    case DuctActionEffect::DestructiveEntry:
+        return dgui::DguiButtonVariant::Danger;
+    case DuctActionEffect::DestructiveCommit:
+        return dgui::DguiButtonVariant::DangerSolid;
+    case DuctActionEffect::Normal:
+        break;
+    }
+
+    switch (semantics.role) {
+    case DuctActionRole::Primary:
         return dgui::DguiButtonVariant::Primary;
-    case DuctButtonVariant::Danger:
-        return dangerEmphasis == DuctButtonDangerEmphasis::Solid
-                   ? dgui::DguiButtonVariant::DangerSolid
-                   : dgui::DguiButtonVariant::Danger;
-    case DuctButtonVariant::Ghost:
+    case DuctActionRole::Utility:
         return dgui::DguiButtonVariant::Ghost;
-    case DuctButtonVariant::Secondary:
+    case DuctActionRole::Secondary:
         break;
     }
     return dgui::DguiButtonVariant::Secondary;
@@ -76,7 +74,7 @@ namespace {
     return dgui::DguiButtonDesc{
         .id = desc.id,
         .label = desc.label,
-        .variant = ToDguiVariant(desc.variant, desc.dangerEmphasis),
+        .variant = ToDguiVariant(desc.semantics),
         .selected = HasFlag(desc.state, DuctButtonStateFlags::Selected),
         .disabled = HasFlag(desc.state, DuctButtonStateFlags::Disabled),
         .hasIcon = hasIcon,

@@ -100,6 +100,7 @@ auto DuctProjectRow(const dgui::DguiContext& context, const DuctProjectRowDesc& 
         DuctWidgetActionDesc favoriteAction{
             .actionId = desc.favoriteActionId,
             .label = FavoriteLabel(desc.favorite),
+            .semantics = {.role = DuctActionRole::Utility},
             .disabled = desc.disabled,
         };
         auto favorite = detail::DrawActionButton(context, favoriteAction, "DuctProjectRow");

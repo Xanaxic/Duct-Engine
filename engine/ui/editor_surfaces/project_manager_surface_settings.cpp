@@ -220,10 +220,9 @@ namespace duct::editor::detail {
 
         const dgui::DguiVec2 closeButtonMax{max.x - 20.0F, max.y - 11.0F};
         const dgui::DguiVec2 closeButtonMin{closeButtonMax.x - 116.0F, closeButtonMax.y - 42.0F};
-        auto closeButton =
-            ActionButton(modalContext, "pm_settings_close_footer", "Close",
-                         ui_theme::EditorIconRole::ChromeClose, closeButtonMin, closeButtonMax,
-                         ButtonTone::Secondary, ButtonContentLayout::Centered, false);
+        auto closeButton = ActionButton(modalContext, "pm_settings_close_footer", "Close",
+                                        ui_theme::EditorIconRole::ChromeClose, closeButtonMin,
+                                        closeButtonMax, {}, ButtonContentLayout::Centered, false);
         if (result.IsOk() && closeButton.IsErr()) {
             result = Result<void>::Err(std::move(closeButton).TakeError());
         } else if (closeButton.IsOk() && closeButton.Unwrap()) {

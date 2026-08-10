@@ -167,12 +167,16 @@ namespace duct::editor::detail {
         }
         const float continueWidth = continueWidthResult.Unwrap();
         const dgui::DguiVec2 continueMin{continueMax.x - continueWidth, continueMax.y - 42.0F};
-        const ButtonTone continueTone = startup    ? ButtonTone::Primary
-                                        : canReset ? ButtonTone::Danger
-                                                   : ButtonTone::Secondary;
+        const editor_widgets::DuctActionSemantics continueSemantics =
+            startup
+                ? editor_widgets::DuctActionSemantics{.role =
+                                                          editor_widgets::DuctActionRole::Primary}
+            : canReset ? editor_widgets::DuctActionSemantics{.effect = editor_widgets::
+                                                                 DuctActionEffect::DestructiveEntry}
+                       : editor_widgets::DuctActionSemantics{};
         auto continueButton = TextAction(
             context, startup ? "pm_startup_error_continue" : "pm_operation_feedback_primary",
-            continueLabel, continueMin, continueMax, continueTone);
+            continueLabel, continueMin, continueMax, continueSemantics);
         if (continueButton.IsErr()) {
             return Result<void>::Err(std::move(continueButton).TakeError());
         }
@@ -187,7 +191,7 @@ namespace duct::editor::detail {
             const dgui::DguiVec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(),
                                             continueMin.y};
             auto dismiss = TextAction(context, "pm_operation_feedback_dismiss", "Dismiss",
-                                      dismissMin, dismissMax, ButtonTone::Secondary);
+                                      dismissMin, dismissMax, {});
             if (dismiss.IsErr()) {
                 return Result<void>::Err(std::move(dismiss).TakeError());
             }

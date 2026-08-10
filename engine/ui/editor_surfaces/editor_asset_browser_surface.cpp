@@ -3,7 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
-#include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
@@ -190,87 +190,99 @@ constexpr float kScrollbarWidth = 11.0F;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawDuctAssetCommand(DrawContext& context, std::string_view id, const Rect& rect,
-                                        ui_theme::EditorIconRole role, std::string_view label,
-                                        bool selected, bool enabled = true) -> Result<bool> {
-    const std::string stableLabel(label);
-    const bool interactionEnabled = context.desc.interactionEnabled && enabled;
-    auto state = interactionEnabled ? editor_widgets::DuctButtonStateFlags::None
-                                    : editor_widgets::DuctButtonStateFlags::Disabled;
-    if (selected) {
-        state = state | editor_widgets::DuctButtonStateFlags::Selected;
+[[nodiscard]] auto ValidateUtilityAction(editor_widgets::DuctActionSemantics semantics,
+                                         const char* owner) -> Result<void> {
+    if (semantics.role != editor_widgets::DuctActionRole::Utility ||
+        semantics.effect != editor_widgets::DuctActionEffect::Normal) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(owner) + " requires Utility + Normal semantics",
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
+                                     ui_theme::EditorIconRole role, std::string_view label,
+                                     bool persistentSurface,
+                                     editor_widgets::DuctActionSemantics semantics,
+                                     bool enabled = true) -> Result<bool> {
+    DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser command"));
+    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, !enabled));
+    if (persistentSurface) {
+        const auto fill = interaction.active ? context.desc.style.surfaceSelected
+                                             : (interaction.hovered ? context.desc.style.raisedHover
+                                                                    : context.desc.style.raised);
+        DUCT_TRY(Fill(context, rect, fill, Scaled(context, 2.0F)));
+    } else if (interaction.hovered || interaction.active) {
+        DUCT_TRY(Fill(context, rect,
+                      interaction.active ? context.desc.style.surfaceSelected
+                                         : context.desc.style.raisedHover,
+                      Scaled(context, 1.5F)));
     }
     const float iconSize =
         Scaled(context, role == ui_theme::EditorIconRole::EditorAssetAdd ? 17.0F : 15.0F);
-    DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(rect)));
-    DUCT_TRY_ASSIGN(auto button, editor_widgets::DuctToolButton(
-                                     context.dguiContext,
-                                     {
-                                         .id = {.value = id},
-                                         .label = stableLabel.c_str(),
-                                         .variant = editor_widgets::DuctButtonVariant::Ghost,
-                                         .state = state,
-                                         .iconRole = role,
-                                         .fontRole = ui_theme::UiFontRole::Body,
-                                         .width = rect.width,
-                                         .height = rect.height,
-                                         .iconSize = iconSize,
-                                         .iconOffsetX = Scaled(context, 7.0F),
-                                         .labelOffsetX = Scaled(context, 27.0F),
-                                     }));
-    return Result<bool>::Ok(button.clicked);
+    DUCT_TRY(Icon(context, role,
+                  {rect.x + Scaled(context, 7.0F), rect.y + (rect.height - iconSize) * 0.5F,
+                   iconSize, iconSize},
+                  !enabled ? WithAlpha(context.desc.style.textMuted, 96)
+                           : (role == ui_theme::EditorIconRole::EditorAssetAdd
+                                  ? context.desc.style.accentHigh
+                                  : (interaction.hovered ? context.desc.style.text
+                                                         : context.desc.style.textSecondary))));
+    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, rect, label,
+                                !enabled ? WithAlpha(context.desc.style.textMuted, 96)
+                                         : (interaction.hovered ? context.desc.style.text
+                                                                : context.desc.style.textSecondary),
+                                27.0F, kFontBody));
+    return Result<bool>::Ok(interaction.clicked);
 }
 
-[[nodiscard]] auto DrawDuctAssetNavigation(DrawContext& context, std::string_view id,
-                                           const Rect& rect, ui_theme::EditorIconRole role,
-                                           std::string_view label, bool enabled) -> Result<bool> {
-    const std::string stableLabel(label);
-    const bool interactionEnabled = context.desc.interactionEnabled && enabled;
-    DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(rect)));
-    DUCT_TRY_ASSIGN(
-        auto button,
-        editor_widgets::DuctIconButton(
-            context.dguiContext,
-            {
-                .id = {.value = id},
-                .label = stableLabel.c_str(),
-                .variant = editor_widgets::DuctButtonVariant::Ghost,
-                .state = interactionEnabled ? editor_widgets::DuctButtonStateFlags::None
-                                            : editor_widgets::DuctButtonStateFlags::Disabled,
-                .iconRole = role,
-                .width = rect.width,
-                .height = rect.height,
-                .iconSize = Scaled(context, 14.0F),
-            }));
-    return Result<bool>::Ok(button.clicked);
-}
-
-[[nodiscard]] auto DrawDuctAssetToggle(DrawContext& context, std::string_view id, const Rect& rect,
-                                       ui_theme::EditorIconRole role, std::string_view label,
-                                       bool active, bool enabled = true) -> Result<bool> {
-    const std::string stableLabel(label);
-    const bool interactionEnabled = context.desc.interactionEnabled && enabled;
-    auto state = interactionEnabled ? editor_widgets::DuctButtonStateFlags::None
-                                    : editor_widgets::DuctButtonStateFlags::Disabled;
-    if (active) {
-        state = state | editor_widgets::DuctButtonStateFlags::Selected;
+[[nodiscard]] auto DrawNavigationButton(DrawContext& context, std::string_view id, const Rect& rect,
+                                        ui_theme::EditorIconRole role,
+                                        editor_widgets::DuctActionSemantics semantics, bool enabled)
+    -> Result<bool> {
+    DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser navigation"));
+    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, !enabled));
+    if (enabled && (interaction.hovered || interaction.active)) {
+        DUCT_TRY(Fill(context, rect,
+                      interaction.active ? context.desc.style.surfaceSelected
+                                         : context.desc.style.raisedHover,
+                      Scaled(context, 1.5F)));
     }
-    DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(rect)));
-    DUCT_TRY_ASSIGN(
-        auto button,
-        editor_widgets::DuctIconButton(
-            context.dguiContext, {
-                                     .id = {.value = id},
-                                     .label = stableLabel.c_str(),
-                                     .variant = editor_widgets::DuctButtonVariant::Ghost,
-                                     .state = state,
-                                     .iconRole = role,
-                                     .width = rect.width,
-                                     .height = rect.height,
-                                     .iconSize = std::max(1.0F, std::min(rect.width, rect.height) -
-                                                                    Scaled(context, 12.0F)),
-                                 }));
-    return Result<bool>::Ok(button.clicked);
+    const float iconSize = Scaled(context, 14.0F);
+    DUCT_TRY(Icon(
+        context, role,
+        {rect.x + (rect.width - iconSize) * 0.5F, rect.y + (rect.height - iconSize) * 0.5F,
+         iconSize, iconSize},
+        enabled ? (interaction.hovered ? context.desc.style.text : context.desc.style.textSecondary)
+                : context.desc.style.textMuted));
+    return Result<bool>::Ok(enabled && interaction.clicked);
+}
+
+[[nodiscard]] auto DrawIconToggle(DrawContext& context, std::string_view id, const Rect& rect,
+                                  ui_theme::EditorIconRole role, bool active,
+                                  editor_widgets::DuctActionSemantics semantics,
+                                  bool enabled = true) -> Result<bool> {
+    DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser toggle"));
+    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, !enabled));
+    const auto fill = active ? context.desc.style.surfaceSelected
+                             : (interaction.hovered ? context.desc.style.raisedHover
+                                                    : context.desc.style.control);
+    if (active || interaction.hovered || interaction.active) {
+        DUCT_TRY(Fill(context, rect, fill, Scaled(context, 2.0F)));
+    }
+    if (active) {
+        DUCT_TRY(HorizontalLine(
+            context, rect.x + Scaled(context, 3.0F), rect.x + rect.width - Scaled(context, 3.0F),
+            rect.y + rect.height - Scaled(context, 2.0F), context.desc.style.accent, 2.0F));
+    }
+    DUCT_TRY(Icon(context, role,
+                  {rect.x + Scaled(context, 6.0F), rect.y + Scaled(context, 6.0F),
+                   rect.width - Scaled(context, 12.0F), rect.height - Scaled(context, 12.0F)},
+                  !enabled ? WithAlpha(context.desc.style.textMuted, 96)
+                           : (active || interaction.hovered ? context.desc.style.text
+                                                            : context.desc.style.textSecondary)));
+    return Result<bool>::Ok(interaction.clicked);
 }
 
 [[nodiscard]] auto DrawThumbnailSlider(DrawContext& context, const Rect& rect) -> Result<void> {
@@ -381,6 +393,8 @@ constexpr float kScrollbarWidth = 11.0F;
 }
 
 [[nodiscard]] auto DrawToolbar(DrawContext& context, const Rect& toolbar) -> Result<void> {
+    constexpr editor_widgets::DuctActionSemantics kUtilityAction{
+        .role = editor_widgets::DuctActionRole::Utility};
     DUCT_TRY(Fill(context, toolbar, context.desc.style.raised));
     DUCT_TRY_ASSIGN(auto controls,
                     ComputeEditorAssetBrowserToolbarLayout(ToDguiRect(toolbar), context.scale));
@@ -392,14 +406,14 @@ constexpr float kScrollbarWidth = 11.0F;
                             context.desc.capabilities.createMaterial ||
                             context.desc.capabilities.createPrefab;
     Result<bool> add = controls.compact
-                           ? DrawDuctAssetToggle(context, "editor.asset_browser.add",
-                                                 {x, y, Scaled(context, 28.0F), buttonHeight},
-                                                 ui_theme::EditorIconRole::EditorAssetAdd, "Add",
-                                                 addOpen, addEnabled)
-                           : DrawDuctAssetCommand(context, "editor.asset_browser.add",
-                                                  {x, y, Scaled(context, 57.0F), buttonHeight},
-                                                  ui_theme::EditorIconRole::EditorAssetAdd, "Add",
-                                                  addOpen, addEnabled);
+                           ? DrawIconToggle(context, "editor.asset_browser.add",
+                                            {x, y, Scaled(context, 28.0F), buttonHeight},
+                                            ui_theme::EditorIconRole::EditorAssetAdd, addOpen,
+                                            kUtilityAction, addEnabled)
+                           : DrawCommandButton(context, "editor.asset_browser.add",
+                                               {x, y, Scaled(context, 57.0F), buttonHeight},
+                                               ui_theme::EditorIconRole::EditorAssetAdd, "Add",
+                                               true, kUtilityAction, addEnabled);
     if (add.IsErr()) {
         return Result<void>::Err(std::move(add).TakeError());
     }
@@ -410,14 +424,14 @@ constexpr float kScrollbarWidth = 11.0F;
     x += Scaled(context, controls.compact ? 32.0F : 61.0F);
     Result<bool> import =
         controls.compact
-            ? DrawDuctAssetToggle(context, "editor.asset_browser.import",
-                                  {x, y, Scaled(context, 28.0F), buttonHeight},
-                                  ui_theme::EditorIconRole::EditorAssetImport, "Import", false,
-                                  context.desc.capabilities.importAssets)
-            : DrawDuctAssetCommand(context, "editor.asset_browser.import",
-                                   {x, y, Scaled(context, 68.0F), buttonHeight},
-                                   ui_theme::EditorIconRole::EditorAssetImport, "Import", false,
-                                   context.desc.capabilities.importAssets);
+            ? DrawIconToggle(context, "editor.asset_browser.import",
+                             {x, y, Scaled(context, 28.0F), buttonHeight},
+                             ui_theme::EditorIconRole::EditorAssetImport, false, kUtilityAction,
+                             context.desc.capabilities.importAssets)
+            : DrawCommandButton(context, "editor.asset_browser.import",
+                                {x, y, Scaled(context, 68.0F), buttonHeight},
+                                ui_theme::EditorIconRole::EditorAssetImport, "Import", false,
+                                kUtilityAction, context.desc.capabilities.importAssets);
     if (import.IsErr()) {
         return Result<void>::Err(std::move(import).TakeError());
     }
@@ -432,19 +446,20 @@ constexpr float kScrollbarWidth = 11.0F;
                                  y + buttonHeight - Scaled(context, 3.0F)));
     x += Scaled(context, 8.0F);
 
-    DUCT_TRY_ASSIGN(auto back, DrawDuctAssetNavigation(context, "editor.asset_browser.back",
-                                                       {x, y, Scaled(context, 24.0F), buttonHeight},
-                                                       ui_theme::EditorIconRole::EditorHistoryBack,
-                                                       "Back", context.desc.model.canNavigateBack));
+    DUCT_TRY_ASSIGN(auto back,
+                    DrawNavigationButton(context, "editor.asset_browser.back",
+                                         {x, y, Scaled(context, 24.0F), buttonHeight},
+                                         ui_theme::EditorIconRole::EditorHistoryBack,
+                                         kUtilityAction, context.desc.model.canNavigateBack));
     if (back) {
         context.result.intents.emplace_back(EditorNavigateAssetBrowserBackIntent{});
     }
     x += Scaled(context, 26.0F);
     DUCT_TRY_ASSIGN(auto forward,
-                    DrawDuctAssetNavigation(context, "editor.asset_browser.forward",
-                                            {x, y, Scaled(context, 24.0F), buttonHeight},
-                                            ui_theme::EditorIconRole::EditorHistoryForward,
-                                            "Forward", context.desc.model.canNavigateForward));
+                    DrawNavigationButton(context, "editor.asset_browser.forward",
+                                         {x, y, Scaled(context, 24.0F), buttonHeight},
+                                         ui_theme::EditorIconRole::EditorHistoryForward,
+                                         kUtilityAction, context.desc.model.canNavigateForward));
     if (forward) {
         context.result.intents.emplace_back(EditorNavigateAssetBrowserForwardIntent{});
     }
@@ -452,10 +467,10 @@ constexpr float kScrollbarWidth = 11.0F;
     DUCT_TRY_ASSIGN(auto currentFolder, CurrentFolderIndex(context.desc.model));
     const auto parent = context.desc.model.folders[currentFolder].parentIndex;
     const bool canNavigateUp = parent != kEditorAssetBrowserNoFolder;
-    DUCT_TRY_ASSIGN(auto up, DrawDuctAssetNavigation(context, "editor.asset_browser.up",
-                                                     {x, y, Scaled(context, 24.0F), buttonHeight},
-                                                     ui_theme::EditorIconRole::EditorFolderUp, "Up",
-                                                     canNavigateUp));
+    DUCT_TRY_ASSIGN(auto up, DrawNavigationButton(context, "editor.asset_browser.up",
+                                                  {x, y, Scaled(context, 24.0F), buttonHeight},
+                                                  ui_theme::EditorIconRole::EditorFolderUp,
+                                                  kUtilityAction, canNavigateUp));
     if (up && canNavigateUp) {
         context.result.intents.emplace_back(EditorNavigateAssetBrowserFolderIntent{
             .stableId = std::string(context.desc.model.folders[parent].stableId)});
@@ -498,10 +513,10 @@ constexpr float kScrollbarWidth = 11.0F;
 
     DUCT_TRY(DrawSearch(context, ToRect(controls.search)));
     const bool filterActive = context.desc.model.filter != EditorAssetBrowserFilter::All;
-    DUCT_TRY_ASSIGN(auto filter, DrawDuctAssetToggle(context, "editor.asset_browser.filter",
-                                                     ToRect(controls.filter),
-                                                     ui_theme::EditorIconRole::EditorAssetFilter,
-                                                     "Filter", filterActive));
+    DUCT_TRY_ASSIGN(auto filter,
+                    DrawIconToggle(context, "editor.asset_browser.filter", ToRect(controls.filter),
+                                   ui_theme::EditorIconRole::EditorAssetFilter, filterActive,
+                                   kUtilityAction));
     if (filter) {
         context.result.intents.emplace_back(EditorSetAssetBrowserOpenMenuIntent{
             .menu = context.desc.uiState.openMenu == EditorAssetBrowserMenu::Filter
@@ -536,20 +551,20 @@ constexpr float kScrollbarWidth = 11.0F;
             EditorSetAssetBrowserSortIntent{.sort = static_cast<EditorAssetBrowserSort>(
                                                 std::distance(kSortOptions.begin(), selected))});
     }
-    DUCT_TRY_ASSIGN(
-        auto grid,
-        DrawDuctAssetToggle(context, "editor.asset_browser.grid", ToRect(controls.grid),
-                            ui_theme::EditorIconRole::EditorAssetTile, "Grid",
-                            context.desc.model.viewMode == EditorAssetBrowserViewMode::Grid));
+    DUCT_TRY_ASSIGN(auto grid,
+                    DrawIconToggle(context, "editor.asset_browser.grid", ToRect(controls.grid),
+                                   ui_theme::EditorIconRole::EditorAssetTile,
+                                   context.desc.model.viewMode == EditorAssetBrowserViewMode::Grid,
+                                   kUtilityAction));
     if (grid && context.desc.model.viewMode != EditorAssetBrowserViewMode::Grid) {
         context.result.intents.emplace_back(
             EditorSetAssetBrowserViewModeIntent{.viewMode = EditorAssetBrowserViewMode::Grid});
     }
-    DUCT_TRY_ASSIGN(
-        auto list,
-        DrawDuctAssetToggle(context, "editor.asset_browser.list", ToRect(controls.list),
-                            ui_theme::EditorIconRole::EditorAssetList, "List",
-                            context.desc.model.viewMode == EditorAssetBrowserViewMode::List));
+    DUCT_TRY_ASSIGN(auto list,
+                    DrawIconToggle(context, "editor.asset_browser.list", ToRect(controls.list),
+                                   ui_theme::EditorIconRole::EditorAssetList,
+                                   context.desc.model.viewMode == EditorAssetBrowserViewMode::List,
+                                   kUtilityAction));
     if (list && context.desc.model.viewMode != EditorAssetBrowserViewMode::List) {
         context.result.intents.emplace_back(
             EditorSetAssetBrowserViewModeIntent{.viewMode = EditorAssetBrowserViewMode::List});

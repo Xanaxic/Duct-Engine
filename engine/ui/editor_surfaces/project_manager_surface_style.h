@@ -29,6 +29,7 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor accent = 0;
     ProjectManagerColor accentHover = 0;
     ProjectManagerColor error = 0;
+    ProjectManagerColor danger = 0;
     ProjectManagerColor dangerHover = 0;
     ProjectManagerColor surfaceActive = 0;
     ProjectManagerColor surfaceSelected = 0;

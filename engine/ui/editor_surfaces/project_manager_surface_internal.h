@@ -23,8 +23,8 @@
 namespace duct::editor::detail {
 
 using TagTone = ProjectManagerTagTone;
-using ButtonTone = ProjectManagerButtonTone;
 using ButtonContentLayout = ProjectManagerButtonContentLayout;
+using ButtonIconTone = ProjectManagerButtonIconTone;
 
 inline constexpr char kSettingsModalId[] = "Settings##pm_visual_settings_modal";
 inline constexpr char kNewProjectModalId[] = "New Project##pm_visual_new_project_modal";
@@ -96,14 +96,13 @@ DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
     -> Result<editor_widgets::DuctStructuredModalResult>;
 [[nodiscard]] auto ActionButton(const DrawContext& context, const char* id, std::string_view label,
                                 ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
-                                const dgui::DguiVec2& max, ButtonTone tone,
+                                const dgui::DguiVec2& max,
+                                editor_widgets::DuctActionSemantics semantics,
                                 ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
                                 bool drawIcon = true) -> Result<bool>;
 [[nodiscard]] auto TextAction(const DrawContext& context, const char* id, std::string_view label,
-                              const dgui::DguiVec2& min, const dgui::DguiVec2& max, ButtonTone tone,
-                              bool enabled = true,
-                              editor_widgets::DuctButtonDangerEmphasis dangerEmphasis =
-                                  editor_widgets::DuctButtonDangerEmphasis::Outline)
+                              const dgui::DguiVec2& min, const dgui::DguiVec2& max,
+                              editor_widgets::DuctActionSemantics semantics, bool enabled = true)
     -> Result<bool>;
 
 void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view source);

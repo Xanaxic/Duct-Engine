@@ -64,6 +64,11 @@ auto ValidateAction(const dgui::DguiContext& context, const DuctWidgetActionDesc
                                  std::string(owner) + " action requires a non-zero action id",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (!IsValid(action.semantics)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(owner) + " action semantics are invalid",
+                                 duct::ErrorSubsystem::Editor);
+    }
     auto label = ValidateStableLabel(action.label, owner);
     if (label.IsErr()) {
         return label;
@@ -126,8 +131,7 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
     const DuctButtonDesc button{
         .id = dgui::DguiId{.value = buttonId},
         .label = action.label,
-        .variant = action.variant,
-        .dangerEmphasis = action.dangerEmphasis,
+        .semantics = action.semantics,
         .state = state,
         .iconRole = action.iconRole,
         .width = action.width,
@@ -141,19 +145,6 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
                                     std::string(owner) + " action draw failed");
     }
     return Result<bool>::Ok(!action.disabled && result.Unwrap().clicked);
-}
-
-auto ToStatusKind(DuctButtonVariant variant) noexcept -> dgui::DguiStatusKind {
-    switch (variant) {
-    case DuctButtonVariant::Primary:
-        return dgui::DguiStatusKind::Success;
-    case DuctButtonVariant::Danger:
-        return dgui::DguiStatusKind::Error;
-    case DuctButtonVariant::Ghost:
-    case DuctButtonVariant::Secondary:
-        break;
-    }
-    return dgui::DguiStatusKind::Neutral;
 }
 
 } // namespace duct::editor_widgets::detail

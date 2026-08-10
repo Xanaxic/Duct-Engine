@@ -179,11 +179,11 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                        dangerMax.y - 42.0F};
         const dgui::DguiVec2 cancelMax{dangerMin.x - kFooterButtonGap, dangerMax.y};
         const dgui::DguiVec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), dangerMin.y};
-        auto cancel = TextAction(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin,
-                                 cancelMax, ButtonTone::Secondary);
+        auto cancel =
+            TextAction(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin, cancelMax, {});
         auto confirm =
             TextAction(modalContext, "pm_confirmation_confirm", dangerLabel, dangerMin, dangerMax,
-                       ButtonTone::Danger, true, editor_widgets::DuctButtonDangerEmphasis::Solid);
+                       {.effect = editor_widgets::DuctActionEffect::DestructiveCommit});
         if (cancel.IsErr() || confirm.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : confirm;
             return Result<void>::Err(std::move(error).TakeError());

@@ -98,14 +98,15 @@ auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& contex
         {"pm_template_filter_custom", "Custom", 2, controls.customFilter},
     };
     for (const Filter& filter : filters) {
-        auto clicked =
-            DrawProjectManagerFilterAction(context, ProjectManagerFilterActionDesc{
-                                                        .stableId = filter.stableId,
-                                                        .label = filter.label,
-                                                        .selected = result.filter == filter.value,
-                                                        .min = controlMin(filter.rect),
-                                                        .max = controlMax(filter.rect),
-                                                    });
+        auto clicked = DrawProjectManagerFilterAction(
+            context, ProjectManagerFilterActionDesc{
+                         .stableId = filter.stableId,
+                         .label = filter.label,
+                         .selected = result.filter == filter.value,
+                         .min = controlMin(filter.rect),
+                         .max = controlMax(filter.rect),
+                         .semantics = {.role = editor_widgets::DuctActionRole::Utility},
+                     });
         if (clicked.IsErr()) {
             return Result<ProjectManagerTemplateToolbarResult>::Err(std::move(clicked).TakeError());
         }
@@ -233,7 +234,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
                          .min = actionMin(actions.create),
                          .max = actionMax(actions.create),
-                         .tone = ProjectManagerButtonTone::Primary,
+                         .semantics = {.role = editor_widgets::DuctActionRole::Primary},
                          .enabled = desc.createProjectEnabled,
                      });
         if (create.IsErr()) {
@@ -247,7 +248,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerOpenFolder,
                          .min = actionMin(actions.openFolder),
                          .max = actionMax(actions.openFolder),
-                         .tone = ProjectManagerButtonTone::Secondary,
+                         .semantics = {},
                          .enabled = desc.openTemplateFolderEnabled,
                      });
         if (openFolder.IsErr()) {
@@ -257,15 +258,16 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         result.openTemplateFolderClicked = openFolder.Unwrap();
         if (actions.showDelete) {
             auto deleteTemplate = DrawProjectManagerActionButton(
-                context, ProjectManagerActionButtonDesc{
-                             .stableId = "pm_template_delete_compact",
-                             .label = "Delete Template",
-                             .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
-                             .min = actionMin(actions.deleteTemplate),
-                             .max = actionMax(actions.deleteTemplate),
-                             .tone = ProjectManagerButtonTone::Danger,
-                             .enabled = desc.deleteTemplateEnabled,
-                         });
+                context,
+                ProjectManagerActionButtonDesc{
+                    .stableId = "pm_template_delete_compact",
+                    .label = "Delete Template",
+                    .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
+                    .min = actionMin(actions.deleteTemplate),
+                    .max = actionMax(actions.deleteTemplate),
+                    .semantics = {.effect = editor_widgets::DuctActionEffect::DestructiveEntry},
+                    .enabled = desc.deleteTemplateEnabled,
+                });
             if (deleteTemplate.IsErr()) {
                 return Result<ProjectManagerTemplateDetailResult>::Err(
                     std::move(deleteTemplate).TakeError());
@@ -350,7 +352,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                      .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
                      .min = actionMin(actions.create),
                      .max = actionMax(actions.create),
-                     .tone = ProjectManagerButtonTone::Primary,
+                     .semantics = {.role = editor_widgets::DuctActionRole::Primary},
                      .enabled = desc.createProjectEnabled,
                  });
     if (create.IsErr()) {
@@ -364,7 +366,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
                      .iconRole = ui_theme::EditorIconRole::ProjectManagerOpenFolder,
                      .min = actionMin(actions.openFolder),
                      .max = actionMax(actions.openFolder),
-                     .tone = ProjectManagerButtonTone::Secondary,
+                     .semantics = {},
                      .enabled = desc.openTemplateFolderEnabled,
                  });
     if (openFolder.IsErr()) {
@@ -373,15 +375,16 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     result.openTemplateFolderClicked = openFolder.Unwrap();
     if (actions.showDelete) {
         auto deleteTemplate = DrawProjectManagerActionButton(
-            context, ProjectManagerActionButtonDesc{
-                         .stableId = "pm_template_delete",
-                         .label = "Delete Template",
-                         .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
-                         .min = actionMin(actions.deleteTemplate),
-                         .max = actionMax(actions.deleteTemplate),
-                         .tone = ProjectManagerButtonTone::Danger,
-                         .enabled = desc.deleteTemplateEnabled,
-                     });
+            context,
+            ProjectManagerActionButtonDesc{
+                .stableId = "pm_template_delete",
+                .label = "Delete Template",
+                .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
+                .min = actionMin(actions.deleteTemplate),
+                .max = actionMax(actions.deleteTemplate),
+                .semantics = {.effect = editor_widgets::DuctActionEffect::DestructiveEntry},
+                .enabled = desc.deleteTemplateEnabled,
+            });
         if (deleteTemplate.IsErr()) {
             return Result<ProjectManagerTemplateDetailResult>::Err(
                 std::move(deleteTemplate).TakeError());

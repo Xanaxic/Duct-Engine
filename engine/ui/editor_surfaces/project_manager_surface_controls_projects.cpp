@@ -151,8 +151,9 @@ auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context
                          .iconRole = action.iconRole,
                          .min = dgui::DguiVec2{x, desc.min.y + kTop},
                          .max = dgui::DguiVec2{x + buttonWidth, desc.min.y + kTop + kHeight},
-                         .tone = action.tone,
+                         .semantics = action.semantics,
                          .contentLayout = ProjectManagerButtonContentLayout::Centered,
+                         .iconTone = action.iconTone,
                          .enabled = action.enabled,
                      });
         if (button.IsErr()) {
@@ -292,23 +293,40 @@ auto DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
         const char* stableId;
         const char* label;
         ui_theme::EditorIconRole iconRole;
-        ProjectManagerButtonTone tone;
+        editor_widgets::DuctActionSemantics semantics;
         ActionEffect effect;
     };
     constexpr Action kActions[] = {
-        {"pm_visual_open", "Open Project", ui_theme::EditorIconRole::ProjectManagerPlay,
-         ProjectManagerButtonTone::Primary, ActionEffect::OpenProject},
-        {"pm_visual_folder", "Open Folder", ui_theme::EditorIconRole::ProjectManagerOpenFolder,
-         ProjectManagerButtonTone::Secondary, ActionEffect::OpenProjectFolder},
-        {"pm_visual_duplicate", "Duplicate", ui_theme::EditorIconRole::ProjectManagerDuplicate,
-         ProjectManagerButtonTone::Secondary, ActionEffect::DuplicateProject},
-        {"pm_visual_save_template", "Save as Template",
+        {"pm_visual_open",
+         "Open Project",
+         ui_theme::EditorIconRole::ProjectManagerPlay,
+         {.role = editor_widgets::DuctActionRole::Primary},
+         ActionEffect::OpenProject},
+        {"pm_visual_folder",
+         "Open Folder",
+         ui_theme::EditorIconRole::ProjectManagerOpenFolder,
+         {},
+         ActionEffect::OpenProjectFolder},
+        {"pm_visual_duplicate",
+         "Duplicate",
+         ui_theme::EditorIconRole::ProjectManagerDuplicate,
+         {},
+         ActionEffect::DuplicateProject},
+        {"pm_visual_save_template",
+         "Save as Template",
          ui_theme::EditorIconRole::ProjectManagerSaveAsTemplate,
-         ProjectManagerButtonTone::Secondary, ActionEffect::SaveTemplate},
-        {"pm_visual_rename", "Rename", ui_theme::EditorIconRole::ProjectManagerRename,
-         ProjectManagerButtonTone::Secondary, ActionEffect::RenameProject},
-        {"pm_visual_remove", "Remove from List", ui_theme::EditorIconRole::ProjectManagerRemove,
-         ProjectManagerButtonTone::Danger, ActionEffect::RemoveProject},
+         {},
+         ActionEffect::SaveTemplate},
+        {"pm_visual_rename",
+         "Rename",
+         ui_theme::EditorIconRole::ProjectManagerRename,
+         {},
+         ActionEffect::RenameProject},
+        {"pm_visual_remove",
+         "Remove from List",
+         ui_theme::EditorIconRole::ProjectManagerRemove,
+         {.effect = editor_widgets::DuctActionEffect::DestructiveEntry},
+         ActionEffect::RemoveProject},
     };
     const auto actionEnabled = [&desc](ActionEffect effect) {
         switch (effect) {
@@ -341,7 +359,7 @@ auto DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
         if (actionIndex > 0) {
             y += buttonGap;
         }
-        if (action.tone == ProjectManagerButtonTone::Danger) {
+        if (action.semantics.effect == editor_widgets::DuctActionEffect::DestructiveEntry) {
             y += kDestructiveSectionGap;
         }
         auto button = DrawProjectManagerActionButton(
@@ -351,7 +369,7 @@ auto DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
                          .iconRole = action.iconRole,
                          .min = dgui::DguiVec2{desc.min.x + 20.0F, y},
                          .max = dgui::DguiVec2{desc.max.x - 20.0F, y + height},
-                         .tone = action.tone,
+                         .semantics = action.semantics,
                          .contentLayout = ProjectManagerButtonContentLayout::ActionColumns,
                          .enabled = actionEnabled(action.effect),
                      });

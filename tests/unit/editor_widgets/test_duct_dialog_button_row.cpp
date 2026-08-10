@@ -78,18 +78,14 @@ struct DialogFixture {
     return {{
         {.action = {.actionId = {.value = 3},
                     .label = "Delete",
-                    .variant = DuctButtonVariant::Danger,
-                    .dangerEmphasis = DuctButtonDangerEmphasis::Solid,
+                    .semantics = {.role = DuctActionRole::Secondary,
+                                  .effect = DuctActionEffect::DestructiveCommit},
                     .width = 80.0F,
                     .height = 32.0F}},
-        {.action = {.actionId = {.value = 2},
-                    .label = "Cancel",
-                    .variant = DuctButtonVariant::Secondary,
-                    .width = 80.0F,
-                    .height = 32.0F}},
+        {.action = {.actionId = {.value = 2}, .label = "Cancel", .width = 80.0F, .height = 32.0F}},
         {.action = {.actionId = {.value = 1},
                     .label = "Save",
-                    .variant = DuctButtonVariant::Primary,
+                    .semantics = {.role = DuctActionRole::Primary},
                     .width = 80.0F,
                     .height = 32.0F},
          .defaultFocused = true},
@@ -122,7 +118,25 @@ struct DialogFixture {
 
 } // namespace
 
-TEST(DuctButtonVariants, AllCatalogVariantsAndDangerEmphasesDraw) {
+TEST(DuctActionSemantics, ValidatesRoleAndEffectIndependently) {
+    using namespace duct::editor_widgets;
+    EXPECT_TRUE(IsValid(DuctActionSemantics{.role = DuctActionRole::Primary}));
+    EXPECT_TRUE(IsValid(DuctActionSemantics{.role = DuctActionRole::Utility}));
+    EXPECT_TRUE(IsValid(DuctActionSemantics{
+        .effect = DuctActionEffect::DestructiveEntry,
+    }));
+    EXPECT_TRUE(IsValid(DuctActionSemantics{
+        .effect = DuctActionEffect::DestructiveCommit,
+    }));
+    EXPECT_FALSE(IsValid(DuctActionSemantics{
+        .role = static_cast<DuctActionRole>(255),
+    }));
+    EXPECT_FALSE(IsValid(DuctActionSemantics{
+        .effect = static_cast<DuctActionEffect>(255),
+    }));
+}
+
+TEST(DuctButtonSemantics, AllCatalogRoleAndEffectMappingsDraw) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 180.0F);
     duct::dgui::test::ImGuiWindowScope window{"button variants", 420.0F, 180.0F};
     DialogFixture fixture;
@@ -131,31 +145,26 @@ TEST(DuctButtonVariants, AllCatalogVariantsAndDangerEmphasesDraw) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
-    constexpr std::array variants{
-        duct::editor_widgets::DuctButtonDesc{.id = {.value = "primary"},
-                                             .label = "Primary",
-                                             .variant =
-                                                 duct::editor_widgets::DuctButtonVariant::Primary},
+    constexpr std::array semantics{
         duct::editor_widgets::DuctButtonDesc{
-            .id = {.value = "secondary"},
-            .label = "Secondary",
-            .variant = duct::editor_widgets::DuctButtonVariant::Secondary},
+            .id = {.value = "primary"},
+            .label = "Primary",
+            .semantics = {.role = duct::editor_widgets::DuctActionRole::Primary}},
+        duct::editor_widgets::DuctButtonDesc{.id = {.value = "secondary"}, .label = "Secondary"},
         duct::editor_widgets::DuctButtonDesc{
-            .id = {.value = "danger-outline"},
-            .label = "Danger Outline",
-            .variant = duct::editor_widgets::DuctButtonVariant::Danger,
-            .dangerEmphasis = duct::editor_widgets::DuctButtonDangerEmphasis::Outline},
+            .id = {.value = "destructive-entry"},
+            .label = "Destructive Entry",
+            .semantics = {.effect = duct::editor_widgets::DuctActionEffect::DestructiveEntry}},
         duct::editor_widgets::DuctButtonDesc{
-            .id = {.value = "danger-solid"},
-            .label = "Danger Solid",
-            .variant = duct::editor_widgets::DuctButtonVariant::Danger,
-            .dangerEmphasis = duct::editor_widgets::DuctButtonDangerEmphasis::Solid},
-        duct::editor_widgets::DuctButtonDesc{.id = {.value = "ghost"},
-                                             .label = "Ghost",
-                                             .variant =
-                                                 duct::editor_widgets::DuctButtonVariant::Ghost},
+            .id = {.value = "destructive-commit"},
+            .label = "Destructive Commit",
+            .semantics = {.effect = duct::editor_widgets::DuctActionEffect::DestructiveCommit}},
+        duct::editor_widgets::DuctButtonDesc{
+            .id = {.value = "utility"},
+            .label = "Utility",
+            .semantics = {.role = duct::editor_widgets::DuctActionRole::Utility}},
     };
-    for (const auto& desc : variants) {
+    for (const auto& desc : semantics) {
         const auto result = duct::editor_widgets::DuctTextButton(frame.Context(), desc);
         EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     }
@@ -184,7 +193,7 @@ TEST(DuctDialogButtonRow, PreservesCallerOrderAndDefaultFocusMarker) {
     EXPECT_EQ(clicked.Unwrap().defaultFocusedActionId.value, 1U);
 }
 
-TEST(DuctDialogButtonRow, RejectsGhostDuplicateIdsAndDisabledDefaultFocus) {
+TEST(DuctDialogButtonRow, RejectsUtilityDuplicateIdsAndDisabledDefaultFocus) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 140.0F);
     duct::dgui::test::ImGuiWindowScope window{"invalid dialog row", 420.0F, 140.0F};
     DialogFixture fixture;
@@ -193,16 +202,16 @@ TEST(DuctDialogButtonRow, RejectsGhostDuplicateIdsAndDisabledDefaultFocus) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
-    const std::array ghost{
+    const std::array utility{
         duct::editor_widgets::DuctDialogButtonDesc{
             .action = {.actionId = {.value = 1},
                        .label = "Close",
-                       .variant = duct::editor_widgets::DuctButtonVariant::Ghost}},
+                       .semantics = {.role = duct::editor_widgets::DuctActionRole::Utility}}},
     };
-    const auto ghostResult = duct::editor_widgets::DuctDialogButtonRow(
-        frame.Context(), {.id = {.value = "ghost"}, .buttons = ghost});
-    ASSERT_TRUE(ghostResult.IsErr());
-    EXPECT_EQ(ghostResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    const auto utilityResult = duct::editor_widgets::DuctDialogButtonRow(
+        frame.Context(), {.id = {.value = "utility"}, .buttons = utility});
+    ASSERT_TRUE(utilityResult.IsErr());
+    EXPECT_EQ(utilityResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto duplicate = MakeButtons();
     duplicate[1].action.actionId = duplicate[0].action.actionId;

@@ -3,7 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
-#include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -173,19 +173,27 @@ auto DuctStructuredModal(const dgui::DguiContext& context, dgui::DguiCanvas& can
     DUCT_TRY(canvas.AddTextClipped(heading, titlePosition, text, desc.title, geometry.titleRect.min,
                                    geometry.titleRect.max));
 
-    DUCT_TRY(dgui::SetCursorScreenPosition(context, geometry.closeButtonRect.min));
+    constexpr DuctActionSemantics kCloseSemantics{.role = DuctActionRole::Utility};
+    static_assert(IsValid(kCloseSemantics));
     DUCT_TRY_ASSIGN(auto close,
-                    DuctIconButton(context, {
-                                                .id = desc.id,
-                                                .label = "Close",
-                                                .variant = DuctButtonVariant::Ghost,
-                                                .iconRole = ui_theme::EditorIconRole::ChromeClose,
-                                                .width = geometry.closeButtonRect.Width(),
-                                                .height = geometry.closeButtonRect.Height(),
-                                            }));
+                    canvas.HitTarget({.id = desc.id, .rect = geometry.closeButtonRect}));
+    DUCT_TRY_ASSIGN(auto secondary, ResolveColor(context, ui_theme::UiColorRole::TextSecondary));
+    if (close.hovered) {
+        DUCT_TRY_ASSIGN(auto hover,
+                        ResolveColor(context, ui_theme::UiColorRole::SurfaceControlHover));
+        DUCT_TRY(canvas.AddRectFilled(geometry.closeButtonRect.min, geometry.closeButtonRect.max,
+                                      hover, 4.0F));
+    }
+    constexpr float kCloseIconInset = 8.0F;
+    DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::ChromeClose,
+                            {.x = geometry.closeButtonRect.min.x + kCloseIconInset,
+                             .y = geometry.closeButtonRect.min.y + kCloseIconInset},
+                            {.x = geometry.closeButtonRect.max.x - kCloseIconInset,
+                             .y = geometry.closeButtonRect.max.y - kCloseIconInset},
+                            close.hovered ? text : secondary));
     return Result<DuctStructuredModalResult>::Ok({
         .geometry = geometry,
-        .closeClicked = close.clicked,
+        .closeClicked = close.pressed,
     });
 }
 

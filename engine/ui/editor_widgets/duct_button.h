@@ -2,6 +2,7 @@
 
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_id.h"
+#include "engine/ui/editor_widgets/duct_action.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
@@ -9,18 +10,6 @@
 #include <cstdint>
 
 namespace duct::editor_widgets {
-
-enum class DuctButtonVariant : std::uint8_t {
-    Primary,
-    Secondary,
-    Danger,
-    Ghost,
-};
-
-enum class DuctButtonDangerEmphasis : std::uint8_t {
-    Outline,
-    Solid,
-};
 
 enum class DuctButtonStateFlags : std::uint32_t {
     None = 0,
@@ -54,8 +43,7 @@ enum class DuctButtonInteractionState : std::uint8_t {
 struct DuctButtonDesc {
     dgui::DguiId id{};
     const char* label = nullptr;
-    DuctButtonVariant variant = DuctButtonVariant::Secondary;
-    DuctButtonDangerEmphasis dangerEmphasis = DuctButtonDangerEmphasis::Outline;
+    DuctActionSemantics semantics{};
     DuctButtonStateFlags state = DuctButtonStateFlags::None;
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;

@@ -36,7 +36,7 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
         return AssignColor(target, theme, role);
     };
 
-    std::array<Result<void>, 60> colorResults = {
+    std::array<Result<void>, 61> colorResults = {
         assign(colors.chrome, ui_theme::UiColorRole::SurfaceChrome),
         assign(colors.canvas, ui_theme::UiColorRole::SurfaceCanvas),
         assign(colors.navigation, ui_theme::UiColorRole::SurfacePanel),
@@ -56,6 +56,7 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
         assign(colors.accent, ui_theme::UiColorRole::Accent),
         assign(colors.accentHover, ui_theme::UiColorRole::AccentHovered),
         assign(colors.error, ui_theme::UiColorRole::Error),
+        assign(colors.danger, ui_theme::UiColorRole::Danger),
         assign(colors.dangerHover, ui_theme::UiColorRole::DangerHovered),
         assign(colors.surfaceActive, ui_theme::UiColorRole::SurfaceActive),
         assign(colors.surfaceSelected, ui_theme::UiColorRole::SurfaceSelected),

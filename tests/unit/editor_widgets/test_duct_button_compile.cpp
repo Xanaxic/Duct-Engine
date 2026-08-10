@@ -343,7 +343,7 @@ TEST(DuctButtonCompile, TextButtonRequiresActiveDguiContext) {
     duct::editor_widgets::DuctButtonDesc desc{};
     desc.id = duct::dgui::DguiId{.value = "test.text_button.inactive"};
     desc.label = "Primary";
-    desc.variant = duct::editor_widgets::DuctButtonVariant::Primary;
+    desc.semantics.role = duct::editor_widgets::DuctActionRole::Primary;
 
     const auto result =
         duct::editor_widgets::DuctTextButton(duct::dgui::DguiFrame{}.Context(), desc);
@@ -367,7 +367,7 @@ TEST(DuctButtonCompile, IconButtonRequiresActiveDguiContext) {
     EXPECT_NE(result.GetError().Message().find("active DGUI context"), std::string_view::npos);
 }
 
-TEST(DuctButtonCompile, InvalidVariantReturnsErrForAllButtonKinds) {
+TEST(DuctButtonCompile, InvalidSemanticsReturnErrForAllButtonKinds) {
     duct::dgui::test::ImGuiContextGuard guard;
     WidgetFixture fixture;
     duct::dgui::DguiRuntime runtime;
@@ -376,24 +376,24 @@ TEST(DuctButtonCompile, InvalidVariantReturnsErrForAllButtonKinds) {
     auto frame = std::move(frameResult).Unwrap();
 
     duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.invalid_variant"};
-    desc.label = "Invalid Variant";
-    desc.variant = static_cast<duct::editor_widgets::DuctButtonVariant>(255);
+    desc.id = duct::dgui::DguiId{.value = "test.invalid_semantics"};
+    desc.label = "Invalid Semantics";
+    desc.semantics.role = static_cast<duct::editor_widgets::DuctActionRole>(255);
 
     const auto text = duct::editor_widgets::DuctTextButton(frame.Context(), desc);
     ASSERT_TRUE(text.IsErr());
     EXPECT_EQ(text.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(text.GetError().Message().find("variant"), std::string_view::npos);
+    EXPECT_NE(text.GetError().Message().find("semantics"), std::string_view::npos);
 
     const auto icon = duct::editor_widgets::DuctIconButton(frame.Context(), desc);
     ASSERT_TRUE(icon.IsErr());
     EXPECT_EQ(icon.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(icon.GetError().Message().find("variant"), std::string_view::npos);
+    EXPECT_NE(icon.GetError().Message().find("semantics"), std::string_view::npos);
 
     const auto tool = duct::editor_widgets::DuctToolButton(frame.Context(), desc);
     ASSERT_TRUE(tool.IsErr());
     EXPECT_EQ(tool.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(tool.GetError().Message().find("variant"), std::string_view::npos);
+    EXPECT_NE(tool.GetError().Message().find("semantics"), std::string_view::npos);
 
     auto aborted = frame.Abort();
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
@@ -411,7 +411,7 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconDrawsInActiveWindow) {
     desc.id = duct::dgui::DguiId{.value = "test.tool_button"};
     desc.label = "Duct Logo";
     desc.iconRole = duct::ui_theme::EditorIconRole::DuctLogo;
-    desc.variant = duct::editor_widgets::DuctButtonVariant::Secondary;
+    desc.semantics.role = duct::editor_widgets::DuctActionRole::Utility;
     desc.state = duct::editor_widgets::DuctButtonStateFlags::Selected |
                  duct::editor_widgets::DuctButtonStateFlags::Disabled;
 

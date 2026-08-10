@@ -2,7 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
@@ -171,27 +171,32 @@ constexpr std::array kSeverityControls{
     }
     return context.desc.style.textSecondary;
 }
-[[nodiscard]] auto DrawDuctOutputAction(DrawContext& context, std::string_view id, const Rect& rect,
-                                        std::string_view label, bool active) -> Result<bool> {
-    const std::string stableLabel(label);
-    DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(rect)));
-    auto state = context.desc.interactionEnabled ? editor_widgets::DuctButtonStateFlags::None
-                                                 : editor_widgets::DuctButtonStateFlags::Disabled;
-    if (active) {
-        state = state | editor_widgets::DuctButtonStateFlags::Selected;
+[[nodiscard]] auto DrawAction(DrawContext& context, std::string_view id, const Rect& rect,
+                              std::string_view label, bool active,
+                              editor_widgets::DuctActionSemantics semantics,
+                              dgui::DguiColor semantic = 0) -> Result<bool> {
+    if (semantics.role != editor_widgets::DuctActionRole::Utility ||
+        semantics.effect != editor_widgets::DuctActionEffect::Normal) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "Output toolbar requires Utility + Normal semantics",
+                                 ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto button, editor_widgets::DuctTextButton(
-                                     context.dguiContext,
-                                     {
-                                         .id = {.value = id},
-                                         .label = stableLabel.c_str(),
-                                         .variant = editor_widgets::DuctButtonVariant::Ghost,
-                                         .state = state,
-                                         .fontRole = ui_theme::UiFontRole::Body,
-                                         .width = rect.width,
-                                         .height = rect.height,
-                                     }));
-    return Result<bool>::Ok(button.clicked);
+    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect));
+    const auto marker = semantic == 0 ? context.desc.style.accent : semantic;
+    if (active) {
+        DUCT_TRY(Fill(context, rect, context.desc.style.raised, Scaled(context, 2.0F)));
+        DUCT_TRY(HorizontalLine(context, rect.x + Scaled(context, 5.0F),
+                                rect.x + rect.width - Scaled(context, 5.0F),
+                                rect.y + rect.height - Scaled(context, 1.0F), marker, 2.0F));
+    } else if (interaction.hovered) {
+        DUCT_TRY(Fill(context, rect, context.desc.style.raisedHover, Scaled(context, 2.0F)));
+    }
+    const auto color = semantic != 0
+                           ? semantic
+                           : (active || interaction.hovered ? context.desc.style.text
+                                                            : context.desc.style.textSecondary);
+    DUCT_TRY(TextCentered(context, rect, label, color));
+    return Result<bool>::Ok(interaction.pressed);
 }
 [[nodiscard]] auto DrawSearch(DrawContext& context, const Rect& rect) -> Result<void> {
     DUCT_TRY(DrawInset(context, rect));
@@ -377,6 +382,8 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     }
 
     DrawContext context{.canvas = canvas, .dguiContext = dguiContext, .desc = desc};
+    constexpr editor_widgets::DuctActionSemantics kUtilityAction{
+        .role = editor_widgets::DuctActionRole::Utility};
     const Rect surface = ToRect(desc.rect);
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};
     const Rect columns{surface.x, toolbar.y + toolbar.height, surface.width,
@@ -422,9 +429,9 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                           Scaled(context, 26.0F)};
         const bool selected = desc.model.severity == control.severity;
         DUCT_TRY_ASSIGN(bool pressed,
-                        DrawDuctOutputAction(context,
-                                             "editor.output_log.severity." + std::to_string(index),
-                                             button, control.label, selected));
+                        DrawAction(context, "editor.output_log.severity." + std::to_string(index),
+                                   button, control.label, selected, kUtilityAction,
+                                   SeverityColor(context, control.severity)));
         if (pressed) {
             context.result.intents.emplace_back(EditorSetOutputLogSeverityIntent{
                 .severity = selected ? std::nullopt
@@ -432,31 +439,29 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
         }
         x += button.width + Scaled(context, 2.0F);
     }
-    DUCT_TRY_ASSIGN(bool pause,
-                    DrawDuctOutputAction(context, "editor.output_log.pause",
-                                         {x, toolbar.y + Scaled(context, 6.0F),
-                                          Scaled(context, 51.0F), Scaled(context, 26.0F)},
-                                         "Pause", desc.model.paused));
+    DUCT_TRY_ASSIGN(bool pause, DrawAction(context, "editor.output_log.pause",
+                                           {x, toolbar.y + Scaled(context, 6.0F),
+                                            Scaled(context, 51.0F), Scaled(context, 26.0F)},
+                                           "Pause", desc.model.paused, kUtilityAction));
     if (pause) {
         context.result.intents.emplace_back(
             EditorSetOutputLogPausedIntent{.paused = !desc.model.paused});
     }
     x += Scaled(context, 54.0F);
     DUCT_TRY_ASSIGN(bool autoScroll,
-                    DrawDuctOutputAction(context, "editor.output_log.auto_scroll",
-                                         {x, toolbar.y + Scaled(context, 6.0F),
-                                          Scaled(context, 83.0F), Scaled(context, 26.0F)},
-                                         "Auto-scroll", desc.model.autoScroll));
+                    DrawAction(context, "editor.output_log.auto_scroll",
+                               {x, toolbar.y + Scaled(context, 6.0F), Scaled(context, 83.0F),
+                                Scaled(context, 26.0F)},
+                               "Auto-scroll", desc.model.autoScroll, kUtilityAction));
     if (autoScroll) {
         context.result.intents.emplace_back(
             EditorSetOutputLogAutoScrollIntent{.autoScroll = !desc.model.autoScroll});
     }
     x += Scaled(context, 86.0F);
-    DUCT_TRY_ASSIGN(bool clear,
-                    DrawDuctOutputAction(context, "editor.output_log.clear",
-                                         {x, toolbar.y + Scaled(context, 6.0F),
-                                          Scaled(context, 47.0F), Scaled(context, 26.0F)},
-                                         "Clear", false));
+    DUCT_TRY_ASSIGN(bool clear, DrawAction(context, "editor.output_log.clear",
+                                           {x, toolbar.y + Scaled(context, 6.0F),
+                                            Scaled(context, 47.0F), Scaled(context, 26.0F)},
+                                           "Clear", false, kUtilityAction));
     if (clear) {
         context.result.intents.emplace_back(EditorClearOutputLogIntent{});
     }

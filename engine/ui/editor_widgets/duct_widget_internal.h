@@ -23,6 +23,4 @@ namespace duct::editor_widgets::detail {
 [[nodiscard]] auto DrawActionButton(const dgui::DguiContext& context,
                                     const DuctWidgetActionDesc& action, const char* owner)
     -> Result<bool>;
-[[nodiscard]] auto ToStatusKind(DuctButtonVariant variant) noexcept -> dgui::DguiStatusKind;
-
 } // namespace duct::editor_widgets::detail

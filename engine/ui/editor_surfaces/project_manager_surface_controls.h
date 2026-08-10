@@ -18,15 +18,14 @@
 
 namespace duct::editor {
 
-enum class ProjectManagerButtonTone : std::uint8_t {
-    Primary,
-    Secondary,
-    Danger,
-};
-
 enum class ProjectManagerButtonContentLayout : std::uint8_t {
     Centered,
     ActionColumns,
+};
+
+enum class ProjectManagerButtonIconTone : std::uint8_t {
+    Inherit,
+    Accent,
 };
 
 struct ProjectManagerCanvasContext {
@@ -43,10 +42,9 @@ struct ProjectManagerActionButtonDesc {
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     dgui::DguiVec2 min{};
     dgui::DguiVec2 max{};
-    ProjectManagerButtonTone tone = ProjectManagerButtonTone::Secondary;
-    editor_widgets::DuctButtonDangerEmphasis dangerEmphasis =
-        editor_widgets::DuctButtonDangerEmphasis::Outline;
+    editor_widgets::DuctActionSemantics semantics{};
     ProjectManagerButtonContentLayout contentLayout = ProjectManagerButtonContentLayout::Centered;
+    ProjectManagerButtonIconTone iconTone = ProjectManagerButtonIconTone::Inherit;
     bool drawIcon = true;
     bool enabled = true;
 };
@@ -56,9 +54,7 @@ struct ProjectManagerTextActionDesc {
     std::string_view label{};
     dgui::DguiVec2 min{};
     dgui::DguiVec2 max{};
-    ProjectManagerButtonTone tone = ProjectManagerButtonTone::Secondary;
-    editor_widgets::DuctButtonDangerEmphasis dangerEmphasis =
-        editor_widgets::DuctButtonDangerEmphasis::Outline;
+    editor_widgets::DuctActionSemantics semantics{};
     bool enabled = true;
 };
 
@@ -68,6 +64,7 @@ struct ProjectManagerFilterActionDesc {
     bool selected = false;
     dgui::DguiVec2 min{};
     dgui::DguiVec2 max{};
+    editor_widgets::DuctActionSemantics semantics{.role = editor_widgets::DuctActionRole::Utility};
 };
 
 struct ProjectManagerTagDesc {
@@ -138,7 +135,8 @@ struct ProjectManagerToolbarActionDesc {
     std::string_view label{};
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     float width = 0.0F;
-    ProjectManagerButtonTone tone = ProjectManagerButtonTone::Secondary;
+    editor_widgets::DuctActionSemantics semantics{.role = editor_widgets::DuctActionRole::Utility};
+    ProjectManagerButtonIconTone iconTone = ProjectManagerButtonIconTone::Inherit;
     bool enabled = true;
 };
 

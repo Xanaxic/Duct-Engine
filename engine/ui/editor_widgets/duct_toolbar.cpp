@@ -60,7 +60,7 @@ namespace {
                                  const DuctToolbarItemDesc& item) noexcept -> DuctButtonDesc {
     return DuctButtonDesc{
         .label = item.label,
-        .variant = DuctButtonVariant::Secondary,
+        .semantics = {.role = DuctActionRole::Utility},
         .state = ButtonStateFor(state, item),
         .iconRole = item.iconRole,
         .width = item.width,

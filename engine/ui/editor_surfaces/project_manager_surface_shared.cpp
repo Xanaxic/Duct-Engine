@@ -238,7 +238,8 @@ DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
 
 [[nodiscard]] auto ActionButton(const DrawContext& context, const char* id, std::string_view label,
                                 ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
-                                const dgui::DguiVec2& max, ButtonTone tone,
+                                const dgui::DguiVec2& max,
+                                editor_widgets::DuctActionSemantics semantics,
                                 ButtonContentLayout contentLayout, bool drawIcon) -> Result<bool> {
     return DrawProjectManagerActionButton(Controls(context), ProjectManagerActionButtonDesc{
                                                                  .stableId = id,
@@ -246,23 +247,22 @@ DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
                                                                  .iconRole = role,
                                                                  .min = min,
                                                                  .max = max,
-                                                                 .tone = tone,
+                                                                 .semantics = semantics,
                                                                  .contentLayout = contentLayout,
                                                                  .drawIcon = drawIcon,
                                                              });
 }
 
 [[nodiscard]] auto TextAction(const DrawContext& context, const char* id, std::string_view label,
-                              const dgui::DguiVec2& min, const dgui::DguiVec2& max, ButtonTone tone,
-                              bool enabled, editor_widgets::DuctButtonDangerEmphasis dangerEmphasis)
+                              const dgui::DguiVec2& min, const dgui::DguiVec2& max,
+                              editor_widgets::DuctActionSemantics semantics, bool enabled)
     -> Result<bool> {
     return DrawProjectManagerTextAction(Controls(context), ProjectManagerTextActionDesc{
                                                                .stableId = id,
                                                                .label = label,
                                                                .min = min,
                                                                .max = max,
-                                                               .tone = tone,
-                                                               .dangerEmphasis = dangerEmphasis,
+                                                               .semantics = semantics,
                                                                .enabled = enabled,
                                                            });
 }

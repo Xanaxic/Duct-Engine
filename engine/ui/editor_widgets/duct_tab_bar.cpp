@@ -55,7 +55,7 @@ using duct::ui_theme::UiThemeRuntimeTokens;
     }
     return DuctButtonDesc{
         .label = item.label,
-        .variant = DuctButtonVariant::Secondary,
+        .semantics = {.role = DuctActionRole::Utility},
         .state = flags,
         .width = item.width,
     };

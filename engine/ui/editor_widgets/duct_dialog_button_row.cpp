@@ -11,17 +11,16 @@ namespace duct::editor_widgets {
 
 namespace {
 
-[[nodiscard]] auto ValidateDialogVariant(DuctButtonVariant variant) -> Result<void> {
-    switch (variant) {
-    case DuctButtonVariant::Primary:
-    case DuctButtonVariant::Secondary:
-    case DuctButtonVariant::Danger:
+[[nodiscard]] auto ValidateDialogRole(DuctActionRole role) -> Result<void> {
+    switch (role) {
+    case DuctActionRole::Primary:
+    case DuctActionRole::Secondary:
         return Result<void>::Ok();
-    case DuctButtonVariant::Ghost:
+    case DuctActionRole::Utility:
         break;
     }
     return Result<void>::Err(ErrorCode::InvalidData,
-                             "DuctDialogButtonRow does not accept Ghost dialog actions",
+                             "DuctDialogButtonRow does not accept Utility dialog actions",
                              ErrorSubsystem::Editor);
 }
 
@@ -40,7 +39,7 @@ auto DuctDialogButtonRow(const dgui::DguiContext& context, const DuctDialogButto
     for (std::size_t index = 0; index < desc.buttons.size(); ++index) {
         const auto& button = desc.buttons[index];
         DUCT_TRY(detail::ValidateAction(context, button.action, "DuctDialogButtonRow"));
-        DUCT_TRY(ValidateDialogVariant(button.action.variant));
+        DUCT_TRY(ValidateDialogRole(button.action.semantics.role));
         for (std::size_t prior = 0; prior < index; ++prior) {
             if (desc.buttons[prior].action.actionId.value == button.action.actionId.value) {
                 return Result<DuctDialogButtonRowResult>::Err(

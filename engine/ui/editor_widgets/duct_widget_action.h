@@ -18,8 +18,7 @@ struct DuctWidgetActionId {
 struct DuctWidgetActionDesc {
     DuctWidgetActionId actionId{};
     const char* label = nullptr;
-    DuctButtonVariant variant = DuctButtonVariant::Secondary;
-    DuctButtonDangerEmphasis dangerEmphasis = DuctButtonDangerEmphasis::Outline;
+    DuctActionSemantics semantics{};
     bool disabled = false;
     bool iconOnly = false;
     bool hasIcon = false;
