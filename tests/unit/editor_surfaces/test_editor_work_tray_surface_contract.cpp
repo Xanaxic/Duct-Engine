@@ -338,6 +338,24 @@ TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
     EXPECT_TRUE(ValidateEditorOutputLogModel(invalidSeverity).IsErr());
 }
 
+TEST(EditorOutputLogPresentation, UsesRuntimeCountsAndKeepsTheRootDiagnosticVisible) {
+    const EditorOutputLogCounts counts{.errors = 12, .warnings = 7, .messages = 31};
+    EXPECT_EQ(detail::OutputLogSeverityControlLabel(EditorOutputLogSeverity::Error, counts),
+              "Error 12");
+    EXPECT_EQ(detail::OutputLogSeverityControlLabel(EditorOutputLogSeverity::Warning, counts),
+              "Warning 7");
+    EXPECT_EQ(detail::OutputLogSeverityControlLabel(EditorOutputLogSeverity::Info, counts), "Info");
+    EXPECT_EQ(detail::OutputLogSeverityControlLabel(EditorOutputLogSeverity::Debug, counts),
+              "Debug");
+
+    constexpr std::string_view diagnostic =
+        "[Rendering/InvalidState] resource state mismatch @ frame_graph.cpp:42\n"
+        "  context: DrawScene @ editor_product_surface.cpp:1785";
+    EXPECT_EQ(detail::OutputLogCollapsedMessage(diagnostic),
+              "[Rendering/InvalidState] resource state mismatch @ frame_graph.cpp:42");
+    EXPECT_EQ(detail::OutputLogCollapsedMessage("single-line warning"), "single-line warning");
+}
+
 TEST(EditorOutputLogInteraction, ChannelDropdownCommitsTheChosenStableIdentity) {
     duct::dgui::test::ImGuiContextGuard guard(900.0F, 400.0F);
     OutputLogFixture fixture;

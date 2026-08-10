@@ -119,6 +119,16 @@ struct EditorOutputLogResult {
 [[nodiscard]] auto IsValidEditorOutputLogSeverity(EditorOutputLogSeverity severity) noexcept
     -> bool;
 [[nodiscard]] auto ValidateEditorOutputLogModel(const EditorOutputLogModel& model) -> Result<void>;
+
+namespace detail {
+
+[[nodiscard]] auto OutputLogSeverityControlLabel(EditorOutputLogSeverity severity,
+                                                 const EditorOutputLogCounts& counts)
+    -> std::string;
+[[nodiscard]] auto OutputLogCollapsedMessage(std::string_view message) noexcept -> std::string_view;
+
+} // namespace detail
+
 [[nodiscard]] auto DrawEditorOutputLog(dgui::DguiCanvas& canvas,
                                        const dgui::DguiContext& dguiContext,
                                        const EditorOutputLogDesc& desc)

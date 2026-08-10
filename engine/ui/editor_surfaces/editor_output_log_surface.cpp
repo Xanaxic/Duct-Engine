@@ -16,6 +16,29 @@
 
 namespace duct::editor {
 
+namespace detail {
+
+auto OutputLogSeverityControlLabel(EditorOutputLogSeverity severity,
+                                   const EditorOutputLogCounts& counts) -> std::string {
+    switch (severity) {
+    case EditorOutputLogSeverity::Error:
+        return "Error " + std::to_string(counts.errors);
+    case EditorOutputLogSeverity::Warning:
+        return "Warning " + std::to_string(counts.warnings);
+    case EditorOutputLogSeverity::Info:
+        return "Info";
+    case EditorOutputLogSeverity::Debug:
+        return "Debug";
+    }
+    return {};
+}
+
+auto OutputLogCollapsedMessage(std::string_view message) noexcept -> std::string_view {
+    return message.substr(0, message.find_first_of("\r\n"));
+}
+
+} // namespace detail
+
 namespace {
 
 struct Rect {
@@ -37,7 +60,6 @@ struct VisibleEntry {
 };
 struct SeverityControl {
     EditorOutputLogSeverity severity = EditorOutputLogSeverity::Info;
-    std::string_view label;
     float width = 0.0F;
 };
 
@@ -45,10 +67,10 @@ constexpr float kToolbarHeight = 38.0F;
 constexpr float kColumnsHeight = 24.0F;
 constexpr float kStatusHeight = 29.0F;
 constexpr std::array kSeverityControls{
-    SeverityControl{EditorOutputLogSeverity::Error, "Error 3", 67.0F},
-    SeverityControl{EditorOutputLogSeverity::Warning, "Warning 8", 82.0F},
-    SeverityControl{EditorOutputLogSeverity::Info, "Info", 48.0F},
-    SeverityControl{EditorOutputLogSeverity::Debug, "Debug", 54.0F},
+    SeverityControl{EditorOutputLogSeverity::Error, 67.0F},
+    SeverityControl{EditorOutputLogSeverity::Warning, 82.0F},
+    SeverityControl{EditorOutputLogSeverity::Info, 48.0F},
+    SeverityControl{EditorOutputLogSeverity::Debug, 54.0F},
 };
 
 [[nodiscard]] auto ToRect(const dgui::DguiRect& rect) noexcept -> Rect {
@@ -428,9 +450,11 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
         const Rect button{x, toolbar.y + Scaled(context, 6.0F), Scaled(context, control.width),
                           Scaled(context, 26.0F)};
         const bool selected = desc.model.severity == control.severity;
+        const std::string label =
+            detail::OutputLogSeverityControlLabel(control.severity, desc.model.counts);
         DUCT_TRY_ASSIGN(bool pressed,
                         DrawAction(context, "editor.output_log.severity." + std::to_string(index),
-                                   button, control.label, selected, kUtilityAction,
+                                   button, label, selected, kUtilityAction,
                                    SeverityColor(context, control.severity)));
         if (pressed) {
             context.result.intents.emplace_back(EditorSetOutputLogSeverityIntent{
@@ -574,7 +598,7 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                                    item.channelLabel, desc.style.textSecondary, kChannelX));
             DUCT_TRY(TextVerticalCenter(
                 context, desc.fonts.body, {row.x, row.y, row.width, Scaled(context, 27.0F)},
-                entry.message,
+                detail::OutputLogCollapsedMessage(entry.message),
                 entry.action == EditorOutputLogEntryAction::LocateAsset ? desc.style.text
                                                                         : desc.style.textSecondary,
                 kMessageX));
