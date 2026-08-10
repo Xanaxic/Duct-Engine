@@ -32,12 +32,11 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
     }
 
     ProjectManagerSurfaceColors colors{};
-    auto assign = [&](ProjectManagerColor& target,
-                      ui_theme::UiColorRole role) -> Result<void> {
+    auto assign = [&](ProjectManagerColor& target, ui_theme::UiColorRole role) -> Result<void> {
         return AssignColor(target, theme, role);
     };
 
-    std::array<Result<void>, 63> colorResults = {
+    std::array<Result<void>, 60> colorResults = {
         assign(colors.chrome, ui_theme::UiColorRole::SurfaceChrome),
         assign(colors.canvas, ui_theme::UiColorRole::SurfaceCanvas),
         assign(colors.navigation, ui_theme::UiColorRole::SurfacePanel),
@@ -57,7 +56,6 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
         assign(colors.accent, ui_theme::UiColorRole::Accent),
         assign(colors.accentHover, ui_theme::UiColorRole::AccentHovered),
         assign(colors.error, ui_theme::UiColorRole::Error),
-        assign(colors.danger, ui_theme::UiColorRole::Danger),
         assign(colors.dangerHover, ui_theme::UiColorRole::DangerHovered),
         assign(colors.surfaceActive, ui_theme::UiColorRole::SurfaceActive),
         assign(colors.surfaceSelected, ui_theme::UiColorRole::SurfaceSelected),
@@ -68,8 +66,6 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
         assign(colors.metadata, ui_theme::UiColorRole::SurfaceMetadata),
         assign(colors.thumbnail, ui_theme::UiColorRole::SurfaceThumbnail),
         assign(colors.modal, ui_theme::UiColorRole::SurfaceModal),
-        assign(colors.modalHeader, ui_theme::UiColorRole::SurfaceModalHeader),
-        assign(colors.modalFooter, ui_theme::UiColorRole::SurfaceModalFooter),
         assign(colors.modalSidebar, ui_theme::UiColorRole::SurfaceModalSidebar),
         assign(colors.modalSidebarInset, ui_theme::UiColorRole::SurfaceModalSidebarInset),
         assign(colors.modalAccent, ui_theme::UiColorRole::SurfaceModalAccent),

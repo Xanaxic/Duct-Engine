@@ -29,7 +29,6 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor accent = 0;
     ProjectManagerColor accentHover = 0;
     ProjectManagerColor error = 0;
-    ProjectManagerColor danger = 0;
     ProjectManagerColor dangerHover = 0;
     ProjectManagerColor surfaceActive = 0;
     ProjectManagerColor surfaceSelected = 0;
@@ -40,8 +39,6 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor metadata = 0;
     ProjectManagerColor thumbnail = 0;
     ProjectManagerColor modal = 0;
-    ProjectManagerColor modalHeader = 0;
-    ProjectManagerColor modalFooter = 0;
     ProjectManagerColor modalSidebar = 0;
     ProjectManagerColor modalSidebarInset = 0;
     ProjectManagerColor modalAccent = 0;
@@ -75,7 +72,7 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor toggleOffFill = 0;
 };
 
-[[nodiscard]] auto ResolveProjectManagerSurfaceColors(
-    const ui_theme::UiThemeRuntimeStore& theme) -> Result<ProjectManagerSurfaceColors>;
+[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& theme)
+    -> Result<ProjectManagerSurfaceColors>;
 
 } // namespace duct::editor

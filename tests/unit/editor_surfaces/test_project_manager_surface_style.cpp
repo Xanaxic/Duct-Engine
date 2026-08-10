@@ -57,7 +57,7 @@ TEST(ProjectManagerSurfaceStyle, ResolvesEditorGraphiteSemanticColors) {
     ASSERT_TRUE(colors.IsOk()) << colors.GetError().Message();
     EXPECT_NE(colors.Unwrap().canvas, 0U);
     EXPECT_NE(colors.Unwrap().modal, 0U);
-    EXPECT_NE(colors.Unwrap().danger, 0U);
+    EXPECT_NE(colors.Unwrap().dangerHover, 0U);
     EXPECT_NE(colors.Unwrap().tagSuccessText, 0U);
     EXPECT_NE(colors.Unwrap().scrollbarGrab, 0U);
     EXPECT_NE(colors.Unwrap().toggleOnFill, 0U);
