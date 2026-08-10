@@ -69,29 +69,17 @@ namespace duct::editor::detail {
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        const dgui::DguiVec2 titleSize = TextSize(context.fonts.heading, "Settings");
-        auto header = DrawProjectManagerModalHeader(
-            Controls(modalContext),
-            ProjectManagerModalHeaderDesc{
-                .closeStableId = "pm.settings.close_header",
-                .title = "Settings",
-                .min = min,
-                .max = max,
-                .headerMax = headerMax,
-                .titlePos =
-                    dgui::DguiVec2{min.x + 20.0F,
-                                   min.y + (layout.header.height - titleSize.y) * 0.5F - 1.0F},
-                .headerLineY = headerMax.y - 1.0F,
-                .fillBody = false,
-            });
-        if (header.IsErr()) {
-            return Result<void>::Err(std::move(header).TakeError());
+        auto modalShell =
+            DrawStructuredModalShell(modalContext, "pm.settings.close_header", "Settings", min, max,
+                                     headerMax, footerMin, -1.0F);
+        if (modalShell.IsErr()) {
+            return Result<void>::Err(std::move(modalShell).TakeError());
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
             return Result<void>::Err(std::move(escape).TakeError());
         }
-        if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
+        if (modalShell.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.settingsOpen = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -230,13 +218,12 @@ namespace duct::editor::detail {
         CloseDguiScope(childScope, result);
         CloseDguiScope(childStyle, result);
 
-        DrawProjectManagerModalFooter(Controls(modalContext), footerMin, max);
         const dgui::DguiVec2 closeButtonMax{max.x - 20.0F, max.y - 11.0F};
         const dgui::DguiVec2 closeButtonMin{closeButtonMax.x - 116.0F, closeButtonMax.y - 42.0F};
-        auto closeButton = Button(modalContext, "pm_settings_close_footer", "Close",
-                                  ui_theme::EditorIconRole::ChromeClose, closeButtonMin,
-                                  closeButtonMax, ButtonTone::Secondary,
-                                  ButtonContentLayout::Centered, ButtonIconTone::Inherit, false);
+        auto closeButton =
+            ActionButton(modalContext, "pm_settings_close_footer", "Close",
+                         ui_theme::EditorIconRole::ChromeClose, closeButtonMin, closeButtonMax,
+                         ButtonTone::Secondary, ButtonContentLayout::Centered, false);
         if (result.IsOk() && closeButton.IsErr()) {
             result = Result<void>::Err(std::move(closeButton).TakeError());
         } else if (closeButton.IsOk() && closeButton.Unwrap()) {

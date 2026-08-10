@@ -216,33 +216,53 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
     return Result<bool>::Ok(hitResult.pressed);
 }
 
-[[nodiscard]] auto Button(const DrawContext& context, const char* id, std::string_view label,
-                          ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
-                          const dgui::DguiVec2& max, ButtonTone tone,
-                          ButtonContentLayout contentLayout, ButtonIconTone iconTone, bool drawIcon)
-    -> Result<bool> {
-    return DrawProjectManagerButton(Controls(context), ProjectManagerButtonDesc{
-                                                           .stableId = id,
-                                                           .label = label,
-                                                           .iconRole = role,
-                                                           .min = min,
-                                                           .max = max,
-                                                           .tone = tone,
-                                                           .contentLayout = contentLayout,
-                                                           .iconTone = iconTone,
-                                                           .drawIcon = drawIcon,
-                                                       });
+[[nodiscard]] auto
+DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
+                         std::string_view title, const dgui::DguiVec2& min,
+                         const dgui::DguiVec2& max, const dgui::DguiVec2& headerMax,
+                         const dgui::DguiVec2& footerMin, float headerDividerOffsetY)
+    -> Result<editor_widgets::DuctStructuredModalResult> {
+    return editor_widgets::DuctStructuredModal(
+        *context.dgui, context.canvas,
+        {
+            .id = {.value = closeStableId},
+            .title = title,
+            .modalRect = {.min = min, .max = max},
+            .headerRect = {.min = min, .max = headerMax},
+            .bodyRect = {.min = {.x = min.x, .y = headerMax.y},
+                         .max = {.x = max.x, .y = footerMin.y}},
+            .footerRect = {.min = footerMin, .max = max},
+            .headerDividerOffsetY = headerDividerOffsetY,
+        });
 }
 
-[[nodiscard]] auto TextButton(const DrawContext& context, const char* id, std::string_view label,
+[[nodiscard]] auto ActionButton(const DrawContext& context, const char* id, std::string_view label,
+                                ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
+                                const dgui::DguiVec2& max, ButtonTone tone,
+                                ButtonContentLayout contentLayout, bool drawIcon) -> Result<bool> {
+    return DrawProjectManagerActionButton(Controls(context), ProjectManagerActionButtonDesc{
+                                                                 .stableId = id,
+                                                                 .label = label,
+                                                                 .iconRole = role,
+                                                                 .min = min,
+                                                                 .max = max,
+                                                                 .tone = tone,
+                                                                 .contentLayout = contentLayout,
+                                                                 .drawIcon = drawIcon,
+                                                             });
+}
+
+[[nodiscard]] auto TextAction(const DrawContext& context, const char* id, std::string_view label,
                               const dgui::DguiVec2& min, const dgui::DguiVec2& max, ButtonTone tone,
-                              bool enabled) -> Result<bool> {
-    return DrawProjectManagerTextButton(Controls(context), ProjectManagerTextButtonDesc{
+                              bool enabled, editor_widgets::DuctButtonDangerEmphasis dangerEmphasis)
+    -> Result<bool> {
+    return DrawProjectManagerTextAction(Controls(context), ProjectManagerTextActionDesc{
                                                                .stableId = id,
                                                                .label = label,
                                                                .min = min,
                                                                .max = max,
                                                                .tone = tone,
+                                                               .dangerEmphasis = dangerEmphasis,
                                                                .enabled = enabled,
                                                            });
 }

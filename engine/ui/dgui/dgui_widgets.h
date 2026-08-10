@@ -35,8 +35,12 @@ struct DguiButtonDesc {
     bool disabled = false;
     bool hasIcon = false;
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
+    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
     float width = 0.0F;
     float height = 0.0F;
+    float iconSize = 0.0F;
+    float iconOffsetX = -1.0F;
+    float labelOffsetX = -1.0F;
 };
 
 struct DguiButtonResult {

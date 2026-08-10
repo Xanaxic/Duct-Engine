@@ -11,6 +11,7 @@
 
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_widgets/duct_structured_modal.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -24,7 +25,6 @@ namespace duct::editor::detail {
 using TagTone = ProjectManagerTagTone;
 using ButtonTone = ProjectManagerButtonTone;
 using ButtonContentLayout = ProjectManagerButtonContentLayout;
-using ButtonIconTone = ProjectManagerButtonIconTone;
 
 inline constexpr char kSettingsModalId[] = "Settings##pm_visual_settings_modal";
 inline constexpr char kNewProjectModalId[] = "New Project##pm_visual_new_project_modal";
@@ -88,15 +88,23 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result);
 [[nodiscard]] auto DrawChromeButton(const DrawContext& context, const char* stableId,
                                     ui_theme::EditorIconRole icon, const dgui::DguiVec2& min,
                                     float height, dgui::DguiColor hoverColor) -> Result<bool>;
-[[nodiscard]] auto Button(const DrawContext& context, const char* id, std::string_view label,
-                          ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
-                          const dgui::DguiVec2& max, ButtonTone tone,
-                          ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
-                          ButtonIconTone iconTone = ButtonIconTone::Inherit, bool drawIcon = true)
-    -> Result<bool>;
-[[nodiscard]] auto TextButton(const DrawContext& context, const char* id, std::string_view label,
+[[nodiscard]] auto
+DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
+                         std::string_view title, const dgui::DguiVec2& min,
+                         const dgui::DguiVec2& max, const dgui::DguiVec2& headerMax,
+                         const dgui::DguiVec2& footerMin, float headerDividerOffsetY = 0.0F)
+    -> Result<editor_widgets::DuctStructuredModalResult>;
+[[nodiscard]] auto ActionButton(const DrawContext& context, const char* id, std::string_view label,
+                                ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
+                                const dgui::DguiVec2& max, ButtonTone tone,
+                                ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
+                                bool drawIcon = true) -> Result<bool>;
+[[nodiscard]] auto TextAction(const DrawContext& context, const char* id, std::string_view label,
                               const dgui::DguiVec2& min, const dgui::DguiVec2& max, ButtonTone tone,
-                              bool enabled = true) -> Result<bool>;
+                              bool enabled = true,
+                              editor_widgets::DuctButtonDangerEmphasis dangerEmphasis =
+                                  editor_widgets::DuctButtonDangerEmphasis::Outline)
+    -> Result<bool>;
 
 void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view source);
 void DrawEmptyState(const DrawContext& context, std::string_view title,

@@ -75,18 +75,12 @@ namespace duct::editor::detail {
         const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
-        auto header = DrawProjectManagerModalHeader(
-            Controls(context), ProjectManagerModalHeaderDesc{
-                                   .closeStableId = startup ? "pm.startup_error.close_header"
-                                                            : "pm.operation_feedback.close_header",
-                                   .title = feedback.title,
-                                   .min = min,
-                                   .max = max,
-                                   .headerMax = headerMax,
-                                   .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
-                               });
-        if (header.IsErr()) {
-            return Result<void>::Err(std::move(header).TakeError());
+        auto modalShell = DrawStructuredModalShell(context,
+                                                   startup ? "pm.startup_error.close_header"
+                                                           : "pm.operation_feedback.close_header",
+                                                   feedback.title, min, max, headerMax, footerMin);
+        if (modalShell.IsErr()) {
+            return Result<void>::Err(std::move(modalShell).TakeError());
         }
         const dgui::DguiVec2 summaryPos{
             min.x + layout.summary.x - layout.modal.x,
@@ -159,7 +153,6 @@ namespace duct::editor::detail {
             }
         }
 
-        DrawProjectManagerModalFooter(Controls(context), footerMin, max);
         const dgui::DguiVec2 continueMax{max.x - 20.0F, max.y - 11.0F};
         const bool canReset =
             feedback.recovery == ProjectManagerRecoveryAction::ResetRecentProjects;
@@ -174,9 +167,12 @@ namespace duct::editor::detail {
         }
         const float continueWidth = continueWidthResult.Unwrap();
         const dgui::DguiVec2 continueMin{continueMax.x - continueWidth, continueMax.y - 42.0F};
-        auto continueButton = TextButton(
+        const ButtonTone continueTone = startup    ? ButtonTone::Primary
+                                        : canReset ? ButtonTone::Danger
+                                                   : ButtonTone::Secondary;
+        auto continueButton = TextAction(
             context, startup ? "pm_startup_error_continue" : "pm_operation_feedback_primary",
-            continueLabel, continueMin, continueMax, ButtonTone::Primary);
+            continueLabel, continueMin, continueMax, continueTone);
         if (continueButton.IsErr()) {
             return Result<void>::Err(std::move(continueButton).TakeError());
         }
@@ -190,7 +186,7 @@ namespace duct::editor::detail {
             }
             const dgui::DguiVec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(),
                                             continueMin.y};
-            auto dismiss = TextButton(context, "pm_operation_feedback_dismiss", "Dismiss",
+            auto dismiss = TextAction(context, "pm_operation_feedback_dismiss", "Dismiss",
                                       dismissMin, dismissMax, ButtonTone::Secondary);
             if (dismiss.IsErr()) {
                 return Result<void>::Err(std::move(dismiss).TakeError());
@@ -204,7 +200,7 @@ namespace duct::editor::detail {
         if (!startup && canReset && continueButton.Unwrap()) {
             OpenConfirmationModal(state, ProjectManagerConfirmation::ResetRecentProjects, -1);
         }
-        const bool closeRequested = header.Unwrap().closeClicked || escape.Unwrap().pressed ||
+        const bool closeRequested = modalShell.Unwrap().closeClicked || escape.Unwrap().pressed ||
                                     continueButton.Unwrap() || dismissClicked;
         if (closeRequested) {
             if (!startup) {

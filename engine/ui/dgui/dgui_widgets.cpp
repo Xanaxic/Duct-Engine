@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
@@ -15,6 +16,15 @@
 #include <string>
 
 namespace duct::dgui {
+
+namespace detail {
+
+auto RecordWidgetSemanticTarget(const DguiContext& context, std::string_view id,
+                                DguiRect logicalRect) -> Result<void> {
+    return context.RecordSemanticTarget(id, DguiSemanticTargetKind::HitTarget, logicalRect);
+}
+
+} // namespace detail
 
 namespace {
 
@@ -292,6 +302,16 @@ struct ButtonRoles {
     if (validSize.IsErr()) {
         return Result<DguiButtonResult>::Err(std::move(validSize).TakeError());
     }
+    if (!IsFinite(desc.iconSize) || desc.iconSize < 0.0F || !IsFinite(desc.iconOffsetX) ||
+        !IsFinite(desc.labelOffsetX) ||
+        ((desc.iconOffsetX >= 0.0F) != (desc.labelOffsetX >= 0.0F)) ||
+        ((desc.iconOffsetX >= 0.0F || desc.labelOffsetX >= 0.0F) &&
+         (!includeText || (!requireIcon && !desc.hasIcon)))) {
+        return Result<DguiButtonResult>::Err(
+            ErrorCode::InvalidData,
+            "DGUI button custom content offsets require icon and text positions",
+            duct::ErrorSubsystem::Editor);
+    }
     auto validIcon = ValidateButtonIcon(ctx, desc, requireIcon);
     if (validIcon.IsErr()) {
         return Result<DguiButtonResult>::Err(std::move(validIcon).TakeError());
@@ -305,13 +325,15 @@ struct ButtonRoles {
     const float defaultHeight = ctx.Style().metrics.controlHeight;
     float textWidth = 0.0F;
     if (includeText) {
-        auto textSize = MeasureText(ctx, desc.label);
+        auto textSize = MeasureText(ctx, desc.label, desc.fontRole);
         if (textSize.IsErr()) {
             return Result<DguiButtonResult>::Err(std::move(textSize).TakeError());
         }
         textWidth = textSize.Unwrap().x;
     }
-    const float iconSize = requireIcon || desc.hasIcon ? defaultHeight - pad * 2.0F : 0.0F;
+    const float iconSize = requireIcon || desc.hasIcon
+                               ? (desc.iconSize > 0.0F ? desc.iconSize : defaultHeight - pad * 2.0F)
+                               : 0.0F;
     const float contentWidth =
         textWidth + iconSize + ((textWidth > 0.0F && iconSize > 0.0F) ? pad : 0.0F);
     const ImVec2 size{
@@ -347,6 +369,10 @@ struct ButtonRoles {
     }
 
     const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    auto semanticTarget = detail::RecordWidgetSemanticTarget(ctx, desc.id.value, rect);
+    if (semanticTarget.IsErr()) {
+        return Result<DguiButtonResult>::Err(std::move(semanticTarget).TakeError());
+    }
     const ButtonRoles roles = RolesFor(desc.variant, desc.disabled, desc.selected);
     auto surface = DrawSurface(ctx, DguiSurfaceDesc{
                                         .rect = rect,
@@ -359,19 +385,41 @@ struct ButtonRoles {
         return Result<DguiButtonResult>::Err(std::move(surface).TakeError());
     }
 
+    const bool hasCustomContentOffsets = desc.iconOffsetX >= 0.0F;
     DguiRect textRect = RectInset(rect, pad, 0.0F);
     if (requireIcon || desc.hasIcon) {
         const float iconEdge = iconSize > 1.0F ? iconSize : 1.0F;
-        DguiRect iconRect = RectLeft(RectInset(rect, pad, pad), iconEdge);
+        DguiRect iconRect{};
+        if (hasCustomContentOffsets) {
+            const float iconY = rect.min.y + (rect.Height() - iconEdge) * 0.5F;
+            iconRect = {
+                .min = {.x = rect.min.x + desc.iconOffsetX, .y = iconY},
+                .max = {.x = rect.min.x + desc.iconOffsetX + iconEdge, .y = iconY + iconEdge},
+            };
+        } else if (requireIcon && !includeText) {
+            const float iconX = rect.min.x + (rect.Width() - iconEdge) * 0.5F;
+            const float iconY = rect.min.y + (rect.Height() - iconEdge) * 0.5F;
+            iconRect = {
+                .min = {.x = iconX, .y = iconY},
+                .max = {.x = iconX + iconEdge, .y = iconY + iconEdge},
+            };
+        } else {
+            iconRect = RectLeft(RectInset(rect, pad, pad), iconEdge);
+        }
         auto icon = DrawIcon(ctx, desc.iconRole, iconRect, roles.text);
         if (icon.IsErr()) {
             return Result<DguiButtonResult>::Err(std::move(icon).TakeError());
         }
-        textRect = RectAfterX(textRect, iconRect.max.x + pad);
+        textRect = hasCustomContentOffsets
+                       ? DguiRect{.min = {.x = rect.min.x + desc.labelOffsetX, .y = rect.min.y},
+                                  .max = {.x = rect.max.x - pad, .y = rect.max.y}}
+                       : RectAfterX(textRect, iconRect.max.x + pad);
     }
 
     if (includeText) {
-        auto text = DrawTextClipped(ctx, textRect, roles.text, desc.label, DguiTextAlign::Center);
+        auto text = DrawTextClipped(
+            ctx, textRect, roles.text, desc.label,
+            hasCustomContentOffsets ? DguiTextAlign::Left : DguiTextAlign::Center, desc.fontRole);
         if (text.IsErr()) {
             return Result<DguiButtonResult>::Err(std::move(text).TakeError());
         }

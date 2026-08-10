@@ -55,7 +55,7 @@ namespace duct::editor::detail {
          .label = "New Project",
          .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
          .width = 164.0F,
-         .iconTone = ButtonIconTone::Accent,
+         .tone = ButtonTone::Primary,
          .enabled = content.capabilities.newProject},
         {.stableId = "pm_visual_import",
          .label = "Import",

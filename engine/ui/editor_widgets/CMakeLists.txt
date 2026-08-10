@@ -7,6 +7,8 @@ add_library(duct_editor_widgets STATIC
     duct_button.cpp
     duct_dialog_button_row.h
     duct_dialog_button_row.cpp
+    duct_structured_modal.h
+    duct_structured_modal.cpp
     duct_select.h
     duct_select.cpp
     duct_widget_action.h
@@ -82,6 +84,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_button.cpp
     duct_dialog_button_row.h
     duct_dialog_button_row.cpp
+    duct_structured_modal.h
+    duct_structured_modal.cpp
     duct_select.h
     duct_select.cpp
     duct_widget_action.h

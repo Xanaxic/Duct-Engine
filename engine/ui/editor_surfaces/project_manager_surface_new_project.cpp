@@ -90,23 +90,16 @@ namespace duct::editor::detail {
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        auto header = DrawProjectManagerModalHeader(
-            Controls(modalContext), ProjectManagerModalHeaderDesc{
-                                        .closeStableId = "pm.new_project.close_header",
-                                        .title = "New Project",
-                                        .min = min,
-                                        .max = max,
-                                        .headerMax = headerMax,
-                                        .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
-                                    });
-        if (header.IsErr()) {
-            return Result<void>::Err(std::move(header).TakeError());
+        auto modalShell = DrawStructuredModalShell(modalContext, "pm.new_project.close_header",
+                                                   "New Project", min, max, headerMax, footerMin);
+        if (modalShell.IsErr()) {
+            return Result<void>::Err(std::move(modalShell).TakeError());
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
             return Result<void>::Err(std::move(escape).TakeError());
         }
-        if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
+        if (modalShell.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.newProjectOpen = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -303,7 +296,6 @@ namespace duct::editor::detail {
         CloseDguiScope(childScope, result);
         CloseDguiScope(childStyle, result);
 
-        DrawProjectManagerModalFooter(Controls(modalContext), footerMin, max);
         const ProjectManagerTemplateView& footerTemplate =
             content.templates[static_cast<std::size_t>(state.newProjectTemplateIndex)];
         const std::string footerSummary = std::string(content.summary.newProjectEngineText) +
@@ -319,9 +311,9 @@ namespace duct::editor::detail {
         const dgui::DguiVec2 cancelMin{cancelMax.x - 88.0F, createMin.y};
         const bool createEnabled = IsProjectManagerCreateDraftReady(
             content.createDraft, state.newProjectName, state.newProjectLocation);
-        auto cancel = TextButton(modalContext, "pm_new_project_cancel", "Cancel", cancelMin,
+        auto cancel = TextAction(modalContext, "pm_new_project_cancel", "Cancel", cancelMin,
                                  cancelMax, ButtonTone::Secondary);
-        auto create = TextButton(modalContext, "pm_new_project_create", "Create", createMin,
+        auto create = TextAction(modalContext, "pm_new_project_create", "Create", createMin,
                                  createMax, ButtonTone::Primary, createEnabled);
         if (cancel.IsErr() || create.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : create;

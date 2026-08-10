@@ -4,6 +4,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
@@ -133,202 +134,116 @@ void DrawProjectManagerBadge(const ProjectManagerCanvasContext& context, std::st
         colors[2], label);
 }
 
-auto DrawProjectManagerButton(const ProjectManagerCanvasContext& context,
-                              const ProjectManagerButtonDesc& desc) -> Result<bool> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = desc.stableId},
-        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
-        .disabled = !desc.enabled,
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(std::move(hit).TakeError());
+[[nodiscard]] auto ToDuctButtonVariant(ProjectManagerButtonTone tone) noexcept
+    -> editor_widgets::DuctButtonVariant {
+    switch (tone) {
+    case ProjectManagerButtonTone::Primary:
+        return editor_widgets::DuctButtonVariant::Primary;
+    case ProjectManagerButtonTone::Danger:
+        return editor_widgets::DuctButtonVariant::Danger;
+    case ProjectManagerButtonTone::Secondary:
+        break;
     }
-    const bool clicked = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-    const bool active = hit.Unwrap().active;
+    return editor_widgets::DuctButtonVariant::Secondary;
+}
 
-    dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
-    dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
-    dgui::DguiColor foreground = desc.enabled ? context.colors.text : context.colors.muted;
-    if (desc.tone == ProjectManagerButtonTone::Primary && desc.enabled) {
-        fill = hovered ? context.colors.accentHover : context.colors.accent;
-        border = fill;
-        foreground = context.colors.textOnAccent;
-    } else if (desc.tone == ProjectManagerButtonTone::Danger && desc.enabled) {
-        foreground = context.colors.error;
-        border = hovered ? context.colors.error : context.colors.border;
+[[nodiscard]] auto ButtonState(bool enabled, bool selected = false) noexcept
+    -> editor_widgets::DuctButtonStateFlags {
+    auto state = editor_widgets::DuctButtonStateFlags::None;
+    if (!enabled) {
+        state = state | editor_widgets::DuctButtonStateFlags::Disabled;
     }
-    if (active && desc.tone != ProjectManagerButtonTone::Primary) {
-        fill = context.colors.popup;
+    if (selected) {
+        state = state | editor_widgets::DuctButtonStateFlags::Selected;
     }
-    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
-    context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
+    return state;
+}
 
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
-    float iconX = 0.0F;
-    float textX = 0.0F;
-    if (!desc.drawIcon) {
-        textX = desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F;
-    } else if (desc.contentLayout == ProjectManagerButtonContentLayout::ActionColumns) {
-        auto content = ResolveProjectManagerAdaptiveActionContentLayout(
-            desc.max.x - desc.min.x, kProjectManagerButtonIconSize,
-            kProjectManagerButtonIconTextGap, labelSize.x, kProjectManagerButtonHorizontalInset);
-        if (content.IsErr()) {
-            return Result<bool>::Err(std::move(content).TakeError());
-        }
-        iconX = desc.min.x + content.Unwrap().iconX;
-        textX = desc.min.x + content.Unwrap().textX;
-    } else {
-        auto content = ResolveProjectManagerCenteredContentLayout(
-            desc.max.x - desc.min.x, kProjectManagerButtonIconSize,
-            kProjectManagerButtonIconTextGap, labelSize.x);
-        if (content.IsErr()) {
-            return Result<bool>::Err(std::move(content).TakeError());
-        }
-        iconX = desc.min.x + content.Unwrap().iconX;
-        textX = desc.min.x + content.Unwrap().textX;
-    }
-
-    auto vertical = ResolveProjectManagerButtonVerticalLayout(
-        desc.max.y - desc.min.y, kProjectManagerButtonIconSize, labelSize.y);
-    if (vertical.IsErr()) {
-        return Result<bool>::Err(std::move(vertical).TakeError());
-    }
+auto DrawProjectManagerActionButton(const ProjectManagerCanvasContext& context,
+                                    const ProjectManagerActionButtonDesc& desc) -> Result<bool> {
+    const std::string label(desc.label);
+    editor_widgets::DuctButtonDesc button{
+        .id = {.value = desc.stableId},
+        .label = label.c_str(),
+        .variant = ToDuctButtonVariant(desc.tone),
+        .dangerEmphasis = desc.dangerEmphasis,
+        .state = ButtonState(desc.enabled),
+        .iconRole = desc.iconRole,
+        .width = desc.max.x - desc.min.x,
+        .height = desc.max.y - desc.min.y,
+    };
     if (desc.drawIcon) {
-        const dgui::DguiVec2 iconMin{iconX, desc.min.y + vertical.Unwrap().iconY};
-        const dgui::DguiColor iconForeground = desc.iconTone == ProjectManagerButtonIconTone::Accent
-                                                   ? context.colors.accent
-                                                   : foreground;
-        auto icon = DrawIcon(context, desc.iconRole, iconMin,
-                             dgui::DguiVec2{iconMin.x + kProjectManagerButtonIconSize,
-                                            iconMin.y + kProjectManagerButtonIconSize},
-                             iconForeground);
-        if (icon.IsErr()) {
-            return Result<bool>::Err(std::move(icon).TakeError());
+        const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
+        auto content =
+            desc.contentLayout == ProjectManagerButtonContentLayout::ActionColumns
+                ? ResolveProjectManagerAdaptiveActionContentLayout(
+                      button.width, kProjectManagerButtonIconSize, kProjectManagerButtonIconTextGap,
+                      labelSize.x, kProjectManagerButtonHorizontalInset)
+                : ResolveProjectManagerCenteredContentLayout(
+                      button.width, kProjectManagerButtonIconSize, kProjectManagerButtonIconTextGap,
+                      labelSize.x);
+        if (content.IsErr()) {
+            return Result<bool>::Err(std::move(content).TakeError());
         }
+        button.iconSize = kProjectManagerButtonIconSize;
+        button.iconOffsetX = content.Unwrap().iconX;
+        button.labelOffsetX = content.Unwrap().textX;
     }
-    DrawClippedText(context.canvas, context.fonts.ui,
-                    dgui::DguiVec2{textX, desc.min.y + vertical.Unwrap().textY}, foreground,
-                    desc.label,
-                    dgui::DguiVec2{desc.min.x + kProjectManagerButtonHorizontalInset, desc.min.y},
-                    dgui::DguiVec2{desc.max.x - kProjectManagerButtonHorizontalInset, desc.max.y});
-    return Result<bool>::Ok(clicked);
+    auto cursor = dgui::SetCursorScreenPosition(*context.dgui, desc.min);
+    if (cursor.IsErr()) {
+        return Result<bool>::Err(std::move(cursor).TakeError());
+    }
+    auto drawn = desc.drawIcon ? editor_widgets::DuctToolButton(*context.dgui, button)
+                               : editor_widgets::DuctTextButton(*context.dgui, button);
+    if (drawn.IsErr()) {
+        return Result<bool>::Err(std::move(drawn).TakeError());
+    }
+    return Result<bool>::Ok(drawn.Unwrap().clicked);
 }
 
-auto DrawProjectManagerTextButton(const ProjectManagerCanvasContext& context,
-                                  const ProjectManagerTextButtonDesc& desc) -> Result<bool> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = desc.stableId},
-        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
-        .disabled = !desc.enabled,
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(std::move(hit).TakeError());
+auto DrawProjectManagerTextAction(const ProjectManagerCanvasContext& context,
+                                  const ProjectManagerTextActionDesc& desc) -> Result<bool> {
+    const std::string label(desc.label);
+    auto cursor = dgui::SetCursorScreenPosition(*context.dgui, desc.min);
+    if (cursor.IsErr()) {
+        return Result<bool>::Err(std::move(cursor).TakeError());
     }
-    const bool pressed = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-    const bool active = hit.Unwrap().active;
-
-    dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
-    dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
-    dgui::DguiColor foreground = desc.enabled ? context.colors.text : context.colors.muted;
-    if (desc.tone == ProjectManagerButtonTone::Primary && desc.enabled) {
-        fill = hovered ? context.colors.accentHover : context.colors.accent;
-        border = fill;
-        foreground = context.colors.textOnAccent;
-    } else if (desc.tone == ProjectManagerButtonTone::Danger && desc.enabled) {
-        fill = hovered ? context.colors.dangerHover : context.colors.danger;
-        border = fill;
-        foreground = context.colors.textOnAccent;
+    auto drawn =
+        editor_widgets::DuctTextButton(*context.dgui, {
+                                                          .id = {.value = desc.stableId},
+                                                          .label = label.c_str(),
+                                                          .variant = ToDuctButtonVariant(desc.tone),
+                                                          .dangerEmphasis = desc.dangerEmphasis,
+                                                          .state = ButtonState(desc.enabled),
+                                                          .width = desc.max.x - desc.min.x,
+                                                          .height = desc.max.y - desc.min.y,
+                                                      });
+    if (drawn.IsErr()) {
+        return Result<bool>::Err(std::move(drawn).TakeError());
     }
-    if (active && desc.tone == ProjectManagerButtonTone::Secondary) {
-        fill = context.colors.popup;
-    }
-    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
-    context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
-    DrawClippedText(
-        context.canvas, context.fonts.ui,
-        dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
-                       desc.min.y + (desc.max.y - desc.min.y - labelSize.y) * 0.5F - 1.0F},
-        foreground, desc.label, desc.min, desc.max);
-    return Result<bool>::Ok(pressed);
+    return Result<bool>::Ok(drawn.Unwrap().clicked);
 }
 
-auto DrawProjectManagerFilterButton(const ProjectManagerCanvasContext& context,
-                                    const ProjectManagerFilterButtonDesc& desc) -> Result<bool> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = desc.stableId},
-        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(std::move(hit).TakeError());
+auto DrawProjectManagerFilterAction(const ProjectManagerCanvasContext& context,
+                                    const ProjectManagerFilterActionDesc& desc) -> Result<bool> {
+    const std::string label(desc.label);
+    auto cursor = dgui::SetCursorScreenPosition(*context.dgui, desc.min);
+    if (cursor.IsErr()) {
+        return Result<bool>::Err(std::move(cursor).TakeError());
     }
-    const bool clicked = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-
-    const dgui::DguiColor fill =
-        desc.selected ? context.colors.surfaceSelected
-                      : (hovered ? context.colors.controlHover : context.colors.control);
-    const dgui::DguiColor border = desc.selected ? context.colors.accent : context.colors.border;
-    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
-    context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
-                            desc.min.y + (desc.max.y - desc.min.y - labelSize.y) * 0.5F - 1.0F},
-             desc.selected ? context.colors.accent : context.colors.secondary, desc.label);
-    return Result<bool>::Ok(clicked);
-}
-
-auto DrawProjectManagerModalHeader(const ProjectManagerCanvasContext& context,
-                                   const ProjectManagerModalHeaderDesc& desc)
-    -> Result<ProjectManagerModalHeaderResult> {
-    if (desc.fillBody) {
-        context.canvas.AddRectFilled(desc.min, desc.max, context.colors.modal, 6.0F).Unwrap();
+    auto drawn = editor_widgets::DuctTextButton(
+        *context.dgui, {
+                           .id = {.value = desc.stableId},
+                           .label = label.c_str(),
+                           .variant = editor_widgets::DuctButtonVariant::Ghost,
+                           .state = ButtonState(true, desc.selected),
+                           .width = desc.max.x - desc.min.x,
+                           .height = desc.max.y - desc.min.y,
+                       });
+    if (drawn.IsErr()) {
+        return Result<bool>::Err(std::move(drawn).TakeError());
     }
-    context.canvas.AddRectFilled(desc.min, desc.headerMax, context.colors.modalHeader, 6.0F)
-        .Unwrap();
-    const float headerLineY = desc.headerLineY > 0.0F ? desc.headerLineY : desc.headerMax.y;
-    context.canvas
-        .AddLine(dgui::DguiVec2{desc.min.x, headerLineY}, dgui::DguiVec2{desc.max.x, headerLineY},
-                 context.colors.border)
-        .Unwrap();
-    DrawText(context.canvas, context.fonts.heading, desc.titlePos, context.colors.text, desc.title);
-
-    const dgui::DguiVec2 closeMin{desc.max.x - 48.0F, desc.min.y + 11.0F};
-    const dgui::DguiVec2 closeMax{desc.max.x - 12.0F, closeMin.y + 36.0F};
-    auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = desc.closeStableId},
-        .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
-    });
-    if (closeHit.IsErr()) {
-        return Result<ProjectManagerModalHeaderResult>::Err(std::move(closeHit).TakeError());
-    }
-    const bool closeHovered = closeHit.Unwrap().hovered;
-    if (closeHovered) {
-        context.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover, 4.0F)
-            .Unwrap();
-    }
-    constexpr float kCloseIconSize = 20.0F;
-    const dgui::DguiVec2 closeIconMin{closeMin.x + 8.0F, closeMin.y + 8.0F};
-    auto closeIcon =
-        DrawIcon(context, ui_theme::EditorIconRole::ChromeClose, closeIconMin,
-                 dgui::DguiVec2{closeIconMin.x + kCloseIconSize, closeIconMin.y + kCloseIconSize},
-                 closeHovered ? context.colors.text : context.colors.secondary);
-    if (closeIcon.IsErr()) {
-        return Result<ProjectManagerModalHeaderResult>::Err(std::move(closeIcon).TakeError());
-    }
-
-    return Result<ProjectManagerModalHeaderResult>::Ok(
-        ProjectManagerModalHeaderResult{.closeClicked = closeHit.Unwrap().pressed});
-}
-
-void DrawProjectManagerModalFooter(const ProjectManagerCanvasContext& context,
-                                   dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept {
-    context.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F).Unwrap();
-    context.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y}, context.colors.border)
-        .Unwrap();
+    return Result<bool>::Ok(drawn.Unwrap().clicked);
 }
 
 auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context, const char* stableId,

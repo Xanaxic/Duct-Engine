@@ -144,16 +144,15 @@ auto DrawProjectManagerProjectToolbar(const ProjectManagerCanvasContext& context
                                    TextSize(context.fonts.ui, action.label).x;
         const float buttonWidth = std::max(
             action.width, contentWidth + kProjectManagerToolbarActionHorizontalPadding * 2.0F);
-        auto button = DrawProjectManagerButton(
-            context, ProjectManagerButtonDesc{
+        auto button = DrawProjectManagerActionButton(
+            context, ProjectManagerActionButtonDesc{
                          .stableId = action.stableId,
                          .label = action.label,
                          .iconRole = action.iconRole,
                          .min = dgui::DguiVec2{x, desc.min.y + kTop},
                          .max = dgui::DguiVec2{x + buttonWidth, desc.min.y + kTop + kHeight},
-                         .tone = ProjectManagerButtonTone::Secondary,
+                         .tone = action.tone,
                          .contentLayout = ProjectManagerButtonContentLayout::Centered,
-                         .iconTone = action.iconTone,
                          .enabled = action.enabled,
                      });
         if (button.IsErr()) {
@@ -345,8 +344,8 @@ auto DrawProjectManagerProjectDetail(const ProjectManagerCanvasContext& context,
         if (action.tone == ProjectManagerButtonTone::Danger) {
             y += kDestructiveSectionGap;
         }
-        auto button = DrawProjectManagerButton(
-            context, ProjectManagerButtonDesc{
+        auto button = DrawProjectManagerActionButton(
+            context, ProjectManagerActionButtonDesc{
                          .stableId = action.stableId,
                          .label = action.label,
                          .iconRole = action.iconRole,

@@ -35,6 +35,11 @@ struct DguiRect {
     [[nodiscard]] constexpr auto Height() const noexcept -> float { return max.y - min.y; }
 };
 
+namespace detail {
+[[nodiscard]] auto RecordWidgetSemanticTarget(const DguiContext& context, std::string_view id,
+                                              DguiRect logicalRect) -> Result<void>;
+}
+
 enum class DguiSemanticScopeKind : std::uint8_t {
     Group,
     Style,
@@ -98,6 +103,8 @@ class DguiContext final {
     friend class DguiChildScope;
     friend class DguiDockLayoutService;
     friend class DguiDockRuntime;
+    friend auto detail::RecordWidgetSemanticTarget(const DguiContext&, std::string_view, DguiRect)
+        -> Result<void>;
 };
 
 } // namespace duct::dgui

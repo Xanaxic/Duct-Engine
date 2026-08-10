@@ -153,17 +153,10 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        auto header = DrawProjectManagerModalHeader(
-            Controls(modalContext), ProjectManagerModalHeaderDesc{
-                                        .closeStableId = "pm.confirmation.close_header",
-                                        .title = title,
-                                        .min = min,
-                                        .max = max,
-                                        .headerMax = headerMax,
-                                        .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
-                                    });
-        if (header.IsErr()) {
-            return Result<void>::Err(std::move(header).TakeError());
+        auto modalShell = DrawStructuredModalShell(modalContext, "pm.confirmation.close_header",
+                                                   title, min, max, headerMax, footerMin);
+        if (modalShell.IsErr()) {
+            return Result<void>::Err(std::move(modalShell).TakeError());
         }
 
         ClippedText(modalContext.canvas, context.fonts.ui,
@@ -181,16 +174,16 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                         dgui::DguiVec2{max.x - kConfirmationHorizontalPadding, footerMin.y});
         }
 
-        DrawProjectManagerModalFooter(Controls(modalContext), footerMin, max);
         const dgui::DguiVec2 dangerMax{max.x - 20.0F, max.y - 11.0F};
         const dgui::DguiVec2 dangerMin{dangerMax.x - dangerWidthResult.Unwrap(),
                                        dangerMax.y - 42.0F};
         const dgui::DguiVec2 cancelMax{dangerMin.x - kFooterButtonGap, dangerMax.y};
         const dgui::DguiVec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), dangerMin.y};
-        auto cancel = TextButton(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin,
+        auto cancel = TextAction(modalContext, "pm_confirmation_cancel", "Cancel", cancelMin,
                                  cancelMax, ButtonTone::Secondary);
-        auto confirm = TextButton(modalContext, "pm_confirmation_confirm", dangerLabel, dangerMin,
-                                  dangerMax, ButtonTone::Danger);
+        auto confirm =
+            TextAction(modalContext, "pm_confirmation_confirm", dangerLabel, dangerMin, dangerMax,
+                       ButtonTone::Danger, true, editor_widgets::DuctButtonDangerEmphasis::Solid);
         if (cancel.IsErr() || confirm.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : confirm;
             return Result<void>::Err(std::move(error).TakeError());
@@ -205,7 +198,7 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
         if (appended.IsErr()) {
             return appended;
         }
-        if (header.Unwrap().closeClicked || escape.Unwrap().pressed || cancel.Unwrap() ||
+        if (modalShell.Unwrap().closeClicked || escape.Unwrap().pressed || cancel.Unwrap() ||
             confirmClicked) {
             ClearConfirmation(state);
             auto closed = CloseCurrentPopup(context);

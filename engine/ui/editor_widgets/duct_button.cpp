@@ -81,8 +81,12 @@ namespace {
         .disabled = HasFlag(desc.state, DuctButtonStateFlags::Disabled),
         .hasIcon = hasIcon,
         .iconRole = desc.iconRole,
+        .fontRole = desc.fontRole,
         .width = desc.width,
         .height = desc.height,
+        .iconSize = desc.iconSize,
+        .iconOffsetX = desc.iconOffsetX,
+        .labelOffsetX = desc.labelOffsetX,
     };
 }
 

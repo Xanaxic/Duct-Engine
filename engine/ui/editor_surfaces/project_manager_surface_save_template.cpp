@@ -75,23 +75,17 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        auto header = DrawProjectManagerModalHeader(
-            Controls(modalContext), ProjectManagerModalHeaderDesc{
-                                        .closeStableId = "pm.save_template.close_header",
-                                        .title = "Save as Template",
-                                        .min = min,
-                                        .max = max,
-                                        .headerMax = headerMax,
-                                        .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
-                                    });
-        if (header.IsErr()) {
-            return Result<void>::Err(std::move(header).TakeError());
+        auto modalShell =
+            DrawStructuredModalShell(modalContext, "pm.save_template.close_header",
+                                     "Save as Template", min, max, headerMax, footerMin);
+        if (modalShell.IsErr()) {
+            return Result<void>::Err(std::move(modalShell).TakeError());
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
             return Result<void>::Err(std::move(escape).TakeError());
         }
-        if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
+        if (modalShell.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.saveTemplateOpen = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -252,7 +246,6 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
         CloseDguiScope(childScope, result);
         CloseDguiScope(childStyle, result);
 
-        DrawProjectManagerModalFooter(Controls(modalContext), footerMin, max);
         constexpr float kTextButtonHorizontalPadding = 5.0F;
         auto cancelWidthResult = ResolveProjectManagerTextButtonWidth(
             88.0F, TextSize(context.fonts.ui, "Cancel").x, kTextButtonHorizontalPadding);
@@ -277,9 +270,9 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
                     dgui::DguiVec2{cancelMin.x - 8.0F, max.y});
 
         const bool saveEnabled = !nameMissing && !nameInvalid;
-        auto cancel = TextButton(modalContext, "pm_save_template_cancel", "Cancel", cancelMin,
+        auto cancel = TextAction(modalContext, "pm_save_template_cancel", "Cancel", cancelMin,
                                  cancelMax, ButtonTone::Secondary);
-        auto save = TextButton(modalContext, "pm_save_template_save", "Save Template", saveMin,
+        auto save = TextAction(modalContext, "pm_save_template_save", "Save Template", saveMin,
                                saveMax, ButtonTone::Primary, saveEnabled);
         if (cancel.IsErr() || save.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : save;

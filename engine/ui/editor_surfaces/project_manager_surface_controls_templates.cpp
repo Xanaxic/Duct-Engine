@@ -99,7 +99,7 @@ auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& contex
     };
     for (const Filter& filter : filters) {
         auto clicked =
-            DrawProjectManagerFilterButton(context, ProjectManagerFilterButtonDesc{
+            DrawProjectManagerFilterAction(context, ProjectManagerFilterActionDesc{
                                                         .stableId = filter.stableId,
                                                         .label = filter.label,
                                                         .selected = result.filter == filter.value,
@@ -226,8 +226,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         DrawText(context.canvas, context.fonts.small,
                  dgui::DguiVec2{desc.max.x - 20.0F - versionSize.x, compatibleY},
                  context.colors.secondary, desc.engineVersion);
-        auto create = DrawProjectManagerButton(
-            context, ProjectManagerButtonDesc{
+        auto create = DrawProjectManagerActionButton(
+            context, ProjectManagerActionButtonDesc{
                          .stableId = "pm_template_create_compact",
                          .label = "Create Project",
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
@@ -240,8 +240,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
             return Result<ProjectManagerTemplateDetailResult>::Err(std::move(create).TakeError());
         }
         result.createProjectClicked = create.Unwrap();
-        auto openFolder = DrawProjectManagerButton(
-            context, ProjectManagerButtonDesc{
+        auto openFolder = DrawProjectManagerActionButton(
+            context, ProjectManagerActionButtonDesc{
                          .stableId = "pm_template_open_folder_compact",
                          .label = "Open Template Folder",
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerOpenFolder,
@@ -256,8 +256,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         }
         result.openTemplateFolderClicked = openFolder.Unwrap();
         if (actions.showDelete) {
-            auto deleteTemplate = DrawProjectManagerButton(
-                context, ProjectManagerButtonDesc{
+            auto deleteTemplate = DrawProjectManagerActionButton(
+                context, ProjectManagerActionButtonDesc{
                              .stableId = "pm_template_delete_compact",
                              .label = "Delete Template",
                              .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
@@ -343,8 +343,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     DrawText(context.canvas, context.fonts.small,
              dgui::DguiVec2{desc.max.x - 20.0F - versionSize.x, compatibleY},
              context.colors.secondary, desc.engineVersion);
-    auto create = DrawProjectManagerButton(
-        context, ProjectManagerButtonDesc{
+    auto create = DrawProjectManagerActionButton(
+        context, ProjectManagerActionButtonDesc{
                      .stableId = "pm_template_create",
                      .label = "Create Project",
                      .iconRole = ui_theme::EditorIconRole::ProjectManagerNewProject,
@@ -357,8 +357,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
         return Result<ProjectManagerTemplateDetailResult>::Err(std::move(create).TakeError());
     }
     result.createProjectClicked = create.Unwrap();
-    auto openFolder = DrawProjectManagerButton(
-        context, ProjectManagerButtonDesc{
+    auto openFolder = DrawProjectManagerActionButton(
+        context, ProjectManagerActionButtonDesc{
                      .stableId = "pm_template_open_folder",
                      .label = "Open Template Folder",
                      .iconRole = ui_theme::EditorIconRole::ProjectManagerOpenFolder,
@@ -372,8 +372,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     }
     result.openTemplateFolderClicked = openFolder.Unwrap();
     if (actions.showDelete) {
-        auto deleteTemplate = DrawProjectManagerButton(
-            context, ProjectManagerButtonDesc{
+        auto deleteTemplate = DrawProjectManagerActionButton(
+            context, ProjectManagerActionButtonDesc{
                          .stableId = "pm_template_delete",
                          .label = "Delete Template",
                          .iconRole = ui_theme::EditorIconRole::ProjectManagerRemove,
