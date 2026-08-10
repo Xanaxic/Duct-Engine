@@ -55,8 +55,13 @@ TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
     desc.contentRect.max.x = 31.9F;
     EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
 
+    // An expanded deck can be requested before native docking has materialized its preferred
+    // width. The draw path keeps the rail and skips deck controls until this minimum is reached.
     desc.model.contextDeckOpen = true;
     EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+
+    desc.metrics.minimumContextDeckWidth = 0.0F;
+    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsErr());
 }
 
 TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect) {

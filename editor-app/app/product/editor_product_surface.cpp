@@ -504,12 +504,32 @@ class ProductDocking final {
         }
         DUCT_TRY_ASSIGN(auto mutation,
                         paneRuntime_.SetToolboxContextDeckExpanded(pane.get().id, expanded));
+        bool preferredExtentRequested = false;
+        bool persistenceRequested = false;
         for (const auto& effect : mutation.effects) {
-            if (!std::holds_alternative<EditorSetPanePreferredExtentEffect>(effect) &&
-                !std::holds_alternative<EditorPersistPaneLayoutEffect>(effect)) {
+            if (const auto* extent = std::get_if<EditorSetPanePreferredExtentEffect>(&effect)) {
+                if (preferredExtentRequested || extent->pane != pane.get().id ||
+                    !std::isfinite(extent->preferredExtent.width) ||
+                    extent->preferredExtent.width <= 0.0F) {
+                    return InvalidState("Toolbox expansion produced an invalid extent effect");
+                }
+                preferredExtentRequested = true;
+            } else if (std::holds_alternative<EditorPersistPaneLayoutEffect>(effect)) {
+                if (persistenceRequested) {
+                    return InvalidState("Toolbox expansion produced duplicate persistence effects");
+                }
+                persistenceRequested = true;
+            } else {
                 return InvalidState("Toolbox expansion produced an unsupported pane effect");
             }
         }
+        if (!preferredExtentRequested || !persistenceRequested) {
+            return InvalidState("Toolbox expansion did not close its layout effects");
+        }
+        // The pane model is read by BuildEditorWorkspaceDockModel on the next frame. Advancing the
+        // revision in the same transaction forces DGUI to materialize the new fixed-width
+        // constraint before the expanded Context Deck is allowed to draw at its full geometry.
+        ++state_.topologyRevision;
         return Result<void>::Ok();
     }
 

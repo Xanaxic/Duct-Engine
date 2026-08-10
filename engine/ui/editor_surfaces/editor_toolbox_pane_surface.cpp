@@ -165,6 +165,8 @@ auto ValidateEditorToolboxPane(const EditorToolboxPaneDesc& desc) -> Result<void
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
         !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
+        !std::isfinite(desc.metrics.minimumContextDeckWidth) ||
+        desc.metrics.minimumContextDeckWidth <= 0.0F ||
         !std::isfinite(desc.metrics.contextDeckHeaderHeight) ||
         desc.metrics.contextDeckHeaderHeight <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -233,16 +235,17 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
             EditorSetToolboxContextDeckOpenIntent{!desc.model.contextDeckOpen});
     }
 
-    const float contextDeckStart =
-        desc.contentRect.min.x + (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale;
-    if (desc.model.contextDeckOpen && contextDeckStart < desc.contentRect.max.x) {
+    const dgui::DguiRect contextDeckRect = ContextDeckRect(desc);
+    const bool contextDeckMaterialized =
+        contextDeckRect.Width() >= desc.metrics.minimumContextDeckWidth * desc.uiScale;
+    if (desc.model.contextDeckOpen && contextDeckMaterialized) {
         const std::size_t toolIndex = EditorSceneToolIndex(effectiveTool);
         const auto& tool = kSceneTools[toolIndex];
         DUCT_TRY_ASSIGN(
             auto deck,
             DrawEditorSceneContextDeck(
                 canvas, dguiContext,
-                {.rect = ContextDeckRect(desc),
+                {.rect = contextDeckRect,
                  .headerHeight = desc.metrics.contextDeckHeaderHeight * desc.uiScale,
                  .title = tool.label,
                  .shortcut = tool.tooltip.has_value() ? tool.tooltip->shortcut : std::string_view{},

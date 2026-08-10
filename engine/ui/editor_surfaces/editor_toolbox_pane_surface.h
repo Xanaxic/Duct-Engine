@@ -17,6 +17,7 @@ namespace duct::editor {
 struct EditorToolboxPaneMetrics {
     float toolRailWidth = 33.0F;
     float paneGap = 4.0F;
+    float minimumContextDeckWidth = 100.0F;
     float contextDeckHeaderHeight = 28.0F;
 };
 
