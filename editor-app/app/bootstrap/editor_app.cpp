@@ -4,12 +4,14 @@
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/manager/project_manager_render_path.h"
 #include "editor-app/app/render/editor_render_path.h"
+#include "editor-app/app/render/editor_ui_scale_policy.h"
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"
 #include "engine/application/engine_resources.h"
 #include "engine/application/render_path.h"
 #include "engine/core/config/engine_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/window_chrome.h"
 
@@ -204,13 +206,8 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
     desc.renderPathRequiresEngineResources = true;
     desc.windowChromeMode = DefaultEditorWindowChromeMode();
     desc.pointerRoutingPolicy = platform::PointerRoutingPolicy::CrossWindowDrag;
-    desc.windowSizeConstraints = platform::WindowSizeConstraints{
-        .minimumWidth = 960,
-        .minimumHeight = 640,
-        .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
-        .accessibleTitleBarHeight = 64,
-        .accessibleHorizontalSpan = 64,
-    };
+    DUCT_TRY_ASSIGN(desc.windowSizeConstraints,
+                    ResolveEditorWindowSizeConstraints(EditorUiScaleChoice::Auto));
 #if defined(DUCT_PLATFORM_WINDOWS)
     desc.initialFramePolicy = launchDesc.startupTransaction != nullptr
                                   ? app::ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame

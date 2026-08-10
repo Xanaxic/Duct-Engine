@@ -37,6 +37,7 @@
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -275,6 +276,21 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ApplyEditorWindowSizePolicy(platform::Window& window,
+                                               EditorUiScaleChoice scaleChoice) -> Result<void> {
+    DUCT_TRY_ASSIGN(const auto constraints, ResolveEditorWindowSizeConstraints(scaleChoice));
+    DUCT_TRY(window.SetSizeConstraints(constraints));
+    DUCT_TRY_ASSIGN(auto placement, window.GetPlacement());
+    if (placement.maximized || (placement.width >= constraints.minimumWidth &&
+                                placement.height >= constraints.minimumHeight)) {
+        return Result<void>::Ok();
+    }
+
+    placement.width = std::max(placement.width, constraints.minimumWidth);
+    placement.height = std::max(placement.height, constraints.minimumHeight);
+    return window.SetPlacement(placement);
+}
+
 } // namespace
 
 // ── Impl ────────────────────────────────────────────────────────────────────
@@ -284,6 +300,7 @@ struct EditorRenderPath::Impl {
 
     std::unique_ptr<render_runtime::RenderRuntimeInstance> scene;
     std::unique_ptr<EditorProductUiHost> uiHost;
+    std::optional<EditorUiScaleChoice> windowSizeScaleChoice;
     bool uiHostRetirementSubscriberRegistered = false;
     render::RenderSetupDesc setupDesc;
     app::RhiFrameRetirementWaiter retirementWaiter;
@@ -442,6 +459,13 @@ struct EditorRenderPath::Impl {
         }
         DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScaleChoice());
         DUCT_TRY_ASSIGN(const float initialUserScale, ResolveEditorUserScale(scaleChoice));
+        if (engine.window == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorRenderPath has no window for initial UI scale",
+                                     duct::ErrorSubsystem::Editor);
+        }
+        DUCT_TRY(ApplyEditorWindowSizePolicy(*engine.window, scaleChoice));
+        windowSizeScaleChoice = scaleChoice;
         auto hostDesc = BuildFormalEditorProductUiHostDesc(
             shaderDir, setupDesc.framesInFlight.maxFramesInFlight);
         hostDesc.initialUserScale = initialUserScale;
@@ -547,6 +571,10 @@ struct EditorRenderPath::Impl {
                                                 "EditorRenderPath UI scale rebuild request");
                 }
                 pendingScaleLayoutSnapshot = std::move(snapshot).Unwrap();
+            }
+            if (!windowSizeScaleChoice.has_value() || *windowSizeScaleChoice != scaleChoice) {
+                DUCT_TRY(ApplyEditorWindowSizePolicy(*engine.window, scaleChoice));
+                windowSizeScaleChoice = scaleChoice;
             }
             if (!pendingScaleLayoutSnapshot.has_value()) {
                 return Result<void>::Err(

@@ -221,6 +221,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 18. Editor startup gate IDs/text catalog 与 frozen plan 一一对应；render-path writer 必须在 factory 返回前
     耗尽且不得存入 RenderPath/Workbench。只有 Application-owned handoff writer 可以跨帧；Ready/Failed/
     Aborted 后 transaction 不再保活任何 Application、Window 或未来 startup-presentation resource。
+19. Editor 产品最小窗口尺寸与用户/accessibility scale 使用同一份 policy：Auto/100% 为 `960×640`，
+    125% 为 `1200×800`，150% 为 `1440×960`；platform framebuffer DPI 仍只由 Window 转换。scale
+    transaction 在 UI generation rebuild 前更新约束，最大化窗口的 restore 不能回到容纳不下当前
+    semantic UI 的旧 normal placement；普通窗口若小于新最小值则由产品事务显式扩展，不允许 surface
+    以 `DuctToolRail` overlap 错误接管整帧，也不允许 widget 临时隐藏或重排工具动作。
 
 ## 验证
 

@@ -1,5 +1,6 @@
 #include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/bootstrap/editor_bootstrap.h"
+#include "editor-app/app/render/editor_ui_scale_policy.h"
 #include "editor-app/app/startup/editor_startup_session_internal.h"
 
 #include "engine/application/startup_gates.h"
@@ -20,6 +21,38 @@
 #include <vector>
 
 namespace {
+
+TEST(EditorUiScalePolicy, WindowMinimumTracksUserScale) {
+    const auto autoScale =
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::editor::EditorUiScaleChoice::Auto);
+    const auto scale100 = duct::editor::ResolveEditorWindowSizeConstraints(
+        duct::editor::EditorUiScaleChoice::Percent100);
+    const auto scale125 = duct::editor::ResolveEditorWindowSizeConstraints(
+        duct::editor::EditorUiScaleChoice::Percent125);
+    const auto scale150 = duct::editor::ResolveEditorWindowSizeConstraints(
+        duct::editor::EditorUiScaleChoice::Percent150);
+
+    ASSERT_TRUE(autoScale.IsOk()) << autoScale.GetError().Message();
+    ASSERT_TRUE(scale100.IsOk()) << scale100.GetError().Message();
+    ASSERT_TRUE(scale125.IsOk()) << scale125.GetError().Message();
+    ASSERT_TRUE(scale150.IsOk()) << scale150.GetError().Message();
+    EXPECT_EQ(autoScale.Unwrap().minimumWidth, 960U);
+    EXPECT_EQ(autoScale.Unwrap().minimumHeight, 640U);
+    EXPECT_EQ(scale100.Unwrap().minimumWidth, autoScale.Unwrap().minimumWidth);
+    EXPECT_EQ(scale100.Unwrap().minimumHeight, autoScale.Unwrap().minimumHeight);
+    EXPECT_EQ(scale125.Unwrap().minimumWidth, 1200U);
+    EXPECT_EQ(scale125.Unwrap().minimumHeight, 800U);
+    EXPECT_EQ(scale150.Unwrap().minimumWidth, 1440U);
+    EXPECT_EQ(scale150.Unwrap().minimumHeight, 960U);
+    EXPECT_EQ(autoScale.Unwrap().workAreaPolicy,
+              duct::platform::WindowWorkAreaPolicy::KeepAccessible);
+}
+
+TEST(EditorUiScalePolicy, WindowMinimumRejectsInvalidChoice) {
+    const auto invalid = duct::editor::ResolveEditorWindowSizeConstraints(
+        static_cast<duct::editor::EditorUiScaleChoice>(255));
+    EXPECT_TRUE(invalid.IsErr());
+}
 
 auto CreateValidProject(duct::tests::TempDir& temp) -> std::filesystem::path {
     duct::editor_project::CreateProjectTemplateDesc desc{
