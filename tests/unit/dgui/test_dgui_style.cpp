@@ -141,9 +141,11 @@ TEST(DguiStyle, ResolvesSemanticRolesWithNonZeroAlpha) {
     auto style = duct::dgui::ResolveDguiStyle(store);
 
     ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
-    for (std::size_t i = 0; i < style.Unwrap().surfaces.size(); ++i) {
+    const auto transparent = static_cast<std::size_t>(duct::dgui::DguiSurfaceRole::Transparent);
+    for (std::size_t i = 0; i < transparent; ++i) {
         EXPECT_GT(style.Unwrap().surfaces[i].w, 0.0F) << "surface role " << i;
     }
+    EXPECT_FLOAT_EQ(style.Unwrap().surfaces[transparent].w, 0.0F);
     EXPECT_GT(
         style.Unwrap().strokes[static_cast<std::size_t>(duct::dgui::DguiStrokeRole::Accent)].w,
         0.0F);
