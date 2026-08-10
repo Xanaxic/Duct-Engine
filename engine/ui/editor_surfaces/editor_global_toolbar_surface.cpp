@@ -118,15 +118,7 @@ constexpr float kCommandButtonRounding = 1.5F;
                                  "Editor global toolbar requires the icon registry",
                                  ErrorSubsystem::Editor);
     }
-    auto icon = ui->icons->Icon(role);
-    if (icon.IsErr()) {
-        return Result<void>::Err(std::move(icon).TakeError());
-    }
-    const auto iconDesc = icon.Unwrap();
-    return canvas.AddImage(
-        iconDesc.texture, ToMin(rect), ToMax(rect),
-        {.u0 = iconDesc.uv.u0, .v0 = iconDesc.uv.v0, .u1 = iconDesc.uv.u1, .v1 = iconDesc.uv.v1},
-        tint);
+    return canvas.AddIcon(role, ToMin(rect), ToMax(rect), tint);
 }
 
 [[nodiscard]] auto DrawToolbarSeparator(dgui::DguiCanvas& canvas, float x, const Rect& toolbar,

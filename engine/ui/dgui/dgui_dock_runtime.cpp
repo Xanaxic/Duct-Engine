@@ -216,9 +216,7 @@ void RequestNativeDockTabFillWidth(ImGuiWindow* window) noexcept {
         return DockError<void>(ErrorCode::InvalidData,
                                "DGUI dock tab icon requires resolved UI resources");
     }
-    const float framebufferScale = std::max(ImGui::GetIO().DisplayFramebufferScale.x,
-                                            ImGui::GetIO().DisplayFramebufferScale.y);
-    auto iconResult = ui->icons->Icon(role, framebufferScale);
+    auto iconResult = ui->icons->Icon(role, ui->scale.fontRasterScale);
     if (iconResult.IsErr()) {
         return Result<void>::Err(std::move(iconResult).TakeError());
     }

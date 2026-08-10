@@ -131,6 +131,22 @@ TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
     EXPECT_EQ(result.Unwrap().pixelWidth, 48u);
 }
 
+TEST(UiIconRegistry, FunctionalIconLookupSelectsHighDensityVariant) {
+    duct::ui_runtime::UiIconRegistry icons;
+    ASSERT_TRUE(
+        icons.ApplyAtlases(kGeneratedTestAtlases, duct::ui_runtime::GeneratedEditorIconManifest())
+            .IsOk());
+
+    auto oneX = icons.Icon(duct::ui_theme::EditorIconRole::EditorSelect, 1.0F);
+    auto highDensity = icons.Icon(duct::ui_theme::EditorIconRole::EditorSelect, 1.25F);
+    ASSERT_TRUE(oneX.IsOk()) << oneX.GetError().Message();
+    ASSERT_TRUE(highDensity.IsOk()) << highDensity.GetError().Message();
+    EXPECT_EQ(oneX.Unwrap().texture, kGeneratedTestAtlases[2].texture);
+    EXPECT_EQ(oneX.Unwrap().pixelWidth, 20U);
+    EXPECT_EQ(highDensity.Unwrap().texture, kGeneratedTestAtlases[3].texture);
+    EXPECT_EQ(highDensity.Unwrap().pixelWidth, 40U);
+}
+
 TEST(UiIconRegistry, RejectsOutOfRangeRole) {
     duct::ui_runtime::UiIconRegistry icons;
     ASSERT_TRUE(

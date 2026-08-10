@@ -42,11 +42,13 @@ frame loop、不拥有 GPU texture 生命周期，也不决定产品页面或 wo
 - `CreateDrawContext()` 在 runtime 未初始化时返回 `Err`；成功值只借用 theme/icon/policy/
   icon/texture snapshot 与当前 scale environment，不能跨 frame 或跨 runtime 保存。
 - `UiScaleEnvironment` 同时记录 platform framebuffer scale、用户/accessibility scale 和二者乘积
-  font raster scale。逻辑布局只使用 user scale；atlas 烘焙只使用 font raster scale。
+  font raster scale。逻辑布局只使用 user scale；字体 atlas 烘焙与图标 registry 都使用 composite
+  font raster scale，图标从 manifest 的 1x / 2x SVG raster variants 中选择不低于目标密度的资源。
 - `Reset()` 清空 runtime-owned 状态，不销毁 backend/native context、atlas 或 sampler。
 - `UiTextureHandle` 是 Duct-owned opaque packed handle；public runtime API 不暴露 `ImTextureID`。
-- `UiIconRegistry::Icon(EditorIconRole)` 只返回语义 role 对应的 texture handle、UV 和像素尺寸。
-  缺 role、越界 role、未初始化 registry 均显式失败，没有文字或空白 fallback。
+- `UiIconRegistry::Icon(EditorIconRole, rasterScale)` 只返回语义 role 对应密度档的 texture handle、
+  UV 和像素尺寸；无 scale 参数的 overload 固定表示 1x 查询，不得用于实际产品绘制。缺 role、越界 role、
+  未初始化 registry 均显式失败，没有文字或空白 fallback。
 
 ## 生命周期
 

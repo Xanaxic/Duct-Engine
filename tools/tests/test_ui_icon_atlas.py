@@ -308,6 +308,7 @@ def test_generator_packs_dpi_brand_variants_into_named_atlases(tmp_path: Path) -
     brand_1x = tmp_path / "out" / "duct_editor_brand_1x.png"
     brand_2x = tmp_path / "out" / "duct_editor_brand_2x.png"
     icons = tmp_path / "out" / "duct_editor_icons.png"
+    icons_2x = tmp_path / "out" / "duct_editor_icons_2x.png"
     manifest_path = source_dir / "icons.json"
     manifest_path.write_text(
         json.dumps(
@@ -334,6 +335,13 @@ def test_generator_packs_dpi_brand_variants_into_named_atlases(tmp_path: Path) -
                         "padding": 2,
                         "virtualPath": "/engine/ui/icons/duct_editor_icons.png",
                         "output": str(icons),
+                    },
+                    {
+                        "name": "duct_editor_icons_2x",
+                        "width": 128,
+                        "padding": 4,
+                        "virtualPath": "/engine/ui/icons/duct_editor_icons_2x.png",
+                        "output": str(icons_2x),
                     },
                 ],
                 "icons": [
@@ -380,6 +388,7 @@ def test_generator_packs_dpi_brand_variants_into_named_atlases(tmp_path: Path) -
                         "source": "icons/20/icon-close-20-regular.svg",
                         "variants": [
                             {"atlas": "duct_editor_icons", "scale": 1},
+                            {"atlas": "duct_editor_icons_2x", "scale": 2},
                         ],
                     },
                 ],
@@ -407,12 +416,18 @@ def test_generator_packs_dpi_brand_variants_into_named_atlases(tmp_path: Path) -
     assert brand_1x.exists()
     assert brand_2x.exists()
     assert icons.exists()
+    assert icons_2x.exists()
+    assert atlas.read_png_rgba(icons).width == 64
+    assert atlas.read_png_rgba(icons).height == 20
+    assert atlas.read_png_rgba(icons_2x).width == 128
+    assert atlas.read_png_rgba(icons_2x).height == 40
     header = generated_manifest.read_text(encoding="utf-8")
     assert "kGeneratedEditorIconAtlasLayouts" in header
     assert "1.0F" in header
     assert "2.0F" in header
     assert header.count("EditorIconRole::DuctLogo") == 2
     assert header.count("EditorIconRole::DuctWordmark") == 2
+    assert header.count("EditorIconRole::ChromeClose") == 2
 
 
 def test_generator_rejects_duplicate_role_scale_variant(tmp_path: Path) -> None:

@@ -174,18 +174,7 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
 [[nodiscard]] auto Icon(const DrawContext& context, ui_theme::EditorIconRole role,
                         const dgui::DguiVec2& min, const dgui::DguiVec2& max, dgui::DguiColor tint)
     -> Result<void> {
-    auto icon = context.dgui->Ui()->icons->Icon(role);
-    if (icon.IsErr()) {
-        return duct::PropagateError(std::move(icon).TakeError(), "ProjectManager surface icon");
-    }
-    const auto desc = icon.Unwrap();
-    context.canvas
-        .AddImage(desc.texture, min, max,
-                  dgui::DguiUvRect{
-                      .u0 = desc.uv.u0, .v0 = desc.uv.v0, .u1 = desc.uv.u1, .v1 = desc.uv.v1},
-                  tint)
-        .Unwrap();
-    return Result<void>::Ok();
+    return context.canvas.AddIcon(role, min, max, tint);
 }
 
 [[nodiscard]] auto DrawChromeButton(const DrawContext& context, const char* stableId,

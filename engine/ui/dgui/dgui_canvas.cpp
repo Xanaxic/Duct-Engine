@@ -617,11 +617,14 @@ auto DguiCanvas::AddIcon(ui_theme::EditorIconRole role, DguiVec2 min, DguiVec2 m
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas icon registry is unavailable",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto icon = ui->icons->Icon(role);
+    const float framebufferScale = FramebufferScale();
+    auto icon = ui->icons->Icon(role, ui->scale.fontRasterScale);
     if (icon.IsErr()) {
         return Result<void>::Err(std::move(icon).TakeError());
     }
     const ui_runtime::UiIconDesc desc = icon.Unwrap();
+    min = SnapToFramebufferPixelGrid(min, framebufferScale);
+    max = SnapToFramebufferPixelGrid(max, framebufferScale);
     NativeDrawList(layer_)->AddImage(NativeTexture(desc.texture), ToImVec2(min), ToImVec2(max),
                                      ImVec2{desc.uv.u0, desc.uv.v0}, ImVec2{desc.uv.u1, desc.uv.v1},
                                      tint);

@@ -8,8 +8,8 @@ namespace duct::ui_runtime {
 //
 // - framebufferScale maps logical window units to framebuffer pixels.
 // - userScale is the product/accessibility multiplier selected by the user.
-// - fontRasterScale is the only scale used when baking the font atlas and is
-//   always framebufferScale * userScale.
+// - fontRasterScale is the composite density used when baking fonts and selecting
+//   raster asset variants. It is always framebufferScale * userScale.
 //
 // Layout and hit geometry use userScale. Raster resources use
 // fontRasterScale. Keeping these values together prevents a surface from

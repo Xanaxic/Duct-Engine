@@ -49,7 +49,7 @@ auto ValidateIconRole(const dgui::DguiContext& context, ui_theme::EditorIconRole
                                  std::string(owner) + " icon registry is unavailable",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto icon = context.Ui()->icons->Icon(role);
+    auto icon = context.Ui()->icons->Icon(role, context.Ui()->scale.fontRasterScale);
     if (icon.IsErr()) {
         return duct::PropagateError(std::move(icon).TakeError(),
                                     std::string(owner) + " icon role unavailable");

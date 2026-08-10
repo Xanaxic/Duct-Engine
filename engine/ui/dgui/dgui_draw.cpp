@@ -458,12 +458,13 @@ auto DrawIcon(const DguiContext& ctx, ui_theme::EditorIconRole role, const DguiR
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto icon = ctx.Ui()->icons->Icon(role);
+    const float framebufferScale = ctx.Ui()->scale.framebufferScale;
+    auto icon = ctx.Ui()->icons->Icon(role, ctx.Ui()->scale.fontRasterScale);
     if (icon.IsErr()) {
         return duct::PropagateError(std::move(icon).TakeError(), "DrawIcon: icon role unavailable");
     }
 
-    const DguiRect snapped = SnapRectToPixelGrid(rect);
+    const DguiRect snapped = SnapRectToFramebufferPixelGrid(rect, framebufferScale);
     const ui_runtime::UiIconDesc iconDesc = icon.Unwrap();
     ImGui::GetWindowDrawList()->AddImage(
         static_cast<ImTextureID>(iconDesc.texture.Pack()), ToImVec2(snapped.min),

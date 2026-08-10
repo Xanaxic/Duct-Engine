@@ -682,13 +682,15 @@ def _render_source_size(
     icon: IconSource, variant: IconVariant | None = None
 ) -> SvgDimensions:
     declared_size = _declared_source_size(icon)
+    variant_scale = variant.scale if variant is not None else 1.0
     render_longest_edge = (
         variant.raster_longest_edge
         if variant is not None and variant.raster_longest_edge is not None
         else declared_size
     )
     if icon.icon_class != "brand":
-        return SvgDimensions(width=declared_size, height=declared_size)
+        raster_size = max(1, round(declared_size * variant_scale))
+        return SvgDimensions(width=raster_size, height=raster_size)
 
     source_size = _svg_source_dimensions(icon.source)
     longest_edge = max(source_size.width, source_size.height)

@@ -113,7 +113,7 @@ struct ButtonRoles {
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto icon = ctx.Ui()->icons->Icon(desc.iconRole);
+    auto icon = ctx.Ui()->icons->Icon(desc.iconRole, ctx.Ui()->scale.fontRasterScale);
     if (icon.IsErr()) {
         return duct::PropagateError(std::move(icon).TakeError(),
                                     "DGUI button icon role unavailable");
