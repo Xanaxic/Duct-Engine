@@ -13,6 +13,7 @@ namespace duct::editor_widgets {
 
 #include "engine/ui/editor_widgets/duct_badge.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_dialog_button_row.h"
 #include "engine/ui/editor_widgets/duct_feedback.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_project_card.h"

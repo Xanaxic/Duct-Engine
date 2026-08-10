@@ -76,6 +76,9 @@ auto ValidateAction(const dgui::DguiContext& context, const DuctWidgetActionDesc
 
 auto MeasureActionButtonWidth(const dgui::DguiContext& context, const DuctWidgetActionDesc& action)
     -> Result<float> {
+    if (action.width > 0.0F) {
+        return Result<float>::Ok(action.width);
+    }
     const float pad = context.Style().metrics.padSm;
     const float controlHeight = context.Style().metrics.controlHeight;
     if (action.iconOnly) {
@@ -124,8 +127,11 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
         .id = dgui::DguiId{.value = buttonId},
         .label = action.label,
         .variant = action.variant,
+        .dangerEmphasis = action.dangerEmphasis,
         .state = state,
         .iconRole = action.iconRole,
+        .width = action.width,
+        .height = action.height,
     };
     auto result = action.iconOnly  ? DuctIconButton(context, button)
                   : action.hasIcon ? DuctToolButton(context, button)
@@ -143,6 +149,7 @@ auto ToStatusKind(DuctButtonVariant variant) noexcept -> dgui::DguiStatusKind {
         return dgui::DguiStatusKind::Success;
     case DuctButtonVariant::Danger:
         return dgui::DguiStatusKind::Error;
+    case DuctButtonVariant::Ghost:
     case DuctButtonVariant::Secondary:
         break;
     }

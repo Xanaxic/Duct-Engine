@@ -1,0 +1,222 @@
+#include "tests/unit/dgui/dgui_test_frame.h"
+
+#include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_dialog_button_row.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_texture_policy.h"
+#include "engine/ui/ui_theme/ui_theme.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <utility>
+
+namespace {
+
+constexpr auto MakeGeneratedTestAtlases() {
+    std::array<duct::ui_runtime::UiIconAtlasDesc,
+               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+        atlases{};
+    for (std::size_t index = 0; index < atlases.size(); ++index) {
+        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
+        atlases[index] = duct::ui_runtime::UiIconAtlasDesc{
+            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
+            .width = layout.width,
+            .height = layout.height,
+        };
+    }
+    return atlases;
+}
+
+inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
+
+class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
+  public:
+    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
+        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+        return duct::Result<duct::ui_theme::UiFontBinding>::Ok({
+            .handle = {.slot = 1, .generation = 1},
+            .sizePx = spec.sizePx,
+        });
+    }
+};
+
+struct DialogFixture {
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    duct::ui_runtime::UiDrawContext ui;
+
+    DialogFixture() {
+        TestFontResolver resolver;
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
+        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
+        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
+        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
+        EXPECT_TRUE(icons
+                        .ApplyAtlases(kGeneratedTestAtlases,
+                                      duct::ui_runtime::GeneratedEditorIconManifest())
+                        .IsOk());
+        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .availableSlots = 1,
+        };
+        duct::ui_runtime::UiTexturePolicyDesc policy{};
+        policy.availability = &availability;
+        policy.availabilityCount = 1;
+        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
+        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
+    }
+};
+
+[[nodiscard]] auto MakeButtons() -> std::array<duct::editor_widgets::DuctDialogButtonDesc, 3> {
+    using namespace duct::editor_widgets;
+    return {{
+        {.action = {.actionId = {.value = 3},
+                    .label = "Delete",
+                    .variant = DuctButtonVariant::Danger,
+                    .dangerEmphasis = DuctButtonDangerEmphasis::Solid,
+                    .width = 80.0F,
+                    .height = 32.0F}},
+        {.action = {.actionId = {.value = 2},
+                    .label = "Cancel",
+                    .variant = DuctButtonVariant::Secondary,
+                    .width = 80.0F,
+                    .height = 32.0F}},
+        {.action = {.actionId = {.value = 1},
+                    .label = "Save",
+                    .variant = DuctButtonVariant::Primary,
+                    .width = 80.0F,
+                    .height = 32.0F},
+         .defaultFocused = true},
+    }};
+}
+
+[[nodiscard]] auto DrawRow(duct::dgui::DguiRuntime& runtime, DialogFixture& fixture,
+                           std::span<const duct::editor_widgets::DuctDialogButtonDesc> buttons)
+    -> duct::Result<duct::editor_widgets::DuctDialogButtonRowResult> {
+    duct::dgui::test::ImGuiWindowScope window{"dialog button row", 420.0F, 140.0F};
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    if (frameResult.IsErr()) {
+        return duct::Result<duct::editor_widgets::DuctDialogButtonRowResult>::Err(
+            std::move(frameResult).TakeError());
+    }
+    auto frame = std::move(frameResult).Unwrap();
+    DUCT_TRY(duct::dgui::SetCursorScreenPosition(frame.Context(), {.x = 20.0F, .y = 40.0F}));
+    auto result = duct::editor_widgets::DuctDialogButtonRow(
+        frame.Context(), {.id = {.value = "test.dialog.actions"}, .buttons = buttons});
+    auto ended = frame.End();
+    if (result.IsErr()) {
+        return result;
+    }
+    if (ended.IsErr()) {
+        return duct::Result<duct::editor_widgets::DuctDialogButtonRowResult>::Err(
+            std::move(ended).TakeError());
+    }
+    return result;
+}
+
+} // namespace
+
+TEST(DuctButtonVariants, AllCatalogVariantsAndDangerEmphasesDraw) {
+    duct::dgui::test::ImGuiContextGuard guard(420.0F, 180.0F);
+    duct::dgui::test::ImGuiWindowScope window{"button variants", 420.0F, 180.0F};
+    DialogFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    constexpr std::array variants{
+        duct::editor_widgets::DuctButtonDesc{.id = {.value = "primary"},
+                                             .label = "Primary",
+                                             .variant =
+                                                 duct::editor_widgets::DuctButtonVariant::Primary},
+        duct::editor_widgets::DuctButtonDesc{
+            .id = {.value = "secondary"},
+            .label = "Secondary",
+            .variant = duct::editor_widgets::DuctButtonVariant::Secondary},
+        duct::editor_widgets::DuctButtonDesc{
+            .id = {.value = "danger-outline"},
+            .label = "Danger Outline",
+            .variant = duct::editor_widgets::DuctButtonVariant::Danger,
+            .dangerEmphasis = duct::editor_widgets::DuctButtonDangerEmphasis::Outline},
+        duct::editor_widgets::DuctButtonDesc{
+            .id = {.value = "danger-solid"},
+            .label = "Danger Solid",
+            .variant = duct::editor_widgets::DuctButtonVariant::Danger,
+            .dangerEmphasis = duct::editor_widgets::DuctButtonDangerEmphasis::Solid},
+        duct::editor_widgets::DuctButtonDesc{.id = {.value = "ghost"},
+                                             .label = "Ghost",
+                                             .variant =
+                                                 duct::editor_widgets::DuctButtonVariant::Ghost},
+    };
+    for (const auto& desc : variants) {
+        const auto result = duct::editor_widgets::DuctTextButton(frame.Context(), desc);
+        EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
+    }
+    EXPECT_TRUE(frame.End().IsOk());
+}
+
+TEST(DuctDialogButtonRow, PreservesCallerOrderAndDefaultFocusMarker) {
+    duct::dgui::test::ImGuiContextGuard guard(420.0F, 140.0F);
+    DialogFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const auto buttons = MakeButtons();
+
+    auto initial = DrawRow(runtime, fixture, buttons);
+    ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    EXPECT_EQ(initial.Unwrap().defaultFocusedActionId.value, 1U);
+
+    duct::dgui::test::QueueMousePosition(60.0F, 56.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawRow(runtime, fixture, buttons).IsOk());
+    duct::dgui::test::QueueMousePosition(60.0F, 56.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto clicked = DrawRow(runtime, fixture, buttons);
+
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    EXPECT_EQ(clicked.Unwrap().clickedActionId.value, 3U);
+    EXPECT_EQ(clicked.Unwrap().defaultFocusedActionId.value, 1U);
+}
+
+TEST(DuctDialogButtonRow, RejectsGhostDuplicateIdsAndDisabledDefaultFocus) {
+    duct::dgui::test::ImGuiContextGuard guard(420.0F, 140.0F);
+    duct::dgui::test::ImGuiWindowScope window{"invalid dialog row", 420.0F, 140.0F};
+    DialogFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    const std::array ghost{
+        duct::editor_widgets::DuctDialogButtonDesc{
+            .action = {.actionId = {.value = 1},
+                       .label = "Close",
+                       .variant = duct::editor_widgets::DuctButtonVariant::Ghost}},
+    };
+    const auto ghostResult = duct::editor_widgets::DuctDialogButtonRow(
+        frame.Context(), {.id = {.value = "ghost"}, .buttons = ghost});
+    ASSERT_TRUE(ghostResult.IsErr());
+    EXPECT_EQ(ghostResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto duplicate = MakeButtons();
+    duplicate[1].action.actionId = duplicate[0].action.actionId;
+    const auto duplicateResult = duct::editor_widgets::DuctDialogButtonRow(
+        frame.Context(), {.id = {.value = "duplicate"}, .buttons = duplicate});
+    ASSERT_TRUE(duplicateResult.IsErr());
+    EXPECT_EQ(duplicateResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto disabledDefault = MakeButtons();
+    disabledDefault[2].action.disabled = true;
+    const auto disabledResult = duct::editor_widgets::DuctDialogButtonRow(
+        frame.Context(), {.id = {.value = "disabled"}, .buttons = disabledDefault});
+    ASSERT_TRUE(disabledResult.IsErr());
+    EXPECT_EQ(disabledResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    EXPECT_TRUE(frame.Abort().IsOk());
+}

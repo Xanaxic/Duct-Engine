@@ -14,6 +14,12 @@ enum class DuctButtonVariant : std::uint8_t {
     Primary,
     Secondary,
     Danger,
+    Ghost,
+};
+
+enum class DuctButtonDangerEmphasis : std::uint8_t {
+    Outline,
+    Solid,
 };
 
 enum class DuctButtonStateFlags : std::uint32_t {
@@ -49,6 +55,7 @@ struct DuctButtonDesc {
     dgui::DguiId id{};
     const char* label = nullptr;
     DuctButtonVariant variant = DuctButtonVariant::Secondary;
+    DuctButtonDangerEmphasis dangerEmphasis = DuctButtonDangerEmphasis::Outline;
     DuctButtonStateFlags state = DuctButtonStateFlags::None;
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     float width = 0.0F;

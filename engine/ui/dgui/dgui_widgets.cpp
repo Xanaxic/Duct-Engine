@@ -19,8 +19,9 @@ namespace duct::dgui {
 namespace {
 
 struct ButtonRoles {
-    DguiSurfaceRole surface = DguiSurfaceRole::Card;
-    DguiSurfaceRole hoverSurface = DguiSurfaceRole::CardHover;
+    DguiSurfaceRole surface = DguiSurfaceRole::Control;
+    DguiSurfaceRole hoverSurface = DguiSurfaceRole::ControlHover;
+    DguiSurfaceRole pressedSurface = DguiSurfaceRole::ControlActive;
     DguiStrokeRole stroke = DguiStrokeRole::Subtle;
     DguiTextRole text = DguiTextRole::Primary;
 };
@@ -80,6 +81,7 @@ struct ButtonRoles {
     case DguiButtonVariant::Primary:
     case DguiButtonVariant::Secondary:
     case DguiButtonVariant::Danger:
+    case DguiButtonVariant::DangerSolid:
     case DguiButtonVariant::Ghost:
         return Result<void>::Ok();
     }
@@ -140,6 +142,7 @@ struct ButtonRoles {
         return ButtonRoles{
             .surface = DguiSurfaceRole::PanelAlt,
             .hoverSurface = DguiSurfaceRole::PanelAlt,
+            .pressedSurface = DguiSurfaceRole::PanelAlt,
             .stroke = selected ? DguiStrokeRole::Accent : DguiStrokeRole::Subtle,
             .text = DguiTextRole::Disabled,
         };
@@ -148,6 +151,7 @@ struct ButtonRoles {
         return ButtonRoles{
             .surface = DguiSurfaceRole::CardSelected,
             .hoverSurface = DguiSurfaceRole::CardSelected,
+            .pressedSurface = DguiSurfaceRole::CardSelected,
             .stroke = DguiStrokeRole::Accent,
             .text = DguiTextRole::Primary,
         };
@@ -156,23 +160,34 @@ struct ButtonRoles {
     switch (variant) {
     case DguiButtonVariant::Primary:
         return ButtonRoles{
-            .surface = DguiSurfaceRole::CardSelected,
-            .hoverSurface = DguiSurfaceRole::CardHover,
+            .surface = DguiSurfaceRole::Accent,
+            .hoverSurface = DguiSurfaceRole::AccentHover,
+            .pressedSurface = DguiSurfaceRole::AccentActive,
             .stroke = DguiStrokeRole::Accent,
-            .text = DguiTextRole::Accent,
+            .text = DguiTextRole::OnAccent,
         };
     case DguiButtonVariant::Danger:
         return ButtonRoles{
-            .surface = DguiSurfaceRole::Card,
-            .hoverSurface = DguiSurfaceRole::CardHover,
-            .stroke = DguiStrokeRole::Error,
-            .text = DguiTextRole::Error,
+            .surface = DguiSurfaceRole::Control,
+            .hoverSurface = DguiSurfaceRole::ControlHover,
+            .pressedSurface = DguiSurfaceRole::ControlActive,
+            .stroke = DguiStrokeRole::Danger,
+            .text = DguiTextRole::Danger,
+        };
+    case DguiButtonVariant::DangerSolid:
+        return ButtonRoles{
+            .surface = DguiSurfaceRole::Danger,
+            .hoverSurface = DguiSurfaceRole::DangerHover,
+            .pressedSurface = DguiSurfaceRole::DangerActive,
+            .stroke = DguiStrokeRole::Danger,
+            .text = DguiTextRole::OnAccent,
         };
     case DguiButtonVariant::Ghost:
         return ButtonRoles{
-            .surface = DguiSurfaceRole::Panel,
-            .hoverSurface = DguiSurfaceRole::CardHover,
-            .stroke = DguiStrokeRole::Subtle,
+            .surface = DguiSurfaceRole::Transparent,
+            .hoverSurface = DguiSurfaceRole::ControlHover,
+            .pressedSurface = DguiSurfaceRole::ControlActive,
+            .stroke = DguiStrokeRole::Transparent,
             .text = DguiTextRole::Secondary,
         };
     case DguiButtonVariant::Secondary:
@@ -243,8 +258,9 @@ struct ButtonRoles {
     -> DguiSurfaceRole {
     switch (state) {
     case DguiButtonInteractionState::Hovered:
-    case DguiButtonInteractionState::Pressed:
         return roles.hoverSurface;
+    case DguiButtonInteractionState::Pressed:
+        return roles.pressedSurface;
     case DguiButtonInteractionState::Selected:
         return DguiSurfaceRole::CardSelected;
     case DguiButtonInteractionState::Disabled:

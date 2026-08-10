@@ -3,9 +3,11 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_widgets.h"
+#include "engine/ui/editor_widgets/duct_dialog_button_row.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <string>
 
@@ -86,9 +88,8 @@ namespace {
 [[nodiscard]] auto
 DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc* primary,
                     const DuctWidgetActionDesc* secondary, const DuctWidgetActionDesc* tertiary,
-                    DuctModalSurfaceActionSlot defaultFocusedAction, const char* owner)
-    -> Result<DuctWidgetActionId> {
-    DuctWidgetActionId clicked{};
+                    DuctModalSurfaceActionSlot defaultFocusedAction)
+    -> Result<DuctDialogButtonRowResult> {
     struct ModalActionEntry {
         DuctModalSurfaceActionSlot slot = DuctModalSurfaceActionSlot::None;
         const DuctWidgetActionDesc* action = nullptr;
@@ -98,33 +99,20 @@ DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc
         ModalActionEntry{.slot = DuctModalSurfaceActionSlot::Secondary, .action = secondary},
         ModalActionEntry{.slot = DuctModalSurfaceActionSlot::Tertiary, .action = tertiary},
     };
-    bool drewAction = false;
+    std::array<DuctDialogButtonDesc, 3> buttons{};
+    std::size_t buttonCount = 0;
     for (const auto& entry : actions) {
         if (entry.action == nullptr) {
             continue;
         }
-        if (drewAction) {
-            auto sameLine = dgui::NextInlineItem(context);
-            if (sameLine.IsErr()) {
-                return Result<DuctWidgetActionId>::Err(std::move(sameLine).TakeError());
-            }
-        }
-        auto result = detail::DrawActionButton(context, *entry.action, owner);
-        if (result.IsErr()) {
-            return Result<DuctWidgetActionId>::Err(std::move(result).TakeError());
-        }
-        if (entry.slot == defaultFocusedAction) {
-            auto focus = dgui::SetItemDefaultFocus(context);
-            if (focus.IsErr()) {
-                return Result<DuctWidgetActionId>::Err(std::move(focus).TakeError());
-            }
-        }
-        if (result.Unwrap()) {
-            clicked = entry.action->actionId;
-        }
-        drewAction = true;
+        buttons[buttonCount++] = DuctDialogButtonDesc{
+            .action = *entry.action,
+            .defaultFocused = entry.slot == defaultFocusedAction,
+        };
     }
-    return Result<DuctWidgetActionId>::Ok(clicked);
+    return DuctDialogButtonRow(
+        context, {.id = {.value = "duct.modal.actions"},
+                  .buttons = std::span<const DuctDialogButtonDesc>(buttons.data(), buttonCount)});
 }
 
 [[nodiscard]] auto ValidateModalActionSlot(DuctModalSurfaceActionSlot slot, const char* label)
@@ -386,9 +374,8 @@ auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDe
         return Result<DuctModalSurfaceResult>::Err(std::move(spacing).TakeError());
     }
 
-    auto actions =
-        DrawOptionalActions(context, desc.primaryAction, desc.secondaryAction, desc.tertiaryAction,
-                            desc.defaultFocusedAction, "DuctModalSurface");
+    auto actions = DrawOptionalActions(context, desc.primaryAction, desc.secondaryAction,
+                                       desc.tertiaryAction, desc.defaultFocusedAction);
     if (actions.IsErr()) {
         return Result<DuctModalSurfaceResult>::Err(std::move(actions).TakeError());
     }
@@ -397,7 +384,7 @@ auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDe
         return Result<DuctModalSurfaceResult>::Err(std::move(endScope).TakeError());
     }
     return Result<DuctModalSurfaceResult>::Ok(DuctModalSurfaceResult{
-        .clickedActionId = actions.Unwrap(),
+        .clickedActionId = actions.Unwrap().clickedActionId,
         .defaultFocusedActionId =
             ResolveModalActionId(desc.defaultFocusedAction, desc.primaryAction,
                                  desc.secondaryAction, desc.tertiaryAction),

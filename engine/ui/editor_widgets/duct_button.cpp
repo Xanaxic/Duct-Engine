@@ -27,6 +27,7 @@ namespace {
     case DuctButtonVariant::Primary:
     case DuctButtonVariant::Secondary:
     case DuctButtonVariant::Danger:
+    case DuctButtonVariant::Ghost:
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData, "DuctButton variant is invalid",
@@ -38,12 +39,18 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ToDguiVariant(DuctButtonVariant variant) noexcept -> dgui::DguiButtonVariant {
+[[nodiscard]] auto ToDguiVariant(DuctButtonVariant variant,
+                                 DuctButtonDangerEmphasis dangerEmphasis) noexcept
+    -> dgui::DguiButtonVariant {
     switch (variant) {
     case DuctButtonVariant::Primary:
         return dgui::DguiButtonVariant::Primary;
     case DuctButtonVariant::Danger:
-        return dgui::DguiButtonVariant::Danger;
+        return dangerEmphasis == DuctButtonDangerEmphasis::Solid
+                   ? dgui::DguiButtonVariant::DangerSolid
+                   : dgui::DguiButtonVariant::Danger;
+    case DuctButtonVariant::Ghost:
+        return dgui::DguiButtonVariant::Ghost;
     case DuctButtonVariant::Secondary:
         break;
     }
@@ -69,7 +76,7 @@ namespace {
     return dgui::DguiButtonDesc{
         .id = desc.id,
         .label = desc.label,
-        .variant = ToDguiVariant(desc.variant),
+        .variant = ToDguiVariant(desc.variant, desc.dangerEmphasis),
         .selected = HasFlag(desc.state, DuctButtonStateFlags::Selected),
         .disabled = HasFlag(desc.state, DuctButtonStateFlags::Disabled),
         .hasIcon = hasIcon,

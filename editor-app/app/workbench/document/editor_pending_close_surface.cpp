@@ -74,6 +74,7 @@ constexpr std::string_view kPendingCloseModalId{"editor.pending_close.modal"};
         .actionId = kDiscardActionId,
         .label = "Discard",
         .variant = editor_widgets::DuctButtonVariant::Danger,
+        .dangerEmphasis = editor_widgets::DuctButtonDangerEmphasis::Solid,
     };
     const editor_widgets::DuctWidgetActionDesc cancel{
         .actionId = kCancelActionId,

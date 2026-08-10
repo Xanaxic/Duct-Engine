@@ -14,6 +14,7 @@ enum class DguiButtonVariant : std::uint8_t {
     Primary,
     Secondary,
     Danger,
+    DangerSolid,
     Ghost,
 };
 
