@@ -2,7 +2,7 @@
 
 > 本文是代码现状审计，不是视觉规范。视觉与交互裁决只来自
 > [控件目录](control-catalog.md)；目录当前只裁定了普通下拉选择、Debug Configuration
-> 特例、临时 Settings 入口、Asset Browser Filter 入口、动作按钮四种变体与 Danger 强调级别，
+> 特例、临时 Settings 入口、Asset Browser Filter 入口、动作角色/操作后果与按区域登记的视觉族，
 > 以及 Project Manager operation feedback 关闭行为，其余视觉仍未裁定。
 
 ## 1. 审计基线与口径
@@ -80,13 +80,13 @@ Project Manager palette 映射见
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [DguiPopupScope::BeginModal](../../../engine/ui/dgui/dgui_controls.cpp#L866) | 原生 modal window 与 dim background | token | modal 焦点与关闭生命周期 | 只提供容器 |
-| 定义 | editor_widgets | [DuctModalSurface](../../../engine/ui/editor_widgets/duct_feedback.cpp#L294) | 标题、正文、可选详情；动作区消费 DuctDialogButtonRow | token | 任意有序 Primary / Secondary / Danger 子集；默认焦点 | MessageModal 复合内容 |
-| 定义 | editor_widgets | [DuctStructuredModal](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L132) | header/body/footer 与可选 sidebar/inset；header 小型 Ghost 关闭钮 | token | 返回关闭 intent；popup 生命周期、Esc/Enter 与事务由产品持有 | PM 结构化 modal 复合 shell |
+| 定义 | editor_widgets | [DuctModalSurface](../../../engine/ui/editor_widgets/duct_feedback.cpp#L294) | 标题、正文、可选详情；动作区消费 DuctDialogButtonRow | token | 任意有序 Primary / Secondary 角色与 Normal / destructive 后果；默认焦点 | MessageModal 复合内容；Utility 不进入 dialog row |
+| 定义 | editor_widgets | [DuctStructuredModal](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L132) | header/body/footer 与可选 sidebar/inset；header 小型安静关闭钮 | token | 返回 Utility + Normal 关闭 intent；popup 生命周期、Esc/Enter 与事务由产品持有 | PM 结构化 modal 复合 shell |
 | 调用 | Editor | [Unsaved Changes](../../../editor-app/app/workbench/document/editor_pending_close_surface.cpp#L68) | BeginModal + DuctModalSurface | token | Save / Discard / Cancel | 生产关闭保护 |
 | 调用 | Project Manager | [Settings](../../../engine/ui/editor_surfaces/project_manager_surface_settings.cpp#L73) | BeginModal + DuctStructuredModal + PM 设置内容 | token | 设置选择、toggle、关闭 | 结构 shell 已提升；产品状态与事务不变 |
 | 调用 | Project Manager | [New Project](../../../engine/ui/editor_surfaces/project_manager_surface_new_project.cpp#L93) | BeginModal + DuctStructuredModal + PM 表单 | token | 输入、创建、取消；Enter/Esc 保持 | 消费统一结构 shell |
 | 调用 | Project Manager | [Save Template](../../../engine/ui/editor_surfaces/project_manager_surface_save_template.cpp#L78) | BeginModal + DuctStructuredModal + PM 表单/checkbox | token | 保存、取消；Enter/Esc 保持 | 消费统一结构 shell |
-| 调用 | Project Manager | [Confirmation](../../../engine/ui/editor_surfaces/project_manager_surface_confirmation.cpp#L156) | BeginModal + DuctStructuredModal + Danger Solid 最终动作 | token | 确认、取消；关闭事务保持 | 消费统一结构 shell |
+| 调用 | Project Manager | [Confirmation](../../../engine/ui/editor_surfaces/project_manager_surface_confirmation.cpp#L156) | BeginModal + DuctStructuredModal + Destructive Commit 最终动作 | token | 确认、取消；关闭事务保持 | 消费统一结构 shell；footer 保留原实心红视觉 |
 | 调用 | Project Manager | [Feedback / startup error](../../../engine/ui/editor_surfaces/project_manager_surface_feedback.cpp#L78) | BeginModal + DuctStructuredModal + 可滚动详情 | token | Dismiss / recovery / 关闭 | 消费统一结构 shell |
 
 ### 2.4 关闭按钮 / 窗口 chrome 操作钮
@@ -99,7 +99,7 @@ Project Manager palette 映射见
 | 调用 | Editor | [辅助窗口动作路由](../../../editor-app/app/workspace/editor_window_host_runtime.cpp#L183) | 消费 secondary chrome hit rect/action | 不绘色 | 最小化、最大化、返回、关闭 | 产品窗口 runtime |
 | 定义 | Editor 主 chrome | [DrawProductChrome](../../../editor-app/app/product/editor_product_surface.cpp#L952) | 产品 surface 内联绘制 min/max/close | token + 内联透明度/白 tint | 返回 ProductWindowAction | 与 DuctWindowChrome 并行 |
 | 调用 | Editor 产品 | [ProductChrome call](../../../editor-app/app/product/editor_product_surface.cpp#L1695) | 主窗口顶部 chrome | token + 内联透明度/白 tint | 消费 ProductWindowAction | 产品 draw path |
-| 定义/调用 | editor_widgets / Project Manager modal | [DuctStructuredModal header close](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L173) | 小型 Ghost X 图标，hover 中性提亮 | token | 返回关闭 intent，由 PM 五个 modal 处理关闭事务 | 不属于窗口 chrome |
+| 定义/调用 | editor_widgets / Project Manager modal | [DuctStructuredModal header close](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L173) | 小型安静 X 图标，静止无常驻皮肤，hover 中性提亮 | token | Utility + Normal；返回关闭 intent，由 PM 五个 modal 处理关闭事务 | 不属于窗口 chrome |
 | 定义 | dgui dock | [native dock tab close geometry](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L119) | 读取 ImGui dock tab 原生 close/button 几何 | native mapping | 提供 tab chrome 几何 | runtime 局部 helper |
 | 调用 | dgui dock | [BeginPane](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L967) | ImGui dock tab 原生 close/button 区，附加自绘 tab icon | token / native mapping | 关闭 pane、tab press | 产品 BeginPane 调用另见 [1333](../../../editor-app/app/product/editor_product_surface.cpp#L1333) |
 
@@ -202,16 +202,16 @@ Project Manager palette 映射见
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [Button / IconButton](../../../engine/ui/dgui/dgui_widgets.cpp#L537) | control/accent/danger/transparent role；rest/hover/pressed/disabled/selected | token | pressed/hovered/active | 仅作为 DuctButton 的底层绘制原语；产品/surface 不直调 |
-| 定义 | editor_widgets | [DuctTextButton / IconButton / ToolButton](../../../engine/ui/editor_widgets/duct_button.cpp#L112) | Primary / Secondary / Danger / Ghost 四变体；Danger 保留 Outline / Solid 强调级别 | token / 产品 style sheet | 返回 action id 与 interaction state | 统一动作按钮入口 |
-| 定义 | editor_widgets | [DuctDialogButtonRow](../../../engine/ui/editor_widgets/duct_dialog_button_row.cpp#L30) | 任意有序 Primary / Secondary / Danger 子集 | token / 产品 style sheet | disabled、唯一默认焦点标记、点击 action id | DuctModalSurface 已消费；Ghost 非 dialog action |
+| 定义 | editor_widgets | [DuctTextButton / IconButton / ToolButton](../../../engine/ui/editor_widgets/duct_button.cpp#L112) | 消费 Primary / Secondary / Utility 角色与 Normal / Destructive Entry / Destructive Commit 后果，再映射到底层 DGUI presentation | token / 产品 style sheet | 返回 action id 与 interaction state | 统一语义入口；底层 Ghost/Danger 名称不构成产品语义 |
+| 定义 | editor_widgets | [DuctDialogButtonRow](../../../engine/ui/editor_widgets/duct_dialog_button_row.cpp#L30) | 任意有序 Primary / Secondary 角色；后果独立 | token / 产品 style sheet | disabled、唯一默认焦点标记、点击 action id | DuctModalSurface 已消费；Utility 非 dialog action |
 | 定义 | editor_widgets internal | [DrawActionButton](../../../engine/ui/editor_widgets/duct_widget_internal.cpp#L113) | 根据 action 描述分派到 DuctTextButton / IconButton / ToolButton | token | 返回是否点击 | Feedback、project widgets 等内部调用 |
-| 适配 | Project Manager | [Action / Text / Filter adapters](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L162) | 只保留 PM 既有几何计算并映射 DuctButton 变体；无局部按钮绘制 | token / 产品 style sheet | pressed/disabled/selected | 原 Button / TextButton / FilterButton 绘制路径已删除 |
-| 调用 | Project Manager | [project actions](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L298) / [template actions](../../../engine/ui/editor_surfaces/project_manager_surface_controls_templates.cpp#L229) | detail panel 与 toolbar 消费 DuctButton | token / 产品 style sheet | Open/Create 为 Primary；普通替代为 Secondary；Filter 为 Ghost + selected | Remove/Delete 入口为 Danger Outline，进入确认流程 |
-| 调用 | Project Manager confirmation | [final actions](../../../engine/ui/editor_surfaces/project_manager_surface_confirmation.cpp#L184) | modal footer 文本按钮 | token | Remove / Delete Template / Reset / Cancel | 最终破坏性动作当前使用实心 Danger |
-| 调用 | Project Manager feedback | [Reset Recent List recovery](../../../engine/ui/editor_surfaces/project_manager_surface_feedback.cpp#L160) | modal footer DuctButton | token / 产品 style sheet | 打开 Reset confirmation | Danger Outline；Dismiss 为 Secondary |
-| 调用 | Editor modal | [Unsaved Changes action row](../../../editor-app/app/workbench/document/editor_pending_close_surface.cpp#L68) | DuctModalSurface + DuctDialogButtonRow | token / 产品 style sheet | Save/Discard/Cancel | Primary / Danger Solid / Secondary；Discard 无二次确认 |
-| 调用 | Workspace empty | [restore actions](../../../engine/ui/editor_surfaces/editor_workspace_empty_surface.cpp#L190) | 中央 DuctTextButton | token / 产品 style sheet | Restore Scene / Restore All | Primary / Secondary；局部绘制已删除 |
-| 调用 | Console / Output / Asset | [console action](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L120) / [output action](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L171) / [asset command](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L190) | DuctTextButton / DuctIconButton / DuctToolButton | token / 产品 style sheet | 执行、清空、toggle、导航、导入等 | Execute 为 Primary；紧凑 utility 为 Ghost，selected 正交表达 |
+| 适配 | Project Manager | [Action / Text / Filter presenters](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L162) | 保留 PM 既有尺寸、图标/文字布局和区域视觉族；直接读取共享 role/effect | token / 产品 style sheet | pressed/disabled/selected | 不再定义 PM 本地 tone/语义枚举；局部 presenter 是 catalog 登记视觉族，不是另一套语义 |
+| 调用 | Project Manager | [project actions](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L298) / [template actions](../../../engine/ui/editor_surfaces/project_manager_surface_controls_templates.cpp#L229) | detail panel 与 toolbar 提交共享动作语义，由 PM presenter 保留旧视觉 | token / 产品 style sheet | Open/Create 为 Primary；普通替代为 Secondary；Filter 为 Utility + selected | Remove/Delete 入口为 Destructive Entry；中性底红内容，hover 才红边 |
+| 调用 | Project Manager confirmation | [final actions](../../../engine/ui/editor_surfaces/project_manager_surface_confirmation.cpp#L184) | modal footer 文本按钮 | token | Remove / Delete Template / Reset / Cancel | 最终动作是 Destructive Commit，保留实心红视觉 |
+| 调用 | Project Manager feedback | [Reset Recent List recovery](../../../engine/ui/editor_surfaces/project_manager_surface_feedback.cpp#L160) | modal footer PM presenter | token / 产品 style sheet | 打开 Reset confirmation | Reset 为 Destructive Entry；Dismiss 为 Secondary + Normal |
+| 调用 | Editor modal | [Unsaved Changes action row](../../../editor-app/app/workbench/document/editor_pending_close_surface.cpp#L68) | DuctModalSurface + DuctDialogButtonRow | token / 产品 style sheet | Save/Discard/Cancel | Primary + Normal / Secondary + Destructive Commit / Secondary + Normal；Discard 无二次确认 |
+| 调用 | Workspace empty | [restore actions](../../../engine/ui/editor_surfaces/editor_workspace_empty_surface.cpp#L190) | 中央中性 action presenter | token / 产品 style sheet | Restore Scene / Restore All | 语义为 Primary / Secondary + Normal；两者都保留迁移前中性视觉族 |
+| 调用 | Console / Output / Asset | [console action](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L120) / [output action](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L171) / [asset command](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L190) | 各 surface 的 catalog 登记 toolbar presenter | token / 产品 style sheet | 执行、清空、toggle、导航、导入等 | toolbar 为 Utility + Normal；Console Execute 为 Primary + Normal，但保留紧凑中性 command 视觉；selected 正交表达 |
 
 ### 2.12 可选择行 / 树节点 / 卡片 / 网格项
 
@@ -326,7 +326,7 @@ Project Manager palette 映射见
 | Toggle | DGUI BoolEdit | PM checkbox/toggle | Inspector checkbox/segmented | Deck/workspace 局部 switch/toggle |
 | Scrollbar | DGUI native child | Asset Browser custom | Hierarchy/Inspector custom | Console/Output custom |
 | Status | DGUI StatusBadge | DuctBadge / DuctStatusPill | PM status bar | Editor status bar / Output severity count |
-| Action button | DGUI Button（底层原语） | DuctButton 四变体 | PM 几何适配器 → DuctButton | 2.11 所列 surface → DuctButton |
+| Action button | DGUI Button（底层 presentation 原语） | DuctButton 共享 role/effect 入口 | PM catalog 视觉族 presenter + 共享语义 | Asset / Console / Output / Workspace Empty catalog 视觉族 presenter + 共享语义 |
 | Selectable item | DGUI row/card/sidebar/tree | DuctProjectRow/Card | PM project row/template card | Hierarchy/Asset/workspace canvas item |
 | Section header | DuctInspectorSectionHeader | Context Deck header | workspace uppercase section | Hierarchy/Asset tree chevron |
 | Property editor | DGUI numeric/bool edits | Inspector custom property rows | PM form fields | Deck/workspace display fields |
@@ -355,7 +355,8 @@ Project Manager palette 映射见
 | 实现族 | Rest | Hover | Pressed/Active | Selected/Checked | Disabled | Focus | Open/Expanded | Error/Warning |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | DGUI Button | 有 | 有 | 有 | 有 | 有 | 继承 | 无 | 由 role variant |
-| DuctButton（含 PM 与 2.11 已迁移 surface） | 有 | 有 | 有 | 有 | 有 | 继承 | 无 | Danger Outline / Solid |
+| DuctButton（共享语义入口） | 有 | 有 | 有 | 有 | 有 | 继承 | 无 | Destructive effect 映射到底层 presentation |
+| catalog 登记 action presenter（PM / Asset / Console / Output / Workspace Empty） | 有 | 有 | 有 | 有 | 有/部分 | 无独立 ring | 无 | effect 与状态色独立 |
 | Global toolbar controls | 有 | 有 | 有 | 有 | 有 | 无独立 ring | popup 两态 | debug error state |
 | DGUI SelectOption/MenuItem | 有 | 有 | 有 | 有 | 有 | 继承 | popup scope | 无 |
 | DuctSelect（含 PM 适配与普通调用） | 有 | 有 | 有 | popup row 有 | 有 | 继承 | 有 | 调用方 backend 错误显式上送 |
@@ -562,13 +563,12 @@ Asset Browser Filter 与纯展示字段继续遵守 catalog 中的分类边界�
 
 ### 11.4 V2 前置裁定
 
-用户已在[动作按钮条目](control-catalog.md#动作按钮)中裁定 Primary、Secondary、Danger、Ghost
-四种变体：Primary 是局部操作组唯一的主要正常动作，Secondary 是保持明确 affordance 的安全普通
-动作，Ghost 是低强调工具动作并以正交 selected 状态覆盖 Filter，Danger 按产品 effect 识别。
-Danger 只发起二次确认时使用 Outline，最终提交破坏性事务时使用 Solid；没有二次确认的 Unsaved
-Discard 直接使用 Solid。Reset Recent List recovery 虽是推荐恢复入口，但它进入清空 recent list
-的确认流程，因此 V2 目标为 Danger Outline。为统一 UI 语义，V2 允许在 Modal 与动作按钮范围内
-产生有限外观变化；V1 人工门已经用户确认关闭；该许可不授权提前处理 V3/V4 范围。
+V2 开工时曾把 Primary、Secondary、Danger、Ghost 误当成全局视觉变体；用户检查真实界面后否决了
+这种做法，并明确裁定“统一语义，不抹平视觉语言”。当前唯一有效规则是：动作角色为 Primary、
+Secondary、Utility；操作后果独立为 Normal、Destructive Entry、Destructive Commit；disabled、
+selected、default focus、hover、pressed 正交。具体画法必须来自 catalog 登记的区域视觉族。V1 的
+Select 语义与该二维动作模型没有冲突；V1 人工门已经用户确认关闭；本次纠偏不授权提前处理
+V3/V4 范围。
 
 ## 12. 批 V2 后状态
 
@@ -582,31 +582,40 @@ a72e45b5 docs(editor-ui): close V1 gate and define action semantics
 1c116b79 feat(editor-widgets): promote structured project manager modals
 e8c66eda refactor(editor-surfaces): consume unified action buttons
 23944a73 refactor(editor-surfaces): remove obsolete PM action palette
+79b2d3f4 docs(editor-ui): record V2 modal and action convergence
+7994fc8d docs(editor-ui): separate action semantics from presentation
+85030167 refactor(editor-ui): separate action semantics from visual families
+9d49b34d feat(editor): add console visual review route
 ```
 
-动作按钮真实路径为：产品/surface 语义映射 → `editor_widgets::DuctButton` 四变体 → DGUI
-role-based primitive → owning typed intent / 产品 dispatcher。Project Manager 只保留既有几何适配，
-不再拥有 Button / TextButton / FilterButton 绘制；2.11 所列 Workspace empty、Console、Output 与
-Asset Browser 局部动作同样消费 DuctButton。Danger 的产品 effect 与 Outline/Solid 阶段保持可辨识。
+动作按钮真实路径为：产品/surface 显式提交 `DuctActionSemantics{role, effect}` → 共享控件或 catalog
+登记的区域 presenter → owning typed intent / 产品 dispatcher。`DuctButton` 是共享语义入口之一，
+不是必须覆盖所有区域的单一皮肤。Project Manager、Asset Browser、Console/Output 与 Workspace
+Empty 恢复迁移前视觉族，但不再持有本地产品 tone/语义枚举，也不从颜色反推动作后果。
 
 Modal 真实路径为：产品持有 popup 生命周期、Esc/Enter、表单状态与关闭事务；MessageModal 使用
 `DuctModalSurface + DuctDialogButtonRow`；Settings、New Project、Save Template、Confirmation、
-Feedback 五个 Project Manager modal 使用 `DuctStructuredModal` shell。被替代的 PM 自绘
-modal header/footer 与局部 modal 关闭钮绘制已经删除。
+Feedback 五个 Project Manager modal 使用 `DuctStructuredModal` shell。被替代的 PM 自绘 modal
+结构与局部 modal 关闭钮绘制已经删除；footer 的区域视觉由共享语义驱动的 PM presenter 保留。
+
+Console 的正常产品服务投影仍明确返回 `Unavailable`。开发参数
+`--editor-console-visual-review --project <path>` 只在正式 `EditorProductSurface` 布局中注入 app-private
+确定性样例状态，便于审查真实 Console surface；Release 构建和无项目启动拒绝该参数。该入口不安装
+command service，也不改变产品 readiness 结论。
 
 ### 12.2 2026-08-10 自动验证证据
 
-- MSVC + Ninja 成功生成 `duct_editor`、`duct_test_editor_widgets` 与
-  `duct_test_editor_surfaces`；链接 exit code 为 0。运行时 DLL 复制步骤仍报告
+- MSVC + Ninja 默认全目标图完成重链，随后增量复核为 no work，exit code 为 0。运行时 DLL 复制步骤仍报告
   `HvsiFileTrust.dll;PdmUtilities.dll` unresolved warning，因此本节不把成功编译替代为人工启动证据。
-- 定向 CTest：`ctest ... -R "editor_widgets|editor_surfaces"` 为 `183/183` 通过，0 失败；其中
-  `editor_widgets` 51 项、`editor_surfaces` 130 项、public consumer 2 项。
-- 宽门 CTest：`ctest ... -R "editor|widgets|manager"` 为 `758/758` 通过，0 失败。
+- 语义/视觉纠偏后的定向 CTest：`ctest ... -R "editor_widgets|editor_surfaces|project_manager"`
+  为 `334/334` 通过，0 失败；Console 视觉入口的 bootstrap / utility pane 定向门为 `28/28` 通过。
+- 最终宽门 CTest：`ctest ... -R "editor|widgets|manager"` 为 `761/761` 通过，0 失败；其中
+  `editor_app` 327 项、`editor_surfaces` 175 项、`editor_widgets` 52 项。
 - `check_ui_architecture_boundaries.py --root .` 与 `check_include_boundaries.py` 均报告无违规；两类
   checker pytest 合计 `48 passed`。
-- grep 门为零：PM 旧 Button/TextButton/FilterButton 与 ModalHeader/ModalFooter 符号、
-  `editor_surfaces` / `editor-app` 对 DGUI Button 的直接调用、PM 本地 modal header/footer 色路径、
-  2.11 所列四个 surface 的旧局部 action painter 均无匹配。
+- grep 门为零：`DuctButtonVariant`、`DuctButtonDangerEmphasis`、`ProjectManagerButtonTone`、
+  `dangerEmphasis` 与被替代的 PM `ModalHeader` / `ModalFooter` 结构均无匹配。catalog 明确允许的
+  区域 presenter 仍存在；检查目标是“无局部产品语义”，不再错误要求“无局部视觉绘制”。
 - `git diff --check` 通过。
 
 ### 12.3 人工验证状态
@@ -616,8 +625,12 @@ modal header/footer 与局部 modal 关闭钮绘制已经删除。
 - Project Manager 的 Settings、New Project、Save Template、Confirmation、Feedback 五个 modal
   各打开、操作、关闭一次，确认标题栏关闭、Esc/Enter 与产品事务无回退；
 - Editor Unsaved Changes 完整走一次 Save / Discard / Cancel；
-- 检查 Primary、Secondary、Danger Outline/Solid、Ghost 的 hover / pressed / disabled，确认除用户
-  已许可的语义统一差异外无不可接受变化。
+- 检查 Primary / Secondary / Utility 与 Destructive Entry / Commit 对应视觉族的 hover / pressed /
+  disabled，确认迁移前的区域视觉语言已经恢复，语义映射没有回退。
+
+正式 `duct_editor.exe` 已通过 Console visual-review 参数进入真实 Editor 布局并保持响应；该项目的
+D3D12 路径仍会报既有 `TransitionResources: texture before state does not match tracked state`，本次
+视觉审查使用 Vulkan 启动后已把项目配置恢复为原 D3D12。该启动事实不等于用户视觉验收。
 
 人工门确认前，V2 代码与自动验证完成，但不记录为“人工验收完成”。确认后应停止并等待 V3 指令。
 

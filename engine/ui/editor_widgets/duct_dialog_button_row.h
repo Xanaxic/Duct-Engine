@@ -24,8 +24,8 @@ struct DuctDialogButtonRowResult {
     DuctWidgetActionId defaultFocusedActionId{};
 };
 
-/// Draws dialog actions in caller-provided order. Dialog rows accept Primary, Secondary, and
-/// Danger actions; Ghost is reserved for modal chrome and utility controls.
+/// Draws dialog actions in caller-provided order. Dialog rows accept Primary and Secondary roles
+/// with Normal or destructive effects; Utility is reserved for modal chrome and tool actions.
 [[nodiscard]] auto DuctDialogButtonRow(const dgui::DguiContext& context,
                                        const DuctDialogButtonRowDesc& desc)
     -> Result<DuctDialogButtonRowResult>;
