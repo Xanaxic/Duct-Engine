@@ -3,7 +3,7 @@
 本文档是 Duct Engine 所有 UI 视觉与交互语言裁定的唯一裁决源。
 
 当前仅完成“下拉选择框”、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
-Filter 入口、动作按钮四种变体与 Danger 强调级别，以及 Project Manager operation feedback
+Filter 入口、动作角色/操作后果与既有视觉族的映射，以及 Project Manager operation feedback
 模态关闭行为的用户裁定。其余控件类别仍未裁定，禁止从这些条目推导其他控件的视觉、区域映射
 或交互契约。
 
@@ -92,83 +92,70 @@ Asset Browser Filter 是带状态的过滤命令入口，不是普通下拉选�
 
 ## 动作按钮
 
-动作按钮统一使用 Primary、Secondary、Danger、Ghost 四种变体。变体由当前动作在局部操作组中的
-优先级、产品 effect 与操作阶段决定，不由旧控件类型、按钮文案、所在 surface 或当前颜色反推。
-disabled、selected、default focus 是正交状态，不得通过创建新变体表达。
+动作语义与绘制方式是两件事。V2 统一“这个动作是什么”，不把 Project Manager、Asset Browser、
+Console/Output、Workspace Empty 与 modal footer 强制画成同一种按钮。调用方必须提交动作角色和
+操作后果；控件所在区域再用本节登记的既有视觉族表达它们。
 
-### Primary
+### 动作角色
 
-Primary 是当前页面、modal 或局部操作组中最主要的正常前进/提交动作，使用现有产品橙色实心
-强调。一个局部操作组通常只能有一个 Primary；不能因为按钮位于 footer 右侧或是唯一按钮就自动
-升级为 Primary。
+- **Primary（主要）**：当前页面、modal 或局部操作组中最主要的前进/提交动作；一个操作组通常
+  只有一个。Open Project、Create Project、Save Template 的 Save、Unsaved Changes 的 Save 属于
+  Primary；不能因为按钮位于 footer 右侧或是唯一按钮就自动升级为 Primary。
+- **Secondary（普通）**：需要清晰 affordance、但不是主要前进动作的普通动作。Cancel、Close、
+  Dismiss、Rename、Duplicate、Browse、Open Folder、Save as Template 属于 Secondary。
+- **Utility（工具）**：toolbar、筛选、导航、小型图标、行内辅助等工具动作。PM Filter、Asset
+  toolbar、Console/Output toolbar 与 modal header 关闭钮属于 Utility。
 
-当前映射包括 Open Project、Create Project、Save Template modal 的 Save，以及 Unsaved Changes
-的 Save。项目详情中的 Rename、Duplicate、Browse、Open Folder、Save as Template 等普通替代动作
-不因动词本身升级为 Primary。
+Primary 不等于“橙色实心”，Secondary 不等于某个固定灰色皮肤，Utility 也不等于 Ghost。角色只
+表达动作在当前操作组中的职责；具体外观由视觉族决定。
 
-### Secondary
+### 操作后果
 
-Secondary 是需要保持清晰按钮 affordance、但不是当前主要前进动作的安全普通动作，使用中性
-背景、边框与文字状态。Cancel、Close、Dismiss，以及项目详情中的 Rename、Duplicate、Browse、
-Open Folder、Save as Template 等普通替代动作属于 Secondary。一个操作组可以有多个 Secondary。
+- **Normal（普通）**：本次动作不产生破坏性结果。
+- **Destructive Entry（危险入口）**：本次点击只进入明确的二次确认，不提交最终破坏事务。
+- **Destructive Commit（危险提交）**：本次点击直接删除、移除、清空用户持有的数据，或放弃
+  尚未保存的工作；包含确认 modal 的最终按钮以及没有二次确认的危险动作。
 
-### Ghost
+Remove from List、Delete Template 与 Reset Recent List 的 surface 入口属于 Destructive Entry；
+对应 confirmation modal 的最终动作属于 Destructive Commit。Unsaved Changes 的 Discard 没有
+二次确认，属于 Destructive Commit。Cancel、Close、Dismiss、导航、过滤与普通设置提交属于
+Normal。关闭临时 UI surface 本身不构成危险操作。
 
-Ghost 是低强调工具动作：静止时不形成醒目的实心按钮块，只在 hover、pressed、selected、focus
-等状态下提供必要反馈。小型 modal header 关闭钮、toolbar/icon utility、行内辅助动作与 PM Filter
-按钮属于 Ghost；Filter 的 active 表达使用正交 selected 状态，不创建 Filter 专属变体。
+Danger 是操作后果，不是按钮角色或通用视觉变体。不得从按钮文案、颜色或所在 surface 反推
+操作后果，也不得用 Ghost 一类绘制名冒充产品语义。
 
-Ghost 不得用于普通表单提交、需要明确按钮 affordance 的 Cancel/Close，也不得用于淡化 Danger。
+### 正交状态
 
-### Danger 语义
+disabled、selected、default focus、hover 与 pressed 都是正交状态，不改变动作角色或操作后果。
+Output Log 的 Error/Warning/Info 是内容筛选状态，红/黄/信息色用于状态标记，不表示危险操作。
 
-Danger 表示该操作最终成功后会删除、移除或清空用户持有的文件/产品记录，或者放弃尚未保存的
-工作。是否属于 Danger 由产品 effect 决定，不由按钮文案、所在页面或当前颜色反推。
+### 既有视觉族
 
-当前映射包括：
+- **Project Manager 主 surface**：保留迁移前的大按钮结构和图标/文字布局。Primary + Normal 使用
+  原橙色实心主按钮；Secondary + Normal 使用原中性按钮；Destructive Entry 使用原中性底、红色
+  文字/图标、静止中性边框，hover 时才允许红色边框。这里不使用 Destructive Commit。
+- **Project Manager modal footer**：保留迁移前的 footer 尺寸与布局。Primary + Normal 使用原
+  橙色实心按钮；Secondary + Normal 使用原中性按钮；Destructive Commit 使用红色实心按钮；
+  Destructive Entry 使用中性底与红色内容。
+- **标准 dialog button row**：使用 editor_widgets 的标准 dialog 视觉；按角色和后果映射到产品
+  style sheet，但不得把这套视觉反向覆盖上述区域专属视觉族。
+- **Asset Browser toolbar**：保留迁移前的工具条视觉。Add 常驻中性 raised surface 并保留橙色
+  Add 图标；Import 与导航为安静工具动作；Filter/Grid/List 的 selected 使用原底部橙色标记。
+- **Console/Output toolbar**：保留迁移前的文字工具条视觉。静止无常驻按钮块，hover 轻微提亮，
+  selected 使用 raised surface 与 2px 底部标记；Output severity 的标记使用对应状态色。Console
+  Execute 保留紧凑的中性 command 按钮，不套 Project Manager 橙色大按钮。
+- **Workspace Empty**：保留迁移前的中性 control/hover 表达。
+- **modal header 关闭钮**：保留小型安静按钮；静止无常驻皮肤，hover 只做中性提亮，不能使用
+  Danger hover。
 
-- Project Manager 的 Remove from List、Delete Template 与 Reset Recent List；
-- Editor Unsaved Changes 的 Discard；
-- 后续具有同等产品后果的动作必须先按本条目分类，不得由 surface 自行选择颜色。
+### 共同规则与 V2 边界
 
-Cancel、Close、Dismiss、导航、过滤与普通设置提交不属于 Danger。关闭一个临时 UI surface 本身
-也不构成 Danger。
-
-#### 两级强调与操作阶段
-
-Danger 只有一个破坏性语义，但按操作阶段使用两级强调：
-
-- **Outline**：发起危险操作但本次点击不执行最终事务，只进入明确的二次确认流程；
-- **Solid**：本次点击将提交最终破坏性事务，包括确认 modal 的最终动作，以及没有二次确认、
-  点击后立即造成损失的动作。
-
-具体映射固定为：
-
-- Project Manager 普通 surface 的 Remove from List、Delete Template 入口使用 Danger Outline；
-- Project Manager operation feedback 的 Reset Recent List 恢复入口虽然是推荐恢复路径，但只要
-  下一步进入清空 recent list 的确认流程，也使用 Danger Outline；
-- Project Manager confirmation modal 的 Remove、Delete Template、Reset 使用 Danger Solid；
-- Editor Unsaved Changes 的 Discard 没有第二层确认，使用 Danger Solid；Save 使用 Primary，
-  Cancel 使用 Secondary。
-
-不得把 Outline 当作独立的非危险语义或用中性 Ghost 伪装；Outline 与 Solid 必须保留同一个
-Danger 语义，供测试、可访问性与后续样式解析识别。
-
-### 共同规则
-
-- variant 在 disabled、default focus 或 selected 状态下保持不变；这些状态只改变对应主题状态；
-- 最终 Danger 是操作组的主导动作时，不再并列一个 Primary；Cancel 保持 Secondary；
-- modal header 小型关闭钮使用 Ghost，hover 只做中性提亮，不使用 Danger hover；
-- PM 的 Button、TextButton、FilterButton 名称不再决定语义；迁移时按上述规则逐个映射；
-- surface 的紧凑 toolbar/icon utility 使用 Ghost，独立普通命令使用 Secondary，真正的主要前进动作
-  才使用 Primary。
-
-### V2 迁移边界
-
-批 V2 以统一上述语义为优先。为消除当前 PM 对同一操作阶段的表现冲突，允许动作按钮在迁移后
-产生有限、可解释的外观变化；例如 Reset Recent List 恢复入口可由当前 Primary 改为 Danger
-Outline。这项许可只覆盖 Modal 与动作按钮，不得扩散到窗口 chrome、选中色、scrollbar 或 token
-全面收敛，也不授权重新设计未被本目录裁定的控件。
+- PM 的 Button、TextButton、FilterButton 名称不再决定语义；调用点必须显式提交角色与后果；
+- surface 可以保留或实现本目录已登记视觉族的局部 presenter，但不得再定义局部产品语义枚举、
+  tone 或通过颜色推断语义；
+- V2 允许为修复语义错误产生必要的小幅变化，但“统一语义”不授权抹平既有区域视觉语言；
+- V2 只覆盖 Modal 与动作按钮，不得扩散到窗口 chrome、选中色、scrollbar 或 token 全面收敛，
+  也不得为本目录未覆盖的控件现场发明视觉。
 
 ## Project Manager Operation Feedback 模态关闭行为
 
