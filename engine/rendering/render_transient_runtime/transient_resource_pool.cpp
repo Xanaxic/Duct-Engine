@@ -242,7 +242,8 @@ auto TransientResourcePool::Store(render::RenderFrameSlot slot, TransientPlanKey
 }
 
 auto TransientResourcePool::MarkReused(render::RenderFrameSlot slot, TransientPlanKey key,
-                                       std::vector<TransientLedgerRecord>&& ledgerRecords)
+                                       std::vector<TransientLedgerRecord>&& ledgerRecords,
+                                       std::vector<TransientResourceFinalState> finalStates)
     -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -257,6 +258,33 @@ auto TransientResourcePool::MarkReused(render::RenderFrameSlot slot, TransientPl
                                  "entry for slot " +
                                      std::to_string(slot.value),
                                  duct::ErrorSubsystem::Rendering);
+    }
+    if (finalStates.size() != entry->placedResources.size()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "TransientResourcePool: MarkReused requires one final state per placed resource",
+            duct::ErrorSubsystem::Rendering);
+    }
+    for (const auto& placed : entry->placedResources) {
+        const auto finalState =
+            std::find_if(finalStates.begin(), finalStates.end(), [&](const auto& candidate) {
+                return candidate.resource == placed.resource;
+            });
+        if (finalState == finalStates.end() || finalState->state == rhi::ResourceState::Undefined) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "TransientResourcePool: MarkReused is missing a concrete final state for "
+                "resource " +
+                    std::to_string(placed.resource),
+                duct::ErrorSubsystem::Rendering);
+        }
+    }
+    for (auto& placed : entry->placedResources) {
+        const auto finalState =
+            std::find_if(finalStates.begin(), finalStates.end(), [&](const auto& candidate) {
+                return candidate.resource == placed.resource;
+            });
+        placed.pendingState = finalState->state;
     }
     entry->activeLedgerRecords.insert(entry->activeLedgerRecords.end(),
                                       std::make_move_iterator(ledgerRecords.begin()),
@@ -300,6 +328,9 @@ auto TransientResourcePool::Submit(render::RenderFrameSlot slot, ITransientLedge
             auto release = ReleaseActiveLedgerRecords(entry, sink, token);
             if (release.IsErr()) {
                 return Result<void>::Err(std::move(release).TakeError());
+            }
+            for (auto& placed : entry.placedResources) {
+                placed.committedState = placed.pendingState;
             }
             entry.state = TransientSlotState::SubmittedPending;
             submittedAny = true;
@@ -440,6 +471,9 @@ auto TransientResourcePool::QueueAbortSlotResourcesForRelease(render::RenderFram
             queuedReleases_.push_back(std::move(entry));
             entry = TransientSlotEntry{};
         } else if (entry.state == TransientSlotState::ActiveReused) {
+            for (auto& placed : entry.placedResources) {
+                placed.pendingState = placed.committedState;
+            }
             entry.state = TransientSlotState::CachedRetired;
         }
     }
@@ -480,6 +514,9 @@ auto TransientResourcePool::AbortSlotResources(render::RenderFrameSlot slot, rhi
             auto release = ReleaseActiveLedgerRecords(entry, sink, token);
             if (release.IsErr()) {
                 return Result<void>::Err(std::move(release).TakeError());
+            }
+            for (auto& placed : entry.placedResources) {
+                placed.pendingState = placed.committedState;
             }
             entry.state = TransientSlotState::CachedRetired;
             abortedAny = true;

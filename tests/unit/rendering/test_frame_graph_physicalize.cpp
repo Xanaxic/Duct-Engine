@@ -421,7 +421,10 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     auto first = Physicalize(built.compilePlan, built.physPlan, *pool, *device, sink,
                              RenderFrameSlot{0}, CompletedToken(), policy);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
-    (void)std::move(first).Unwrap();
+    auto firstPhysicalization = std::move(first).Unwrap();
+    ASSERT_TRUE(firstPhysicalization.physicalization.initialStates.contains(built.transient));
+    EXPECT_EQ(firstPhysicalization.physicalization.initialStates.at(built.transient),
+              duct::rhi::ResourceState::Undefined);
 
     // Mark slot retired before second physicalize — the lifecycle would normally do this via
     // OnFrameSlotRetired. Directly simulate retirement on the pool.
@@ -472,6 +475,9 @@ TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {
     EXPECT_EQ(device->GetAllocateBackingBlockCount(), 1u); // unchanged from frame 1
     EXPECT_EQ(device->GetCreatePlacedTextureCount(), 1u);  // unchanged from frame 1
     EXPECT_TRUE(phys2.physicalization.textureHandles.contains(built.transient));
+    ASSERT_TRUE(phys2.physicalization.initialStates.contains(built.transient));
+    EXPECT_EQ(phys2.physicalization.initialStates.at(built.transient),
+              duct::rhi::ResourceState::ColorAttachment);
 
     (void)pool->UnsubscribeFrom(lifecycle);
     (void)pool->Destroy(*device, sink, CompletedToken());

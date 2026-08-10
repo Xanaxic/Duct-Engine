@@ -71,7 +71,13 @@ restored to the pool. A concrete pipeline physicalizing inside an active present
 enable deferred RHI release: incompatible retired entries and failed fresh allocations transfer to
 the pool's queued-release ownership, then the pipeline flushes that queue after the batch submits or
 aborts. Ledger failures remain explicit. Successful physicalization produces the exact buffer/texture
-handles consumed by `FrameGraph::Execute()` and never stores hidden mutable state inside the graph.
+handles consumed by `FrameGraph::Execute()`. A cached placed resource also carries the physical RHI
+state reached by its last successfully submitted use. Physicalization exposes that state as the
+resource's physical initial state for the next execution; the logical transient contents remain
+undefined, but FrameGraph replaces the first barrier's `Undefined` source with the cached physical
+state. The pool stages a new final state during physicalization and commits it only after successful
+submission, so an unsubmitted abort never advances the reusable-state contract. The graph itself
+stores no hidden mutable cross-frame state.
 The strict default still requires explicit slot release; active/submitted entries are never replaced.
 
 `TransientResourcePool` has a strict slot state machine. Retirement notifications only transition
@@ -88,6 +94,7 @@ pool pending (or device-lost/poisoned) until the real GPU boundary is known.
 | Pool is owned by the concrete pipeline | Pool reuse policy is tied to the pipeline's frame lifecycle and frame-resource count. Application only drives the neutral hook and must not own render-domain transient resources. |
 | Reuse key includes full placed-resource signature | Reuse requires the same resource kind, memory usage, compatibility mask, placement alignment and canonical texture/buffer descriptor, including creation-time optimized clear metadata. Size-only reuse is forbidden. |
 | Submit and abort are explicit states | Submitted entries require a valid GPU retirement token before reuse. Abort destroys only resources created for the unsubmitted transaction and preserves reused cached entries. |
+| Logical contents and physical state are distinct | A reused transient still has undefined logical contents, while its placed RHI handle begins in the last submitted physical state. The pool hands that state to FrameGraph rather than asking a backend to ignore a mismatched barrier. |
 | Rollback token is supplied by the frame driver | RHI completed tokens may be unavailable while a frame is in progress. The product driver obtains a valid completed token before `RHIDevice::BeginFrame()` and passes it through the render-runtime physicalization hook. |
 | Active-batch cleanup transfers ownership | `Physicalize()` must not call backend `Destroy*` / `ReleaseBackingBlock` while the presentation batch is active. Forward queues incompatible or failed fresh groups with their creation-time rollback token and releases them from `EndFrame()` only after submit/abort closed the batch. |
 | Active retirement poisons instead of recycling | `ActiveFresh` / `ActiveReused` resources have no submitted GPU progress token. Treating a lifecycle retirement notification as proof of completion would silently reuse unsafe GPU memory. |

@@ -46,6 +46,31 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
     return nullptr;
 }
 
+[[nodiscard]] auto FindFinalStateForResource(const frame_graph::FrameGraphCompilePlan& compilePlan,
+                                             ResourceHandle resource)
+    -> Result<rhi::ResourceState> {
+    auto state = frame_graph::FrameResourceState::Undefined;
+    for (const auto& record : compilePlan.resources) {
+        if (record.handle == resource) {
+            state = record.initialState;
+            break;
+        }
+    }
+    for (const auto& barrier : compilePlan.barriers) {
+        if (barrier.resource == resource) {
+            state = barrier.dstState;
+        }
+    }
+    if (state == frame_graph::FrameResourceState::Undefined) {
+        return Result<rhi::ResourceState>::Err(ErrorCode::InvalidData,
+                                               "Physicalize: transient resource " +
+                                                   std::to_string(resource) +
+                                                   " has no concrete final state",
+                                               duct::ErrorSubsystem::Rendering);
+    }
+    return Result<rhi::ResourceState>::Ok(frame_graph::ToRhiResourceState(state));
+}
+
 [[nodiscard]] auto BuildPlanKey(const FrameGraphAliasGroup& group,
                                 const FrameGraphPhysicalizationPlan& plan)
     -> Result<TransientPlanKey> {
@@ -469,7 +494,9 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
         }
         if (const auto* cachedEntry = lookup.Unwrap(); cachedEntry != nullptr) {
             std::vector<TransientLedgerRecord> ledgerRecords;
+            std::vector<TransientResourceFinalState> finalStates;
             ledgerRecords.reserve(cachedEntry->placedResources.size());
+            finalStates.reserve(cachedEntry->placedResources.size());
             for (const auto& placed : cachedEntry->placedResources) {
                 const auto* allocation =
                     FindAllocationForResource(plan.allocations, placed.resource);
@@ -501,6 +528,16 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                 } else if (placed.kind == FrameGraphResourceKind::TransientBuffer) {
                     result.physicalization.bufferHandles[placed.resource] = placed.buffer;
                 }
+                result.physicalization.initialStates[placed.resource] = placed.committedState;
+                auto finalState = FindFinalStateForResource(compilePlan, placed.resource);
+                if (finalState.IsErr()) {
+                    return failAfterLedgerRollbackError(ledgerRecords,
+                                                        std::move(finalState).TakeError());
+                }
+                finalStates.push_back(TransientResourceFinalState{
+                    .resource = placed.resource,
+                    .state = finalState.Unwrap(),
+                });
             }
 
             auto barrierResult =
@@ -511,7 +548,8 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                                                     std::move(barrierResult).TakeError());
             }
 
-            auto markReused = pool.MarkReused(slot, std::move(key), std::move(ledgerRecords));
+            auto markReused = pool.MarkReused(slot, std::move(key), std::move(ledgerRecords),
+                                              std::move(finalStates));
             if (markReused.IsErr()) {
                 return failAfterLedgerRollbackError(ledgerRecords,
                                                     std::move(markReused).TakeError());
@@ -559,6 +597,11 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                 .resource = memberHandle,
                 .kind = requirement->kind,
             };
+            auto finalState = FindFinalStateForResource(compilePlan, memberHandle);
+            if (finalState.IsErr()) {
+                return failAfterLocalRollbackError(local, std::move(finalState).TakeError());
+            }
+            placedResource.pendingState = finalState.Unwrap();
 
             if (requirement->kind == FrameGraphResourceKind::TransientTexture) {
                 auto placed = device.CreatePlacedTexture(MakePlacedTextureDesc(
@@ -590,6 +633,7 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                     "Physicalize: unsupported transient placed kind for resource " +
                         std::to_string(memberHandle));
             }
+            result.physicalization.initialStates[memberHandle] = placedResource.committedState;
 
             auto track = sink.Track(MakeGpuAllocationDesc(group, *requirement, *allocation,
                                                           local.backingBlock, debugName));

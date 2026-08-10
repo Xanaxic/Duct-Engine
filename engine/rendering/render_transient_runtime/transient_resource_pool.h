@@ -75,6 +75,15 @@ struct TransientPlacedResource {
         frame_graph::FrameGraphResourceKind::TransientTexture;
     rhi::TextureHandle texture{};
     rhi::BufferHandle buffer{};
+    // committedState is the state reached by the last successfully submitted use of this
+    // physical handle. pendingState is staged by Physicalize and committed only by Submit.
+    rhi::ResourceState committedState = rhi::ResourceState::Undefined;
+    rhi::ResourceState pendingState = rhi::ResourceState::Undefined;
+};
+
+struct TransientResourceFinalState {
+    frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
+    rhi::ResourceState state = rhi::ResourceState::Undefined;
 };
 
 struct TransientLedgerRecord {
@@ -162,7 +171,8 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // Mark that a physicalize reused an existing entry without allocating anything new. Cached
     // resources stay owned by the slot; only the current frame ledger records are new.
     [[nodiscard]] auto MarkReused(render::RenderFrameSlot slot, TransientPlanKey key,
-                                  std::vector<TransientLedgerRecord>&& ledgerRecords)
+                                  std::vector<TransientLedgerRecord>&& ledgerRecords,
+                                  std::vector<TransientResourceFinalState> finalStates)
         -> Result<void>;
 
     [[nodiscard]] auto Submit(render::RenderFrameSlot slot, ITransientLedgerSink& sink,
