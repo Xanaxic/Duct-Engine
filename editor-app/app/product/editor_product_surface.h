@@ -33,6 +33,11 @@ namespace duct::editor {
 class EditorChromeController;
 class EditorDomainSession;
 
+struct EditorProductSurfaceCreateDesc {
+    const config::Project* project = nullptr;
+    bool consoleVisualReview = false;
+};
+
 struct EditorProductSurfaceDrawDesc {
     app::EngineContext* engine = nullptr;
     EditorDomainSession* domain = nullptr;
@@ -57,7 +62,7 @@ struct EditorProductSurfaceCommitDesc {
 // the UI backend has finalized the frame.
 class EditorProductSurface final {
   public:
-    [[nodiscard]] static auto Create(const config::Project* project)
+    [[nodiscard]] static auto Create(const EditorProductSurfaceCreateDesc& desc)
         -> Result<EditorProductSurface>;
 
     EditorProductSurface(const EditorProductSurface&) = delete;

@@ -1,5 +1,6 @@
 #include "editor-app/app/product/editor_product_surface.h"
 
+#include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
@@ -163,6 +164,7 @@ struct ProductUiState {
     EditorInspectorUiState inspector{};
     EditorAssetBrowserProductState assetBrowser{};
     EditorOutputLogUiState outputLog{};
+    std::optional<EditorConsoleVisualReview> consoleVisualReview{};
     bool workTrayOpen = true;
 };
 
@@ -189,6 +191,7 @@ struct PendingProductFrame {
     std::vector<EditorInspectorIntent> inspectorIntents{};
     std::vector<EditorAssetBrowserIntent> assetBrowserIntents{};
     std::vector<EditorOutputLogIntent> outputLogIntents{};
+    std::vector<EditorConsoleIntent> consoleIntents{};
     std::optional<dgui::DguiDockTopologySnapshot> observedTopology{};
     std::optional<EditorPaneInstanceId> closeRequested{};
     std::optional<bool> requestedWorkTrayOpen{};
@@ -354,7 +357,9 @@ ValidateFirstBatchProductDocument(const EditorWorkspaceLayoutDocumentV1& documen
 
 class ProductDocking final {
   public:
-    [[nodiscard]] static auto Create(EditorWorkspaceLayoutDocumentV1 document)
+    [[nodiscard]] static auto
+    Create(EditorWorkspaceLayoutDocumentV1 document,
+           std::optional<EditorPaneKind> preferredInitialWorkTrayPane = std::nullopt)
         -> Result<ProductDocking> {
         DUCT_TRY(ValidateFirstBatchProductDocument(document));
         DUCT_TRY_ASSIGN(auto catalog, EditorPaneCatalog::CreateBuiltIn());
@@ -377,7 +382,8 @@ class ProductDocking final {
         }
         dockState.appliedWorkTrayOpen = true;
         return Result<ProductDocking>::Ok(ProductDocking{std::move(document), std::move(workspaces),
-                                                         std::move(panes), dockState});
+                                                         std::move(panes), dockState,
+                                                         preferredInitialWorkTrayPane});
     }
 
     ProductDocking(const ProductDocking&) = delete;
@@ -469,6 +475,21 @@ class ProductDocking final {
                         BuildEditorSceneWorkspacePreset(
                             paneRuntime_.Catalog(),
                             {.dockHost = kSceneDockHost, .hostExtent = extent, .panes = panes}));
+        if (preferredInitialWorkTrayPane_.has_value()) {
+            DUCT_TRY_ASSIGN(auto preferredPane, Pane(*preferredInitialWorkTrayPane_));
+            const auto bottom =
+                std::ranges::find(state_.topology->nodes, scene_preset_nodes::Bottom,
+                                  &dgui::DguiDockSemanticNode::id);
+            auto* leaf = bottom == state_.topology->nodes.end()
+                             ? nullptr
+                             : std::get_if<dgui::DguiDockLeafNode>(&bottom->content);
+            if (leaf == nullptr ||
+                std::ranges::find(leaf->tabs, preferredPane.get().dockPane) == leaf->tabs.end()) {
+                return InvalidState("Preferred Work Tray pane is absent from the Scene preset");
+            }
+            leaf->activeTab = preferredPane.get().dockPane;
+            preferredInitialWorkTrayPane_.reset();
+        }
         state_.presetExtent = extent;
         state_.presetDirty = false;
         state_.appliedWorkTrayOpen = true;
@@ -624,15 +645,18 @@ class ProductDocking final {
   private:
     ProductDocking(EditorWorkspaceLayoutDocumentV1 document,
                    EditorWorkspaceRuntime workspaceRuntime, EditorPaneRuntime paneRuntime,
-                   ProductDockState state)
+                   ProductDockState state,
+                   std::optional<EditorPaneKind> preferredInitialWorkTrayPane)
         : document_(std::move(document)), workspaceRuntime_(std::move(workspaceRuntime)),
-          paneRuntime_(std::move(paneRuntime)), state_(std::move(state)) {}
+          paneRuntime_(std::move(paneRuntime)), state_(std::move(state)),
+          preferredInitialWorkTrayPane_(preferredInitialWorkTrayPane) {}
 
     EditorWorkspaceLayoutDocumentV1 document_{};
     EditorWorkspaceRuntime workspaceRuntime_;
     EditorPaneRuntime paneRuntime_;
     dgui::DguiDockRuntime dockRuntime_{};
     ProductDockState state_{};
+    std::optional<EditorPaneKind> preferredInitialWorkTrayPane_{};
 };
 
 [[nodiscard]] auto BuildContextToolbarStyle(const ProductPalette& palette) noexcept
@@ -1141,8 +1165,11 @@ struct SceneDrawContext {
                                  const EditorPaneInstanceState& pane,
                                  const dgui::DguiDockPaneResult& paneFrame,
                                  SceneDrawContext& context) -> Result<void> {
-    DUCT_TRY_ASSIGN(const auto availability,
+    DUCT_TRY_ASSIGN(auto availability,
                     context.services.SurfaceAvailability(EditorWorkspaceKind::Scene, pane.kind));
+    if (pane.kind == EditorPaneKind::Console && context.state.consoleVisualReview.has_value()) {
+        availability = {.state = EditorSurfaceAvailabilityState::Ready};
+    }
     if (availability.state == EditorSurfaceAvailabilityState::Unavailable) {
         return DrawUnavailable(canvas, paneFrame.contentRect, availability.reason,
                                context.typography, context.palette, context.uiScale);
@@ -1271,10 +1298,26 @@ struct SceneDrawContext {
         context.pending.outputLogIntents = std::move(result.intents);
         return Result<void>::Ok();
     }
-    case EditorPaneKind::Console:
-        return DrawUnavailable(canvas, paneFrame.contentRect,
-                               "Command console service is not implemented on the product path.",
-                               context.typography, context.palette, context.uiScale);
+    case EditorPaneKind::Console: {
+        if (!context.state.consoleVisualReview.has_value()) {
+            return InvalidState("Ready Console has no visual-review state");
+        }
+        auto transcript = context.state.consoleVisualReview->BuildTranscriptModel();
+        DUCT_TRY_ASSIGN(
+            auto result,
+            DrawEditorConsole(canvas, context.frame.Context(),
+                              {.rect = paneFrame.contentRect,
+                               .model = context.state.consoleVisualReview->Model(transcript),
+                               .fonts = {.body = context.typography.body,
+                                         .annotation = context.typography.annotation},
+                               .style = BuildWorkTrayStyle(context.palette),
+                               .availability = availability,
+                               .input = context.input,
+                               .uiScale = context.uiScale,
+                               .interactionEnabled = context.interactionEnabled}));
+        context.pending.consoleIntents = std::move(result.intents);
+        return Result<void>::Ok();
+    }
     default:
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Scene dock host received a pane from another workspace",
@@ -1572,16 +1615,21 @@ EditorProductSurface::EditorProductSurface(EditorProductSurface&&) noexcept = de
 auto EditorProductSurface::operator=(EditorProductSurface&&) noexcept
     -> EditorProductSurface& = default;
 
-auto EditorProductSurface::Create(const config::Project* project) -> Result<EditorProductSurface> {
+auto EditorProductSurface::Create(const EditorProductSurfaceCreateDesc& desc)
+    -> Result<EditorProductSurface> {
     DUCT_TRY_ASSIGN(auto document, BuildDefaultProductDocument());
-    DUCT_TRY_ASSIGN(auto docking, ProductDocking::Create(std::move(document)));
+    DUCT_TRY_ASSIGN(
+        auto docking,
+        ProductDocking::Create(std::move(document), desc.consoleVisualReview
+                                                        ? std::optional{EditorPaneKind::Console}
+                                                        : std::nullopt));
 
     std::optional<EditorProjectContentCatalog> assetCatalog;
     std::string assetReason;
-    if (project == nullptr) {
+    if (desc.project == nullptr) {
         assetReason = "Asset Browser requires an open project.";
     } else {
-        auto scanned = EditorProjectContentCatalog::Scan(*project);
+        auto scanned = EditorProjectContentCatalog::Scan(*desc.project);
         if (scanned.IsErr()) {
             assetReason = "Asset Browser scan failed: " + std::string(scanned.GetError().Message());
         } else {
@@ -1592,8 +1640,13 @@ auto EditorProductSurface::Create(const config::Project* project) -> Result<Edit
                                        {.assetBrowserReady = assetCatalog.has_value(),
                                         .assetBrowserUnavailableReason = assetReason,
                                         .outputLogReady = true}));
-    return Result<EditorProductSurface>::Ok(EditorProductSurface{std::make_unique<Impl>(
-        std::move(docking), std::move(assetCatalog), std::move(assetReason), std::move(services))});
+    auto impl = std::make_unique<Impl>(std::move(docking), std::move(assetCatalog),
+                                       std::move(assetReason), std::move(services));
+    if (desc.consoleVisualReview) {
+        DUCT_TRY_ASSIGN(auto review, EditorConsoleVisualReview::Create());
+        impl->state.consoleVisualReview.emplace(std::move(review));
+    }
+    return Result<EditorProductSurface>::Ok(EditorProductSurface{std::move(impl)});
 }
 
 auto EditorProductSurface::PaneFrameInputs() const
@@ -1608,6 +1661,13 @@ auto EditorProductSurface::PaneFrameInputs() const
     inputs.reserve(panes.size());
     for (const auto paneRef : panes) {
         const auto& pane = paneRef.get();
+        if (pane.kind == EditorPaneKind::Console && impl_->state.consoleVisualReview.has_value()) {
+            inputs.push_back({.uiKey = EditorUiKey{pane.id.Value()},
+                              .pane = pane.id,
+                              .kind = pane.kind,
+                              .availability = EditorProductPaneAvailability::Ready});
+            continue;
+        }
         DUCT_TRY_ASSIGN(auto input,
                         impl_->paneServices.FrameInput(EditorUiKey{pane.id.Value()}, pane.id,
                                                        EditorWorkspaceKind::Scene, pane.kind));
@@ -1834,6 +1894,12 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         }
         DUCT_TRY(DispatchEditorOutputLogIntents(next.outputLog, *pending.outputLog,
                                                 pending.outputLogIntents));
+    }
+    if (!pending.consoleIntents.empty()) {
+        if (!next.consoleVisualReview.has_value()) {
+            return InvalidState("Console intents have no visual-review owner");
+        }
+        DUCT_TRY(next.consoleVisualReview->Apply(pending.consoleIntents));
     }
     if (pending.requestedWorkTrayOpen.has_value()) {
         next.workTrayOpen = *pending.requestedWorkTrayOpen;

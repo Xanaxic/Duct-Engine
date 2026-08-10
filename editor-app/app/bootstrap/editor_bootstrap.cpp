@@ -182,6 +182,22 @@ void LogStartupPresentationDiagnostics(EditorStartupSession& session) {
 } // namespace
 
 auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBootstrapPlan> {
+    if (desc.consoleVisualReview && desc.pmVisualPreview) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "--editor-console-visual-review cannot be combined with --pm-visual-preview",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.consoleVisualReview && !HasProjectPath(desc)) {
+        return Result<EditorBootstrapPlan>::Err(ErrorCode::InvalidData,
+                                                "--editor-console-visual-review requires --project",
+                                                duct::ErrorSubsystem::Editor);
+    }
+    if (desc.consoleVisualReview && desc.buildKind == EditorBuildKind::Release) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData, "Console visual review is unavailable in release editor builds",
+            duct::ErrorSubsystem::Editor);
+    }
     if (desc.pmVisualPreviewCaptureSync && !desc.pmVisualPreview) {
         return Result<EditorBootstrapPlan>::Err(
             ErrorCode::InvalidData, "--pm-visual-preview-capture-sync requires --pm-visual-preview",
@@ -443,6 +459,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 .expectedProjectId = workspace.projectId,
                 .engineResourceRoot = desc.engineResourceRoot,
                 .startupTransaction = startupTransaction,
+                .consoleVisualReview = desc.consoleVisualReview,
             });
             LogStartupPresentationDiagnostics(startupSession);
             if (runResult.IsErr()) {

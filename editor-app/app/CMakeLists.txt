@@ -60,6 +60,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_product_style_sheet.cpp
     product/editor_product_surface.h
     product/editor_product_surface.cpp
+    product/development/editor_console_visual_review.h
+    product/development/editor_console_visual_review.cpp
     product/projection/editor_scene_projector.h
     product/projection/editor_scene_projector.cpp
     product/projection/editor_hierarchy_projector.h

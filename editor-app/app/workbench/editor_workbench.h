@@ -52,7 +52,9 @@ enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
     DiscardTransientState,
 };
 
-struct EditorWorkbenchDesc {};
+struct EditorWorkbenchDesc {
+    bool consoleVisualReview = false;
+};
 
 struct EditorFrameDesc {
     dgui::DguiFrame* dguiFrame = nullptr;

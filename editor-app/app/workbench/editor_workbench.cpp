@@ -315,7 +315,9 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                                     "EditorWorkbench domain session");
     }
 
-    DUCT_TRY_ASSIGN(auto productSurface, EditorProductSurface::Create(engine.project));
+    DUCT_TRY_ASSIGN(auto productSurface, EditorProductSurface::Create(
+                                             {.project = engine.project,
+                                              .consoleVisualReview = desc.consoleVisualReview}));
     next->productSurface.emplace(std::move(productSurface));
 
     // Load persisted camera tuning/window settings. Missing or corrupted

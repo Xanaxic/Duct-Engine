@@ -1,3 +1,4 @@
+#include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
@@ -164,6 +165,43 @@ TEST(EditorUtilityPaneIntegration, PaneServicesAreRealOrExplicitlyUnavailable) {
     ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
     EXPECT_EQ(frame.Unwrap().availability, EditorProductPaneAvailability::Unavailable);
     EXPECT_FALSE(frame.Unwrap().unavailableReason.empty());
+}
+
+TEST(EditorUtilityPaneIntegration, ConsoleVisualReviewOwnsFixtureInteractionsOnly) {
+    auto created = EditorConsoleVisualReview::Create();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto review = std::move(created).Unwrap();
+
+    auto initialTranscript = review.BuildTranscriptModel();
+    auto initial = review.Model(initialTranscript);
+    ASSERT_TRUE(ValidateEditorConsoleModel(initial).IsOk());
+    EXPECT_EQ(initial.activeContextId, "editor");
+    EXPECT_FALSE(initial.transcript.empty());
+
+    const std::array<EditorConsoleIntent, 4> interactions{
+        EditorSetConsoleContextIntent{.stableId = "render"},
+        EditorSetConsoleDraftIntent{.draft = "reload.shaders"},
+        EditorExecuteConsoleCommandIntent{},
+        EditorSetConsolePausedIntent{.paused = true},
+    };
+    ASSERT_TRUE(review.Apply(interactions).IsOk());
+
+    auto updatedTranscript = review.BuildTranscriptModel();
+    auto updated = review.Model(updatedTranscript);
+    ASSERT_TRUE(ValidateEditorConsoleModel(updated).IsOk());
+    EXPECT_EQ(updated.activeContextId, "render");
+    EXPECT_TRUE(updated.paused);
+    EXPECT_TRUE(updated.draft.empty());
+    ASSERT_FALSE(updated.transcript.empty());
+    EXPECT_EQ(updated.transcript.back().context, "Render");
+    EXPECT_EQ(updated.transcript.back().command, "reload.shaders");
+
+    const std::array<EditorConsoleIntent, 1> invalid{
+        EditorSetConsoleContextIntent{.stableId = "missing"},
+    };
+    EXPECT_TRUE(review.Apply(invalid).IsErr());
+    auto afterRejectedTranscript = review.BuildTranscriptModel();
+    EXPECT_EQ(review.Model(afterRejectedTranscript).activeContextId, "render");
 }
 
 } // namespace

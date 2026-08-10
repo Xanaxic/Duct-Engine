@@ -676,7 +676,8 @@ EditorRenderPath::~EditorRenderPath() = default;
 
 // ── Factory ──────────────────────────────────────────────────────────────────
 
-auto EditorRenderPath::Create(app::RenderPathCreateContext createContext)
+auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
+                              const EditorRenderPathDesc& desc)
     -> Result<std::unique_ptr<EditorRenderPath>> {
     auto& context = createContext.engine;
     const std::string shaderDir(createContext.shaderDirectory);
@@ -830,8 +831,8 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext)
                                     "EditorRenderPath render-runtime startup completion");
     }
 
-    auto workbenchResult =
-        path->impl_->workbench->Initialize(context, EditorWorkbenchDesc{}, startupGates);
+    auto workbenchResult = path->impl_->workbench->Initialize(
+        context, {.consoleVisualReview = desc.consoleVisualReview}, startupGates);
     if (workbenchResult.IsErr()) {
         return duct::PropagateError(std::move(workbenchResult).TakeError(),
                                     "EditorRenderPath workbench");

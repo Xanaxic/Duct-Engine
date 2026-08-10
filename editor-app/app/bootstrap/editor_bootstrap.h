@@ -46,6 +46,9 @@ struct EditorBootstrapDesc {
     bool pmVisualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario pmVisualPreviewScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTarget> pmVisualPreviewTarget;
+    // Dev-only fixture injected into the formal Editor surface. Product Console readiness remains
+    // unavailable because no command service is installed by this option.
+    bool consoleVisualReview = false;
     EditorBuildKind buildKind = DefaultEditorBuildKind();
 };
 

@@ -401,6 +401,32 @@ TEST(EditorBootstrap, ReleaseVisualPreviewUsesTypedStartupError) {
     EXPECT_TRUE(plan.managerStartupError->detail.empty());
 }
 
+TEST(EditorBootstrap, ConsoleVisualReviewRequiresDirectDevelopmentWorkspace) {
+    duct::editor::EditorBootstrapDesc desc;
+    desc.consoleVisualReview = true;
+
+    auto missingProject = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(missingProject.IsErr());
+    EXPECT_EQ(missingProject.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.projectPath = "ConsoleReview.ductproj";
+    desc.pmVisualPreview = true;
+    auto mixedPreviews = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(mixedPreviews.IsErr());
+    EXPECT_EQ(mixedPreviews.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.pmVisualPreview = false;
+    desc.buildKind = duct::editor::EditorBuildKind::Release;
+    auto release = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(release.IsErr());
+    EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.buildKind = duct::editor::EditorBuildKind::Development;
+    auto development = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(development.IsOk()) << development.GetError().Message();
+    EXPECT_EQ(development.Unwrap().mode, duct::editor::EditorBootstrapMode::Workspace);
+}
+
 TEST(EditorBootstrap, CaptureSyncRequiresProtectedVisualPreview) {
     duct::editor::EditorBootstrapDesc desc;
     desc.pmVisualPreviewCaptureSync = true;

@@ -27,6 +27,10 @@ namespace duct::editor {
 
 enum class EditorWorkbenchShutdownPolicy : std::uint8_t;
 
+struct EditorRenderPathDesc {
+    bool consoleVisualReview = false;
+};
+
 [[nodiscard]] auto
 ResolveEditorWorkbenchShutdownPolicy(duct::app::RenderPathShutdownDisposition disposition)
     -> duct::Result<EditorWorkbenchShutdownPolicy>;
@@ -39,7 +43,8 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     /// Factory. Validates the context, creates the inner RenderRuntimeInstance
     /// in ViewportTexture mode, and allocates the ImGuiBackend (not yet
     /// initialised). Returns Err on any failure.
-    [[nodiscard]] static auto Create(duct::app::RenderPathCreateContext context)
+    [[nodiscard]] static auto Create(duct::app::RenderPathCreateContext context,
+                                     const EditorRenderPathDesc& desc = {})
         -> duct::Result<std::unique_ptr<EditorRenderPath>>;
 
     EditorRenderPath() noexcept;
