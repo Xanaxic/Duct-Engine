@@ -628,9 +628,9 @@ command service，也不改变产品 readiness 结论。
 - 检查 Primary / Secondary / Utility 与 Destructive Entry / Commit 对应视觉族的 hover / pressed /
   disabled，确认迁移前的区域视觉语言已经恢复，语义映射没有回退。
 
-正式 `duct_editor.exe` 已通过 Console visual-review 参数进入真实 Editor 布局并保持响应；该项目的
-D3D12 路径仍会报既有 `TransitionResources: texture before state does not match tracked state`，本次
-视觉审查使用 Vulkan 启动后已把项目配置恢复为原 D3D12。该启动事实不等于用户视觉验收。
+正式 `duct_editor.exe` 已通过 Console visual-review 参数进入真实 Editor 布局并保持响应。人工审查
+暴露的 D3D12 transient texture 状态复用错误已在 12.5 所列修复中关闭；同一正式 D3D12 项目入口受控
+运行 15 秒保持存活，随后仅由验证脚本按精确 PID 停止。该启动事实不等于用户视觉验收。
 
 人工门确认前，V2 代码与自动验证完成，但不记录为“人工验收完成”。确认后应停止并等待 V3 指令。
 
@@ -638,3 +638,36 @@ D3D12 路径仍会报既有 `TransitionResources: texture before state does not 
 
 本批没有迁移窗口 chrome、选中色、scrollbar，也没有执行 token 全面收敛。PM 主窗口关闭 hover
 仍保留既有 `dangerHover` 产品路径；它属于后续 V3 chrome 范围，不由本批改动。
+
+### 12.5 人工审查问题修复
+
+V2 自动门之后的人工审查发现了六组真实问题，已按根因分开提交：
+
+```text
+7024c6ea fix(rendering): preserve transient states across pool reuse
+cf972c3f fix(editor): commit toolbox expansion geometry atomically
+f66d26cb fix(platform): discard unowned SDL pointer events
+c38bac34 fix(editor-ui): show live output log diagnostics
+1f9af741 fix(dgui): snap text to framebuffer pixels
+ddb97d80 test(dgui): honor transparent surface semantics
+930bc933 fix(editor-ui): add high-density functional icons
+```
+
+- Output Log 的 Error / Warning 数字改为真实模型计数；折叠行显示完整错误的首行根因，不再把多行
+  `FormatError` 垂直居中后裁掉首行。Console visual-review 仍只是正式布局内的确定性审查数据入口。
+- SDL 无 mouse focus 时产生的 zero-window pointer event 作为明确的 unowned input 丢弃，不再由
+  Platform 与 GameLoop 重复报警；zero-window keyboard/window/text event 仍显式报错并携带事件类型。
+- Toolbox 展开事务先验证目标 geometry 与持久化，再原子提交状态；native geometry 尚未追上目标宽度的
+  单帧只画 rail，不再把非法宽度传给 `DuctSelect`。
+- D3D12 transient pool 保存实际 physical state，并只在 submit 成功后提交新状态；失败/abort 回滚
+  pending state，下一帧首 barrier 不再错误地把复用资源当作 `Undefined`。
+- DGUI 文字在 native draw boundary 按 framebuffer 物理像素吸附；99 个功能图标增加同源 SVG 的
+  1x / 2x atlas variant，并按 `framebuffer scale × user scale` 选择密度档。125% / 150% 用户缩放不会
+  再把 1x 图标放大采样；几何、字号、颜色和区域视觉族未改变。
+- 自动证据：UI runtime / DGUI / editor widgets / editor surfaces 为 `322/322`；
+  `ctest -R "editor|widgets|manager"` 为 `762/762`；frame graph 与 SDL 定向门为 `206/206`；icon
+  generator `--check` 通过且 pytest 为 `28 passed`；两类边界 checker 无违规，checker pytest
+  `48 passed`；`git diff --check` 通过。
+
+上述关闭的是错误与栅格清晰度实现问题；125% / 150% 的最终肉眼清晰度以及五个 PM modal、Unsaved
+Changes 三分支仍保留为用户人工验收，不以自动门冒充完成。
