@@ -289,7 +289,9 @@ backend 边界。
 mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有效 `WindowId` 进入 public
 `Event`；unknown/stale/retired native target 只做有界诊断并丢弃。process `Quit` 的 typed ID 无效，且
 只有 process `Quit` 设置 `Platform::ShouldQuit()`；`WindowClose` 只产生 targeted event，由上层 owner
-决定 primary/auxiliary close policy。
+决定 primary/auxiliary close policy。SDL 明确允许 mouse motion/button/wheel 的 `windowID` 在没有 mouse
+focus 时为零；这类 unowned pointer event 没有合法 Duct target，Platform 直接丢弃且不把正常的无焦点
+输入升级为 poll failure。其它 targeted event 的零 ID 仍返回包含 SDL event type 的显式错误。
 
 多窗口 lifecycle facts 同样经过 registry：`WindowMoved` 携 virtual-desktop logical position（负值合法），
 `WindowPointerEnter` / `WindowPointerLeave`、`WindowMinimized` / `WindowRestored` 携 typed target。它们从
@@ -907,7 +909,7 @@ EventQueue (固定大小 ring buffer):
 
 | source / consumer | 当前真实路径 | WindowId 政策 | M1 边界裁决 |
 |---|---|---|---|
-| SDL close/resize/focus/key/mouse/text | `sdl3_event_converter.cpp` 在 registry resolve 后构造 `Event` | process Quit 之外必须是 live typed target | Platform boundary 已闭合 |
+| SDL close/resize/focus/key/mouse/text | `sdl3_event_converter.cpp` 在 registry resolve 后构造 `Event` | process Quit 之外必须是 live typed target；SDL 允许的零-ID unowned pointer event 在 pump 边界丢弃 | Platform boundary 已闭合 |
 | Win32 / generic interactive resize | native/custom signal 先携 SDL window ID 回到 `Platform::PollEvents()`，再走同一 registry | begin/end 也必须 targeted | Platform boundary 已闭合 |
 | `Window::RequestClose()` | 只向 SDL queue 注入该 lease 的 native close request；converter 再生成 typed close | 不直接设置 process quit | Platform boundary 已闭合 |
 | `Platform::ShouldQuit()` | 只在 `SDL_EVENT_QUIT` 后为 true | `WindowClose` 永不修改 | Platform boundary 已闭合 |
@@ -1130,10 +1132,12 @@ Result<void> ConvertEvent(const SDL_Event& sdlEvent,
 // SDL_EVENT_TEXT_INPUT  → 1..N TextInput events (split on code-point boundary)
 // SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED → 1 event if scale != 0.0f, else Err
 // targeted event 缺 resolved WindowId 或 native ID 与 context 不一致 → Err；converter 不自行查 registry。
+// SDL 明确允许的零-ID mouse motion/button/wheel 在 PollEvents 进入 converter 前作为 unowned input 丢弃。
 
 // ── Platform::PollEvents()（platform.h）────────────────────────────
 Result<void> PollEvents();
-// 转换器 Err 和 event queue overflow 均作为显式 Err 返回，不再 warn-and-drop。
+// 转换器 Err 和 event queue overflow 均作为显式 Err 返回；Platform 不重复记录同一错误，
+// post-ready Application owner 统一记录一次并决定继续运行。
 // 只有 process Quit 设置 Platform::ShouldQuit()；WindowClose 只产生 targeted event。
 // unknown/stale/retired SDL window target 做有界 diagnostic 后丢弃，不广播、不退出。
 

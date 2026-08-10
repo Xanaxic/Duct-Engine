@@ -637,8 +637,7 @@ auto Platform::SetPointerCapture(std::optional<WindowId> windowId)
 #if defined(_WIN32)
     auto hoveredWindow = detail::GetWin32HoveredSdlWindow();
     if (hoveredWindow.IsErr()) {
-        return Result<PointerCaptureUpdateOutcome>::Err(
-            std::move(hoveredWindow).TakeError());
+        return Result<PointerCaptureUpdateOutcome>::Err(std::move(hoveredWindow).TakeError());
     }
     SDL_Window* pointerFocus = hoveredWindow.Unwrap().value_or(nullptr);
 #else
@@ -879,9 +878,8 @@ auto Platform::PollEvents() -> Result<void> {
     const auto rememberError = [&](const Error& error, const char* operation) {
         if (!hadError) {
             hadError = true;
-            firstError = std::string(error.Message());
+            firstError = std::string(operation) + ": " + std::string(error.Message());
         }
-        DUCT_LOG_WARN(kLogCategory, "%s: %s", operation, std::string(error.Message()).c_str());
     };
 
     const auto resolveWindowContext =
@@ -889,7 +887,9 @@ auto Platform::PollEvents() -> Result<void> {
             SDL_WindowID sdlId) -> Result<std::optional<sdl3::SdlEventWindowContext>> {
         if (sdlId == 0) {
             return Result<std::optional<sdl3::SdlEventWindowContext>>::Err(
-                ErrorCode::InvalidData, "Targeted SDL event has a zero window ID",
+                ErrorCode::InvalidData,
+                "Targeted SDL event has a zero window ID: " +
+                    std::string(sdl3::SdlEventTypeName(sourceEvent.type)),
                 duct::ErrorSubsystem::Platform);
         }
 
@@ -964,6 +964,12 @@ auto Platform::PollEvents() -> Result<void> {
         converted.clear();
         Result<void> convertResult = Result<void>::Ok();
         const bool customResizeEvent = sdlEvent.type == impl_->interactiveResizeEventType_;
+        if (!customResizeEvent && sdl3::IsUnownedPointerEvent(sdlEvent)) {
+            // SDL documents pointer windowID as "the window with mouse focus, if any". There is
+            // no typed Duct target to receive this event, so discard it without degrading the
+            // whole poll or manufacturing a primary-window route.
+            continue;
+        }
         const SDL_WindowID nativeWindowId =
             customResizeEvent ? sdlEvent.user.windowID : sdl3::NativeWindowIdForEvent(sdlEvent);
         sdl3::SdlEventWindowContext windowContext{};
@@ -1108,12 +1114,7 @@ auto Platform::PollEvents() -> Result<void> {
 
             auto pushResult = impl_->eventQueue_.PushCoalescing(event);
             if (pushResult.IsErr()) {
-                if (!hadError) {
-                    hadError = true;
-                    firstError = std::string(pushResult.GetError().Message());
-                }
-                DUCT_LOG_WARN(log::Category{"Platform"}, "Event queue overflow: %s",
-                              std::string(pushResult.GetError().Message()).c_str());
+                rememberError(pushResult.GetError(), "Event queue overflow");
                 queueFull = true;
                 break;
             }

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <string>
 
 namespace duct::platform::sdl3 {
 
@@ -239,6 +240,47 @@ auto NativeWindowIdForEvent(const SDL_Event& sdlEvent) noexcept -> SDL_WindowID 
     return 0;
 }
 
+auto IsUnownedPointerEvent(const SDL_Event& sdlEvent) noexcept -> bool {
+    const auto source = WindowIdSourceForEvent(sdlEvent.type);
+    const bool pointerSource = source == SdlWindowIdSource::Motion ||
+                               source == SdlWindowIdSource::Button ||
+                               source == SdlWindowIdSource::Wheel;
+    return pointerSource && NativeWindowIdForEvent(sdlEvent) == 0;
+}
+
+auto SdlEventTypeName(Uint32 type) noexcept -> const char* {
+    switch (type) {
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        return "window-close-requested";
+    case SDL_EVENT_WINDOW_MOVED:
+        return "window-moved";
+    case SDL_EVENT_WINDOW_RESIZED:
+        return "window-resized";
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        return "window-pixel-size-changed";
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        return "window-focus-gained";
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        return "window-focus-lost";
+    case SDL_EVENT_MOUSE_MOTION:
+        return "mouse-motion";
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        return "mouse-button-down";
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        return "mouse-button-up";
+    case SDL_EVENT_MOUSE_WHEEL:
+        return "mouse-wheel";
+    case SDL_EVENT_KEY_DOWN:
+        return "key-down";
+    case SDL_EVENT_KEY_UP:
+        return "key-up";
+    case SDL_EVENT_TEXT_INPUT:
+        return "text-input";
+    default:
+        return "other";
+    }
+}
+
 auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& windowContext,
                   std::vector<Event>& outEvents) -> Result<void> {
     const SDL_WindowID eventNativeId = NativeWindowIdForEvent(sdlEvent);
@@ -246,7 +288,8 @@ auto ConvertEvent(const SDL_Event& sdlEvent, const SdlEventWindowContext& window
         (eventNativeId == 0 || !windowContext.id.IsValid() ||
          windowContext.nativeId != eventNativeId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SDL targeted event does not match its resolved window context",
+                                 "SDL targeted event does not match its resolved window context: " +
+                                     std::string(SdlEventTypeName(sdlEvent.type)),
                                  duct::ErrorSubsystem::Platform);
     }
 

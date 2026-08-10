@@ -412,7 +412,8 @@ TEST(SdlPlatformWindowRegistry, CrossWindowCaptureDefersNonForegroundWindow) {
     auto capture = platform.SetPointerCapture(window.Id());
     if (capabilities.Unwrap().crossWindowPointerCapture) {
         ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
-        EXPECT_EQ(capture.Unwrap(), duct::platform::PointerCaptureUpdateOutcome::DeferredFocusChanged);
+        EXPECT_EQ(capture.Unwrap(),
+                  duct::platform::PointerCaptureUpdateOutcome::DeferredFocusChanged);
         EXPECT_TRUE(platform.SetPointerCapture(std::nullopt).IsOk());
     } else {
         ASSERT_TRUE(capture.IsErr());
@@ -943,6 +944,28 @@ TEST(SdlPlatformWindowRegistry, OutOfOrderParentLeaseDestructionKeepsChildNative
     auto visible = child.IsVisible();
     ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
     EXPECT_FALSE(visible.Unwrap());
+}
+
+TEST(SdlPlatformWindowRegistry, UnownedPointerMotionDoesNotDegradeEventPolling) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL platform";
+    }
+    auto initialPoll = platform->PollEvents();
+    ASSERT_TRUE(initialPoll.IsOk()) << initialPoll.GetError().Message();
+
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.timestamp = SDL_GetTicksNS();
+    motion.motion.windowID = 0;
+    motion.motion.x = 12.0F;
+    motion.motion.y = 18.0F;
+    ASSERT_TRUE(SDL_PushEvent(&motion));
+
+    auto poll = platform->PollEvents();
+
+    ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
+    EXPECT_EQ(std::ranges::count(platform->GetEvents(), EventType::MouseMove, &Event::type), 0);
 }
 
 TEST(SdlPlatformWindowRegistry, TwoLiveWindowsHaveDistinctTypedIdentitiesAndMoveKeepsLease) {
