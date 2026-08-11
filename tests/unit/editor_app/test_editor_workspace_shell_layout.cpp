@@ -34,6 +34,53 @@ void ExpectSameRect(const dgui::DguiRect& left, const dgui::DguiRect& right) {
     EXPECT_FLOAT_EQ(left.max.y, right.max.y);
 }
 
+[[nodiscard]] auto SplitterPresentationLayout() -> EditorWorkspaceShellLayout {
+    return {
+        .panelSplitter = {{700.0F, 0.0F}, {704.0F, 800.0F}},
+        .utilitySplitter = {{0.0F, 500.0F}, {700.0F, 504.0F}},
+    };
+}
+
+TEST(EditorWorkspaceShellSplitterPresentation, RestDoesNotEmphasizeEitherSplitter) {
+    const auto presentation = ResolveEditorWorkspaceShellSplitterPresentation(
+        SplitterPresentationLayout(), {}, {100.0F, 100.0F}, true);
+
+    EXPECT_EQ(presentation, EditorWorkspaceShellSplitterPresentation::None);
+}
+
+TEST(EditorWorkspaceShellSplitterPresentation, DisabledInteractionSuppressesPresentation) {
+    const auto hovered = ResolveEditorWorkspaceShellSplitterPresentation(
+        SplitterPresentationLayout(), {}, {702.0F, 200.0F}, false);
+    const auto active = ResolveEditorWorkspaceShellSplitterPresentation(
+        SplitterPresentationLayout(), {EditorWorkspaceShellSplitter::Panels}, {702.0F, 200.0F},
+        false);
+
+    EXPECT_EQ(hovered, EditorWorkspaceShellSplitterPresentation::None);
+    EXPECT_EQ(active, EditorWorkspaceShellSplitterPresentation::None);
+}
+
+TEST(EditorWorkspaceShellSplitterPresentation, HoverIdentifiesEachSplitterOrientation) {
+    const auto panels = ResolveEditorWorkspaceShellSplitterPresentation(
+        SplitterPresentationLayout(), {}, {702.0F, 200.0F}, true);
+    const auto utilities = ResolveEditorWorkspaceShellSplitterPresentation(
+        SplitterPresentationLayout(), {}, {200.0F, 502.0F}, true);
+
+    EXPECT_EQ(panels, EditorWorkspaceShellSplitterPresentation::PanelsHovered);
+    EXPECT_EQ(utilities, EditorWorkspaceShellSplitterPresentation::UtilitiesHovered);
+}
+
+TEST(EditorWorkspaceShellSplitterPresentation, ActiveCapturePersistsOutsideTheHitRect) {
+    const auto panels = ResolveEditorWorkspaceShellSplitterPresentation(
+        SplitterPresentationLayout(), {EditorWorkspaceShellSplitter::Panels}, {100.0F, 100.0F},
+        true);
+    const auto utilities = ResolveEditorWorkspaceShellSplitterPresentation(
+        SplitterPresentationLayout(), {EditorWorkspaceShellSplitter::Utilities}, {100.0F, 100.0F},
+        true);
+
+    EXPECT_EQ(panels, EditorWorkspaceShellSplitterPresentation::PanelsActive);
+    EXPECT_EQ(utilities, EditorWorkspaceShellSplitterPresentation::UtilitiesActive);
+}
+
 TEST(EditorWorkspaceShellLayout, NestsUtilitiesBelowTheCompleteLeftWorkArea) {
     const EditorWorkspaceShellLayoutRequest request{
         .rect = {.min = {0.0F, 0.0F}, .max = {1'920.0F, 1'000.0F}},

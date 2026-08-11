@@ -99,6 +99,30 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 - 勾选状态只投影当前 finalized 产品状态，不作为 native toggle 真值；
 - disabled 行不提交 intent，仍使用稳定的菜单行几何。
 
+## Workspace 外层 Splitter
+
+Scene Workspace 的 Panels 与 Utilities 外层 splitter 由产品 Workspace Shell 拥有，不是
+DGUI dock tree 内部 splitter。它只调整 region 外层 remembered extent，不改变 region topology。
+
+### 视觉合同
+
+- splitter 分配 `4` logical px 命中区域，该区域在 rest 状态不绘制常驻 surface，继续露出
+  Workspace 的 `SurfaceCanvas` backdrop；
+- pointer hover 时只在命中区域中心绘制 `1` logical px 的 `BorderStrong` 中性灰线；
+- pointer 按下并持续拖动时，中心线使用 `Accent`，宽度增加为 `2` logical px；
+- Panels splitter 为垂直线，使用 East-West resize cursor；Utilities splitter 为水平线，使用
+  North-South resize cursor；
+- 命中区域、反馈线宽与所有坐标随用户 UI Scale 等比缩放；不得为了扩大命中范围侵入相邻 Pane；
+- 不改变 Pane 背景、边框、tab、tag、dock target 或 native dock splitter 视觉。
+
+### 交互合同
+
+- hover 只改变临时 presentation 和 cursor，不提交产品状态；
+- pointer press 捕获对应 splitter，drag 期间即使 pointer 离开命中区域也保持 active 橙色反馈和
+  resize cursor；
+- pointer release 结束 capture；remembered extent 仍通过当前 finalized Workspace Shell 状态提交；
+- splitter 不 materialize、产品 interaction disabled 或 region 无面积时，不绘制反馈也不请求 cursor。
+
 ## Editor Global Toolbar 临时 Settings 入口
 
 Editor Global Toolbar 的 UI Scale 不是普通下拉选择框。当前 Settings 窗口尚未实现，因此使用

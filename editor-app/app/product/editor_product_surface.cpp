@@ -507,7 +507,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
             .unavailableReason = palette.textMuted,
             .accessoryHover = palette.raisedHover,
             .accessoryText = palette.text,
-            .accessoryTextMuted = palette.textMuted};
+            .accessoryTextMuted = palette.textMuted,
+            .splitterHover = palette.borderStrong,
+            .splitterActive = palette.accent};
 }
 
 [[nodiscard]] auto BuildStatusBarStyle(const ProductPalette& palette) noexcept

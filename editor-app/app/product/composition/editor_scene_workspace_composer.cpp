@@ -22,11 +22,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto Contains(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept -> bool {
-    return point.x >= rect.min.x && point.x <= rect.max.x && point.y >= rect.min.y &&
-           point.y <= rect.max.y;
-}
-
 [[nodiscard]] auto HasArea(const dgui::DguiRect& rect) noexcept -> bool {
     return rect.Width() > 0.0F && rect.Height() > 0.0F;
 }
@@ -367,13 +362,14 @@ auto ComposeEditorSceneWorkspace(const EditorSceneWorkspaceCompositionDesc& desc
                                                   .collapsedUtilityHeight = collapsedHeight});
     };
     DUCT_TRY_ASSIGN(auto layout, resolveLayout(result.shellState));
+    auto splitterPresentation = ResolveEditorWorkspaceShellSplitterPresentation(
+        layout, result.shellInteraction, desc.input.pointerPosition, desc.interactionEnabled);
 
     if (desc.interactionEnabled && desc.input.primaryPointerPressed) {
-        if (HasArea(layout.panelSplitter) &&
-            Contains(layout.panelSplitter, desc.input.pointerPosition)) {
+        if (splitterPresentation == EditorWorkspaceShellSplitterPresentation::PanelsHovered) {
             result.shellInteraction.activeSplitter = EditorWorkspaceShellSplitter::Panels;
-        } else if (HasArea(layout.utilitySplitter) &&
-                   Contains(layout.utilitySplitter, desc.input.pointerPosition)) {
+        } else if (splitterPresentation ==
+                   EditorWorkspaceShellSplitterPresentation::UtilitiesHovered) {
             result.shellInteraction.activeSplitter = EditorWorkspaceShellSplitter::Utilities;
         }
     }
@@ -392,15 +388,43 @@ auto ComposeEditorSceneWorkspace(const EditorSceneWorkspaceCompositionDesc& desc
     if (desc.input.primaryPointerReleased) {
         result.shellInteraction.activeSplitter = EditorWorkspaceShellSplitter::None;
     }
+    splitterPresentation = ResolveEditorWorkspaceShellSplitterPresentation(
+        layout, result.shellInteraction, desc.input.pointerPosition, desc.interactionEnabled);
 
     DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(*desc.frame));
-    if (HasArea(layout.panelSplitter)) {
-        DUCT_TRY(canvas.AddRectFilled(layout.panelSplitter.min, layout.panelSplitter.max,
-                                      desc.style.accessoryHover));
-    }
-    if (HasArea(layout.utilitySplitter)) {
-        DUCT_TRY(canvas.AddRectFilled(layout.utilitySplitter.min, layout.utilitySplitter.max,
-                                      desc.style.accessoryHover));
+    const auto drawPanelSplitter = [&](dgui::DguiColor color, float thickness) -> Result<void> {
+        const float centerX = (layout.panelSplitter.min.x + layout.panelSplitter.max.x) * 0.5F;
+        return canvas.AddLine({.x = centerX, .y = layout.panelSplitter.min.y},
+                              {.x = centerX, .y = layout.panelSplitter.max.y}, color, thickness);
+    };
+    const auto drawUtilitySplitter = [&](dgui::DguiColor color, float thickness) -> Result<void> {
+        const float centerY = (layout.utilitySplitter.min.y + layout.utilitySplitter.max.y) * 0.5F;
+        return canvas.AddLine({.x = layout.utilitySplitter.min.x, .y = centerY},
+                              {.x = layout.utilitySplitter.max.x, .y = centerY}, color, thickness);
+    };
+    switch (splitterPresentation) {
+    case EditorWorkspaceShellSplitterPresentation::None:
+        break;
+    case EditorWorkspaceShellSplitterPresentation::PanelsHovered:
+        DUCT_TRY(dgui::SetPointerCursorShape(desc.frame->Context(),
+                                             dgui::DguiPointerCursorShape::ResizeEastWest));
+        DUCT_TRY(drawPanelSplitter(desc.style.splitterHover, 1.0F * desc.uiScale));
+        break;
+    case EditorWorkspaceShellSplitterPresentation::PanelsActive:
+        DUCT_TRY(dgui::SetPointerCursorShape(desc.frame->Context(),
+                                             dgui::DguiPointerCursorShape::ResizeEastWest));
+        DUCT_TRY(drawPanelSplitter(desc.style.splitterActive, 2.0F * desc.uiScale));
+        break;
+    case EditorWorkspaceShellSplitterPresentation::UtilitiesHovered:
+        DUCT_TRY(dgui::SetPointerCursorShape(desc.frame->Context(),
+                                             dgui::DguiPointerCursorShape::ResizeNorthSouth));
+        DUCT_TRY(drawUtilitySplitter(desc.style.splitterHover, 1.0F * desc.uiScale));
+        break;
+    case EditorWorkspaceShellSplitterPresentation::UtilitiesActive:
+        DUCT_TRY(dgui::SetPointerCursorShape(desc.frame->Context(),
+                                             dgui::DguiPointerCursorShape::ResizeNorthSouth));
+        DUCT_TRY(drawUtilitySplitter(desc.style.splitterActive, 2.0F * desc.uiScale));
+        break;
     }
     if (HasArea(layout.toolRail)) {
         DUCT_TRY_ASSIGN(auto foreground,

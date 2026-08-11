@@ -40,6 +40,8 @@ struct EditorSceneWorkspaceComposerStyle {
     dgui::DguiColor accessoryHover = 0;
     dgui::DguiColor accessoryText = 0;
     dgui::DguiColor accessoryTextMuted = 0;
+    dgui::DguiColor splitterHover = 0;
+    dgui::DguiColor splitterActive = 0;
 };
 
 struct EditorSceneWorkspaceCompositionDesc {

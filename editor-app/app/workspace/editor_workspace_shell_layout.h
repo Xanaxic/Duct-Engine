@@ -38,8 +38,20 @@ struct EditorWorkspaceShellLayout {
     dgui::DguiRect utilitySplitter{};
 };
 
+enum class EditorWorkspaceShellSplitterPresentation : std::uint8_t {
+    None,
+    PanelsHovered,
+    PanelsActive,
+    UtilitiesHovered,
+    UtilitiesActive,
+};
+
 [[nodiscard]] auto
 ResolveEditorWorkspaceShellLayout(const EditorWorkspaceShellLayoutRequest& request)
     -> Result<EditorWorkspaceShellLayout>;
+[[nodiscard]] auto ResolveEditorWorkspaceShellSplitterPresentation(
+    const EditorWorkspaceShellLayout& layout, EditorWorkspaceShellInteractionState interaction,
+    dgui::DguiVec2 pointerPosition, bool interactionEnabled) noexcept
+    -> EditorWorkspaceShellSplitterPresentation;
 
 } // namespace duct::editor
