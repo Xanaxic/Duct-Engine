@@ -38,6 +38,7 @@
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_status_bar_surface.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
+#include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -74,6 +75,8 @@ constexpr float kContextToolbarTopGap = 1.0F;
 constexpr float kContextToolbarHeight = 31.0F;
 constexpr float kContextToolbarBottomGap = 2.0F;
 constexpr float kStatusBarHeight = 22.0F;
+constexpr float kPrimaryDividerX = 167.0F;
+constexpr float kPrimaryContentX = 177.0F;
 
 enum class ProductWindowAction : std::uint8_t {
     None,
@@ -125,11 +128,22 @@ struct ProductPalette {
 };
 
 struct ProductChromeGeometry {
-    dgui::DguiRect mainMenu{};
+    dgui::DguiRect brand{};
+    dgui::DguiRect menus{};
+    dgui::DguiRect document{};
     dgui::DguiRect project{};
     dgui::DguiRect minimize{};
     dgui::DguiRect maximize{};
     dgui::DguiRect close{};
+};
+
+struct ProductChromeInteractions {
+    dgui::DguiHitTargetResult project{};
+    dgui::DguiHitTargetResult minimize{};
+    dgui::DguiHitTargetResult maximize{};
+    dgui::DguiHitTargetResult close{};
+    dgui::DguiHitTargetResult windowMenu{};
+    dgui::DguiRect windowMenuRect{};
 };
 
 struct ProductUiState {
@@ -510,21 +524,28 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
             .error = palette.error};
 }
 
-[[nodiscard]] auto BuildChromeGeometry(float width, float titleHeight, float uiScale) noexcept
+[[nodiscard]] auto BuildChromeGeometry(float width, float uiScale) noexcept
     -> ProductChromeGeometry {
-    const float buttonWidth = std::min(46.0F * uiScale, width * 0.25F);
-    const float closeX = std::max(0.0F, width - buttonWidth);
-    const float maximizeX = std::max(0.0F, closeX - buttonWidth);
-    const float minimizeX = std::max(0.0F, maximizeX - buttonWidth);
-    const float projectWidth = std::min(160.0F * uiScale, minimizeX);
-    const float projectX = minimizeX - projectWidth;
-    const float menuWidth = std::min(112.0F * uiScale, projectX);
-    const float menuHeight = std::min(24.0F * uiScale, titleHeight);
-    return {.mainMenu = {.min = {0.0F, 0.0F}, .max = {menuWidth, menuHeight}},
-            .project = {.min = {projectX, 0.0F}, .max = {minimizeX, titleHeight}},
-            .minimize = {.min = {minimizeX, 0.0F}, .max = {maximizeX, titleHeight}},
-            .maximize = {.min = {maximizeX, 0.0F}, .max = {closeX, titleHeight}},
-            .close = {.min = {closeX, 0.0F}, .max = {width, titleHeight}}};
+    const float buttonWidth = 46.0F * uiScale;
+    const float closeX = width - buttonWidth;
+    const float maximizeX = closeX - buttonWidth;
+    const float minimizeX = maximizeX - buttonWidth;
+    const float projectX = minimizeX - 168.0F * uiScale;
+    const float documentWidth = 360.0F * uiScale;
+    const float documentX = (width - documentWidth) * 0.5F;
+    return {
+        .brand = {.min = {0.0F, 0.0F},
+                  .max = {kPrimaryDividerX * uiScale, kTitleBarHeight * uiScale}},
+        .menus = {.min = {kPrimaryDividerX * uiScale, 0.0F},
+                  .max = {(kPrimaryDividerX + 324.0F) * uiScale, kTitleBarHeight * uiScale}},
+        .document = {.min = {documentX, 0.0F},
+                     .max = {documentX + documentWidth, kTitleBarHeight * uiScale}},
+        .project = {.min = {projectX, 6.0F * uiScale},
+                    .max = {projectX + 160.0F * uiScale, 38.0F * uiScale}},
+        .minimize = {.min = {minimizeX, 0.0F}, .max = {maximizeX, kTitleBarHeight * uiScale}},
+        .maximize = {.min = {maximizeX, 0.0F}, .max = {closeX, kTitleBarHeight * uiScale}},
+        .close = {.min = {closeX, 0.0F}, .max = {width, kTitleBarHeight * uiScale}},
+    };
 }
 
 [[nodiscard]] auto ToChromeRect(const dgui::DguiRect& rect) noexcept -> platform::WindowChromeRect {
@@ -542,100 +563,179 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
 }
 
 [[nodiscard]] auto SubmitChromeHitTest(platform::Window& window, EditorChromeController& chrome,
-                                       float width, float titleHeight,
-                                       const ProductChromeGeometry& geometry, float uiScale)
-    -> Result<void> {
+                                       float width, const ProductChromeGeometry& geometry,
+                                       float uiScale) -> Result<void> {
     if (chrome.ChromeMode() != platform::WindowChromeMode::CustomEditorChrome) {
         return Result<void>::Ok();
     }
-    const float resize = std::min(6.0F * uiScale, width * 0.5F);
+    const float resize = 6.0F * uiScale;
     platform::WindowHitTestProvider provider;
-    provider.fallbackTitleBarHeight = static_cast<std::int32_t>(std::round(titleHeight));
+    provider.fallbackTitleBarHeight =
+        static_cast<std::int32_t>(std::round(kTitleBarHeight * uiScale));
     provider.fallbackResizeBorder = static_cast<std::int32_t>(resize);
     provider.maximizeButtonPaintPolicy = platform::WindowMaximizeButtonPaintPolicy::ClientDrawn;
+    provider.regions.reserve(12);
+    AddHitRegion(provider, platform::WindowHitTestRegion::ResizeTopLeft,
+                 {.min = {0.0F, 0.0F}, .max = {resize, resize}});
+    AddHitRegion(provider, platform::WindowHitTestRegion::ResizeTopRight,
+                 {.min = {width - resize, 0.0F}, .max = {width, resize}});
     AddHitRegion(provider, platform::WindowHitTestRegion::ResizeTop,
-                 {.min = {resize, 0.0F}, .max = {std::max(resize, width - resize), resize}});
-    AddHitRegion(provider, platform::WindowHitTestRegion::Client, geometry.mainMenu);
+                 {.min = {resize, 0.0F}, .max = {width - resize, resize}});
+    AddHitRegion(provider, platform::WindowHitTestRegion::Client, geometry.brand);
+    AddHitRegion(provider, platform::WindowHitTestRegion::Client, geometry.menus);
     AddHitRegion(provider, platform::WindowHitTestRegion::Client, geometry.project);
     AddHitRegion(provider, platform::WindowHitTestRegion::Client, geometry.minimize);
     AddHitRegion(provider, platform::WindowHitTestRegion::MaximizeButton, geometry.maximize);
     AddHitRegion(provider, platform::WindowHitTestRegion::Client, geometry.close);
     AddHitRegion(provider, platform::WindowHitTestRegion::Caption,
-                 {.min = {0.0F, resize}, .max = {width, titleHeight}});
+                 {.min = {0.0F, resize}, .max = {width, kTitleBarHeight * uiScale}});
     return chrome.SubmitHitTestProvider(window, std::move(provider));
 }
 
-[[nodiscard]] auto Hit(dgui::DguiCanvas& canvas, std::string_view id, const dgui::DguiRect& rect,
-                       bool enabled) -> Result<dgui::DguiHitTargetResult> {
-    if (!HasArea(rect)) {
-        return Result<dgui::DguiHitTargetResult>::Ok({});
-    }
-    return canvas.HitTarget({.id = {.value = id}, .rect = rect, .disabled = !enabled});
+[[nodiscard]] auto DrawCenteredText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
+                                    const dgui::DguiRect& rect, std::string_view text,
+                                    dgui::DguiColor color) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, text));
+    return canvas.AddText(font, font.sizePx,
+                          {.x = rect.min.x + (rect.Width() - size.x) * 0.5F,
+                           .y = rect.min.y + (rect.Height() - size.y) * 0.5F},
+                          color, text);
 }
 
-[[nodiscard]] auto DrawChrome(dgui::DguiCanvas& canvas, const ProductChromeGeometry& geometry,
-                              const ProductPalette& palette,
-                              const EditorProductTypography& typography,
-                              std::string_view documentName, std::string_view projectName,
-                              bool maximized, float uiScale, bool interactionEnabled)
-    -> Result<ProductWindowAction> {
-    DUCT_TRY_ASSIGN(auto project,
-                    Hit(canvas, "editor.chrome.project", geometry.project, interactionEnabled));
-    DUCT_TRY_ASSIGN(auto minimize,
-                    Hit(canvas, "editor.chrome.minimize", geometry.minimize, interactionEnabled));
-    DUCT_TRY_ASSIGN(auto maximize,
-                    Hit(canvas, "editor.chrome.maximize", geometry.maximize, interactionEnabled));
-    DUCT_TRY_ASSIGN(auto close,
-                    Hit(canvas, "editor.chrome.close", geometry.close, interactionEnabled));
-    if (project.hovered) {
-        DUCT_TRY(
-            canvas.AddRectFilled(geometry.project.min, geometry.project.max, palette.controlHover));
+[[nodiscard]] auto DrawLeftText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
+                                const dgui::DguiRect& rect, std::string_view text,
+                                dgui::DguiColor color, float inset) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, text));
+    return canvas.AddText(
+        font, font.sizePx,
+        {.x = rect.min.x + inset, .y = rect.min.y + (rect.Height() - size.y) * 0.5F}, color, text);
+}
+
+[[nodiscard]] auto ResolveChromeInteractions(dgui::DguiCanvas& canvas,
+                                             const ProductChromeGeometry& geometry,
+                                             const EditorProductTypography& typography,
+                                             float uiScale, bool interactionEnabled)
+    -> Result<ProductChromeInteractions> {
+    ProductChromeInteractions result{};
+    struct Target {
+        std::string_view id;
+        const dgui::DguiRect* rect = nullptr;
+        dgui::DguiHitTargetResult* output = nullptr;
+    };
+    const std::array targets{
+        Target{"editor.chrome.project", &geometry.project, &result.project},
+        Target{"editor.chrome.minimize", &geometry.minimize, &result.minimize},
+        Target{"editor.chrome.maximize", &geometry.maximize, &result.maximize},
+        Target{"editor.chrome.close", &geometry.close, &result.close},
+    };
+    for (const auto& target : targets) {
+        DUCT_TRY_ASSIGN(*target.output, canvas.HitTarget({.id = {.value = target.id},
+                                                          .rect = *target.rect,
+                                                          .disabled = !interactionEnabled}));
     }
-    if (minimize.hovered) {
+
+    constexpr std::string_view kMenuPrefix =
+        "File   Edit   Create   Scene   Build   Debug   Tools   ";
+    constexpr std::string_view kWindowLabel = "Window";
+    DUCT_TRY_ASSIGN(auto prefixSize, canvas.MeasureText(typography.panelTitle,
+                                                        typography.panelTitle.sizePx, kMenuPrefix));
+    DUCT_TRY_ASSIGN(auto labelSize, canvas.MeasureText(typography.panelTitle,
+                                                       typography.panelTitle.sizePx, kWindowLabel));
+    const float menuStart = kPrimaryContentX * uiScale;
+    result.windowMenuRect = {
+        .min = {.x = menuStart + prefixSize.x, .y = geometry.menus.min.y},
+        .max = {.x = menuStart + prefixSize.x + labelSize.x, .y = geometry.menus.max.y},
+    };
+    DUCT_TRY_ASSIGN(result.windowMenu,
+                    canvas.HitTarget({.id = {.value = "editor.chrome.menu.window"},
+                                      .rect = result.windowMenuRect,
+                                      .disabled = !interactionEnabled}));
+    return Result<ProductChromeInteractions>::Ok(result);
+}
+
+[[nodiscard]] auto
+DrawProductChrome(dgui::DguiCanvas& canvas, const ProductChromeGeometry& geometry,
+                  const ProductChromeInteractions& interaction, const ProductPalette& palette,
+                  const EditorProductTypography& typography, std::string_view documentLabel,
+                  std::string_view projectLabel, bool maximized, float uiScale)
+    -> Result<ProductWindowAction> {
+    DUCT_TRY(canvas.AddRectFilled({0.0F, 0.0F}, {geometry.close.max.x, kTitleBarHeight * uiScale},
+                                  palette.chrome));
+    if (interaction.project.hovered) {
+        DUCT_TRY(canvas.AddRectFilled(geometry.project.min, geometry.project.max,
+                                      palette.controlHover, 1.5F * uiScale));
+    } else {
+        DUCT_TRY(canvas.AddRectFilled(geometry.project.min, geometry.project.max, palette.control,
+                                      1.5F * uiScale));
+    }
+    DUCT_TRY(canvas.AddRect(geometry.project.min, geometry.project.max,
+                            WithAlpha(palette.border, 170), 1.5F * uiScale));
+
+    if (interaction.minimize.hovered) {
         DUCT_TRY(canvas.AddRectFilled(geometry.minimize.min, geometry.minimize.max,
                                       palette.controlHover));
     }
-    if (maximize.hovered) {
+    if (interaction.maximize.hovered) {
         DUCT_TRY(canvas.AddRectFilled(geometry.maximize.min, geometry.maximize.max,
                                       palette.controlHover));
     }
-    if (close.hovered) {
+    if (interaction.close.hovered) {
         DUCT_TRY(canvas.AddRectFilled(geometry.close.min, geometry.close.max, palette.dangerHover));
     }
-    if (HasArea(geometry.project)) {
-        const std::string label = std::string(projectName) + "  |  " + std::string(documentName);
-        DUCT_TRY_ASSIGN(auto elided, canvas.ElideText(typography.panelTitle, label,
-                                                      geometry.project.Width() - 12.0F * uiScale,
-                                                      dgui::DguiTextElideMode::Middle));
-        DUCT_TRY(canvas.AddText(typography.panelTitle, typography.panelTitle.sizePx,
-                                {.x = geometry.project.min.x + 6.0F * uiScale,
-                                 .y = geometry.project.min.y + 8.0F * uiScale},
-                                palette.text, elided.text));
-    }
-    const auto drawIcon = [&](ui_theme::EditorIconRole role, const dgui::DguiRect& rect,
-                              dgui::DguiColor color) -> Result<void> {
-        if (!HasArea(rect)) {
-            return Result<void>::Ok();
-        }
-        const float size = std::min({20.0F * uiScale, rect.Width(), rect.Height()});
+
+    DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::DuctLogo, {7.0F * uiScale, 10.0F * uiScale},
+                            {31.0F * uiScale, 34.0F * uiScale}, 0xFFFFFFFFU));
+    DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::DuctEditorWordmark,
+                            {38.0F * uiScale, 13.0F * uiScale}, {158.0F * uiScale, 31.0F * uiScale},
+                            0xFFFFFFFFU));
+    DUCT_TRY(editor_widgets::DrawDuctCompactDivider(
+        canvas, {.orientation = editor_widgets::DuctCompactDividerOrientation::Vertical,
+                 .position = kPrimaryDividerX * uiScale,
+                 .start = 0.0F,
+                 .end = kTitleBarHeight * uiScale,
+                 .baseColor = palette.chrome}));
+    DUCT_TRY(DrawLeftText(canvas, typography.panelTitle, geometry.menus,
+                          "File   Edit   Create   Scene   Build   Debug   Tools   Window   Help",
+                          palette.textSecondary,
+                          kPrimaryContentX * uiScale - geometry.menus.min.x));
+    DUCT_TRY(DrawCenteredText(canvas, typography.chromeTitle, geometry.document, documentLabel,
+                              palette.textSecondary));
+    DUCT_TRY(canvas.AddIcon(
+        ui_theme::EditorIconRole::EditorProject,
+        {geometry.project.min.x + 9.0F * uiScale, geometry.project.min.y + 8.0F * uiScale},
+        {geometry.project.min.x + 25.0F * uiScale, geometry.project.min.y + 24.0F * uiScale},
+        interaction.project.hovered ? palette.accentHigh : palette.accent));
+    DUCT_TRY(DrawLeftText(canvas, typography.panelTitle, geometry.project, projectLabel,
+                          palette.text, 31.0F * uiScale));
+    DUCT_TRY(canvas.AddIcon(
+        ui_theme::EditorIconRole::EditorChevronDown,
+        {geometry.project.max.x - 20.0F * uiScale, geometry.project.min.y + 10.0F * uiScale},
+        {geometry.project.max.x - 8.0F * uiScale, geometry.project.min.y + 22.0F * uiScale},
+        interaction.project.hovered ? palette.text : palette.textSecondary));
+
+    const auto drawWindowIcon = [&](ui_theme::EditorIconRole role, const dgui::DguiRect& rect,
+                                    bool hovered) -> Result<void> {
+        const float size = 20.0F * uiScale;
         const dgui::DguiVec2 min{.x = rect.min.x + (rect.Width() - size) * 0.5F,
                                  .y = rect.min.y + (rect.Height() - size) * 0.5F};
-        return canvas.AddIcon(role, min, {.x = min.x + size, .y = min.y + size}, color);
+        return canvas.AddIcon(role, min, {.x = min.x + size, .y = min.y + size},
+                              hovered ? palette.text : palette.textSecondary);
     };
-    DUCT_TRY(drawIcon(ui_theme::EditorIconRole::ChromeMinimize, geometry.minimize,
-                      palette.textSecondary));
-    DUCT_TRY(drawIcon(maximized ? ui_theme::EditorIconRole::ChromeUnmaximize
-                                : ui_theme::EditorIconRole::ChromeMaximize,
-                      geometry.maximize, palette.textSecondary));
-    DUCT_TRY(
-        drawIcon(ui_theme::EditorIconRole::ChromeClose, geometry.close, palette.textSecondary));
-    if (minimize.pressed) {
+    DUCT_TRY(drawWindowIcon(ui_theme::EditorIconRole::ChromeMinimize, geometry.minimize,
+                            interaction.minimize.hovered));
+    DUCT_TRY(drawWindowIcon(maximized ? ui_theme::EditorIconRole::ChromeUnmaximize
+                                      : ui_theme::EditorIconRole::ChromeMaximize,
+                            geometry.maximize, interaction.maximize.hovered));
+    DUCT_TRY(drawWindowIcon(ui_theme::EditorIconRole::ChromeClose, geometry.close,
+                            interaction.close.hovered));
+
+    if (interaction.minimize.pressed) {
         return Result<ProductWindowAction>::Ok(ProductWindowAction::Minimize);
     }
-    if (maximize.pressed) {
+    if (interaction.maximize.pressed) {
         return Result<ProductWindowAction>::Ok(ProductWindowAction::MaximizeOrRestore);
     }
-    if (close.pressed) {
+    if (interaction.close.pressed) {
         return Result<ProductWindowAction>::Ok(ProductWindowAction::Close);
     }
     return Result<ProductWindowAction>::Ok(ProductWindowAction::None);
@@ -911,9 +1011,9 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
     auto next = std::move(frameData.first);
     auto controls = std::move(frameData.second);
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.dguiFrame->Context()));
-    const auto chromeGeometry = BuildChromeGeometry(width, layout.titleBar.Height(), uiScale);
-    DUCT_TRY(SubmitChromeHitTest(*desc.engine->window, *desc.chrome, width,
-                                 layout.titleBar.Height(), chromeGeometry, uiScale));
+    const auto chromeGeometry = BuildChromeGeometry(width, uiScale);
+    DUCT_TRY(
+        SubmitChromeHitTest(*desc.engine->window, *desc.chrome, width, chromeGeometry, uiScale));
 
     DUCT_TRY_ASSIGN(auto root, dgui::DguiWindowScope::Begin(
                                    *desc.dguiFrame,
@@ -932,8 +1032,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                     .noScrollbar = true,
                                     .noScrollWithMouse = true,
                                     .noWindowPadding = true,
-                                    .noWindowBorder = true,
-                                    .menuBar = true}));
+                                    .noWindowBorder = true}));
     if (!root.IsVisible()) {
         DUCT_TRY(root.End());
         return InvalidState<void>("Primary Editor product surface is not visible");
@@ -951,14 +1050,20 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
         desc.engine->project != nullptr && !desc.engine->project->name.empty()
             ? std::string_view{desc.engine->project->name}
             : std::string_view{"No Project"};
+    DUCT_TRY_ASSIGN(auto chromeInteractions,
+                    ResolveChromeInteractions(canvas, chromeGeometry, desc.style->typography,
+                                              uiScale, desc.interactionEnabled));
     DUCT_TRY_ASSIGN(next.windowAction,
-                    DrawChrome(canvas, chromeGeometry, palette, desc.style->typography,
-                               documentLabel, projectLabel, maximized, uiScale,
-                               desc.interactionEnabled));
+                    DrawProductChrome(canvas, chromeGeometry, chromeInteractions, palette,
+                                      desc.style->typography, documentLabel, projectLabel,
+                                      maximized, uiScale));
     DUCT_TRY_ASSIGN(auto mainMenuModel, ProjectEditorProductMainMenu(impl_->docking));
-    DUCT_TRY_ASSIGN(auto mainMenu,
-                    DrawEditorProductMainMenu(desc.dguiFrame->Context(), mainMenuModel,
-                                              desc.interactionEnabled));
+    DUCT_TRY_ASSIGN(auto mainMenu, DrawEditorProductMainMenu(
+                                       desc.dguiFrame->Context(), mainMenuModel,
+                                       {.triggerRect = chromeInteractions.windowMenuRect,
+                                        .uiScale = uiScale,
+                                        .openRequested = chromeInteractions.windowMenu.pressed,
+                                        .interactionEnabled = desc.interactionEnabled}));
     next.mainMenuIntents = std::move(mainMenu.intents);
 
     if (HasArea(layout.globalToolbar)) {
@@ -1161,6 +1266,8 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                 DUCT_LOG_WARN(kLogCategory,
                               "Pane return anchor was unavailable; restored deterministic preset");
             }
+        } else if (const auto* hide = std::get_if<EditorHidePaneIntent>(&intent)) {
+            DUCT_TRY(impl_->docking.HidePane(hide->pane));
         } else if (std::holds_alternative<EditorResetWorkspaceLayoutIntent>(intent)) {
             DUCT_TRY(impl_->docking.ResetWorkspaceLayout());
             impl_->shellInteraction = {};

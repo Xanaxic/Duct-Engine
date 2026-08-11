@@ -41,7 +41,7 @@ struct DguiScopedDockLayoutRestoreState {
 [[nodiscard]] auto RestoreDguiScopedDockLayout(const DguiScopedDockLayoutBlob& blob)
     -> Result<DguiScopedDockLayoutRestoreState>;
 
-[[nodiscard]] auto ApplyDguiScopedDockLayout(const DguiScopedDockLayoutRestoreState& state)
-    -> Result<void>;
+[[nodiscard]] auto ApplyDguiScopedDockLayouts(
+    std::span<const DguiScopedDockLayoutRestoreState* const> states) -> Result<void>;
 
 } // namespace duct::dgui::detail

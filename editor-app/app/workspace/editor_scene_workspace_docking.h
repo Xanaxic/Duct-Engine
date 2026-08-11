@@ -50,6 +50,7 @@ class EditorSceneWorkspaceDocking final {
                                        dgui::DguiDockTopologySnapshot topology) -> Result<void>;
     [[nodiscard]] auto ClosePane(EditorPaneInstanceId pane,
                                  const dgui::DguiDockTopologySnapshot& topology) -> Result<void>;
+    [[nodiscard]] auto HidePane(EditorPaneInstanceId pane) -> Result<void>;
     [[nodiscard]] auto ShowPane(EditorPaneInstanceId pane) -> Result<EditorShowPaneResult>;
     [[nodiscard]] auto ResetWorkspaceLayout() -> Result<void>;
     [[nodiscard]] auto PendingPaneFocus() const noexcept -> std::optional<EditorPaneInstanceId> {

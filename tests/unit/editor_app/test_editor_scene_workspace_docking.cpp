@@ -119,6 +119,48 @@ TEST(EditorProductMainMenu, ProjectsCatalogNamesAndRuntimeOpenState) {
     EXPECT_EQ(model.Unwrap().utilities[2].title, "Output Log");
 }
 
+TEST(EditorSceneWorkspaceDocking, HidePaneUsesStableInstanceAndIsIdempotent) {
+    auto docking = MakeDocking();
+    auto output = docking.Pane(EditorPaneKind::OutputLog);
+    ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
+    const auto instance = output.Unwrap().get().id;
+    const auto dockPane = output.Unwrap().get().dockPane;
+    const auto beforeRevision = docking.TopologyRevision(EditorDockRegion::Utilities).Unwrap();
+
+    auto hidden = docking.HidePane(instance);
+    ASSERT_TRUE(hidden.IsOk()) << hidden.GetError().Message();
+    output = docking.Pane(EditorPaneKind::OutputLog);
+    ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
+    EXPECT_EQ(output.Unwrap().get().id, instance);
+    EXPECT_EQ(output.Unwrap().get().dockPane, dockPane);
+    EXPECT_FALSE(output.Unwrap().get().open);
+    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Utilities).Unwrap(), beforeRevision + 1U);
+
+    hidden = docking.HidePane(instance);
+    ASSERT_TRUE(hidden.IsOk()) << hidden.GetError().Message();
+    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Utilities).Unwrap(), beforeRevision + 1U);
+
+    auto shown = docking.ShowPane(instance);
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    output = docking.Pane(EditorPaneKind::OutputLog);
+    ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
+    EXPECT_EQ(output.Unwrap().get().id, instance);
+    EXPECT_EQ(output.Unwrap().get().dockPane, dockPane);
+    EXPECT_TRUE(output.Unwrap().get().open);
+}
+
+TEST(EditorSceneWorkspaceDocking, RequiredViewportCannotEnterHideVisibilityControl) {
+    auto docking = MakeDocking();
+    auto viewport = docking.Pane(EditorPaneKind::SceneViewport);
+    ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
+
+    auto hidden = docking.HidePane(viewport.Unwrap().get().id);
+    EXPECT_TRUE(hidden.IsErr());
+    viewport = docking.Pane(EditorPaneKind::SceneViewport);
+    ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
+    EXPECT_TRUE(viewport.Unwrap().get().open);
+}
+
 TEST(EditorSceneWorkspaceDocking, ShowOpenPaneActivatesAndIsOtherwiseIdempotent) {
     auto docking = MakeDocking();
     auto output = docking.Pane(EditorPaneKind::OutputLog);

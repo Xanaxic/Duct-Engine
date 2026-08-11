@@ -11,6 +11,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <exception>
@@ -1192,8 +1193,8 @@ auto DguiMenuScope::operator=(DguiMenuScope&& other) noexcept -> DguiMenuScope& 
     return *this;
 }
 
-auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label)
-    -> Result<DguiMenuScope> {
+auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label,
+                          ui_theme::UiFontRole fontRole) -> Result<DguiMenuScope> {
     auto validLabel = ValidateMenuLabel(label, "DGUI menu");
     if (validLabel.IsErr()) {
         return Result<DguiMenuScope>::Err(std::move(validLabel).TakeError());
@@ -1202,6 +1203,12 @@ auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label)
     if (valid.IsErr()) {
         return Result<DguiMenuScope>::Err(std::move(valid).TakeError());
     }
+    auto font = ResolveControlFont(context, fontRole, "DGUI menu");
+    if (font.IsErr()) {
+        return Result<DguiMenuScope>::Err(std::move(font).TakeError());
+    }
+    const auto resolvedFont = font.Unwrap();
+    const ScopedControlFont activeFont{resolvedFont.nativeFont, resolvedFont.binding.sizePx};
 
     DguiMenuScope scope;
     scope.context_ = &context;
@@ -1247,11 +1254,40 @@ auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     if (valid.IsErr()) {
         return Result<DguiMenuItemResult>::Err(std::move(valid).TakeError());
     }
+    auto font = ResolveControlFont(context, desc.fontRole, "DGUI menu item");
+    if (font.IsErr()) {
+        return Result<DguiMenuItemResult>::Err(std::move(font).TakeError());
+    }
+    const auto resolvedFont = font.Unwrap();
+    const ScopedControlFont activeFont{resolvedFont.nativeFont, resolvedFont.binding.sizePx};
     const std::string label{desc.label};
     const std::string shortcut{desc.shortcut};
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const bool drawSemanticCheck =
+        desc.selected && window->DC.LayoutType == ImGuiLayoutType_Vertical;
+    const ImVec2 itemPosition = window->DC.CursorPos;
+    const float lineTextOffset = window->DC.CurrLineTextBaseOffset;
     const bool activated =
-        ImGui::MenuItem(label.c_str(), shortcut.empty() ? nullptr : shortcut.c_str(), desc.selected,
-                        !desc.disabled);
+        ImGui::MenuItem(label.c_str(), shortcut.empty() ? nullptr : shortcut.c_str(),
+                        drawSemanticCheck ? false : desc.selected, !desc.disabled);
+    if (drawSemanticCheck && (GImGui->LastItemData.StatusFlags & ImGuiItemStatusFlags_Visible)) {
+        const float labelWidth = ImGui::CalcTextSize(label.c_str()).x;
+        const float shortcutWidth =
+            shortcut.empty() ? 0.0F : ImGui::CalcTextSize(shortcut.c_str()).x;
+        const float checkmarkWidth = IM_TRUNC(GImGui->FontSize * 1.20F);
+        auto* columns = &window->DC.MenuColumns;
+        const float minimumWidth =
+            columns->DeclColumns(0.0F, labelWidth, shortcutWidth, checkmarkWidth);
+        const float stretchWidth = std::max(0.0F, ImGui::GetContentRegionAvail().x - minimumWidth);
+        const ImVec2 textPosition{itemPosition.x, itemPosition.y + lineTextOffset};
+        const ImVec2 checkPosition{textPosition.x + columns->OffsetMark + stretchWidth +
+                                       GImGui->FontSize * 0.40F,
+                                   textPosition.y + GImGui->FontSize * 0.134F * 0.5F};
+        const float alpha = desc.disabled ? ImGui::GetStyle().DisabledAlpha : 1.0F;
+        ImGui::RenderCheckMark(window->DrawList, checkPosition,
+                               ImGui::GetColorU32(ImGuiCol_CheckMark, alpha),
+                               GImGui->FontSize * 0.866F);
+    }
     return Result<DguiMenuItemResult>::Ok(DguiMenuItemResult{
         .activated = !desc.disabled && activated,
     });

@@ -273,7 +273,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
             topologyPane == topology.get().panes.end() ? std::nullopt : topologyPane->semanticNode;
         const std::string stableWindowId =
             definition.stableName + "." + std::to_string(pane.dockPane.Value());
-        bool paneOpen = true;
         DUCT_TRY_ASSIGN(auto paneScope,
                         desc.docking->Runtime().BeginPane(
                             desc.frame->Context(),
@@ -288,7 +287,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
                                                 : dgui::DguiDockPaneScrollOwner::NativeWindow,
                              .floatingCloseButton = false,
                              .requestFocus = requestFocus,
-                             .open = definition.canClose ? &paneOpen : nullptr}));
+                             .open = nullptr}));
         const bool collapsedUtility =
             region == EditorDockRegion::Utilities && !result.shellState.utilitiesOpen;
         if (collapsedUtility && paneScope.FrameResult().tabPressed && desc.interactionEnabled) {

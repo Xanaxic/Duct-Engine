@@ -58,6 +58,7 @@ enum class DguiPointerCursorShape : std::uint8_t {
 struct DguiMenuItemDesc {
     std::string_view label{};
     std::string_view shortcut{};
+    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
     bool selected = false;
     bool disabled = false;
 };
@@ -136,6 +137,7 @@ struct DguiInputState {
 enum class DguiStylePreset : std::uint8_t {
     TransparentInput,
     Popup,
+    CommandMenuPopup,
     ModalPopup,
     ChildList,
 };
@@ -359,7 +361,8 @@ class DguiMenuScope final {
     DguiMenuScope(DguiMenuScope&& other) noexcept;
     auto operator=(DguiMenuScope&& other) noexcept -> DguiMenuScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context, std::string_view label)
+    [[nodiscard]] static auto Begin(const DguiContext& context, std::string_view label,
+                                    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
         -> Result<DguiMenuScope>;
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
     [[nodiscard]] auto End() -> Result<void>;

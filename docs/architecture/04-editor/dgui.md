@@ -96,6 +96,10 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   vcpkg 的 Dear ImGui 必须启用 `wchar32`，避免编辑非 BMP Unicode code point 时损坏 UTF-8 数据；
   字体图集是否包含对应显示字形是独立的 presentation 能力。上层不得通过预分配超大 C buffer 或
   直接调用 native input API 模拟动态输入。
+- `DguiMenuScope` / `MenuItem` 接受显式 semantic font role；默认 `Ui` 只保留兼容语义，正式
+  Editor 命令菜单必须使用 `PanelTitle`。`CommandMenuPopup` style preset 把控件目录批准的紧凑
+  行高、padding、Chrome surface、hover/pressed、checkmark 和 separator 主题角色投影到 private native
+  style stack，产品 composition 不得直接 Push/Pop native style 或依赖当前 native font。
 - `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
   `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。
 - `DguiFrame::ObserveSemanticTarget()` 是 dev/tooling 使用的单目标、单帧 geometry probe；

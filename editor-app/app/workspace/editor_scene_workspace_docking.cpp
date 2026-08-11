@@ -363,6 +363,25 @@ auto EditorSceneWorkspaceDocking::ClosePane(EditorPaneInstanceId pane,
     return Result<void>::Ok();
 }
 
+auto EditorSceneWorkspaceDocking::HidePane(EditorPaneInstanceId pane) -> Result<void> {
+    const auto found =
+        std::ranges::find(paneRuntime_.State().panes, pane, &EditorPaneInstanceState::id);
+    if (found == paneRuntime_.State().panes.end() || found->workspace != Workspace().id) {
+        return InvalidState<void>("Pane hide requested an unknown active-workspace pane");
+    }
+    DUCT_TRY_ASSIGN(auto definition, paneRuntime_.Catalog().Definition(found->kind));
+    if (definition.get().region == EditorDockRegion::Documents ||
+        definition.get().multiplicity != EditorPaneMultiplicity::SinglePerWorkspace ||
+        !definition.get().canClose) {
+        return InvalidState<void>("Window menu can only hide singleton Tool or Utility panes");
+    }
+    if (!found->open) {
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto topology, Topology(definition.get().region));
+    return ClosePane(pane, topology.get());
+}
+
 auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
     -> Result<EditorShowPaneResult> {
     const auto found =

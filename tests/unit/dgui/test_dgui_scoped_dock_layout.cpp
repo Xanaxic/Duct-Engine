@@ -119,6 +119,18 @@ auto HostBTopology() -> DguiDockTopologySnapshot {
     };
 }
 
+auto HostCTopology() -> DguiDockTopologySnapshot {
+    return {
+        .host = Host(3),
+        .root = Node(30),
+        .nodes = {{.id = Node(30),
+                   .content = DguiDockLeafNode{.tabs = {Pane(301)},
+                                               .activeTab = Pane(301),
+                                               .persistent = true}}},
+        .panes = {{.id = Pane(301), .semanticNode = Node(30), .docked = true}},
+    };
+}
+
 void BeginNativeWindow(ImVec2 windowSize = {640.0F, 400.0F}) {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos({0.0F, 0.0F});
@@ -133,9 +145,9 @@ void EndNativeWindow() {
 
 void SubmitHost(DguiRuntime& frames, DockFixture& fixture, DguiDockRuntime& docks,
                 const DguiDockTopologySnapshot& topology, std::string_view hostStableId,
-                DguiDockPaneId paneId, DguiDockSemanticNodeId nodeId,
-                std::string_view paneStableId, DguiVec2 hostSize = {600.0F, 360.0F},
-                ImVec2 windowSize = {640.0F, 400.0F}) {
+                DguiDockPaneId paneId, DguiDockSemanticNodeId nodeId, std::string_view paneStableId,
+                DguiVec2 hostSize = {600.0F, 360.0F}, ImVec2 windowSize = {640.0F, 400.0F},
+                DguiDockHostCapability capabilities = DguiDockHostCapability::None) {
     BeginNativeWindow(windowSize);
     auto frameResult = duct::dgui::test::BeginFrame(frames, fixture.draw);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -143,7 +155,8 @@ void SubmitHost(DguiRuntime& frames, DockFixture& fixture, DguiDockRuntime& dock
     auto host = docks.BeginHost(frame.Context(), {.id = topology.host,
                                                   .stableId = hostStableId,
                                                   .size = hostSize,
-                                                  .topology = topology});
+                                                  .topology = topology,
+                                                  .capabilities = capabilities});
     ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
     auto pane = docks.BeginPane(frame.Context(), {.host = topology.host,
                                                   .id = paneId,
@@ -220,6 +233,72 @@ TEST(DguiScopedDockLayout, RestoresSemanticMappingAndEmptyCentralNodeAcrossNativ
     EXPECT_TRUE(leaf->tabs.empty());
 }
 
+TEST(DguiScopedDockLayout, RestoredHostBindsCurrentCapabilitiesOnFirstBegin) {
+    DguiScopedDockLayoutBlob saved;
+    {
+        duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
+        DockFixture fixture;
+        DguiRuntime frames;
+        DguiDockRuntime docks;
+        SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
+                   "duct.test.host.a.pane", {600.0F, 360.0F}, {640.0F, 400.0F},
+                   DguiDockHostCapability::UserSplit);
+        auto captured = docks.CaptureLayout(Host(1));
+        ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+        saved = std::move(captured).Unwrap();
+    }
+
+    duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
+    DockFixture fixture;
+    DguiRuntime frames;
+    DguiDockRuntime docks;
+    ASSERT_TRUE(docks.RestoreLayout(Host(1), saved).IsOk());
+    SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
+               "duct.test.host.a.pane", {600.0F, 360.0F}, {640.0F, 400.0F},
+               DguiDockHostCapability::UserSplit);
+}
+
+TEST(DguiScopedDockLayout, RestoredHostRejectsCapabilitiesChangeAfterFirstBegin) {
+    DguiScopedDockLayoutBlob saved;
+    {
+        duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
+        DockFixture fixture;
+        DguiRuntime frames;
+        DguiDockRuntime docks;
+        SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
+                   "duct.test.host.a.pane", {600.0F, 360.0F}, {640.0F, 400.0F},
+                   DguiDockHostCapability::UserSplit);
+        auto captured = docks.CaptureLayout(Host(1));
+        ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+        saved = std::move(captured).Unwrap();
+    }
+
+    duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
+    DockFixture fixture;
+    DguiRuntime frames;
+    DguiDockRuntime docks;
+    ASSERT_TRUE(docks.RestoreLayout(Host(1), saved).IsOk());
+    SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
+               "duct.test.host.a.pane", {600.0F, 360.0F}, {640.0F, 400.0F},
+               DguiDockHostCapability::UserSplit);
+
+    BeginNativeWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(frames, fixture.draw);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto changed = docks.BeginHost(frame.Context(), {.id = Host(1),
+                                                     .stableId = "duct.test.host.a",
+                                                     .size = {600.0F, 360.0F},
+                                                     .topology = HostATopology(),
+                                                     .capabilities = DguiDockHostCapability::None});
+    ASSERT_TRUE(changed.IsErr());
+    EXPECT_EQ(changed.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(changed.GetError().Message(),
+              "DGUI dock host capabilities changed for an existing typed host");
+    ASSERT_TRUE(frame.End().IsOk());
+    EndNativeWindow();
+}
+
 TEST(DguiScopedDockLayout, RestoredHostUsesCurrentExtentInsteadOfCapturedExtent) {
     DguiScopedDockLayoutBlob saved;
     {
@@ -227,8 +306,8 @@ TEST(DguiScopedDockLayout, RestoredHostUsesCurrentExtentInsteadOfCapturedExtent)
         DockFixture fixture;
         DguiRuntime frames;
         DguiDockRuntime docks;
-        SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101),
-                   Node(11), "duct.test.host.a.pane", {1160.0F, 760.0F}, {1200.0F, 800.0F});
+        SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
+                   "duct.test.host.a.pane", {1160.0F, 760.0F}, {1200.0F, 800.0F});
         auto captured = docks.CaptureLayout(Host(1));
         ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
         saved = std::move(captured).Unwrap();
@@ -285,12 +364,66 @@ TEST(DguiScopedDockLayout, RestoresMultipleScopedHostsWithoutOverwritingEarlierH
     SubmitHost(frames, fixture, docks, HostBTopology(), "duct.test.host.b", Pane(201), Node(20),
                "duct.test.host.b.pane");
 
+    const ImGuiWindow* firstWindow = ImGui::FindWindowByName("Pane###duct.test.host.a.pane");
+    const ImGuiWindow* secondWindow = ImGui::FindWindowByName("Pane###duct.test.host.b.pane");
+    ASSERT_NE(firstWindow, nullptr);
+    ASSERT_NE(secondWindow, nullptr);
+    EXPECT_NE(firstWindow->DockNode, nullptr);
+    EXPECT_NE(firstWindow->DockId, 0U);
+    EXPECT_NE(secondWindow->DockNode, nullptr);
+    EXPECT_NE(secondWindow->DockId, 0U);
+
     auto firstTopology = docks.Topology(Host(1));
     auto secondTopology = docks.Topology(Host(2));
     ASSERT_TRUE(firstTopology.IsOk()) << firstTopology.GetError().Message();
     ASSERT_TRUE(secondTopology.IsOk()) << secondTopology.GetError().Message();
     EXPECT_EQ(firstTopology.Unwrap().root, Node(10));
     EXPECT_EQ(secondTopology.Unwrap().root, Node(20));
+}
+
+TEST(DguiScopedDockLayout, RestoredHostsRemainDockedAcrossScaleSizedContextCycle) {
+    std::array<DguiScopedDockLayoutBlob, 3> saved;
+    bool hasSavedLayout = false;
+    constexpr std::array<float, 4> kScaleCycle = {1.0F, 1.25F, 1.5F, 1.0F};
+
+    for (const float scale : kScaleCycle) {
+        const float windowWidth = 640.0F * scale;
+        const float windowHeight = 400.0F * scale;
+        const DguiVec2 hostSize{600.0F * scale, 360.0F * scale};
+        duct::dgui::test::ImGuiContextGuard guard(windowWidth, windowHeight);
+        DockFixture fixture;
+        DguiRuntime frames;
+        DguiDockRuntime docks;
+        if (hasSavedLayout) {
+            ASSERT_TRUE(docks.RestoreLayout(Host(1), saved[0]).IsOk());
+            ASSERT_TRUE(docks.RestoreLayout(Host(2), saved[1]).IsOk());
+            ASSERT_TRUE(docks.RestoreLayout(Host(3), saved[2]).IsOk());
+        }
+
+        SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
+                   "duct.test.host.a.pane", hostSize, {windowWidth, windowHeight});
+        SubmitHost(frames, fixture, docks, HostBTopology(), "duct.test.host.b", Pane(201), Node(20),
+                   "duct.test.host.b.pane", hostSize, {windowWidth, windowHeight});
+        SubmitHost(frames, fixture, docks, HostCTopology(), "duct.test.host.c", Pane(301), Node(30),
+                   "duct.test.host.c.pane", hostSize, {windowWidth, windowHeight});
+
+        for (const std::string_view stableId : {"duct.test.host.a.pane",
+                                                "duct.test.host.b.pane",
+                                                "duct.test.host.c.pane"}) {
+            const std::string nativeName = "Pane###" + std::string(stableId);
+            const ImGuiWindow* window = ImGui::FindWindowByName(nativeName.c_str());
+            ASSERT_NE(window, nullptr);
+            EXPECT_NE(window->DockNode, nullptr);
+            EXPECT_NE(window->DockId, 0U);
+        }
+
+        for (std::size_t index = 0; index < saved.size(); ++index) {
+            auto captured = docks.CaptureLayout(Host(index + 1));
+            ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+            saved[index] = std::move(captured).Unwrap();
+        }
+        hasSavedLayout = true;
+    }
 }
 
 TEST(DguiScopedDockLayout, RejectsCorruptPayloadBeforeNativeRestore) {

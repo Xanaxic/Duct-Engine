@@ -2,7 +2,7 @@
 
 本文档是 Duct Engine 所有 UI 视觉与交互语言裁定的唯一裁决源。
 
-当前仅完成“下拉选择框”、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
+当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
 Filter 入口、动作角色/操作后果与既有视觉族的映射，以及 Project Manager operation feedback
 模态关闭行为的用户裁定。其余控件类别仍未裁定，禁止从这些条目推导其他控件的视觉、区域映射
 或交互契约。
@@ -69,6 +69,35 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 - 产品 dispatcher 成功后，下一帧 model 才显示新值。
 - 产品 backend 拒绝选择时，保留原值并走现有显式错误路径；不得伪装成功、吞掉错误或静默 fallback。
 - Scene Context Bar 与 Scene Context Deck 在产品 backend 尚未接通期间，选择候选项触发现有显式错误属于预期行为；打开、浏览和取消 popup 不应触发该错误。
+
+## Editor 命令菜单
+
+### 语义
+
+命令菜单用于从 Chrome、toolbar 或上下文入口组织命令与带状态动作。它不是下拉选择框：菜单项可以执行命令、打开子菜单，或显式改变一个布尔产品状态；菜单本身不拥有该状态。
+
+当前批准的正式消费者是 Editor 主 Chrome 的 `Window` 菜单。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。
+
+### 视觉合同
+
+命令菜单采用紧凑的 Chrome 延续浮层，密度参考专业桌面编辑器，但只使用 Duct 主题角色：
+
+- 顶层 `Window` popup 按最长根命令及其状态槽、行内 padding 紧凑求宽，不使用任意固定宽度；当前最长根命令是 `Reset Workspace Layout`；子菜单按内容紧凑展开，不继承顶层宽度；
+- 所有分组行和命令行统一使用 `PanelTitle` regular 字体，基准字号 `12` logical px，行高 `24` logical px；不得把 `Ui` 19px 字体或 heading 字体用于命令菜单；
+- popup shell 使用 `4` logical px 内边距、`1` logical px `Border` 边框和 `2` logical px 圆角；不使用卡片阴影、胶囊轮廓或大圆角；
+- 行内水平 padding 为 `8` logical px；分组行使用右侧紧凑 chevron，不加粗、不放大，不绘制独立标题底板；
+- 背景与 Chrome 严格使用同一个 `SurfaceChrome`，普通文字沿用 Chrome 的 `TextSecondary`，disabled 使用 `TextDisabled`；hover 使用 Chrome control 的 `SurfaceControlHover`，pressed/open 使用 `SurfaceActive`；
+- 勾选使用 `Accent`，但整行文字和背景不得变成橙色；未勾选行保留同宽状态槽，避免文字水平跳动；
+- 分隔线使用 `Divider` 的 `1` logical px 中性线，不附加额外标题或大段垂直留白；
+- 所有尺寸随用户 UI Scale 等比缩放，字体继续使用主题 runtime 提供的 generation-bound binding。
+
+### 交互合同
+
+- 点击 Chrome trigger 打开菜单；点击外部或按 Escape 关闭；
+- hover 或点击分组行打开相邻子菜单，子菜单沿用同一视觉合同；
+- 点击普通命令或状态行只提交一次 typed intent，并关闭当前菜单链；draw 阶段不得直接修改产品 owner；
+- 勾选状态只投影当前 finalized 产品状态，不作为 native toggle 真值；
+- disabled 行不提交 intent，仍使用稳定的菜单行几何。
 
 ## Editor Global Toolbar 临时 Settings 入口
 

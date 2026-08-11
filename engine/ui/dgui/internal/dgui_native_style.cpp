@@ -104,6 +104,52 @@ auto PushNativeStylePreset(const DguiContext& context, const DguiStyleScopeDesc&
         ImGui::PushStyleColor(ImGuiCol_PopupBg, ToImVec4(desc.firstColor));
         ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(desc.secondColor));
         return Result<DguiNativeStyleToken>::Ok(EncodeStyleDepth(2, 2));
+    case DguiStylePreset::CommandMenuPopup: {
+        auto themeResult = ResolvedTheme(context, "DGUI command menu popup style");
+        if (themeResult.IsErr()) {
+            return Result<DguiNativeStyleToken>::Err(std::move(themeResult).TakeError());
+        }
+        const auto* ui = context.Ui();
+        const auto& theme = *themeResult.Unwrap();
+        const auto& font = theme.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::PanelTitle)];
+        if (ui == nullptr || !std::isfinite(ui->scale.userScale) || ui->scale.userScale <= 0.0F ||
+            !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
+            return Result<DguiNativeStyleToken>::Err(
+                ErrorCode::InvalidData,
+                "DGUI command menu popup style requires valid scale and font",
+                ErrorSubsystem::Editor);
+        }
+        const float scale = ui->scale.userScale;
+        const float rowHeight = 24.0F * scale;
+        const float verticalPadding = std::max(0.0F, (rowHeight - font.sizePx) * 0.5F);
+        const float verticalSpacing = std::max(0.0F, rowHeight - font.sizePx);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{4.0F * scale, 4.0F * scale});
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{8.0F * scale, verticalPadding});
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{4.0F * scale, verticalSpacing});
+        ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 2.0F * scale);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0F * scale);
+        ImGui::PushStyleColor(ImGuiCol_PopupBg,
+                              ThemeColor(theme, ui_theme::UiColorRole::SurfaceChrome));
+        ImGui::PushStyleColor(ImGuiCol_Border, ThemeColor(theme, ui_theme::UiColorRole::Border));
+        ImGui::PushStyleColor(ImGuiCol_Text,
+                              ThemeColor(theme, ui_theme::UiColorRole::TextSecondary));
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled,
+                              ThemeColor(theme, ui_theme::UiColorRole::TextDisabled));
+        ImGui::PushStyleColor(ImGuiCol_Header,
+                              ThemeColor(theme, ui_theme::UiColorRole::OverlayTransparent));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered,
+                              ThemeColor(theme, ui_theme::UiColorRole::SurfaceControlHover));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive,
+                              ThemeColor(theme, ui_theme::UiColorRole::SurfaceActive));
+        ImGui::PushStyleColor(ImGuiCol_CheckMark, ThemeColor(theme, ui_theme::UiColorRole::Accent));
+        ImGui::PushStyleColor(ImGuiCol_Separator,
+                              ThemeColor(theme, ui_theme::UiColorRole::Divider));
+        ImGui::PushStyleColor(ImGuiCol_SeparatorHovered,
+                              ThemeColor(theme, ui_theme::UiColorRole::Divider));
+        ImGui::PushStyleColor(ImGuiCol_SeparatorActive,
+                              ThemeColor(theme, ui_theme::UiColorRole::Divider));
+        return Result<DguiNativeStyleToken>::Ok(EncodeStyleDepth(11, 5));
+    }
     case DguiStylePreset::ModalPopup:
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(desc.padding));
         ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, desc.popupRounding);

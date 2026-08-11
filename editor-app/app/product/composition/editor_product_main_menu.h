@@ -24,10 +24,21 @@ struct EditorShowPaneIntent {
     EditorPaneInstanceId pane;
 };
 
+struct EditorHidePaneIntent {
+    EditorPaneInstanceId pane;
+};
+
 struct EditorResetWorkspaceLayoutIntent {};
 
 using EditorProductMainMenuIntent =
-    std::variant<EditorShowPaneIntent, EditorResetWorkspaceLayoutIntent>;
+    std::variant<EditorShowPaneIntent, EditorHidePaneIntent, EditorResetWorkspaceLayoutIntent>;
+
+struct EditorProductMainMenuDrawDesc {
+    dgui::DguiRect triggerRect{};
+    float uiScale = 1.0F;
+    bool openRequested = false;
+    bool interactionEnabled = true;
+};
 
 struct EditorProductMainMenuResult {
     std::vector<EditorProductMainMenuIntent> intents;
@@ -38,7 +49,7 @@ struct EditorProductMainMenuResult {
 
 [[nodiscard]] auto DrawEditorProductMainMenu(const dgui::DguiContext& context,
                                              const EditorProductMainMenuModel& model,
-                                             bool interactionEnabled)
+                                             const EditorProductMainMenuDrawDesc& desc)
     -> Result<EditorProductMainMenuResult>;
 
 } // namespace duct::editor

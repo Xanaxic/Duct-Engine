@@ -259,7 +259,7 @@ struct NativeHostRecord {
     std::string stableId;
     ImGuiID nativeDockspace = 0;
     ImGuiWindowClass windowClass{};
-    DguiDockHostCapability capabilities = DguiDockHostCapability::None;
+    std::optional<DguiDockHostCapability> boundCapabilities;
     std::uint64_t appliedTopologyRevision = 0;
     DguiDockTopologySnapshot frameInput;
     std::optional<ui_theme::UiFontBinding> tabFont;
@@ -273,6 +273,7 @@ struct NativeHostRecord {
     std::unordered_map<DguiDockPaneId, std::string> restoredPaneStableIds;
     std::optional<detail::DguiScopedDockLayoutRestoreState> restoredLayout;
     bool restoredLayoutPending = false;
+    bool restoredTopologyAwaitingFirstBegin = false;
 };
 
 [[nodiscard]] auto FindObservation(NativeHostRecord& host, DguiDockPaneId pane)
@@ -843,7 +844,7 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
             ErrorCode::InvalidData,
             "DGUI dock host stable identity changed for an existing typed host");
     }
-    if (!record.stableId.empty() && record.capabilities != desc.capabilities) {
+    if (record.boundCapabilities.has_value() && *record.boundCapabilities != desc.capabilities) {
         return DockError<DguiDockHostScope>(
             ErrorCode::InvalidData,
             "DGUI dock host capabilities changed for an existing typed host");
@@ -856,7 +857,9 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     }
     record.stableId = desc.stableId;
     record.nativeDockspace = nativeDockspace;
-    record.capabilities = desc.capabilities;
+    if (!record.boundCapabilities.has_value()) {
+        record.boundCapabilities = desc.capabilities;
+    }
     record.windowClass = ImGuiWindowClass{};
     record.windowClass.ClassId = nativeDockspace;
     record.windowClass.DockingAllowUnclassed = false;
@@ -870,26 +873,47 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     record.captureTopology = desc.captureTopology;
     record.nativeTopologyAppliedThisFrame = false;
 
-    if (record.restoredLayoutPending) {
-        if (!record.restoredLayout.has_value()) {
+    std::vector<std::pair<std::uint64_t, const detail::DguiScopedDockLayoutRestoreState*>>
+        pendingRestores;
+    for (const auto& [hostId, hostRecord] : impl_->hosts) {
+        if (!hostRecord.restoredLayoutPending) {
+            continue;
+        }
+        if (!hostRecord.restoredLayout.has_value()) {
             return DockError<DguiDockHostScope>(ErrorCode::InvalidState,
                                                 "DGUI restored dock layout state is unavailable");
         }
-        auto applied = detail::ApplyDguiScopedDockLayout(*record.restoredLayout);
+        pendingRestores.emplace_back(hostId.Value(), &*hostRecord.restoredLayout);
+    }
+    if (!pendingRestores.empty()) {
+        std::ranges::sort(pendingRestores, [](const auto& left, const auto& right) {
+            return left.first < right.first;
+        });
+        std::vector<const detail::DguiScopedDockLayoutRestoreState*> restoreStates;
+        restoreStates.reserve(pendingRestores.size());
+        for (const auto& pending : pendingRestores) {
+            restoreStates.push_back(pending.second);
+        }
+        auto applied = detail::ApplyDguiScopedDockLayouts(restoreStates);
         if (applied.IsErr()) {
             return Result<DguiDockHostScope>::Err(std::move(applied).TakeError());
         }
-        if (ImGui::DockBuilderGetNode(nativeDockspace) == nullptr) {
-            return DockError<DguiDockHostScope>(
-                ErrorCode::InvalidData, "DGUI restored dock layout has no native host root");
+        for (auto& [hostId, hostRecord] : impl_->hosts) {
+            static_cast<void>(hostId);
+            if (!hostRecord.restoredLayoutPending) {
+                continue;
+            }
+            hostRecord.restoredLayout.reset();
+            hostRecord.restoredLayoutPending = false;
+            hostRecord.restoredTopologyAwaitingFirstBegin = true;
         }
+    }
+    if (record.restoredTopologyAwaitingFirstBegin) {
         record.appliedTopologyRevision = desc.topologyRevision;
-        record.restoredLayout.reset();
-        record.restoredLayoutPending = false;
-        // Treat native restore as an applied topology for this frame. The persisted window
-        // settings can carry geometry from another host extent; explicitly re-docking each pane
-        // from the authoritative product topology prevents ImGui from materializing it as a raw
-        // floating window when the restored host is smaller or larger.
+        record.restoredTopologyAwaitingFirstBegin = false;
+        // Native INI loading clears the whole ImGui docking context, so all staged scoped hosts
+        // were restored in one batch above. Re-dock this host's panes from product topology on its
+        // first submitted frame to bind restored nodes to the current extent and window class.
         record.nativeTopologyAppliedThisFrame = true;
     }
 
@@ -1386,6 +1410,15 @@ auto DguiDockRuntime::RestoreLayout(DguiDockHostId host, const DguiScopedDockLay
     if (impl_->hosts.contains(host)) {
         return DockError<void>(ErrorCode::AlreadyExists,
                                "DGUI scoped dock host is already initialized");
+    }
+    const bool materializedHost = std::ranges::any_of(impl_->hosts, [](const auto& entry) {
+        const auto& record = entry.second;
+        return !record.restoredLayoutPending && !record.restoredTopologyAwaitingFirstBegin;
+    });
+    if (materializedHost) {
+        return DockError<void>(
+            ErrorCode::InvalidState,
+            "DGUI scoped dock restores must be staged before any host is materialized");
     }
     auto restored = detail::RestoreDguiScopedDockLayout(blob);
     if (restored.IsErr()) {

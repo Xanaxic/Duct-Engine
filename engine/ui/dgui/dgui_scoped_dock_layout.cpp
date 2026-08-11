@@ -561,19 +561,86 @@ auto RestoreDguiScopedDockLayout(const DguiScopedDockLayoutBlob& blob)
                                                          .nativeIni = std::string(state.ini)});
 }
 
-auto ApplyDguiScopedDockLayout(const DguiScopedDockLayoutRestoreState& state) -> Result<void> {
+auto ApplyDguiScopedDockLayouts(std::span<const DguiScopedDockLayoutRestoreState* const> states)
+    -> Result<void> {
     if (ImGui::GetCurrentContext() == nullptr ||
         (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {
         return LayoutError<void>(
             ErrorCode::InvalidState,
             "DGUI scoped dock restore requires an active native docking context");
     }
-    if (state.nativeRoot == 0 || state.nativeIni.empty()) {
+    if (states.empty()) {
         return LayoutError<void>(ErrorCode::InvalidData,
                                  "DGUI scoped dock restore state is incomplete");
     }
-    ImGui::LoadIniSettingsFromMemory(state.nativeIni.data(), state.nativeIni.size());
+
+    std::unordered_set<std::uint32_t> nativeNodes;
+    std::unordered_set<std::string> paneWindows;
+    std::ostringstream windowPayload;
+    std::ostringstream dockingPayload;
+    dockingPayload << kDockingHeader << '\n';
+    for (const auto* state : states) {
+        if (state == nullptr || state->nativeRoot == 0 || state->nativeIni.empty()) {
+            return LayoutError<void>(ErrorCode::InvalidData,
+                                     "DGUI scoped dock restore state is incomplete");
+        }
+        for (const auto& node : state->nodes) {
+            if (node.nativeNode == 0 || !nativeNodes.insert(node.nativeNode).second) {
+                return LayoutError<void>(
+                    ErrorCode::InvalidData,
+                    "DGUI scoped dock restore states contain overlapping native nodes");
+            }
+        }
+
+        auto sections = SplitIniSections(state->nativeIni);
+        if (sections.IsErr()) {
+            return Result<void>::Err(std::move(sections).TakeError());
+        }
+        bool foundDocking = false;
+        for (const auto& section : sections.Unwrap()) {
+            if (section.heading.starts_with(kWindowPrefix)) {
+                if (!paneWindows.insert(std::string(section.heading)).second) {
+                    return LayoutError<void>(
+                        ErrorCode::InvalidData,
+                        "DGUI scoped dock restore states contain duplicated pane windows");
+                }
+                windowPayload << section.content;
+                if (!section.content.ends_with('\n')) {
+                    windowPayload << '\n';
+                }
+                continue;
+            }
+            if (section.heading != kDockingHeader || foundDocking) {
+                return LayoutError<void>(
+                    ErrorCode::InvalidData,
+                    "DGUI scoped dock restore state contains unsupported native settings");
+            }
+            const auto body = section.content.find('\n');
+            if (body == std::string_view::npos) {
+                return LayoutError<void>(ErrorCode::InvalidData,
+                                         "DGUI scoped dock restore state has no docking body");
+            }
+            dockingPayload << section.content.substr(body + 1);
+            if (!section.content.ends_with('\n')) {
+                dockingPayload << '\n';
+            }
+            foundDocking = true;
+        }
+        if (!foundDocking || !nativeNodes.contains(state->nativeRoot)) {
+            return LayoutError<void>(ErrorCode::InvalidData,
+                                     "DGUI scoped dock restore state is incomplete");
+        }
+    }
+    dockingPayload << '\n';
+    const std::string mergedIni = windowPayload.str() + dockingPayload.str();
+    ImGui::LoadIniSettingsFromMemory(mergedIni.data(), mergedIni.size());
     ImGui::DockContextRebuildNodes(ImGui::GetCurrentContext());
+    for (const auto* state : states) {
+        if (ImGui::DockBuilderGetNode(state->nativeRoot) == nullptr) {
+            return LayoutError<void>(ErrorCode::InvalidData,
+                                     "DGUI scoped dock restore has no native host root");
+        }
+    }
     return Result<void>::Ok();
 }
 
