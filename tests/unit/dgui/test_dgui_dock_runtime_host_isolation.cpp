@@ -14,6 +14,13 @@ struct MaterializedHosts {
     ImGuiDockNode* utilityRoot = nullptr;
 };
 
+[[nodiscard]] auto NativeRoot(const ImGuiDockNode* node) noexcept -> const ImGuiDockNode* {
+    while (node != nullptr && node->ParentNode != nullptr) {
+        node = node->ParentNode;
+    }
+    return node;
+}
+
 [[nodiscard]] auto DrawHosts(DguiRuntime& frameRuntime, DguiDockRuntime& dockRuntime,
                              NativeDockFixture& fixture) -> duct::Result<MaterializedHosts> {
     const auto documentsHost = HostId(20);
@@ -37,13 +44,15 @@ struct MaterializedHosts {
 
     BeginNativeDockWindow();
     DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(frameRuntime, fixture.draw));
-    DUCT_TRY_ASSIGN(auto documentHost,
-                    dockRuntime.BeginHost(frame.Context(),
-                                          {.id = documentsHost,
-                                           .stableId = "duct.test.documents-host",
-                                           .size = {720.0F, 250.0F},
-                                           .topology = documents,
-                                           .capabilities = DguiDockHostCapability::UserSplit}));
+    DUCT_TRY_ASSIGN(
+        auto documentHost,
+        dockRuntime.BeginHost(frame.Context(),
+                              {.id = documentsHost,
+                               .stableId = "duct.test.documents-host",
+                               .size = {720.0F, 250.0F},
+                               .topology = documents,
+                               .capabilities = DguiDockHostCapability::UserSplit |
+                                               DguiDockHostCapability::NativeTabExtraction}));
     DUCT_TRY_ASSIGN(const auto documentOne,
                     SubmitPane(dockRuntime, frame.Context(), documentsHost, firstDocument,
                                firstLeaf, "Document One", "duct.test.document-one"));
@@ -118,7 +127,7 @@ TEST(DguiDockRuntimeHostIsolation, TypedHostsUseDistinctStrictCompatibilityClass
               materialized.utilityWindow->WindowClass.ClassId);
 }
 
-TEST(DguiDockRuntimeHostIsolation, NativeDragRejectsCrossHostAndUnclassedPayloads) {
+TEST(DguiDockRuntimeHostIsolation, NativeDragRejectsTypedCrossHostPayload) {
     duct::dgui::test::ImGuiContextGuard guard(800.0F, 600.0F);
     NativeDockFixture fixture;
     DguiRuntime frameRuntime;
@@ -132,14 +141,11 @@ TEST(DguiDockRuntimeHostIsolation, NativeDragRejectsCrossHostAndUnclassedPayload
     ASSERT_NE(materialized.documentWindow, nullptr);
     ASSERT_NE(materialized.documentPeerWindow, nullptr);
     ASSERT_NE(materialized.utilityWindow, nullptr);
-    ASSERT_NE(materialized.documentPeerWindow->DockNode, nullptr);
+    ASSERT_NE(materialized.documentWindow->DockNode, nullptr);
     ASSERT_NE(materialized.utilityWindow->DockNode, nullptr);
-    ASSERT_NE(materialized.unclassedWindow, nullptr);
-    EXPECT_EQ(materialized.unclassedWindow->WindowClass.ClassId, 0U);
 
     const ImVec2 utilityTarget = materialized.utilityWindow->DockNode->Rect().GetCenter();
-    const ImVec2 unclassedSource{materialized.unclassedWindow->Pos.x + 40.0F,
-                                 materialized.unclassedWindow->Pos.y + 10.0F};
+    const ImVec2 typedSource = materialized.documentWindow->DC.DockTabItemRect.GetCenter();
     const auto inputFrame = [&](ImVec2 position, std::optional<bool> primaryDown) {
         ImGui::GetIO().AddMousePosEvent(position.x, position.y);
         if (primaryDown.has_value()) {
@@ -149,21 +155,23 @@ TEST(DguiDockRuntimeHostIsolation, NativeDragRejectsCrossHostAndUnclassedPayload
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         materialized = drawn.Unwrap();
     };
-    inputFrame(unclassedSource, false);
-    inputFrame(unclassedSource, true);
+    inputFrame(typedSource, false);
+    inputFrame(typedSource, true);
     inputFrame(utilityTarget, std::nullopt);
+    inputFrame(utilityTarget, std::nullopt);
+    ASSERT_NE(materialized.documentWindow, nullptr);
+    EXPECT_NE(NativeRoot(materialized.documentWindow->DockNode), materialized.documentRoot);
     inputFrame(utilityTarget, false);
+    inputFrame(utilityTarget, std::nullopt);
 
-    ASSERT_NE(materialized.unclassedWindow, nullptr);
     ASSERT_NE(materialized.documentWindow, nullptr);
     ASSERT_NE(materialized.utilityWindow, nullptr);
-    EXPECT_EQ(materialized.unclassedWindow->DockNode, nullptr);
     EXPECT_NE(materialized.documentWindow->WindowClass.ClassId,
               materialized.utilityWindow->WindowClass.ClassId);
     EXPECT_NE(materialized.documentWindow->DockNode, materialized.utilityWindow->DockNode);
 }
 
-TEST(DguiDockRuntimeHostIsolation, CapabilitiesMapToNativeSplitAndUndockFlags) {
+TEST(DguiDockRuntimeHostIsolation, CapabilitiesSeparateSplitExtractionAndUtilityReorderPolicy) {
     duct::dgui::test::ImGuiContextGuard guard(800.0F, 600.0F);
     NativeDockFixture fixture;
     DguiRuntime frameRuntime;
@@ -177,7 +185,7 @@ TEST(DguiDockRuntimeHostIsolation, CapabilitiesMapToNativeSplitAndUndockFlags) {
     ASSERT_NE(materialized.documentRoot, nullptr);
     ASSERT_NE(materialized.utilityRoot, nullptr);
     EXPECT_EQ(materialized.documentRoot->MergedFlags & ImGuiDockNodeFlags_NoDockingSplit, 0);
-    EXPECT_NE(materialized.documentRoot->MergedFlags & ImGuiDockNodeFlags_NoUndocking, 0);
+    EXPECT_EQ(materialized.documentRoot->MergedFlags & ImGuiDockNodeFlags_NoUndocking, 0);
     EXPECT_NE(materialized.utilityRoot->MergedFlags & ImGuiDockNodeFlags_NoDockingSplit, 0);
     EXPECT_NE(materialized.utilityRoot->MergedFlags & ImGuiDockNodeFlags_NoUndocking, 0);
 }

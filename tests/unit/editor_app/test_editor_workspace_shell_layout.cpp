@@ -81,6 +81,36 @@ TEST(EditorWorkspaceShellSplitterPresentation, ActiveCapturePersistsOutsideTheHi
     EXPECT_EQ(utilities, EditorWorkspaceShellSplitterPresentation::UtilitiesActive);
 }
 
+TEST(EditorWorkspaceShellSplitterInteraction, PanelDragStopsLiveAtLogicalFloorAcrossScale) {
+    const dgui::DguiRect workspace{{0.0F, 0.0F}, {1'920.0F, 1'000.0F}};
+    for (const float scale : {1.0F, 1.25F, 1.5F}) {
+        SCOPED_TRACE(scale);
+        auto clamped = ResolveEditorWorkspaceShellPanelDragWidth(
+            workspace, workspace.max.x - 8.0F * scale, scale);
+        ASSERT_TRUE(clamped.IsOk()) << clamped.GetError().Message();
+        EXPECT_FLOAT_EQ(clamped.Unwrap(), 120.0F);
+
+        auto unconstrained = ResolveEditorWorkspaceShellPanelDragWidth(
+            workspace, workspace.max.x - 240.0F * scale, scale);
+        ASSERT_TRUE(unconstrained.IsOk()) << unconstrained.GetError().Message();
+        EXPECT_FLOAT_EQ(unconstrained.Unwrap(), 240.0F);
+    }
+}
+
+TEST(EditorWorkspaceShellSplitterInteraction, PassiveHostResizeMayUndersizePanelFloor) {
+    const EditorWorkspaceShellLayoutRequest request{
+        .rect = {.min = {0.0F, 0.0F}, .max = {160.0F, 100.0F}},
+        .state = {.panelWidthLogical = 60.0F},
+        .uiScale = 1.0F,
+        .hasPanelPanes = true,
+        .hasUtilityPanes = false,
+    };
+
+    auto resolved = ResolveEditorWorkspaceShellLayout(request);
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+    EXPECT_FLOAT_EQ(resolved.Unwrap().panels.Width(), 60.0F);
+}
+
 TEST(EditorWorkspaceShellLayout, NestsUtilitiesBelowTheCompleteLeftWorkArea) {
     const EditorWorkspaceShellLayoutRequest request{
         .rect = {.min = {0.0F, 0.0F}, .max = {1'920.0F, 1'000.0F}},

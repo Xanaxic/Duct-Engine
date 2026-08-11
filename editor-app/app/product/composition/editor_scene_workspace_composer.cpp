@@ -242,6 +242,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     DUCT_TRY_ASSIGN(const auto topology, desc.docking->Topology(region));
     DUCT_TRY_ASSIGN(const auto revision, desc.docking->TopologyRevision(region));
     DUCT_TRY_ASSIGN(const auto capabilities, desc.docking->Capabilities(region));
+    DUCT_TRY_ASSIGN(const auto splitResize, desc.docking->SplitResizePolicy(region));
     DUCT_TRY(dgui::SetCursorScreenPosition(desc.frame->Context(), rect.min));
     DUCT_TRY_ASSIGN(auto host,
                     desc.docking->Runtime().BeginHost(
@@ -251,6 +252,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
                                                 .topology = topology.get(),
                                                 .tabFont = desc.typography->body,
                                                 .capabilities = capabilities,
+                                                .splitResize = splitResize,
                                                 .topologyRevision = revision,
                                                 .initializeNativeTopology = true,
                                                 .captureTopology = true}));
@@ -306,6 +308,39 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         }
     }
 
+    if (region == EditorDockRegion::Panels && desc.interactionEnabled) {
+        DUCT_TRY_ASSIGN(auto constrainedDrop,
+                        desc.docking->Runtime().SubmitConstrainedDropTargets(
+                            desc.frame->Context(),
+                            {.host = hostId, .splitAxis = dgui::DguiDockSplitAxis::Vertical}));
+        if (constrainedDrop.delivery.has_value()) {
+            const auto source = std::ranges::find_if(panes, [&](const auto& paneRef) {
+                return paneRef.get().dockPane == constrainedDrop.delivery->sourcePane;
+            });
+            const auto target = std::ranges::find_if(panes, [&](const auto& paneRef) {
+                return paneRef.get().dockPane == constrainedDrop.delivery->targetPane;
+            });
+            if (source == panes.end() || target == panes.end()) {
+                return InvalidState<void>(
+                    "Constrained dock delivery lost its Scene Panel instance mapping");
+            }
+            EditorPaneDockPlacement placement = EditorPaneDockPlacement::SplitBefore;
+            switch (constrainedDrop.delivery->placement) {
+            case dgui::DguiDockDropPlacement::SplitBefore:
+                placement = EditorPaneDockPlacement::SplitBefore;
+                break;
+            case dgui::DguiDockDropPlacement::SplitAfter:
+                placement = EditorPaneDockPlacement::SplitAfter;
+                break;
+            }
+            result.paneDockIntent = EditorPaneDockIntent{
+                .source = source->get().id,
+                .target = target->get().id,
+                .placement = placement,
+            };
+        }
+    }
+
     if (region == EditorDockRegion::Utilities) {
         DUCT_TRY(DrawUtilityAccessory(desc, result.shellState, hostId, result));
     }
@@ -323,7 +358,12 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         }
         leaf->activeTab = *requestedUtilityTab;
     }
-    result.observedTopologies.push_back({.region = region, .topology = std::move(observed)});
+    const auto observationPhase =
+        desc.input.primaryPointerDown       ? EditorDockObservationPhase::Dragging
+        : desc.input.primaryPointerReleased ? EditorDockObservationPhase::ReleasePending
+                                            : EditorDockObservationPhase::Settled;
+    result.observedTopologies.push_back(
+        {.region = region, .topology = std::move(observed), .phase = observationPhase});
     DUCT_TRY_ASSIGN(auto events, desc.docking->Runtime().ConsumeTopologyEvents(hostId));
     static_cast<void>(events);
     return Result<void>::Ok();
@@ -353,8 +393,10 @@ auto ComposeEditorSceneWorkspace(const EditorSceneWorkspaceCompositionDesc& desc
         .shellInteraction = desc.shellInteraction,
         .nextToolRailScrollOffset = desc.toolRailScrollOffset,
     };
+    const EditorWorkspaceShellPolicy shellPolicy{};
     const auto resolveLayout = [&](const EditorWorkspaceShellState& state) {
         return ResolveEditorWorkspaceShellLayout({.rect = desc.workspaceRect,
+                                                  .policy = shellPolicy,
                                                   .state = state,
                                                   .uiScale = desc.uiScale,
                                                   .hasPanelPanes = !panelPanes.empty(),
@@ -376,8 +418,10 @@ auto ComposeEditorSceneWorkspace(const EditorSceneWorkspaceCompositionDesc& desc
     if (desc.interactionEnabled &&
         (desc.input.primaryPointerDown || desc.input.primaryPointerReleased)) {
         if (result.shellInteraction.activeSplitter == EditorWorkspaceShellSplitter::Panels) {
-            result.shellState.panelWidthLogical = std::max(
-                1.0F, (desc.workspaceRect.max.x - desc.input.pointerPosition.x) / desc.uiScale);
+            DUCT_TRY_ASSIGN(result.shellState.panelWidthLogical,
+                            ResolveEditorWorkspaceShellPanelDragWidth(desc.workspaceRect,
+                                                                      desc.input.pointerPosition.x,
+                                                                      desc.uiScale, shellPolicy));
         } else if (result.shellInteraction.activeSplitter ==
                    EditorWorkspaceShellSplitter::Utilities) {
             result.shellState.utilityHeightLogical = std::max(

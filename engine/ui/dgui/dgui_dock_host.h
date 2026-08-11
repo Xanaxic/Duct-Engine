@@ -16,7 +16,15 @@ class DguiDockRuntime;
 enum class DguiDockHostCapability : std::uint8_t {
     None = 0,
     UserSplit = 1U << 0U,
-    Undock = 1U << 1U,
+    NativeTabExtraction = 1U << 1U,
+};
+
+struct DguiDockSplitResizePolicy {
+    DguiDockSplitAxis axis = DguiDockSplitAxis::Vertical;
+    float minimumPaneExtentLogical = 0.0F;
+
+    friend auto operator==(const DguiDockSplitResizePolicy&,
+                           const DguiDockSplitResizePolicy&) noexcept -> bool = default;
 };
 
 [[nodiscard]] constexpr auto operator|(DguiDockHostCapability lhs,
@@ -39,6 +47,7 @@ struct DguiDockHostDesc {
     DguiDockTopologySnapshot topology;
     std::optional<ui_theme::UiFontBinding> tabFont{};
     DguiDockHostCapability capabilities = DguiDockHostCapability::None;
+    std::optional<DguiDockSplitResizePolicy> splitResize{};
     std::uint64_t topologyRevision = 1;
     bool initializeNativeTopology = true;
     bool captureTopology = true;

@@ -11,6 +11,7 @@ struct EditorWorkspaceShellPolicy {
     float compactRailWidthLogical = 40.0F;
     float expandedRailWidthLogical = 263.0F;
     float panelDefaultWidthLogical = 334.0F;
+    float panelDragMinimumWidthLogical = 120.0F;
     float panelMaximumWidthLogical = 520.0F;
     float panelMaximumHostShare = 0.45F;
     float utilityDefaultHeightLogical = 420.0F;
@@ -49,6 +50,9 @@ enum class EditorWorkspaceShellSplitterPresentation : std::uint8_t {
 [[nodiscard]] auto
 ResolveEditorWorkspaceShellLayout(const EditorWorkspaceShellLayoutRequest& request)
     -> Result<EditorWorkspaceShellLayout>;
+[[nodiscard]] auto ResolveEditorWorkspaceShellPanelDragWidth(
+    const dgui::DguiRect& workspaceRect, float pointerX, float uiScale,
+    const EditorWorkspaceShellPolicy& policy = {}) -> Result<float>;
 [[nodiscard]] auto ResolveEditorWorkspaceShellSplitterPresentation(
     const EditorWorkspaceShellLayout& layout, EditorWorkspaceShellInteractionState interaction,
     dgui::DguiVec2 pointerPosition, bool interactionEnabled) noexcept

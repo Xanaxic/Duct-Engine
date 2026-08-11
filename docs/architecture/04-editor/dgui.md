@@ -123,16 +123,31 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 
 - opaque `DguiDockHostId`、`DguiDockPaneId`、`DguiDockSemanticNodeId`；
 - host/pane RAII scope 和 pane content rect；
-- `DguiDockHostDesc::capabilities` 是唯一 host interaction policy：当前支持 user split，所有 typed host
-  都强制 no-undocking，并以独立 native window class 隔离。DGUI 不接受 pane minimum/maximum、semantic
-  node axis override 或产品 outer-region constraints；Panels/Utilities 等外部尺寸由产品 shell 求解；
+- `DguiDockHostDesc::capabilities` 分离 `UserSplit` 与 `NativeTabExtraction`。后者只表示 native tab 可暂时
+  离开当前 node，不表示产品接受永久浮动。每个 typed host 仍以独立 native window class 隔离；
+- 对不允许 native free split、但仍需有限重组的 host，`SubmitConstrainedDropTargets()` 在 DGUI private
+  implementation 内把 native window payload 映射成 Duct-owned pane identity，只返回 `SplitBefore /
+  SplitAfter` typed intent。Tab regroup 继续使用 Dear ImGui 原生 tab-bar docking，不经过 constrained intent。
+  两条路径都不把 payload 或 `ImGui*` 类型暴露到产品层；
+- `DguiDockHostDesc::splitResize` 是窄的 native child-splitter 交互下限：以 logical px 输入并只在用户实时
+  拖动 splitter 时投影到 native style。它不是 pane catalog minimum、outer-region constraint 或持久化
+  topology 规则；host 被窗口缩放到不足空间时允许合法欠尺寸。Panels/Utilities 等外部尺寸仍由产品 shell
+  求解；
 - native docking 只处理同一 host 内的 tab reorder、允许的 split/merge/collapse 和 active tab。host
   capability 与 window class 在 native dock builder、dockspace flags 和 pane window class 三处一致投影；
-  unclassed window、不同 host class pane 和 no-undocking pane 不得进入该 host；
+  unclassed window 和不同 host class pane 不得进入该 host；未声明 `NativeTabExtraction` 的 host 使用
+  native no-undocking policy；
 - semantic topology snapshot/event，包括 dock/undock/move/collapse/focus/visibility。每次 capture 以
   当前 native tree 和 window membership 为事实源重建 semantic/native binding；上一份 binding 只作为
-  身份提示，不作为存活拓扑。Dear ImGui 分阶段提交 dock 操作期间，如果 tree、tab bar 和 window
-  membership 尚未形成可验证快照，runtime 返回成功并保留上一份稳定 snapshot，下一帧继续自然收敛；
+  节点形状兼容时的身份提示，不作为存活拓扑。native tab drag 期间 runtime 在 private state 中锁存
+  source/target pane 及其 semantic leaf；merge 后即使 Dear ImGui 删除 child 并把目标内容提升到 parent
+  native ID，合并 leaf 仍继承稳定 target pane 的 semantic identity，split/root identity 不得被重解释成
+  populated leaf。Dear ImGui 分阶段提交 dock 操作期间，如果 tree、tab bar 和 window membership 尚未形成
+  可验证快照，runtime 返回成功并保留上一份稳定 snapshot，下一帧继续自然收敛；
+- settled native capture 统一经过 `CanonicalizeDguiDockTopology()`：删除非 persistent 空 leaf、递归收折只剩
+  一个 child 的 split，并保留产品 topology 明确声明的 persistent Documents leaf。若 canonical topology 与
+  native tree 不同，DGUI 立即裁剪失效 binding，并在下一次 `BeginHost` 从产品提交的 semantic topology 延迟
+  rematerialize；active drag 或 `rawFloating` 过渡期间禁止该清理；
 - pane presentation 显式分为 `Hidden`、`Transitioning`、`Ready`。native geometry、viewport 或 DPI 尚未
   materialize 时是 `Transitioning`，不是错误；有限的 zero-extent content rect 是合法 `Ready` 输入，
   pane-local surface 必须自行 totalize narrow/zero geometry；
@@ -140,8 +155,13 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `DguiDockPaneDesc::requestFocus` 是一次提交的 typed focus 请求；产品 owner仍负责 active pane/tab 状态，
   DGUI 只在对应 native pane Begin 时请求 focus；
 - host-scoped opaque layout capture/restore；
-- raw floating pane 归一化为产品管理的 Tool Host；
-- Duct dock tab/splitter style，但不复制 Dear ImGui docking state machine。
+- capture 以 pane 所属 native tree 的 root 是否仍为当前 typed host 判定 dock membership；抽出的 loose
+  window 或 detached native dock-node root 统一报告为 `rawFloating`。DGUI 不决定该状态能否提交，也不在
+  当前路径创建 Tool Host；
+- 上/下两个 constrained target 复用 native docking preview 的颜色、边框、圆角和密度；Tab preview 与
+  delivery 仍由 Dear ImGui 原生 tab bar 拥有。target interaction identity 由 typed host 与 target pane
+  构成，不依赖可被 native merge/collapse 回收的 dock-node ID。Duct 不复制 Dear ImGui docking state
+  machine。
 
 Host/pane scope 的显式 `End()` 保持严格且可失败；析构与 move-overwrite 只执行 no-throw rollback，关闭
 native/semantic scope 并把 cleanup contract failure 延迟到下一次 `BeginHost` 显式返回。RAII cleanup
@@ -153,18 +173,23 @@ native/semantic scope 并把 cleanup contract failure 延迟到下一次 `BeginH
 geometry，不拥有 Workspace instance/tab order、Window Host close workflow、产品 persistence schema 或
 domain action。
 
-空 leaf、单 child split、持久 Documents drop target 等 collapse policy 由产品 semantic preset 与 DGUI
-topology facts 共同验证，不能依赖 undocumented native cleanup。产品 shell 的固定种子 property 门以
+空 leaf、单 child split、持久 Documents drop target 等 collapse policy 由 DGUI topology domain 统一
+canonicalize，并以产品 semantic preset 的 persistent 声明为准，不能依赖 undocumented native cleanup。
+产品 shell 的固定种子 property 门以
 4,096 组 host extent/UI Scale/shell state 验证有限、非负、无重叠 geometry；DGUI 不复制该 outer-layout
-公式。另有 native docking 回归门通过 ImGui 的真实 dock request state machine 执行 split、tab merge、
-undock、redock，并重复节点清理和 native ID 复用；测试不得用直接改 semantic snapshot 代替用户操作。
+公式。另有 native docking 回归门通过 ImGui 的真实 drag payload 证明 constrained 上/下 delivery 不会
+排入 native split request，并覆盖 native tab-bar 双向 extraction/regroup 后目标 leaf identity、same-host
+split、canonical rematerialization、redock、cross-host reject
+与 100/125/150% logical splitter floor；测试不得用直接改 semantic snapshot 代替用户操作。
 
 ## Native host 依赖账
 
-Dear ImGui 在本模块中是 host，不是产品 widget 真相源。当前 `engine/ui/dgui/**` 的 34 个
-`.cpp/.h` 共 6,245 行、221 次 `ImGui::` 调用；14 个文件直接 include `imgui.h`，其中
-`imgui_internal.h` 仍只在 `dgui_controls.cpp`、`dgui_dock_layout_service.cpp`、
-`dgui_frame.cpp` 与 `internal/dgui_native_window.h` 四处出现。依赖按六类处理：
+Dear ImGui 在本模块中是 host，不是产品 widget 真相源。当前 `engine/ui/dgui/**` 的 51 个
+`.cpp/.h` 共 12,002 行、380 次 `ImGui::` 调用；17 个文件直接 include `imgui.h`，其中
+`imgui_internal.h` 只在 `dgui_auxiliary_host_window.cpp`、`dgui_controls.cpp`、
+`dgui_dock_layout_service.cpp`、`dgui_dock_runtime.cpp`、`dgui_frame.cpp`、
+`dgui_scoped_dock_layout.cpp`、`internal/dgui_native_style.cpp` 与
+`internal/dgui_native_window.h` 八处出现。依赖按六类处理：
 
 | 类别 | DGUI owner | 处置 |
 |------|------------|------|
@@ -182,7 +207,7 @@ geometry 仍必须显式返回 `Err`。
 
 Native header 边界采用默认拒绝：生产树只有 `engine/ui/dgui/**`、
 `engine/ui/imgui_backend/**` 与三份点名认证 lab render-path 文件可直接使用 native UI；
-owner 单测和点名 GPU integration test 是测试例外。DGUI 顶层三个 `imgui_internal.h`
+owner 单测和点名 GPU integration test 是测试例外。DGUI 顶层六个 `imgui_internal.h`
 implementation 依赖仍是未来可收紧项，但不是 public 泄漏，也不得为了目录外观重写 docking。
 
 ## 非职责

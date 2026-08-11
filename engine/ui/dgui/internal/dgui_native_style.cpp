@@ -197,7 +197,8 @@ auto PushNativeModalPopupStyle(const DguiContext& context) -> Result<DguiNativeS
 }
 
 auto PushNativeDockHostStyle(const DguiContext& context,
-                             std::optional<ui_theme::UiFontBinding> fontOverride)
+                             std::optional<ui_theme::UiFontBinding> fontOverride,
+                             const std::optional<DguiDockSplitResizePolicy>& splitResize)
     -> Result<DguiNativeDockStyleToken> {
     auto themeResult = ResolvedTheme(context, "DGUI dock host style");
     if (themeResult.IsErr()) {
@@ -232,11 +233,26 @@ auto PushNativeDockHostStyle(const DguiContext& context,
     const ImVec4 inactive = ThemeColor(theme, ui_theme::UiColorRole::TabInactive);
     const ImVec4 hovered = ThemeColor(theme, ui_theme::UiColorRole::SurfaceRaisedHover);
     const ImVec4 selected = ThemeColor(theme, ui_theme::UiColorRole::SurfaceSelected);
+    ImVec2 minimumPaneExtent{ImGui::GetStyle().WindowMinSize.x, tabBarHeight};
+    if (splitResize.has_value()) {
+        const auto* ui = context.Ui();
+        if (ui == nullptr) {
+            return Result<DguiNativeDockStyleToken>::Err(
+                ErrorCode::InvalidState,
+                "DGUI dock split resize policy requires an active UI scale environment",
+                ErrorSubsystem::Editor);
+        }
+        const float resolvedMinimum = splitResize->minimumPaneExtentLogical * ui->scale.userScale;
+        if (splitResize->axis == DguiDockSplitAxis::Horizontal) {
+            minimumPaneExtent.x = std::max(minimumPaneExtent.x, resolvedMinimum);
+        } else {
+            minimumPaneExtent.y = std::max(minimumPaneExtent.y, resolvedMinimum);
+        }
+    }
 
     ImGui::PushStyleVar(ImGuiStyleVar_DockingSeparatorSize, 0.0F);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize,
-                        ImVec2{ImGui::GetStyle().WindowMinSize.x, tabBarHeight});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, minimumPaneExtent);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{0.0F, verticalPadding});
     ImGui::PushStyleVar(ImGuiStyleVar_TabRounding, rounding);
     ImGui::PushStyleVar(ImGuiStyleVar_TabBorderSize, 0.0F);

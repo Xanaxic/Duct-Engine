@@ -128,6 +128,8 @@ struct DguiDockTopologyMutation {
     -> Result<void>;
 [[nodiscard]] auto ClassifyDguiDockHost(const DguiDockTopologySnapshot& snapshot) noexcept
     -> DguiDockHostClassification;
+[[nodiscard]] auto CanonicalizeDguiDockTopology(const DguiDockTopologySnapshot& snapshot)
+    -> Result<DguiDockTopologySnapshot>;
 [[nodiscard]] auto RemoveDguiDockPane(const DguiDockTopologySnapshot& snapshot, DguiDockPaneId pane)
     -> Result<DguiDockTopologyMutation>;
 [[nodiscard]] auto DiffDguiDockTopology(const DguiDockTopologySnapshot& previous,

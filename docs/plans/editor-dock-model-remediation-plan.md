@@ -163,10 +163,12 @@ Dock 几何是用户和窗口尺寸共同决定的。用户可达的有限几何
    - `Utilities`
 3. 一个 pane 在 primary workspace 中只能提交到其 region 对应的 dock host。
 4. 跨 region native drag 不显示合法落点，也不能产生 topology commit。
-5. primary workspace built-in pane 本批禁止 undock/raw floating。
+5. primary workspace built-in pane 本批 `canFloat=false`：Documents/Panels 允许 native tab extraction
+   作为同 host 重组的拖拽瞬态，但产品不得提交最终 raw-floating topology。
 6. Documents host 永远存在；没有 document pane 时保留空的 persistent document leaf。
 7. Utilities host 默认只允许 tab/reorder，不允许用户创建 split。
-8. Panels host 允许本 region 内 tab/split，但不能影响 Documents 或 Utilities 的外层 rect。
+8. Panels host 禁止 native free split，只允许 native tab-bar regroup 与 `上方 / 下方` 两种 constrained
+   delivery；不得产生左右、递归或额外 leaf 组合，也不能影响 Documents 或 Utilities 的外层 rect。
 9. 同一个 native pane window 每帧只能提交一次，且 host identity 不能在 draw 中途改变。
 
 ### 4.2 几何
@@ -185,6 +187,8 @@ Dock 几何是用户和窗口尺寸共同决定的。用户可达的有限几何
 8. 用户偏好 extent 使用 100% UI Scale 下的 logical units 持久化；解析时乘当前 user scale。
 9. 窗口暂时变小不能改写持久偏好值。只有用户真正拖 splitter 或点击折叠时才提交状态。
 10. `DguiDockPanePresentationState::Transitioning` 只表示 native window/viewport/DPI/topology 尚未 materialize；不得再表达“尺寸小于 minimum”。
+11. 用户拖 Panels 外层 splitter 时实时停在 `120` logical px；窗口被动缩小仍允许欠尺寸。该 interaction
+    floor 不是 pane catalog minimum，也不得触发 release 回弹或 `InvalidData`。
 
 ### 4.3 状态与事务
 
@@ -560,7 +564,9 @@ engine/ui/editor_surfaces/editor_toolbox_surface.cpp
 - Documents pane 不能落进 Panels/Utilities host；
 - Panels pane 不能落进 Documents/Utilities host；
 - Utilities pane 不能落进 Documents/Panels host；
-- 不拦 payload，不修改 native drag state machine。
+- 跨 host 隔离不拦 payload，不修改 native drag state machine。Panels 的上/下受约束目标由 DGUI private
+  adapter 读取同 host native window payload并返回 Duct-owned intent；Tab regroup 继续由 native tab bar
+  交付，native 类型不得越过 DGUI public boundary。
 
 ### 8.2 Host capability
 
@@ -570,7 +576,7 @@ engine/ui/editor_surfaces/editor_toolbox_surface.cpp
 enum class DguiDockHostCapability : std::uint8_t {
     None = 0,
     UserSplit = 1U << 0U,
-    Undock = 1U << 1U,
+    NativeTabExtraction = 1U << 1U,
 };
 ```
 
@@ -578,26 +584,54 @@ enum class DguiDockHostCapability : std::uint8_t {
 
 映射：
 
-| Region | UserSplit | Undock |
-|---|---:|---:|
-| Documents | 是 | 否 |
-| Panels | 是 | 否 |
-| Utilities | 否 | 否 |
+| Region | UserSplit | NativeTabExtraction | 产品接受 raw floating |
+|---|---:|---:|---:|
+| Documents | 是 | 是 | 否 |
+| Panels | 否 | 是 | 否 |
+| Utilities | 否 | 否 | 否 |
 
 DGUI private 实现映射到公开 Dear ImGui flags：
 
 - 无 `UserSplit` -> `ImGuiDockNodeFlags_NoDockingSplit`
-- 无 `Undock` -> `ImGuiDockNodeFlags_NoUndocking`
+- 无 `NativeTabExtraction` -> `ImGuiDockNodeFlags_NoUndocking`
+
+`NativeTabExtraction` 只授权 Dear ImGui 在 drag 中把 tab 暂时抽离原 node；它与 pane catalog 的
+`canFloat` 无关。Documents 继续使用 native same-host split；Panels 关闭 native free split，由 DGUI private
+adapter 将 native window payload 映射为 `DguiDockPaneId`，只投影 up/down 两个 native-style target，并返回
+`SplitBefore / SplitAfter` typed preview/delivery；Tab regroup 保留 Dear ImGui 原生 tab-bar preview/delivery。
+adapter 不写 native topology、不伪造 payload，也不向 public header
+泄漏 `ImGui*` 类型。跨 host 由 `ImGuiWindowClass::ClassId` 拒绝。若用户最终 drop 在 host 外，DGUI 报告
+raw floating，产品 owner 在 native release settlement 结束后重放最后一份 accepted topology。
+
+native node ID 只可在原 semantic node 与当前 native node 的 split/leaf 形状一致时作为 binding hint。Tab
+regroup drag 期间，DGUI private runtime 必须锁存 source/target pane 与 semantic leaf；merge/collapse 复用
+parent native ID 时，合并 leaf 继承稳定 target pane 的 semantic identity，禁止把旧 split/root semantic ID
+重解释为 leaf。constrained target 的 interaction ID 同样基于 typed target pane，不基于可回收的 native
+dock-node ID。
+
+settled native capture 必须经过 DGUI topology-domain canonicalization：删除非 persistent 空 leaf、递归收折
+单 child split，只保留产品 topology 明确声明的 persistent Documents leaf。canonical snapshot 先交产品
+owner 验证/提交；DGUI 同时裁剪失效 binding，并在下一次 `BeginHost` 从产品提交的 semantic topology 延迟
+rematerialize native tree。active drag 与 `rawFloating` 期间不得 canonicalize 或 rematerialize。
 
 必须通过 native test 证明：
 
 - tab reorder 仍可用；
-- same-host tab docking 仍可用；
+- Documents 可从独立 leaf 抽出后使用 native same-host split/tab regroup；
+- Panels constrained seam 只返回 SplitBefore/SplitAfter delivery，且不排入 native split request；native tab-bar
+  regroup 由 topology capture 收敛为单 leaf；
+- Panels 不出现 left/right/outer/recursive target；
 - Utilities 不可创建 split；
-- built-in pane 不可 raw floating；
-- cross-host 无落点。
+- detached native dock-node root 被 capture 为 raw floating；
+- raw floating 在产品 settlement 后回到 last accepted topology；
+- typed pane 拖向不同 host class 无落点。
 
-若 `NoUndocking` 阻断了 same-host tab reorder，停止，不得改 internal drag payload；重新收窄 capability 合同后向用户报告。
+若 DGUI private adapter 不能把 native window payload 唯一映射到当前 typed host pane，或必须直接写 native
+topology 才能交付上/下目标，停止；报告 Dear ImGui 实际限制和可选产品收窄方案。
+
+`DguiDockHostDesc::splitResize` 只允许表达 host 内部指定轴的实时用户 splitter floor，使用 logical px 并
+按 UI Scale 投影；host 被外部窗口缩小时仍可欠尺寸。禁止把它扩展成 pane minimum/preferred/maximum、
+outer shell constraint 或持久化尺寸真相源。
 
 ### 8.3 Presentation state
 
@@ -834,7 +868,8 @@ Utilities Host:
 - host-specific `ImGuiWindowClass`；
 - `DockingAllowUnclassed = false`；
 - typed host capabilities；
-- built-in host禁 undock；
+- Documents/Panels 允许 extraction，但不接受永久 raw floating；
+- Panels 禁 native free split；上/下使用 typed delivery，Tab 使用 native tab-bar delivery；
 - Utilities 禁 user split。
 
 ### B3.5 Persistence v2
@@ -856,10 +891,12 @@ Utilities Host:
 - Viewport 只能在 Documents host；
 - 跨 host 拖动没有落点；
 - Utilities 不能 split；
-- built-in pane 不能 raw floating；
+- Hierarchy/Inspector 只能在 Panels 内成 tab、上下 stack；左右与递归 split 无目标；
+- drop 到 host 外只产生瞬态 raw floating，settlement 后自动回到最后稳定 topology；
 - context deck 开合不触发 topology revision；
 - utility 开合不修改 dock topology；
-- panel/utility outer splitter 极限拖动不报错；
+- Panels outer splitter 拖到右端时按住即停在 120 logical px，不在 release 回弹；窗口被动缩小不报错；
+- Utilities outer splitter 极限拖动不报错；
 - 保存、重启、恢复 v2；
 - 载入 v1 有明确 migration diagnostic；
 - Scene 正式路径可用。
@@ -1079,9 +1116,14 @@ tests/unit/editor_app/test_editor_workspace_shell_layout.cpp
 - 两个不同 host class 的 pane不能互 dock；
 - unclassed window 不能进入 typed host；
 - same-host tab reorder；
-- Documents same-host split；
+- Documents native extraction 后的 same-host split/tab regroup；
+- Panels constrained extraction 只交付 SplitBefore/SplitAfter，且 native request queue 不产生 split；native
+  tab-bar 双向 regroup 后 semantic capture 为目标 pane 的单 leaf，下一帧 native tree 无空 split residue；
+- Panels 横向/递归 topology 被产品 owner拒绝并重放 last accepted topology；
+- 100/125/150% 下 Panels host 内 splitter floor 按 logical px 实时生效；
 - Utilities split 被拒绝；
-- NoUndocking 下 tab reorder仍正常；
+- typed pane cross-host drop 被拒绝；
+- detached native dock-node root capture 为 raw floating；
 - resize/merge/collapse 后 capture 稳定；
 - transient frame保留 last stable snapshot。
 
@@ -1110,10 +1152,10 @@ tests/unit/editor_app/test_editor_workspace_shell_layout.cpp
 3. 平台允许的最小窗口；
 4. Context Deck 开/关；
 5. Utilities 开/关；
-6. Panels splitter拖到两端；
+6. Panels splitter拖到两端，确认 120 logical px live stop 与窗口被动欠尺寸；
 7. Utilities splitter拖到两端；
 8. Viewport split/tab；
-9. Hierarchy/Inspector same-region docking；
+9. Hierarchy/Inspector Tab/上/下 docking，并确认无 left/right/recursive target；
 10. Asset/Console/Output tab reorder；
 11. 每个 pane 尝试拖到两个不兼容 region；
 12. close/reopen pane；
@@ -1126,7 +1168,7 @@ tests/unit/editor_app/test_editor_workspace_shell_layout.cpp
 
 - 不崩；
 - 不出现 recovery banner；
-- 不产生 raw floating built-in pane；
+- 不留下永久 raw-floating built-in pane；
 - 不出现 orphan/duplicate pane；
 - 不出现跨 region topology；
 - 不出现绘制越界/重叠；
@@ -1195,10 +1237,11 @@ B4 删除 ImGui patch 后必须从干净配置验证，不能只使用旧 build 
 出现以下任一情况，Agent 必须停止并报告，不得自行换方向：
 
 1. `ImGuiWindowClass` 在真实 native test 中不能阻止跨 host docking；
-2. `NoUndocking` 导致 same-host tab reorder不可用；
+2. DGUI 无法把 native payload 唯一映射为当前 typed host pane，或上/下 constrained delivery 必须直接写
+   native topology；
 3. 删除 ImGui patch 后出现可稳定复现的 native crash；
 4. v1 auxiliary host 状态无法确定性迁移；
-5. 需要访问 `imgui_internal.h` 新增 drag/drop 拦截才能满足产品规则；
+5. native payload 或 `ImGui*` 类型必须泄漏到 DGUI public header / editor product层才能满足产品规则；
 6. 需要重新引入 pane hard minimum 才能让布局工作；
 7. 需要保留 Toolbox pane作为过渡；
 8. 需要把 multi-window rollout 混入才能完成当前路径；
@@ -1223,10 +1266,12 @@ B4 删除 ImGui patch 后必须从干净配置验证，不能只使用旧 build 
 - [ ] Toolbox 完全退出 pane/dock/persistence 模型；
 - [ ] 正式 Scene 使用 Documents/Panels/Utilities 三个 host；
 - [ ] 跨 region docking native 层无落点；
-- [ ] built-in pane 无 raw floating；
+- [ ] Panels 只有 native tab-bar regroup 与上/下两个 constrained target，横向/递归 topology 不可提交；
+- [ ] built-in pane 无永久 raw floating，drop outside 可确定性回滚；
 - [ ] Workspace Shell 是外层尺寸唯一 owner；
+- [ ] Panels 用户 drag 在 120 logical px live stop，窗口被动缩小允许欠尺寸；
 - [ ] pane catalog 无 minimum/preferred/maximum；
-- [ ] DGUI 无 dock constraint public contract；
+- [ ] DGUI 无 pane/topology geometry constraint contract；窄 `splitResize` 只表达实时交互 floor；
 - [ ] Dear ImGui dock size patch已删除且 port-version已提升；
 - [ ] finite undersize不返回 InvalidData；
 - [ ] product surface 不再内嵌 dock runtime；

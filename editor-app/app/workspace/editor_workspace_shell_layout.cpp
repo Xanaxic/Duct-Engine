@@ -25,9 +25,9 @@ namespace {
 [[nodiscard]] auto ValidPolicy(const EditorWorkspaceShellPolicy& policy) noexcept -> bool {
     const std::array positive{
         policy.compactRailWidthLogical,     policy.expandedRailWidthLogical,
-        policy.panelDefaultWidthLogical,    policy.panelMaximumWidthLogical,
-        policy.utilityDefaultHeightLogical, policy.utilityMaximumHeightLogical,
-        policy.splitterThicknessLogical};
+        policy.panelDefaultWidthLogical,    policy.panelDragMinimumWidthLogical,
+        policy.panelMaximumWidthLogical,    policy.utilityDefaultHeightLogical,
+        policy.utilityMaximumHeightLogical, policy.splitterThicknessLogical};
     const std::array shares{policy.panelMaximumHostShare, policy.utilityMaximumHostShare};
     return std::ranges::all_of(positive,
                                [](float value) { return std::isfinite(value) && value > 0.0F; }) &&
@@ -128,6 +128,21 @@ auto ResolveEditorWorkspaceShellLayout(const EditorWorkspaceShellLayoutRequest& 
                                                   .max = {.x = leftWorkAreaMaxX, .y = utilityMinY}}
                                  : EmptyAt({.x = request.rect.min.x, .y = mainMaxY});
     return Result<EditorWorkspaceShellLayout>::Ok(layout);
+}
+
+auto ResolveEditorWorkspaceShellPanelDragWidth(const dgui::DguiRect& workspaceRect, float pointerX,
+                                               float uiScale,
+                                               const EditorWorkspaceShellPolicy& policy)
+    -> Result<float> {
+    if (!IsFiniteRect(workspaceRect) || !std::isfinite(pointerX) || !std::isfinite(uiScale) ||
+        uiScale <= 0.0F || uiScale > 8.0F || !ValidPolicy(policy)) {
+        return Result<float>::Err(
+            ErrorCode::InvalidData,
+            "Editor Workspace panel drag requires finite geometry, scale, and policy",
+            ErrorSubsystem::Editor);
+    }
+    const float requestedLogical = (workspaceRect.max.x - pointerX) / uiScale;
+    return Result<float>::Ok(std::max(policy.panelDragMinimumWidthLogical, requestedLogical));
 }
 
 auto ResolveEditorWorkspaceShellSplitterPresentation(

@@ -88,7 +88,8 @@ splitter preference、modal 和 focus。document dirty、selection、transform�
 Pane 是 region dock tree 的叶内容。Scene catalog 包含 required Scene Viewport、Hierarchy、Inspector、
 Asset Browser、Console、Output Log。Scene Viewport 属于 Documents，Hierarchy/Inspector 属于 Panels，
 Asset Browser/Console/Output Log 属于 Utilities；每个 definition 只属于一个 region，built-in pane 当前
-全部 `canFloat=false`。Materials、Animation、Profiler 的现有单页 surface
+全部 `canFloat=false`。这里的 `canFloat=false` 是产品 topology 提交策略，不是 native tab extraction
+禁令。Materials、Animation、Profiler 的现有单页 surface
 在迁移时拆成 pane-local surface；视觉只从 `EditorGraphite` 语义 token 和当前 surface contract 产生，
 不得照历史截图重写。
 
@@ -120,10 +121,15 @@ Idle -> Collecting -> Finalized -> Committed
 ## 默认 Scene topology 与折叠规则
 
 Scene 使用三个互不兼容的 typed dock host：Documents、Panels、Utilities。Documents 保留 persistent
-document leaf；Panels preset 为 Hierarchy/Inspector 左右 split；Utilities preset 为
-Asset Browser/Console/Output Log tab well。DGUI host class 阻止 pane 进入其他 region，Utilities 还禁止
-user split。普通空 leaf 删除，只剩一个 child 的 split 收折；关闭 region 内最后一个 pane 后 region
-外部尺寸归零，但 shell 保留 remembered extent。
+document leaf；Panels preset 为 Hierarchy/Inspector 上下 stack；Utilities preset 为
+Asset Browser/Console/Output Log tab well。DGUI host class 阻止 pane 进入其他 region。Documents 保留 native
+user split；Panels 允许 native tab extraction，但关闭 native free split：Tab regroup 使用 Dear ImGui 原生
+tab bar，只额外投影上方/下方两个受约束目标；Utilities 禁止 extraction 与 user split，只保留同一 tab well
+内 reorder。Panels 上/下 delivery 由 composition 转成 `EditorPaneDockIntent`，native Tab 通过 topology
+observation 提交；`EditorSceneWorkspaceDocking` 在 transaction copy 上归约、验证并提交，不接受横向、递归
+或额外 leaf 组合。DGUI 对 settled capture 删除普通空 leaf、递归收折单 child split，并在下一帧从产品已接受
+topology rematerialize native tree；关闭 region 内最后一个 pane 后 region 外部尺寸归零，但 shell 保留
+remembered extent。
 
 outer layout 由 `ResolveEditorWorkspaceShellLayout` 以 total geometry 求解，不读取 pane minimum/maximum：
 
@@ -132,6 +138,8 @@ outer layout 由 `ResolveEditorWorkspaceShellLayout` 以 total geometry 求解�
 - `Main` 最后水平切分 `Tool Rail | Documents`；Utilities 收起后，Tool Rail 与 Documents 向下补满；
 - Tool Rail 宽度为固定 shell metric，Context Deck 只改变固定 shell state；
 - Panels 默认 remembered width 为 `334` logical px，由 product splitter 修改；
+- 用户拖动 Panels 外层 splitter 时实时停在 `120` logical px；100/125/150% 只改变物理像素下限。该值是
+  drag interaction floor，不是 layout hard minimum：编辑器窗口被动缩小时仍允许 Panels 欠尺寸；
 - Utilities 默认 remembered height 为 `420` logical px，由 product splitter 修改；
 - 没有 open pane 时对应 region extent 为零；重新显示第一个 pane 时恢复 remembered extent；
 - 任意有限非负 host extent 和合法 UI Scale 都必须返回有限、非负、互不重叠的区域。
@@ -141,6 +149,15 @@ state。Close 保留 instance ID、dock pane ID 和 same-region return anchor；
 对 closed pane优先恢复合法 tab anchor，否则应用 deterministic region preset并返回可观察 diagnostic。
 `Window > Panels/Utilities` 只投影当前 active workspace 的 singleton pane；勾选只反映 `open`，命令语义是
 ShowPane，不是 TogglePane。
+
+Documents/Panels 的 native drag 可短暂产生 `rawFloating`，但 built-in pane 不得以该状态进入产品
+topology。`EditorSceneWorkspaceDocking` 在 dragging、release frame 以及紧随其后的一个 native settlement
+frame 保留最后一份 accepted topology；Panels 上/下 constrained delivery 替换本帧 observation，并在
+finalized action 中原子提交；native Tab 结果通过 settled topology observation 提交。若 settlement 后仍是
+raw floating，owner 只提升对应 region 的 topology revision，使下一帧
+重放最后一份 accepted topology；若 native capture 产生不在受约束集合内的 Panels topology，也走同一稳定
+replay 路径并写 warning diagnostic。
+该回滚不修改 pane identity、region、return anchor 或持久化状态，也不触发整帧 UI recovery。
 
 ## 视觉合同
 

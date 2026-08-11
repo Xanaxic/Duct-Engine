@@ -144,6 +144,58 @@ TEST(DguiDockTopology, RejectsCycles) {
     EXPECT_TRUE(validation.IsErr());
 }
 
+TEST(DguiDockTopology, CanonicalizationDeletesNonPersistentEmptyRootLeaf) {
+    const DguiDockTopologySnapshot snapshot{
+        .host = HostId(1),
+        .root = NodeId(10),
+        .nodes = {Leaf(10, {}, std::nullopt)},
+    };
+
+    auto canonical = CanonicalizeDguiDockTopology(snapshot);
+
+    ASSERT_TRUE(canonical.IsOk()) << canonical.GetError().Message();
+    EXPECT_FALSE(canonical.Unwrap().root.has_value());
+    EXPECT_TRUE(canonical.Unwrap().nodes.empty());
+}
+
+TEST(DguiDockTopology, CanonicalizationRecursivelyCollapsesSingleChildSplits) {
+    const DguiDockTopologySnapshot snapshot{
+        .host = HostId(1),
+        .root = NodeId(10),
+        .nodes = {Split(10, 11, 12), Split(11, 13, 14), Leaf(12, {}, std::nullopt),
+                  Leaf(13, {}, std::nullopt), Leaf(14, {101}, 101)},
+        .panes = {Pane(101, 14)},
+    };
+
+    auto canonical = CanonicalizeDguiDockTopology(snapshot);
+
+    ASSERT_TRUE(canonical.IsOk()) << canonical.GetError().Message();
+    ASSERT_EQ(canonical.Unwrap().root, NodeId(14));
+    ASSERT_EQ(canonical.Unwrap().nodes.size(), 1U);
+    EXPECT_EQ(canonical.Unwrap().nodes.front().id, NodeId(14));
+    ASSERT_EQ(canonical.Unwrap().panes.size(), 1U);
+    EXPECT_EQ(canonical.Unwrap().panes.front().id, PaneId(101));
+    EXPECT_EQ(canonical.Unwrap().panes.front().semanticNode, NodeId(14));
+}
+
+TEST(DguiDockTopology, CanonicalizationPreservesPersistentEmptyCentralLeaf) {
+    const DguiDockTopologySnapshot snapshot{
+        .host = HostId(1),
+        .root = NodeId(10),
+        .nodes = {Split(10, 11, 12), Leaf(11, {}, std::nullopt), Leaf(12, {}, std::nullopt, true)},
+    };
+
+    auto canonical = CanonicalizeDguiDockTopology(snapshot);
+
+    ASSERT_TRUE(canonical.IsOk()) << canonical.GetError().Message();
+    ASSERT_EQ(canonical.Unwrap().root, NodeId(12));
+    ASSERT_EQ(canonical.Unwrap().nodes.size(), 1U);
+    const auto* leaf = std::get_if<DguiDockLeafNode>(&canonical.Unwrap().nodes.front().content);
+    ASSERT_NE(leaf, nullptr);
+    EXPECT_TRUE(leaf->persistent);
+    EXPECT_TRUE(leaf->tabs.empty());
+}
+
 TEST(DguiDockTopology, DeletesNormalEmptyRootLeaf) {
     const DguiDockTopologySnapshot snapshot{
         .host = HostId(1),

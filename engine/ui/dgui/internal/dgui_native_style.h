@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_dock_host.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
@@ -33,7 +34,8 @@ enum class DguiNativeDockPaneChromeMode : std::uint8_t {
     -> Result<DguiNativeStyleToken>;
 [[nodiscard]] auto
 PushNativeDockHostStyle(const DguiContext& context,
-                        std::optional<ui_theme::UiFontBinding> fontOverride = std::nullopt)
+                        std::optional<ui_theme::UiFontBinding> fontOverride = std::nullopt,
+                        const std::optional<DguiDockSplitResizePolicy>& splitResize = std::nullopt)
     -> Result<DguiNativeDockStyleToken>;
 [[nodiscard]] auto PushNativeDockPaneStyle(
     const DguiContext& context, std::optional<ui_theme::UiFontBinding> fontOverride = std::nullopt,

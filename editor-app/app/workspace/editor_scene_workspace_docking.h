@@ -5,6 +5,7 @@
 #include "editor_workspace_runtime.h"
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -15,6 +16,26 @@ namespace duct::editor {
 struct EditorShowPaneResult {
     bool topologyChanged = false;
     std::optional<EditorPaneRecoveryReason> recoveryReason;
+};
+
+enum class EditorDockObservationPhase : std::uint8_t {
+    Settled,
+    Dragging,
+    ReleasePending,
+};
+
+enum class EditorPaneDockPlacement : std::uint8_t {
+    SplitBefore,
+    SplitAfter,
+};
+
+struct EditorPaneDockIntent {
+    EditorPaneInstanceId source;
+    EditorPaneInstanceId target;
+    EditorPaneDockPlacement placement = EditorPaneDockPlacement::SplitBefore;
+
+    friend auto operator==(const EditorPaneDockIntent&, const EditorPaneDockIntent&) noexcept
+        -> bool = default;
 };
 
 class EditorSceneWorkspaceDocking final {
@@ -45,9 +66,13 @@ class EditorSceneWorkspaceDocking final {
     [[nodiscard]] auto TopologyRevision(EditorDockRegion region) const -> Result<std::uint64_t>;
     [[nodiscard]] auto Capabilities(EditorDockRegion region) const
         -> Result<dgui::DguiDockHostCapability>;
+    [[nodiscard]] auto SplitResizePolicy(EditorDockRegion region) const
+        -> Result<std::optional<dgui::DguiDockSplitResizePolicy>>;
 
     [[nodiscard]] auto ObserveTopology(EditorDockRegion region,
-                                       dgui::DguiDockTopologySnapshot topology) -> Result<void>;
+                                       dgui::DguiDockTopologySnapshot topology,
+                                       EditorDockObservationPhase phase) -> Result<void>;
+    [[nodiscard]] auto ApplyPaneDockIntent(const EditorPaneDockIntent& intent) -> Result<void>;
     [[nodiscard]] auto ClosePane(EditorPaneInstanceId pane,
                                  const dgui::DguiDockTopologySnapshot& topology) -> Result<void>;
     [[nodiscard]] auto HidePane(EditorPaneInstanceId pane) -> Result<void>;
@@ -81,6 +106,7 @@ class EditorSceneWorkspaceDocking final {
         std::optional<dgui::DguiDockTopologySnapshot> topology{};
         std::uint64_t topologyRevision = 1;
         bool presetDirty = true;
+        bool nativeReleaseSettlementPending = false;
     };
 
     EditorSceneWorkspaceDocking(EditorWorkspaceLayoutDocument document,

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -247,6 +248,86 @@ auto ClassifyDguiDockHost(const DguiDockTopologySnapshot& snapshot) noexcept
                                   : DguiDockHostClassification::Populated;
 }
 
+auto CanonicalizeDguiDockTopology(const DguiDockTopologySnapshot& snapshot)
+    -> Result<DguiDockTopologySnapshot> {
+    auto validation = ValidateDguiDockTopology(snapshot);
+    if (validation.IsErr()) {
+        return Result<DguiDockTopologySnapshot>::Err(std::move(validation).TakeError());
+    }
+
+    DguiDockTopologySnapshot canonical{
+        .host = snapshot.host,
+        .panes = snapshot.panes,
+    };
+    if (!snapshot.root.has_value()) {
+        return Result<DguiDockTopologySnapshot>::Ok(std::move(canonical));
+    }
+
+    std::unordered_map<DguiDockSemanticNodeId, DguiDockSemanticNode> retained;
+    std::function<Result<std::optional<DguiDockSemanticNodeId>>(DguiDockSemanticNodeId)>
+        canonicalizeNode;
+    canonicalizeNode =
+        [&](DguiDockSemanticNodeId id) -> Result<std::optional<DguiDockSemanticNodeId>> {
+        const auto* node = FindNode(snapshot, id);
+        if (node == nullptr) {
+            return InvalidTopology<std::optional<DguiDockSemanticNodeId>>(
+                "DGUI dock canonicalization encountered a missing semantic node");
+        }
+        if (const auto* leaf = std::get_if<DguiDockLeafNode>(&node->content)) {
+            if (leaf->tabs.empty() && !leaf->persistent) {
+                return Result<std::optional<DguiDockSemanticNodeId>>::Ok(std::nullopt);
+            }
+            retained.emplace(id, *node);
+            return Result<std::optional<DguiDockSemanticNodeId>>::Ok(id);
+        }
+
+        const auto& split = std::get<DguiDockSplitNode>(node->content);
+        auto first = canonicalizeNode(split.firstChild);
+        if (first.IsErr()) {
+            return first;
+        }
+        auto second = canonicalizeNode(split.secondChild);
+        if (second.IsErr()) {
+            return second;
+        }
+        if (!first.Unwrap().has_value()) {
+            return second;
+        }
+        if (!second.Unwrap().has_value()) {
+            return first;
+        }
+
+        auto retainedSplit = *node;
+        auto& content = std::get<DguiDockSplitNode>(retainedSplit.content);
+        content.firstChild = *first.Unwrap();
+        content.secondChild = *second.Unwrap();
+        retained.emplace(id, std::move(retainedSplit));
+        return Result<std::optional<DguiDockSemanticNodeId>>::Ok(id);
+    };
+
+    auto root = canonicalizeNode(*snapshot.root);
+    if (root.IsErr()) {
+        return Result<DguiDockTopologySnapshot>::Err(std::move(root).TakeError());
+    }
+    canonical.root = root.Unwrap();
+    canonical.nodes.reserve(retained.size());
+    for (const auto& node : snapshot.nodes) {
+        const auto found = retained.find(node.id);
+        if (found != retained.end()) {
+            canonical.nodes.push_back(std::move(found->second));
+        }
+    }
+
+    auto canonicalValidation = ValidateDguiDockTopology(canonical);
+    if (canonicalValidation.IsErr()) {
+        return Result<DguiDockTopologySnapshot>::Err(
+            std::move(canonicalValidation)
+                .TakeError()
+                .WithContext("Canonical DGUI dock topology violated its contract"));
+    }
+    return Result<DguiDockTopologySnapshot>::Ok(std::move(canonical));
+}
+
 auto RemoveDguiDockPane(const DguiDockTopologySnapshot& snapshot, DguiDockPaneId pane)
     -> Result<DguiDockTopologyMutation> {
     auto validation = ValidateDguiDockTopology(snapshot);
@@ -341,10 +422,11 @@ auto RemoveDguiDockPane(const DguiDockTopologySnapshot& snapshot, DguiDockPaneId
         mutation.events.push_back(event);
     }
 
-    auto nextValidation = ValidateDguiDockTopology(mutation.next);
-    if (nextValidation.IsErr()) {
-        return Result<DguiDockTopologyMutation>::Err(std::move(nextValidation).TakeError());
+    auto canonical = CanonicalizeDguiDockTopology(mutation.next);
+    if (canonical.IsErr()) {
+        return Result<DguiDockTopologyMutation>::Err(std::move(canonical).TakeError());
     }
+    mutation.next = std::move(canonical).Unwrap();
     return Result<DguiDockTopologyMutation>::Ok(std::move(mutation));
 }
 

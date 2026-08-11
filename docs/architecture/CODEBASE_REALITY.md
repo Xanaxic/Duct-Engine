@@ -43,6 +43,12 @@ Workspace/Tool native window 完整 rollout 仍未进入默认产品入口。当
 bridge；它们不会成为最终正式 root，也不拥有 palette。后续实现必须复用 pane 内 typed surface，并从
 `EditorGraphite` 语义 token 取色，不能依据旧 Editor/preview 截图重画。
 
+Scene Panels 当前关闭 native free split，只允许 Hierarchy/Inspector 成 Tab、上下 stack；DGUI private
+adapter 把 native drag 映射成 typed delivery，`EditorSceneWorkspaceDocking` 在 finalized transaction 中
+归约并拒绝横向/递归 topology。Panels 外层 splitter 的用户 drag 在 `120` logical px 实时停住，但窗口
+被动缩放仍允许欠尺寸；该 interaction floor 不是 pane catalog minimum。built-in pane 仍为
+`canFloat=false`，drop outside 的 raw-floating 只作为 settlement 瞬态并重放 last accepted topology。
+
 ---
 
 ## 图例

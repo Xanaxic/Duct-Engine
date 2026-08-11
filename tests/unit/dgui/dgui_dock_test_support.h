@@ -42,12 +42,12 @@ struct NativeDockFixture {
     ui_runtime::UiTexturePolicy texturePolicy;
     ui_runtime::UiDrawContext draw;
 
-    NativeDockFixture() {
+    explicit NativeDockFixture(float userScale = 1.0F) {
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         FontResolver fonts;
         auto source = ui_theme::MakeThemeSource(ui_theme::UiThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
+        auto tokens = ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, userScale);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
 
@@ -70,7 +70,12 @@ struct NativeDockFixture {
         policy.availability = &availability;
         policy.availabilityCount = 1;
         EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        draw = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
+        draw = {.theme = &theme,
+                .icons = &icons,
+                .texturePolicy = &texturePolicy,
+                .scale = {.framebufferScale = 1.0F,
+                          .userScale = userScale,
+                          .fontRasterScale = userScale}};
     }
 };
 
