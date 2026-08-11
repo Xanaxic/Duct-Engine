@@ -57,12 +57,12 @@ Editor Window
 │  ├─ Global Toolbar
 │  └─ Context Toolbar
 ├─ Workspace Shell                         产品拥有外层几何
-│  ├─ Tool Rail                            固定区域，不是 Pane
-│  └─ Workspace Body
-│     ├─ Main Row
-│     │  ├─ Documents Dock Region          独立 DGUI Dock Host
-│     │  └─ Panels Dock Region             独立 DGUI Dock Host
-│     └─ Utilities Dock Region             独立 DGUI Dock Host
+│  ├─ Left Work Area
+│  │  ├─ Main
+│  │  │  ├─ Tool Rail                      固定区域，不是 Pane
+│  │  │  └─ Documents Dock Region          独立 DGUI Dock Host
+│  │  └─ Utilities Dock Region             独立 DGUI Dock Host
+│  └─ Panels Dock Region                   独立 DGUI Dock Host，全高
 └─ Status Bar
 ```
 
@@ -70,7 +70,7 @@ Editor Window
 
 1. Toolbox/Tool Rail 不再属于 dock tree，也不再是 `EditorPaneKind`。
 2. Document、Panel、Utility 使用三个独立 dock host，互相不能 native docking。
-3. 外层 Rail、右侧区域宽度、底部区域高度由产品 Workspace Shell 唯一拥有。
+3. 外层 Rail、右侧全高 Panels 宽度、左侧底部 Utilities 高度由产品 Workspace Shell 唯一拥有。
 4. pane catalog 不再拥有 dock minimum/maximum。
 5. DGUI 不再修改 Dear ImGui splitter 算法，也不再向 docked window 注入 size constraints。
 6. 任意有限、非反转 rect 都是合法 UI 输入；空间不足只能降级、裁剪、滚动或留空，不能返回 `InvalidData`。
@@ -177,11 +177,14 @@ Dock 几何是用户和窗口尺寸共同决定的。用户可达的有限几何
    - 宽高非负；
    - 不越过 workspace rect；
    - region 之间不重叠，splitter rect 除外。
-3. 仅 NaN、Inf、反转 rect、非法 scale、非法枚举等程序错误返回 `Err`。
-4. “空间不够”“低于软下限”“文本放不下”不得返回 `Err`。
-5. 用户偏好 extent 使用 100% UI Scale 下的 logical units 持久化；解析时乘当前 user scale。
-6. 窗口暂时变小不能改写持久偏好值。只有用户真正拖 splitter 或点击折叠时才提交状态。
-7. `DguiDockPanePresentationState::Transitioning` 只表示 native window/viewport/DPI/topology 尚未 materialize；不得再表达“尺寸小于 minimum”。
+3. 外层先水平切分 `Left Work Area | Panels`；Panels 覆盖完整 workspace 高度。
+4. `Left Work Area` 再垂直切分 `Main | Utilities`；Utilities 覆盖 Tool Rail 与 Documents 下方，但绝不进入 Panels 下方。
+5. `Main` 最后水平切分 `Tool Rail | Documents`；Utilities 收起后二者向下补满。
+6. 仅 NaN、Inf、反转 rect、非法 scale、非法枚举等程序错误返回 `Err`。
+7. “空间不够”“低于软下限”“文本放不下”不得返回 `Err`。
+8. 用户偏好 extent 使用 100% UI Scale 下的 logical units 持久化；解析时乘当前 user scale。
+9. 窗口暂时变小不能改写持久偏好值。只有用户真正拖 splitter 或点击折叠时才提交状态。
+10. `DguiDockPanePresentationState::Transitioning` 只表示 native window/viewport/DPI/topology 尚未 materialize；不得再表达“尺寸小于 minimum”。
 
 ### 4.3 状态与事务
 
@@ -400,25 +403,27 @@ struct EditorWorkspaceShellLayout {
 
 1. 验证输入有限且 rect 非反转。
 2. 将持久 logical extent 乘 `uiScale`。
-3. Rail：
-   - requested width = compact/expanded；
-   - effective width = `min(requested, availableWidth)`；
-   - 不改写 `contextDeckOpen`。
-4. Panels：
+3. Panels：
    - 没有 open panel pane 时宽度为 0；
-   - maximum = `min(520 * scale, bodyWidth * 0.45)`；
+   - maximum = `min(520 * scale, workspaceWidth * 0.45)`；
    - effective = clamp(requested, 0, maximum)；
-   - Documents 获得剩余宽度。
-5. Utilities：
+   - 从完整 workspace 右侧占据全高，`Left Work Area` 获得剩余宽度。
+4. Utilities：
    - 没有 open utility pane时高度为 0；
-   - closed 时使用 `collapsedUtilityHeight`；
+   - collapsed 时使用 `collapsedUtilityHeight`；
    - open 时 maximum = `min(560 * scale, bodyHeight * 0.45)`；
    - effective = clamp(requested, collapsedHeight, maximum)；
-   - Main Row 获得剩余高度。
+   - 只在 `Left Work Area` 底部占据高度，Main 获得剩余高度。
+5. Rail：
+   - requested width = compact/expanded；
+   - effective width = `min(requested, leftWorkAreaWidth)`；
+   - 只占 Main 高度，Documents 获得 Main 的剩余宽度；
+   - 不改写 `contextDeckOpen`。
 6. 所有减法都使用显式 non-negative clamp。
 7. 极小 rect 可得到空 Documents/Panels/Utilities rect，但不得失败。
-8. splitter 只在相邻两侧都有有效空间时 materialize。
-9. 同一输入必须得到 bitwise-deterministic 输出。
+8. panel splitter 覆盖完整 workspace 高度；utility splitter 只覆盖 `Left Work Area` 宽度。
+9. splitter 只在相邻两侧都有有效空间时 materialize。
+10. 同一输入必须得到 bitwise-deterministic 输出。
 
 不要在这里使用 pane minimum，也不要调用 DGUI dock constraint solver。
 

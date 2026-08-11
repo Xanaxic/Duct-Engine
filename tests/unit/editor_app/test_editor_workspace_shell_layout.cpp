@@ -34,6 +34,31 @@ void ExpectSameRect(const dgui::DguiRect& left, const dgui::DguiRect& right) {
     EXPECT_FLOAT_EQ(left.max.y, right.max.y);
 }
 
+TEST(EditorWorkspaceShellLayout, NestsUtilitiesBelowTheCompleteLeftWorkArea) {
+    const EditorWorkspaceShellLayoutRequest request{
+        .rect = {.min = {0.0F, 0.0F}, .max = {1'920.0F, 1'000.0F}},
+        .state = {.contextDeckOpen = true,
+                  .utilitiesOpen = true,
+                  .panelWidthLogical = 334.0F,
+                  .utilityHeightLogical = 420.0F},
+        .uiScale = 1.0F,
+        .hasPanelPanes = true,
+        .hasUtilityPanes = true,
+        .collapsedUtilityHeight = 30.0F,
+    };
+
+    auto resolved = ResolveEditorWorkspaceShellLayout(request);
+    ASSERT_TRUE(resolved.IsOk());
+    const auto& layout = resolved.Unwrap();
+
+    ExpectSameRect(layout.toolRail, {{0.0F, 0.0F}, {263.0F, 576.0F}});
+    ExpectSameRect(layout.documents, {{263.0F, 0.0F}, {1'582.0F, 576.0F}});
+    ExpectSameRect(layout.utilities, {{0.0F, 580.0F}, {1'582.0F, 1'000.0F}});
+    ExpectSameRect(layout.utilitySplitter, {{0.0F, 576.0F}, {1'582.0F, 580.0F}});
+    ExpectSameRect(layout.panels, {{1'586.0F, 0.0F}, {1'920.0F, 1'000.0F}});
+    ExpectSameRect(layout.panelSplitter, {{1'582.0F, 0.0F}, {1'586.0F, 1'000.0F}});
+}
+
 TEST(EditorWorkspaceShellLayout, IsTotalAndDeterministicAcrossFiniteGeometry) {
     std::mt19937 random{0xD0C5E11U};
     std::uniform_real_distribution<float> width(0.0F, 4'096.0F);
@@ -85,14 +110,20 @@ TEST(EditorWorkspaceShellLayout, IsTotalAndDeterministicAcrossFiniteGeometry) {
         EXPECT_FLOAT_EQ(OverlapArea(layout.documents, layout.utilities), 0.0F) << sample;
         EXPECT_FLOAT_EQ(OverlapArea(layout.panels, layout.utilities), 0.0F) << sample;
 
-        const float bodyWidth = request.rect.Width() - layout.toolRail.Width();
-        EXPECT_NEAR(layout.documents.Width() + layout.panelSplitter.Width() + layout.panels.Width(),
-                    bodyWidth, 0.001F)
+        const float leftWorkAreaWidth = layout.utilities.Width();
+        EXPECT_NEAR(leftWorkAreaWidth + layout.panelSplitter.Width() + layout.panels.Width(),
+                    request.rect.Width(), 0.001F)
+            << sample;
+        EXPECT_NEAR(layout.toolRail.Width() + layout.documents.Width(), leftWorkAreaWidth, 0.001F)
             << sample;
         EXPECT_NEAR(layout.documents.Height() + layout.utilitySplitter.Height() +
                         layout.utilities.Height(),
                     request.rect.Height(), 0.001F)
             << sample;
+        EXPECT_FLOAT_EQ(layout.toolRail.Height(), layout.documents.Height()) << sample;
+        if (layout.panels.Width() > 0.0F) {
+            EXPECT_FLOAT_EQ(layout.panels.Height(), request.rect.Height()) << sample;
+        }
         EXPECT_EQ(request.state.contextDeckOpen, state.contextDeckOpen);
         EXPECT_EQ(request.state.utilitiesOpen, state.utilitiesOpen);
         EXPECT_FLOAT_EQ(request.state.panelWidthLogical, state.panelWidthLogical);

@@ -57,13 +57,22 @@ auto ResolveEditorWorkspaceShellLayout(const EditorWorkspaceShellLayoutRequest& 
 
     const float width = request.rect.Width();
     const float height = request.rect.Height();
-    const float railRequested =
-        (request.state.contextDeckOpen ? request.policy.expandedRailWidthLogical
-                                       : request.policy.compactRailWidthLogical) *
-        request.uiScale;
-    const float railWidth = std::min(railRequested, width);
-    const float bodyMinX = request.rect.min.x + railWidth;
-    const float bodyWidth = std::max(0.0F, request.rect.max.x - bodyMinX);
+
+    const float panelMaximum = std::min(request.policy.panelMaximumWidthLogical * request.uiScale,
+                                        width * request.policy.panelMaximumHostShare);
+    const float panelRequested = request.state.panelWidthLogical * request.uiScale;
+    const float panelWidth =
+        request.hasPanelPanes ? std::clamp(panelRequested, 0.0F, panelMaximum) : 0.0F;
+    const float leftWorkAreaAndSplitterWidth = std::max(0.0F, width - panelWidth);
+    float panelSplitterWidth = 0.0F;
+    if (panelWidth > 0.0F && leftWorkAreaAndSplitterWidth > 0.0F) {
+        panelSplitterWidth = std::min(request.policy.splitterThicknessLogical * request.uiScale,
+                                      leftWorkAreaAndSplitterWidth * 0.5F);
+    }
+    const float leftWorkAreaWidth =
+        std::max(0.0F, leftWorkAreaAndSplitterWidth - panelSplitterWidth);
+    const float leftWorkAreaMaxX = request.rect.min.x + leftWorkAreaWidth;
+    const float panelMinX = request.rect.max.x - panelWidth;
 
     const float utilityMaximum =
         std::min(request.policy.utilityMaximumHeightLogical * request.uiScale,
@@ -86,38 +95,29 @@ auto ResolveEditorWorkspaceShellLayout(const EditorWorkspaceShellLayoutRequest& 
     const float utilityMinY = request.rect.max.y - utilityHeight;
     const float mainMaxY = request.rect.min.y + mainHeight;
 
-    const float panelMaximum = std::min(request.policy.panelMaximumWidthLogical * request.uiScale,
-                                        bodyWidth * request.policy.panelMaximumHostShare);
-    const float panelRequested = request.state.panelWidthLogical * request.uiScale;
-    const float panelWidth =
-        request.hasPanelPanes ? std::clamp(panelRequested, 0.0F, panelMaximum) : 0.0F;
-    const float documentsAndSplitterWidth = std::max(0.0F, bodyWidth - panelWidth);
-    float panelSplitterWidth = 0.0F;
-    if (panelWidth > 0.0F && documentsAndSplitterWidth > 0.0F && mainHeight > 0.0F) {
-        panelSplitterWidth = std::min(request.policy.splitterThicknessLogical * request.uiScale,
-                                      documentsAndSplitterWidth * 0.5F);
-    }
-    const float documentsWidth = std::max(0.0F, documentsAndSplitterWidth - panelSplitterWidth);
-    const float documentsMaxX = bodyMinX + documentsWidth;
-    const float panelMinX = request.rect.max.x - panelWidth;
+    const float railRequested =
+        (request.state.contextDeckOpen ? request.policy.expandedRailWidthLogical
+                                       : request.policy.compactRailWidthLogical) *
+        request.uiScale;
+    const float railWidth = std::min(railRequested, leftWorkAreaWidth);
+    const float documentsMinX = request.rect.min.x + railWidth;
 
     EditorWorkspaceShellLayout layout{};
-    layout.toolRail = {.min = request.rect.min, .max = {.x = bodyMinX, .y = request.rect.max.y}};
-    layout.documents = {.min = {.x = bodyMinX, .y = request.rect.min.y},
-                        .max = {.x = documentsMaxX, .y = mainMaxY}};
-    layout.panels = {.min = {.x = panelMinX, .y = request.rect.min.y},
-                     .max = {.x = request.rect.max.x, .y = mainMaxY}};
-    layout.utilities = {.min = {.x = bodyMinX, .y = utilityMinY}, .max = request.rect.max};
+    layout.toolRail = {.min = request.rect.min, .max = {.x = documentsMinX, .y = mainMaxY}};
+    layout.documents = {.min = {.x = documentsMinX, .y = request.rect.min.y},
+                        .max = {.x = leftWorkAreaMaxX, .y = mainMaxY}};
+    layout.panels = {.min = {.x = panelMinX, .y = request.rect.min.y}, .max = request.rect.max};
+    layout.utilities = {.min = {.x = request.rect.min.x, .y = utilityMinY},
+                        .max = {.x = leftWorkAreaMaxX, .y = request.rect.max.y}};
     layout.panelSplitter =
         panelSplitterWidth > 0.0F
-            ? dgui::DguiRect{.min = {.x = documentsMaxX, .y = request.rect.min.y},
-                             .max = {.x = panelMinX, .y = mainMaxY}}
-            : EmptyAt({.x = documentsMaxX, .y = request.rect.min.y});
-    layout.utilitySplitter =
-        utilitySplitterHeight > 0.0F
-            ? dgui::DguiRect{.min = {.x = bodyMinX, .y = mainMaxY},
-                             .max = {.x = request.rect.max.x, .y = utilityMinY}}
-            : EmptyAt({.x = bodyMinX, .y = mainMaxY});
+            ? dgui::DguiRect{.min = {.x = leftWorkAreaMaxX, .y = request.rect.min.y},
+                             .max = {.x = panelMinX, .y = request.rect.max.y}}
+            : EmptyAt({.x = leftWorkAreaMaxX, .y = request.rect.min.y});
+    layout.utilitySplitter = utilitySplitterHeight > 0.0F
+                                 ? dgui::DguiRect{.min = {.x = request.rect.min.x, .y = mainMaxY},
+                                                  .max = {.x = leftWorkAreaMaxX, .y = utilityMinY}}
+                                 : EmptyAt({.x = request.rect.min.x, .y = mainMaxY});
     return Result<EditorWorkspaceShellLayout>::Ok(layout);
 }
 

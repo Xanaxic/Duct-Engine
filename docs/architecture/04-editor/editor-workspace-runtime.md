@@ -127,6 +127,9 @@ user split。普通空 leaf 删除，只剩一个 child 的 split 收折；关�
 
 outer layout 由 `ResolveEditorWorkspaceShellLayout` 以 total geometry 求解，不读取 pane minimum/maximum：
 
+- 外层先水平切分 `Left Work Area | Panels`，Panels 覆盖完整 workspace 高度；
+- `Left Work Area` 再垂直切分 `Main | Utilities`，Utilities 位于 Tool Rail 与 Documents 下方，绝不延伸到 Panels 下方；
+- `Main` 最后水平切分 `Tool Rail | Documents`；Utilities 收起后，Tool Rail 与 Documents 向下补满；
 - Tool Rail 宽度为固定 shell metric，Context Deck 只改变固定 shell state；
 - Panels 默认 remembered width 为 `334` logical px，由 product splitter 修改；
 - Utilities 默认 remembered height 为 `420` logical px，由 product splitter 修改；
