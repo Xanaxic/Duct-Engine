@@ -14,14 +14,14 @@
 
 namespace duct::editor {
 
-struct EditorToolboxPaneMetrics {
+struct EditorToolboxMetrics {
     float toolRailWidth = 33.0F;
     float paneGap = 4.0F;
     float minimumContextDeckWidth = 100.0F;
     float contextDeckHeaderHeight = 28.0F;
 };
 
-struct EditorToolboxPaneModel {
+struct EditorToolboxModel {
     EditorSceneTool selectedTool = EditorSceneTool::Select;
     bool contextDeckOpen = true;
     std::array<bool, kEditorSceneToolCount> toolEnabled{true, true, true, true, true, true, true};
@@ -29,14 +29,14 @@ struct EditorToolboxPaneModel {
     std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> contextDecks{};
 };
 
-struct EditorToolboxPaneFonts {
+struct EditorToolboxFonts {
     ui_theme::UiFontBinding panelTitle{};
     ui_theme::UiFontBinding deckSectionTitle{};
     ui_theme::UiFontBinding body{};
     ui_theme::UiFontBinding annotation{};
 };
 
-struct EditorToolboxPaneToolRailStyle {
+struct EditorToolboxToolRailStyle {
     dgui::DguiColor surface = 0;
     dgui::DguiColor selectedSurface = 0;
     dgui::DguiColor hoverSurface = 0;
@@ -51,19 +51,20 @@ struct EditorToolboxPaneToolRailStyle {
     dgui::DguiColor tooltipShortcut = 0;
 };
 
-struct EditorToolboxPaneStyle {
-    EditorToolboxPaneToolRailStyle toolRail{};
+struct EditorToolboxStyle {
+    EditorToolboxToolRailStyle toolRail{};
     EditorSceneContextDeckStyle contextDeck{};
 };
 
-struct EditorToolboxPaneDesc {
+struct EditorToolboxSurfaceDesc {
     dgui::DguiRect contentRect{};
-    EditorToolboxPaneMetrics metrics{};
-    EditorToolboxPaneModel model{};
-    EditorToolboxPaneFonts fonts{};
-    EditorToolboxPaneStyle style{};
+    EditorToolboxMetrics metrics{};
+    EditorToolboxModel model{};
+    EditorToolboxFonts fonts{};
+    EditorToolboxStyle style{};
     dgui::DguiInputState input{};
     float uiScale = 1.0F;
+    float toolRailScrollOffset = 0.0F;
     bool interactionEnabled = true;
 };
 
@@ -75,19 +76,20 @@ struct EditorSetToolboxContextDeckOpenIntent {
     bool open = true;
 };
 
-using EditorToolboxPaneIntent =
+using EditorToolboxIntent =
     std::variant<EditorSelectToolboxToolIntent, EditorSetToolboxContextDeckOpenIntent,
                  EditorSceneContextDeckIntent>;
 
-struct EditorToolboxPaneResult {
-    std::vector<EditorToolboxPaneIntent> intents;
+struct EditorToolboxSurfaceResult {
+    std::vector<EditorToolboxIntent> intents;
+    float nextToolRailScrollOffset = 0.0F;
 };
 
-[[nodiscard]] auto EditorToolboxPaneToolLabel(EditorSceneTool tool) -> Result<std::string_view>;
-[[nodiscard]] auto ValidateEditorToolboxPane(const EditorToolboxPaneDesc& desc) -> Result<void>;
-[[nodiscard]] auto
-DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
-                      const dgui::DguiContext& dguiContext, const EditorToolboxPaneDesc& desc)
-    -> Result<EditorToolboxPaneResult>;
+[[nodiscard]] auto EditorToolboxToolLabel(EditorSceneTool tool) -> Result<std::string_view>;
+[[nodiscard]] auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void>;
+[[nodiscard]] auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                                     const dgui::DguiContext& dguiContext,
+                                     const EditorToolboxSurfaceDesc& desc)
+    -> Result<EditorToolboxSurfaceResult>;
 
 } // namespace duct::editor

@@ -14,7 +14,7 @@ namespace {
 
 [[nodiscard]] auto IsValidRect(const dgui::DguiRect& rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
+           std::isfinite(rect.max.y) && rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
 }
 
 [[nodiscard]] auto BuildLayout(const EditorSceneViewportPaneDesc& desc)
@@ -22,15 +22,12 @@ namespace {
     const float gap = desc.metrics.quadCellGap * desc.uiScale;
     const float width = desc.contentRect.Width();
     const float height = desc.contentRect.Height();
-    if (width <= gap || height <= gap) {
-        return Result<EditorSceneViewportLayout>::Err(
-            ErrorCode::InvalidData, "Scene Viewport pane is too small for its quad layout",
-            ErrorSubsystem::Editor);
-    }
-    const float cellWidth = (width - gap) * 0.5F;
-    const float cellHeight = (height - gap) * 0.5F;
-    const float right = desc.contentRect.min.x + cellWidth + gap;
-    const float bottom = desc.contentRect.min.y + cellHeight + gap;
+    const float horizontalGap = std::min(gap, width);
+    const float verticalGap = std::min(gap, height);
+    const float cellWidth = std::max(0.0F, width - horizontalGap) * 0.5F;
+    const float cellHeight = std::max(0.0F, height - verticalGap) * 0.5F;
+    const float right = desc.contentRect.min.x + cellWidth + horizontalGap;
+    const float bottom = desc.contentRect.min.y + cellHeight + verticalGap;
     return Result<EditorSceneViewportLayout>::Ok(
         {.viewport = desc.contentRect,
          .cells = {{{.min = desc.contentRect.min,
@@ -80,6 +77,13 @@ auto BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& des
     EditorSceneViewportPaneGeometry geometry{
         .paneRect = desc.contentRect,
         .imageRect = IsValidRect(imageInteraction.rect) ? imageInteraction.rect : desc.contentRect,
+        .dockHost = {},
+        .dockPane = {},
+        .platformViewport = {},
+        .dpiScale = 1.0F,
+        .visible = true,
+        .paneFocused = false,
+        .paneHovered = false,
         .imageFocused = imageInteraction.focused,
         .imageHovered = imageInteraction.hovered,
         .imageActive = imageInteraction.active,
@@ -101,6 +105,11 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
     DUCT_TRY(ValidateEditorSceneViewportPane(desc));
     DUCT_TRY_ASSIGN(auto layout, BuildLayout(desc));
     dgui::DguiViewportImageResult imageInteraction{};
+    if (desc.contentRect.Width() <= 0.0F || desc.contentRect.Height() <= 0.0F) {
+        DUCT_TRY_ASSIGN(auto geometry,
+                        BuildEditorSceneViewportPaneGeometry(desc, imageInteraction));
+        return Result<EditorSceneViewportPaneResult>::Ok({.geometry = geometry, .intents = {}});
+    }
     if (desc.texture.state == EditorSceneViewportTextureState::Valid) {
         DUCT_TRY_ASSIGN(imageInteraction, canvas.ViewportImage({.id = desc.imageId,
                                                                 .texture = desc.texture.texture,

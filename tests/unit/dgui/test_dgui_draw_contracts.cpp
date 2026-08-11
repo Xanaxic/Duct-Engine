@@ -151,6 +151,35 @@ void EndTestWindow() {
     ImGui::Render();
 }
 
+[[nodiscard]] auto IsValidUtf8(std::string_view text) noexcept -> bool {
+    std::size_t index = 0;
+    while (index < text.size()) {
+        const auto lead = static_cast<unsigned char>(text[index]);
+        std::size_t length = 0;
+        if (lead <= 0x7FU) {
+            length = 1;
+        } else if ((lead & 0xE0U) == 0xC0U) {
+            length = 2;
+        } else if ((lead & 0xF0U) == 0xE0U) {
+            length = 3;
+        } else if ((lead & 0xF8U) == 0xF0U) {
+            length = 4;
+        } else {
+            return false;
+        }
+        if (index + length > text.size()) {
+            return false;
+        }
+        for (std::size_t continuation = 1; continuation < length; ++continuation) {
+            if ((static_cast<unsigned char>(text[index + continuation]) & 0xC0U) != 0x80U) {
+                return false;
+            }
+        }
+        index += length;
+    }
+    return true;
+}
+
 [[nodiscard]] auto DrawViewportImageFrame(duct::dgui::DguiRuntime& runtime,
                                           const duct::ui_runtime::UiDrawContext& draw)
     -> duct::Result<duct::dgui::DguiViewportImageResult> {
@@ -485,6 +514,74 @@ TEST(DguiDrawContracts, MeasureTextUsesRequestedFontRoleSize) {
     ASSERT_TRUE(heading.IsOk()) << heading.GetError().Message();
     ASSERT_TRUE(small.IsOk()) << small.GetError().Message();
     EXPECT_GT(heading.Unwrap().y, small.Unwrap().y);
+}
+
+TEST(DguiDrawContracts, TextElisionIsMeasuredUtf8SafeAndSupportsEndAndMiddleModes) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    ASSERT_NE(theme.Current(), nullptr);
+    const auto& font =
+        theme.Current()->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Ui)];
+
+    constexpr std::string_view kAscii = "Documents/VeryLongSceneName.ductscene";
+    auto asciiWidth = canvas.MeasureText(font, kAscii);
+    ASSERT_TRUE(asciiWidth.IsOk()) << asciiWidth.GetError().Message();
+    const float narrowWidth = asciiWidth.Unwrap().x * 0.55F;
+    auto end = canvas.ElideText(font, kAscii, narrowWidth, duct::dgui::DguiTextElideMode::End);
+    ASSERT_TRUE(end.IsOk()) << end.GetError().Message();
+    EXPECT_TRUE(end.Unwrap().elided);
+    EXPECT_NE(end.Unwrap().text.find("\xE2\x80\xA6"), std::string::npos);
+    auto endWidth = canvas.MeasureText(font, end.Unwrap().text);
+    ASSERT_TRUE(endWidth.IsOk()) << endWidth.GetError().Message();
+    EXPECT_LE(endWidth.Unwrap().x, narrowWidth);
+
+    auto middle =
+        canvas.ElideText(font, kAscii, narrowWidth, duct::dgui::DguiTextElideMode::Middle);
+    ASSERT_TRUE(middle.IsOk()) << middle.GetError().Message();
+    EXPECT_TRUE(middle.Unwrap().elided);
+    EXPECT_NE(middle.Unwrap().text.find("\xE2\x80\xA6"), std::string::npos);
+    EXPECT_EQ(middle.Unwrap().text.back(), kAscii.back());
+
+    constexpr std::string_view kCjk =
+        "\xE7\xBC\x96\xE8\xBE\x91\xE5\x99\xA8\xE5\xB8\x83\xE5\xB1\x80\xE6\x81\xA2\xE5\xA4\x8D";
+    constexpr std::string_view kEmoji = "Dock-\xF0\x9F\x9A\x80-\xF0\x9F\x8C\x8A-Workspace";
+    for (const std::string_view sample : std::array{kCjk, kEmoji}) {
+        auto sampleWidth = canvas.MeasureText(font, sample);
+        ASSERT_TRUE(sampleWidth.IsOk()) << sampleWidth.GetError().Message();
+        const float sampleMaximumWidth = sampleWidth.Unwrap().x * 0.5F;
+        auto elided = canvas.ElideText(font, sample, sampleMaximumWidth,
+                                       duct::dgui::DguiTextElideMode::Middle);
+        ASSERT_TRUE(elided.IsOk()) << elided.GetError().Message();
+        EXPECT_TRUE(elided.Unwrap().elided);
+        EXPECT_TRUE(IsValidUtf8(elided.Unwrap().text));
+    }
+
+    auto zero = canvas.ElideText(font, kAscii, 0.0F, duct::dgui::DguiTextElideMode::End);
+    ASSERT_TRUE(zero.IsOk()) << zero.GetError().Message();
+    EXPECT_TRUE(zero.Unwrap().elided);
+    EXPECT_EQ(zero.Unwrap().text, "");
+    auto exact =
+        canvas.ElideText(font, kAscii, asciiWidth.Unwrap().x, duct::dgui::DguiTextElideMode::End);
+    ASSERT_TRUE(exact.IsOk()) << exact.GetError().Message();
+    EXPECT_FALSE(exact.Unwrap().elided);
+    EXPECT_EQ(exact.Unwrap().text, kAscii);
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
 }
 
 TEST(DguiDrawContracts, TextWrappedUsesRequestedFontRoleSize) {

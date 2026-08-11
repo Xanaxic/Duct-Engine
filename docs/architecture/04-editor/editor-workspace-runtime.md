@@ -51,9 +51,10 @@ EditorRenderPath
   -> EditorProductSurface::Commit / AbortFrame
 ```
 
-当前实现覆盖 primary Scene workspace、pane catalog/topology、Context Deck/Work Tray fold、versioned
-layout bundle、deterministic preset、真实 hierarchy/inspector/viewport projection/dispatch，以及显式
-Draw/Commit/Abort 状态机。`EditorProductUiBackend` 明确使用 `MultiViewportPolicy::Disabled`；辅助
+当前实现覆盖 primary Scene workspace、按 Documents/Panels/Utilities 分区的 pane catalog/topology、
+固定 Tool Rail/Context Deck shell、versioned layout bundle、deterministic region preset、真实
+hierarchy/inspector/viewport projection/dispatch、`Window` pane 恢复菜单，以及显式 Draw/Commit/Abort
+状态机。`EditorProductUiBackend` 明确使用 `MultiViewportPolicy::Disabled`；辅助
 Workspace/Tool window 的原子 move、supplemental presentation、per-monitor DPI 与恢复合同仍是后续 rollout。
 
 旧的 Editor preview runtime、命令行入口、绝对布局 surface 和截图 harness 已删除。正式 Editor 的
@@ -84,13 +85,17 @@ splitter preference、modal 和 focus。document dirty、selection、transform�
 顶层内建 Workspace 是 Scene、Materials、Animation、Profiler。Workspace tab 是产品管理的有序实例，
 不是普通 dock pane；每个 Workspace 独立拥有一个 pane dock tree 和 workspace-local UI state。
 
-Pane 是 dock tree 的叶内容。Scene 初始 catalog 至少包含 Toolbox、Scene Viewport、Hierarchy、
-Inspector、Asset Browser、Console、Output Log。Materials、Animation、Profiler 的现有单页 surface
+Pane 是 region dock tree 的叶内容。Scene catalog 包含 required Scene Viewport、Hierarchy、Inspector、
+Asset Browser、Console、Output Log。Scene Viewport 属于 Documents，Hierarchy/Inspector 属于 Panels，
+Asset Browser/Console/Output Log 属于 Utilities；每个 definition 只属于一个 region，built-in pane 当前
+全部 `canFloat=false`。Materials、Animation、Profiler 的现有单页 surface
 在迁移时拆成 pane-local surface；视觉只从 `EditorGraphite` 语义 token 和当前 surface contract 产生，
 不得照历史截图重写。
 
-Scene Context Bar 是 Workspace 固定区域，随整个 Scene Workspace 移动；Tool Rail 与 Context Deck
-共同组成一个 Toolbox Pane；Viewport toolbar/HUD 属于 Viewport Pane。
+Scene Context Bar、Tool Rail 与 Context Deck 是 Workspace Shell 固定区域，不是 Pane，不进入 dock
+topology 或 `Window` 菜单；Viewport toolbar/HUD 属于 Viewport Pane。`EditorPaneKind::Toolbox` 不存在。
+Primary Scene Viewport 是 required document pane，`canClose=false`；当前没有 multi-viewport instance
+factory，因此 document lifecycle 不借用 singleton Tool/Utility 的恢复菜单。
 
 ## Frame 与事务状态机
 
@@ -114,30 +119,25 @@ Idle -> Collecting -> Finalized -> Committed
 
 ## 默认 Scene topology 与折叠规则
 
-语义树为 `Scene.Root -> Main/Bottom`；Main 为 `Toolbox/(Documents/RightStack)`，RightStack 为
-Hierarchy/Inspector，Bottom 为 Asset Browser/Console/Output Log。
+Scene 使用三个互不兼容的 typed dock host：Documents、Panels、Utilities。Documents 保留 persistent
+document leaf；Panels preset 为 Hierarchy/Inspector 左右 split；Utilities preset 为
+Asset Browser/Console/Output Log tab well。DGUI host class 阻止 pane 进入其他 region，Utilities 还禁止
+user split。普通空 leaf 删除，只剩一个 child 的 split 收折；关闭 region 内最后一个 pane 后 region
+外部尺寸归零，但 shell 保留 remembered extent。
 
-- 移除 Hierarchy：Inspector 填满 RightStack；反之亦然。
-- 两者都移除：RightStack 消失，Documents 向右扩展。
-- Context Deck 收折：Tool Rail 保留，中心区域部分向左扩展。
-- Toolbox detach/hide：左节点消失，中心区域向左扩展。
-- Bottom 移除一个 pane：Bottom 节点保留；全部移除：Bottom 消失，Main 向下扩展。
-- Viewport detach：`Scene.Documents` 保留为空的永久 drop target。
-- 普通空 leaf 删除；只剩一个 child 的 split 收折且 child 继承 parent rect。
+outer layout 由 `ResolveEditorWorkspaceShellLayout` 以 total geometry 求解，不读取 pane minimum/maximum：
 
-Scene 的尺寸策略属于 pane catalog 与 semantic topology，不由 product surface 每帧拼装：
+- Tool Rail 宽度为固定 shell metric，Context Deck 只改变固定 shell state；
+- Panels 默认 remembered width 为 `334` logical px，由 product splitter 修改；
+- Utilities 默认 remembered height 为 `420` logical px，由 product splitter 修改；
+- 没有 open pane 时对应 region extent 为零；重新显示第一个 pane 时恢复 remembered extent；
+- 任意有限非负 host extent 和合法 UI Scale 都必须返回有限、非负、互不重叠的区域。
 
-- Context Deck 展开时宽度固定为 `263` logical px，折叠时固定为 `40` logical px，不允许 splitter
-  改写这两个状态的宽度；
-- Hierarchy/Inspector 所在 RightStack 的默认与最小宽度均为 `334` logical px，最大宽度为 `520`
-  logical px；
-- Work Tray 首选高度为 `420` logical px，最小高度为 `260` logical px；展开状态的最大高度按
-  `max(preferred, min(560 logical px, hostHeight * 45%))` 求解。host 小到无法同时容纳各区 minimum
-  时，统一进入 DGUI 的 effective-minimum 等比压缩规则；
-- Scene Viewport nominal minimum 为 `480 x 270` logical px。以上 logical extent 都随统一 UI Scale
-  缩放，当前帧 host resize 和 splitter drag 必须在首次可见布局前收敛。
-
-这些规则由产品 pane runtime 与 DGUI topology facts共同验证，不能依赖未记录的 Dear ImGui 自动清理行为。
+Pane close/show 在 `EditorSceneWorkspaceDocking` 的候选 runtime/topology 上完成并验证后原子替换 live
+state。Close 保留 instance ID、dock pane ID 和 same-region return anchor；Show 对 open pane只激活/聚焦，
+对 closed pane优先恢复合法 tab anchor，否则应用 deterministic region preset并返回可观察 diagnostic。
+`Window > Panels/Utilities` 只投影当前 active workspace 的 singleton pane；勾选只反映 `open`，命令语义是
+ShowPane，不是 TogglePane。
 
 ## 视觉合同
 
@@ -155,7 +155,7 @@ theme role、widget/surface 和几何代码产生，并在正式产品路径上�
 持久化分两层：
 
 1. versioned product document 保存 host/workspace/pane identity、顺序、open state、window placement、
-   return anchor、preset、pane UI state 和 active identity；
+   same-region return anchor、region preset、shell remembered extents 和 active identity；
 2. host-scoped opaque DGUI blob 保存对应 dock subtree 的 native payload。产品层只保存，不读取或合成。
 
 恢复顺序固定为：校验 product schema -> 重建产品实例 -> 尝试 scoped native restore -> 失败则应用

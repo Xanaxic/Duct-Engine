@@ -2,7 +2,6 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
-#include "engine/ui/dgui/dgui_dock_constraints.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
@@ -14,12 +13,32 @@ namespace duct::dgui {
 
 class DguiDockRuntime;
 
+enum class DguiDockHostCapability : std::uint8_t {
+    None = 0,
+    UserSplit = 1U << 0U,
+    Undock = 1U << 1U,
+};
+
+[[nodiscard]] constexpr auto operator|(DguiDockHostCapability lhs,
+                                       DguiDockHostCapability rhs) noexcept
+    -> DguiDockHostCapability {
+    return static_cast<DguiDockHostCapability>(static_cast<std::uint8_t>(lhs) |
+                                               static_cast<std::uint8_t>(rhs));
+}
+
+[[nodiscard]] constexpr auto HasFlag(DguiDockHostCapability flags,
+                                     DguiDockHostCapability flag) noexcept -> bool {
+    return (static_cast<std::uint8_t>(flags) & static_cast<std::uint8_t>(flag)) ==
+           static_cast<std::uint8_t>(flag);
+}
+
 struct DguiDockHostDesc {
     DguiDockHostId id;
     std::string_view stableId;
     DguiVec2 size;
     DguiDockTopologySnapshot topology;
-    std::optional<ui_theme::UiFontBinding> tabFont;
+    std::optional<ui_theme::UiFontBinding> tabFont{};
+    DguiDockHostCapability capabilities = DguiDockHostCapability::None;
     std::uint64_t topologyRevision = 1;
     bool initializeNativeTopology = true;
     bool captureTopology = true;

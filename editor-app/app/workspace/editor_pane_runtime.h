@@ -27,8 +27,9 @@ enum class EditorDockPlacementRelative : std::uint8_t {
 
 struct EditorDockReturnAnchor {
     EditorWorkspaceInstanceId workspace;
+    EditorDockRegion region = EditorDockRegion::Documents;
     dgui::DguiDockSemanticNodeId parentNode;
-    std::optional<EditorPaneInstanceId> sibling;
+    std::optional<EditorPaneInstanceId> sibling{};
     EditorDockSplitDirection splitDirection = EditorDockSplitDirection::None;
     EditorDockPlacementRelative placement = EditorDockPlacementRelative::Tab;
     float splitRatio = 0.5F;
@@ -37,15 +38,14 @@ struct EditorDockReturnAnchor {
 
 struct EditorPaneInstanceState {
     EditorPaneInstanceId id;
-    EditorPaneKind kind = EditorPaneKind::Toolbox;
+    EditorPaneKind kind = EditorPaneKind::SceneViewport;
     EditorWorkspaceKind workspaceKind = EditorWorkspaceKind::Scene;
     EditorWorkspaceInstanceId workspace;
     dgui::DguiDockPaneId dockPane;
-    std::optional<EditorWindowHostId> windowHost;
-    std::optional<dgui::DguiDockHostId> dockHost;
-    std::optional<EditorDockReturnAnchor> returnAnchor;
+    std::optional<EditorWindowHostId> windowHost{};
+    std::optional<dgui::DguiDockHostId> dockHost{};
+    std::optional<EditorDockReturnAnchor> returnAnchor{};
     bool open = true;
-    bool toolboxContextDeckExpanded = true;
 };
 
 struct EditorPaneRuntimeState {
@@ -73,17 +73,11 @@ struct EditorDestroyPaneToolHostEffect {
     dgui::DguiDockHostId dockHost;
 };
 
-struct EditorSetPanePreferredExtentEffect {
-    EditorPaneInstanceId pane;
-    EditorPaneExtent preferredExtent;
-};
-
 struct EditorPersistPaneLayoutEffect {};
 
 using EditorPaneRuntimeEffect =
     std::variant<EditorApplyPaneDockTopologyEffect, EditorCreatePaneToolHostEffect,
-                 EditorDestroyPaneToolHostEffect, EditorSetPanePreferredExtentEffect,
-                 EditorPersistPaneLayoutEffect>;
+                 EditorDestroyPaneToolHostEffect, EditorPersistPaneLayoutEffect>;
 
 struct EditorPaneRuntimeMutation {
     std::vector<EditorPaneRuntimeEffect> effects;
@@ -92,7 +86,7 @@ struct EditorPaneRuntimeMutation {
 struct EditorPaneReturnResolution {
     EditorDockReturnAnchor anchor;
     bool usedPreset = false;
-    std::optional<EditorPaneRecoveryReason> recoveryReason;
+    std::optional<EditorPaneRecoveryReason> recoveryReason{};
 };
 
 struct EditorRawFloatingNormalizationRequest {
@@ -135,9 +129,8 @@ class EditorPaneRuntime final {
     [[nodiscard]] auto ClosePane(EditorPaneInstanceId pane, EditorWindowHostKind hostKind,
                                  const dgui::DguiDockTopologySnapshot& topology)
         -> Result<EditorPaneRuntimeMutation>;
-    [[nodiscard]] auto SetToolboxContextDeckExpanded(EditorPaneInstanceId pane, bool expanded)
-        -> Result<EditorPaneRuntimeMutation>;
-
+    [[nodiscard]] auto ShowPane(EditorPaneInstanceId pane, EditorWindowHostId windowHost,
+                                dgui::DguiDockHostId dockHost) -> Result<bool>;
     [[nodiscard]] auto
     PrepareRawFloatingNormalization(EditorRawFloatingNormalizationRequest request)
         -> Result<EditorPaneRuntimeMutation>;

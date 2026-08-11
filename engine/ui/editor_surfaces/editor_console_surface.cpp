@@ -281,15 +281,23 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
         return Result<EditorConsoleResult>::Ok(EditorConsoleResult{});
     }
     DUCT_TRY(ValidateEditorConsoleModel(desc.model));
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || desc.rect.Width() <= 0.0F ||
-        desc.rect.Height() <= (kToolbarHeight + kInputBarHeight) * desc.uiScale ||
-        !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation)) {
+    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
+        !IsValidFont(desc.fonts.annotation)) {
         return Result<EditorConsoleResult>::Err(
             ErrorCode::InvalidData, "Console surface requires valid geometry, fonts, and scale",
             ErrorSubsystem::Editor);
     }
+    if (desc.rect.Width() <= 0.0F ||
+        desc.rect.Height() <= (kToolbarHeight + kInputBarHeight) * desc.uiScale) {
+        return Result<EditorConsoleResult>::Ok(EditorConsoleResult{});
+    }
 
-    DrawContext context{.canvas = canvas, .dguiContext = dguiContext, .desc = desc};
+    DrawContext context{
+        .canvas = canvas,
+        .dguiContext = dguiContext,
+        .desc = desc,
+        .result = {},
+    };
     constexpr editor_widgets::DuctActionSemantics kUtilityAction{
         .role = editor_widgets::DuctActionRole::Utility};
     constexpr editor_widgets::DuctActionSemantics kExecuteAction{

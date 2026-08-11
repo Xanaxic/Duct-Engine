@@ -36,7 +36,7 @@ struct DrawContext {
     dgui::DguiCanvas& foregroundCanvas;
     const dgui::DguiContext& dguiContext;
     const EditorProfilerWorkspaceDesc& desc;
-    EditorProfilerWorkspaceResult result;
+    EditorProfilerWorkspaceResult result{};
     float scale = 1.0F;
 };
 
@@ -1105,9 +1105,7 @@ auto DrawEditorProfilerToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
     const float gap = desc.metrics.paneGap * desc.uiScale;
     if (desc.contentRect.Width() < railWidth) {
-        return Result<EditorProfilerWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Profiler Toolbox pane is too narrow for its tool rail",
-            ErrorSubsystem::Editor);
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.toolRail = {
@@ -1146,9 +1144,7 @@ auto DrawEditorProfilerFrameGraphPane(dgui::DguiCanvas& canvas,
     const float bottomInset = 10.0F * desc.uiScale;
     if (desc.contentRect.Width() <= horizontalInset * 2.0F ||
         desc.contentRect.Height() <= topInset + bottomInset + 48.0F * desc.uiScale) {
-        return Result<EditorProfilerWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Profiler Frame Graph pane is too small for its content",
-            ErrorSubsystem::Editor);
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     DrawContext context{.canvas = canvas,
@@ -1176,9 +1172,7 @@ auto DrawEditorProfilerThreadTimelinePane(dgui::DguiCanvas& canvas,
     const float inset = 10.0F * desc.uiScale;
     if (desc.contentRect.Width() <= inset * 2.0F ||
         desc.contentRect.Height() <= inset * 2.0F + 28.0F * desc.uiScale) {
-        return Result<EditorProfilerWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Profiler Thread Timeline pane is too small for its content",
-            ErrorSubsystem::Editor);
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     DrawContext context{.canvas = canvas,
@@ -1205,9 +1199,7 @@ auto DrawEditorProfilerHotspotsPane(dgui::DguiCanvas& canvas, const dgui::DguiCo
     const float requiredHeight =
         desc.uiScale * (34.0F + 28.0F * static_cast<float>(desc.model.hotspots.size()));
     if (desc.contentRect.Height() < requiredHeight) {
-        return Result<EditorProfilerWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Profiler Hotspots pane is too short for its metrics",
-            ErrorSubsystem::Editor);
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.hotspots = desc.contentRect;
@@ -1232,9 +1224,7 @@ auto DrawEditorProfilerFrameInspectorPane(dgui::DguiCanvas& canvas,
     const float requiredHeight =
         desc.uiScale * (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()));
     if (desc.contentRect.Height() < requiredHeight) {
-        return Result<EditorProfilerWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Profiler Frame Inspector pane is too short for its metrics",
-            ErrorSubsystem::Editor);
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.inspector = desc.contentRect;
@@ -1293,9 +1283,7 @@ auto DrawEditorProfilerWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& for
             desc.uiScale * (34.0F + 28.0F * static_cast<float>(desc.model.hotspots.size())) ||
         desc.layout.inspector.Height() <
             desc.uiScale * (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()))) {
-        return Result<EditorProfilerWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Profiler workspace content does not fit its supplied layout",
-            ErrorSubsystem::Editor);
+        return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
 
     DrawContext context{.canvas = canvas,

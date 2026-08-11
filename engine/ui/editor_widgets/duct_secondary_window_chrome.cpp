@@ -116,6 +116,8 @@ auto BuildDuctSecondaryWindowChromeLayout(const DuctSecondaryWindowChromeLayoutD
                         .y = 0.0F,
                         .width = std::max(0.0F, stripX - contextX),
                         .height = height},
+        .returnAllButtonRect = std::nullopt,
+        .minimizeButtonRect = std::nullopt,
         .maximizeButtonRect = maximize,
         .closeButtonRect = close,
     };

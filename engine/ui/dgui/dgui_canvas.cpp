@@ -16,6 +16,7 @@
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -55,6 +56,56 @@ namespace {
             duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto Utf8CodePointBoundaries(std::string_view text)
+    -> Result<std::vector<std::size_t>> {
+    std::vector<std::size_t> boundaries;
+    boundaries.reserve(text.size() + 1);
+    boundaries.push_back(0);
+    std::size_t offset = 0;
+    while (offset < text.size()) {
+        const auto lead = static_cast<unsigned char>(text[offset]);
+        std::size_t length = 0;
+        if (lead <= 0x7FU) {
+            length = 1;
+        } else if (lead >= 0xC2U && lead <= 0xDFU) {
+            length = 2;
+        } else if (lead >= 0xE0U && lead <= 0xEFU) {
+            length = 3;
+        } else if (lead >= 0xF0U && lead <= 0xF4U) {
+            length = 4;
+        } else {
+            return Result<std::vector<std::size_t>>::Err(ErrorCode::InvalidData,
+                                                         "DGUI text elision requires valid UTF-8",
+                                                         duct::ErrorSubsystem::Editor);
+        }
+        if (offset + length > text.size()) {
+            return Result<std::vector<std::size_t>>::Err(
+                ErrorCode::InvalidData, "DGUI text elision requires complete UTF-8 code points",
+                duct::ErrorSubsystem::Editor);
+        }
+        for (std::size_t continuation = 1; continuation < length; ++continuation) {
+            const auto byte = static_cast<unsigned char>(text[offset + continuation]);
+            if ((byte & 0xC0U) != 0x80U) {
+                return Result<std::vector<std::size_t>>::Err(
+                    ErrorCode::InvalidData, "DGUI text elision requires valid UTF-8 continuation",
+                    duct::ErrorSubsystem::Editor);
+            }
+        }
+        if (length >= 3) {
+            const auto second = static_cast<unsigned char>(text[offset + 1]);
+            if ((lead == 0xE0U && second < 0xA0U) || (lead == 0xEDU && second >= 0xA0U) ||
+                (lead == 0xF0U && second < 0x90U) || (lead == 0xF4U && second > 0x8FU)) {
+                return Result<std::vector<std::size_t>>::Err(
+                    ErrorCode::InvalidData, "DGUI text elision requires scalar UTF-8 code points",
+                    duct::ErrorSubsystem::Editor);
+            }
+        }
+        offset += length;
+        boundaries.push_back(offset);
+    }
+    return Result<std::vector<std::size_t>>::Ok(std::move(boundaries));
 }
 
 [[nodiscard]] auto NativeTexture(ui_runtime::UiTextureHandle texture) noexcept -> ImTextureID {
@@ -307,6 +358,79 @@ auto DguiCanvas::MeasureText(const ui_theme::UiFontBinding& font, float expected
         return Result<DguiVec2>::Err(std::move(expected).TakeError());
     }
     return MeasureText(font, text);
+}
+
+auto DguiCanvas::ElideText(const ui_theme::UiFontBinding& font, std::string_view text,
+                           float maximumWidth, DguiTextElideMode mode) const
+    -> Result<DguiTextElideResult> {
+    if (!std::isfinite(maximumWidth)) {
+        return Result<DguiTextElideResult>::Err(ErrorCode::InvalidData,
+                                                "DGUI text elision requires a finite width",
+                                                duct::ErrorSubsystem::Editor);
+    }
+    if (mode != DguiTextElideMode::End && mode != DguiTextElideMode::Middle) {
+        return Result<DguiTextElideResult>::Err(ErrorCode::InvalidData,
+                                                "DGUI text elision mode is invalid",
+                                                duct::ErrorSubsystem::Editor);
+    }
+    if (maximumWidth <= 0.0F) {
+        return Result<DguiTextElideResult>::Ok({.text = {}, .elided = !text.empty()});
+    }
+    auto fullSize = MeasureText(font, text);
+    if (fullSize.IsErr()) {
+        return Result<DguiTextElideResult>::Err(std::move(fullSize).TakeError());
+    }
+    if (fullSize.Unwrap().x <= maximumWidth) {
+        return Result<DguiTextElideResult>::Ok({.text = std::string(text), .elided = false});
+    }
+
+    constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+    auto ellipsisSize = MeasureText(font, kEllipsis);
+    if (ellipsisSize.IsErr()) {
+        return Result<DguiTextElideResult>::Err(std::move(ellipsisSize).TakeError());
+    }
+    if (ellipsisSize.Unwrap().x > maximumWidth) {
+        return Result<DguiTextElideResult>::Ok({.text = {}, .elided = true});
+    }
+    auto boundariesResult = Utf8CodePointBoundaries(text);
+    if (boundariesResult.IsErr()) {
+        return Result<DguiTextElideResult>::Err(std::move(boundariesResult).TakeError());
+    }
+    const auto& boundaries = boundariesResult.Unwrap();
+    const std::size_t codePoints = boundaries.size() - 1;
+
+    if (mode == DguiTextElideMode::End) {
+        std::string best{kEllipsis};
+        for (std::size_t count = 1; count < codePoints; ++count) {
+            std::string candidate{text.substr(0, boundaries[count])};
+            candidate.append(kEllipsis);
+            auto size = MeasureText(font, candidate);
+            if (size.IsErr()) {
+                return Result<DguiTextElideResult>::Err(std::move(size).TakeError());
+            }
+            if (size.Unwrap().x <= maximumWidth) {
+                best = std::move(candidate);
+            }
+        }
+        return Result<DguiTextElideResult>::Ok({.text = std::move(best), .elided = true});
+    }
+
+    for (std::size_t kept = codePoints; kept > 0; --kept) {
+        const std::size_t retained = kept - 1;
+        const std::size_t prefixCount = (retained + 1) / 2;
+        const std::size_t suffixCount = retained / 2;
+        std::string candidate{text.substr(0, boundaries[prefixCount])};
+        candidate.append(kEllipsis);
+        candidate.append(text.substr(boundaries[codePoints - suffixCount]));
+        auto size = MeasureText(font, candidate);
+        if (size.IsErr()) {
+            return Result<DguiTextElideResult>::Err(std::move(size).TakeError());
+        }
+        if (size.Unwrap().x <= maximumWidth) {
+            return Result<DguiTextElideResult>::Ok({.text = std::move(candidate), .elided = true});
+        }
+    }
+    return Result<DguiTextElideResult>::Ok({.text = std::string(kEllipsis), .elided = true});
 }
 
 auto DguiCanvas::FramebufferScale() const noexcept -> float {

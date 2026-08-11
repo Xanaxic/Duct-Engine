@@ -26,13 +26,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return found == state.hosts.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto FindHost(const EditorWorkspaceRuntimeState& state, EditorWorkspaceHostId id)
-    -> const EditorWorkspaceHostState* {
-    const auto found = std::find_if(state.hosts.begin(), state.hosts.end(),
-                                    [id](const auto& host) { return host.id == id; });
-    return found == state.hosts.end() ? nullptr : &*found;
-}
-
 [[nodiscard]] auto PrimaryHost(EditorWorkspaceRuntimeState& state) -> EditorWorkspaceHostState* {
     const auto found = std::find_if(state.hosts.begin(), state.hosts.end(),
                                     [](const auto& host) { return host.primary; });

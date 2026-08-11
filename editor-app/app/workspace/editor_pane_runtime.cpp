@@ -1,6 +1,7 @@
 #include "editor_pane_runtime.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <cmath>
@@ -99,9 +100,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 
 [[nodiscard]] auto BasicAnchorValid(const EditorDockReturnAnchor& anchor) noexcept -> bool {
     const bool tab = anchor.placement == EditorDockPlacementRelative::Tab;
-    return anchor.workspace.IsValid() && anchor.parentNode.IsValid() &&
-           std::isfinite(anchor.splitRatio) && anchor.splitRatio > 0.0F &&
-           anchor.splitRatio < 1.0F &&
+    return anchor.workspace.IsValid() && IsValidEditorDockRegion(anchor.region) &&
+           anchor.parentNode.IsValid() && std::isfinite(anchor.splitRatio) &&
+           anchor.splitRatio > 0.0F && anchor.splitRatio < 1.0F &&
            ((tab && anchor.splitDirection == EditorDockSplitDirection::None) ||
             (!tab && anchor.splitDirection != EditorDockSplitDirection::None));
 }
@@ -130,8 +131,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
             !supported.Unwrap() || !paneIds.insert(pane.id).second ||
             !dockPaneIds.insert(pane.dockPane).second || hasWindow != hasDock ||
             pane.open != hasWindow ||
-            (pane.kind != EditorPaneKind::Toolbox && !pane.toolboxContextDeckExpanded) ||
-            (pane.returnAnchor.has_value() && !BasicAnchorValid(*pane.returnAnchor))) {
+            (pane.returnAnchor.has_value() &&
+             (!BasicAnchorValid(*pane.returnAnchor) ||
+              pane.returnAnchor->region != definition.Unwrap().get().region))) {
             return InvalidData<void>(
                 "Editor pane instances require unique IDs and consistent open ownership");
         }
@@ -152,7 +154,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 }
 
 [[nodiscard]] auto CaptureAnchor(const EditorPaneRuntimeState& state,
-                                 const EditorPaneInstanceState& pane,
+                                 const EditorPaneInstanceState& pane, EditorDockRegion region,
                                  const dgui::DguiDockTopologySnapshot& topology)
     -> Result<EditorDockReturnAnchor> {
     auto valid = dgui::ValidateDguiDockTopology(topology);
@@ -184,6 +186,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     const std::size_t tabIndex = static_cast<std::size_t>(std::distance(leaf->tabs.begin(), tab));
     EditorDockReturnAnchor anchor{
         .workspace = pane.workspace,
+        .region = region,
         .parentNode = node->id,
         .splitDirection = EditorDockSplitDirection::None,
         .placement = EditorDockPlacementRelative::Tab,
@@ -231,8 +234,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 [[nodiscard]] auto AnchorValidInTopology(const EditorPaneRuntimeState& state,
                                          const EditorDockReturnAnchor& anchor,
                                          EditorWorkspaceInstanceId workspace,
+                                         EditorDockRegion region,
                                          const dgui::DguiDockTopologySnapshot& topology) -> bool {
-    if (!BasicAnchorValid(anchor) || anchor.workspace != workspace) {
+    if (!BasicAnchorValid(anchor) || anchor.workspace != workspace || anchor.region != region) {
         return false;
     }
     const auto* node = FindNode(topology, anchor.parentNode);
@@ -287,7 +291,8 @@ auto EditorPaneRuntime::RecordStableDockCommit(EditorPaneInstanceId pane,
     if (instance == nullptr) {
         return InvalidData<void>("Stable dock commit references an unknown pane instance");
     }
-    auto anchor = CaptureAnchor(state_, *instance, topology);
+    DUCT_TRY_ASSIGN(auto definition, catalog_.Definition(instance->kind));
+    auto anchor = CaptureAnchor(state_, *instance, definition.get().region, topology);
     if (anchor.IsErr()) {
         return Result<void>::Err(std::move(anchor).TakeError());
     }
@@ -320,7 +325,8 @@ auto EditorPaneRuntime::ResolveReturnAnchor(
     if (definition.Unwrap().get().returnAnchorPolicy ==
             EditorPaneReturnAnchorPolicy::PreviousDockOrPreset &&
         instance->returnAnchor.has_value() &&
-        AnchorValidInTopology(state_, *instance->returnAnchor, targetWorkspace, currentTopology)) {
+        AnchorValidInTopology(state_, *instance->returnAnchor, targetWorkspace,
+                              definition.Unwrap().get().region, currentTopology)) {
         return Result<EditorPaneReturnResolution>::Ok({.anchor = *instance->returnAnchor});
     }
     const auto reason = instance->returnAnchor.has_value()
@@ -328,6 +334,7 @@ auto EditorPaneRuntime::ResolveReturnAnchor(
                             : EditorPaneRecoveryReason::MissingReturnAnchor;
     return Result<EditorPaneReturnResolution>::Ok({
         .anchor = {.workspace = targetWorkspace,
+                   .region = definition.Unwrap().get().region,
                    .parentNode = placement.Unwrap().semanticNode,
                    .splitDirection = EditorDockSplitDirection::None,
                    .placement = EditorDockPlacementRelative::Tab,
@@ -366,7 +373,8 @@ auto EditorPaneRuntime::ClosePane(EditorPaneInstanceId pane, EditorWindowHostKin
         }
         anchor = *instance->returnAnchor;
     } else {
-        auto captured = CaptureAnchor(state_, *instance, topology);
+        auto captured =
+            CaptureAnchor(state_, *instance, definition.Unwrap().get().region, topology);
         if (captured.IsErr()) {
             return Result<EditorPaneRuntimeMutation>::Err(std::move(captured).TakeError());
         }
@@ -397,35 +405,25 @@ auto EditorPaneRuntime::ClosePane(EditorPaneInstanceId pane, EditorWindowHostKin
     return Result<EditorPaneRuntimeMutation>::Ok(std::move(mutation));
 }
 
-auto EditorPaneRuntime::SetToolboxContextDeckExpanded(EditorPaneInstanceId pane, bool expanded)
-    -> Result<EditorPaneRuntimeMutation> {
+auto EditorPaneRuntime::ShowPane(EditorPaneInstanceId pane, EditorWindowHostId windowHost,
+                                 dgui::DguiDockHostId dockHost) -> Result<bool> {
     if (normalizationState_ != EditorRawFloatingNormalizationState::Idle) {
-        return InvalidState<EditorPaneRuntimeMutation>(
-            "Toolbox layout changes are blocked during pane normalization");
+        return InvalidState<bool>("Pane show is blocked during raw-floating normalization");
     }
     auto* instance = FindPane(state_, pane);
-    if (instance == nullptr || instance->kind != EditorPaneKind::Toolbox || !instance->open) {
-        return InvalidData<EditorPaneRuntimeMutation>(
-            "Context Deck expansion requires an open Toolbox pane");
+    if (instance == nullptr || !windowHost.IsValid() || !dockHost.IsValid()) {
+        return InvalidData<bool>("Pane show requires known pane and valid host identity");
     }
-    if (instance->toolboxContextDeckExpanded == expanded) {
-        return Result<EditorPaneRuntimeMutation>::Ok({});
+    if (instance->open) {
+        if (instance->windowHost != windowHost || instance->dockHost != dockHost) {
+            return InvalidData<bool>("Open pane is owned by another host");
+        }
+        return Result<bool>::Ok(false);
     }
-    auto definition = catalog_.Definition(EditorPaneKind::Toolbox);
-    if (definition.IsErr()) {
-        return Result<EditorPaneRuntimeMutation>::Err(std::move(definition).TakeError());
-    }
-    instance->toolboxContextDeckExpanded = expanded;
-    const auto& paneDefinition = definition.Unwrap().get();
-    const EditorPaneExtent preferred{
-        .width =
-            expanded ? paneDefinition.preferredExtent.width : paneDefinition.minimumExtent.width,
-        .height = paneDefinition.preferredExtent.height,
-    };
-    return Result<EditorPaneRuntimeMutation>::Ok({
-        .effects = {EditorSetPanePreferredExtentEffect{.pane = pane, .preferredExtent = preferred},
-                    EditorPersistPaneLayoutEffect{}},
-    });
+    instance->open = true;
+    instance->windowHost = windowHost;
+    instance->dockHost = dockHost;
+    return Result<bool>::Ok(true);
 }
 
 auto EditorPaneRuntime::PrepareRawFloatingNormalization(

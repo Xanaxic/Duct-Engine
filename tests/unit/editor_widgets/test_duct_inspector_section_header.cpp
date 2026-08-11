@@ -123,10 +123,24 @@ struct InspectorHeaderFixture {
 
 } // namespace
 
-TEST(DuctInspectorSectionHeader, RejectsInvalidGeometryBeforeDrawing) {
+TEST(DuctInspectorSectionHeader, AcceptsFiniteZeroWidthGeometryWithoutDrawing) {
     InspectorHeaderFixture fixture;
     auto desc = MakeDesc(fixture);
     desc.rect.max.x = desc.rect.min.x;
+    duct::dgui::DguiCanvas inactiveCanvas;
+
+    const auto result = duct::editor_widgets::DrawDuctInspectorSectionHeader(inactiveCanvas, desc);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_FALSE(result.Unwrap().hovered);
+    EXPECT_FALSE(result.Unwrap().active);
+    EXPECT_FALSE(result.Unwrap().toggleRequested);
+}
+
+TEST(DuctInspectorSectionHeader, RejectsReversedGeometryBeforeDrawing) {
+    InspectorHeaderFixture fixture;
+    auto desc = MakeDesc(fixture);
+    desc.rect.max.x = desc.rect.min.x - 1.0F;
     duct::dgui::DguiCanvas inactiveCanvas;
 
     const auto result = duct::editor_widgets::DrawDuctInspectorSectionHeader(inactiveCanvas, desc);

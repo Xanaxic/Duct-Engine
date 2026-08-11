@@ -53,13 +53,13 @@ struct EditorOutputLogCounts {
 };
 
 struct EditorOutputLogModel {
-    std::span<const EditorOutputLogChannelModel> channels;
-    std::span<const EditorOutputLogEntryModel> entries;
-    std::string_view activeChannelId;
-    std::optional<EditorOutputLogSeverity> severity;
-    std::string_view search;
-    std::string_view expandedEntryId;
-    std::string_view openedEntryId;
+    std::span<const EditorOutputLogChannelModel> channels{};
+    std::span<const EditorOutputLogEntryModel> entries{};
+    std::string_view activeChannelId{};
+    std::optional<EditorOutputLogSeverity> severity{};
+    std::string_view search{};
+    std::string_view expandedEntryId{};
+    std::string_view openedEntryId{};
     EditorOutputLogCounts counts{};
     float scroll = 0.0F;
     bool paused = false;

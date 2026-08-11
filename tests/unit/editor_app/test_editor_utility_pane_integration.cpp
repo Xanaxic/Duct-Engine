@@ -48,7 +48,12 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     WriteFile(content / "Materials" / "wall.ductmaterial", "material");
     WriteFile(content / "Main.ductscene", "scene");
 
-    config::Project project{.name = "Test", .contentRoot = content};
+    config::Project project{.name = "Test",
+                            .projectPath = {},
+                            .projectRoot = {},
+                            .contentRoot = content,
+                            .defaultScene = {},
+                            .engineConfigPath = {}};
     auto scanned = EditorProjectContentCatalog::Scan(project);
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     auto catalog = std::move(scanned).Unwrap();

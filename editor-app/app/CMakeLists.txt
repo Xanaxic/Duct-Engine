@@ -62,6 +62,10 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_product_style_sheet.cpp
     product/editor_product_surface.h
     product/editor_product_surface.cpp
+    product/composition/editor_product_main_menu.h
+    product/composition/editor_product_main_menu.cpp
+    product/composition/editor_scene_workspace_composer.h
+    product/composition/editor_scene_workspace_composer.cpp
     product/development/editor_console_visual_review.h
     product/development/editor_console_visual_review.cpp
     product/projection/editor_scene_projector.h
@@ -91,7 +95,10 @@ set(DUCT_EDITOR_APP_SOURCES
     product/dispatch/editor_output_log_intent_dispatcher.h
     product/dispatch/editor_output_log_intent_dispatcher.cpp
     workspace/editor_ids.h
+    workspace/editor_dock_region.h
     workspace/editor_workspace_model.h
+    workspace/editor_workspace_shell_layout.h
+    workspace/editor_workspace_shell_layout.cpp
     workspace/editor_workspace_host_reducer.h
     workspace/editor_workspace_host_reducer.cpp
     workspace/editor_workspace_drag_transaction.h
@@ -106,10 +113,12 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_pane_runtime.cpp
     workspace/editor_workspace_presets.h
     workspace/editor_workspace_presets.cpp
-    workspace/editor_workspace_constraints.h
-    workspace/editor_workspace_constraints.cpp
+    workspace/editor_scene_workspace_docking.h
+    workspace/editor_scene_workspace_docking.cpp
     workspace/editor_workspace_persistence.h
     workspace/editor_workspace_persistence.cpp
+    workspace/editor_workspace_persistence_v1.h
+    workspace/editor_workspace_persistence_v1.cpp
     workbench/editor_workbench.h
     workbench/editor_workbench.cpp
     workbench/command/editor_command_router.h

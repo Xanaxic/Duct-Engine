@@ -50,7 +50,7 @@ auto EditorPaneServiceProjection::SurfaceAvailability(EditorWorkspaceKind worksp
                                                       EditorPaneKind pane) const
     -> Result<EditorSurfaceAvailability> {
     if (workspace < EditorWorkspaceKind::Scene || workspace > EditorWorkspaceKind::Profiler ||
-        pane < EditorPaneKind::Toolbox || pane > EditorPaneKind::FrameInspector) {
+        pane < EditorPaneKind::SceneViewport || pane > EditorPaneKind::FrameInspector) {
         return Result<EditorSurfaceAvailability>::Err(
             ErrorCode::InvalidData, "Editor pane service request is outside the catalog domain",
             ErrorSubsystem::Editor);
@@ -66,7 +66,6 @@ auto EditorPaneServiceProjection::SurfaceAvailability(EditorWorkspaceKind worksp
         case EditorPaneKind::OutputLog:
             return Result<EditorSurfaceAvailability>::Ok(
                 outputLogReady_ ? Ready() : Unavailable(outputLogUnavailableReason_));
-        case EditorPaneKind::Toolbox:
         case EditorPaneKind::SceneViewport:
         case EditorPaneKind::Hierarchy:
         case EditorPaneKind::Inspector:
@@ -77,7 +76,6 @@ auto EditorPaneServiceProjection::SurfaceAvailability(EditorWorkspaceKind worksp
         break;
     case EditorWorkspaceKind::Materials:
         switch (pane) {
-        case EditorPaneKind::Toolbox:
         case EditorPaneKind::MaterialGraph:
         case EditorPaneKind::MaterialPreview:
         case EditorPaneKind::MaterialParameters:
@@ -90,7 +88,6 @@ auto EditorPaneServiceProjection::SurfaceAvailability(EditorWorkspaceKind worksp
         break;
     case EditorWorkspaceKind::Animation:
         switch (pane) {
-        case EditorPaneKind::Toolbox:
         case EditorPaneKind::RigPreview:
         case EditorPaneKind::TrackList:
         case EditorPaneKind::Timeline:
@@ -103,7 +100,6 @@ auto EditorPaneServiceProjection::SurfaceAvailability(EditorWorkspaceKind worksp
         break;
     case EditorWorkspaceKind::Profiler:
         switch (pane) {
-        case EditorPaneKind::Toolbox:
         case EditorPaneKind::FrameGraph:
         case EditorPaneKind::ThreadTimeline:
         case EditorPaneKind::Hotspots:

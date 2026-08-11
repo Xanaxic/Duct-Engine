@@ -12,7 +12,6 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
-#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -43,15 +42,6 @@ template <typename T>
     const auto found = std::find_if(snapshot.panes.begin(), snapshot.panes.end(),
                                     [id](const auto& pane) { return pane.id == id; });
     return found != snapshot.panes.end() ? &*found : nullptr;
-}
-
-[[nodiscard]] auto ResolveNativePaneSizeConstraints(const DguiDockTopologySnapshot& topology,
-                                                    const DguiDockPaneTopology& pane)
-    -> Result<DguiDockPaneSizeConstraints> {
-    if (!pane.docked || !pane.semanticNode.has_value()) {
-        return Result<DguiDockPaneSizeConstraints>::Ok(pane.sizeConstraints);
-    }
-    return ResolveDguiDockLeafSizeConstraints(topology, *pane.semanticNode);
 }
 
 [[nodiscard]] auto IsSemanticLeaf(const DguiDockTopologySnapshot& snapshot,
@@ -117,6 +107,18 @@ template <typename T>
            owner == DguiDockPaneScrollOwner::PaneContent;
 }
 
+[[nodiscard]] auto NativeHostFlags(DguiDockHostCapability capabilities) noexcept
+    -> ImGuiDockNodeFlags {
+    ImGuiDockNodeFlags flags = ImGuiDockNodeFlags_None;
+    if (!HasFlag(capabilities, DguiDockHostCapability::UserSplit)) {
+        flags |= ImGuiDockNodeFlags_NoDockingSplit;
+    }
+    if (!HasFlag(capabilities, DguiDockHostCapability::Undock)) {
+        flags |= ImGuiDockNodeFlags_NoUndocking;
+    }
+    return flags;
+}
+
 [[nodiscard]] auto PointerBelongsToNode(const ImGuiDockNode* node) noexcept -> bool {
     if (node == nullptr || GImGui == nullptr || GImGui->HoveredWindow == nullptr) {
         return false;
@@ -125,19 +127,7 @@ template <typename T>
     return hovered == node->HostWindow || hovered->DockNode == node;
 }
 
-[[nodiscard]] auto FindNativeDockTab(ImGuiWindow* window) noexcept -> ImGuiTabItem* {
-    if (window == nullptr || window->DockNode == nullptr || window->DockNode->TabBar == nullptr) {
-        return nullptr;
-    }
-    ImGuiTabBar* tabBar = window->DockNode->TabBar;
-    const auto tab =
-        std::find_if(tabBar->Tabs.begin(), tabBar->Tabs.end(),
-                     [window](const ImGuiTabItem& item) { return item.Window == window; });
-    return tab != tabBar->Tabs.end() ? &*tab : nullptr;
-}
-
-[[nodiscard]] auto NativeDockTabRect(const ImGuiWindow* window, bool fillDockNode) noexcept
-    -> std::optional<ImRect> {
+[[nodiscard]] auto NativeDockTabRect(const ImGuiWindow* window) noexcept -> std::optional<ImRect> {
     if (window == nullptr || window->DockNode == nullptr || window->DockNode->TabBar == nullptr) {
         return std::nullopt;
     }
@@ -149,36 +139,19 @@ template <typename T>
     if (tab == tabBar->Tabs.end() || tab->Width <= 0.0F) {
         return std::nullopt;
     }
-    const float maxX = fillDockNode && tabBar->Tabs.Size == 1
-                           ? node->Pos.x + node->Size.x
-                           : tabBar->BarRect.Min.x + tab->Offset + tab->Width;
+    const float maxX = tabBar->BarRect.Min.x + tab->Offset + tab->Width;
     return ImRect{
         {tabBar->BarRect.Min.x + tab->Offset, tabBar->BarRect.Min.y},
         {maxX, tabBar->BarRect.Max.y},
     };
 }
 
-void RequestNativeDockTabFillWidth(ImGuiWindow* window) noexcept {
-    ImGuiTabItem* tab = FindNativeDockTab(window);
-    if (tab == nullptr || window->DockNode->TabBar->Tabs.Size != 1) {
-        return;
-    }
-    const float width = window->DockNode->Pos.x + window->DockNode->Size.x -
-                        window->DockNode->TabBar->BarRect.Min.x - tab->Offset;
-    if (std::isfinite(width) && width > 0.0F) {
-        // Docking tabs are laid out during DockSpace(), before pane Begin() calls. Persist the
-        // requested width here so the next DockSpace() lays out the compact tab to the leaf edge.
-        tab->RequestedWidth = width;
-    }
-}
-
-[[nodiscard]] auto NativeDockTabPressed(const ImGuiWindow* window,
-                                        bool fillDockNode = false) noexcept -> bool {
+[[nodiscard]] auto NativeDockTabPressed(const ImGuiWindow* window) noexcept -> bool {
     if (window == nullptr || window->DockNode == nullptr || window->DockNode->TabBar == nullptr ||
         !PointerBelongsToNode(window->DockNode)) {
         return false;
     }
-    const auto tabRect = NativeDockTabRect(window, fillDockNode);
+    const auto tabRect = NativeDockTabRect(window);
     const bool hovered = tabRect.has_value() && tabRect->Contains(ImGui::GetIO().MousePos);
     return detail::CaptureNativePointerInteraction(hovered).pressed;
 }
@@ -278,15 +251,15 @@ struct NativePaneObservation {
     detail::DguiNativeDockStyleToken nativeStyle{};
     bool nativeStylePushed = false;
     bool beginVisible = false;
-    bool fillDockNodeTab = false;
     DguiDockPaneScrollOwner scrollOwner = DguiDockPaneScrollOwner::NativeWindow;
-    DguiDockPaneSizeConstraints sizeConstraints{};
     DguiDockPaneResult result;
 };
 
 struct NativeHostRecord {
     std::string stableId;
     ImGuiID nativeDockspace = 0;
+    ImGuiWindowClass windowClass{};
+    DguiDockHostCapability capabilities = DguiDockHostCapability::None;
     std::uint64_t appliedTopologyRevision = 0;
     DguiDockTopologySnapshot frameInput;
     std::optional<ui_theme::UiFontBinding> tabFont;
@@ -302,104 +275,6 @@ struct NativeHostRecord {
     bool restoredLayoutPending = false;
 };
 
-struct NativeDockSplitBounds {
-    ImGuiAxis axis = ImGuiAxis_None;
-    float availableExtent = 0.0F;
-    float firstMinimum = 0.0F;
-    float firstMaximum = 0.0F;
-};
-
-[[nodiscard]] auto ResolveNativeDockSplitBounds(const ImGuiDockNode& node,
-                                                const DguiDockSplitConstraint& constraint,
-                                                float availableExtent)
-    -> Result<std::optional<NativeDockSplitBounds>> {
-    if (!node.IsSplitNode() || node.ChildNodes[0] == nullptr || node.ChildNodes[1] == nullptr ||
-        (node.SplitAxis != ImGuiAxis_X && node.SplitAxis != ImGuiAxis_Y) ||
-        !std::isfinite(node.Size[node.SplitAxis]) || node.Size[node.SplitAxis] <= 0.0F ||
-        !std::isfinite(node.ChildNodes[0]->Size[node.SplitAxis]) ||
-        !std::isfinite(node.ChildNodes[1]->Size[node.SplitAxis]) ||
-        !std::isfinite(availableExtent)) {
-        return Result<std::optional<NativeDockSplitBounds>>::Ok(std::nullopt);
-    }
-
-    auto resolved =
-        ResolveDguiDockSplitExtents(availableExtent, constraint.first, constraint.second);
-    if (resolved.IsErr()) {
-        return Result<std::optional<NativeDockSplitBounds>>::Err(std::move(resolved).TakeError());
-    }
-    const auto& extents = resolved.Unwrap();
-
-    float firstMinimum = extents.firstMinimum;
-    float firstMaximum = extents.firstMaximum;
-    if (extents.minimumsCompressed) {
-        firstMaximum = firstMinimum;
-    } else {
-        firstMinimum = std::max(firstMinimum, extents.availableExtent - extents.secondMaximum);
-        firstMaximum = std::min(firstMaximum, extents.availableExtent - extents.secondMinimum);
-        if (firstMinimum > firstMaximum) {
-            const bool firstCentral = node.ChildNodes[0]->HasCentralNodeChild;
-            const bool secondCentral = node.ChildNodes[1]->HasCentralNodeChild;
-            const float collapsed = firstCentral && !secondCentral ? firstMinimum : firstMaximum;
-            firstMinimum = std::clamp(collapsed, 0.0F, extents.availableExtent);
-            firstMaximum = firstMinimum;
-        }
-    }
-
-    return Result<std::optional<NativeDockSplitBounds>>::Ok(NativeDockSplitBounds{
-        .axis = node.SplitAxis,
-        .availableExtent = extents.availableExtent,
-        .firstMinimum = firstMinimum,
-        .firstMaximum = firstMaximum,
-    });
-}
-
-[[nodiscard]] auto ClampNativeDockSplitSizeRefs(NativeHostRecord& host,
-                                                const DguiDockTopologySnapshot& topology)
-    -> Result<void> {
-    auto projected =
-        ResolveDguiDockTopologySplitConstraints(topology, ImGui::GetStyle().DockingSeparatorSize);
-    if (projected.IsErr()) {
-        return Result<void>::Err(std::move(projected).TakeError());
-    }
-    for (const auto& constraint : projected.Unwrap()) {
-        const auto binding = host.semanticToNative.find(constraint.node);
-        ImGuiDockNode* nativeNode = binding == host.semanticToNative.end()
-                                        ? nullptr
-                                        : ImGui::DockBuilderGetNode(binding->second);
-        const auto* semanticNode = FindSemanticNode(topology, constraint.node);
-        const auto* semanticSplit = semanticNode != nullptr
-                                        ? std::get_if<DguiDockSplitNode>(&semanticNode->content)
-                                        : nullptr;
-        if (nativeNode == nullptr || semanticSplit == nullptr || !nativeNode->IsSplitNode()) {
-            continue;
-        }
-        const ImGuiAxis expectedAxis =
-            semanticSplit->axis == DguiDockSplitAxis::Horizontal ? ImGuiAxis_X : ImGuiAxis_Y;
-        if (nativeNode->SplitAxis != expectedAxis) {
-            continue;
-        }
-
-        const float availableExtent =
-            std::max(0.0F, nativeNode->Size[expectedAxis] - ImGui::GetStyle().DockingSeparatorSize);
-        auto bounds = ResolveNativeDockSplitBounds(*nativeNode, constraint, availableExtent);
-        if (bounds.IsErr()) {
-            return Result<void>::Err(std::move(bounds).TakeError());
-        }
-        if (!bounds.Unwrap().has_value()) {
-            continue;
-        }
-        const auto& resolvedBounds = *bounds.Unwrap();
-
-        const float currentFirst = nativeNode->ChildNodes[0]->Size[expectedAxis];
-        const float constrainedFirst =
-            std::clamp(currentFirst, resolvedBounds.firstMinimum, resolvedBounds.firstMaximum);
-        nativeNode->ChildNodes[0]->SizeRef[expectedAxis] = constrainedFirst;
-        nativeNode->ChildNodes[1]->SizeRef[expectedAxis] =
-            resolvedBounds.availableExtent - constrainedFirst;
-    }
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto FindObservation(NativeHostRecord& host, DguiDockPaneId pane)
     -> NativePaneObservation* {
     const auto found = std::find_if(host.framePanes.begin(), host.framePanes.end(),
@@ -409,13 +284,6 @@ struct NativeDockSplitBounds {
 
 [[nodiscard]] auto FindObservation(NativeHostRecord& host, ImGuiWindow* window)
     -> NativePaneObservation* {
-    const auto found = std::find_if(host.framePanes.begin(), host.framePanes.end(),
-                                    [window](const auto& item) { return item.window == window; });
-    return found != host.framePanes.end() ? &*found : nullptr;
-}
-
-[[nodiscard]] auto FindObservation(const NativeHostRecord& host, ImGuiWindow* window)
-    -> const NativePaneObservation* {
     const auto found = std::find_if(host.framePanes.begin(), host.framePanes.end(),
                                     [window](const auto& item) { return item.window == window; });
     return found != host.framePanes.end() ? &*found : nullptr;
@@ -552,7 +420,8 @@ void ClearNativeCentralFlags(ImGuiDockNode* node) noexcept {
 [[nodiscard]] auto ApplyNativeTopology(NativeHostRecord& host, const DguiDockHostDesc& desc)
     -> Result<void> {
     ImGui::DockBuilderRemoveNode(host.nativeDockspace);
-    ImGui::DockBuilderAddNode(host.nativeDockspace, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderAddNode(host.nativeDockspace,
+                              ImGuiDockNodeFlags_DockSpace | NativeHostFlags(desc.capabilities));
     ImGui::DockBuilderSetNodeSize(host.nativeDockspace, ImVec2{desc.size.x, desc.size.y});
     host.nativeToSemantic.clear();
     host.semanticToNative.clear();
@@ -595,9 +464,8 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
     node->UpdateMergedFlags();
 }
 
-[[nodiscard]] auto CapturePaneResult(ImGuiWindow* window, DguiDockPaneScrollOwner scrollOwner,
-                                     bool fillDockNodeTab,
-                                     const DguiDockPaneSizeConstraints& constraints) noexcept
+[[nodiscard]] auto CapturePaneResult(ImGuiWindow* window,
+                                     DguiDockPaneScrollOwner scrollOwner) noexcept
     -> DguiDockPaneResult {
     if (window == nullptr) {
         return {};
@@ -620,16 +488,9 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
     const bool validViewport = window->Viewport != nullptr;
     const float dpiScale = validViewport ? window->Viewport->DpiScale : 0.0F;
     const bool validDpi = std::isfinite(dpiScale) && dpiScale > 0.0F;
-    constexpr float kGeometryEpsilon = 0.5F;
-    // Catalog constraints describe the native pane/node extent, while contentRect excludes tab
-    // chrome and padding. Comparing content against the outer constraint would keep every pane at
-    // its exact legal minimum permanently in Transitioning.
     const bool finitePaneExtent = std::isfinite(window->Size.x) && std::isfinite(window->Size.y);
-    const bool meetsMinimums = finitePaneExtent &&
-                               window->Size.x + kGeometryEpsilon >= constraints.width.minimum &&
-                               window->Size.y + kGeometryEpsilon >= constraints.height.minimum;
     const auto presentation = !visible ? DguiDockPanePresentationState::Hidden
-                              : validViewport && validDpi && meetsMinimums
+                              : validViewport && validDpi && finitePaneExtent
                                   ? DguiDockPanePresentationState::Ready
                                   : DguiDockPanePresentationState::Transitioning;
     return DguiDockPaneResult{
@@ -640,7 +501,7 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
                                           ImGuiHoveredFlags_AllowWhenBlockedByActiveItem),
         .docked = docked,
         .rawFloating = !docked,
-        .tabPressed = NativeDockTabPressed(window, fillDockNodeTab),
+        .tabPressed = NativeDockTabPressed(window),
         .closeRequested = false,
         .contentRect = contentRect,
         .platformViewport =
@@ -771,17 +632,11 @@ struct DguiDockRuntime::Impl {
             return semantic;
         }
         const auto semanticId = semantic.Unwrap();
-        DguiDockSemanticNode output{
-            .id = semanticId,
-            .rect = DguiRect{.min = {.x = nativeNode->Pos.x, .y = nativeNode->Pos.y},
-                             .max = {.x = nativeNode->Pos.x + nativeNode->Size.x,
-                                     .y = nativeNode->Pos.y + nativeNode->Size.y}},
-        };
-        if (const auto* inputNode = FindSemanticNode(host.frameInput, semanticId);
-            inputNode != nullptr) {
-            output.sizeConstraints = inputNode->sizeConstraints;
-        }
-
+        DguiDockSemanticNode output;
+        output.id = semanticId;
+        output.rect = DguiRect{.min = {.x = nativeNode->Pos.x, .y = nativeNode->Pos.y},
+                               .max = {.x = nativeNode->Pos.x + nativeNode->Size.x,
+                                       .y = nativeNode->Pos.y + nativeNode->Size.y}};
         if (nativeNode->IsSplitNode()) {
             auto first =
                 ExtractNode(host, bindingHints, nativeNode->ChildNodes[0], false, snapshot);
@@ -872,7 +727,8 @@ struct DguiDockRuntime::Impl {
 
     [[nodiscard]] auto ExtractTopology(NativeHostRecord& host, DguiDockHostId hostId)
         -> Result<std::optional<DguiDockTopologySnapshot>> {
-        DguiDockTopologySnapshot snapshot{.host = hostId};
+        DguiDockTopologySnapshot snapshot;
+        snapshot.host = hostId;
         ImGuiDockNode* nativeRoot = ImGui::DockBuilderGetNode(host.nativeDockspace);
         const bool hasDockedPane = std::ranges::any_of(
             host.framePanes, [](const auto& pane) { return pane.result.docked; });
@@ -919,11 +775,6 @@ struct DguiDockRuntime::Impl {
                 .semanticNode = semanticNode,
                 .docked = observation.result.docked,
                 .rawFloating = observation.result.rawFloating,
-                .sizeConstraints =
-                    [input = FindPaneTopology(host.frameInput, observation.pane)] {
-                        return input != nullptr ? input->sizeConstraints
-                                                : DguiDockPaneSizeConstraints{};
-                    }(),
             });
         }
 
@@ -949,6 +800,14 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     auto validDesc = ValidateHostDesc(desc);
     if (validDesc.IsErr()) {
         return Result<DguiDockHostScope>::Err(std::move(validDesc).TakeError());
+    }
+    constexpr std::uint8_t kKnownCapabilities =
+        static_cast<std::uint8_t>(DguiDockHostCapability::UserSplit) |
+        static_cast<std::uint8_t>(DguiDockHostCapability::Undock);
+    if ((static_cast<std::uint8_t>(desc.capabilities) &
+         static_cast<std::uint8_t>(~kKnownCapabilities)) != 0U) {
+        return DockError<DguiDockHostScope>(ErrorCode::InvalidData,
+                                            "DGUI dock host capabilities contain unknown flags");
     }
     auto validContext = ValidateNativeDockContext(context);
     if (validContext.IsErr()) {
@@ -984,6 +843,11 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
             ErrorCode::InvalidData,
             "DGUI dock host stable identity changed for an existing typed host");
     }
+    if (!record.stableId.empty() && record.capabilities != desc.capabilities) {
+        return DockError<DguiDockHostScope>(
+            ErrorCode::InvalidData,
+            "DGUI dock host capabilities changed for an existing typed host");
+    }
     if (record.restoredLayoutPending &&
         (record.nativeDockspace != nativeDockspace || record.stableId != desc.stableId)) {
         return DockError<DguiDockHostScope>(
@@ -992,6 +856,11 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     }
     record.stableId = desc.stableId;
     record.nativeDockspace = nativeDockspace;
+    record.capabilities = desc.capabilities;
+    record.windowClass = ImGuiWindowClass{};
+    record.windowClass.ClassId = nativeDockspace;
+    record.windowClass.DockingAllowUnclassed = false;
+    record.windowClass.DockNodeFlagsOverrideSet = NativeHostFlags(desc.capabilities);
     record.frameInput = desc.topology;
     if (!record.lastSnapshot.has_value()) {
         record.lastSnapshot = desc.topology;
@@ -1036,18 +905,9 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
         }
         record.nativeTopologyAppliedThisFrame = true;
     }
-    // DockSpace applies its requested host extent later in this call. Project that factual extent
-    // onto the native root first so the total split solver clamps against this frame's geometry,
-    // not the previous frame's root size.
     ImGui::DockBuilderSetNodeSize(nativeDockspace, ImVec2{desc.size.x, desc.size.y});
-    auto clampedSizeRefs = ClampNativeDockSplitSizeRefs(record, desc.topology);
-    if (clampedSizeRefs.IsErr()) {
-        detail::PopNativeDockStyle(nativeStyle.Unwrap());
-        return Result<DguiDockHostScope>::Err(std::move(clampedSizeRefs).TakeError());
-    }
-    // SizeRef is an input to DockSpace layout. Clamp it before native layout so host resize and
-    // restored extreme geometry cannot produce one out-of-policy visible frame before converging.
-    ImGui::DockSpace(nativeDockspace, ImVec2{desc.size.x, desc.size.y});
+    ImGui::DockSpace(nativeDockspace, ImVec2{desc.size.x, desc.size.y},
+                     NativeHostFlags(desc.capabilities), &record.windowClass);
     detail::PopNativeDockStyle(nativeStyle.Unwrap());
     NormalizeNativeLeafTabBars(ImGui::DockBuilderGetNode(nativeDockspace));
 
@@ -1085,8 +945,7 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
     }
     if (!desc.id.IsValid() || desc.title.empty() || desc.stableWindowId.empty() ||
         desc.stableWindowId.find("###") != std::string_view::npos ||
-        !IsValidScrollOwner(desc.scrollOwner) ||
-        (desc.iconOnlyWhenDocked && !desc.iconRole.has_value())) {
+        !IsValidScrollOwner(desc.scrollOwner)) {
         return DockError<DguiDockPaneScope>(
             ErrorCode::InvalidData,
             "DGUI dock pane requires identity, title, scroll ownership, valid compact-tab "
@@ -1120,22 +979,11 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             "DGUI dock pane preferred semantic node must be an existing leaf");
     }
 
-    DguiDockPaneSizeConstraints sizeConstraints{};
-    if (inputPane != nullptr) {
-        auto resolved = ResolveNativePaneSizeConstraints(host.frameInput, *inputPane);
-        if (resolved.IsErr()) {
-            return Result<DguiDockPaneScope>::Err(std::move(resolved).TakeError());
-        }
-        sizeConstraints = resolved.Unwrap();
-    }
-
-    NativePaneObservation observation{
-        .pane = desc.id,
-        .stableWindowId = std::string(desc.stableWindowId),
-        .preferredNode = preferredNode,
-        .scrollOwner = desc.scrollOwner,
-        .sizeConstraints = sizeConstraints,
-    };
+    NativePaneObservation observation;
+    observation.pane = desc.id;
+    observation.stableWindowId = std::string(desc.stableWindowId);
+    observation.preferredNode = preferredNode;
+    observation.scrollOwner = desc.scrollOwner;
     auto semanticScope = context.RegisterSemanticScope(DguiSemanticScopeKind::DockPane, true);
     if (semanticScope.IsErr()) {
         return Result<DguiDockPaneScope>::Err(std::move(semanticScope).TakeError());
@@ -1146,8 +994,6 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         const bool floatingChrome =
             existingWindow != nullptr &&
             (existingWindow->DockNode == nullptr || existingWindow->DockId == 0);
-        const bool iconOnlyTab = desc.iconOnlyWhenDocked && !floatingChrome;
-        observation.fillDockNodeTab = iconOnlyTab;
         const bool shouldDefaultDock =
             inputPane != nullptr ? inputPane->docked : preferredNode.has_value();
         const auto targetNode = preferredNode.has_value()
@@ -1172,7 +1018,7 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
             return Result<DguiDockPaneScope>::Err(std::move(nativeStyle).TakeError());
         }
         const std::string nativeName = BuildNativePaneName(
-            desc, floatingChrome ? 0.0F : ImGui::GetStyle().FramePadding.x, !iconOnlyTab);
+            desc, floatingChrome ? 0.0F : ImGui::GetStyle().FramePadding.x, true);
         ImGuiWindowFlags nativeFlags = ImGuiWindowFlags_NoCollapse;
         if (desc.scrollOwner == DguiDockPaneScrollOwner::PaneContent) {
             nativeFlags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
@@ -1182,10 +1028,10 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         if (nativeOpen == nullptr && desc.floatingCloseButton && floatingChrome) {
             nativeOpen = &floatingOpen;
         }
-        ImGui::SetNextWindowSizeConstraints(
-            ImVec2{sizeConstraints.width.minimum, sizeConstraints.height.minimum},
-            ImVec2{sizeConstraints.width.maximum.value_or(FLT_MAX),
-                   sizeConstraints.height.maximum.value_or(FLT_MAX)});
+        ImGui::SetNextWindowClass(&host.windowClass);
+        if (desc.requestFocus) {
+            ImGui::SetNextWindowFocus();
+        }
         const bool beginVisible = ImGui::Begin(nativeName.c_str(), nativeOpen, nativeFlags);
         if (desc.scrollOwner == DguiDockPaneScrollOwner::PaneContent) {
             ImGui::SetScrollX(0.0F);
@@ -1196,19 +1042,15 @@ auto DguiDockRuntime::BeginPane(const DguiContext& context, const DguiDockPaneDe
         observation.nativeStyle = nativeStyle.Unwrap();
         observation.nativeStylePushed = true;
         observation.window = ImGui::GetCurrentWindowRead();
-        if (iconOnlyTab) {
-            RequestNativeDockTabFillWidth(observation.window);
-        }
-        observation.result =
-            CapturePaneResult(observation.window, desc.scrollOwner, iconOnlyTab, sizeConstraints);
+        observation.result = CapturePaneResult(observation.window, desc.scrollOwner);
         observation.result.visible = beginVisible && observation.result.visible;
         if (!observation.result.visible) {
             observation.result.presentation = DguiDockPanePresentationState::Hidden;
         }
-        observation.result.closeRequested = nativeOpen == &floatingOpen && !floatingOpen;
+        observation.result.closeRequested = nativeOpen != nullptr && !*nativeOpen;
         if (desc.iconRole.has_value()) {
             auto iconDraw =
-                DrawNativeDockTabIcon(context, observation.window, *desc.iconRole, iconOnlyTab);
+                DrawNativeDockTabIcon(context, observation.window, *desc.iconRole, false);
             if (iconDraw.IsErr()) {
                 ImGui::End();
                 observation.nativeEndRequired = false;
@@ -1318,9 +1160,7 @@ auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial
     Result<DguiDockPaneResult> result = Result<DguiDockPaneResult>::Ok(observation->result);
     if (observation->nativeEndRequired) {
         const bool closeRequested = observation->result.closeRequested;
-        auto captured =
-            CapturePaneResult(ImGui::GetCurrentWindowRead(), observation->scrollOwner,
-                              observation->fillDockNodeTab, observation->sizeConstraints);
+        auto captured = CapturePaneResult(ImGui::GetCurrentWindowRead(), observation->scrollOwner);
         ImGui::End();
         observation->nativeEndRequired = false;
         if (observation->nativeStylePushed) {

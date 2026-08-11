@@ -1241,12 +1241,11 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 [[nodiscard]] auto ValidateDesc(const EditorSceneContextDeckDesc& desc) -> Result<void> {
     const Rect rect = ToRect(desc.rect);
     if (!std::isfinite(rect.x) || !std::isfinite(rect.y) || !std::isfinite(rect.width) ||
-        !std::isfinite(rect.height) || rect.width <= 0.0F || rect.height <= 0.0F ||
+        !std::isfinite(rect.height) || rect.width < 0.0F || rect.height < 0.0F ||
         !std::isfinite(desc.headerHeight) || desc.headerHeight <= 0.0F ||
-        desc.headerHeight >= rect.height || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        desc.title.empty() || !ValidFont(desc.fonts.panelTitle) ||
-        !ValidFont(desc.fonts.sectionTitle) || !ValidFont(desc.fonts.body) ||
-        !ValidFont(desc.fonts.annotation)) {
+        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || desc.title.empty() ||
+        !ValidFont(desc.fonts.panelTitle) || !ValidFont(desc.fonts.sectionTitle) ||
+        !ValidFont(desc.fonts.body) || !ValidFont(desc.fonts.annotation)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "Scene context deck requires valid geometry, scale, title, and font bindings",
@@ -1319,9 +1318,13 @@ auto DrawEditorSceneContextDeck(dgui::DguiCanvas& canvas, const dgui::DguiContex
     if (valid.IsErr()) {
         return Result<EditorSceneContextDeckResult>::Err(std::move(valid).TakeError());
     }
+    if (desc.rect.Width() <= 0.0F || desc.rect.Height() <= desc.headerHeight) {
+        return Result<EditorSceneContextDeckResult>::Ok({});
+    }
     DrawContext context{.canvas = canvas,
                         .dguiContext = dguiContext,
                         .desc = desc,
+                        .result = {},
                         .deck = ToRect(desc.rect),
                         .scale = desc.uiScale};
     auto header = DrawHeader(context);

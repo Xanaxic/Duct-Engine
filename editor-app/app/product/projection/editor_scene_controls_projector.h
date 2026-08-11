@@ -1,23 +1,24 @@
 #pragma once
 
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
+#include "editor-app/app/workspace/editor_workspace_model.h"
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
-#include "engine/ui/editor_surfaces/editor_toolbox_pane_surface.h"
+#include "engine/ui/editor_surfaces/editor_toolbox_surface.h"
 
 namespace duct::editor {
 
 struct EditorSceneControlsUiState {
-    bool contextDeckOpen = true;
+    float toolRailScrollOffset = 0.0F;
 };
 
 struct EditorSceneControlsProjection {
-    EditorToolboxPaneModel toolbox{};
+    EditorToolboxModel toolbox{};
     EditorSceneContextToolbarModel contextToolbar{};
 };
 
 [[nodiscard]] auto ProjectEditorSceneControls(EditorProductFrameView frame,
-                                              const EditorSceneControlsUiState& state)
+                                              const EditorWorkspaceShellState& shellState)
     -> Result<EditorSceneControlsProjection>;
 [[nodiscard]] auto EditorSceneToolFromProductName(std::string_view name) -> Result<EditorSceneTool>;
 [[nodiscard]] auto EditorProductToolName(EditorSceneTool tool) -> Result<std::string_view>;

@@ -1,0 +1,114 @@
+#include "editor-app/app/workspace/editor_workspace_shell_layout.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <random>
+
+namespace duct::editor {
+namespace {
+
+[[nodiscard]] auto FiniteNonReversed(const dgui::DguiRect& rect) -> bool {
+    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
+           std::isfinite(rect.max.y) && rect.min.x <= rect.max.x && rect.min.y <= rect.max.y;
+}
+
+[[nodiscard]] auto Contained(const dgui::DguiRect& outer, const dgui::DguiRect& inner) -> bool {
+    return inner.min.x >= outer.min.x && inner.min.y >= outer.min.y && inner.max.x <= outer.max.x &&
+           inner.max.y <= outer.max.y;
+}
+
+[[nodiscard]] auto OverlapArea(const dgui::DguiRect& left, const dgui::DguiRect& right) -> float {
+    return std::max(0.0F, std::min(left.max.x, right.max.x) - std::max(left.min.x, right.min.x)) *
+           std::max(0.0F, std::min(left.max.y, right.max.y) - std::max(left.min.y, right.min.y));
+}
+
+void ExpectSameRect(const dgui::DguiRect& left, const dgui::DguiRect& right) {
+    EXPECT_FLOAT_EQ(left.min.x, right.min.x);
+    EXPECT_FLOAT_EQ(left.min.y, right.min.y);
+    EXPECT_FLOAT_EQ(left.max.x, right.max.x);
+    EXPECT_FLOAT_EQ(left.max.y, right.max.y);
+}
+
+TEST(EditorWorkspaceShellLayout, IsTotalAndDeterministicAcrossFiniteGeometry) {
+    std::mt19937 random{0xD0C5E11U};
+    std::uniform_real_distribution<float> width(0.0F, 4'096.0F);
+    std::uniform_real_distribution<float> height(0.0F, 2'160.0F);
+    std::uniform_real_distribution<float> origin(-2'000.0F, 2'000.0F);
+    std::uniform_real_distribution<float> preference(0.001F, 20'000.0F);
+    constexpr std::array scales{1.0F, 1.25F, 1.5F};
+
+    for (std::size_t sample = 0; sample < 4'096; ++sample) {
+        const float x = origin(random);
+        const float y = origin(random);
+        const EditorWorkspaceShellState state{
+            .contextDeckOpen = (sample & 1U) != 0U,
+            .utilitiesOpen = (sample & 2U) != 0U,
+            .panelWidthLogical = preference(random),
+            .utilityHeightLogical = preference(random),
+        };
+        const EditorWorkspaceShellLayoutRequest request{
+            .rect = {.min = {x, y}, .max = {x + width(random), y + height(random)}},
+            .state = state,
+            .uiScale = scales[sample % scales.size()],
+            .hasPanelPanes = (sample & 4U) != 0U,
+            .hasUtilityPanes = (sample & 8U) != 0U,
+            .collapsedUtilityHeight = static_cast<float>(sample % 42U),
+        };
+        auto first = ResolveEditorWorkspaceShellLayout(request);
+        auto second = ResolveEditorWorkspaceShellLayout(request);
+        ASSERT_TRUE(first.IsOk()) << sample;
+        ASSERT_TRUE(second.IsOk()) << sample;
+        const auto& layout = first.Unwrap();
+        const auto& repeated = second.Unwrap();
+        const std::array rects{layout.toolRail,  layout.documents,     layout.panels,
+                               layout.utilities, layout.panelSplitter, layout.utilitySplitter};
+        for (const auto& rect : rects) {
+            EXPECT_TRUE(FiniteNonReversed(rect)) << sample;
+            EXPECT_TRUE(Contained(request.rect, rect)) << sample;
+        }
+        ExpectSameRect(layout.toolRail, repeated.toolRail);
+        ExpectSameRect(layout.documents, repeated.documents);
+        ExpectSameRect(layout.panels, repeated.panels);
+        ExpectSameRect(layout.utilities, repeated.utilities);
+        ExpectSameRect(layout.panelSplitter, repeated.panelSplitter);
+        ExpectSameRect(layout.utilitySplitter, repeated.utilitySplitter);
+
+        EXPECT_FLOAT_EQ(OverlapArea(layout.toolRail, layout.documents), 0.0F) << sample;
+        EXPECT_FLOAT_EQ(OverlapArea(layout.toolRail, layout.panels), 0.0F) << sample;
+        EXPECT_FLOAT_EQ(OverlapArea(layout.toolRail, layout.utilities), 0.0F) << sample;
+        EXPECT_FLOAT_EQ(OverlapArea(layout.documents, layout.panels), 0.0F) << sample;
+        EXPECT_FLOAT_EQ(OverlapArea(layout.documents, layout.utilities), 0.0F) << sample;
+        EXPECT_FLOAT_EQ(OverlapArea(layout.panels, layout.utilities), 0.0F) << sample;
+
+        const float bodyWidth = request.rect.Width() - layout.toolRail.Width();
+        EXPECT_NEAR(layout.documents.Width() + layout.panelSplitter.Width() + layout.panels.Width(),
+                    bodyWidth, 0.001F)
+            << sample;
+        EXPECT_NEAR(layout.documents.Height() + layout.utilitySplitter.Height() +
+                        layout.utilities.Height(),
+                    request.rect.Height(), 0.001F)
+            << sample;
+        EXPECT_EQ(request.state.contextDeckOpen, state.contextDeckOpen);
+        EXPECT_EQ(request.state.utilitiesOpen, state.utilitiesOpen);
+        EXPECT_FLOAT_EQ(request.state.panelWidthLogical, state.panelWidthLogical);
+        EXPECT_FLOAT_EQ(request.state.utilityHeightLogical, state.utilityHeightLogical);
+    }
+}
+
+TEST(EditorWorkspaceShellLayout, RejectsOnlyProgrammerDomainErrors) {
+    EXPECT_TRUE(
+        ResolveEditorWorkspaceShellLayout({.rect = {.min = {1.0F, 0.0F}, .max = {0.0F, 1.0F}}})
+            .IsErr());
+    EXPECT_TRUE(ResolveEditorWorkspaceShellLayout({.uiScale = 0.0F}).IsErr());
+    EXPECT_TRUE(ResolveEditorWorkspaceShellLayout(
+                    {.state = {.panelWidthLogical = std::numeric_limits<float>::infinity()}})
+                    .IsErr());
+}
+
+} // namespace
+} // namespace duct::editor

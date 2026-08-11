@@ -23,7 +23,7 @@ struct GradientRect {
 
 [[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() > 0.0F && rect.Height() > 0.0F;
+           std::isfinite(rect.max.y) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
 [[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
@@ -38,8 +38,7 @@ struct GradientRect {
                                  ErrorSubsystem::Editor);
     }
     if (!IsFiniteRect(desc.rect) || !IsFiniteRect(desc.interactionClip) ||
-        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        desc.rect.Width() <= 6.0F * desc.uiScale || desc.rect.Height() < 24.0F * desc.uiScale) {
+        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "DuctInspectorSectionHeader requires finite non-empty scaled geometry",
@@ -75,6 +74,9 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
     auto valid = ValidateDesc(desc);
     if (valid.IsErr()) {
         return Result<DuctInspectorSectionHeaderResult>::Err(std::move(valid).TakeError());
+    }
+    if (desc.rect.Width() <= 6.0F * desc.uiScale || desc.rect.Height() < 24.0F * desc.uiScale) {
+        return Result<DuctInspectorSectionHeaderResult>::Ok({});
     }
 
     const float scale = desc.uiScale;

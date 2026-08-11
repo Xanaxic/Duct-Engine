@@ -19,9 +19,9 @@ enum class HostCloseState : std::uint8_t {
 struct HostRecord {
     EditorWindowHostKind kind = EditorWindowHostKind::PrimaryEditor;
     HostCloseState closeState = HostCloseState::Open;
-    std::optional<EditorWindowHostIntent> pendingCloseIntent;
-    dgui::DguiPlatformViewportId viewport;
-    std::optional<platform::WindowId> window;
+    std::optional<EditorWindowHostIntent> pendingCloseIntent{};
+    dgui::DguiPlatformViewportId viewport{};
+    std::optional<platform::WindowId> window{};
     bool chromeConfigured = false;
 };
 

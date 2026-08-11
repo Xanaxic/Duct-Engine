@@ -200,15 +200,20 @@ struct PendingDockLayout {
 [[nodiscard]] auto SubmitLegacyDockspace(DguiDockRuntime& runtime, const DguiContext& context,
                                          const DguiDockspaceDesc& desc) -> Result<void> {
     const DguiDockHostId hostId{HashStableId(desc.stableId)};
-    auto host = runtime.BeginHost(context, DguiDockHostDesc{
-                                               .id = hostId,
-                                               .stableId = desc.stableId,
-                                               .size = desc.size,
-                                               .topology = DguiDockTopologySnapshot{.host = hostId},
-                                               .topologyRevision = 1,
-                                               .initializeNativeTopology = false,
-                                               .captureTopology = false,
-                                           });
+    DguiDockTopologySnapshot topology;
+    topology.host = hostId;
+    DguiDockHostDesc hostDesc{
+        .id = hostId,
+        .stableId = desc.stableId,
+        .size = desc.size,
+        .topology = std::move(topology),
+        .tabFont = std::nullopt,
+        .capabilities = DguiDockHostCapability::None,
+        .topologyRevision = 1,
+        .initializeNativeTopology = false,
+        .captureTopology = false,
+    };
+    auto host = runtime.BeginHost(context, hostDesc);
     if (host.IsErr()) {
         return Result<void>::Err(std::move(host).TakeError());
     }

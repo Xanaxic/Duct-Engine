@@ -12,7 +12,7 @@ namespace {
 
 [[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
+           std::isfinite(rect.max.y) && rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
 }
 
 [[nodiscard]] auto ValidateMetrics(const DuctPaneSurfaceMetrics& metrics) -> Result<void> {
@@ -29,9 +29,14 @@ namespace {
 
 [[nodiscard]] auto InsetRect(const dgui::DguiRect& rect, float left, float top, float right,
                              float bottom) noexcept -> dgui::DguiRect {
+    const float horizontalScale =
+        left + right > rect.Width() ? rect.Width() / (left + right) : 1.0F;
+    const float verticalScale =
+        top + bottom > rect.Height() ? rect.Height() / (top + bottom) : 1.0F;
     return dgui::DguiRect{
-        .min = {.x = rect.min.x + left, .y = rect.min.y + top},
-        .max = {.x = rect.max.x - right, .y = rect.max.y - bottom},
+        .min = {.x = rect.min.x + left * horizontalScale, .y = rect.min.y + top * verticalScale},
+        .max = {.x = rect.max.x - right * horizontalScale,
+                .y = rect.max.y - bottom * verticalScale},
     };
 }
 
@@ -54,21 +59,9 @@ auto BuildDuctPaneSurfaceLayout(const DuctPaneSurfaceDesc& desc) -> Result<DuctP
     const float right = desc.edges.rightOuter ? desc.metrics.outerPadding : sharedInset;
     const float bottom = desc.edges.bottomOuter ? desc.metrics.outerPadding : sharedInset;
     const dgui::DguiRect surface = InsetRect(desc.allocationRect, left, top, right, bottom);
-    if (!IsFiniteRect(surface)) {
-        return Result<DuctPaneSurfaceLayout>::Err(
-            ErrorCode::InvalidData, "Duct pane surface allocation is too small for its insets",
-            ErrorSubsystem::Editor);
-    }
-
     const dgui::DguiRect content =
         InsetRect(surface, desc.metrics.innerShadowThickness, desc.metrics.innerShadowThickness,
                   desc.metrics.innerShadowThickness, desc.metrics.innerShadowThickness);
-    if (!IsFiniteRect(content)) {
-        return Result<DuctPaneSurfaceLayout>::Err(
-            ErrorCode::InvalidData, "Duct pane surface is too small for its inner shadow",
-            ErrorSubsystem::Editor);
-    }
-
     return Result<DuctPaneSurfaceLayout>::Ok(DuctPaneSurfaceLayout{
         .allocationRect = desc.allocationRect,
         .surfaceRect = surface,
@@ -83,7 +76,7 @@ auto BuildDuctSplitterLayout(const DuctSplitterDesc& desc) -> Result<DuctSplitte
         return Result<DuctSplitterLayout>::Err(std::move(validMetrics).TakeError());
     }
     if (!std::isfinite(desc.center) || !std::isfinite(desc.spanMin) ||
-        !std::isfinite(desc.spanMax) || desc.spanMax <= desc.spanMin) {
+        !std::isfinite(desc.spanMax) || desc.spanMax < desc.spanMin) {
         return Result<DuctSplitterLayout>::Err(ErrorCode::InvalidData,
                                                "Duct splitter requires finite ordered geometry",
                                                ErrorSubsystem::Editor);
@@ -118,6 +111,9 @@ auto DrawDuctPaneSurface(dgui::DguiCanvas& canvas, const DuctPaneSurfaceDesc& de
         return layoutResult;
     }
     const DuctPaneSurfaceLayout layout = layoutResult.Unwrap();
+    if (layout.surfaceRect.Width() <= 0.0F || layout.surfaceRect.Height() <= 0.0F) {
+        return Result<DuctPaneSurfaceLayout>::Ok(layout);
+    }
 
     auto clipResult = canvas.BeginClipScope({
         .min = layout.surfaceRect.min,

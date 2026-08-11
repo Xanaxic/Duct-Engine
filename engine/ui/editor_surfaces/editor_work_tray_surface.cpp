@@ -202,7 +202,12 @@ auto DrawEditorWorkTray(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiC
             ErrorSubsystem::Editor);
     }
 
-    DrawContext context{.canvas = canvas, .dguiContext = dguiContext, .desc = desc};
+    DrawContext context{
+        .canvas = canvas,
+        .dguiContext = dguiContext,
+        .desc = desc,
+        .result = {},
+    };
     const Rect strip = ToRect(desc.layout.strip);
     if (!desc.model.open) {
         DUCT_TRY(DrawHeaderSurface(context, strip));

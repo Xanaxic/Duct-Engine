@@ -27,11 +27,11 @@ struct EditorConsoleTranscriptEntryModel {
 };
 
 struct EditorConsoleModel {
-    std::span<const EditorConsoleContextModel> contexts;
-    std::span<const EditorConsoleTranscriptEntryModel> transcript;
-    std::string_view activeContextId;
-    std::string_view search;
-    std::string_view draft;
+    std::span<const EditorConsoleContextModel> contexts{};
+    std::span<const EditorConsoleTranscriptEntryModel> transcript{};
+    std::string_view activeContextId{};
+    std::string_view search{};
+    std::string_view draft{};
     float scroll = 0.0F;
     bool paused = false;
     bool wrap = true;

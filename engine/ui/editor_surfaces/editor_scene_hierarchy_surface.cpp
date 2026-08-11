@@ -463,11 +463,11 @@ constexpr std::array<std::string_view, 3> kTabIds{
         row.locked ? ui_theme::EditorIconRole::EditorLock : ui_theme::EditorIconRole::EditorUnlock,
         Min(lockRect), Max(lockRect),
         !row.lockActionEnabled ? WithAlpha(context.desc.style.textMuted, 48)
-        : row.locked           ? (lockInteraction.Unwrap().hovered ? context.desc.style.text
-                                  : hidden                         ? hiddenContent
-                                                                   : context.desc.style.textSecondary)
-                     : (lockInteraction.Unwrap().hovered ? context.desc.style.textSecondary
+        : row.locked ? (lockInteraction.Unwrap().hovered ? context.desc.style.text
                         : hidden                         ? hiddenContent
+                                                         : context.desc.style.textSecondary)
+                     : (lockInteraction.Unwrap().hovered ? context.desc.style.textSecondary
+                        : hidden ? hiddenContent
                                  : WithAlpha(context.desc.style.textMuted, 72)));
 }
 
@@ -719,13 +719,16 @@ auto DrawEditorSceneHierarchy(dgui::DguiCanvas& canvas, const dgui::DguiContext&
     }
     const Rect panel = ToRect(desc.rect);
     if (!std::isfinite(panel.x) || !std::isfinite(panel.y) || !std::isfinite(panel.width) ||
-        !std::isfinite(panel.height) || panel.width <= 48.0F || panel.height <= 59.0F ||
+        !std::isfinite(panel.height) || panel.width < 0.0F || panel.height < 0.0F ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
         !IsValidFont(desc.fonts.annotation) || !IsFinitePoint(desc.input.pointerPosition) ||
         !IsFinitePoint(desc.input.pointerDelta) || !IsFinitePoint(desc.input.scrollDelta)) {
         return Result<EditorSceneHierarchyResult>::Err(
             ErrorCode::InvalidData, "Scene hierarchy surface description is invalid",
             ErrorSubsystem::Editor);
+    }
+    if (panel.width <= 48.0F || panel.height <= 59.0F) {
+        return Result<EditorSceneHierarchyResult>::Ok({});
     }
 
     auto projected = ProjectEditorSceneHierarchyRows(desc.model);
@@ -736,6 +739,7 @@ auto DrawEditorSceneHierarchy(dgui::DguiCanvas& canvas, const dgui::DguiContext&
         .canvas = canvas,
         .dguiContext = dguiContext,
         .desc = desc,
+        .result = {},
         .scale = desc.uiScale,
     };
     auto panelFill = Fill(context, panel, desc.style.panel, Scaled(context, kPanelRounding));

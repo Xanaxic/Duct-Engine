@@ -8,7 +8,7 @@
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
-#include "engine/ui/editor_surfaces/editor_toolbox_pane_surface.h"
+#include "engine/ui/editor_surfaces/editor_toolbox_surface.h"
 
 #include <array>
 #include <string_view>
@@ -46,7 +46,7 @@ struct EditorSceneWorkspaceFonts {
     ui_theme::UiFontBinding annotation{};
 };
 
-using EditorSceneToolRailStyle = EditorToolboxPaneToolRailStyle;
+using EditorSceneToolRailStyle = EditorToolboxToolRailStyle;
 
 struct EditorSceneWorkspaceStyle {
     EditorContextToolbarStyle contextToolbar{};

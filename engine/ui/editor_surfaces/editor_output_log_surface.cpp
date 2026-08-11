@@ -393,15 +393,23 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
         return Result<EditorOutputLogResult>::Ok(EditorOutputLogResult{});
     }
     DUCT_TRY(ValidateEditorOutputLogModel(desc.model));
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || desc.rect.Width() <= 0.0F ||
-        desc.rect.Height() <= (kToolbarHeight + kColumnsHeight + kStatusHeight) * desc.uiScale ||
-        !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation)) {
+    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
+        !IsValidFont(desc.fonts.annotation)) {
         return Result<EditorOutputLogResult>::Err(
             ErrorCode::InvalidData, "Output Log requires valid geometry, fonts, and scale",
             ErrorSubsystem::Editor);
     }
+    if (desc.rect.Width() <= 0.0F ||
+        desc.rect.Height() <= (kToolbarHeight + kColumnsHeight + kStatusHeight) * desc.uiScale) {
+        return Result<EditorOutputLogResult>::Ok(EditorOutputLogResult{});
+    }
 
-    DrawContext context{.canvas = canvas, .dguiContext = dguiContext, .desc = desc};
+    DrawContext context{
+        .canvas = canvas,
+        .dguiContext = dguiContext,
+        .desc = desc,
+        .result = {},
+    };
     constexpr editor_widgets::DuctActionSemantics kUtilityAction{
         .role = editor_widgets::DuctActionRole::Utility};
     const Rect surface = ToRect(desc.rect);

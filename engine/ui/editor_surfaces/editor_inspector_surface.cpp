@@ -73,7 +73,7 @@ constexpr float kScrollbarWidth = 6.0F;
 
 [[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() > 0.0F && rect.Height() > 0.0F;
+           std::isfinite(rect.max.y) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
 [[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
@@ -1151,9 +1151,15 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
             "Editor Inspector requires finite geometry, scale, and valid font bindings",
             ErrorSubsystem::Editor);
     }
+    if (desc.rect.Width() <= 48.0F * desc.uiScale || desc.rect.Height() <= 59.0F * desc.uiScale) {
+        return Result<EditorInspectorResult>::Ok({});
+    }
 
-    DrawContext context{
-        .canvas = canvas, .dguiContext = dguiContext, .desc = desc, .scale = desc.uiScale};
+    DrawContext context{.canvas = canvas,
+                        .dguiContext = dguiContext,
+                        .desc = desc,
+                        .result = {},
+                        .scale = desc.uiScale};
     const Rect panel = ToRect(desc.rect);
     auto chrome = DrawPanelChrome(context, panel);
     if (chrome.IsErr()) {

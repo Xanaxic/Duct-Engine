@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor_dock_region.h"
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
@@ -7,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,7 +22,6 @@ enum class EditorWorkspaceKind : std::uint8_t {
 };
 
 enum class EditorPaneKind : std::uint8_t {
-    Toolbox,
     SceneViewport,
     Hierarchy,
     Inspector,
@@ -55,24 +54,6 @@ enum class EditorPaneReturnAnchorPolicy : std::uint8_t {
     PresetOnly,
 };
 
-struct EditorPaneExtent {
-    float width = 0.0F;
-    float height = 0.0F;
-
-    friend constexpr auto operator==(const EditorPaneExtent&, const EditorPaneExtent&) noexcept
-        -> bool = default;
-};
-
-struct EditorPaneMaximumExtent {
-    std::optional<float> width;
-    std::optional<float> height;
-
-    friend constexpr auto operator==(const EditorPaneMaximumExtent&,
-                                     const EditorPaneMaximumExtent&) noexcept -> bool = default;
-};
-
-inline constexpr EditorPaneExtent kDefaultEditorPaneMinimumExtent{240.0F, 160.0F};
-
 struct EditorPanePresetPlacement {
     EditorWorkspaceKind workspace = EditorWorkspaceKind::Scene;
     dgui::DguiDockSemanticNodeId semanticNode;
@@ -80,17 +61,14 @@ struct EditorPanePresetPlacement {
 };
 
 struct EditorPaneDefinition {
-    EditorPaneKind kind = EditorPaneKind::Toolbox;
+    EditorPaneKind kind = EditorPaneKind::SceneViewport;
     std::string stableName;
     std::string title;
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorPanel;
+    EditorDockRegion region = EditorDockRegion::Documents;
     EditorPaneMultiplicity multiplicity = EditorPaneMultiplicity::SinglePerWorkspace;
     bool canClose = true;
-    bool canDock = true;
-    bool canFloat = true;
-    EditorPaneExtent minimumExtent = kDefaultEditorPaneMinimumExtent;
-    EditorPaneExtent preferredExtent;
-    EditorPaneMaximumExtent maximumExtent;
+    bool canFloat = false;
     std::vector<EditorPanePresetPlacement> presetPlacements;
     EditorPaneReturnAnchorPolicy returnAnchorPolicy =
         EditorPaneReturnAnchorPolicy::PreviousDockOrPreset;
@@ -98,13 +76,9 @@ struct EditorPaneDefinition {
 
 namespace scene_preset_nodes {
 
-inline constexpr dgui::DguiDockSemanticNodeId Root{100};
-inline constexpr dgui::DguiDockSemanticNodeId WorkArea{110};
-inline constexpr dgui::DguiDockSemanticNodeId Bottom{120};
-inline constexpr dgui::DguiDockSemanticNodeId Toolbox{130};
-inline constexpr dgui::DguiDockSemanticNodeId Main{140};
 inline constexpr dgui::DguiDockSemanticNodeId Documents{150};
-inline constexpr dgui::DguiDockSemanticNodeId RightStack{160};
+inline constexpr dgui::DguiDockSemanticNodeId Utilities{120};
+inline constexpr dgui::DguiDockSemanticNodeId Panels{160};
 inline constexpr dgui::DguiDockSemanticNodeId Hierarchy{170};
 inline constexpr dgui::DguiDockSemanticNodeId Inspector{180};
 
@@ -112,13 +86,9 @@ inline constexpr dgui::DguiDockSemanticNodeId Inspector{180};
 
 namespace materials_preset_nodes {
 
-inline constexpr dgui::DguiDockSemanticNodeId Root{200};
-inline constexpr dgui::DguiDockSemanticNodeId Main{210};
-inline constexpr dgui::DguiDockSemanticNodeId Bottom{220};
-inline constexpr dgui::DguiDockSemanticNodeId Toolbox{230};
-inline constexpr dgui::DguiDockSemanticNodeId CenterRight{240};
+inline constexpr dgui::DguiDockSemanticNodeId Utilities{220};
 inline constexpr dgui::DguiDockSemanticNodeId Documents{250};
-inline constexpr dgui::DguiDockSemanticNodeId RightStack{260};
+inline constexpr dgui::DguiDockSemanticNodeId Panels{260};
 inline constexpr dgui::DguiDockSemanticNodeId Parameters{270};
 inline constexpr dgui::DguiDockSemanticNodeId Inspector{280};
 
@@ -126,13 +96,11 @@ inline constexpr dgui::DguiDockSemanticNodeId Inspector{280};
 
 namespace animation_preset_nodes {
 
-inline constexpr dgui::DguiDockSemanticNodeId Root{300};
-inline constexpr dgui::DguiDockSemanticNodeId Toolbox{310};
-inline constexpr dgui::DguiDockSemanticNodeId CenterRight{320};
-inline constexpr dgui::DguiDockSemanticNodeId CentralStack{330};
+inline constexpr dgui::DguiDockSemanticNodeId Utilities{320};
+inline constexpr dgui::DguiDockSemanticNodeId Documents{330};
 inline constexpr dgui::DguiDockSemanticNodeId RigPreview{340};
 inline constexpr dgui::DguiDockSemanticNodeId TimelineDocuments{350};
-inline constexpr dgui::DguiDockSemanticNodeId RightStack{360};
+inline constexpr dgui::DguiDockSemanticNodeId Panels{360};
 inline constexpr dgui::DguiDockSemanticNodeId Tracks{370};
 inline constexpr dgui::DguiDockSemanticNodeId Inspector{380};
 
@@ -140,13 +108,11 @@ inline constexpr dgui::DguiDockSemanticNodeId Inspector{380};
 
 namespace profiler_preset_nodes {
 
-inline constexpr dgui::DguiDockSemanticNodeId Root{400};
-inline constexpr dgui::DguiDockSemanticNodeId Toolbox{410};
-inline constexpr dgui::DguiDockSemanticNodeId CenterRight{420};
-inline constexpr dgui::DguiDockSemanticNodeId CentralStack{430};
+inline constexpr dgui::DguiDockSemanticNodeId Utilities{420};
+inline constexpr dgui::DguiDockSemanticNodeId Documents{430};
 inline constexpr dgui::DguiDockSemanticNodeId FrameGraph{440};
 inline constexpr dgui::DguiDockSemanticNodeId ThreadTimeline{450};
-inline constexpr dgui::DguiDockSemanticNodeId RightStack{460};
+inline constexpr dgui::DguiDockSemanticNodeId Panels{460};
 inline constexpr dgui::DguiDockSemanticNodeId Hotspots{470};
 inline constexpr dgui::DguiDockSemanticNodeId Inspector{480};
 

@@ -36,7 +36,7 @@ struct DrawContext {
     dgui::DguiCanvas& foregroundCanvas;
     const dgui::DguiContext& dguiContext;
     const EditorAnimationWorkspaceDesc& desc;
-    EditorAnimationWorkspaceResult result;
+    EditorAnimationWorkspaceResult result{};
     float scale = 1.0F;
 };
 
@@ -1282,9 +1282,7 @@ auto DrawEditorAnimationToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& 
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
     const float gap = desc.metrics.paneGap * desc.uiScale;
     if (desc.contentRect.Width() < railWidth) {
-        return Result<EditorAnimationWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Animation Toolbox pane is too narrow for its tool rail",
-            ErrorSubsystem::Editor);
+        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.toolRail = {
@@ -1320,9 +1318,7 @@ auto DrawEditorAnimationRigPreviewPane(dgui::DguiCanvas& canvas,
     }
     const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale;
     if (desc.contentRect.Height() <= toolbarHeight) {
-        return Result<EditorAnimationWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Animation Rig Preview pane is too short for its toolbar",
-            ErrorSubsystem::Editor);
+        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.viewport = desc.contentRect;
@@ -1473,10 +1469,7 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
     const float tracksRequired =
         desc.uiScale * (34.0F + 26.0F * static_cast<float>(desc.model.tracks.size()));
     if (desc.layout.tracks.Height() < tracksRequired) {
-        return Result<EditorAnimationWorkspaceResult>::Err(
-            ErrorCode::InvalidData,
-            "Animation workspace track list does not fit its supplied layout",
-            ErrorSubsystem::Editor);
+        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }
     const float contentHeight =
         desc.layout.viewport.Height() - desc.layout.viewportToolbar.Height();
@@ -1485,9 +1478,7 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
     const float timelineRequired =
         desc.uiScale * (24.0F + 25.0F * static_cast<float>(desc.model.tracks.size()));
     if (timelineHeight < timelineRequired) {
-        return Result<EditorAnimationWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Animation workspace timeline does not fit its supplied layout",
-            ErrorSubsystem::Editor);
+        return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }
 
     DrawContext context{.canvas = canvas,

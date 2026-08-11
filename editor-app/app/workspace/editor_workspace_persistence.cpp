@@ -1,7 +1,9 @@
 #include "editor_workspace_persistence.h"
 
 #include "editor_workspace_host_reducer.h"
+#include "editor_workspace_persistence_v1.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/io/atomic_file.h"
 
@@ -15,6 +17,7 @@
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -36,97 +39,36 @@ template <typename T>
     return Result<T>::Err(code, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto StableIdValid(std::string_view stableId) noexcept -> bool {
-    return !stableId.empty() && stableId.find('\0') == std::string_view::npos;
+[[nodiscard]] auto StableIdValid(std::string_view value) noexcept -> bool {
+    return !value.empty() && value.find('\0') == std::string_view::npos;
 }
 
-[[nodiscard]] auto WindowHostKindValid(EditorWindowHostKind kind) noexcept -> bool {
+[[nodiscard]] constexpr auto WindowHostKindValid(EditorWindowHostKind kind) noexcept -> bool {
     return kind >= EditorWindowHostKind::PrimaryEditor && kind <= EditorWindowHostKind::Tool;
 }
 
-[[nodiscard]] auto WorkspaceKindValid(EditorWorkspaceKind kind) noexcept -> bool {
+[[nodiscard]] constexpr auto WorkspaceKindValid(EditorWorkspaceKind kind) noexcept -> bool {
     return kind >= EditorWorkspaceKind::Scene && kind <= EditorWorkspaceKind::Profiler;
 }
 
-[[nodiscard]] auto PaneKindValid(EditorPaneKind kind) noexcept -> bool {
-    return kind >= EditorPaneKind::Toolbox && kind <= EditorPaneKind::FrameInspector;
+[[nodiscard]] constexpr auto PaneKindValid(EditorPaneKind kind) noexcept -> bool {
+    return kind >= EditorPaneKind::SceneViewport && kind <= EditorPaneKind::FrameInspector;
 }
 
-[[nodiscard]] auto SplitDirectionValid(EditorDockSplitDirection direction) noexcept -> bool {
-    return direction >= EditorDockSplitDirection::None &&
-           direction <= EditorDockSplitDirection::Vertical;
+[[nodiscard]] constexpr auto SplitDirectionValid(EditorDockSplitDirection value) noexcept -> bool {
+    return value >= EditorDockSplitDirection::None && value <= EditorDockSplitDirection::Vertical;
 }
 
-[[nodiscard]] auto PlacementRelativeValid(EditorDockPlacementRelative placement) noexcept -> bool {
-    return placement >= EditorDockPlacementRelative::Tab &&
-           placement <= EditorDockPlacementRelative::After;
-}
-
-[[nodiscard]] auto DocumentTypeValid(editor_framework::EditorDocumentType type) noexcept -> bool {
-    return type >= editor_framework::EditorDocumentType::Scene &&
-           type <= editor_framework::EditorDocumentType::Timeline;
-}
-
-[[nodiscard]] auto PersistedPlacementValid(const EditorPersistedWindowPlacement& placement) noexcept
+[[nodiscard]] constexpr auto PlacementRelativeValid(EditorDockPlacementRelative value) noexcept
     -> bool {
-    return placement.logicalPlacement.width > 0 && placement.logicalPlacement.height > 0 &&
-           placement.sourceUsableBounds.width > 0 && placement.sourceUsableBounds.height > 0 &&
-           std::isfinite(placement.sourceDpiScale) && placement.sourceDpiScale > 0.0F;
+    return value >= EditorDockPlacementRelative::Tab && value <= EditorDockPlacementRelative::After;
 }
 
-[[nodiscard]] auto PaneRuntimeState(const EditorWorkspaceLayoutDocumentV1& document)
-    -> EditorPaneRuntimeState {
-    EditorPaneRuntimeState state;
-    state.panes.reserve(document.panes.size());
-    for (const auto& pane : document.panes) {
-        state.panes.push_back(pane.state);
-    }
-    return state;
-}
-
-struct ProductLookup {
-    std::unordered_map<EditorWindowHostId, const EditorWindowHostRecord*> hosts;
-    std::unordered_map<EditorWorkspaceInstanceId, const EditorWorkspaceRecord*> workspaces;
-    std::unordered_map<EditorWorkspaceInstanceId, EditorWorkspaceHostId> workspaceOwners;
-    std::unordered_map<dgui::DguiDockHostId, std::string_view> dockStableIds;
-};
-
-[[nodiscard]] auto BuildProductLookup(const EditorWorkspaceLayoutDocumentV1& document)
-    -> ProductLookup {
-    ProductLookup lookup;
-    for (const auto& host : document.hosts) {
-        lookup.hosts.emplace(host.id, &host);
-        if (host.dockHost.has_value()) {
-            lookup.dockStableIds.emplace(*host.dockHost, host.dockHostStableId);
-        }
-    }
-    for (const auto& workspace : document.workspaces) {
-        lookup.workspaces.emplace(workspace.id, &workspace);
-        lookup.dockStableIds.emplace(workspace.dockHost, workspace.dockHostStableId);
-    }
-    for (const auto& host : document.workspaceRuntime.hosts) {
-        for (const auto workspace : host.orderedTabs) {
-            lookup.workspaceOwners.emplace(workspace, host.id);
-        }
-    }
-    return lookup;
-}
-
-[[nodiscard]] auto ExpectedDockHosts(const EditorWorkspaceLayoutDocumentV1& document)
-    -> std::vector<dgui::DguiDockHostId> {
-    std::vector<dgui::DguiDockHostId> result;
-    result.reserve(document.workspaces.size() + document.hosts.size());
-    for (const auto& workspace : document.workspaces) {
-        result.push_back(workspace.dockHost);
-    }
-    for (const auto& host : document.hosts) {
-        if (host.kind == EditorWindowHostKind::Tool && host.dockHost.has_value()) {
-            result.push_back(*host.dockHost);
-        }
-    }
-    std::ranges::sort(result, {}, &dgui::DguiDockHostId::Value);
-    result.erase(std::unique(result.begin(), result.end()), result.end());
-    return result;
+[[nodiscard]] auto PersistedPlacementValid(const EditorPersistedWindowPlacement& value) noexcept
+    -> bool {
+    return value.logicalPlacement.width > 0 && value.logicalPlacement.height > 0 &&
+           value.sourceUsableBounds.width > 0 && value.sourceUsableBounds.height > 0 &&
+           std::isfinite(value.sourceDpiScale) && value.sourceDpiScale > 0.0F;
 }
 
 [[nodiscard]] auto RectangleIntersectionArea(const platform::WindowPlacement& placement,
@@ -154,392 +96,59 @@ struct ProductLookup {
         std::clamp<std::int64_t>(value, origin, std::max<std::int64_t>(origin, upper)));
 }
 
-} // namespace
-
-auto ValidateEditorWorkspaceLayoutDocument(const EditorWorkspaceLayoutDocumentV1& document)
-    -> Result<void> {
-    if (document.schemaVersion != EditorWorkspaceLayoutDocumentV1::kSchemaVersion) {
-        return PersistenceError<void>(ErrorCode::SchemaVersionMismatch,
-                                      "Editor workspace layout schema is unsupported");
-    }
-    if (document.hosts.empty() || document.workspaces.empty() || document.panes.empty()) {
-        return PersistenceError<void>(
-            ErrorCode::InvalidData,
-            "Editor workspace layout requires window hosts, workspaces, and panes");
-    }
-
+struct ProductLookup {
     std::unordered_map<EditorWindowHostId, const EditorWindowHostRecord*> hosts;
-    std::unordered_set<std::string> hostStableIds;
-    std::unordered_set<dgui::DguiDockHostId> toolDockHosts;
-    std::unordered_set<std::string> dockStableIds;
-    std::size_t primaryHostCount = 0;
-    for (const auto& host : document.hosts) {
-        const bool tool = host.kind == EditorWindowHostKind::Tool;
-        if (!host.id.IsValid() || !WindowHostKindValid(host.kind) ||
-            !StableIdValid(host.stableId) || !hosts.emplace(host.id, &host).second ||
-            !hostStableIds.insert(host.stableId).second ||
-            (host.placement.has_value() && !PersistedPlacementValid(*host.placement)) ||
-            tool != host.dockHost.has_value() || tool != !host.dockHostStableId.empty()) {
-            return PersistenceError<void>(
-                ErrorCode::InvalidData,
-                "Editor workspace layout has invalid or duplicated window host records");
-        }
-        if (tool && (!host.dockHost->IsValid() || !toolDockHosts.insert(*host.dockHost).second ||
-                     !StableIdValid(host.dockHostStableId) ||
-                     !dockStableIds.insert(host.dockHostStableId).second)) {
-            return PersistenceError<void>(
-                ErrorCode::InvalidData,
-                "Editor workspace layout has invalid or duplicated tool dock hosts");
-        }
-        primaryHostCount += host.kind == EditorWindowHostKind::PrimaryEditor ? 1U : 0U;
-    }
-    if (primaryHostCount != 1) {
-        return PersistenceError<void>(ErrorCode::InvalidData,
-                                      "Editor workspace layout requires exactly one primary host");
-    }
-
-    auto workspaceStateValid = ValidateEditorWorkspaceRuntimeState(document.workspaceRuntime);
-    if (workspaceStateValid.IsErr()) {
-        return Result<void>::Err(std::move(workspaceStateValid).TakeError());
-    }
-
-    std::unordered_map<EditorWorkspaceInstanceId, EditorWorkspaceHostId> workspaceOwners;
-    std::unordered_set<EditorWindowHostId> usedWorkspaceWindowHosts;
-    for (const auto& workspaceHost : document.workspaceRuntime.hosts) {
-        const auto host = hosts.find(workspaceHost.windowHost);
-        if (host == hosts.end() ||
-            (workspaceHost.primary && host->second->kind != EditorWindowHostKind::PrimaryEditor) ||
-            (!workspaceHost.primary && host->second->kind != EditorWindowHostKind::Workspace) ||
-            !usedWorkspaceWindowHosts.insert(workspaceHost.windowHost).second) {
-            return PersistenceError<void>(
-                ErrorCode::InvalidData,
-                "Editor workspace host state does not match its window host record");
-        }
-        for (const auto workspace : workspaceHost.orderedTabs) {
-            workspaceOwners.emplace(workspace, workspaceHost.id);
-        }
-    }
-    for (const auto& host : document.hosts) {
-        if (host.kind != EditorWindowHostKind::Tool &&
-            !usedWorkspaceWindowHosts.contains(host.id)) {
-            return PersistenceError<void>(
-                ErrorCode::InvalidData,
-                "Editor workspace layout contains an unowned workspace window host");
-        }
-    }
-
     std::unordered_map<EditorWorkspaceInstanceId, const EditorWorkspaceRecord*> workspaces;
-    std::unordered_set<std::string> workspaceStableIds;
-    std::unordered_set<dgui::DguiDockHostId> workspaceDockHosts;
-    std::unordered_set<EditorWorkspaceKind> workspaceKinds;
-    for (const auto& workspace : document.workspaces) {
-        if (!workspace.id.IsValid() || !WorkspaceKindValid(workspace.kind) ||
-            !StableIdValid(workspace.stableId) || !workspace.dockHost.IsValid() ||
-            !StableIdValid(workspace.dockHostStableId) || !StableIdValid(workspace.presetId) ||
-            !workspaces.emplace(workspace.id, &workspace).second ||
-            !workspaceStableIds.insert(workspace.stableId).second ||
-            !workspaceDockHosts.insert(workspace.dockHost).second ||
-            toolDockHosts.contains(workspace.dockHost) ||
-            !dockStableIds.insert(workspace.dockHostStableId).second ||
-            !workspaceKinds.insert(workspace.kind).second ||
-            !workspaceOwners.contains(workspace.id)) {
-            return PersistenceError<void>(
-                ErrorCode::InvalidData,
-                "Editor workspace layout has invalid or duplicated workspace records");
-        }
-        if (workspace.documentBinding.has_value()) {
-            auto validDocument = workspace.documentBinding->Validate();
-            if (validDocument.IsErr() || !workspace.documentBinding->IsPersistent() ||
-                !DocumentTypeValid(workspace.documentBinding->type)) {
-                return PersistenceError<void>(ErrorCode::InvalidData,
-                                              "Editor workspace layout cannot persist an invalid "
-                                              "or transient document binding");
-            }
-        }
-    }
-    if (workspaces.size() != workspaceOwners.size()) {
-        return PersistenceError<void>(
-            ErrorCode::InvalidData,
-            "Editor workspace layout records do not exactly cover ordered workspace tabs");
-    }
+    std::unordered_map<EditorWorkspaceInstanceId, const EditorWorkspaceHostState*> owners;
+    std::unordered_map<dgui::DguiDockHostId, std::string_view> dockStableIds;
+};
 
-    std::unordered_set<EditorPaneInstanceId> paneIds;
-    std::unordered_set<std::string> paneStableIds;
-    std::unordered_set<EditorWindowHostId> usedToolWindowHosts;
-    std::unordered_map<dgui::DguiDockHostId, EditorWindowHostId> toolDockOwners;
-    for (const auto& pane : document.panes) {
-        const auto workspace = workspaces.find(pane.state.workspace);
-        const bool hasWindowHost =
-            pane.state.windowHost.has_value() && pane.state.windowHost->IsValid();
-        const bool hasDockHost = pane.state.dockHost.has_value() && pane.state.dockHost->IsValid();
-        if (!StableIdValid(pane.stableId) || !PaneKindValid(pane.state.kind) ||
-            !WorkspaceKindValid(pane.state.workspaceKind) || !pane.state.id.IsValid() ||
-            !pane.state.workspace.IsValid() || !pane.state.dockPane.IsValid() ||
-            !paneIds.insert(pane.state.id).second || !paneStableIds.insert(pane.stableId).second ||
-            workspace == workspaces.end() || workspace->second->kind != pane.state.workspaceKind ||
-            hasWindowHost != hasDockHost || pane.state.open != hasWindowHost ||
-            (pane.state.returnAnchor.has_value() &&
-             (!SplitDirectionValid(pane.state.returnAnchor->splitDirection) ||
-              !PlacementRelativeValid(pane.state.returnAnchor->placement) ||
-              !workspaces.contains(pane.state.returnAnchor->workspace)))) {
-            return PersistenceError<void>(
-                ErrorCode::InvalidData,
-                "Editor workspace layout has invalid or duplicated pane records");
+[[nodiscard]] auto BuildLookup(const EditorWorkspaceLayoutDocument& document) -> ProductLookup {
+    ProductLookup result;
+    for (const auto& host : document.hosts) {
+        result.hosts.emplace(host.id, &host);
+        if (host.dockHost.has_value()) {
+            result.dockStableIds.emplace(*host.dockHost, host.dockHostStableId);
         }
-        if (!pane.state.open) {
-            continue;
+    }
+    for (const auto& workspace : document.workspaces) {
+        result.workspaces.emplace(workspace.id, &workspace);
+        for (const auto& region : workspace.dockRegions) {
+            result.dockStableIds.emplace(region.dockHost, region.dockHostStableId);
         }
-        const auto host = hosts.find(*pane.state.windowHost);
-        if (host == hosts.end()) {
-            return PersistenceError<void>(ErrorCode::InvalidData,
-                                          "Open editor pane references an unknown window host");
+    }
+    for (const auto& host : document.workspaceRuntime.hosts) {
+        for (const auto workspace : host.orderedTabs) {
+            result.owners.emplace(workspace, &host);
         }
-        if (host->second->kind == EditorWindowHostKind::Tool) {
-            if (*host->second->dockHost != *pane.state.dockHost) {
-                return PersistenceError<void>(
-                    ErrorCode::InvalidData,
-                    "Tool-hosted editor pane does not match its tool dock host");
-            }
-            usedToolWindowHosts.insert(host->second->id);
-            const auto [owner, inserted] =
-                toolDockOwners.emplace(*pane.state.dockHost, host->second->id);
-            if (!inserted && owner->second != host->second->id) {
-                return PersistenceError<void>(ErrorCode::InvalidData,
-                                              "Tool dock host has multiple window owners");
-            }
-            continue;
-        }
-        const auto owner = workspaceOwners.find(pane.state.workspace);
-        const auto workspaceHost =
-            owner != workspaceOwners.end()
-                ? std::ranges::find(document.workspaceRuntime.hosts, owner->second,
-                                    &EditorWorkspaceHostState::id)
-                : document.workspaceRuntime.hosts.end();
-        if (workspaceHost == document.workspaceRuntime.hosts.end() ||
-            workspaceHost->windowHost != *pane.state.windowHost ||
-            workspace->second->dockHost != *pane.state.dockHost) {
-            return PersistenceError<void>(
-                ErrorCode::InvalidData,
-                "Workspace pane ownership does not match the active workspace host");
+    }
+    return result;
+}
+
+[[nodiscard]] auto ExpectedDockHosts(const EditorWorkspaceLayoutDocument& document)
+    -> std::vector<dgui::DguiDockHostId> {
+    std::vector<dgui::DguiDockHostId> result;
+    for (const auto& workspace : document.workspaces) {
+        for (const auto& region : workspace.dockRegions) {
+            result.push_back(region.dockHost);
         }
     }
     for (const auto& host : document.hosts) {
-        if (host.kind == EditorWindowHostKind::Tool && !usedToolWindowHosts.contains(host.id)) {
-            return PersistenceError<void>(ErrorCode::InvalidData,
-                                          "Editor workspace layout contains an empty tool host");
+        if (host.kind == EditorWindowHostKind::Tool && host.dockHost.has_value()) {
+            result.push_back(*host.dockHost);
         }
     }
-
-    auto catalog = EditorPaneCatalog::CreateBuiltIn();
-    if (catalog.IsErr()) {
-        return Result<void>::Err(std::move(catalog).TakeError());
-    }
-    auto paneRuntime =
-        EditorPaneRuntime::Create(std::move(catalog).Unwrap(), PaneRuntimeState(document));
-    if (paneRuntime.IsErr()) {
-        return Result<void>::Err(std::move(paneRuntime).TakeError());
-    }
-
-    if (document.activeWorkspace.has_value()) {
-        const auto active = workspaces.find(*document.activeWorkspace);
-        bool activeInHost = false;
-        for (const auto& host : document.workspaceRuntime.hosts) {
-            activeInHost = activeInHost || host.activeTab == document.activeWorkspace;
-        }
-        if (active == workspaces.end() || !activeInHost) {
-            return PersistenceError<void>(
-                ErrorCode::InvalidData,
-                "Last active workspace is not an active tab in any workspace host");
-        }
-    }
-    if (document.activePane.has_value()) {
-        const auto active = std::ranges::find_if(document.panes, [&](const auto& pane) {
-            return pane.state.id == *document.activePane;
-        });
-        if (active == document.panes.end() || !active->state.open) {
-            return PersistenceError<void>(ErrorCode::InvalidData,
-                                          "Last active pane is missing or closed");
-        }
-    }
-    return Result<void>::Ok();
+    std::ranges::sort(result, {}, &dgui::DguiDockHostId::Value);
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
 }
 
-auto CaptureEditorWorkspaceLayout(EditorWorkspaceLayoutDocumentV1 product,
-                                  std::span<const EditorDockHostCaptureSource> dockHosts)
-    -> Result<EditorWorkspaceLayoutBundle> {
-    auto productValid = ValidateEditorWorkspaceLayoutDocument(product);
-    if (productValid.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(productValid).TakeError());
-    }
-    const auto expected = ExpectedDockHosts(product);
-    if (dockHosts.size() != expected.size()) {
-        return PersistenceError<EditorWorkspaceLayoutBundle>(
-            ErrorCode::InvalidData,
-            "Editor workspace capture sources do not exactly cover live dock hosts");
-    }
-    std::unordered_set<dgui::DguiDockHostId> captured;
-    EditorWorkspaceLayoutBundle bundle{.product = std::move(product)};
-    bundle.dockHosts.reserve(dockHosts.size());
-    for (const auto& source : dockHosts) {
-        if (!source.dockHost.IsValid() || source.runtime == nullptr ||
-            !std::ranges::binary_search(expected, source.dockHost) ||
-            !captured.insert(source.dockHost).second) {
-            return PersistenceError<EditorWorkspaceLayoutBundle>(
-                ErrorCode::InvalidData,
-                "Editor workspace capture source is invalid, duplicated, or unexpected");
-        }
-        auto blob = source.runtime->CaptureLayout(source.dockHost);
-        if (blob.IsErr()) {
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(blob).TakeError());
-        }
-        bundle.dockHosts.push_back({.dockHost = source.dockHost, .blob = std::move(blob).Unwrap()});
-    }
-    std::ranges::sort(bundle.dockHosts, {}, [](const auto& item) { return item.dockHost.Value(); });
-    return Result<EditorWorkspaceLayoutBundle>::Ok(std::move(bundle));
+[[nodiscard]] auto RegionRecord(const EditorWorkspaceRecord& workspace, EditorDockRegion region)
+    -> const EditorWorkspaceDockRegionRecord* {
+    const auto found =
+        std::ranges::find(workspace.dockRegions, region, &EditorWorkspaceDockRegionRecord::region);
+    return found == workspace.dockRegions.end() ? nullptr : &*found;
 }
-
-auto PrepareEditorWorkspaceLayoutRestore(const EditorWorkspaceLayoutBundle& bundle)
-    -> Result<EditorWorkspaceLayoutRestorePlan> {
-    auto productValid = ValidateEditorWorkspaceLayoutDocument(bundle.product);
-    if (productValid.IsErr()) {
-        return Result<EditorWorkspaceLayoutRestorePlan>::Err(std::move(productValid).TakeError());
-    }
-    const auto lookup = BuildProductLookup(bundle.product);
-    const auto expected = ExpectedDockHosts(bundle.product);
-    std::unordered_map<dgui::DguiDockHostId, std::vector<const EditorDockHostLayoutRecord*>> blobs;
-    for (const auto& record : bundle.dockHosts) {
-        blobs[record.dockHost].push_back(&record);
-    }
-
-    EditorWorkspaceLayoutRestorePlan plan{.product = bundle.product};
-    plan.dockHosts.reserve(expected.size());
-    for (const auto dockHost : expected) {
-        EditorDockHostRestoreDecision decision{.dockHost = dockHost};
-        const auto records = blobs.find(dockHost);
-        const auto expectedStableId = lookup.dockStableIds.find(dockHost);
-        if (records == blobs.end()) {
-            decision.diagnostic =
-                "Missing native dock layout; deterministic preset required for host " +
-                std::to_string(dockHost.Value());
-        } else if (records->second.size() != 1) {
-            decision.diagnostic =
-                "Duplicated native dock layout; deterministic preset required for host " +
-                std::to_string(dockHost.Value());
-        } else if (expectedStableId == lookup.dockStableIds.end() ||
-                   records->second.front()->blob.hostStableId != expectedStableId->second) {
-            decision.diagnostic =
-                "Native dock layout identity mismatch; deterministic preset required for host " +
-                std::to_string(dockHost.Value());
-        } else {
-            auto valid = dgui::ValidateDguiScopedDockLayoutBlob(records->second.front()->blob);
-            if (valid.IsOk()) {
-                decision.mode = EditorDockHostRestoreMode::NativeBlob;
-                decision.blob = records->second.front()->blob;
-            } else {
-                decision.diagnostic =
-                    "Invalid native dock layout; deterministic preset required for host " +
-                    std::to_string(dockHost.Value()) + ": " +
-                    std::string(valid.GetError().Message());
-            }
-        }
-        if (!decision.diagnostic.empty()) {
-            plan.diagnostics.push_back(decision.diagnostic);
-        }
-        plan.dockHosts.push_back(std::move(decision));
-    }
-    for (const auto& [dockHost, records] : blobs) {
-        if (!std::ranges::binary_search(expected, dockHost)) {
-            plan.diagnostics.push_back("Ignored native dock layout for unknown host " +
-                                       std::to_string(dockHost.Value()));
-        }
-    }
-    return Result<EditorWorkspaceLayoutRestorePlan>::Ok(std::move(plan));
-}
-
-auto ResolveEditorPersistedWindowPlacement(const EditorPersistedWindowPlacement& persisted,
-                                           std::span<const platform::DisplaySnapshot> displays)
-    -> Result<EditorResolvedWindowPlacement> {
-    if (!PersistedPlacementValid(persisted)) {
-        return PersistenceError<EditorResolvedWindowPlacement>(
-            ErrorCode::InvalidData, "Persisted editor window placement is invalid");
-    }
-    if (displays.empty()) {
-        return PersistenceError<EditorResolvedWindowPlacement>(
-            ErrorCode::InvalidState, "Editor window placement recovery requires a display");
-    }
-    for (const auto& display : displays) {
-        if (!display.id.IsValid() || display.usableBounds.width == 0 ||
-            display.usableBounds.height == 0 || !std::isfinite(display.dpiScale) ||
-            display.dpiScale <= 0.0F) {
-            return PersistenceError<EditorResolvedWindowPlacement>(
-                ErrorCode::InvalidData,
-                "Editor window placement recovery received invalid display state");
-        }
-    }
-
-    const platform::DisplaySnapshot* selected = nullptr;
-    bool exactSource = false;
-    for (const auto& display : displays) {
-        if (display.usableBounds == persisted.sourceUsableBounds) {
-            selected = &display;
-            exactSource = true;
-            break;
-        }
-    }
-    std::uint64_t bestArea = 0;
-    if (selected == nullptr) {
-        for (const auto& display : displays) {
-            const auto area =
-                RectangleIntersectionArea(persisted.logicalPlacement, display.usableBounds);
-            if (area > bestArea) {
-                bestArea = area;
-                selected = &display;
-            }
-        }
-    }
-    if (selected == nullptr) {
-        const auto primary = std::ranges::find(displays, true, &platform::DisplaySnapshot::primary);
-        selected = primary != displays.end() ? &*primary : &displays.front();
-    }
-
-    auto placement = persisted.logicalPlacement;
-    placement.width = std::min(placement.width, selected->usableBounds.width);
-    placement.height = std::min(placement.height, selected->usableBounds.height);
-    placement.x = ClampCoordinate(placement.x, selected->usableBounds.x,
-                                  selected->usableBounds.width, placement.width);
-    placement.y = ClampCoordinate(placement.y, selected->usableBounds.y,
-                                  selected->usableBounds.height, placement.height);
-
-    const bool clamped = placement.x != persisted.logicalPlacement.x ||
-                         placement.y != persisted.logicalPlacement.y ||
-                         placement.width != persisted.logicalPlacement.width ||
-                         placement.height != persisted.logicalPlacement.height;
-    const bool dpiChanged = std::abs(selected->dpiScale - persisted.sourceDpiScale) > 0.0001F;
-    EditorResolvedWindowPlacement result{
-        .logicalPlacement = placement,
-        .display = selected->id,
-        .dpiScale = selected->dpiScale,
-        .recovered = !exactSource || clamped || dpiChanged,
-    };
-    if (!exactSource) {
-        result.diagnostic = "Persisted monitor is unavailable; selected a current display";
-    }
-    if (clamped) {
-        if (!result.diagnostic.empty()) {
-            result.diagnostic += "; ";
-        }
-        result.diagnostic += "window placement was clamped to the usable work area";
-    }
-    if (dpiChanged) {
-        if (!result.diagnostic.empty()) {
-            result.diagnostic += "; ";
-        }
-        result.diagnostic += "window DPI changed and current per-monitor DPI was selected";
-    }
-    return Result<EditorResolvedWindowPlacement>::Ok(std::move(result));
-}
-
-namespace {
 
 [[nodiscard]] auto HexDigit(unsigned value) noexcept -> char {
     return static_cast<char>(value < 10 ? '0' + value : 'a' + (value - 10));
@@ -576,10 +185,9 @@ namespace {
     if (value == "-") {
         return Result<std::string>::Ok({});
     }
-    if (value.empty() || (value.size() % 2) != 0) {
-        return PersistenceError<std::string>(ErrorCode::InvalidData,
-                                             "Editor workspace layout has invalid hex data for " +
-                                                 std::string(field));
+    if (value.empty() || value.size() % 2 != 0) {
+        return PersistenceError<std::string>(
+            ErrorCode::InvalidData, "Invalid encoded workspace field: " + std::string(field));
     }
     std::string decoded;
     decoded.reserve(value.size() / 2);
@@ -588,8 +196,7 @@ namespace {
         const auto low = DecodeNibble(value[index + 1]);
         if (!high.has_value() || !low.has_value()) {
             return PersistenceError<std::string>(
-                ErrorCode::InvalidData,
-                "Editor workspace layout has invalid hex data for " + std::string(field));
+                ErrorCode::InvalidData, "Invalid encoded workspace field: " + std::string(field));
         }
         decoded.push_back(static_cast<char>((*high << 4U) | *low));
     }
@@ -607,30 +214,26 @@ class TokenReader final {
     explicit TokenReader(std::string_view text) : input_(std::string(text)) {}
 
     [[nodiscard]] auto Next(std::string_view field) -> Result<std::string> {
-        std::string token;
-        if (!(input_ >> token)) {
+        std::string value;
+        if (!(input_ >> value)) {
             return PersistenceError<std::string>(
-                ErrorCode::InvalidData, "Editor workspace layout is missing " + std::string(field));
+                ErrorCode::InvalidData, "Workspace layout is missing " + std::string(field));
         }
-        return Result<std::string>::Ok(std::move(token));
+        return Result<std::string>::Ok(std::move(value));
     }
 
     [[nodiscard]] auto Expect(std::string_view expected) -> Result<void> {
-        auto token = Next(expected);
-        if (token.IsErr()) {
-            return Result<void>::Err(std::move(token).TakeError());
-        }
-        if (token.Unwrap() != expected) {
-            return PersistenceError<void>(ErrorCode::InvalidData,
-                                          "Editor workspace layout expected '" +
-                                              std::string(expected) + "'");
+        DUCT_TRY_ASSIGN(auto value, Next(expected));
+        if (value != expected) {
+            return PersistenceError<void>(ErrorCode::InvalidData, "Workspace layout expected '" +
+                                                                      std::string(expected) + "'");
         }
         return Result<void>::Ok();
     }
 
     [[nodiscard]] auto HasTrailingToken() -> bool {
-        std::string token;
-        return static_cast<bool>(input_ >> token);
+        std::string value;
+        return static_cast<bool>(input_ >> value);
     }
 
   private:
@@ -638,88 +241,65 @@ class TokenReader final {
 };
 
 template <typename T>
-[[nodiscard]] auto ParseIntegerToken(std::string_view token, std::string_view field) -> Result<T> {
+[[nodiscard]] auto ParseInteger(std::string_view text, std::string_view field) -> Result<T> {
     T value{};
-    const auto [end, error] = std::from_chars(token.data(), token.data() + token.size(), value);
-    if (error != std::errc{} || end != token.data() + token.size()) {
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size()) {
         return PersistenceError<T>(ErrorCode::InvalidData,
-                                   "Editor workspace layout has invalid integer for " +
-                                       std::string(field));
+                                   "Invalid workspace integer: " + std::string(field));
     }
     return Result<T>::Ok(value);
 }
 
 template <typename T>
 [[nodiscard]] auto ReadInteger(TokenReader& reader, std::string_view field) -> Result<T> {
-    auto token = reader.Next(field);
-    if (token.IsErr()) {
-        return Result<T>::Err(std::move(token).TakeError());
-    }
-    return ParseIntegerToken<T>(token.Unwrap(), field);
+    DUCT_TRY_ASSIGN(auto text, reader.Next(field));
+    return ParseInteger<T>(text, field);
 }
 
 [[nodiscard]] auto ReadCount(TokenReader& reader, std::string_view field) -> Result<std::size_t> {
-    auto count = ReadInteger<std::size_t>(reader, field);
-    if (count.IsErr()) {
-        return count;
+    DUCT_TRY_ASSIGN(auto value, ReadInteger<std::size_t>(reader, field));
+    if (value > kMaximumRecordCount) {
+        return PersistenceError<std::size_t>(ErrorCode::InvalidData,
+                                             "Workspace record count exceeds its bound");
     }
-    if (count.Unwrap() > kMaximumRecordCount) {
-        return PersistenceError<std::size_t>(
-            ErrorCode::InvalidData,
-            "Editor workspace layout record count exceeds the supported bound");
-    }
-    return count;
+    return Result<std::size_t>::Ok(value);
 }
 
 [[nodiscard]] auto ReadBool(TokenReader& reader, std::string_view field) -> Result<bool> {
-    auto value = ReadInteger<unsigned>(reader, field);
-    if (value.IsErr()) {
-        return Result<bool>::Err(std::move(value).TakeError());
-    }
-    if (value.Unwrap() > 1) {
+    DUCT_TRY_ASSIGN(auto value, ReadInteger<unsigned>(reader, field));
+    if (value > 1U) {
         return PersistenceError<bool>(ErrorCode::InvalidData,
-                                      "Editor workspace layout boolean is not 0 or 1");
+                                      "Workspace boolean must be zero or one");
     }
-    return Result<bool>::Ok(value.Unwrap() != 0);
+    return Result<bool>::Ok(value != 0U);
 }
 
 [[nodiscard]] auto ReadFloat(TokenReader& reader, std::string_view field) -> Result<float> {
-    auto token = reader.Next(field);
-    if (token.IsErr()) {
-        return Result<float>::Err(std::move(token).TakeError());
-    }
+    DUCT_TRY_ASSIGN(auto text, reader.Next(field));
     float value = 0.0F;
-    const auto& text = token.Unwrap();
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(value)) {
         return PersistenceError<float>(ErrorCode::InvalidData,
-                                       "Editor workspace layout has invalid float for " +
-                                           std::string(field));
+                                       "Invalid workspace float: " + std::string(field));
     }
     return Result<float>::Ok(value);
 }
 
 [[nodiscard]] auto ReadEncoded(TokenReader& reader, std::string_view field) -> Result<std::string> {
-    auto token = reader.Next(field);
-    if (token.IsErr()) {
-        return Result<std::string>::Err(std::move(token).TakeError());
-    }
-    return DecodeToken(token.Unwrap(), field);
+    DUCT_TRY_ASSIGN(auto text, reader.Next(field));
+    return DecodeToken(text, field);
 }
 
 template <typename Enum>
 [[nodiscard]] auto ReadEnum(TokenReader& reader, Enum maximum, std::string_view field)
     -> Result<Enum> {
-    auto value = ReadInteger<std::uint32_t>(reader, field);
-    if (value.IsErr()) {
-        return Result<Enum>::Err(std::move(value).TakeError());
-    }
-    if (value.Unwrap() > static_cast<std::uint32_t>(maximum)) {
+    DUCT_TRY_ASSIGN(auto value, ReadInteger<std::uint32_t>(reader, field));
+    if (value > static_cast<std::uint32_t>(maximum)) {
         return PersistenceError<Enum>(ErrorCode::InvalidData,
-                                      "Editor workspace layout has unsupported enum value for " +
-                                          std::string(field));
+                                      "Unsupported workspace enum: " + std::string(field));
     }
-    return Result<Enum>::Ok(static_cast<Enum>(value.Unwrap()));
+    return Result<Enum>::Ok(static_cast<Enum>(value));
 }
 
 enum class PersistedDocumentIdentityKind : std::uint8_t {
@@ -733,19 +313,16 @@ void WriteDocumentBinding(std::ostream& out,
                           const std::optional<editor_framework::EditorDocumentId>& binding) {
     if (!binding.has_value()) {
         out << " 0 0 -";
-        return;
-    }
-    out << ' ';
-    if (!binding->asset.IsNull()) {
-        out << static_cast<unsigned>(PersistedDocumentIdentityKind::Asset) << ' '
+    } else if (!binding->asset.IsNull()) {
+        out << ' ' << static_cast<unsigned>(PersistedDocumentIdentityKind::Asset) << ' '
             << static_cast<unsigned>(binding->type) << ' '
             << EncodeToken(core::FormatGuid(binding->asset));
     } else if (!binding->projectRelativeSourcePath.empty()) {
-        out << static_cast<unsigned>(PersistedDocumentIdentityKind::ProjectRelativePath) << ' '
-            << static_cast<unsigned>(binding->type) << ' '
+        out << ' ' << static_cast<unsigned>(PersistedDocumentIdentityKind::ProjectRelativePath)
+            << ' ' << static_cast<unsigned>(binding->type) << ' '
             << EncodeToken(binding->projectRelativeSourcePath);
     } else {
-        out << static_cast<unsigned>(PersistedDocumentIdentityKind::ExternalPath) << ' '
+        out << ' ' << static_cast<unsigned>(PersistedDocumentIdentityKind::ExternalPath) << ' '
             << static_cast<unsigned>(binding->type) << ' '
             << EncodeToken(binding->externalSourcePath);
     }
@@ -753,136 +330,405 @@ void WriteDocumentBinding(std::ostream& out,
 
 [[nodiscard]] auto ReadDocumentBinding(TokenReader& reader)
     -> Result<std::optional<editor_framework::EditorDocumentId>> {
-    auto kind = ReadEnum(reader, PersistedDocumentIdentityKind::ExternalPath, "document identity");
-    auto type = ReadEnum(reader, editor_framework::EditorDocumentType::Timeline, "document type");
-    auto data = ReadEncoded(reader, "document identity data");
-    if (kind.IsErr()) {
-        return Result<std::optional<editor_framework::EditorDocumentId>>::Err(
-            std::move(kind).TakeError());
-    }
-    if (type.IsErr()) {
-        return Result<std::optional<editor_framework::EditorDocumentId>>::Err(
-            std::move(type).TakeError());
-    }
-    if (data.IsErr()) {
-        return Result<std::optional<editor_framework::EditorDocumentId>>::Err(
-            std::move(data).TakeError());
-    }
-    if (kind.Unwrap() == PersistedDocumentIdentityKind::None) {
-        if (!data.Unwrap().empty()) {
+    DUCT_TRY_ASSIGN(auto kind, ReadEnum(reader, PersistedDocumentIdentityKind::ExternalPath,
+                                        "document identity kind"));
+    DUCT_TRY_ASSIGN(auto type, ReadEnum(reader, editor_framework::EditorDocumentType::Timeline,
+                                        "document type"));
+    DUCT_TRY_ASSIGN(auto data, ReadEncoded(reader, "document identity"));
+    if (kind == PersistedDocumentIdentityKind::None) {
+        if (!data.empty()) {
             return PersistenceError<std::optional<editor_framework::EditorDocumentId>>(
-                ErrorCode::InvalidData,
-                "Editor workspace layout none document binding contains identity data");
+                ErrorCode::InvalidData, "Empty document binding contains identity data");
         }
         return Result<std::optional<editor_framework::EditorDocumentId>>::Ok(std::nullopt);
     }
 
     editor_framework::EditorDocumentId document;
-    switch (kind.Unwrap()) {
-    case PersistedDocumentIdentityKind::None:
-        break;
-    case PersistedDocumentIdentityKind::Asset: {
-        auto asset = core::ParseAssetId(data.Unwrap());
-        if (asset.IsErr()) {
-            return Result<std::optional<editor_framework::EditorDocumentId>>::Err(
-                std::move(asset).TakeError());
-        }
-        document = editor_framework::EditorDocumentId::FromAsset(type.Unwrap(), asset.Unwrap());
-        break;
+    if (kind == PersistedDocumentIdentityKind::Asset) {
+        DUCT_TRY_ASSIGN(auto asset, core::ParseAssetId(data));
+        document = editor_framework::EditorDocumentId::FromAsset(type, asset);
+    } else if (kind == PersistedDocumentIdentityKind::ProjectRelativePath) {
+        document = editor_framework::EditorDocumentId::FromRelativePath(type, data);
+    } else {
+        document = editor_framework::EditorDocumentId::FromExternalPath(type, data);
     }
-    case PersistedDocumentIdentityKind::ProjectRelativePath:
-        document =
-            editor_framework::EditorDocumentId::FromRelativePath(type.Unwrap(), data.Unwrap());
-        break;
-    case PersistedDocumentIdentityKind::ExternalPath:
-        document =
-            editor_framework::EditorDocumentId::FromExternalPath(type.Unwrap(), data.Unwrap());
-        break;
-    }
-    auto valid = document.Validate();
-    if (valid.IsErr()) {
-        return Result<std::optional<editor_framework::EditorDocumentId>>::Err(
-            std::move(valid).TakeError());
-    }
+    DUCT_TRY(document.Validate());
     return Result<std::optional<editor_framework::EditorDocumentId>>::Ok(std::move(document));
+}
+
+void WriteWindowPlacement(std::ostream& out, const EditorPersistedWindowPlacement& placement) {
+    out << ' ' << placement.logicalPlacement.x << ' ' << placement.logicalPlacement.y << ' '
+        << placement.logicalPlacement.width << ' ' << placement.logicalPlacement.height << ' '
+        << (placement.logicalPlacement.maximized ? 1 : 0) << ' ' << placement.sourceUsableBounds.x
+        << ' ' << placement.sourceUsableBounds.y << ' ' << placement.sourceUsableBounds.width << ' '
+        << placement.sourceUsableBounds.height << ' ' << FormatFloat(placement.sourceDpiScale);
 }
 
 [[nodiscard]] auto ReadWindowPlacement(TokenReader& reader)
     -> Result<EditorPersistedWindowPlacement> {
-    auto x = ReadInteger<std::int32_t>(reader, "window x");
-    auto y = ReadInteger<std::int32_t>(reader, "window y");
-    auto width = ReadInteger<std::uint32_t>(reader, "window width");
-    auto height = ReadInteger<std::uint32_t>(reader, "window height");
-    auto maximized = ReadBool(reader, "window maximized");
-    auto sourceX = ReadInteger<std::int32_t>(reader, "source work-area x");
-    auto sourceY = ReadInteger<std::int32_t>(reader, "source work-area y");
-    auto sourceWidth = ReadInteger<std::uint32_t>(reader, "source work-area width");
-    auto sourceHeight = ReadInteger<std::uint32_t>(reader, "source work-area height");
-    auto dpi = ReadFloat(reader, "source DPI scale");
-    if (x.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(x).TakeError());
-    if (y.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(y).TakeError());
-    if (width.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(width).TakeError());
-    if (height.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(height).TakeError());
-    if (maximized.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(maximized).TakeError());
-    if (sourceX.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(sourceX).TakeError());
-    if (sourceY.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(sourceY).TakeError());
-    if (sourceWidth.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(sourceWidth).TakeError());
-    if (sourceHeight.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(sourceHeight).TakeError());
-    if (dpi.IsErr())
-        return Result<EditorPersistedWindowPlacement>::Err(std::move(dpi).TakeError());
+    DUCT_TRY_ASSIGN(auto x, ReadInteger<std::int32_t>(reader, "window x"));
+    DUCT_TRY_ASSIGN(auto y, ReadInteger<std::int32_t>(reader, "window y"));
+    DUCT_TRY_ASSIGN(auto width, ReadInteger<std::uint32_t>(reader, "window width"));
+    DUCT_TRY_ASSIGN(auto height, ReadInteger<std::uint32_t>(reader, "window height"));
+    DUCT_TRY_ASSIGN(auto maximized, ReadBool(reader, "window maximized"));
+    DUCT_TRY_ASSIGN(auto sourceX, ReadInteger<std::int32_t>(reader, "source x"));
+    DUCT_TRY_ASSIGN(auto sourceY, ReadInteger<std::int32_t>(reader, "source y"));
+    DUCT_TRY_ASSIGN(auto sourceWidth, ReadInteger<std::uint32_t>(reader, "source width"));
+    DUCT_TRY_ASSIGN(auto sourceHeight, ReadInteger<std::uint32_t>(reader, "source height"));
+    DUCT_TRY_ASSIGN(auto dpi, ReadFloat(reader, "source DPI"));
     return Result<EditorPersistedWindowPlacement>::Ok({
-        .logicalPlacement = {.x = x.Unwrap(),
-                             .y = y.Unwrap(),
-                             .width = width.Unwrap(),
-                             .height = height.Unwrap(),
-                             .maximized = maximized.Unwrap()},
-        .sourceUsableBounds = {.x = sourceX.Unwrap(),
-                               .y = sourceY.Unwrap(),
-                               .width = sourceWidth.Unwrap(),
-                               .height = sourceHeight.Unwrap()},
-        .sourceDpiScale = dpi.Unwrap(),
+        .logicalPlacement =
+            {.x = x, .y = y, .width = width, .height = height, .maximized = maximized},
+        .sourceUsableBounds =
+            {.x = sourceX, .y = sourceY, .width = sourceWidth, .height = sourceHeight},
+        .sourceDpiScale = dpi,
     });
+}
+
+[[nodiscard]] auto ValidateBundleHostSet(const EditorWorkspaceLayoutBundle& bundle)
+    -> Result<void> {
+    const auto expected = ExpectedDockHosts(bundle.product);
+    const auto lookup = BuildLookup(bundle.product);
+    if (bundle.dockHosts.size() != expected.size()) {
+        return PersistenceError<void>(ErrorCode::InvalidData,
+                                      "Workspace layout dock host set is incomplete");
+    }
+    std::unordered_set<dgui::DguiDockHostId> found;
+    for (const auto& record : bundle.dockHosts) {
+        const auto stable = lookup.dockStableIds.find(record.dockHost);
+        if (!record.dockHost.IsValid() || !std::ranges::binary_search(expected, record.dockHost) ||
+            !found.insert(record.dockHost).second || stable == lookup.dockStableIds.end()) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Workspace layout contains an unknown dock host");
+        }
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateSerializableDockHosts(const EditorWorkspaceLayoutBundle& bundle)
+    -> Result<void> {
+    DUCT_TRY(ValidateBundleHostSet(bundle));
+    const auto lookup = BuildLookup(bundle.product);
+    for (const auto& record : bundle.dockHosts) {
+        if (!record.blob.has_value()) {
+            continue;
+        }
+        DUCT_TRY(dgui::ValidateDguiScopedDockLayoutBlob(*record.blob));
+        if (record.blob->hostStableId != lookup.dockStableIds.at(record.dockHost)) {
+            return PersistenceError<void>(
+                ErrorCode::InvalidData,
+                "Workspace native layout identity does not match its dock host");
+        }
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace
 
-auto SerializeEditorWorkspaceLayout(const EditorWorkspaceLayoutBundle& bundle)
-    -> Result<std::string> {
-    auto productValid = ValidateEditorWorkspaceLayoutDocument(bundle.product);
-    if (productValid.IsErr()) {
-        return Result<std::string>::Err(std::move(productValid).TakeError());
+auto ValidateEditorWorkspaceLayoutDocument(const EditorWorkspaceLayoutDocument& document)
+    -> Result<void> {
+    if (document.schemaVersion != EditorWorkspaceLayoutDocument::kSchemaVersion) {
+        return PersistenceError<void>(ErrorCode::SchemaVersionMismatch,
+                                      "Editor workspace layout schema is unsupported");
     }
-    const auto expected = ExpectedDockHosts(bundle.product);
+    if (document.hosts.empty() || document.workspaces.empty()) {
+        return PersistenceError<void>(ErrorCode::InvalidData,
+                                      "Workspace layout requires hosts and workspaces");
+    }
+    DUCT_TRY(ValidateEditorWorkspaceRuntimeState(document.workspaceRuntime));
+    DUCT_TRY_ASSIGN(auto catalog, EditorPaneCatalog::CreateBuiltIn());
+
+    std::unordered_map<EditorWindowHostId, const EditorWindowHostRecord*> hosts;
+    std::unordered_set<std::string> hostStableIds;
     std::unordered_set<dgui::DguiDockHostId> dockIds;
-    const auto lookup = BuildProductLookup(bundle.product);
-    if (bundle.dockHosts.size() != expected.size()) {
-        return PersistenceError<std::string>(
-            ErrorCode::InvalidData,
-            "Editor workspace layout cannot persist incomplete native dock state");
+    std::unordered_set<std::string> dockStableIds;
+    std::size_t primaryCount = 0;
+    for (const auto& host : document.hosts) {
+        const bool tool = host.kind == EditorWindowHostKind::Tool;
+        if (!host.id.IsValid() || !WindowHostKindValid(host.kind) ||
+            !StableIdValid(host.stableId) || !hosts.emplace(host.id, &host).second ||
+            !hostStableIds.insert(host.stableId).second || tool != host.dockHost.has_value() ||
+            tool != !host.dockHostStableId.empty() ||
+            (host.placement.has_value() && !PersistedPlacementValid(*host.placement))) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Window host record is invalid or duplicated");
+        }
+        if (host.kind == EditorWindowHostKind::PrimaryEditor) {
+            ++primaryCount;
+        }
+        if (tool && (!host.dockHost->IsValid() || !dockIds.insert(*host.dockHost).second ||
+                     !StableIdValid(host.dockHostStableId) ||
+                     !dockStableIds.insert(host.dockHostStableId).second)) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Tool host dock identity is invalid or duplicated");
+        }
     }
-    for (const auto& dock : bundle.dockHosts) {
-        const auto stable = lookup.dockStableIds.find(dock.dockHost);
-        auto valid = dgui::ValidateDguiScopedDockLayoutBlob(dock.blob);
-        if (!dock.dockHost.IsValid() || !std::ranges::binary_search(expected, dock.dockHost) ||
-            !dockIds.insert(dock.dockHost).second || stable == lookup.dockStableIds.end() ||
-            dock.blob.hostStableId != stable->second || valid.IsErr()) {
-            return PersistenceError<std::string>(
-                ErrorCode::InvalidData,
-                "Editor workspace layout cannot persist invalid native dock state");
+    if (primaryCount != 1) {
+        return PersistenceError<void>(ErrorCode::InvalidData,
+                                      "Workspace layout requires one primary window host");
+    }
+
+    std::unordered_map<EditorWorkspaceInstanceId, const EditorWorkspaceRecord*> workspaces;
+    std::unordered_set<std::string> workspaceStableIds;
+    for (const auto& workspace : document.workspaces) {
+        if (!workspace.id.IsValid() || !WorkspaceKindValid(workspace.kind) ||
+            !StableIdValid(workspace.stableId) ||
+            !workspaces.emplace(workspace.id, &workspace).second ||
+            !workspaceStableIds.insert(workspace.stableId).second ||
+            workspace.dockRegions.size() != 3 ||
+            !std::isfinite(workspace.shellState.panelWidthLogical) ||
+            workspace.shellState.panelWidthLogical <= 0.0F ||
+            !std::isfinite(workspace.shellState.utilityHeightLogical) ||
+            workspace.shellState.utilityHeightLogical <= 0.0F) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Workspace record is invalid or duplicated");
+        }
+        std::array<bool, 3> regions{};
+        for (const auto& region : workspace.dockRegions) {
+            const auto index = static_cast<std::size_t>(region.region);
+            if (!IsValidEditorDockRegion(region.region) || regions[index] ||
+                !region.dockHost.IsValid() || !dockIds.insert(region.dockHost).second ||
+                !StableIdValid(region.dockHostStableId) || !StableIdValid(region.presetId) ||
+                !dockStableIds.insert(region.dockHostStableId).second) {
+                return PersistenceError<void>(
+                    ErrorCode::InvalidData,
+                    "Workspace region records must be complete and globally unique");
+            }
+            regions[index] = true;
+        }
+        if (!std::ranges::all_of(regions, std::identity{})) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Workspace is missing a required dock region");
+        }
+        if (workspace.documentBinding.has_value()) {
+            DUCT_TRY(workspace.documentBinding->Validate());
         }
     }
 
+    std::unordered_map<EditorWorkspaceInstanceId, const EditorWorkspaceHostState*> owners;
+    for (const auto& owner : document.workspaceRuntime.hosts) {
+        if (!hosts.contains(owner.windowHost)) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Workspace host references an unknown window host");
+        }
+        for (const auto workspace : owner.orderedTabs) {
+            if (!workspaces.contains(workspace) || !owners.emplace(workspace, &owner).second) {
+                return PersistenceError<void>(ErrorCode::InvalidData,
+                                              "Workspace ownership is missing or duplicated");
+            }
+        }
+    }
+    if (owners.size() != workspaces.size()) {
+        return PersistenceError<void>(ErrorCode::InvalidData,
+                                      "Every workspace must belong to one workspace host");
+    }
+
+    std::unordered_set<std::string> paneStableIds;
+    std::unordered_set<EditorPaneInstanceId> paneIds;
+    std::unordered_set<dgui::DguiDockPaneId> dockPaneIds;
+    std::set<std::pair<EditorWorkspaceInstanceId, EditorPaneKind>> singletons;
+    for (const auto& record : document.panes) {
+        const auto workspace = workspaces.find(record.state.workspace);
+        if (!StableIdValid(record.stableId) || !paneStableIds.insert(record.stableId).second ||
+            !record.state.id.IsValid() || !paneIds.insert(record.state.id).second ||
+            !record.state.dockPane.IsValid() || !dockPaneIds.insert(record.state.dockPane).second ||
+            !PaneKindValid(record.state.kind) || workspace == workspaces.end() ||
+            workspace->second->kind != record.state.workspaceKind) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Pane record identity or workspace is invalid");
+        }
+        DUCT_TRY_ASSIGN(auto definition, catalog.Definition(record.state.kind));
+        DUCT_TRY_ASSIGN(auto supported,
+                        catalog.SupportsWorkspace(record.state.kind, record.state.workspaceKind));
+        if (!supported) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Pane kind is incompatible with its workspace");
+        }
+        if (definition.get().multiplicity == EditorPaneMultiplicity::SinglePerWorkspace &&
+            !singletons.emplace(record.state.workspace, record.state.kind).second) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Singleton pane is duplicated in a workspace");
+        }
+        const bool hasWindow = record.state.windowHost.has_value();
+        const bool hasDock = record.state.dockHost.has_value();
+        const auto* region = RegionRecord(*workspace->second, definition.get().region);
+        if (record.state.open != hasWindow || hasWindow != hasDock ||
+            (record.state.open &&
+             (*record.state.windowHost != owners.at(record.state.workspace)->windowHost ||
+              region == nullptr || *record.state.dockHost != region->dockHost))) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Pane ownership does not match its dock region");
+        }
+        if (record.state.returnAnchor.has_value()) {
+            const auto& anchor = *record.state.returnAnchor;
+            if (!anchor.workspace.IsValid() || anchor.workspace != record.state.workspace ||
+                anchor.region != definition.get().region || !anchor.parentNode.IsValid() ||
+                !SplitDirectionValid(anchor.splitDirection) ||
+                !PlacementRelativeValid(anchor.placement) || !std::isfinite(anchor.splitRatio) ||
+                anchor.splitRatio <= 0.0F || anchor.splitRatio >= 1.0F) {
+                return PersistenceError<void>(ErrorCode::InvalidData,
+                                              "Pane return anchor crosses its region contract");
+            }
+        }
+    }
+
+    if (document.activeWorkspace.has_value() && !workspaces.contains(*document.activeWorkspace)) {
+        return PersistenceError<void>(ErrorCode::InvalidData, "Active workspace does not exist");
+    }
+    if (document.activePane.has_value()) {
+        const auto active = std::ranges::find_if(document.panes, [&](const auto& pane) {
+            return pane.state.id == *document.activePane;
+        });
+        if (active == document.panes.end() || !active->state.open) {
+            return PersistenceError<void>(ErrorCode::InvalidData,
+                                          "Active pane must exist and be open");
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto CaptureEditorWorkspaceLayout(EditorWorkspaceLayoutDocument product,
+                                  std::span<const EditorDockHostCaptureSource> dockHosts)
+    -> Result<EditorWorkspaceLayoutBundle> {
+    DUCT_TRY(ValidateEditorWorkspaceLayoutDocument(product));
+    const auto expected = ExpectedDockHosts(product);
+    if (dockHosts.size() != expected.size()) {
+        return PersistenceError<EditorWorkspaceLayoutBundle>(
+            ErrorCode::InvalidData, "Workspace capture requires every dock region host");
+    }
+    EditorWorkspaceLayoutBundle bundle{.product = std::move(product)};
+    std::unordered_set<dgui::DguiDockHostId> captured;
+    for (const auto& source : dockHosts) {
+        if (!source.dockHost.IsValid() || source.runtime == nullptr ||
+            !std::ranges::binary_search(expected, source.dockHost) ||
+            !captured.insert(source.dockHost).second) {
+            return PersistenceError<EditorWorkspaceLayoutBundle>(
+                ErrorCode::InvalidData, "Workspace capture source is invalid or duplicated");
+        }
+        DUCT_TRY_ASSIGN(auto blob, source.runtime->CaptureLayout(source.dockHost));
+        bundle.dockHosts.push_back({.dockHost = source.dockHost, .blob = std::move(blob)});
+    }
+    std::ranges::sort(bundle.dockHosts, {},
+                      [](const auto& record) { return record.dockHost.Value(); });
+    DUCT_TRY(ValidateBundleHostSet(bundle));
+    return Result<EditorWorkspaceLayoutBundle>::Ok(std::move(bundle));
+}
+
+auto PrepareEditorWorkspaceLayoutRestore(const EditorWorkspaceLayoutBundle& bundle)
+    -> Result<EditorWorkspaceLayoutRestorePlan> {
+    DUCT_TRY(ValidateEditorWorkspaceLayoutDocument(bundle.product));
+    DUCT_TRY(ValidateBundleHostSet(bundle));
+    const auto lookup = BuildLookup(bundle.product);
+    EditorWorkspaceLayoutRestorePlan plan{.product = bundle.product,
+                                          .diagnostics = bundle.diagnostics};
+    for (const auto& record : bundle.dockHosts) {
+        EditorDockHostRestoreDecision decision{.dockHost = record.dockHost};
+        if (!record.blob.has_value()) {
+            decision.diagnostic = "No compatible native layout for host " +
+                                  std::to_string(record.dockHost.Value()) +
+                                  "; using deterministic preset";
+        } else {
+            const auto stable = lookup.dockStableIds.find(record.dockHost);
+            const auto valid = dgui::ValidateDguiScopedDockLayoutBlob(*record.blob);
+            if (valid.IsOk() && stable != lookup.dockStableIds.end() &&
+                record.blob->hostStableId == stable->second) {
+                decision.mode = EditorDockHostRestoreMode::NativeBlob;
+                decision.blob = record.blob;
+            } else {
+                decision.diagnostic = "Native layout for host " +
+                                      std::to_string(record.dockHost.Value()) +
+                                      " is invalid; using deterministic preset";
+            }
+        }
+        if (!decision.diagnostic.empty()) {
+            plan.diagnostics.push_back(decision.diagnostic);
+        }
+        plan.dockHosts.push_back(std::move(decision));
+    }
+    return Result<EditorWorkspaceLayoutRestorePlan>::Ok(std::move(plan));
+}
+
+auto ResolveEditorPersistedWindowPlacement(const EditorPersistedWindowPlacement& persisted,
+                                           std::span<const platform::DisplaySnapshot> displays)
+    -> Result<EditorResolvedWindowPlacement> {
+    if (!PersistedPlacementValid(persisted)) {
+        return PersistenceError<EditorResolvedWindowPlacement>(
+            ErrorCode::InvalidData, "Persisted editor window placement is invalid");
+    }
+    if (displays.empty()) {
+        return PersistenceError<EditorResolvedWindowPlacement>(
+            ErrorCode::InvalidState, "Window placement recovery requires a display");
+    }
+    for (const auto& display : displays) {
+        if (!display.id.IsValid() || display.usableBounds.width == 0 ||
+            display.usableBounds.height == 0 || !std::isfinite(display.dpiScale) ||
+            display.dpiScale <= 0.0F) {
+            return PersistenceError<EditorResolvedWindowPlacement>(
+                ErrorCode::InvalidData, "Window placement received invalid display state");
+        }
+    }
+
+    const platform::DisplaySnapshot* selected = nullptr;
+    bool exactSource = false;
+    for (const auto& display : displays) {
+        if (display.usableBounds == persisted.sourceUsableBounds) {
+            selected = &display;
+            exactSource = true;
+            break;
+        }
+    }
+    std::uint64_t bestArea = 0;
+    if (selected == nullptr) {
+        for (const auto& display : displays) {
+            const auto area =
+                RectangleIntersectionArea(persisted.logicalPlacement, display.usableBounds);
+            if (area > bestArea) {
+                bestArea = area;
+                selected = &display;
+            }
+        }
+    }
+    if (selected == nullptr) {
+        const auto primary = std::ranges::find(displays, true, &platform::DisplaySnapshot::primary);
+        selected = primary != displays.end() ? &*primary : &displays.front();
+    }
+
+    auto placement = persisted.logicalPlacement;
+    placement.width = std::min(placement.width, selected->usableBounds.width);
+    placement.height = std::min(placement.height, selected->usableBounds.height);
+    placement.x = ClampCoordinate(placement.x, selected->usableBounds.x,
+                                  selected->usableBounds.width, placement.width);
+    placement.y = ClampCoordinate(placement.y, selected->usableBounds.y,
+                                  selected->usableBounds.height, placement.height);
+    const bool clamped = placement.x != persisted.logicalPlacement.x ||
+                         placement.y != persisted.logicalPlacement.y ||
+                         placement.width != persisted.logicalPlacement.width ||
+                         placement.height != persisted.logicalPlacement.height;
+    const bool dpiChanged = std::abs(selected->dpiScale - persisted.sourceDpiScale) > 0.0001F;
+    EditorResolvedWindowPlacement result{.logicalPlacement = placement,
+                                         .display = selected->id,
+                                         .dpiScale = selected->dpiScale,
+                                         .recovered = !exactSource || clamped || dpiChanged};
+    if (!exactSource) {
+        result.diagnostic = "Persisted monitor is unavailable; selected a current display";
+    }
+    if (clamped) {
+        result.diagnostic += result.diagnostic.empty() ? "" : "; ";
+        result.diagnostic += "window placement was clamped to the usable work area";
+    }
+    if (dpiChanged) {
+        result.diagnostic += result.diagnostic.empty() ? "" : "; ";
+        result.diagnostic += "window DPI changed and current per-monitor DPI was selected";
+    }
+    return Result<EditorResolvedWindowPlacement>::Ok(std::move(result));
+}
+
+auto SerializeEditorWorkspaceLayout(const EditorWorkspaceLayoutBundle& bundle)
+    -> Result<std::string> {
+    DUCT_TRY(ValidateEditorWorkspaceLayoutDocument(bundle.product));
+    DUCT_TRY(ValidateSerializableDockHosts(bundle));
     std::ostringstream out;
-    out << kMagic << ' ' << EditorWorkspaceLayoutDocumentV1::kSchemaVersion << '\n';
+    out << kMagic << ' ' << EditorWorkspaceLayoutDocument::kSchemaVersion << '\n';
     out << "hosts " << bundle.product.hosts.size() << '\n';
     for (const auto& host : bundle.product.hosts) {
         out << "host " << host.id.Value() << ' ' << static_cast<unsigned>(host.kind) << ' '
@@ -890,13 +736,7 @@ auto SerializeEditorWorkspaceLayout(const EditorWorkspaceLayoutBundle& bundle)
             << (host.dockHost.has_value() ? host.dockHost->Value() : 0) << ' '
             << EncodeToken(host.dockHostStableId) << ' ' << (host.placement.has_value() ? 1 : 0);
         if (host.placement.has_value()) {
-            const auto& placement = *host.placement;
-            out << ' ' << placement.logicalPlacement.x << ' ' << placement.logicalPlacement.y << ' '
-                << placement.logicalPlacement.width << ' ' << placement.logicalPlacement.height
-                << ' ' << (placement.logicalPlacement.maximized ? 1 : 0) << ' '
-                << placement.sourceUsableBounds.x << ' ' << placement.sourceUsableBounds.y << ' '
-                << placement.sourceUsableBounds.width << ' ' << placement.sourceUsableBounds.height
-                << ' ' << FormatFloat(placement.sourceDpiScale);
+            WriteWindowPlacement(out, *host.placement);
         }
         out << '\n';
     }
@@ -914,10 +754,19 @@ auto SerializeEditorWorkspaceLayout(const EditorWorkspaceLayoutBundle& bundle)
     out << "workspaces " << bundle.product.workspaces.size() << '\n';
     for (const auto& workspace : bundle.product.workspaces) {
         out << "workspace " << workspace.id.Value() << ' ' << static_cast<unsigned>(workspace.kind)
-            << ' ' << EncodeToken(workspace.stableId) << ' ' << workspace.dockHost.Value() << ' '
-            << EncodeToken(workspace.dockHostStableId) << ' ' << EncodeToken(workspace.presetId);
+            << ' ' << EncodeToken(workspace.stableId) << ' '
+            << (workspace.shellState.contextDeckOpen ? 1 : 0) << ' '
+            << (workspace.shellState.utilitiesOpen ? 1 : 0) << ' '
+            << FormatFloat(workspace.shellState.panelWidthLogical) << ' '
+            << FormatFloat(workspace.shellState.utilityHeightLogical) << ' '
+            << workspace.dockRegions.size();
         WriteDocumentBinding(out, workspace.documentBinding);
         out << '\n';
+        for (const auto& region : workspace.dockRegions) {
+            out << "region " << static_cast<unsigned>(region.region) << ' '
+                << region.dockHost.Value() << ' ' << EncodeToken(region.dockHostStableId) << ' '
+                << EncodeToken(region.presetId) << '\n';
+        }
     }
     out << "panes " << bundle.product.panes.size() << '\n';
     for (const auto& record : bundle.product.panes) {
@@ -927,11 +776,11 @@ auto SerializeEditorWorkspaceLayout(const EditorWorkspaceLayoutBundle& bundle)
             << ' ' << pane.workspace.Value() << ' ' << pane.dockPane.Value() << ' '
             << (pane.windowHost.has_value() ? pane.windowHost->Value() : 0) << ' '
             << (pane.dockHost.has_value() ? pane.dockHost->Value() : 0) << ' '
-            << (pane.open ? 1 : 0) << ' ' << (pane.toolboxContextDeckExpanded ? 1 : 0) << ' '
-            << (pane.returnAnchor.has_value() ? 1 : 0);
+            << (pane.open ? 1 : 0) << ' ' << (pane.returnAnchor.has_value() ? 1 : 0);
         if (pane.returnAnchor.has_value()) {
             const auto& anchor = *pane.returnAnchor;
-            out << ' ' << anchor.workspace.Value() << ' ' << anchor.parentNode.Value() << ' '
+            out << ' ' << anchor.workspace.Value() << ' ' << static_cast<unsigned>(anchor.region)
+                << ' ' << anchor.parentNode.Value() << ' '
                 << (anchor.sibling.has_value() ? anchor.sibling->Value() : 0) << ' '
                 << static_cast<unsigned>(anchor.splitDirection) << ' '
                 << static_cast<unsigned>(anchor.placement) << ' ' << FormatFloat(anchor.splitRatio)
@@ -945,10 +794,13 @@ auto SerializeEditorWorkspaceLayout(const EditorWorkspaceLayoutBundle& bundle)
         << ' ' << (bundle.product.activePane.has_value() ? bundle.product.activePane->Value() : 0)
         << '\n';
     out << "dock_hosts " << bundle.dockHosts.size() << '\n';
-    for (const auto& dock : bundle.dockHosts) {
-        out << "dock_host " << dock.dockHost.Value() << ' ' << dock.blob.schemaVersion << ' '
-            << EncodeToken(dock.blob.hostStableId) << ' ' << EncodeToken(dock.blob.nativePayload)
-            << '\n';
+    for (const auto& host : bundle.dockHosts) {
+        out << "dock_host " << host.dockHost.Value() << ' ' << (host.blob.has_value() ? 1 : 0);
+        if (host.blob.has_value()) {
+            out << ' ' << host.blob->schemaVersion << ' ' << EncodeToken(host.blob->hostStableId)
+                << ' ' << EncodeToken(host.blob->nativePayload);
+        }
+        out << '\n';
     }
     out << "end\n";
     return Result<std::string>::Ok(out.str());
@@ -957,352 +809,222 @@ auto SerializeEditorWorkspaceLayout(const EditorWorkspaceLayoutBundle& bundle)
 auto DeserializeEditorWorkspaceLayout(std::string_view text)
     -> Result<EditorWorkspaceLayoutBundle> {
     if (text.empty() || text.size() > kMaximumFileBytes) {
-        return PersistenceError<EditorWorkspaceLayoutBundle>(
-            ErrorCode::InvalidData, "Editor workspace layout file size is invalid");
+        return PersistenceError<EditorWorkspaceLayoutBundle>(ErrorCode::InvalidData,
+                                                             "Workspace file size is invalid");
     }
-    TokenReader reader(text);
-    auto magic = reader.Next("file signature");
-    if (magic.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(magic).TakeError());
-    }
-    if (magic.Unwrap() != kMagic) {
-        return PersistenceError<EditorWorkspaceLayoutBundle>(
-            ErrorCode::InvalidData, "Editor workspace layout signature is invalid");
-    }
-    auto schema = ReadInteger<std::uint32_t>(reader, "schema version");
-    if (schema.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(schema).TakeError());
-    }
-    if (schema.Unwrap() != EditorWorkspaceLayoutDocumentV1::kSchemaVersion) {
-        return PersistenceError<EditorWorkspaceLayoutBundle>(
-            ErrorCode::SchemaVersionMismatch, "Editor workspace layout schema is unsupported");
+    {
+        std::istringstream header{std::string(text)};
+        std::string magic;
+        std::uint32_t schema = 0;
+        if (!(header >> magic >> schema) || magic != kMagic) {
+            return PersistenceError<EditorWorkspaceLayoutBundle>(
+                ErrorCode::InvalidData, "Workspace layout signature is invalid");
+        }
+        if (schema == 1) {
+            return detail::DecodeAndMigrateEditorWorkspaceLayoutV1(text);
+        }
+        if (schema != EditorWorkspaceLayoutDocument::kSchemaVersion) {
+            return PersistenceError<EditorWorkspaceLayoutBundle>(
+                ErrorCode::SchemaVersionMismatch, "Workspace layout schema is unsupported");
+        }
     }
 
+    TokenReader reader(text);
+    DUCT_TRY(reader.Expect(kMagic));
+    DUCT_TRY_ASSIGN(auto schema, ReadInteger<std::uint32_t>(reader, "schema"));
     EditorWorkspaceLayoutBundle bundle;
-    bundle.product.schemaVersion = schema.Unwrap();
-    if (auto expected = reader.Expect("hosts"); expected.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
-    }
-    auto hostCount = ReadCount(reader, "host count");
-    if (hostCount.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(hostCount).TakeError());
-    }
-    bundle.product.hosts.reserve(hostCount.Unwrap());
-    for (std::size_t index = 0; index < hostCount.Unwrap(); ++index) {
-        if (auto expected = reader.Expect("host"); expected.IsErr()) {
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
-        }
-        auto id = ReadInteger<std::uint64_t>(reader, "window host id");
-        auto kind = ReadEnum(reader, EditorWindowHostKind::Tool, "window host kind");
-        auto stableId = ReadEncoded(reader, "window host stable id");
-        auto dockId = ReadInteger<std::uint64_t>(reader, "tool dock host id");
-        auto dockStableId = ReadEncoded(reader, "tool dock host stable id");
-        auto hasPlacement = ReadBool(reader, "window placement presence");
-        if (id.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(id).TakeError());
-        if (kind.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(kind).TakeError());
-        if (stableId.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(stableId).TakeError());
-        if (dockId.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(dockId).TakeError());
-        if (dockStableId.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(dockStableId).TakeError());
-        if (hasPlacement.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(hasPlacement).TakeError());
+    bundle.product.schemaVersion = schema;
+
+    DUCT_TRY(reader.Expect("hosts"));
+    DUCT_TRY_ASSIGN(auto hostCount, ReadCount(reader, "host count"));
+    for (std::size_t index = 0; index < hostCount; ++index) {
+        DUCT_TRY(reader.Expect("host"));
+        DUCT_TRY_ASSIGN(auto id, ReadInteger<std::uint64_t>(reader, "host id"));
+        DUCT_TRY_ASSIGN(auto kind, ReadEnum(reader, EditorWindowHostKind::Tool, "host kind"));
+        DUCT_TRY_ASSIGN(auto stableId, ReadEncoded(reader, "host stable id"));
+        DUCT_TRY_ASSIGN(auto dockId, ReadInteger<std::uint64_t>(reader, "tool dock id"));
+        DUCT_TRY_ASSIGN(auto dockStableId, ReadEncoded(reader, "tool dock stable id"));
+        DUCT_TRY_ASSIGN(auto hasPlacement, ReadBool(reader, "placement presence"));
         EditorWindowHostRecord host{
-            .id = EditorWindowHostId{id.Unwrap()},
-            .kind = kind.Unwrap(),
-            .stableId = std::move(stableId).Unwrap(),
-            .dockHost = dockId.Unwrap() != 0 ? std::optional{dgui::DguiDockHostId{dockId.Unwrap()}}
-                                             : std::nullopt,
-            .dockHostStableId = std::move(dockStableId).Unwrap(),
-        };
-        if (hasPlacement.Unwrap()) {
-            auto placement = ReadWindowPlacement(reader);
-            if (placement.IsErr()) {
-                return Result<EditorWorkspaceLayoutBundle>::Err(std::move(placement).TakeError());
-            }
-            host.placement = std::move(placement).Unwrap();
+            .id = EditorWindowHostId{id},
+            .kind = kind,
+            .stableId = std::move(stableId),
+            .dockHost = dockId == 0 ? std::nullopt : std::optional{dgui::DguiDockHostId{dockId}},
+            .dockHostStableId = std::move(dockStableId)};
+        if (hasPlacement) {
+            DUCT_TRY_ASSIGN(host.placement, ReadWindowPlacement(reader));
         }
         bundle.product.hosts.push_back(std::move(host));
     }
 
-    if (auto expected = reader.Expect("workspace_hosts"); expected.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
-    }
-    auto workspaceHostCount = ReadCount(reader, "workspace host count");
-    if (workspaceHostCount.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(workspaceHostCount).TakeError());
-    }
-    bundle.product.workspaceRuntime.hosts.reserve(workspaceHostCount.Unwrap());
-    for (std::size_t index = 0; index < workspaceHostCount.Unwrap(); ++index) {
-        if (auto expected = reader.Expect("workspace_host"); expected.IsErr()) {
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
-        }
-        auto id = ReadInteger<std::uint64_t>(reader, "workspace host id");
-        auto window = ReadInteger<std::uint64_t>(reader, "workspace window host id");
-        auto primary = ReadBool(reader, "workspace host primary");
-        auto active = ReadInteger<std::uint64_t>(reader, "active workspace id");
-        auto tabCount = ReadCount(reader, "workspace tab count");
-        if (id.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(id).TakeError());
-        if (window.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(window).TakeError());
-        if (primary.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(primary).TakeError());
-        if (active.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(active).TakeError());
-        if (tabCount.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(tabCount).TakeError());
+    DUCT_TRY(reader.Expect("workspace_hosts"));
+    DUCT_TRY_ASSIGN(auto workspaceHostCount, ReadCount(reader, "workspace host count"));
+    for (std::size_t index = 0; index < workspaceHostCount; ++index) {
+        DUCT_TRY(reader.Expect("workspace_host"));
+        DUCT_TRY_ASSIGN(auto id, ReadInteger<std::uint64_t>(reader, "workspace host id"));
+        DUCT_TRY_ASSIGN(auto window, ReadInteger<std::uint64_t>(reader, "workspace window"));
+        DUCT_TRY_ASSIGN(auto primary, ReadBool(reader, "workspace host primary"));
+        DUCT_TRY_ASSIGN(auto active, ReadInteger<std::uint64_t>(reader, "active workspace"));
+        DUCT_TRY_ASSIGN(auto tabCount, ReadCount(reader, "workspace tab count"));
         EditorWorkspaceHostState host{
-            .id = EditorWorkspaceHostId{id.Unwrap()},
-            .windowHost = EditorWindowHostId{window.Unwrap()},
-            .activeTab = active.Unwrap() != 0
-                             ? std::optional{EditorWorkspaceInstanceId{active.Unwrap()}}
-                             : std::nullopt,
-            .primary = primary.Unwrap(),
-        };
-        host.orderedTabs.reserve(tabCount.Unwrap());
-        for (std::size_t tab = 0; tab < tabCount.Unwrap(); ++tab) {
-            auto workspace = ReadInteger<std::uint64_t>(reader, "ordered workspace id");
-            if (workspace.IsErr()) {
-                return Result<EditorWorkspaceLayoutBundle>::Err(std::move(workspace).TakeError());
-            }
-            host.orderedTabs.push_back(EditorWorkspaceInstanceId{workspace.Unwrap()});
+            .id = EditorWorkspaceHostId{id},
+            .windowHost = EditorWindowHostId{window},
+            .activeTab =
+                active == 0 ? std::nullopt : std::optional{EditorWorkspaceInstanceId{active}},
+            .primary = primary};
+        for (std::size_t tab = 0; tab < tabCount; ++tab) {
+            DUCT_TRY_ASSIGN(auto workspace,
+                            ReadInteger<std::uint64_t>(reader, "ordered workspace"));
+            host.orderedTabs.push_back(EditorWorkspaceInstanceId{workspace});
         }
         bundle.product.workspaceRuntime.hosts.push_back(std::move(host));
     }
 
-    if (auto expected = reader.Expect("workspaces"); expected.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
-    }
-    auto workspaceCount = ReadCount(reader, "workspace count");
-    if (workspaceCount.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(workspaceCount).TakeError());
-    }
-    bundle.product.workspaces.reserve(workspaceCount.Unwrap());
-    for (std::size_t index = 0; index < workspaceCount.Unwrap(); ++index) {
-        if (auto expected = reader.Expect("workspace"); expected.IsErr()) {
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
+    DUCT_TRY(reader.Expect("workspaces"));
+    DUCT_TRY_ASSIGN(auto workspaceCount, ReadCount(reader, "workspace count"));
+    for (std::size_t index = 0; index < workspaceCount; ++index) {
+        DUCT_TRY(reader.Expect("workspace"));
+        DUCT_TRY_ASSIGN(auto id, ReadInteger<std::uint64_t>(reader, "workspace id"));
+        DUCT_TRY_ASSIGN(auto kind,
+                        ReadEnum(reader, EditorWorkspaceKind::Profiler, "workspace kind"));
+        DUCT_TRY_ASSIGN(auto stableId, ReadEncoded(reader, "workspace stable id"));
+        DUCT_TRY_ASSIGN(auto contextDeckOpen, ReadBool(reader, "context deck open"));
+        DUCT_TRY_ASSIGN(auto utilitiesOpen, ReadBool(reader, "utilities open"));
+        DUCT_TRY_ASSIGN(auto panelWidth, ReadFloat(reader, "panel width"));
+        DUCT_TRY_ASSIGN(auto utilityHeight, ReadFloat(reader, "utility height"));
+        DUCT_TRY_ASSIGN(auto regionCount, ReadCount(reader, "region count"));
+        DUCT_TRY_ASSIGN(auto document, ReadDocumentBinding(reader));
+        EditorWorkspaceRecord workspace{
+            .id = EditorWorkspaceInstanceId{id},
+            .kind = kind,
+            .stableId = std::move(stableId),
+            .shellState = {.contextDeckOpen = contextDeckOpen,
+                           .utilitiesOpen = utilitiesOpen,
+                           .panelWidthLogical = panelWidth,
+                           .utilityHeightLogical = utilityHeight},
+            .documentBinding = std::move(document),
+        };
+        for (std::size_t regionIndex = 0; regionIndex < regionCount; ++regionIndex) {
+            DUCT_TRY(reader.Expect("region"));
+            DUCT_TRY_ASSIGN(auto region,
+                            ReadEnum(reader, EditorDockRegion::Utilities, "dock region"));
+            DUCT_TRY_ASSIGN(auto dockHost, ReadInteger<std::uint64_t>(reader, "region host"));
+            DUCT_TRY_ASSIGN(auto dockStableId, ReadEncoded(reader, "region stable id"));
+            DUCT_TRY_ASSIGN(auto presetId, ReadEncoded(reader, "region preset id"));
+            workspace.dockRegions.push_back({.region = region,
+                                             .dockHost = dgui::DguiDockHostId{dockHost},
+                                             .dockHostStableId = std::move(dockStableId),
+                                             .presetId = std::move(presetId)});
         }
-        auto id = ReadInteger<std::uint64_t>(reader, "workspace id");
-        auto kind = ReadEnum(reader, EditorWorkspaceKind::Profiler, "workspace kind");
-        auto stableId = ReadEncoded(reader, "workspace stable id");
-        auto dockHost = ReadInteger<std::uint64_t>(reader, "workspace dock host id");
-        auto dockStableId = ReadEncoded(reader, "workspace dock host stable id");
-        auto presetId = ReadEncoded(reader, "workspace preset id");
-        auto document = ReadDocumentBinding(reader);
-        if (id.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(id).TakeError());
-        if (kind.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(kind).TakeError());
-        if (stableId.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(stableId).TakeError());
-        if (dockHost.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(dockHost).TakeError());
-        if (dockStableId.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(dockStableId).TakeError());
-        if (presetId.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(presetId).TakeError());
-        if (document.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(document).TakeError());
-        bundle.product.workspaces.push_back({
-            .id = EditorWorkspaceInstanceId{id.Unwrap()},
-            .kind = kind.Unwrap(),
-            .stableId = std::move(stableId).Unwrap(),
-            .dockHost = dgui::DguiDockHostId{dockHost.Unwrap()},
-            .dockHostStableId = std::move(dockStableId).Unwrap(),
-            .presetId = std::move(presetId).Unwrap(),
-            .documentBinding = std::move(document).Unwrap(),
-        });
+        bundle.product.workspaces.push_back(std::move(workspace));
     }
 
-    if (auto expected = reader.Expect("panes"); expected.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
-    }
-    auto paneCount = ReadCount(reader, "pane count");
-    if (paneCount.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(paneCount).TakeError());
-    }
-    bundle.product.panes.reserve(paneCount.Unwrap());
-    for (std::size_t index = 0; index < paneCount.Unwrap(); ++index) {
-        if (auto expected = reader.Expect("pane"); expected.IsErr()) {
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
-        }
-        auto stableId = ReadEncoded(reader, "pane stable id");
-        auto id = ReadInteger<std::uint64_t>(reader, "pane id");
-        auto kind = ReadEnum(reader, EditorPaneKind::FrameInspector, "pane kind");
-        auto workspaceKind = ReadEnum(reader, EditorWorkspaceKind::Profiler, "pane workspace kind");
-        auto workspace = ReadInteger<std::uint64_t>(reader, "pane workspace id");
-        auto dockPane = ReadInteger<std::uint64_t>(reader, "dock pane id");
-        auto windowHost = ReadInteger<std::uint64_t>(reader, "pane window host id");
-        auto dockHost = ReadInteger<std::uint64_t>(reader, "pane dock host id");
-        auto open = ReadBool(reader, "pane open");
-        auto toolboxExpanded = ReadBool(reader, "toolbox context deck expanded");
-        auto hasAnchor = ReadBool(reader, "return anchor presence");
-        if (stableId.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(stableId).TakeError());
-        if (id.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(id).TakeError());
-        if (kind.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(kind).TakeError());
-        if (workspaceKind.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(workspaceKind).TakeError());
-        if (workspace.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(workspace).TakeError());
-        if (dockPane.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(dockPane).TakeError());
-        if (windowHost.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(windowHost).TakeError());
-        if (dockHost.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(dockHost).TakeError());
-        if (open.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(open).TakeError());
-        if (toolboxExpanded.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(toolboxExpanded).TakeError());
-        if (hasAnchor.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(hasAnchor).TakeError());
+    DUCT_TRY(reader.Expect("panes"));
+    DUCT_TRY_ASSIGN(auto paneCount, ReadCount(reader, "pane count"));
+    for (std::size_t index = 0; index < paneCount; ++index) {
+        DUCT_TRY(reader.Expect("pane"));
+        DUCT_TRY_ASSIGN(auto stableId, ReadEncoded(reader, "pane stable id"));
+        DUCT_TRY_ASSIGN(auto id, ReadInteger<std::uint64_t>(reader, "pane id"));
+        DUCT_TRY_ASSIGN(auto kind, ReadEnum(reader, EditorPaneKind::FrameInspector, "pane kind"));
+        DUCT_TRY_ASSIGN(auto workspaceKind,
+                        ReadEnum(reader, EditorWorkspaceKind::Profiler, "pane workspace kind"));
+        DUCT_TRY_ASSIGN(auto workspace, ReadInteger<std::uint64_t>(reader, "pane workspace"));
+        DUCT_TRY_ASSIGN(auto dockPane, ReadInteger<std::uint64_t>(reader, "dock pane"));
+        DUCT_TRY_ASSIGN(auto windowHost, ReadInteger<std::uint64_t>(reader, "pane window"));
+        DUCT_TRY_ASSIGN(auto dockHost, ReadInteger<std::uint64_t>(reader, "pane dock host"));
+        DUCT_TRY_ASSIGN(auto open, ReadBool(reader, "pane open"));
+        DUCT_TRY_ASSIGN(auto hasAnchor, ReadBool(reader, "anchor presence"));
         EditorPaneInstanceState pane{
-            .id = EditorPaneInstanceId{id.Unwrap()},
-            .kind = kind.Unwrap(),
-            .workspaceKind = workspaceKind.Unwrap(),
-            .workspace = EditorWorkspaceInstanceId{workspace.Unwrap()},
-            .dockPane = dgui::DguiDockPaneId{dockPane.Unwrap()},
-            .windowHost = windowHost.Unwrap() != 0
-                              ? std::optional{EditorWindowHostId{windowHost.Unwrap()}}
-                              : std::nullopt,
-            .dockHost = dockHost.Unwrap() != 0
-                            ? std::optional{dgui::DguiDockHostId{dockHost.Unwrap()}}
-                            : std::nullopt,
-            .open = open.Unwrap(),
-            .toolboxContextDeckExpanded = toolboxExpanded.Unwrap(),
+            .id = EditorPaneInstanceId{id},
+            .kind = kind,
+            .workspaceKind = workspaceKind,
+            .workspace = EditorWorkspaceInstanceId{workspace},
+            .dockPane = dgui::DguiDockPaneId{dockPane},
+            .windowHost =
+                windowHost == 0 ? std::nullopt : std::optional{EditorWindowHostId{windowHost}},
+            .dockHost =
+                dockHost == 0 ? std::nullopt : std::optional{dgui::DguiDockHostId{dockHost}},
+            .open = open,
         };
-        if (hasAnchor.Unwrap()) {
-            auto anchorWorkspace = ReadInteger<std::uint64_t>(reader, "return workspace id");
-            auto parent = ReadInteger<std::uint64_t>(reader, "return parent node id");
-            auto sibling = ReadInteger<std::uint64_t>(reader, "return sibling pane id");
-            auto split =
-                ReadEnum(reader, EditorDockSplitDirection::Vertical, "return split direction");
-            auto placement =
-                ReadEnum(reader, EditorDockPlacementRelative::After, "return placement");
-            auto ratio = ReadFloat(reader, "return split ratio");
-            auto tab = ReadInteger<std::size_t>(reader, "return tab index");
-            if (anchorWorkspace.IsErr())
-                return Result<EditorWorkspaceLayoutBundle>::Err(
-                    std::move(anchorWorkspace).TakeError());
-            if (parent.IsErr())
-                return Result<EditorWorkspaceLayoutBundle>::Err(std::move(parent).TakeError());
-            if (sibling.IsErr())
-                return Result<EditorWorkspaceLayoutBundle>::Err(std::move(sibling).TakeError());
-            if (split.IsErr())
-                return Result<EditorWorkspaceLayoutBundle>::Err(std::move(split).TakeError());
-            if (placement.IsErr())
-                return Result<EditorWorkspaceLayoutBundle>::Err(std::move(placement).TakeError());
-            if (ratio.IsErr())
-                return Result<EditorWorkspaceLayoutBundle>::Err(std::move(ratio).TakeError());
-            if (tab.IsErr())
-                return Result<EditorWorkspaceLayoutBundle>::Err(std::move(tab).TakeError());
+        if (hasAnchor) {
+            DUCT_TRY_ASSIGN(auto anchorWorkspace,
+                            ReadInteger<std::uint64_t>(reader, "anchor workspace"));
+            DUCT_TRY_ASSIGN(auto region,
+                            ReadEnum(reader, EditorDockRegion::Utilities, "anchor region"));
+            DUCT_TRY_ASSIGN(auto parent, ReadInteger<std::uint64_t>(reader, "anchor node"));
+            DUCT_TRY_ASSIGN(auto sibling, ReadInteger<std::uint64_t>(reader, "anchor sibling"));
+            DUCT_TRY_ASSIGN(auto split,
+                            ReadEnum(reader, EditorDockSplitDirection::Vertical, "anchor split"));
+            DUCT_TRY_ASSIGN(auto placement, ReadEnum(reader, EditorDockPlacementRelative::After,
+                                                     "anchor placement"));
+            DUCT_TRY_ASSIGN(auto ratio, ReadFloat(reader, "anchor ratio"));
+            DUCT_TRY_ASSIGN(auto tabIndex, ReadInteger<std::size_t>(reader, "anchor tab index"));
             pane.returnAnchor = EditorDockReturnAnchor{
-                .workspace = EditorWorkspaceInstanceId{anchorWorkspace.Unwrap()},
-                .parentNode = dgui::DguiDockSemanticNodeId{parent.Unwrap()},
-                .sibling = sibling.Unwrap() != 0
-                               ? std::optional{EditorPaneInstanceId{sibling.Unwrap()}}
-                               : std::nullopt,
-                .splitDirection = split.Unwrap(),
-                .placement = placement.Unwrap(),
-                .splitRatio = ratio.Unwrap(),
-                .tabIndex = tab.Unwrap(),
+                .workspace = EditorWorkspaceInstanceId{anchorWorkspace},
+                .region = region,
+                .parentNode = dgui::DguiDockSemanticNodeId{parent},
+                .sibling =
+                    sibling == 0 ? std::nullopt : std::optional{EditorPaneInstanceId{sibling}},
+                .splitDirection = split,
+                .placement = placement,
+                .splitRatio = ratio,
+                .tabIndex = tabIndex,
             };
         }
-        bundle.product.panes.push_back(
-            {.stableId = std::move(stableId).Unwrap(), .state = std::move(pane)});
+        bundle.product.panes.push_back({.stableId = std::move(stableId), .state = pane});
     }
 
-    if (auto expected = reader.Expect("active"); expected.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
+    DUCT_TRY(reader.Expect("active"));
+    DUCT_TRY_ASSIGN(auto activeWorkspace, ReadInteger<std::uint64_t>(reader, "active workspace"));
+    DUCT_TRY_ASSIGN(auto activePane, ReadInteger<std::uint64_t>(reader, "active pane"));
+    if (activeWorkspace != 0) {
+        bundle.product.activeWorkspace = EditorWorkspaceInstanceId{activeWorkspace};
     }
-    auto activeWorkspace = ReadInteger<std::uint64_t>(reader, "last active workspace");
-    auto activePane = ReadInteger<std::uint64_t>(reader, "last active pane");
-    if (activeWorkspace.IsErr())
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(activeWorkspace).TakeError());
-    if (activePane.IsErr())
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(activePane).TakeError());
-    if (activeWorkspace.Unwrap() != 0) {
-        bundle.product.activeWorkspace = EditorWorkspaceInstanceId{activeWorkspace.Unwrap()};
-    }
-    if (activePane.Unwrap() != 0) {
-        bundle.product.activePane = EditorPaneInstanceId{activePane.Unwrap()};
+    if (activePane != 0) {
+        bundle.product.activePane = EditorPaneInstanceId{activePane};
     }
 
-    if (auto expected = reader.Expect("dock_hosts"); expected.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
-    }
-    auto dockHostCount = ReadCount(reader, "dock host count");
-    if (dockHostCount.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(dockHostCount).TakeError());
-    }
-    bundle.dockHosts.reserve(dockHostCount.Unwrap());
-    for (std::size_t index = 0; index < dockHostCount.Unwrap(); ++index) {
-        if (auto expected = reader.Expect("dock_host"); expected.IsErr()) {
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
+    DUCT_TRY(reader.Expect("dock_hosts"));
+    DUCT_TRY_ASSIGN(auto dockHostCount, ReadCount(reader, "dock host count"));
+    for (std::size_t index = 0; index < dockHostCount; ++index) {
+        DUCT_TRY(reader.Expect("dock_host"));
+        DUCT_TRY_ASSIGN(auto dockHost, ReadInteger<std::uint64_t>(reader, "dock host"));
+        DUCT_TRY_ASSIGN(auto hasBlob, ReadBool(reader, "dock blob presence"));
+        EditorDockHostLayoutRecord record{.dockHost = dgui::DguiDockHostId{dockHost}};
+        if (hasBlob) {
+            DUCT_TRY_ASSIGN(auto blobSchema, ReadInteger<std::uint32_t>(reader, "blob schema"));
+            DUCT_TRY_ASSIGN(auto stableId, ReadEncoded(reader, "blob stable id"));
+            DUCT_TRY_ASSIGN(auto payload, ReadEncoded(reader, "blob payload"));
+            record.blob = dgui::DguiScopedDockLayoutBlob{.schemaVersion = blobSchema,
+                                                         .hostStableId = std::move(stableId),
+                                                         .nativePayload = std::move(payload)};
         }
-        auto dockHost = ReadInteger<std::uint64_t>(reader, "dock host id");
-        auto blobSchema = ReadInteger<std::uint32_t>(reader, "dock blob schema");
-        auto stableId = ReadEncoded(reader, "dock blob host identity");
-        auto payload = ReadEncoded(reader, "dock native payload");
-        if (dockHost.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(dockHost).TakeError());
-        if (blobSchema.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(blobSchema).TakeError());
-        if (stableId.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(stableId).TakeError());
-        if (payload.IsErr())
-            return Result<EditorWorkspaceLayoutBundle>::Err(std::move(payload).TakeError());
-        bundle.dockHosts.push_back({
-            .dockHost = dgui::DguiDockHostId{dockHost.Unwrap()},
-            .blob = {.schemaVersion = blobSchema.Unwrap(),
-                     .hostStableId = std::move(stableId).Unwrap(),
-                     .nativePayload = std::move(payload).Unwrap()},
-        });
+        bundle.dockHosts.push_back(std::move(record));
     }
-    if (auto expected = reader.Expect("end"); expected.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(expected).TakeError());
-    }
+    DUCT_TRY(reader.Expect("end"));
     if (reader.HasTrailingToken()) {
         return PersistenceError<EditorWorkspaceLayoutBundle>(
-            ErrorCode::InvalidData, "Editor workspace layout contains trailing data");
+            ErrorCode::InvalidData, "Workspace layout contains trailing data");
     }
-    auto productValid = ValidateEditorWorkspaceLayoutDocument(bundle.product);
-    if (productValid.IsErr()) {
-        return Result<EditorWorkspaceLayoutBundle>::Err(std::move(productValid).TakeError());
-    }
+    DUCT_TRY(ValidateEditorWorkspaceLayoutDocument(bundle.product));
+    DUCT_TRY(ValidateBundleHostSet(bundle));
     return Result<EditorWorkspaceLayoutBundle>::Ok(std::move(bundle));
 }
 
 auto SaveEditorWorkspaceLayoutAtomic(const EditorWorkspaceLayoutBundle& bundle,
                                      const std::filesystem::path& path) -> Result<void> {
     if (path.empty()) {
-        return PersistenceError<void>(ErrorCode::InvalidPath,
-                                      "Editor workspace layout path is empty");
+        return PersistenceError<void>(ErrorCode::InvalidPath, "Workspace layout path is empty");
     }
-    auto serialized = SerializeEditorWorkspaceLayout(bundle);
-    if (serialized.IsErr()) {
-        return Result<void>::Err(std::move(serialized).TakeError());
-    }
-    auto written =
-        io::WriteTextFileAtomic(path, serialized.Unwrap(), "SaveEditorWorkspaceLayoutAtomic");
-    if (written.IsErr()) {
-        return Result<void>::Err(std::move(written).TakeError());
-    }
-    return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(auto serialized, SerializeEditorWorkspaceLayout(bundle));
+    return io::WriteTextFileAtomic(path, serialized, "SaveEditorWorkspaceLayoutAtomic");
 }
 
 auto LoadEditorWorkspaceLayout(const std::filesystem::path& path)
     -> Result<EditorWorkspaceLayoutBundle> {
     if (path.empty()) {
-        return PersistenceError<EditorWorkspaceLayoutBundle>(
-            ErrorCode::InvalidPath, "Editor workspace layout path is empty");
+        return PersistenceError<EditorWorkspaceLayoutBundle>(ErrorCode::InvalidPath,
+                                                             "Workspace layout path is empty");
     }
     std::error_code sizeError;
     const auto size = std::filesystem::file_size(path, sizeError);
@@ -1311,25 +1033,24 @@ auto LoadEditorWorkspaceLayout(const std::filesystem::path& path)
                               ? ErrorCode::FileNotFound
                               : ErrorCode::PlatformFailure;
         return PersistenceError<EditorWorkspaceLayoutBundle>(
-            code, "Cannot read editor workspace layout: " + path.generic_string());
+            code, "Cannot read workspace layout: " + path.generic_string());
     }
     if (size == 0 || size > kMaximumFileBytes ||
         size > static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max())) {
-        return PersistenceError<EditorWorkspaceLayoutBundle>(
-            ErrorCode::InvalidData, "Editor workspace layout file size is invalid");
+        return PersistenceError<EditorWorkspaceLayoutBundle>(ErrorCode::InvalidData,
+                                                             "Workspace file size is invalid");
     }
     std::ifstream input(path, std::ios::binary);
     if (!input.is_open()) {
         return PersistenceError<EditorWorkspaceLayoutBundle>(
-            ErrorCode::PermissionDenied,
-            "Cannot open editor workspace layout: " + path.generic_string());
+            ErrorCode::PermissionDenied, "Cannot open workspace layout: " + path.generic_string());
     }
     std::string text(static_cast<std::size_t>(size), '\0');
     input.read(text.data(), static_cast<std::streamsize>(size));
     if (!input || input.gcount() != static_cast<std::streamsize>(size)) {
         return PersistenceError<EditorWorkspaceLayoutBundle>(
             ErrorCode::PlatformFailure,
-            "Cannot completely read editor workspace layout: " + path.generic_string());
+            "Cannot completely read workspace layout: " + path.generic_string());
     }
     return DeserializeEditorWorkspaceLayout(text);
 }

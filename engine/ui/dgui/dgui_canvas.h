@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace duct::dgui {
@@ -54,6 +55,16 @@ struct DguiCanvasClipScopeDesc {
     DguiVec2 min{};
     DguiVec2 max{};
     bool intersect = true;
+};
+
+enum class DguiTextElideMode : std::uint8_t {
+    End,
+    Middle,
+};
+
+struct DguiTextElideResult {
+    std::string text;
+    bool elided = false;
 };
 
 class DguiCanvasClipScope final {
@@ -111,6 +122,9 @@ class DguiCanvas final {
     // The expected size must match font.sizePx; DGUI never rescales a baked font binding.
     [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
                                    std::string_view text) const -> Result<DguiVec2>;
+    [[nodiscard]] auto ElideText(const ui_theme::UiFontBinding& font, std::string_view text,
+                                 float maximumWidth, DguiTextElideMode mode) const
+        -> Result<DguiTextElideResult>;
     [[nodiscard]] auto FramebufferScale() const noexcept -> float;
     [[nodiscard]] auto CursorScreenPosition() const noexcept -> DguiVec2;
     [[nodiscard]] auto ContentRegionAvailable() const noexcept -> DguiVec2;

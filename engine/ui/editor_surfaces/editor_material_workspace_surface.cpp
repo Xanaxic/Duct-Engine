@@ -35,7 +35,7 @@ struct DrawContext {
     dgui::DguiCanvas& foregroundCanvas;
     const dgui::DguiContext& dguiContext;
     const EditorMaterialWorkspaceDesc& desc;
-    EditorMaterialWorkspaceResult result;
+    EditorMaterialWorkspaceResult result{};
     float scale = 1.0F;
 };
 
@@ -1118,9 +1118,7 @@ auto DrawEditorMaterialToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
     const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
     const float gap = desc.metrics.paneGap * desc.uiScale;
     if (desc.contentRect.Width() < railWidth) {
-        return Result<EditorMaterialWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Material Toolbox pane is too narrow for its tool rail",
-            ErrorSubsystem::Editor);
+        return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.layout.toolRail = {
@@ -1159,9 +1157,7 @@ namespace {
     }
     const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale;
     if (desc.contentRect.Height() <= toolbarHeight) {
-        return Result<EditorMaterialWorkspaceResult>::Err(
-            ErrorCode::InvalidData, "Material document pane is too short for its toolbar",
-            ErrorSubsystem::Editor);
+        return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
     workspace.model.view = view;

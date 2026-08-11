@@ -25,7 +25,7 @@ auto AppendIntents(EditorSceneWorkspaceResult& result, std::vector<ChildIntent>&
 } // namespace
 
 auto EditorSceneWorkspaceToolLabel(EditorSceneTool tool) -> Result<std::string_view> {
-    return EditorToolboxPaneToolLabel(tool);
+    return EditorToolboxToolLabel(tool);
 }
 
 auto ValidateEditorSceneWorkspace(const EditorSceneWorkspaceDesc& desc) -> Result<void> {
@@ -48,7 +48,7 @@ auto ValidateEditorSceneWorkspace(const EditorSceneWorkspaceDesc& desc) -> Resul
         .min = desc.layout.toolRail.min,
         .max = desc.model.contextDeckOpen ? desc.layout.contextDeck.max : desc.layout.toolRail.max,
     };
-    DUCT_TRY(ValidateEditorToolboxPane(
+    DUCT_TRY(ValidateEditorToolbox(
         {.contentRect = toolboxRect,
          .metrics = {.toolRailWidth = desc.layout.toolRail.Width() / desc.uiScale,
                      .paneGap = desc.model.contextDeckOpen
@@ -98,7 +98,7 @@ auto DrawEditorSceneWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregr
     };
     DUCT_TRY_ASSIGN(
         auto toolbox,
-        DrawEditorToolboxPane(
+        DrawEditorToolbox(
             canvas, foregroundCanvas, dguiContext,
             {.contentRect = toolboxRect,
              .metrics = {.toolRailWidth = desc.layout.toolRail.Width() / desc.uiScale,

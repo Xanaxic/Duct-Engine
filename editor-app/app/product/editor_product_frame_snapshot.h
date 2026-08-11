@@ -30,7 +30,7 @@ enum class EditorProductPaneAvailability : std::uint8_t {
 struct EditorProductPaneFrameInput {
     EditorUiKey uiKey;
     EditorPaneInstanceId pane;
-    EditorPaneKind kind = EditorPaneKind::Toolbox;
+    EditorPaneKind kind = EditorPaneKind::SceneViewport;
     EditorProductPaneAvailability availability = EditorProductPaneAvailability::Ready;
     std::string_view unavailableReason{};
 };
@@ -55,7 +55,7 @@ struct EditorProductFrameInput {
 struct EditorProductPaneFrameView {
     EditorUiKey uiKey;
     EditorPaneInstanceId pane;
-    EditorPaneKind kind = EditorPaneKind::Toolbox;
+    EditorPaneKind kind = EditorPaneKind::SceneViewport;
     EditorProductPaneAvailability availability = EditorProductPaneAvailability::Ready;
     std::string_view unavailableReason{};
 };
@@ -95,7 +95,7 @@ class EditorProductFrameSnapshot final {
     struct PaneStorage {
         EditorUiKey uiKey;
         EditorPaneInstanceId pane;
-        EditorPaneKind kind = EditorPaneKind::Toolbox;
+        EditorPaneKind kind = EditorPaneKind::SceneViewport;
         EditorProductPaneAvailability availability = EditorProductPaneAvailability::Ready;
         std::string unavailableReason;
     };

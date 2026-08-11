@@ -48,8 +48,8 @@ struct EditorWindowHostRegistration {
 struct EditorWindowHostPreparedFrame {
     EditorWindowHostId id;
     EditorWindowHostKind kind = EditorWindowHostKind::PrimaryEditor;
-    dgui::DguiAuxiliaryHostWindowResult window;
-    std::optional<dgui::DguiPlatformViewportInfo> platformViewport;
+    dgui::DguiAuxiliaryHostWindowResult window{};
+    std::optional<dgui::DguiPlatformViewportInfo> platformViewport{};
     bool awaitingPlatformWindow = false;
     bool active = false;
 };

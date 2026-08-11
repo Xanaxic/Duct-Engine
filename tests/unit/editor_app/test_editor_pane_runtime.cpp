@@ -25,37 +25,49 @@ constexpr auto Window(std::uint64_t value) -> EditorWindowHostId {
     return EditorWindowHostId{value};
 }
 
-constexpr auto DockHost(std::uint64_t value) -> duct::dgui::DguiDockHostId {
-    return duct::dgui::DguiDockHostId{value};
+constexpr auto DockHost(EditorDockRegion region) -> duct::dgui::DguiDockHostId {
+    return duct::dgui::DguiDockHostId{21U + static_cast<std::uint64_t>(region)};
 }
 
 constexpr auto DockPane(std::uint64_t value) -> duct::dgui::DguiDockPaneId {
-    return duct::dgui::DguiDockPaneId{value};
+    return duct::dgui::DguiDockPaneId{1000U + value};
 }
 
-constexpr auto Node(std::uint64_t value) -> duct::dgui::DguiDockSemanticNodeId {
-    return duct::dgui::DguiDockSemanticNodeId{value};
+auto RegionFor(EditorPaneKind kind) -> EditorDockRegion {
+    switch (kind) {
+    case EditorPaneKind::SceneViewport:
+        return EditorDockRegion::Documents;
+    case EditorPaneKind::Hierarchy:
+    case EditorPaneKind::Inspector:
+        return EditorDockRegion::Panels;
+    case EditorPaneKind::AssetBrowser:
+    case EditorPaneKind::Console:
+    case EditorPaneKind::OutputLog:
+        return EditorDockRegion::Utilities;
+    default:
+        return EditorDockRegion::Documents;
+    }
 }
 
 auto ScenePane(std::uint64_t value, EditorPaneKind kind) -> EditorPaneInstanceState {
+    const auto region = RegionFor(kind);
     return {
         .id = Pane(value),
         .kind = kind,
         .workspaceKind = EditorWorkspaceKind::Scene,
         .workspace = Workspace(1),
-        .dockPane = DockPane(1000 + value),
+        .dockPane = DockPane(value),
         .windowHost = Window(11),
-        .dockHost = DockHost(21),
+        .dockHost = DockHost(region),
         .open = true,
     };
 }
 
 auto ScenePanes() -> std::vector<EditorPaneInstanceState> {
     return {
-        ScenePane(1, EditorPaneKind::Toolbox),      ScenePane(2, EditorPaneKind::SceneViewport),
-        ScenePane(3, EditorPaneKind::Hierarchy),    ScenePane(4, EditorPaneKind::Inspector),
-        ScenePane(5, EditorPaneKind::AssetBrowser), ScenePane(6, EditorPaneKind::Console),
-        ScenePane(7, EditorPaneKind::OutputLog),
+        ScenePane(1, EditorPaneKind::SceneViewport), ScenePane(2, EditorPaneKind::Hierarchy),
+        ScenePane(3, EditorPaneKind::Inspector),     ScenePane(4, EditorPaneKind::AssetBrowser),
+        ScenePane(5, EditorPaneKind::Console),       ScenePane(6, EditorPaneKind::OutputLog),
     };
 }
 
@@ -65,12 +77,14 @@ auto BuiltInCatalog() -> EditorPaneCatalog {
     return std::move(catalog).Unwrap();
 }
 
-auto SceneTopology(const EditorPaneCatalog& catalog,
-                   const std::vector<EditorPaneInstanceState>& panes)
+auto RegionTopology(const EditorPaneCatalog& catalog,
+                    const std::vector<EditorPaneInstanceState>& panes, EditorDockRegion region)
     -> duct::dgui::DguiDockTopologySnapshot {
-    auto topology = BuildEditorSceneWorkspacePreset(
-        catalog,
-        {.dockHost = DockHost(21), .hostExtent = {.x = 2560.0F, .y = 1200.0F}, .panes = panes});
+    auto topology =
+        BuildEditorWorkspaceRegionPreset(catalog, {.workspaceKind = EditorWorkspaceKind::Scene,
+                                                   .region = region,
+                                                   .dockHost = DockHost(region),
+                                                   .panes = panes});
     EXPECT_TRUE(topology.IsOk()) << topology.GetError().Message();
     return std::move(topology).Unwrap();
 }
@@ -92,237 +106,149 @@ auto FindEffect(const EditorPaneRuntimeMutation& mutation) -> const Effect* {
 static_assert(!std::is_convertible_v<EditorPaneInstanceId, duct::dgui::DguiDockPaneId>);
 static_assert(!std::is_convertible_v<duct::dgui::DguiDockPaneId, EditorPaneInstanceId>);
 
-TEST(EditorPaneCatalog, BuiltInsDeclareStablePoliciesAndWorkspaceCompatibility) {
+TEST(EditorPaneCatalog, BuiltInsDeclareRegionPoliciesWithoutFloating) {
     auto catalog = EditorPaneCatalog::CreateBuiltIn();
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    auto viewport = catalog.Unwrap().Definition(EditorPaneKind::SceneViewport);
-    ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
-    EXPECT_EQ(viewport.Unwrap().get().stableName, "scene.viewport");
-    EXPECT_EQ(viewport.Unwrap().get().multiplicity, EditorPaneMultiplicity::MultiplePerWorkspace);
-    EXPECT_TRUE(viewport.Unwrap().get().canClose);
-    EXPECT_TRUE(viewport.Unwrap().get().canDock);
-    EXPECT_TRUE(viewport.Unwrap().get().canFloat);
-    auto scene =
-        catalog.Unwrap().SupportsWorkspace(EditorPaneKind::Hierarchy, EditorWorkspaceKind::Scene);
-    auto materials = catalog.Unwrap().SupportsWorkspace(EditorPaneKind::Hierarchy,
-                                                        EditorWorkspaceKind::Materials);
-    ASSERT_TRUE(scene.IsOk());
-    ASSERT_TRUE(materials.IsOk());
-    EXPECT_TRUE(scene.Unwrap());
-    EXPECT_FALSE(materials.Unwrap());
+
+    const auto expected = std::vector{
+        std::pair{EditorPaneKind::SceneViewport, EditorDockRegion::Documents},
+        std::pair{EditorPaneKind::Hierarchy, EditorDockRegion::Panels},
+        std::pair{EditorPaneKind::Inspector, EditorDockRegion::Panels},
+        std::pair{EditorPaneKind::AssetBrowser, EditorDockRegion::Utilities},
+        std::pair{EditorPaneKind::Console, EditorDockRegion::Utilities},
+        std::pair{EditorPaneKind::OutputLog, EditorDockRegion::Utilities},
+    };
+    for (const auto& [kind, region] : expected) {
+        auto definition = catalog.Unwrap().Definition(kind);
+        ASSERT_TRUE(definition.IsOk()) << definition.GetError().Message();
+        EXPECT_EQ(definition.Unwrap().get().region, region);
+        EXPECT_FALSE(definition.Unwrap().get().canFloat);
+        EXPECT_EQ(definition.Unwrap().get().canClose, kind != EditorPaneKind::SceneViewport);
+    }
+    EXPECT_TRUE(std::ranges::none_of(
+        catalog.Unwrap().Definitions(), [](const EditorPaneDefinition& definition) {
+            return definition.stableName.find("toolbox") != std::string::npos;
+        }));
 }
 
-TEST(EditorPaneRuntime, CapturesSemanticSplitAndTabReturnAnchors) {
+TEST(EditorPaneCatalog, RejectsAnInvalidRegionPolicy) {
+    auto builtIn = EditorPaneCatalog::CreateBuiltIn();
+    ASSERT_TRUE(builtIn.IsOk()) << builtIn.GetError().Message();
+    auto definitions = builtIn.Unwrap().Definitions();
+    definitions.front().region = static_cast<EditorDockRegion>(3);
+
+    auto invalid = EditorPaneCatalog::Create(std::move(definitions));
+
+    EXPECT_TRUE(invalid.IsErr());
+    EXPECT_EQ(invalid.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(EditorPaneRuntime, CapturesReturnAnchorsWithinTheirRegion) {
     auto runtime = CreateSceneRuntime();
-    const auto topology = SceneTopology(runtime.Catalog(), runtime.State().panes);
+    const auto panels =
+        RegionTopology(runtime.Catalog(), runtime.State().panes, EditorDockRegion::Panels);
+    const auto utilities =
+        RegionTopology(runtime.Catalog(), runtime.State().panes, EditorDockRegion::Utilities);
 
-    ASSERT_TRUE(runtime.RecordStableDockCommit(Pane(3), topology).IsOk());
-    ASSERT_TRUE(runtime.RecordStableDockCommit(Pane(6), topology).IsOk());
+    ASSERT_TRUE(runtime.RecordStableDockCommit(Pane(2), panels).IsOk());
+    ASSERT_TRUE(runtime.RecordStableDockCommit(Pane(5), utilities).IsOk());
 
-    const auto& hierarchy = runtime.State().panes[2].returnAnchor;
+    const auto& hierarchy = runtime.State().panes[1].returnAnchor;
     ASSERT_TRUE(hierarchy.has_value());
-    EXPECT_EQ(hierarchy->parentNode, scene_preset_nodes::RightStack);
-    EXPECT_EQ(hierarchy->sibling, Pane(4));
+    EXPECT_EQ(hierarchy->region, EditorDockRegion::Panels);
+    EXPECT_EQ(hierarchy->parentNode, scene_preset_nodes::Panels);
+    EXPECT_EQ(hierarchy->sibling, Pane(3));
     EXPECT_EQ(hierarchy->splitDirection, EditorDockSplitDirection::Vertical);
     EXPECT_EQ(hierarchy->placement, EditorDockPlacementRelative::Before);
     EXPECT_FLOAT_EQ(hierarchy->splitRatio, 0.42F);
-    const auto& console = runtime.State().panes[5].returnAnchor;
+
+    const auto& console = runtime.State().panes[4].returnAnchor;
     ASSERT_TRUE(console.has_value());
-    EXPECT_EQ(console->parentNode, scene_preset_nodes::Bottom);
-    EXPECT_EQ(console->sibling, Pane(5));
+    EXPECT_EQ(console->region, EditorDockRegion::Utilities);
+    EXPECT_EQ(console->parentNode, scene_preset_nodes::Utilities);
+    EXPECT_EQ(console->sibling, Pane(4));
     EXPECT_EQ(console->placement, EditorDockPlacementRelative::Tab);
     EXPECT_EQ(console->tabIndex, 1U);
 }
 
-TEST(EditorPaneRuntime, BottomPaneReturnAnchorRestoresItsOriginalTabOrder) {
-    auto runtime = CreateSceneRuntime();
-    const auto topology = SceneTopology(runtime.Catalog(), runtime.State().panes);
-    ASSERT_TRUE(runtime.RecordStableDockCommit(Pane(6), topology).IsOk());
+TEST(EditorPaneRuntime, RejectsCrossRegionReturnAnchorState) {
+    auto panes = ScenePanes();
+    panes[1].returnAnchor = {
+        .workspace = Workspace(1),
+        .region = EditorDockRegion::Utilities,
+        .parentNode = scene_preset_nodes::Utilities,
+        .splitDirection = EditorDockSplitDirection::None,
+        .placement = EditorDockPlacementRelative::Tab,
+        .splitRatio = 0.5F,
+    };
 
-    auto closed = runtime.ClosePane(Pane(6), EditorWindowHostKind::PrimaryEditor, topology);
-    ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
-    const auto* applied = FindEffect<EditorApplyPaneDockTopologyEffect>(closed.Unwrap());
-    ASSERT_NE(applied, nullptr);
+    auto created = EditorPaneRuntime::Create(BuiltInCatalog(), {.panes = std::move(panes)});
 
-    auto returned = runtime.ResolveReturnAnchor(Pane(6), Workspace(1), EditorWorkspaceKind::Scene,
-                                                applied->topology);
-    ASSERT_TRUE(returned.IsOk()) << returned.GetError().Message();
-    EXPECT_FALSE(returned.Unwrap().usedPreset);
-    EXPECT_EQ(returned.Unwrap().anchor.parentNode, scene_preset_nodes::Bottom);
-    EXPECT_EQ(returned.Unwrap().anchor.placement, EditorDockPlacementRelative::Tab);
-    EXPECT_EQ(returned.Unwrap().anchor.tabIndex, 1U);
+    EXPECT_TRUE(created.IsErr());
+    EXPECT_EQ(created.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
-TEST(EditorPaneRuntime, ClosingRawFloatingPaneUsesItsLastStableDockAnchor) {
+TEST(EditorPaneRuntime, CloseRemovesOnlyThePaneFromItsRegionTopology) {
     auto runtime = CreateSceneRuntime();
-    auto topology = SceneTopology(runtime.Catalog(), runtime.State().panes);
-    ASSERT_TRUE(runtime.RecordStableDockCommit(Pane(5), topology).IsOk());
-    const auto stableAnchor = runtime.State().panes[4].returnAnchor;
-    ASSERT_TRUE(stableAnchor.has_value());
+    const auto utilities =
+        RegionTopology(runtime.Catalog(), runtime.State().panes, EditorDockRegion::Utilities);
 
-    auto bottom = std::ranges::find(topology.nodes, scene_preset_nodes::Bottom,
-                                    &duct::dgui::DguiDockSemanticNode::id);
-    ASSERT_NE(bottom, topology.nodes.end());
-    auto* leaf = std::get_if<duct::dgui::DguiDockLeafNode>(&bottom->content);
-    ASSERT_NE(leaf, nullptr);
-    std::erase(leaf->tabs, DockPane(1005));
-    ASSERT_FALSE(leaf->tabs.empty());
-    leaf->activeTab = leaf->tabs.front();
-    auto pane =
-        std::ranges::find(topology.panes, DockPane(1005), &duct::dgui::DguiDockPaneTopology::id);
-    ASSERT_NE(pane, topology.panes.end());
-    pane->semanticNode.reset();
-    pane->docked = false;
-    pane->rawFloating = true;
-    ASSERT_TRUE(duct::dgui::ValidateDguiDockTopology(topology).IsOk());
-
-    auto closed = runtime.ClosePane(Pane(5), EditorWindowHostKind::PrimaryEditor, topology);
+    auto closed = runtime.ClosePane(Pane(5), EditorWindowHostKind::PrimaryEditor, utilities);
 
     ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
     const auto* applied = FindEffect<EditorApplyPaneDockTopologyEffect>(closed.Unwrap());
     ASSERT_NE(applied, nullptr);
-    EXPECT_EQ(std::ranges::find(applied->topology.panes, DockPane(1005),
+    EXPECT_EQ(std::ranges::find(applied->topology.panes, DockPane(5),
                                 &duct::dgui::DguiDockPaneTopology::id),
               applied->topology.panes.end());
     EXPECT_FALSE(runtime.State().panes[4].open);
     ASSERT_TRUE(runtime.State().panes[4].returnAnchor.has_value());
-    EXPECT_EQ(runtime.State().panes[4].returnAnchor->parentNode, stableAnchor->parentNode);
-    EXPECT_EQ(runtime.State().panes[4].returnAnchor->sibling, stableAnchor->sibling);
-    EXPECT_EQ(runtime.State().panes[4].returnAnchor->tabIndex, stableAnchor->tabIndex);
+    EXPECT_EQ(runtime.State().panes[4].returnAnchor->region, EditorDockRegion::Utilities);
+    EXPECT_NE(FindEffect<EditorPersistPaneLayoutEffect>(closed.Unwrap()), nullptr);
 }
 
-TEST(EditorPaneRuntime, ClosingHierarchyCollapsesRightStackAndUsesPresetWhenAnchorExpires) {
+TEST(EditorPaneRuntime, InvalidatedAnchorFallsBackToItsRegionPreset) {
     auto runtime = CreateSceneRuntime();
-    const auto topology = SceneTopology(runtime.Catalog(), runtime.State().panes);
-
-    auto closed = runtime.ClosePane(Pane(3), EditorWindowHostKind::PrimaryEditor, topology);
-
-    ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
-    const auto* applied = FindEffect<EditorApplyPaneDockTopologyEffect>(closed.Unwrap());
+    const auto panels =
+        RegionTopology(runtime.Catalog(), runtime.State().panes, EditorDockRegion::Panels);
+    ASSERT_TRUE(runtime.RecordStableDockCommit(Pane(2), panels).IsOk());
+    auto withoutHierarchy = runtime.ClosePane(Pane(2), EditorWindowHostKind::PrimaryEditor, panels);
+    ASSERT_TRUE(withoutHierarchy.IsOk()) << withoutHierarchy.GetError().Message();
+    const auto* applied = FindEffect<EditorApplyPaneDockTopologyEffect>(withoutHierarchy.Unwrap());
     ASSERT_NE(applied, nullptr);
-    const auto rightStack = std::ranges::find_if(applied->topology.nodes, [](const auto& node) {
-        return node.id == scene_preset_nodes::RightStack;
-    });
-    EXPECT_EQ(rightStack, applied->topology.nodes.end());
-    const auto root = std::ranges::find_if(applied->topology.nodes, [](const auto& node) {
-        return node.id == scene_preset_nodes::Root;
-    });
-    ASSERT_NE(root, applied->topology.nodes.end());
-    const auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&root->content);
-    ASSERT_NE(split, nullptr);
-    EXPECT_EQ(split->secondChild, scene_preset_nodes::Inspector);
-    EXPECT_FALSE(runtime.State().panes[2].open);
 
-    auto returned = runtime.ResolveReturnAnchor(Pane(3), Workspace(1), EditorWorkspaceKind::Scene,
+    auto returned = runtime.ResolveReturnAnchor(Pane(2), Workspace(1), EditorWorkspaceKind::Scene,
                                                 applied->topology);
+
     ASSERT_TRUE(returned.IsOk()) << returned.GetError().Message();
     EXPECT_TRUE(returned.Unwrap().usedPreset);
     EXPECT_EQ(returned.Unwrap().recoveryReason, EditorPaneRecoveryReason::InvalidReturnAnchor);
+    EXPECT_EQ(returned.Unwrap().anchor.region, EditorDockRegion::Panels);
     EXPECT_EQ(returned.Unwrap().anchor.parentNode, scene_preset_nodes::Hierarchy);
 }
 
-TEST(EditorPaneRuntime, ClosingTheLastToolPaneDestroysItsManagedHost) {
-    auto pane = ScenePane(5, EditorPaneKind::AssetBrowser);
-    pane.windowHost = Window(22);
-    pane.dockHost = DockHost(22);
-    auto created = EditorPaneRuntime::Create(BuiltInCatalog(), {.panes = {pane}});
-    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-    auto runtime = std::move(created).Unwrap();
-    const duct::dgui::DguiDockTopologySnapshot topology{
-        .host = DockHost(22),
-        .root = Node(500),
-        .nodes = {{.id = Node(500),
-                   .content = duct::dgui::DguiDockLeafNode{.tabs = {DockPane(1005)},
-                                                           .activeTab = DockPane(1005)}}},
-        .panes = {{.id = DockPane(1005), .semanticNode = Node(500), .docked = true}},
-    };
-
-    auto closed = runtime.ClosePane(Pane(5), EditorWindowHostKind::Tool, topology);
-
-    ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
-    EXPECT_NE(FindEffect<EditorDestroyPaneToolHostEffect>(closed.Unwrap()), nullptr);
-    EXPECT_EQ(FindEffect<EditorApplyPaneDockTopologyEffect>(closed.Unwrap()), nullptr);
-}
-
-TEST(EditorPaneRuntime, ContextDeckCollapseKeepsNativePaneWideEnoughForTheToolRail) {
+TEST(EditorPaneRuntime, BuiltInPaneCannotEnterRawFloatingNormalization) {
     auto runtime = CreateSceneRuntime();
-
-    auto collapsed = runtime.SetToolboxContextDeckExpanded(Pane(1), false);
-
-    ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
-    const auto* extent = FindEffect<EditorSetPanePreferredExtentEffect>(collapsed.Unwrap());
-    ASSERT_NE(extent, nullptr);
-    EXPECT_FLOAT_EQ(extent->preferredExtent.width, 40.0F);
-    EXPECT_FALSE(runtime.State().panes.front().toolboxContextDeckExpanded);
-}
-
-TEST(EditorPaneRuntime, RawFloatingPaneCreatesManagedToolHostBeforeOwnershipCommits) {
-    auto pane = ScenePane(5, EditorPaneKind::AssetBrowser);
-    auto created = EditorPaneRuntime::Create(BuiltInCatalog(), {.panes = {pane}});
-    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-    auto runtime = std::move(created).Unwrap();
     const duct::dgui::DguiDockTopologySnapshot floating{
-        .host = DockHost(21),
-        .root = Node(500),
-        .nodes = {{.id = Node(500), .content = duct::dgui::DguiDockLeafNode{}}},
-        .panes = {{.id = DockPane(1005),
-                   .semanticNode = Node(500),
+        .host = DockHost(EditorDockRegion::Utilities),
+        .root = scene_preset_nodes::Utilities,
+        .nodes = {{.id = scene_preset_nodes::Utilities, .content = duct::dgui::DguiDockLeafNode{}}},
+        .panes = {{.id = DockPane(4),
+                   .semanticNode = scene_preset_nodes::Utilities,
                    .docked = false,
                    .rawFloating = true}},
     };
 
-    auto prepared = runtime.PrepareRawFloatingNormalization({.pane = Pane(5),
-                                                             .sourceTopology = floating,
-                                                             .targetWindowHost = Window(22),
-                                                             .targetDockHost = DockHost(22),
-                                                             .targetRoot = Node(600)});
+    auto prepared = runtime.PrepareRawFloatingNormalization({
+        .pane = Pane(4),
+        .sourceTopology = floating,
+        .targetWindowHost = Window(22),
+        .targetDockHost = duct::dgui::DguiDockHostId{99},
+        .targetRoot = duct::dgui::DguiDockSemanticNodeId{999},
+    });
 
-    ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
-    const auto* create = FindEffect<EditorCreatePaneToolHostEffect>(prepared.Unwrap());
-    ASSERT_NE(create, nullptr);
-    ASSERT_EQ(create->initialTopology.panes.size(), 1U);
-    EXPECT_TRUE(create->initialTopology.panes.front().docked);
-    EXPECT_FALSE(create->initialTopology.panes.front().rawFloating);
-    EXPECT_EQ(runtime.State().panes.front().windowHost, Window(11));
-    EXPECT_EQ(runtime.State().panes.front().dockHost, DockHost(21));
-
-    auto committed = runtime.ConfirmRawFloatingNormalization();
-    ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
-    const auto* cleanup = FindEffect<EditorApplyPaneDockTopologyEffect>(committed.Unwrap());
-    ASSERT_NE(cleanup, nullptr);
-    EXPECT_EQ(cleanup->topology.host, DockHost(21));
-    EXPECT_TRUE(cleanup->topology.panes.empty());
-    EXPECT_EQ(runtime.State().panes.front().windowHost, Window(22));
-    EXPECT_EQ(runtime.State().panes.front().dockHost, DockHost(22));
-    EXPECT_EQ(runtime.RawFloatingState(), EditorRawFloatingNormalizationState::Idle);
-}
-
-TEST(EditorPaneRuntime, FailedToolHostCreationLeavesRawFloatingOwnershipUnchanged) {
-    auto pane = ScenePane(5, EditorPaneKind::AssetBrowser);
-    auto created = EditorPaneRuntime::Create(BuiltInCatalog(), {.panes = {pane}});
-    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-    auto runtime = std::move(created).Unwrap();
-    const duct::dgui::DguiDockTopologySnapshot floating{
-        .host = DockHost(21),
-        .root = Node(500),
-        .nodes = {{.id = Node(500), .content = duct::dgui::DguiDockLeafNode{}}},
-        .panes = {{.id = DockPane(1005),
-                   .semanticNode = Node(500),
-                   .docked = false,
-                   .rawFloating = true}},
-    };
-    ASSERT_TRUE(runtime
-                    .PrepareRawFloatingNormalization({.pane = Pane(5),
-                                                      .sourceTopology = floating,
-                                                      .targetWindowHost = Window(22),
-                                                      .targetDockHost = DockHost(22),
-                                                      .targetRoot = Node(600)})
-                    .IsOk());
-
-    ASSERT_TRUE(runtime.RejectRawFloatingNormalization().IsOk());
-
-    EXPECT_EQ(runtime.State().panes.front().windowHost, Window(11));
-    EXPECT_EQ(runtime.State().panes.front().dockHost, DockHost(21));
+    EXPECT_TRUE(prepared.IsErr());
+    EXPECT_EQ(prepared.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(runtime.RawFloatingState(), EditorRawFloatingNormalizationState::Idle);
 }
 

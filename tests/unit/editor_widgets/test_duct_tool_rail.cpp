@@ -11,6 +11,8 @@
 
 #include <array>
 #include <cstddef>
+#include <limits>
+#include <span>
 #include <utility>
 
 namespace {
@@ -128,6 +130,41 @@ constexpr std::array kItems{
             },
         .separatorBefore = true,
     },
+};
+
+constexpr std::array kLongItems{
+    duct::editor_widgets::DuctToolRailItemDesc{.id = {.value = "tool-0"},
+                                               .iconRole =
+                                                   duct::ui_theme::EditorIconRole::EditorSelect,
+                                               .label = "Tool 0"},
+    duct::editor_widgets::DuctToolRailItemDesc{.id = {.value = "tool-1"},
+                                               .iconRole =
+                                                   duct::ui_theme::EditorIconRole::EditorMove,
+                                               .label = "Tool 1"},
+    duct::editor_widgets::DuctToolRailItemDesc{.id = {.value = "tool-2"},
+                                               .iconRole =
+                                                   duct::ui_theme::EditorIconRole::EditorRotate,
+                                               .label = "Tool 2"},
+    duct::editor_widgets::DuctToolRailItemDesc{.id = {.value = "tool-3"},
+                                               .iconRole =
+                                                   duct::ui_theme::EditorIconRole::EditorScale,
+                                               .label = "Tool 3"},
+    duct::editor_widgets::DuctToolRailItemDesc{.id = {.value = "tool-4"},
+                                               .iconRole =
+                                                   duct::ui_theme::EditorIconRole::EditorTransform,
+                                               .label = "Tool 4"},
+    duct::editor_widgets::DuctToolRailItemDesc{.id = {.value = "tool-5"},
+                                               .iconRole =
+                                                   duct::ui_theme::EditorIconRole::EditorPivot,
+                                               .label = "Tool 5"},
+    duct::editor_widgets::DuctToolRailItemDesc{
+        .id = {.value = "tool-6"},
+        .iconRole = duct::ui_theme::EditorIconRole::EditorCreateGeometry,
+        .label = "Tool 6"},
+    duct::editor_widgets::DuctToolRailItemDesc{
+        .id = {.value = "tool-7"},
+        .iconRole = duct::ui_theme::EditorIconRole::EditorContextDeck,
+        .label = "Tool 7"},
 };
 
 [[nodiscard]] auto MakeDesc(const ToolRailFixture& fixture)
@@ -249,6 +286,76 @@ TEST(DuctToolRailLayout, ScalesLogicalMetricsAtOneHundredTwentyFivePercent) {
     EXPECT_FLOAT_EQ(layout.Unwrap().itemRects[0].max.y, 66.25F);
     EXPECT_FLOAT_EQ(layout.Unwrap().separatorPositions[0], 71.25F);
     EXPECT_FLOAT_EQ(layout.Unwrap().itemRects[1].min.y, 77.5F);
+}
+
+TEST(DuctToolRailLayout, OnePixelAllocationIsEmptyAndNeverErrors) {
+    ToolRailFixture fixture;
+    auto desc = MakeDesc(fixture);
+    desc.rect = {.min = {0.0F, 0.0F}, .max = {1.0F, 1.0F}};
+    auto layout = duct::editor_widgets::BuildDuctToolRailLayout(desc);
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    EXPECT_EQ(layout.Unwrap().mode, duct::editor_widgets::DuctToolRailLayoutMode::Empty);
+    EXPECT_FALSE(layout.Unwrap().auxiliaryRect.has_value());
+    ASSERT_EQ(layout.Unwrap().itemRects.size(), desc.items.size());
+    for (const auto& item : layout.Unwrap().itemRects) {
+        EXPECT_FLOAT_EQ(item.Width(), 0.0F);
+        EXPECT_FLOAT_EQ(item.Height(), 0.0F);
+    }
+}
+
+TEST(DuctToolRailLayout, AuxiliaryExactlyFitsAndOwnsTheBottomWithoutOverlap) {
+    ToolRailFixture fixture;
+    auto desc = MakeDesc(fixture);
+    desc.rect = {.min = {0.0F, 0.0F}, .max = {33.0F, 33.0F}};
+    auto layout = duct::editor_widgets::BuildDuctToolRailLayout(desc);
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    ASSERT_TRUE(layout.Unwrap().auxiliaryRect.has_value());
+    EXPECT_FLOAT_EQ(layout.Unwrap().auxiliaryRect->min.y, 0.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().auxiliaryRect->max.y, 29.0F);
+    EXPECT_EQ(layout.Unwrap().mode, duct::editor_widgets::DuctToolRailLayoutMode::Empty);
+    for (const auto& item : layout.Unwrap().itemRects) {
+        EXPECT_LE(item.max.y, layout.Unwrap().auxiliaryRect->min.y);
+    }
+}
+
+TEST(DuctToolRailLayout, SingleItemExactlyFitsWithoutAuxiliary) {
+    ToolRailFixture fixture;
+    auto desc = MakeDesc(fixture);
+    desc.items = std::span{kItems}.first<1>();
+    desc.auxiliary.reset();
+    desc.rect = {.min = {0.0F, 0.0F}, .max = {33.0F, 33.0F}};
+    auto layout = duct::editor_widgets::BuildDuctToolRailLayout(desc);
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    EXPECT_EQ(layout.Unwrap().mode, duct::editor_widgets::DuctToolRailLayoutMode::Full);
+    EXPECT_FLOAT_EQ(layout.Unwrap().maximumScrollOffset, 0.0F);
+    ASSERT_EQ(layout.Unwrap().itemRects.size(), 1U);
+    EXPECT_FLOAT_EQ(layout.Unwrap().itemRects[0].min.y, 4.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().itemRects[0].max.y, 33.0F);
+}
+
+TEST(DuctToolRailLayout, LongListScrollOffsetClampsToBothBoundaries) {
+    ToolRailFixture fixture;
+    auto desc = MakeDesc(fixture);
+    desc.items = kLongItems;
+    desc.rect = {.min = {0.0F, 0.0F}, .max = {33.0F, 100.0F}};
+    auto start = duct::editor_widgets::BuildDuctToolRailLayout(desc);
+    ASSERT_TRUE(start.IsOk()) << start.GetError().Message();
+    EXPECT_EQ(start.Unwrap().mode, duct::editor_widgets::DuctToolRailLayoutMode::Scrollable);
+    EXPECT_GT(start.Unwrap().maximumScrollOffset, 0.0F);
+    EXPECT_FLOAT_EQ(start.Unwrap().scrollOffset, 0.0F);
+    ASSERT_TRUE(start.Unwrap().auxiliaryRect.has_value());
+    for (const auto& item : start.Unwrap().itemRects) {
+        EXPECT_LE(item.max.y, start.Unwrap().auxiliaryRect->min.y);
+    }
+
+    desc.scrollOffset = std::numeric_limits<float>::max();
+    auto end = duct::editor_widgets::BuildDuctToolRailLayout(desc);
+    ASSERT_TRUE(end.IsOk()) << end.GetError().Message();
+    EXPECT_FLOAT_EQ(end.Unwrap().scrollOffset, end.Unwrap().maximumScrollOffset);
+    ASSERT_TRUE(end.Unwrap().auxiliaryRect.has_value());
+    for (const auto& item : end.Unwrap().itemRects) {
+        EXPECT_LE(item.max.y, end.Unwrap().auxiliaryRect->min.y);
+    }
 }
 
 TEST(DuctToolRailLayout, RejectsInvalidCapabilityMasks) {

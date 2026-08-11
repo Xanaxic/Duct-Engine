@@ -1,4 +1,4 @@
-#include "engine/ui/editor_surfaces/editor_toolbox_pane_surface.h"
+#include "engine/ui/editor_surfaces/editor_toolbox_surface.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -69,11 +69,11 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
 
 [[nodiscard]] auto IsValidRect(const dgui::DguiRect& rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
+           std::isfinite(rect.max.y) && rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
 }
 
 [[nodiscard]] auto ResolveShortcut(const dgui::DguiContext& context,
-                                   const EditorToolboxPaneDesc& desc)
+                                   const EditorToolboxSurfaceDesc& desc)
     -> Result<std::optional<EditorSceneTool>> {
     if (!desc.interactionEnabled || desc.input.textInputActive) {
         return Result<std::optional<EditorSceneTool>>::Ok(std::nullopt);
@@ -94,7 +94,7 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     return Result<std::optional<EditorSceneTool>>::Ok(std::nullopt);
 }
 
-[[nodiscard]] auto BuildToolRailStyle(const EditorToolboxPaneDesc& desc)
+[[nodiscard]] auto BuildToolRailStyle(const EditorToolboxSurfaceDesc& desc)
     -> editor_widgets::DuctToolRailStyle {
     return {
         .bodyFont = desc.fonts.body,
@@ -114,7 +114,7 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     };
 }
 
-[[nodiscard]] auto ToolRailRect(const EditorToolboxPaneDesc& desc) noexcept -> dgui::DguiRect {
+[[nodiscard]] auto ToolRailRect(const EditorToolboxSurfaceDesc& desc) noexcept -> dgui::DguiRect {
     if (!desc.model.contextDeckOpen) {
         return desc.contentRect;
     }
@@ -125,7 +125,7 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
                 .y = desc.contentRect.max.y}};
 }
 
-[[nodiscard]] auto ToolRailMetrics(const EditorToolboxPaneDesc& desc,
+[[nodiscard]] auto ToolRailMetrics(const EditorToolboxSurfaceDesc& desc,
                                    const dgui::DguiRect& railRect) noexcept
     -> editor_widgets::DuctToolRailMetrics {
     editor_widgets::DuctToolRailMetrics metrics{};
@@ -141,7 +141,8 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     return metrics;
 }
 
-[[nodiscard]] auto ContextDeckRect(const EditorToolboxPaneDesc& desc) noexcept -> dgui::DguiRect {
+[[nodiscard]] auto ContextDeckRect(const EditorToolboxSurfaceDesc& desc) noexcept
+    -> dgui::DguiRect {
     return {.min = {.x = desc.contentRect.min.x +
                          (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale,
                     .y = desc.contentRect.min.y},
@@ -150,7 +151,7 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
 
 } // namespace
 
-auto EditorToolboxPaneToolLabel(EditorSceneTool tool) -> Result<std::string_view> {
+auto EditorToolboxToolLabel(EditorSceneTool tool) -> Result<std::string_view> {
     const std::size_t index = EditorSceneToolIndex(tool);
     if (index >= kSceneTools.size()) {
         return Result<std::string_view>::Err(
@@ -159,7 +160,7 @@ auto EditorToolboxPaneToolLabel(EditorSceneTool tool) -> Result<std::string_view
     return Result<std::string_view>::Ok(kSceneTools[index].label);
 }
 
-auto ValidateEditorToolboxPane(const EditorToolboxPaneDesc& desc) -> Result<void> {
+auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void> {
     if (!IsValidRect(desc.contentRect) || !IsValidEditorSceneTool(desc.model.selectedTool) ||
         !desc.model.toolEnabled[EditorSceneToolIndex(desc.model.selectedTool)] ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
@@ -185,11 +186,17 @@ auto ValidateEditorToolboxPane(const EditorToolboxPaneDesc& desc) -> Result<void
     return Result<void>::Ok();
 }
 
-auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
-                           const dgui::DguiContext& dguiContext, const EditorToolboxPaneDesc& desc)
-    -> Result<EditorToolboxPaneResult> {
-    DUCT_TRY(ValidateEditorToolboxPane(desc));
-    EditorToolboxPaneResult result;
+auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
+                       const dgui::DguiContext& dguiContext, const EditorToolboxSurfaceDesc& desc)
+    -> Result<EditorToolboxSurfaceResult> {
+    DUCT_TRY(ValidateEditorToolbox(desc));
+    EditorToolboxSurfaceResult result{
+        .intents = {},
+        .nextToolRailScrollOffset = desc.toolRailScrollOffset,
+    };
+    if (desc.contentRect.Width() <= 0.0F || desc.contentRect.Height() <= 0.0F) {
+        return Result<EditorToolboxSurfaceResult>::Ok(std::move(result));
+    }
 
     EditorSceneTool effectiveTool = desc.model.selectedTool;
     DUCT_TRY_ASSIGN(auto shortcut, ResolveShortcut(dguiContext, desc));
@@ -212,16 +219,18 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
                 .activeIconRole = ui_theme::EditorIconRole::EditorContextDeck,
                 .active = desc.model.contextDeckOpen},
         .interactionEnabled = desc.interactionEnabled,
+        .scrollOffset = desc.toolRailScrollOffset,
         .scale = desc.uiScale,
         .metrics = ToolRailMetrics(desc, railRect),
         .style = BuildToolRailStyle(desc),
     };
     DUCT_TRY_ASSIGN(auto rail,
                     editor_widgets::DuctToolRail(dguiContext, canvas, foregroundCanvas, railDesc));
+    result.nextToolRailScrollOffset = rail.nextScrollOffset;
     if (rail.activatedIndex.has_value()) {
         const auto activated = EditorSceneToolFromIndex(*rail.activatedIndex);
         if (!activated.has_value()) {
-            return Result<EditorToolboxPaneResult>::Err(
+            return Result<EditorToolboxSurfaceResult>::Err(
                 ErrorCode::InvalidState, "Toolbox tool rail returned an invalid index",
                 ErrorSubsystem::Editor);
         }
@@ -264,7 +273,7 @@ auto DrawEditorToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroun
             result.intents.emplace_back(std::move(intent));
         }
     }
-    return Result<EditorToolboxPaneResult>::Ok(std::move(result));
+    return Result<EditorToolboxSurfaceResult>::Ok(std::move(result));
 }
 
 } // namespace duct::editor

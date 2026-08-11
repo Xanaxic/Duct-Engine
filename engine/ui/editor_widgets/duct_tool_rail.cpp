@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
@@ -21,7 +22,26 @@ namespace {
 
 [[nodiscard]] auto ValidateRect(const dgui::DguiRect& rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() > 0.0F && rect.Height() > 0.0F;
+           std::isfinite(rect.max.y) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
+}
+
+[[nodiscard]] auto Intersects(const dgui::DguiRect& first, const dgui::DguiRect& second) noexcept
+    -> bool {
+    return first.max.x > second.min.x && first.min.x < second.max.x && first.max.y > second.min.y &&
+           first.min.y < second.max.y;
+}
+
+[[nodiscard]] auto Contains(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept -> bool {
+    return point.x >= rect.min.x && point.x < rect.max.x && point.y >= rect.min.y &&
+           point.y < rect.max.y;
+}
+
+[[nodiscard]] auto Intersection(const dgui::DguiRect& rect, const dgui::DguiRect& bounds) noexcept
+    -> dgui::DguiRect {
+    return {
+        .min = {.x = std::max(rect.min.x, bounds.min.x), .y = std::max(rect.min.y, bounds.min.y)},
+        .max = {.x = std::min(rect.max.x, bounds.max.x), .y = std::min(rect.max.y, bounds.max.y)},
+    };
 }
 
 [[nodiscard]] auto ValidateMetrics(const DuctToolRailMetrics& metrics) -> Result<void> {
@@ -136,9 +156,10 @@ auto BuildDuctToolRailLayout(const DuctToolRailDesc& desc) -> Result<DuctToolRai
             ErrorCode::InvalidData, "DuctToolRail requires a stable ID", ErrorSubsystem::Editor);
     }
     if (!ValidateRect(desc.rect) || !std::isfinite(desc.scale) || desc.scale <= 0.0F ||
-        desc.scale > 8.0F) {
+        desc.scale > 8.0F || !std::isfinite(desc.scrollOffset) || desc.scrollOffset < 0.0F) {
         return Result<DuctToolRailLayout>::Err(
-            ErrorCode::InvalidData, "DuctToolRail requires finite geometry and scale in (0,8]",
+            ErrorCode::InvalidData,
+            "DuctToolRail requires finite non-reversed geometry, scale in (0,8], and scroll",
             ErrorSubsystem::Editor);
     }
     if (desc.items.empty() || desc.selectedIndex >= desc.items.size()) {
@@ -161,38 +182,69 @@ auto BuildDuctToolRailLayout(const DuctToolRailDesc& desc) -> Result<DuctToolRai
     DuctToolRailLayout layout{};
     layout.itemRects.reserve(desc.items.size());
     layout.separatorPositions.reserve(desc.items.size());
-    float y = desc.rect.min.y + Scale(desc.metrics.topInset, desc);
+    const float sideInset = Scale(desc.metrics.sideInset, desc);
+    const float buttonWidth = std::min(Scale(desc.metrics.buttonSize, desc),
+                                       std::max(0.0F, desc.rect.Width() - sideInset));
+    const float bottomLimit =
+        desc.auxiliary.has_value()
+            ? std::max(desc.rect.min.y,
+                       desc.rect.max.y - Scale(desc.metrics.auxiliaryBottomInset, desc))
+            : desc.rect.max.y;
+    if (desc.auxiliary.has_value() && buttonWidth > 0.0F && bottomLimit > desc.rect.min.y) {
+        const float auxiliaryMinY =
+            std::max(desc.rect.min.y, bottomLimit - Scale(desc.metrics.buttonSize, desc));
+        layout.auxiliaryRect = dgui::DguiRect{
+            .min = {.x = desc.rect.min.x + sideInset, .y = auxiliaryMinY},
+            .max = {.x = desc.rect.min.x + sideInset + buttonWidth, .y = bottomLimit},
+        };
+    }
+    const float contentLimit =
+        layout.auxiliaryRect.has_value() ? layout.auxiliaryRect->min.y : bottomLimit;
+    layout.mainContentRect = {
+        .min = desc.rect.min,
+        .max = {.x = desc.rect.max.x, .y = std::max(desc.rect.min.y, contentLimit)},
+    };
+
+    float naturalY = desc.rect.min.y + Scale(desc.metrics.topInset, desc);
+    for (const DuctToolRailItemDesc& item : desc.items) {
+        if (item.separatorBefore) {
+            naturalY += Scale(desc.metrics.separatorAdvance, desc);
+        }
+        naturalY += Scale(desc.metrics.itemPitch, desc);
+    }
+    const float naturalBottom =
+        naturalY - Scale(desc.metrics.itemPitch - desc.metrics.buttonSize, desc);
+    layout.maximumScrollOffset = std::max(0.0F, naturalBottom - contentLimit);
+    layout.scrollOffset = std::min(desc.scrollOffset, layout.maximumScrollOffset);
+    layout.mode = layout.mainContentRect.Width() <= 0.0F || layout.mainContentRect.Height() <= 0.0F
+                      ? DuctToolRailLayoutMode::Empty
+                  : layout.maximumScrollOffset > 0.0F ? DuctToolRailLayoutMode::Scrollable
+                                                      : DuctToolRailLayoutMode::Full;
+
+    float y = desc.rect.min.y + Scale(desc.metrics.topInset, desc) - layout.scrollOffset;
     for (const DuctToolRailItemDesc& item : desc.items) {
         if (item.separatorBefore) {
             layout.separatorPositions.push_back(y +
                                                 Scale(desc.metrics.separatorPositionOffset, desc));
             y += Scale(desc.metrics.separatorAdvance, desc);
         }
-        layout.itemRects.push_back(dgui::DguiRect{
-            .min = {.x = desc.rect.min.x + Scale(desc.metrics.sideInset, desc), .y = y},
-            .max = {.x = desc.rect.min.x +
-                         Scale(desc.metrics.sideInset + desc.metrics.buttonSize, desc),
+        const dgui::DguiRect itemRect{
+            .min = {.x = desc.rect.min.x + sideInset, .y = y},
+            .max = {.x = desc.rect.min.x + sideInset + buttonWidth,
                     .y = y + Scale(desc.metrics.buttonSize, desc)},
-        });
-        y += Scale(desc.metrics.itemPitch, desc);
-    }
-
-    const float bottomLimit = desc.rect.max.y - Scale(desc.metrics.auxiliaryBottomInset, desc);
-    if (desc.auxiliary.has_value()) {
-        layout.auxiliaryRect = dgui::DguiRect{
-            .min = {.x = desc.rect.min.x + Scale(desc.metrics.sideInset, desc),
-                    .y = bottomLimit - Scale(desc.metrics.buttonSize, desc)},
-            .max = {.x = desc.rect.min.x +
-                         Scale(desc.metrics.sideInset + desc.metrics.buttonSize, desc),
-                    .y = bottomLimit},
         };
-    }
-    const float contentLimit =
-        layout.auxiliaryRect.has_value() ? layout.auxiliaryRect->min.y : bottomLimit;
-    if (layout.itemRects.back().max.y > contentLimit) {
-        return Result<DuctToolRailLayout>::Err(
-            ErrorCode::InvalidData, "DuctToolRail items do not fit without overlapping actions",
-            ErrorSubsystem::Editor);
+        if (Intersects(itemRect, layout.mainContentRect)) {
+            layout.itemRects.push_back(Intersection(itemRect, layout.mainContentRect));
+        } else {
+            const dgui::DguiVec2 point{
+                .x = std::clamp(itemRect.min.x, layout.mainContentRect.min.x,
+                                layout.mainContentRect.max.x),
+                .y = std::clamp(itemRect.min.y, layout.mainContentRect.min.y,
+                                layout.mainContentRect.max.y),
+            };
+            layout.itemRects.push_back({.min = point, .max = point});
+        }
+        y += Scale(desc.metrics.itemPitch, desc);
     }
     return Result<DuctToolRailLayout>::Ok(std::move(layout));
 }
@@ -232,20 +284,62 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     if (layoutResult.IsErr()) {
         return Result<DuctToolRailResult>::Err(std::move(layoutResult).TakeError());
     }
-    const DuctToolRailLayout& layout = layoutResult.Unwrap();
+    DuctToolRailLayout layout = std::move(layoutResult).Unwrap();
+    DuctToolRailResult result{.nextScrollOffset = layout.scrollOffset};
+    if (layout.mode == DuctToolRailLayoutMode::Scrollable && desc.interactionEnabled) {
+        auto input = dgui::QueryInputState(context);
+        if (input.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(input).TakeError());
+        }
+        if (Contains(layout.mainContentRect, input.Unwrap().pointerPosition) &&
+            input.Unwrap().scrollDelta.y != 0.0F) {
+            result.nextScrollOffset =
+                std::clamp(layout.scrollOffset -
+                               input.Unwrap().scrollDelta.y * Scale(desc.metrics.itemPitch, desc),
+                           0.0F, layout.maximumScrollOffset);
+            DuctToolRailDesc scrolledDesc = desc;
+            scrolledDesc.scrollOffset = result.nextScrollOffset;
+            auto scrolledLayout = BuildDuctToolRailLayout(scrolledDesc);
+            if (scrolledLayout.IsErr()) {
+                return Result<DuctToolRailResult>::Err(std::move(scrolledLayout).TakeError());
+            }
+            layout = std::move(scrolledLayout).Unwrap();
+        }
+    }
 
     auto scopeResult = dgui::DguiIdScope::Begin(context, desc.id);
     if (scopeResult.IsErr()) {
         return Result<DuctToolRailResult>::Err(std::move(scopeResult).TakeError());
     }
     auto scope = std::move(scopeResult).Unwrap();
+    if (desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
+        auto ended = scope.End();
+        if (ended.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(ended).TakeError());
+        }
+        return Result<DuctToolRailResult>::Ok(result);
+    }
     auto railFill = canvas.AddRectFilled(desc.rect.min, desc.rect.max, desc.style.surface,
                                          Scale(desc.metrics.panelRounding, desc));
     if (railFill.IsErr()) {
         return Result<DuctToolRailResult>::Err(std::move(railFill).TakeError());
     }
 
+    std::optional<dgui::DguiCanvasClipScope> mainClip;
+    if (layout.mode != DuctToolRailLayoutMode::Empty) {
+        auto clip = canvas.BeginClipScope(
+            {.min = layout.mainContentRect.min, .max = layout.mainContentRect.max});
+        if (clip.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(clip).TakeError());
+        }
+        mainClip.emplace(std::move(clip).Unwrap());
+    }
+
     for (float position : layout.separatorPositions) {
+        if (layout.mode == DuctToolRailLayoutMode::Empty ||
+            position < layout.mainContentRect.min.y || position >= layout.mainContentRect.max.y) {
+            continue;
+        }
         auto divider = DrawDuctCompactDivider(
             canvas, DuctCompactDividerDesc{
                         .orientation = DuctCompactDividerOrientation::Horizontal,
@@ -259,13 +353,17 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
         }
     }
 
-    DuctToolRailResult result{};
     for (std::size_t index = 0; index < desc.items.size(); ++index) {
         const DuctToolRailItemDesc& item = desc.items[index];
         const dgui::DguiRect& button = layout.itemRects[index];
+        if (layout.mode == DuctToolRailLayoutMode::Empty ||
+            !Intersects(button, layout.mainContentRect)) {
+            continue;
+        }
+        const dgui::DguiRect hitRect = Intersection(button, layout.mainContentRect);
         const bool itemEnabled = desc.itemEnabled.empty() || desc.itemEnabled[index];
         auto interaction = canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .id = item.id, .rect = button, .disabled = !desc.interactionEnabled || !itemEnabled});
+            .id = item.id, .rect = hitRect, .disabled = !desc.interactionEnabled || !itemEnabled});
         if (interaction.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(interaction).TakeError());
         }
@@ -312,6 +410,13 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                    iconColor);
         if (icon.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(icon).TakeError());
+        }
+    }
+
+    if (mainClip.has_value()) {
+        auto ended = mainClip->End();
+        if (ended.IsErr()) {
+            return Result<DuctToolRailResult>::Err(std::move(ended).TakeError());
         }
     }
 

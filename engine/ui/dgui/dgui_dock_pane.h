@@ -1,7 +1,6 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/dgui/dgui_dock_constraints.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
@@ -27,13 +26,13 @@ enum class DguiDockPanePresentationState : std::uint8_t {
 struct DguiDockPaneDesc {
     DguiDockHostId host;
     DguiDockPaneId id;
-    std::optional<DguiDockSemanticNodeId> semanticNode;
+    std::optional<DguiDockSemanticNodeId> semanticNode{};
     std::string_view title;
     std::string_view stableWindowId;
-    std::optional<ui_theme::EditorIconRole> iconRole;
+    std::optional<ui_theme::EditorIconRole> iconRole{};
     DguiDockPaneScrollOwner scrollOwner = DguiDockPaneScrollOwner::NativeWindow;
-    bool iconOnlyWhenDocked = false;
     bool floatingCloseButton = false;
+    bool requestFocus = false;
     bool* open = nullptr;
 };
 
@@ -46,8 +45,8 @@ struct DguiDockPaneResult {
     bool rawFloating = false;
     bool tabPressed = false;
     bool closeRequested = false;
-    DguiRect contentRect;
-    DguiPlatformViewportId platformViewport;
+    DguiRect contentRect{};
+    DguiPlatformViewportId platformViewport{};
     float dpiScale = 1.0F;
 };
 

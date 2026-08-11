@@ -7,7 +7,6 @@ if ("docking-experimental" IN_LIST FEATURES)
         REF "v${VERSION}-docking"
         SHA512 927ecf72f00a228e0899d5b8008575b44748c49b083b9425b5f2a6b4490a9900eae111afad23f2bf0a1c9c62cf1fea80c903eb3076d7e7ea901a5625f09df78e
         HEAD_REF docking
-        PATCHES docked-window-size-constraints.patch
     )
 else()
     vcpkg_from_github(

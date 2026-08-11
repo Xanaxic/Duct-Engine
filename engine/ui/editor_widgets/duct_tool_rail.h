@@ -91,21 +91,33 @@ struct DuctToolRailDesc {
     std::size_t selectedIndex = 0;
     std::optional<DuctToolRailAuxiliaryDesc> auxiliary{};
     bool interactionEnabled = true;
+    float scrollOffset = 0.0F;
     float scale = 1.0F;
     DuctToolRailMetrics metrics{};
     DuctToolRailStyle style{};
 };
 
+enum class DuctToolRailLayoutMode : std::uint8_t {
+    Full,
+    Scrollable,
+    Empty,
+};
+
 struct DuctToolRailLayout {
+    DuctToolRailLayoutMode mode = DuctToolRailLayoutMode::Empty;
+    dgui::DguiRect mainContentRect{};
     std::vector<dgui::DguiRect> itemRects{};
     std::vector<float> separatorPositions{};
     std::optional<dgui::DguiRect> auxiliaryRect{};
+    float scrollOffset = 0.0F;
+    float maximumScrollOffset = 0.0F;
 };
 
 struct DuctToolRailResult {
     std::optional<std::size_t> activatedIndex{};
     std::optional<std::size_t> hoveredIndex{};
     bool auxiliaryPressed = false;
+    float nextScrollOffset = 0.0F;
 };
 
 [[nodiscard]] auto BuildDuctToolRailLayout(const DuctToolRailDesc& desc)

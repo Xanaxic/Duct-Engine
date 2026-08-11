@@ -15,7 +15,7 @@ namespace {
 
 [[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
+           std::isfinite(rect.max.y) && rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
 }
 
 [[nodiscard]] auto ValidateMetrics(const DuctDockEmptyStateMetrics& metrics) -> Result<void> {
@@ -113,9 +113,8 @@ auto BuildDuctDockEmptyStateLayout(const DuctDockEmptyStateDesc& desc)
                                 desc.metrics.actionHeight;
     if (desc.centralRect.Width() < desc.metrics.contentWidth ||
         desc.centralRect.Height() < contentHeight) {
-        return Result<DuctDockEmptyStateLayout>::Err(
-            ErrorCode::InvalidData, "Duct dock central node is too small for its empty state",
-            ErrorSubsystem::Editor);
+        return Result<DuctDockEmptyStateLayout>::Ok(
+            {.centralRect = desc.centralRect, .contentBounds = desc.centralRect});
     }
 
     const float centerX = (desc.centralRect.min.x + desc.centralRect.max.x) * 0.5F;
@@ -164,6 +163,9 @@ auto DrawDuctDockEmptyState(dgui::DguiCanvas& canvas, const DuctDockEmptyStateDe
             ErrorSubsystem::Editor);
     }
     const DuctDockEmptyStateLayout layout = layoutResult.Unwrap();
+    if (layout.actionRect.Width() <= 0.0F || layout.actionRect.Height() <= 0.0F) {
+        return Result<DuctDockEmptyStateResult>::Ok({.layout = layout});
+    }
 
     auto clipResult = canvas.BeginClipScope({
         .min = layout.centralRect.min,

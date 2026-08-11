@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -22,7 +23,8 @@ namespace {
 }
 
 [[nodiscard]] auto IsFiniteNonEmpty(dgui::DguiRect rect) noexcept -> bool {
-    return IsFinite(rect.min) && IsFinite(rect.max) && rect.Width() > 0.0F && rect.Height() > 0.0F;
+    return IsFinite(rect.min) && IsFinite(rect.max) && rect.Width() >= 0.0F &&
+           rect.Height() >= 0.0F;
 }
 
 [[nodiscard]] auto Contains(dgui::DguiRect rect, dgui::DguiVec2 point) noexcept -> bool {
@@ -78,11 +80,6 @@ namespace {
     if (metrics.IsErr()) {
         return metrics;
     }
-    if (desc.rect.Height() < Scale(desc.metrics.height, desc)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Duct workspace tab strip height does not fit its metrics",
-                                 ErrorSubsystem::Editor);
-    }
     std::unordered_set<std::uint64_t> ids;
     for (const auto& tab : desc.tabs) {
         if (!tab.id.IsValid() || tab.label.empty() || !ids.insert(tab.id.value).second) {
@@ -137,7 +134,7 @@ auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
     }
 
     DuctWorkspaceTabStripLayout layout{.stripRect = desc.rect};
-    if (desc.tabs.empty()) {
+    if (desc.tabs.empty() || desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
         return Result<DuctWorkspaceTabStripLayout>::Ok(std::move(layout));
     }
 
@@ -151,10 +148,10 @@ auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
     float tabsWidth = desc.rect.Width();
     if (overflow) {
         if (desc.rect.Width() < minimumWidth + overflowWidth) {
-            return Result<DuctWorkspaceTabStripLayout>::Err(
-                ErrorCode::InvalidData,
-                "Workspace tab strip cannot fit one tab and its overflow affordance",
-                ErrorSubsystem::Editor);
+            layout.overflowedIndices.resize(tabCount);
+            std::iota(layout.overflowedIndices.begin(), layout.overflowedIndices.end(), 0U);
+            layout.overflowButtonRect = desc.rect;
+            return Result<DuctWorkspaceTabStripLayout>::Ok(std::move(layout));
         }
         tabsWidth = desc.rect.Width() - overflowWidth;
         visibleCount = std::max<std::size_t>(
@@ -289,6 +286,9 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
         return Result<DuctWorkspaceTabStripResult>::Err(
             ErrorCode::InvalidData, "Duct workspace tab strip requires the UI font",
             ErrorSubsystem::Editor);
+    }
+    if (result.layout.stripRect.Width() <= 0.0F || result.layout.stripRect.Height() <= 0.0F) {
+        return Result<DuctWorkspaceTabStripResult>::Ok(std::move(result));
     }
 
     auto stripFill = canvas.AddRectFilled(result.layout.stripRect.min, result.layout.stripRect.max,

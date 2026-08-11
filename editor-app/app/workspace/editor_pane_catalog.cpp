@@ -3,8 +3,8 @@
 #include "engine/core/error/error_code.h"
 
 #include <algorithm>
-#include <cmath>
 #include <initializer_list>
+#include <ranges>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -22,21 +22,7 @@ template <typename T> [[nodiscard]] auto InvalidData(std::string message) -> Res
 }
 
 [[nodiscard]] constexpr auto IsValid(EditorPaneKind kind) noexcept -> bool {
-    return kind >= EditorPaneKind::Toolbox && kind <= EditorPaneKind::FrameInspector;
-}
-
-[[nodiscard]] auto IsValid(EditorPaneExtent extent) noexcept -> bool {
-    return std::isfinite(extent.width) && std::isfinite(extent.height) && extent.width > 0.0F &&
-           extent.height > 0.0F;
-}
-
-[[nodiscard]] auto IsValid(const EditorPaneMaximumExtent& maximum,
-                           EditorPaneExtent preferred) noexcept -> bool {
-    const auto validAxis = [](const std::optional<float>& value, float preferredValue) {
-        return !value.has_value() ||
-               (std::isfinite(*value) && *value > 0.0F && *value >= preferredValue);
-    };
-    return validAxis(maximum.width, preferred.width) && validAxis(maximum.height, preferred.height);
+    return kind >= EditorPaneKind::SceneViewport && kind <= EditorPaneKind::FrameInspector;
 }
 
 [[nodiscard]] auto Placement(EditorWorkspaceKind workspace, dgui::DguiDockSemanticNodeId node,
@@ -45,108 +31,88 @@ template <typename T> [[nodiscard]] auto InvalidData(std::string message) -> Res
 }
 
 [[nodiscard]] auto
-Definition(EditorPaneKind kind, std::string stableName, std::string title,
-           ui_theme::EditorIconRole icon, EditorPaneExtent minimum, EditorPaneExtent preferred,
+Definition(EditorPaneKind kind, EditorDockRegion region, std::string stableName, std::string title,
+           ui_theme::EditorIconRole icon,
            std::initializer_list<EditorPanePresetPlacement> placements,
-           EditorPaneMultiplicity multiplicity = EditorPaneMultiplicity::SinglePerWorkspace)
-    -> EditorPaneDefinition {
+           EditorPaneMultiplicity multiplicity = EditorPaneMultiplicity::SinglePerWorkspace,
+           bool canClose = true) -> EditorPaneDefinition {
     return {
         .kind = kind,
         .stableName = std::move(stableName),
         .title = std::move(title),
         .icon = icon,
+        .region = region,
         .multiplicity = multiplicity,
-        .canClose = true,
-        .canDock = true,
-        .canFloat = true,
-        .minimumExtent = minimum,
-        .preferredExtent = preferred,
-        .maximumExtent = {},
+        .canClose = canClose,
+        .canFloat = false,
         .presetPlacements = {placements.begin(), placements.end()},
         .returnAnchorPolicy = EditorPaneReturnAnchorPolicy::PreviousDockOrPreset,
     };
 }
 
-[[nodiscard]] auto WithMaximumWidth(EditorPaneDefinition definition, float maximumWidth)
-    -> EditorPaneDefinition {
-    definition.maximumExtent.width = maximumWidth;
-    return definition;
-}
-
 [[nodiscard]] auto BuiltInDefinitions() -> std::vector<EditorPaneDefinition> {
+    using enum EditorDockRegion;
     using enum EditorPaneKind;
     using enum EditorWorkspaceKind;
     using ui_theme::EditorIconRole;
     return {
-        Definition(Toolbox, "workspace.toolbox", "Toolbox", EditorIconRole::EditorSelect,
-                   {40.0F, 240.0F}, {263.0F, 720.0F},
-                   {Placement(Scene, scene_preset_nodes::Toolbox),
-                    Placement(Materials, materials_preset_nodes::Toolbox),
-                    Placement(Animation, animation_preset_nodes::Toolbox),
-                    Placement(Profiler, profiler_preset_nodes::Toolbox)}),
-        Definition(SceneViewport, "scene.viewport", "Scene Viewport", EditorIconRole::EditorScene,
-                   {480.0F, 270.0F}, {1280.0F, 720.0F},
-                   {Placement(Scene, scene_preset_nodes::Documents)},
-                   EditorPaneMultiplicity::MultiplePerWorkspace),
-        WithMaximumWidth(Definition(Hierarchy, "scene.hierarchy", "Hierarchy",
-                                    EditorIconRole::EditorCollection, {334.0F, 180.0F},
-                                    {334.0F, 360.0F},
-                                    {Placement(Scene, scene_preset_nodes::Hierarchy)}),
-                         520.0F),
-        WithMaximumWidth(Definition(Inspector, "scene.inspector", "Inspector",
-                                    EditorIconRole::EditorPanel, {334.0F, 240.0F}, {334.0F, 720.0F},
-                                    {Placement(Scene, scene_preset_nodes::Inspector)}),
-                         520.0F),
-        Definition(AssetBrowser, "scene.asset_browser", "Asset Browser",
-                   EditorIconRole::EditorAssetBrowser, {420.0F, 260.0F}, {900.0F, 420.0F},
-                   {Placement(Scene, scene_preset_nodes::Bottom, 0)}),
-        Definition(Console, "scene.console", "Console", EditorIconRole::EditorConsole,
-                   {320.0F, 160.0F}, {900.0F, 300.0F},
-                   {Placement(Scene, scene_preset_nodes::Bottom, 1)}),
-        Definition(OutputLog, "scene.output_log", "Output Log", EditorIconRole::EditorOutput,
-                   {320.0F, 160.0F}, {900.0F, 300.0F},
-                   {Placement(Scene, scene_preset_nodes::Bottom, 2)}),
-        Definition(MaterialGraph, "materials.graph", "Material Graph",
-                   EditorIconRole::EditorMaterials, {480.0F, 300.0F}, {960.0F, 720.0F},
+        Definition(SceneViewport, Documents, "scene.viewport", "Scene Viewport",
+                   EditorIconRole::EditorScene, {Placement(Scene, scene_preset_nodes::Documents)},
+                   EditorPaneMultiplicity::MultiplePerWorkspace, false),
+        Definition(Hierarchy, Panels, "scene.hierarchy", "Hierarchy",
+                   EditorIconRole::EditorCollection,
+                   {Placement(Scene, scene_preset_nodes::Hierarchy)}),
+        Definition(Inspector, Panels, "scene.inspector", "Inspector", EditorIconRole::EditorPanel,
+                   {Placement(Scene, scene_preset_nodes::Inspector)}),
+        Definition(AssetBrowser, Utilities, "scene.asset_browser", "Asset Browser",
+                   EditorIconRole::EditorAssetBrowser,
+                   {Placement(Scene, scene_preset_nodes::Utilities, 0)}),
+        Definition(Console, Utilities, "scene.console", "Console", EditorIconRole::EditorConsole,
+                   {Placement(Scene, scene_preset_nodes::Utilities, 1)}),
+        Definition(OutputLog, Utilities, "scene.output_log", "Output Log",
+                   EditorIconRole::EditorOutput,
+                   {Placement(Scene, scene_preset_nodes::Utilities, 2)}),
+        Definition(MaterialGraph, Documents, "materials.graph", "Material Graph",
+                   EditorIconRole::EditorMaterials,
                    {Placement(Materials, materials_preset_nodes::Documents, 0)}),
-        Definition(MaterialPreview, "materials.preview", "Material Preview",
-                   EditorIconRole::EditorView, {280.0F, 240.0F}, {420.0F, 420.0F},
+        Definition(MaterialPreview, Documents, "materials.preview", "Material Preview",
+                   EditorIconRole::EditorView,
                    {Placement(Materials, materials_preset_nodes::Documents, 1)}),
-        Definition(MaterialParameters, "materials.parameters", "Material Parameters",
-                   EditorIconRole::EditorMaterialTool, {280.0F, 240.0F}, {360.0F, 540.0F},
+        Definition(MaterialParameters, Panels, "materials.parameters", "Material Parameters",
+                   EditorIconRole::EditorMaterialTool,
                    {Placement(Materials, materials_preset_nodes::Parameters)}),
-        Definition(MaterialNodeInspector, "materials.node_inspector", "Node Inspector",
-                   EditorIconRole::EditorPanel, {280.0F, 240.0F}, {360.0F, 540.0F},
+        Definition(MaterialNodeInspector, Panels, "materials.node_inspector", "Node Inspector",
+                   EditorIconRole::EditorPanel,
                    {Placement(Materials, materials_preset_nodes::Inspector)}),
-        Definition(MaterialAssetPicker, "materials.asset_picker", "Material Assets",
-                   EditorIconRole::EditorAssetBrowser, {320.0F, 160.0F}, {640.0F, 280.0F},
-                   {Placement(Materials, materials_preset_nodes::Bottom)}),
-        Definition(RigPreview, "animation.rig_preview", "Rig Preview",
-                   EditorIconRole::EditorAnimation, {420.0F, 280.0F}, {900.0F, 640.0F},
+        Definition(MaterialAssetPicker, Utilities, "materials.asset_picker", "Material Assets",
+                   EditorIconRole::EditorAssetBrowser,
+                   {Placement(Materials, materials_preset_nodes::Utilities)}),
+        Definition(RigPreview, Documents, "animation.rig_preview", "Rig Preview",
+                   EditorIconRole::EditorAnimation,
                    {Placement(Animation, animation_preset_nodes::RigPreview)}),
-        Definition(TrackList, "animation.track_list", "Track List", EditorIconRole::EditorPanel,
-                   {240.0F, 220.0F}, {320.0F, 520.0F},
+        Definition(TrackList, Panels, "animation.track_list", "Track List",
+                   EditorIconRole::EditorPanel,
                    {Placement(Animation, animation_preset_nodes::Tracks)}),
-        Definition(Timeline, "animation.timeline", "Timeline", EditorIconRole::EditorAnimation,
-                   {420.0F, 180.0F}, {900.0F, 320.0F},
+        Definition(Timeline, Documents, "animation.timeline", "Timeline",
+                   EditorIconRole::EditorAnimation,
                    {Placement(Animation, animation_preset_nodes::TimelineDocuments, 0)}),
-        Definition(CurveEditor, "animation.curve_editor", "Curve Editor",
-                   EditorIconRole::EditorAnimation, {420.0F, 220.0F}, {900.0F, 420.0F},
+        Definition(CurveEditor, Documents, "animation.curve_editor", "Curve Editor",
+                   EditorIconRole::EditorAnimation,
                    {Placement(Animation, animation_preset_nodes::TimelineDocuments, 1)}),
-        Definition(KeyInspector, "animation.key_inspector", "Key Inspector",
-                   EditorIconRole::EditorPanel, {260.0F, 240.0F}, {334.0F, 520.0F},
+        Definition(KeyInspector, Panels, "animation.key_inspector", "Key Inspector",
+                   EditorIconRole::EditorPanel,
                    {Placement(Animation, animation_preset_nodes::Inspector)}),
-        Definition(FrameGraph, "profiler.frame_graph", "Frame Graph",
-                   EditorIconRole::EditorProfiler, {420.0F, 220.0F}, {900.0F, 420.0F},
+        Definition(FrameGraph, Documents, "profiler.frame_graph", "Frame Graph",
+                   EditorIconRole::EditorProfiler,
                    {Placement(Profiler, profiler_preset_nodes::FrameGraph)}),
-        Definition(ThreadTimeline, "profiler.thread_timeline", "Thread Timeline",
-                   EditorIconRole::EditorProfiler, {420.0F, 220.0F}, {900.0F, 420.0F},
+        Definition(ThreadTimeline, Documents, "profiler.thread_timeline", "Thread Timeline",
+                   EditorIconRole::EditorProfiler,
                    {Placement(Profiler, profiler_preset_nodes::ThreadTimeline)}),
-        Definition(Hotspots, "profiler.hotspots", "Hotspots", EditorIconRole::EditorProfiler,
-                   {320.0F, 220.0F}, {520.0F, 520.0F},
+        Definition(Hotspots, Panels, "profiler.hotspots", "Hotspots",
+                   EditorIconRole::EditorProfiler,
                    {Placement(Profiler, profiler_preset_nodes::Hotspots)}),
-        Definition(FrameInspector, "profiler.frame_inspector", "Frame Inspector",
-                   EditorIconRole::EditorPanel, {280.0F, 240.0F}, {360.0F, 520.0F},
+        Definition(FrameInspector, Panels, "profiler.frame_inspector", "Frame Inspector",
+                   EditorIconRole::EditorPanel,
                    {Placement(Profiler, profiler_preset_nodes::Inspector)}),
     };
 }
@@ -161,16 +127,13 @@ auto EditorPaneCatalog::Create(std::vector<EditorPaneDefinition> definitions)
     std::unordered_set<EditorPaneKind> kinds;
     std::unordered_set<std::string> stableNames;
     for (const auto& definition : definitions) {
-        if (!IsValid(definition.kind) || definition.stableName.empty() ||
-            definition.title.empty() || !kinds.insert(definition.kind).second ||
+        if (!IsValid(definition.kind) || !IsValidEditorDockRegion(definition.region) ||
+            definition.stableName.empty() || definition.title.empty() ||
+            !kinds.insert(definition.kind).second ||
             !stableNames.insert(definition.stableName).second ||
-            !IsValid(definition.minimumExtent) || !IsValid(definition.preferredExtent) ||
-            !IsValid(definition.maximumExtent, definition.preferredExtent) ||
-            definition.minimumExtent.width > definition.preferredExtent.width ||
-            definition.minimumExtent.height > definition.preferredExtent.height ||
-            definition.presetPlacements.empty() || (!definition.canDock && definition.canFloat)) {
+            definition.presetPlacements.empty()) {
             return InvalidData<EditorPaneCatalog>(
-                "Editor pane definitions require unique identity and valid policies");
+                "Editor pane definitions require unique identity and valid region policies");
         }
         std::unordered_set<EditorWorkspaceKind> workspaces;
         for (const auto& placement : definition.presetPlacements) {

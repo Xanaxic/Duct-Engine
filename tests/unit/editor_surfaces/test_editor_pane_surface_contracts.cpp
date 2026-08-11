@@ -1,5 +1,5 @@
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
-#include "engine/ui/editor_surfaces/editor_toolbox_pane_surface.h"
+#include "engine/ui/editor_surfaces/editor_toolbox_surface.h"
 
 #include <gtest/gtest.h>
 
@@ -37,31 +37,31 @@ constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,12
 }
 
 TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
-    EditorToolboxPaneDesc desc{
+    EditorToolboxSurfaceDesc desc{
         .contentRect = {{0.0F, 0.0F}, {263.0F, 700.0F}},
         .model = {.selectedTool = EditorSceneTool::Select,
                   .contextDeckOpen = true,
                   .contextDecks = ContextDecks()},
     };
-    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
 
     desc.model.contextDeckOpen = false;
     desc.contentRect.max.x = 33.0F;
-    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
 
     desc.contentRect.max.x = 32.5F;
-    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
 
     desc.contentRect.max.x = 31.9F;
-    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
 
     // An expanded deck can be requested before native docking has materialized its preferred
     // width. The draw path keeps the rail and skips deck controls until this minimum is reached.
     desc.model.contextDeckOpen = true;
-    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsOk());
+    EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
 
     desc.metrics.minimumContextDeckWidth = 0.0F;
-    EXPECT_TRUE(ValidateEditorToolboxPane(desc).IsErr());
+    EXPECT_TRUE(ValidateEditorToolbox(desc).IsErr());
 }
 
 TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect) {

@@ -26,20 +26,26 @@ struct EditorPersistedWindowPlacement {
 struct EditorWindowHostRecord {
     EditorWindowHostId id;
     EditorWindowHostKind kind = EditorWindowHostKind::PrimaryEditor;
-    std::string stableId;
-    std::optional<dgui::DguiDockHostId> dockHost;
+    std::string stableId{};
+    std::optional<dgui::DguiDockHostId> dockHost{};
+    std::string dockHostStableId{};
+    std::optional<EditorPersistedWindowPlacement> placement{};
+};
+
+struct EditorWorkspaceDockRegionRecord {
+    EditorDockRegion region = EditorDockRegion::Documents;
+    dgui::DguiDockHostId dockHost;
     std::string dockHostStableId;
-    std::optional<EditorPersistedWindowPlacement> placement;
+    std::string presetId;
 };
 
 struct EditorWorkspaceRecord {
     EditorWorkspaceInstanceId id;
     EditorWorkspaceKind kind = EditorWorkspaceKind::Scene;
-    std::string stableId;
-    dgui::DguiDockHostId dockHost;
-    std::string dockHostStableId;
-    std::string presetId;
-    std::optional<editor_framework::EditorDocumentId> documentBinding;
+    std::string stableId{};
+    std::vector<EditorWorkspaceDockRegionRecord> dockRegions{};
+    EditorWorkspaceShellState shellState{};
+    std::optional<editor_framework::EditorDocumentId> documentBinding{};
 };
 
 struct EditorPaneRecord {
@@ -47,8 +53,8 @@ struct EditorPaneRecord {
     EditorPaneInstanceState state;
 };
 
-struct EditorWorkspaceLayoutDocumentV1 {
-    static constexpr std::uint32_t kSchemaVersion = 1;
+struct EditorWorkspaceLayoutDocument {
+    static constexpr std::uint32_t kSchemaVersion = 2;
 
     std::uint32_t schemaVersion = kSchemaVersion;
     std::vector<EditorWindowHostRecord> hosts;
@@ -61,14 +67,15 @@ struct EditorWorkspaceLayoutDocumentV1 {
 
 struct EditorDockHostLayoutRecord {
     dgui::DguiDockHostId dockHost;
-    dgui::DguiScopedDockLayoutBlob blob;
+    std::optional<dgui::DguiScopedDockLayoutBlob> blob{};
 };
 
 struct EditorWorkspaceLayoutBundle {
     /// Owning generation-boundary snapshot. It contains no borrowed DGUI/native state and remains
     /// valid while the previous UI generation is drained and destroyed.
-    EditorWorkspaceLayoutDocumentV1 product;
-    std::vector<EditorDockHostLayoutRecord> dockHosts;
+    EditorWorkspaceLayoutDocument product;
+    std::vector<EditorDockHostLayoutRecord> dockHosts{};
+    std::vector<std::string> diagnostics{};
 };
 
 struct EditorDockHostCaptureSource {
@@ -84,14 +91,14 @@ enum class EditorDockHostRestoreMode : std::uint8_t {
 struct EditorDockHostRestoreDecision {
     dgui::DguiDockHostId dockHost;
     EditorDockHostRestoreMode mode = EditorDockHostRestoreMode::DeterministicPreset;
-    std::optional<dgui::DguiScopedDockLayoutBlob> blob;
-    std::string diagnostic;
+    std::optional<dgui::DguiScopedDockLayoutBlob> blob{};
+    std::string diagnostic{};
 };
 
 struct EditorWorkspaceLayoutRestorePlan {
-    EditorWorkspaceLayoutDocumentV1 product;
-    std::vector<EditorDockHostRestoreDecision> dockHosts;
-    std::vector<std::string> diagnostics;
+    EditorWorkspaceLayoutDocument product;
+    std::vector<EditorDockHostRestoreDecision> dockHosts{};
+    std::vector<std::string> diagnostics{};
 };
 
 struct EditorResolvedWindowPlacement {
@@ -99,15 +106,15 @@ struct EditorResolvedWindowPlacement {
     platform::DisplayId display;
     float dpiScale = 1.0F;
     bool recovered = false;
-    std::string diagnostic;
+    std::string diagnostic{};
 };
 
 [[nodiscard]] auto
-ValidateEditorWorkspaceLayoutDocument(const EditorWorkspaceLayoutDocumentV1& document)
+ValidateEditorWorkspaceLayoutDocument(const EditorWorkspaceLayoutDocument& document)
     -> Result<void>;
 
 [[nodiscard]] auto
-CaptureEditorWorkspaceLayout(EditorWorkspaceLayoutDocumentV1 product,
+CaptureEditorWorkspaceLayout(EditorWorkspaceLayoutDocument product,
                              std::span<const EditorDockHostCaptureSource> dockHosts)
     -> Result<EditorWorkspaceLayoutBundle>;
 

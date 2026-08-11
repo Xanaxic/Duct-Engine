@@ -67,7 +67,7 @@ auto EditorProductToolName(EditorSceneTool tool) -> Result<std::string_view> {
 }
 
 auto ProjectEditorSceneControls(EditorProductFrameView frame,
-                                const EditorSceneControlsUiState& state)
+                                const EditorWorkspaceShellState& shellState)
     -> Result<EditorSceneControlsProjection> {
     if (frame.frameSerial == 0 || frame.activeToolName.empty()) {
         return Result<EditorSceneControlsProjection>::Err(
@@ -82,7 +82,7 @@ auto ProjectEditorSceneControls(EditorProductFrameView frame,
     EditorSceneControlsProjection projection;
     projection.toolbox = {
         .selectedTool = selectedTool.Unwrap(),
-        .contextDeckOpen = state.contextDeckOpen,
+        .contextDeckOpen = shellState.contextDeckOpen,
         .toolEnabled = {true, true, true, true, false, false, false},
         .contextDeckControlsEnabled = false,
         .contextDecks = BuildContextDecks(),

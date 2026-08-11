@@ -429,7 +429,7 @@ TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissInten
     };
     struct FrameOutcome {
         duct::editor::ProjectManagerSurfaceResult surface;
-        std::optional<duct::dgui::DguiRect> observedTarget;
+        std::optional<duct::dgui::DguiRect> observedTarget{};
     };
     const auto drawFrame = [&](bool observeTarget) -> duct::Result<FrameOutcome> {
         duct::dgui::test::ImGuiWindowScope window{"project manager feedback dismiss", kCanvasWidth,

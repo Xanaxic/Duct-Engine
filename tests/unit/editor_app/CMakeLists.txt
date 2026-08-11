@@ -287,7 +287,9 @@ duct_add_gtest(duct_test_editor_workspace_runtime
 )
 
 duct_add_gtest(duct_test_editor_pane_runtime
-    SOURCES test_editor_pane_runtime.cpp
+    SOURCES
+        test_editor_pane_runtime.cpp
+        test_editor_scene_workspace_docking.cpp
     LIBS
         duct_editor_app
         duct_core
@@ -297,7 +299,7 @@ duct_add_gtest(duct_test_editor_pane_runtime
 duct_add_gtest(duct_test_editor_workspace_presets
     SOURCES
         test_editor_workspace_presets.cpp
-        test_editor_dock_constraints_fuzz.cpp
+        test_editor_workspace_shell_layout.cpp
     LIBS
         duct_editor_app
         duct_core

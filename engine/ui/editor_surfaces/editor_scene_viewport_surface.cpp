@@ -30,9 +30,9 @@ struct DrawContext {
     EditorSceneViewportResult result;
 };
 
-[[nodiscard]] auto IsFiniteNonEmpty(const dgui::DguiRect& rect) noexcept -> bool {
+[[nodiscard]] auto IsFiniteNonReversed(const dgui::DguiRect& rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() > 0.0F && rect.Height() > 0.0F;
+           std::isfinite(rect.max.y) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
 [[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
@@ -203,7 +203,7 @@ struct DrawContext {
                           .width = Scaled(context, 12.0F),
                           .height = Scaled(context, 12.0F)},
                          !context.desc.model.layoutControlEnabled ? context.desc.style.textMuted
-                         : layoutInteraction.hovered              ? context.desc.style.text
+                         : layoutInteraction.hovered ? context.desc.style.text
                                                      : context.desc.style.textSecondary));
     const std::string_view label = quad ? "Quad" : "Single";
     DUCT_TRY_ASSIGN(auto labelSize, Measure(context, label));
@@ -212,7 +212,7 @@ struct DrawContext {
                           .y = layoutButton.y + (Scaled(context, 18.0F) - labelSize.y) * 0.5F},
                          label,
                          !context.desc.model.layoutControlEnabled ? context.desc.style.textMuted
-                         : layoutInteraction.hovered              ? context.desc.style.text
+                         : layoutInteraction.hovered ? context.desc.style.text
                                                      : context.desc.style.textSecondary));
 
     const Rect panelButton{
@@ -326,7 +326,7 @@ auto ValidateEditorSceneViewportModel(const EditorSceneViewportModel& model) -> 
 }
 
 auto ValidateEditorSceneViewportLayout(const EditorSceneViewportLayout& layout) -> Result<void> {
-    if (!IsFiniteNonEmpty(layout.viewport) || !std::isfinite(layout.occludedBottom) ||
+    if (!IsFiniteNonReversed(layout.viewport) || !std::isfinite(layout.occludedBottom) ||
         layout.occludedBottom < layout.viewport.min.y ||
         layout.occludedBottom > layout.viewport.max.y) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -334,7 +334,7 @@ auto ValidateEditorSceneViewportLayout(const EditorSceneViewportLayout& layout) 
                                  ErrorSubsystem::Editor);
     }
     for (std::size_t index = 0; index < layout.cells.size(); ++index) {
-        if (!IsFiniteNonEmpty(layout.cells[index]) ||
+        if (!IsFiniteNonReversed(layout.cells[index]) ||
             !Contains(layout.viewport, layout.cells[index])) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Scene Viewport cell layout is invalid",
@@ -363,8 +363,13 @@ auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewport
             ErrorSubsystem::Editor);
     }
 
-    DrawContext context{.canvas = canvas, .desc = desc};
+    DrawContext context{.canvas = canvas, .desc = desc, .result = {}};
     const Rect viewport = ToRect(desc.layout.viewport);
+    if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
+        return Result<EditorSceneViewportResult>::Ok({});
+    }
+    DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope({.min = desc.layout.viewport.min,
+                                                      .max = desc.layout.viewport.max}));
     DUCT_TRY(canvas.AddRectFilled(Min(viewport), Max(viewport), desc.style.canvas,
                                   Scaled(context, kPanelRounding)));
 
@@ -410,6 +415,7 @@ auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewport
 
     DUCT_TRY(DrawTransport(context, viewport));
     DUCT_TRY(DrawLayoutControls(context, viewport));
+    DUCT_TRY(clip.End());
     return Result<EditorSceneViewportResult>::Ok(std::move(context.result));
 }
 

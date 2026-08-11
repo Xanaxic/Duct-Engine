@@ -1,7 +1,6 @@
 #include "engine/ui/dgui/dgui_dock_topology.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/dgui/dgui_dock_constraints.h"
 
 #include <algorithm>
 #include <cmath>
@@ -128,10 +127,6 @@ auto ValidateDguiDockTopology(const DguiDockTopologySnapshot& snapshot) -> Resul
         if (!nodes.emplace(node.id, &node).second) {
             return InvalidTopology<void>("DGUI dock semantic node IDs must be unique");
         }
-        auto validConstraints = ValidateDguiDockNodeSizeConstraints(node.sizeConstraints);
-        if (validConstraints.IsErr()) {
-            return Result<void>::Err(std::move(validConstraints).TakeError());
-        }
         if (const auto* split = std::get_if<DguiDockSplitNode>(&node.content)) {
             if (!split->firstChild.IsValid() || !split->secondChild.IsValid() ||
                 split->firstChild == split->secondChild) {
@@ -178,10 +173,6 @@ auto ValidateDguiDockTopology(const DguiDockTopologySnapshot& snapshot) -> Resul
         }
         if (!panes.emplace(pane.id, &pane).second) {
             return InvalidTopology<void>("DGUI dock pane IDs must be unique");
-        }
-        auto validConstraints = ValidateDguiDockPaneSizeConstraints(pane.sizeConstraints);
-        if (validConstraints.IsErr()) {
-            return Result<void>::Err(std::move(validConstraints).TakeError());
         }
         if (pane.docked && pane.rawFloating) {
             return InvalidTopology<void>(
@@ -267,7 +258,8 @@ auto RemoveDguiDockPane(const DguiDockTopologySnapshot& snapshot, DguiDockPaneId
             "DGUI dock pane removal requires a valid pane ID");
     }
 
-    DguiDockTopologyMutation mutation{.next = snapshot};
+    DguiDockTopologyMutation mutation;
+    mutation.next = snapshot;
     const auto paneRecord = std::find_if(mutation.next.panes.begin(), mutation.next.panes.end(),
                                          [pane](const auto& item) { return item.id == pane; });
     if (paneRecord == mutation.next.panes.end()) {
@@ -331,22 +323,22 @@ auto RemoveDguiDockPane(const DguiDockTopologySnapshot& snapshot, DguiDockPaneId
                 std::erase_if(mutation.next.nodes, [semanticNode, parentId](const auto& item) {
                     return item.id == semanticNode || item.id == *parentId;
                 });
-                mutation.events.push_back(DguiDockTopologyEvent{
-                    .kind = DguiDockTopologyEventKind::DockNodeCollapsed,
-                    .host = snapshot.host,
-                    .previousNode = parentId,
-                    .currentNode = sibling,
-                });
+                DguiDockTopologyEvent event;
+                event.kind = DguiDockTopologyEventKind::DockNodeCollapsed;
+                event.host = snapshot.host;
+                event.previousNode = parentId;
+                event.currentNode = sibling;
+                mutation.events.push_back(event);
             }
         }
     }
 
     if (ClassifyDguiDockHost(snapshot) == DguiDockHostClassification::Populated &&
         ClassifyDguiDockHost(mutation.next) == DguiDockHostClassification::Empty) {
-        mutation.events.push_back(DguiDockTopologyEvent{
-            .kind = DguiDockTopologyEventKind::HostBecameEmpty,
-            .host = snapshot.host,
-        });
+        DguiDockTopologyEvent event;
+        event.kind = DguiDockTopologyEventKind::HostBecameEmpty;
+        event.host = snapshot.host;
+        mutation.events.push_back(event);
     }
 
     auto nextValidation = ValidateDguiDockTopology(mutation.next);
@@ -434,11 +426,11 @@ auto DiffDguiDockTopology(const DguiDockTopologySnapshot& previous,
     for (const auto& node : previous.nodes) {
         if (std::holds_alternative<DguiDockSplitNode>(node.content) &&
             FindNode(current, node.id) == nullptr) {
-            events.push_back(DguiDockTopologyEvent{
-                .kind = DguiDockTopologyEventKind::DockNodeCollapsed,
-                .host = current.host,
-                .previousNode = node.id,
-            });
+            DguiDockTopologyEvent event;
+            event.kind = DguiDockTopologyEventKind::DockNodeCollapsed;
+            event.host = current.host;
+            event.previousNode = node.id;
+            events.push_back(event);
         }
         const auto* previousLeaf = std::get_if<DguiDockLeafNode>(&node.content);
         const auto* currentNode = FindNode(current, node.id);
@@ -446,21 +438,21 @@ auto DiffDguiDockTopology(const DguiDockTopologySnapshot& previous,
             currentNode != nullptr ? std::get_if<DguiDockLeafNode>(&currentNode->content) : nullptr;
         if (previousLeaf != nullptr && currentLeaf != nullptr &&
             previousLeaf->activeTab != currentLeaf->activeTab) {
-            events.push_back(DguiDockTopologyEvent{
-                .kind = DguiDockTopologyEventKind::ActiveTabChanged,
-                .host = current.host,
-                .previousNode = node.id,
-                .currentNode = node.id,
-            });
+            DguiDockTopologyEvent event;
+            event.kind = DguiDockTopologyEventKind::ActiveTabChanged;
+            event.host = current.host;
+            event.previousNode = node.id;
+            event.currentNode = node.id;
+            events.push_back(event);
         }
     }
 
     if (ClassifyDguiDockHost(previous) == DguiDockHostClassification::Populated &&
         ClassifyDguiDockHost(current) == DguiDockHostClassification::Empty) {
-        events.push_back(DguiDockTopologyEvent{
-            .kind = DguiDockTopologyEventKind::HostBecameEmpty,
-            .host = current.host,
-        });
+        DguiDockTopologyEvent event;
+        event.kind = DguiDockTopologyEventKind::HostBecameEmpty;
+        event.host = current.host;
+        events.push_back(event);
     }
     return Result<std::vector<DguiDockTopologyEvent>>::Ok(std::move(events));
 }

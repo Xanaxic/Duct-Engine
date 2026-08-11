@@ -1062,7 +1062,7 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
     DUCT_TRY(ValidateEditorAssetBrowserModel(desc.model));
     const Rect surface = ToRect(desc.rect);
     if (!std::isfinite(surface.x) || !std::isfinite(surface.y) || !std::isfinite(surface.width) ||
-        !std::isfinite(surface.height) || surface.width <= 260.0F || surface.height <= 54.0F ||
+        !std::isfinite(surface.height) || surface.width < 0.0F || surface.height < 0.0F ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !std::isfinite(desc.uiState.preferredSourcesWidth) ||
         desc.uiState.preferredSourcesWidth < 0.0F || !std::isfinite(desc.uiState.sourceScroll) ||
@@ -1077,6 +1077,9 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
                                                      "Asset browser surface description is invalid",
                                                      ErrorSubsystem::Editor);
     }
+    if (surface.width <= 260.0F || surface.height <= 54.0F) {
+        return Result<EditorAssetBrowserResult>::Ok({});
+    }
 
     DUCT_TRY_ASSIGN(auto visibleFolders, ProjectEditorAssetBrowserFolders(desc.model));
     DUCT_TRY_ASSIGN(auto visibleAssets, ProjectEditorAssetBrowserAssets(desc.model));
@@ -1084,6 +1087,7 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
         .canvas = canvas,
         .dguiContext = dguiContext,
         .desc = desc,
+        .result = {},
         .scale = desc.uiScale,
     };
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};

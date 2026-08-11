@@ -123,6 +123,11 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
     case DguiSemanticScopeKind::Id:
         ImGui::PopID();
         break;
+    case DguiSemanticScopeKind::DockHost:
+    case DguiSemanticScopeKind::DockPane:
+    case DguiSemanticScopeKind::AuxiliaryHostWindow:
+        // Their owning runtimes close the corresponding native scopes.
+        break;
     }
 }
 
