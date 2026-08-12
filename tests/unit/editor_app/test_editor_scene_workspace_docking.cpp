@@ -1,4 +1,5 @@
 #include "editor-app/app/product/composition/editor_product_main_menu.h"
+#include "editor-app/app/workspace/editor_scene_workspace_defaults.h"
 #include "editor-app/app/workspace/editor_scene_workspace_docking.h"
 
 #include <gtest/gtest.h>
@@ -119,16 +120,45 @@ TEST(EditorProductMainMenu, ProjectsCatalogNamesAndRuntimeOpenState) {
     auto docking = MakeDocking();
     Close(docking, EditorPaneKind::Hierarchy);
 
-    auto model = ProjectEditorProductMainMenu(docking);
+    auto model = ProjectEditorProductMainMenu(std::cref(docking));
     ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
-    ASSERT_EQ(model.Unwrap().panels.size(), 2U);
-    ASSERT_EQ(model.Unwrap().utilities.size(), 3U);
-    EXPECT_EQ(model.Unwrap().panels[0].title, "Hierarchy");
-    EXPECT_FALSE(model.Unwrap().panels[0].open);
-    EXPECT_EQ(model.Unwrap().panels[1].title, "Inspector");
-    EXPECT_EQ(model.Unwrap().utilities[0].title, "Asset Browser");
-    EXPECT_EQ(model.Unwrap().utilities[1].title, "Console");
-    EXPECT_EQ(model.Unwrap().utilities[2].title, "Output Log");
+    ASSERT_TRUE(model.Unwrap().workspace.has_value());
+    ASSERT_EQ(model.Unwrap().workspace->panels.size(), 2U);
+    ASSERT_EQ(model.Unwrap().workspace->utilities.size(), 3U);
+    EXPECT_EQ(model.Unwrap().workspace->panels[0].title, "Hierarchy");
+    EXPECT_FALSE(model.Unwrap().workspace->panels[0].open);
+    EXPECT_EQ(model.Unwrap().workspace->panels[1].title, "Inspector");
+    EXPECT_EQ(model.Unwrap().workspace->utilities[0].title, "Asset Browser");
+    EXPECT_EQ(model.Unwrap().workspace->utilities[1].title, "Console");
+    EXPECT_EQ(model.Unwrap().workspace->utilities[2].title, "Output Log");
+}
+
+TEST(EditorProductMainMenu, HasNoWorkspaceCommandsWithoutAnActiveWorkspaceOwner) {
+    auto model = ProjectEditorProductMainMenu(std::nullopt);
+
+    ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
+    EXPECT_FALSE(model.Unwrap().workspace.has_value());
+}
+
+TEST(EditorSceneWorkspaceDefaults, BuildInitializesTheCanonicalSceneWorkspace) {
+    auto defaults = BuildDefaultEditorSceneWorkspaceDocument();
+
+    ASSERT_TRUE(defaults.IsOk()) << defaults.GetError().Message();
+    ASSERT_EQ(defaults.Unwrap().workspaces.size(), 1U);
+    ASSERT_EQ(defaults.Unwrap().panes.size(), 6U);
+    EXPECT_EQ(defaults.Unwrap().workspaces.front().kind, EditorWorkspaceKind::Scene);
+    EXPECT_EQ(defaults.Unwrap().workspaces.front().shellState.contextDeckOpen,
+              EditorWorkspaceShellState{}.contextDeckOpen);
+    EXPECT_EQ(defaults.Unwrap().workspaces.front().shellState.utilitiesOpen,
+              EditorWorkspaceShellState{}.utilitiesOpen);
+    ASSERT_TRUE(defaults.Unwrap().activePane.has_value());
+    const auto active = std::ranges::find_if(defaults.Unwrap().panes, [&](const auto& pane) {
+        return pane.state.id == *defaults.Unwrap().activePane;
+    });
+    ASSERT_NE(active, defaults.Unwrap().panes.end());
+    EXPECT_EQ(active->state.kind, EditorPaneKind::SceneViewport);
+    EXPECT_TRUE(std::ranges::all_of(defaults.Unwrap().panes,
+                                    [](const auto& pane) { return pane.state.open; }));
 }
 
 TEST(EditorSceneWorkspaceDocking, HidePaneUsesStableInstanceAndIsIdempotent) {
@@ -682,22 +712,59 @@ TEST(EditorSceneWorkspaceDocking, RequiredViewportCannotEnterShowRecovery) {
     EXPECT_EQ(after.activePane, before.activePane);
 }
 
-TEST(EditorSceneWorkspaceDocking, ResetPreservesVisibilityAndResetsShellExtents) {
+TEST(EditorSceneWorkspaceDocking, ResetRestoresDefaultVisibilityGeometryAndFocus) {
     auto docking = MakeDocking();
     Close(docking, EditorPaneKind::Hierarchy);
+    Close(docking, EditorPaneKind::Inspector);
+    Close(docking, EditorPaneKind::AssetBrowser);
+    Close(docking, EditorPaneKind::Console);
+    Close(docking, EditorPaneKind::OutputLog);
+    const auto before = docking.PaneState();
     auto shell = docking.ShellState();
+    shell.contextDeckOpen = false;
+    shell.utilitiesOpen = false;
     shell.panelWidthLogical = 222.0F;
     shell.utilityHeightLogical = 333.0F;
     ASSERT_TRUE(docking.SetShellState(shell).IsOk());
 
     ASSERT_TRUE(docking.ResetWorkspaceLayout().IsOk());
-    auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
-    ASSERT_TRUE(hierarchy.IsOk());
-    EXPECT_FALSE(hierarchy.Unwrap().get().open);
-    EXPECT_FLOAT_EQ(docking.ShellState().panelWidthLogical,
-                    EditorWorkspaceShellState{}.panelWidthLogical);
-    EXPECT_FLOAT_EQ(docking.ShellState().utilityHeightLogical,
-                    EditorWorkspaceShellState{}.utilityHeightLogical);
+    for (const auto& pane : docking.PaneState().panes) {
+        EXPECT_TRUE(pane.open);
+        EXPECT_TRUE(pane.windowHost.has_value());
+        EXPECT_TRUE(pane.dockHost.has_value());
+        EXPECT_FALSE(pane.returnAnchor.has_value());
+        const auto previous =
+            std::ranges::find(before.panes, pane.id, &EditorPaneInstanceState::id);
+        ASSERT_NE(previous, before.panes.end());
+        EXPECT_EQ(pane.id, previous->id);
+        EXPECT_EQ(pane.dockPane, previous->dockPane);
+    }
+    const EditorWorkspaceShellState defaults;
+    EXPECT_EQ(docking.ShellState().contextDeckOpen, defaults.contextDeckOpen);
+    EXPECT_EQ(docking.ShellState().utilitiesOpen, defaults.utilitiesOpen);
+    EXPECT_FLOAT_EQ(docking.ShellState().panelWidthLogical, defaults.panelWidthLogical);
+    EXPECT_FLOAT_EQ(docking.ShellState().utilityHeightLogical, defaults.utilityHeightLogical);
+
+    auto viewport = docking.Pane(EditorPaneKind::SceneViewport);
+    ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
+    EXPECT_EQ(docking.Document().activePane, viewport.Unwrap().get().id);
+    EXPECT_EQ(docking.PendingPaneFocus(), viewport.Unwrap().get().id);
+    EXPECT_TRUE(ActiveTab(docking.Topology(EditorDockRegion::Documents).Unwrap().get(),
+                          viewport.Unwrap().get().dockPane));
+
+    const auto panels = docking.Topology(EditorDockRegion::Panels);
+    const auto utilities = docking.Topology(EditorDockRegion::Utilities);
+    ASSERT_TRUE(panels.IsOk()) << panels.GetError().Message();
+    ASSERT_TRUE(utilities.IsOk()) << utilities.GetError().Message();
+    EXPECT_EQ(panels.Unwrap().get().panes.size(), 2U);
+    EXPECT_EQ(utilities.Unwrap().get().panes.size(), 3U);
+
+    auto captured = docking.CaptureLayout();
+    ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+    ASSERT_EQ(captured.Unwrap().dockHosts.size(), 3U);
+    for (const auto& host : captured.Unwrap().dockHosts) {
+        EXPECT_FALSE(host.blob.has_value());
+    }
 }
 
 } // namespace

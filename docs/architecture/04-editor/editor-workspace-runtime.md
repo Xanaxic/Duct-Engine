@@ -151,6 +151,15 @@ pane 只激活/聚焦，对 closed pane先解析 sibling 当前所在 leaf，再
 Split；sibling 不存在或恢复结构不合法时才应用 deterministic region preset并返回可观察 diagnostic。
 `Window > Panels/Utilities` 只投影当前 active workspace 的 singleton pane；勾选只反映 `open`，命令语义是
 ShowPane，不是 TogglePane。
+Materials、Animation、Profiler 当前没有正式 Workspace owner；这些 unavailable 页面上的 `Window`
+popup 只显示 disabled 的 `Workspace Unavailable`，不得借用 Scene menu model，也不得产生 pane 或 reset
+intent。同一 finalized transaction 内如果 active page 已改变，上一页面绘制阶段产生的 menu intent 作废。
+
+`Reset Workspace Layout` 使用与首次启动相同的默认 Scene workspace document 作为唯一默认事实源，但复用
+当前稳定 pane instance ID 与 dock pane ID。Reset 在候选 pane runtime 上恢复默认 visibility/host ownership、
+清空 return anchor、生成并验证三棵 region topology；全部成功后才清除 native dock runtime，并原子提交默认
+shell state、active Viewport 和 pending focus。Reset 后 region 再次 settled 前只能 ProductOnly capture，旧
+native blob 不得重新进入持久化。
 
 ShowPane 产生的 focus 请求保持 pending，直到 finalized composition 观察到对应 native pane 已 focused，
 或 settled native topology 已把它确认为 active tab；仅仅向 DGUI 提交 `requestFocus` 不能算成功确认。

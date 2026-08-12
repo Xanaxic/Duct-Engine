@@ -98,6 +98,8 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 - 点击普通命令或状态行只提交一次 typed intent，并关闭当前菜单链；draw 阶段不得直接修改产品 owner；
 - 勾选状态只投影当前 finalized 产品状态，不作为 native toggle 真值；
 - disabled 行不提交 intent，仍使用稳定的菜单行几何。
+- 当前页面没有正式 Workspace owner 时，`Window` popup 只显示一行 disabled 的
+  `Workspace Unavailable`；不得继续投影 Scene pane，也不得提交 pane 或 layout intent。
 
 ## Workspace 外层 Splitter
 

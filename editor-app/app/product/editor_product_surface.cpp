@@ -20,6 +20,7 @@
 #include "editor-app/app/product/projection/editor_scene_projector.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
+#include "editor-app/app/workspace/editor_scene_workspace_defaults.h"
 #include "editor-app/app/workspace/editor_scene_workspace_docking.h"
 
 #include "engine/application/engine_context.h"
@@ -62,13 +63,6 @@ namespace duct::editor {
 namespace {
 
 constexpr log::Category kLogCategory{"EditorProductSurface"};
-constexpr EditorWindowHostId kPrimaryWindowHost{1};
-constexpr EditorWorkspaceHostId kPrimaryWorkspaceHost{1};
-constexpr EditorWorkspaceInstanceId kSceneWorkspace{1};
-constexpr dgui::DguiDockHostId kSceneDocumentsHost{101};
-constexpr dgui::DguiDockHostId kScenePanelsHost{102};
-constexpr dgui::DguiDockHostId kSceneUtilitiesHost{103};
-
 constexpr float kTitleBarHeight = 44.0F;
 constexpr float kGlobalToolbarHeight = 34.0F;
 constexpr float kContextToolbarTopGap = 1.0F;
@@ -166,6 +160,7 @@ struct PendingProductFrame {
     std::optional<EditorAssetBrowserProjection> assetBrowser{};
     std::optional<EditorOutputLogProjection> outputLog{};
     std::vector<EditorProductMainMenuIntent> mainMenuIntents{};
+    EditorWorkspacePage mainMenuPage = EditorWorkspacePage::Scene;
     std::vector<EditorGlobalToolbarIntent> globalIntents{};
     std::vector<EditorContextToolbarIntent> contextIntents{};
     std::optional<EditorSceneWorkspaceCompositionResult> composition{};
@@ -260,76 +255,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     result.workspace = {.min = {0.0F, cursor}, .max = {width, statusTop}};
     result.statusBar = {.min = {0.0F, statusTop}, .max = {width, height}};
     return Result<ProductLayout>::Ok(result);
-}
-
-[[nodiscard]] auto ScenePaneKinds() -> std::span<const EditorPaneKind> {
-    static constexpr std::array kinds{EditorPaneKind::SceneViewport, EditorPaneKind::Hierarchy,
-                                      EditorPaneKind::Inspector,     EditorPaneKind::AssetBrowser,
-                                      EditorPaneKind::Console,       EditorPaneKind::OutputLog};
-    return kinds;
-}
-
-[[nodiscard]] auto RegionHost(EditorDockRegion region) noexcept -> dgui::DguiDockHostId {
-    switch (region) {
-    case EditorDockRegion::Documents:
-        return kSceneDocumentsHost;
-    case EditorDockRegion::Panels:
-        return kScenePanelsHost;
-    case EditorDockRegion::Utilities:
-        return kSceneUtilitiesHost;
-    }
-    return {};
-}
-
-[[nodiscard]] auto BuildDefaultProductDocument() -> Result<EditorWorkspaceLayoutDocument> {
-    DUCT_TRY_ASSIGN(auto catalog, EditorPaneCatalog::CreateBuiltIn());
-    EditorWorkspaceLayoutDocument document;
-    document.hosts.push_back({.id = kPrimaryWindowHost,
-                              .kind = EditorWindowHostKind::PrimaryEditor,
-                              .stableId = "editor.primary"});
-    document.workspaceRuntime.hosts.push_back({.id = kPrimaryWorkspaceHost,
-                                               .windowHost = kPrimaryWindowHost,
-                                               .orderedTabs = {kSceneWorkspace},
-                                               .activeTab = kSceneWorkspace,
-                                               .primary = true});
-    document.workspaces.push_back({
-        .id = kSceneWorkspace,
-        .kind = EditorWorkspaceKind::Scene,
-        .stableId = "workspace.scene.primary",
-        .dockRegions = {{.region = EditorDockRegion::Documents,
-                         .dockHost = kSceneDocumentsHost,
-                         .dockHostStableId = "duct.editor.workspace.scene.documents",
-                         .presetId = "builtin.scene.documents.v2"},
-                        {.region = EditorDockRegion::Panels,
-                         .dockHost = kScenePanelsHost,
-                         .dockHostStableId = "duct.editor.workspace.scene.panels",
-                         .presetId = "builtin.scene.panels.v2"},
-                        {.region = EditorDockRegion::Utilities,
-                         .dockHost = kSceneUtilitiesHost,
-                         .dockHostStableId = "duct.editor.workspace.scene.utilities",
-                         .presetId = "builtin.scene.utilities.v2"}},
-    });
-    std::uint64_t id = 1;
-    for (const auto kind : ScenePaneKinds()) {
-        DUCT_TRY_ASSIGN(auto definition, catalog.Definition(kind));
-        const auto host = RegionHost(definition.get().region);
-        document.panes.push_back({
-            .stableId = "workspace.scene." + definition.get().stableName,
-            .state = {.id = EditorPaneInstanceId{id},
-                      .kind = kind,
-                      .workspaceKind = EditorWorkspaceKind::Scene,
-                      .workspace = kSceneWorkspace,
-                      .dockPane = dgui::DguiDockPaneId{id},
-                      .windowHost = kPrimaryWindowHost,
-                      .dockHost = host,
-                      .open = true},
-        });
-        ++id;
-    }
-    document.activeWorkspace = kSceneWorkspace;
-    document.activePane = EditorPaneInstanceId{1};
-    DUCT_TRY(ValidateEditorWorkspaceLayoutDocument(document));
-    return Result<EditorWorkspaceLayoutDocument>::Ok(std::move(document));
 }
 
 [[nodiscard]] auto BuildContextToolbarStyle(const ProductPalette& palette) noexcept
@@ -925,7 +850,7 @@ auto EditorProductSurface::Create(const EditorProductSurfaceCreateDesc& desc)
     DUCT_TRY_ASSIGN(const float initialScale,
                     ui_runtime::ResolveUiUserScaleMultiplier(desc.initialUiScale));
     static_cast<void>(initialScale);
-    DUCT_TRY_ASSIGN(auto document, BuildDefaultProductDocument());
+    DUCT_TRY_ASSIGN(auto document, BuildDefaultEditorSceneWorkspaceDocument());
     DUCT_TRY_ASSIGN(auto docking,
                     EditorSceneWorkspaceDocking::Create(std::move(document),
                                                         desc.consoleVisualReview
@@ -1059,7 +984,10 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                     DrawProductChrome(canvas, chromeGeometry, chromeInteractions, palette,
                                       desc.style->typography, documentLabel, projectLabel,
                                       maximized, uiScale));
-    DUCT_TRY_ASSIGN(auto mainMenuModel, ProjectEditorProductMainMenu(impl_->docking));
+    const auto activeMenuWorkspace = impl_->state.activePage == EditorWorkspacePage::Scene
+                                         ? std::optional{std::cref(impl_->docking)}
+                                         : std::nullopt;
+    DUCT_TRY_ASSIGN(auto mainMenuModel, ProjectEditorProductMainMenu(activeMenuWorkspace));
     DUCT_TRY_ASSIGN(auto mainMenu, DrawEditorProductMainMenu(
                                        desc.dguiFrame->Context(), mainMenuModel,
                                        {.triggerRect = chromeInteractions.windowMenuRect,
@@ -1067,6 +995,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                         .openRequested = chromeInteractions.windowMenu.pressed,
                                         .interactionEnabled = desc.interactionEnabled}));
     next.mainMenuIntents = std::move(mainMenu.intents);
+    next.mainMenuPage = impl_->state.activePage;
 
     if (HasArea(layout.globalToolbar)) {
         DUCT_TRY_ASSIGN(
@@ -1272,7 +1201,11 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         impl_->shellInteraction = composition.shellInteraction;
     }
 
+    const bool mainMenuOwnerRemainsActive = next.activePage == pending.mainMenuPage;
     for (const auto& intent : pending.mainMenuIntents) {
+        if (!mainMenuOwnerRemainsActive) {
+            break;
+        }
         if (const auto* show = std::get_if<EditorShowPaneIntent>(&intent)) {
             DUCT_TRY_ASSIGN(auto shown, impl_->docking.ShowPane(show->pane));
             if (shown.recoveryReason.has_value()) {

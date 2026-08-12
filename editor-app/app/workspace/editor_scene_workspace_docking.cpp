@@ -1,5 +1,7 @@
 #include "editor_scene_workspace_docking.h"
 
+#include "editor_scene_workspace_defaults.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
@@ -812,29 +814,92 @@ auto EditorSceneWorkspaceDocking::FinalizeFrameMaterialization(
 }
 
 auto EditorSceneWorkspaceDocking::ResetWorkspaceLayout() -> Result<void> {
+    DUCT_TRY_ASSIGN(auto defaults, BuildDefaultEditorSceneWorkspaceDocument());
+    auto paneState = paneRuntime_.State();
+    for (auto& pane : paneState.panes) {
+        if (pane.workspace == Workspace().id) {
+            pane.returnAnchor.reset();
+        }
+    }
+    std::optional<EditorPaneInstanceId> defaultActivePane;
+    for (const auto& defaultPane : defaults.panes) {
+        auto pane = paneState.panes.end();
+        const auto stableRecord =
+            std::ranges::find(document_.panes, defaultPane.stableId, &EditorPaneRecord::stableId);
+        if (stableRecord != document_.panes.end()) {
+            pane = std::ranges::find(paneState.panes, stableRecord->state.id,
+                                     &EditorPaneInstanceState::id);
+        } else {
+            const auto matchesDefaultRole = [&](const auto& candidate) {
+                return candidate.workspace == Workspace().id &&
+                       candidate.kind == defaultPane.state.kind;
+            };
+            if (std::ranges::count_if(paneState.panes, matchesDefaultRole) == 1) {
+                pane = std::ranges::find_if(paneState.panes, matchesDefaultRole);
+            }
+        }
+        if (pane == paneState.panes.end() || pane->workspace != Workspace().id ||
+            pane->kind != defaultPane.state.kind) {
+            return InvalidState<void>(
+                "Scene workspace reset cannot resolve a stable default pane instance");
+        }
+        DUCT_TRY_ASSIGN(auto definition, paneRuntime_.Catalog().Definition(pane->kind));
+        DUCT_TRY_ASSIGN(auto region, Region(definition.get().region));
+        pane->open = defaultPane.state.open;
+        pane->windowHost =
+            defaultPane.state.open ? std::optional{document_.hosts.front().id} : std::nullopt;
+        pane->dockHost = defaultPane.state.open ? std::optional{region.get().host} : std::nullopt;
+        if (defaults.activePane == defaultPane.state.id) {
+            if (!defaultPane.state.open || defaultActivePane.has_value()) {
+                return InvalidState<void>("Scene workspace defaults require one open active pane");
+            }
+            defaultActivePane = pane->id;
+        }
+    }
+    if (!defaultActivePane.has_value()) {
+        return InvalidState<void>("Scene workspace reset requires a required document pane");
+    }
+    DUCT_TRY_ASSIGN(auto candidate,
+                    EditorPaneRuntime::Create(paneRuntime_.Catalog(), std::move(paneState)));
+
     std::array<dgui::DguiDockTopologySnapshot, 3> topologies{};
     for (std::size_t index = 0; index < regions_.size(); ++index) {
         const auto& region = regions_[index];
         DUCT_TRY_ASSIGN(topologies[index],
-                        BuildEditorWorkspaceRegionPreset(paneRuntime_.Catalog(),
+                        BuildEditorWorkspaceRegionPreset(candidate.Catalog(),
                                                          {.workspaceKind = Workspace().kind,
                                                           .region = region.region,
                                                           .dockHost = region.host,
-                                                          .panes = paneRuntime_.State().panes}));
+                                                          .panes = candidate.State().panes}));
+        DUCT_TRY(ValidateObservedRegionMembership(candidate, Workspace().id, region.region,
+                                                  region.host, topologies[index]));
+        if (region.region == EditorDockRegion::Panels) {
+            DUCT_TRY(ValidateConstrainedScenePanelsTopology(topologies[index]));
+        }
+        if (region.region == EditorDockRegion::Documents) {
+            const auto active = std::ranges::find(candidate.State().panes, *defaultActivePane,
+                                                  &EditorPaneInstanceState::id);
+            if (active == candidate.State().panes.end()) {
+                return InvalidState<void>("Scene workspace reset active pane is unavailable");
+            }
+            DUCT_TRY_ASSIGN(const bool activated,
+                            ActivatePane(topologies[index], active->dockPane));
+            static_cast<void>(activated);
+        }
     }
     DUCT_TRY(dockRuntime_.Reset());
+    paneRuntime_ = std::move(candidate);
     for (std::size_t index = 0; index < regions_.size(); ++index) {
         regions_[index].topology = std::move(topologies[index]);
         regions_[index].presetDirty = false;
+        regions_[index].acceptedNativeRevision.reset();
+        regions_[index].capturableNativeRevision.reset();
+        regions_[index].nativeReleaseSettlementPending = false;
         ++regions_[index].topologyRevision;
     }
-    Workspace().shellState = {};
-    pendingPaneFocus_.reset();
-    const auto viewport = std::ranges::find_if(paneRuntime_.State().panes, [](const auto& item) {
-        return item.kind == EditorPaneKind::SceneViewport && item.open;
-    });
-    document_.activePane =
-        viewport == paneRuntime_.State().panes.end() ? std::nullopt : std::optional{viewport->id};
+    Workspace().shellState = defaults.workspaces.front().shellState;
+    document_.activePane = defaultActivePane;
+    pendingPaneFocus_ = defaultActivePane;
     return Result<void>::Ok();
 }
 

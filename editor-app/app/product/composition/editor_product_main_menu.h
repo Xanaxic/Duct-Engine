@@ -3,6 +3,8 @@
 #include "editor-app/app/workspace/editor_scene_workspace_docking.h"
 #include "engine/ui/dgui/dgui_controls.h"
 
+#include <functional>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -15,9 +17,13 @@ struct EditorProductMainMenuPaneItem {
     bool open = false;
 };
 
-struct EditorProductMainMenuModel {
+struct EditorProductWorkspaceMenuModel {
     std::vector<EditorProductMainMenuPaneItem> panels;
     std::vector<EditorProductMainMenuPaneItem> utilities;
+};
+
+struct EditorProductMainMenuModel {
+    std::optional<EditorProductWorkspaceMenuModel> workspace{};
 };
 
 struct EditorShowPaneIntent {
@@ -44,7 +50,8 @@ struct EditorProductMainMenuResult {
     std::vector<EditorProductMainMenuIntent> intents;
 };
 
-[[nodiscard]] auto ProjectEditorProductMainMenu(const EditorSceneWorkspaceDocking& docking)
+[[nodiscard]] auto ProjectEditorProductMainMenu(
+    std::optional<std::reference_wrapper<const EditorSceneWorkspaceDocking>> activeWorkspace)
     -> Result<EditorProductMainMenuModel>;
 
 [[nodiscard]] auto DrawEditorProductMainMenu(const dgui::DguiContext& context,

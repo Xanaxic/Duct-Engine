@@ -113,6 +113,8 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_pane_runtime.cpp
     workspace/editor_workspace_presets.h
     workspace/editor_workspace_presets.cpp
+    workspace/editor_scene_workspace_defaults.h
+    workspace/editor_scene_workspace_defaults.cpp
     workspace/editor_scene_workspace_docking.h
     workspace/editor_scene_workspace_docking.cpp
     workspace/editor_workspace_persistence.h

@@ -15,6 +15,7 @@ namespace {
 
 constexpr std::string_view kWindowPopupId = "editor.product.main_menu.window.popup";
 constexpr std::string_view kResetWorkspaceLayoutLabel = "Reset Workspace Layout";
+constexpr std::string_view kWorkspaceUnavailableLabel = "Workspace Unavailable";
 constexpr float kRootMenuHorizontalBudget = 32.0F;
 
 template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
@@ -49,15 +50,22 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 
 } // namespace
 
-auto ProjectEditorProductMainMenu(const EditorSceneWorkspaceDocking& docking)
+auto ProjectEditorProductMainMenu(
+    std::optional<std::reference_wrapper<const EditorSceneWorkspaceDocking>> activeWorkspace)
     -> Result<EditorProductMainMenuModel> {
+    EditorProductMainMenuModel model;
+    if (!activeWorkspace.has_value()) {
+        return Result<EditorProductMainMenuModel>::Ok(std::move(model));
+    }
+
+    const auto& docking = activeWorkspace->get();
     const auto document = docking.Document();
     if (!document.activeWorkspace.has_value() || !document.activeWorkspace->IsValid()) {
         return InvalidState<EditorProductMainMenuModel>(
             "Product main menu requires an active workspace");
     }
 
-    EditorProductMainMenuModel model;
+    model.workspace.emplace();
     for (const auto& definition : docking.Catalog().Definitions()) {
         if (definition.multiplicity != EditorPaneMultiplicity::SinglePerWorkspace ||
             (definition.region != EditorDockRegion::Panels &&
@@ -70,8 +78,8 @@ auto ProjectEditorProductMainMenu(const EditorSceneWorkspaceDocking& docking)
         if (found == docking.PaneState().panes.end()) {
             continue;
         }
-        auto& group =
-            definition.region == EditorDockRegion::Panels ? model.panels : model.utilities;
+        auto& group = definition.region == EditorDockRegion::Panels ? model.workspace->panels
+                                                                    : model.workspace->utilities;
         group.push_back({.pane = found->id, .title = definition.title, .open = found->open});
     }
     return Result<EditorProductMainMenuModel>::Ok(std::move(model));
@@ -89,11 +97,12 @@ auto DrawEditorProductMainMenu(const dgui::DguiContext& context,
     if (desc.openRequested && desc.interactionEnabled) {
         DUCT_TRY(dgui::OpenPopup(context, kWindowPopupId));
     }
-    DUCT_TRY_ASSIGN(auto resetLabelSize,
-                    dgui::MeasureText(context, kResetWorkspaceLayoutLabel.data(),
-                                      ui_theme::UiFontRole::PanelTitle));
+    const auto rootLabel =
+        model.workspace.has_value() ? kResetWorkspaceLayoutLabel : kWorkspaceUnavailableLabel;
+    DUCT_TRY_ASSIGN(auto rootLabelSize,
+                    dgui::MeasureText(context, rootLabel.data(), ui_theme::UiFontRole::PanelTitle));
     const float rootMenuWidth =
-        std::ceil(resetLabelSize.x + kRootMenuHorizontalBudget * desc.uiScale);
+        std::ceil(rootLabelSize.x + kRootMenuHorizontalBudget * desc.uiScale);
     DUCT_TRY(dgui::SetNextWindowPosition(
         context, {.x = desc.triggerRect.min.x, .y = desc.triggerRect.max.y}));
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = rootMenuWidth, .y = 0.0F}));
@@ -104,16 +113,25 @@ auto DrawEditorProductMainMenu(const dgui::DguiContext& context,
                     dgui::DguiPopupScope::Begin(
                         context, {.stableId = kWindowPopupId, .noMove = true, .autoResize = true}));
     if (popup.IsVisible()) {
-        DUCT_TRY(DrawPaneGroup(context, "Panels", model.panels, desc.interactionEnabled, result));
-        DUCT_TRY(
-            DrawPaneGroup(context, "Utilities", model.utilities, desc.interactionEnabled, result));
-        DUCT_TRY(dgui::Separator(context));
-        DUCT_TRY_ASSIGN(auto reset,
-                        dgui::MenuItem(context, {.label = kResetWorkspaceLayoutLabel,
-                                                 .fontRole = ui_theme::UiFontRole::PanelTitle,
-                                                 .disabled = !desc.interactionEnabled}));
-        if (reset.activated) {
-            result.intents.emplace_back(EditorResetWorkspaceLayoutIntent{});
+        if (model.workspace.has_value()) {
+            DUCT_TRY(DrawPaneGroup(context, "Panels", model.workspace->panels,
+                                   desc.interactionEnabled, result));
+            DUCT_TRY(DrawPaneGroup(context, "Utilities", model.workspace->utilities,
+                                   desc.interactionEnabled, result));
+            DUCT_TRY(dgui::Separator(context));
+            DUCT_TRY_ASSIGN(auto reset,
+                            dgui::MenuItem(context, {.label = kResetWorkspaceLayoutLabel,
+                                                     .fontRole = ui_theme::UiFontRole::PanelTitle,
+                                                     .disabled = !desc.interactionEnabled}));
+            if (reset.activated) {
+                result.intents.emplace_back(EditorResetWorkspaceLayoutIntent{});
+            }
+        } else {
+            DUCT_TRY_ASSIGN(auto unavailable,
+                            dgui::MenuItem(context, {.label = kWorkspaceUnavailableLabel,
+                                                     .fontRole = ui_theme::UiFontRole::PanelTitle,
+                                                     .disabled = true}));
+            static_cast<void>(unavailable);
         }
         DUCT_TRY(popup.End());
     }
