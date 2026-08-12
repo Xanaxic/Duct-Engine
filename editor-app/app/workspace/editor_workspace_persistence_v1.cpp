@@ -621,7 +621,7 @@ struct V1Document {
         }
     }
 
-    result.diagnostics.push_back("Migrated editor workspace layout from schema v1 to schema v2");
+    result.diagnostics.push_back("Migrated editor workspace layout from schema v1 to schema v3");
     for (const auto& blob : source.dockHosts) {
         result.diagnostics.push_back("Discarded schema v1 native dock layout for host " +
                                      std::to_string(blob.dockHost.Value()) +

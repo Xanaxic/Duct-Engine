@@ -124,12 +124,40 @@ struct DguiDockTopologyMutation {
     std::vector<DguiDockTopologyEvent> events;
 };
 
+struct DguiDockTabInsertion {
+    std::size_t tabIndex = 0;
+};
+
+enum class DguiDockSplitPlacement : std::uint8_t {
+    Before,
+    After,
+};
+
+struct DguiDockSplitInsertion {
+    DguiDockSemanticNodeId paneNode;
+    DguiDockSemanticNodeId splitNode;
+    DguiDockSplitAxis axis = DguiDockSplitAxis::Horizontal;
+    DguiDockSplitPlacement placement = DguiDockSplitPlacement::Before;
+    float paneRatio = 0.5F;
+};
+
+using DguiDockPaneInsertionPlacement = std::variant<DguiDockTabInsertion, DguiDockSplitInsertion>;
+
+struct DguiDockPaneInsertion {
+    DguiDockPaneId pane;
+    DguiDockPaneId sibling;
+    DguiDockPaneInsertionPlacement placement;
+};
+
 [[nodiscard]] auto ValidateDguiDockTopology(const DguiDockTopologySnapshot& snapshot)
     -> Result<void>;
 [[nodiscard]] auto ClassifyDguiDockHost(const DguiDockTopologySnapshot& snapshot) noexcept
     -> DguiDockHostClassification;
 [[nodiscard]] auto CanonicalizeDguiDockTopology(const DguiDockTopologySnapshot& snapshot)
     -> Result<DguiDockTopologySnapshot>;
+[[nodiscard]] auto InsertDguiDockPaneRelative(const DguiDockTopologySnapshot& snapshot,
+                                              const DguiDockPaneInsertion& insertion)
+    -> Result<DguiDockTopologyMutation>;
 [[nodiscard]] auto RemoveDguiDockPane(const DguiDockTopologySnapshot& snapshot, DguiDockPaneId pane)
     -> Result<DguiDockTopologyMutation>;
 [[nodiscard]] auto DiffDguiDockTopology(const DguiDockTopologySnapshot& previous,

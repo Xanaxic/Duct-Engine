@@ -145,8 +145,10 @@ outer layout 由 `ResolveEditorWorkspaceShellLayout` 以 total geometry 求解�
 - 任意有限非负 host extent 和合法 UI Scale 都必须返回有限、非负、互不重叠的区域。
 
 Pane close/show 在 `EditorSceneWorkspaceDocking` 的候选 runtime/topology 上完成并验证后原子替换 live
-state。Close 保留 instance ID、dock pane ID 和 same-region return anchor；Show 对 open pane只激活/聚焦，
-对 closed pane优先恢复合法 tab anchor，否则应用 deterministic region preset并返回可观察 diagnostic。
+state。Close 保留 instance ID、dock pane ID，并以同 region 的稳定 sibling pane instance、Tab/Before/After、
+split axis/ratio 和 tab index 记录 return anchor；临时 semantic parent node 不进入该持久化合同。Show 对 open
+pane 只激活/聚焦，对 closed pane先解析 sibling 当前所在 leaf，再在 transaction copy 上恢复 Tab 或相对
+Split；sibling 不存在或恢复结构不合法时才应用 deterministic region preset并返回可观察 diagnostic。
 `Window > Panels/Utilities` 只投影当前 active workspace 的 singleton pane；勾选只反映 `open`，命令语义是
 ShowPane，不是 TogglePane。
 
@@ -174,13 +176,17 @@ theme role、widget/surface 和几何代码产生，并在正式产品路径上�
 
 持久化分两层：
 
-1. versioned product document 保存 host/workspace/pane identity、顺序、open state、window placement、
+1. schema v3 product document 保存 host/workspace/pane identity、顺序、open state、window placement、
    same-region return anchor、region preset、shell remembered extents 和 active identity；
 2. host-scoped opaque DGUI blob 保存对应 dock subtree 的 native payload。产品层只保存，不读取或合成。
 
 恢复顺序固定为：校验 product schema -> 重建产品实例 -> 尝试 scoped native restore -> 失败则应用
 确定性 Duct preset -> 保留可恢复产品状态并上报 diagnostic。禁止 silent fallback 和 partially restored
 topology。
+
+schema v2 读入时显式迁移到 v3：有稳定 sibling 的 return anchor 保留相对关系并丢弃旧临时 parent
+node；无 sibling 的旧 anchor 清除并记录 diagnostic。host 边界未变化，因此 v2 host-scoped native blob
+原样保留。schema v1 仍走既有 single-host 到 three-region-host 迁移，并直接产出 v3 product document。
 
 ## 迁移边界
 

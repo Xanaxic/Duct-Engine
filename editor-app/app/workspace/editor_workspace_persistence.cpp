@@ -561,11 +561,11 @@ auto ValidateEditorWorkspaceLayoutDocument(const EditorWorkspaceLayoutDocument& 
         }
         if (record.state.returnAnchor.has_value()) {
             const auto& anchor = *record.state.returnAnchor;
-            if (!anchor.workspace.IsValid() || anchor.workspace != record.state.workspace ||
-                anchor.region != definition.get().region || !anchor.parentNode.IsValid() ||
-                !SplitDirectionValid(anchor.splitDirection) ||
+            if (!SplitDirectionValid(anchor.splitDirection) ||
                 !PlacementRelativeValid(anchor.placement) || !std::isfinite(anchor.splitRatio) ||
-                anchor.splitRatio <= 0.0F || anchor.splitRatio >= 1.0F) {
+                !IsValidEditorDockReturnAnchor(anchor) ||
+                anchor.workspace != record.state.workspace ||
+                anchor.region != definition.get().region) {
                 return PersistenceError<void>(ErrorCode::InvalidData,
                                               "Pane return anchor crosses its region contract");
             }
@@ -780,8 +780,7 @@ auto SerializeEditorWorkspaceLayout(const EditorWorkspaceLayoutBundle& bundle)
         if (pane.returnAnchor.has_value()) {
             const auto& anchor = *pane.returnAnchor;
             out << ' ' << anchor.workspace.Value() << ' ' << static_cast<unsigned>(anchor.region)
-                << ' ' << anchor.parentNode.Value() << ' '
-                << (anchor.sibling.has_value() ? anchor.sibling->Value() : 0) << ' '
+                << ' ' << (anchor.sibling.has_value() ? anchor.sibling->Value() : 0) << ' '
                 << static_cast<unsigned>(anchor.splitDirection) << ' '
                 << static_cast<unsigned>(anchor.placement) << ' ' << FormatFloat(anchor.splitRatio)
                 << ' ' << anchor.tabIndex;
@@ -823,7 +822,7 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
         if (schema == 1) {
             return detail::DecodeAndMigrateEditorWorkspaceLayoutV1(text);
         }
-        if (schema != EditorWorkspaceLayoutDocument::kSchemaVersion) {
+        if (schema != 2 && schema != EditorWorkspaceLayoutDocument::kSchemaVersion) {
             return PersistenceError<EditorWorkspaceLayoutBundle>(
                 ErrorCode::SchemaVersionMismatch, "Workspace layout schema is unsupported");
         }
@@ -833,7 +832,7 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
     DUCT_TRY(reader.Expect(kMagic));
     DUCT_TRY_ASSIGN(auto schema, ReadInteger<std::uint32_t>(reader, "schema"));
     EditorWorkspaceLayoutBundle bundle;
-    bundle.product.schemaVersion = schema;
+    bundle.product.schemaVersion = EditorWorkspaceLayoutDocument::kSchemaVersion;
 
     DUCT_TRY(reader.Expect("hosts"));
     DUCT_TRY_ASSIGN(auto hostCount, ReadCount(reader, "host count"));
@@ -951,7 +950,11 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
                             ReadInteger<std::uint64_t>(reader, "anchor workspace"));
             DUCT_TRY_ASSIGN(auto region,
                             ReadEnum(reader, EditorDockRegion::Utilities, "anchor region"));
-            DUCT_TRY_ASSIGN(auto parent, ReadInteger<std::uint64_t>(reader, "anchor node"));
+            if (schema == 2) {
+                DUCT_TRY_ASSIGN(auto legacyParent,
+                                ReadInteger<std::uint64_t>(reader, "legacy anchor node"));
+                static_cast<void>(legacyParent);
+            }
             DUCT_TRY_ASSIGN(auto sibling, ReadInteger<std::uint64_t>(reader, "anchor sibling"));
             DUCT_TRY_ASSIGN(auto split,
                             ReadEnum(reader, EditorDockSplitDirection::Vertical, "anchor split"));
@@ -959,17 +962,22 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
                                                      "anchor placement"));
             DUCT_TRY_ASSIGN(auto ratio, ReadFloat(reader, "anchor ratio"));
             DUCT_TRY_ASSIGN(auto tabIndex, ReadInteger<std::size_t>(reader, "anchor tab index"));
-            pane.returnAnchor = EditorDockReturnAnchor{
-                .workspace = EditorWorkspaceInstanceId{anchorWorkspace},
-                .region = region,
-                .parentNode = dgui::DguiDockSemanticNodeId{parent},
-                .sibling =
-                    sibling == 0 ? std::nullopt : std::optional{EditorPaneInstanceId{sibling}},
-                .splitDirection = split,
-                .placement = placement,
-                .splitRatio = ratio,
-                .tabIndex = tabIndex,
-            };
+            if (schema != 2 || sibling != 0) {
+                pane.returnAnchor = EditorDockReturnAnchor{
+                    .workspace = EditorWorkspaceInstanceId{anchorWorkspace},
+                    .region = region,
+                    .sibling =
+                        sibling == 0 ? std::nullopt : std::optional{EditorPaneInstanceId{sibling}},
+                    .splitDirection = split,
+                    .placement = placement,
+                    .splitRatio = ratio,
+                    .tabIndex = tabIndex,
+                };
+            } else {
+                bundle.diagnostics.push_back(
+                    "Cleared schema v2 return anchor without a stable sibling for pane " +
+                    stableId);
+            }
         }
         bundle.product.panes.push_back({.stableId = std::move(stableId), .state = pane});
     }
@@ -1005,6 +1013,10 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
     if (reader.HasTrailingToken()) {
         return PersistenceError<EditorWorkspaceLayoutBundle>(
             ErrorCode::InvalidData, "Workspace layout contains trailing data");
+    }
+    if (schema == 2) {
+        bundle.diagnostics.push_back(
+            "Migrated editor workspace layout from schema v2 to schema v3");
     }
     DUCT_TRY(ValidateEditorWorkspaceLayoutDocument(bundle.product));
     DUCT_TRY(ValidateBundleHostSet(bundle));

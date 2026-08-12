@@ -148,6 +148,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   一个 child 的 split，并保留产品 topology 明确声明的 persistent Documents leaf。若 canonical topology 与
   native tree 不同，DGUI 立即裁剪失效 binding，并在下一次 `BeginHost` 从产品提交的 semantic topology 延迟
   rematerialize；active drag 或 `rawFloating` 过渡期间禁止该清理；
+- `InsertDguiDockPaneRelative()` 是与移除/收折对称的纯 semantic topology mutation：调用方提供新 pane、
+  已存在 sibling pane 以及 Tab 或相对 Split 描述，DGUI 在 transaction copy 上完成 leaf 插入/包裹、事件 diff
+  和完整验证。DGUI 不解释 Editor Pane instance、return anchor、region preset 或产品恢复策略；
 - pane presentation 显式分为 `Hidden`、`Transitioning`、`Ready`。native geometry、viewport 或 DPI 尚未
   materialize 时是 `Transitioning`，不是错误；有限的 zero-extent content rect 是合法 `Ready` 输入，
   pane-local surface 必须自行 totalize narrow/zero geometry；

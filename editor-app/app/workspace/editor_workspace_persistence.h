@@ -54,7 +54,7 @@ struct EditorPaneRecord {
 };
 
 struct EditorWorkspaceLayoutDocument {
-    static constexpr std::uint32_t kSchemaVersion = 2;
+    static constexpr std::uint32_t kSchemaVersion = 3;
 
     std::uint32_t schemaVersion = kSchemaVersion;
     std::vector<EditorWindowHostRecord> hosts;

@@ -28,13 +28,15 @@ enum class EditorDockPlacementRelative : std::uint8_t {
 struct EditorDockReturnAnchor {
     EditorWorkspaceInstanceId workspace;
     EditorDockRegion region = EditorDockRegion::Documents;
-    dgui::DguiDockSemanticNodeId parentNode;
     std::optional<EditorPaneInstanceId> sibling{};
     EditorDockSplitDirection splitDirection = EditorDockSplitDirection::None;
     EditorDockPlacementRelative placement = EditorDockPlacementRelative::Tab;
     float splitRatio = 0.5F;
     std::size_t tabIndex = 0;
 };
+
+[[nodiscard]] auto IsValidEditorDockReturnAnchor(const EditorDockReturnAnchor& anchor) noexcept
+    -> bool;
 
 struct EditorPaneInstanceState {
     EditorPaneInstanceId id;

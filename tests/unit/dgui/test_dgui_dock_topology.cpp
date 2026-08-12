@@ -271,6 +271,57 @@ TEST(DguiDockTopology, RemovingOneTabDoesNotDeleteItsLeaf) {
     EXPECT_EQ(leaf->activeTab, PaneId(102));
 }
 
+TEST(DguiDockTopology, InsertsPaneAsActiveTabBesideStableSibling) {
+    const DguiDockTopologySnapshot snapshot{
+        .host = HostId(1),
+        .root = NodeId(10),
+        .nodes = {Leaf(10, {101, 102}, 101)},
+        .panes = {Pane(101, 10), Pane(102, 10)},
+    };
+
+    auto inserted =
+        InsertDguiDockPaneRelative(snapshot, {.pane = PaneId(103),
+                                              .sibling = PaneId(102),
+                                              .placement = DguiDockTabInsertion{.tabIndex = 1}});
+
+    ASSERT_TRUE(inserted.IsOk()) << inserted.GetError().Message();
+    const auto* node = FindNode(inserted.Unwrap().next, NodeId(10));
+    ASSERT_NE(node, nullptr);
+    const auto* leaf = std::get_if<DguiDockLeafNode>(&node->content);
+    ASSERT_NE(leaf, nullptr);
+    EXPECT_EQ(leaf->tabs, (std::vector{PaneId(101), PaneId(103), PaneId(102)}));
+    EXPECT_EQ(leaf->activeTab, PaneId(103));
+}
+
+TEST(DguiDockTopology, WrapsSiblingLeafWithRelativeSplit) {
+    const DguiDockTopologySnapshot snapshot{
+        .host = HostId(1),
+        .root = NodeId(12),
+        .nodes = {Leaf(12, {102}, 102)},
+        .panes = {Pane(102, 12)},
+    };
+
+    auto inserted = InsertDguiDockPaneRelative(
+        snapshot, {.pane = PaneId(101),
+                   .sibling = PaneId(102),
+                   .placement = DguiDockSplitInsertion{.paneNode = NodeId(11),
+                                                       .splitNode = NodeId(10),
+                                                       .axis = DguiDockSplitAxis::Vertical,
+                                                       .placement = DguiDockSplitPlacement::Before,
+                                                       .paneRatio = 0.63F}});
+
+    ASSERT_TRUE(inserted.IsOk()) << inserted.GetError().Message();
+    EXPECT_EQ(inserted.Unwrap().next.root, NodeId(10));
+    const auto* root = FindNode(inserted.Unwrap().next, NodeId(10));
+    ASSERT_NE(root, nullptr);
+    const auto* split = std::get_if<DguiDockSplitNode>(&root->content);
+    ASSERT_NE(split, nullptr);
+    EXPECT_EQ(split->axis, DguiDockSplitAxis::Vertical);
+    EXPECT_EQ(split->firstChild, NodeId(11));
+    EXPECT_EQ(split->secondChild, NodeId(12));
+    EXPECT_FLOAT_EQ(split->splitRatio, 0.63F);
+}
+
 TEST(DguiDockTopology, ClassifiesHostWithoutPanesAsEmpty) {
     const DguiDockTopologySnapshot snapshot{
         .host = HostId(1),

@@ -482,21 +482,112 @@ TEST(EditorSceneWorkspaceDocking, ShowClosedPaneReusesIdentityAndValidTabAnchor)
     EXPECT_TRUE(output.Unwrap().get().open);
 }
 
-TEST(EditorSceneWorkspaceDocking, InvalidReturnAnchorUsesPresetWithoutFrameRecovery) {
+TEST(EditorSceneWorkspaceDocking, ClosedPanelRestoresBesideSiblingWithRememberedRatio) {
     auto docking = MakeDocking();
     auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
     ASSERT_TRUE(hierarchy.IsOk()) << hierarchy.GetError().Message();
     const auto instance = hierarchy.Unwrap().get().id;
     const auto dockPane = hierarchy.Unwrap().get().dockPane;
+    auto arranged = docking.Topology(EditorDockRegion::Panels).Unwrap().get();
+    const auto root = std::ranges::find(arranged.nodes, scene_preset_nodes::Panels,
+                                        &duct::dgui::DguiDockSemanticNode::id);
+    ASSERT_NE(root, arranged.nodes.end());
+    auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&root->content);
+    ASSERT_NE(split, nullptr);
+    split->splitRatio = 0.63F;
+    ASSERT_TRUE(docking
+                    .ObserveTopology(EditorDockRegion::Panels, std::move(arranged),
+                                     EditorDockObservationPhase::Settled)
+                    .IsOk());
     Close(docking, EditorPaneKind::Hierarchy);
 
     auto shown = docking.ShowPane(instance);
     ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
-    ASSERT_TRUE(shown.Unwrap().recoveryReason.has_value());
-    EXPECT_EQ(*shown.Unwrap().recoveryReason, EditorPaneRecoveryReason::InvalidReturnAnchor);
+    EXPECT_FALSE(shown.Unwrap().recoveryReason.has_value());
     auto topology = docking.Topology(EditorDockRegion::Panels);
     ASSERT_TRUE(topology.IsOk()) << topology.GetError().Message();
     EXPECT_TRUE(ActiveTab(topology.Unwrap().get(), dockPane));
+    const auto restoredRoot =
+        std::ranges::find(topology.Unwrap().get().nodes, scene_preset_nodes::Panels,
+                          &duct::dgui::DguiDockSemanticNode::id);
+    ASSERT_NE(restoredRoot, topology.Unwrap().get().nodes.end());
+    const auto* restoredSplit = std::get_if<duct::dgui::DguiDockSplitNode>(&restoredRoot->content);
+    ASSERT_NE(restoredSplit, nullptr);
+    EXPECT_FLOAT_EQ(restoredSplit->splitRatio, 0.63F);
+    EXPECT_EQ(restoredSplit->firstChild, scene_preset_nodes::Hierarchy);
+    EXPECT_EQ(restoredSplit->secondChild, scene_preset_nodes::Inspector);
+}
+
+TEST(EditorSceneWorkspaceDocking, ClosedLowerPanelRestoresAfterSiblingWithRememberedRatio) {
+    auto docking = MakeDocking();
+    auto inspector = docking.Pane(EditorPaneKind::Inspector);
+    ASSERT_TRUE(inspector.IsOk()) << inspector.GetError().Message();
+    const auto instance = inspector.Unwrap().get().id;
+    const auto dockPane = inspector.Unwrap().get().dockPane;
+    auto arranged = docking.Topology(EditorDockRegion::Panels).Unwrap().get();
+    const auto root = std::ranges::find(arranged.nodes, scene_preset_nodes::Panels,
+                                        &duct::dgui::DguiDockSemanticNode::id);
+    ASSERT_NE(root, arranged.nodes.end());
+    auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&root->content);
+    ASSERT_NE(split, nullptr);
+    split->splitRatio = 0.63F;
+    ASSERT_TRUE(docking
+                    .ObserveTopology(EditorDockRegion::Panels, std::move(arranged),
+                                     EditorDockObservationPhase::Settled)
+                    .IsOk());
+    Close(docking, EditorPaneKind::Inspector);
+
+    auto shown = docking.ShowPane(instance);
+
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    EXPECT_FALSE(shown.Unwrap().recoveryReason.has_value());
+    auto topology = docking.Topology(EditorDockRegion::Panels);
+    ASSERT_TRUE(topology.IsOk()) << topology.GetError().Message();
+    EXPECT_TRUE(ActiveTab(topology.Unwrap().get(), dockPane));
+    const auto restoredRoot =
+        std::ranges::find(topology.Unwrap().get().nodes, scene_preset_nodes::Panels,
+                          &duct::dgui::DguiDockSemanticNode::id);
+    ASSERT_NE(restoredRoot, topology.Unwrap().get().nodes.end());
+    const auto* restoredSplit = std::get_if<duct::dgui::DguiDockSplitNode>(&restoredRoot->content);
+    ASSERT_NE(restoredSplit, nullptr);
+    EXPECT_FLOAT_EQ(restoredSplit->splitRatio, 0.63F);
+    EXPECT_EQ(restoredSplit->firstChild, scene_preset_nodes::Hierarchy);
+    EXPECT_EQ(restoredSplit->secondChild, scene_preset_nodes::Inspector);
+}
+
+TEST(EditorSceneWorkspaceDocking, IllegalPersistedPanelAnchorUsesPresetWithoutPartialCommit) {
+    auto document = MakeDocument();
+    auto& hierarchy = document.panes[1].state;
+    const auto hierarchyId = hierarchy.id;
+    hierarchy.returnAnchor = {
+        .workspace = kWorkspace,
+        .region = EditorDockRegion::Panels,
+        .sibling = document.panes[2].state.id,
+        .splitDirection = EditorDockSplitDirection::Horizontal,
+        .placement = EditorDockPlacementRelative::Before,
+        .splitRatio = 0.63F,
+    };
+    hierarchy.open = false;
+    hierarchy.windowHost.reset();
+    hierarchy.dockHost.reset();
+    auto created = EditorSceneWorkspaceDocking::Create(std::move(document));
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto docking = std::move(created).Unwrap();
+    ASSERT_TRUE(docking.EnsurePresets().IsOk());
+
+    auto shown = docking.ShowPane(hierarchyId);
+
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    EXPECT_EQ(shown.Unwrap().recoveryReason, EditorPaneRecoveryReason::InvalidReturnAnchor);
+    const auto topology = docking.Topology(EditorDockRegion::Panels);
+    ASSERT_TRUE(topology.IsOk()) << topology.GetError().Message();
+    const auto root = std::ranges::find(topology.Unwrap().get().nodes, scene_preset_nodes::Panels,
+                                        &duct::dgui::DguiDockSemanticNode::id);
+    ASSERT_NE(root, topology.Unwrap().get().nodes.end());
+    const auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&root->content);
+    ASSERT_NE(split, nullptr);
+    EXPECT_EQ(split->axis, duct::dgui::DguiDockSplitAxis::Vertical);
+    EXPECT_FLOAT_EQ(split->splitRatio, 0.42F);
 }
 
 TEST(EditorSceneWorkspaceDocking, EmptyRegionsRematerializeWithRememberedExtents) {
@@ -517,8 +608,10 @@ TEST(EditorSceneWorkspaceDocking, EmptyRegionsRematerializeWithRememberedExtents
     ASSERT_TRUE(inspector.IsOk() && output.IsOk());
     const auto inspectorId = inspector.Unwrap().get().id;
     const auto outputId = output.Unwrap().get().id;
-    ASSERT_TRUE(docking.ShowPane(inspectorId).IsOk());
-    ASSERT_TRUE(docking.ShowPane(outputId).IsOk());
+    auto shownInspector = docking.ShowPane(inspectorId);
+    ASSERT_TRUE(shownInspector.IsOk()) << shownInspector.GetError().Message();
+    auto shownOutput = docking.ShowPane(outputId);
+    ASSERT_TRUE(shownOutput.IsOk()) << shownOutput.GetError().Message();
     EXPECT_FLOAT_EQ(docking.ShellState().panelWidthLogical, 271.0F);
     EXPECT_FLOAT_EQ(docking.ShellState().utilityHeightLogical, 319.0F);
     EXPECT_TRUE(docking.ShellState().utilitiesOpen);

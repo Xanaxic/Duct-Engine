@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_dock_topology.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <cmath>
@@ -326,6 +327,115 @@ auto CanonicalizeDguiDockTopology(const DguiDockTopologySnapshot& snapshot)
                 .WithContext("Canonical DGUI dock topology violated its contract"));
     }
     return Result<DguiDockTopologySnapshot>::Ok(std::move(canonical));
+}
+
+auto InsertDguiDockPaneRelative(const DguiDockTopologySnapshot& snapshot,
+                                const DguiDockPaneInsertion& insertion)
+    -> Result<DguiDockTopologyMutation> {
+    DUCT_TRY(ValidateDguiDockTopology(snapshot));
+    if (!insertion.pane.IsValid() || !insertion.sibling.IsValid() ||
+        insertion.pane == insertion.sibling ||
+        std::ranges::find(snapshot.panes, insertion.pane, &DguiDockPaneTopology::id) !=
+            snapshot.panes.end()) {
+        return InvalidTopology<DguiDockTopologyMutation>(
+            "DGUI dock pane insertion requires distinct new and existing pane IDs");
+    }
+
+    const auto siblingRecord =
+        std::ranges::find(snapshot.panes, insertion.sibling, &DguiDockPaneTopology::id);
+    if (siblingRecord == snapshot.panes.end() || !siblingRecord->docked ||
+        siblingRecord->rawFloating || !siblingRecord->semanticNode.has_value()) {
+        return InvalidTopology<DguiDockTopologyMutation>(
+            "DGUI dock pane insertion requires a docked sibling pane");
+    }
+
+    DguiDockTopologyMutation mutation;
+    mutation.next = snapshot;
+    auto* siblingNode = FindNode(mutation.next, *siblingRecord->semanticNode);
+    auto* siblingLeaf =
+        siblingNode != nullptr ? std::get_if<DguiDockLeafNode>(&siblingNode->content) : nullptr;
+    if (siblingLeaf == nullptr ||
+        std::ranges::find(siblingLeaf->tabs, insertion.sibling) == siblingLeaf->tabs.end()) {
+        return InvalidTopology<DguiDockTopologyMutation>(
+            "DGUI dock pane insertion sibling has no matching leaf membership");
+    }
+
+    if (const auto* tab = std::get_if<DguiDockTabInsertion>(&insertion.placement)) {
+        const auto index = std::min(tab->tabIndex, siblingLeaf->tabs.size());
+        siblingLeaf->tabs.insert(siblingLeaf->tabs.begin() + static_cast<std::ptrdiff_t>(index),
+                                 insertion.pane);
+        siblingLeaf->activeTab = insertion.pane;
+        mutation.next.panes.push_back({.id = insertion.pane,
+                                       .semanticNode = siblingNode->id,
+                                       .docked = true,
+                                       .rawFloating = false});
+    } else {
+        const auto& split = std::get<DguiDockSplitInsertion>(insertion.placement);
+        if (!split.paneNode.IsValid() || !split.splitNode.IsValid() ||
+            split.paneNode == split.splitNode || split.paneNode == siblingNode->id ||
+            split.splitNode == siblingNode->id ||
+            FindNode(mutation.next, split.paneNode) != nullptr ||
+            FindNode(mutation.next, split.splitNode) != nullptr ||
+            (split.axis != DguiDockSplitAxis::Horizontal &&
+             split.axis != DguiDockSplitAxis::Vertical) ||
+            (split.placement != DguiDockSplitPlacement::Before &&
+             split.placement != DguiDockSplitPlacement::After) ||
+            !std::isfinite(split.paneRatio) || split.paneRatio <= 0.0F || split.paneRatio >= 1.0F) {
+            return InvalidTopology<DguiDockTopologyMutation>(
+                "DGUI split insertion requires unused nodes and a valid pane ratio");
+        }
+
+        const auto siblingNodeId = siblingNode->id;
+        const auto parent = FindParent(mutation.next, siblingNodeId);
+        if (parent.has_value()) {
+            auto* parentNode = FindNode(mutation.next, *parent);
+            auto* parentSplit = parentNode != nullptr
+                                    ? std::get_if<DguiDockSplitNode>(&parentNode->content)
+                                    : nullptr;
+            if (parentSplit == nullptr) {
+                return InvalidTopology<DguiDockTopologyMutation>(
+                    "DGUI split insertion sibling parent is not a split node");
+            }
+            if (parentSplit->firstChild == siblingNodeId) {
+                parentSplit->firstChild = split.splitNode;
+            } else {
+                parentSplit->secondChild = split.splitNode;
+            }
+        } else if (mutation.next.root == siblingNodeId) {
+            mutation.next.root = split.splitNode;
+        } else {
+            return InvalidTopology<DguiDockTopologyMutation>(
+                "DGUI split insertion sibling is disconnected from the root");
+        }
+
+        const bool before = split.placement == DguiDockSplitPlacement::Before;
+        mutation.next.nodes.push_back({
+            .id = split.paneNode,
+            .content = DguiDockLeafNode{.tabs = {insertion.pane},
+                                        .activeTab = insertion.pane,
+                                        .persistent = false},
+        });
+        mutation.next.nodes.push_back({
+            .id = split.splitNode,
+            .content =
+                DguiDockSplitNode{
+                    .axis = split.axis,
+                    .firstChild = before ? split.paneNode : siblingNodeId,
+                    .secondChild = before ? siblingNodeId : split.paneNode,
+                    .splitRatio = before ? split.paneRatio : 1.0F - split.paneRatio,
+                },
+        });
+        mutation.next.panes.push_back({.id = insertion.pane,
+                                       .semanticNode = split.paneNode,
+                                       .docked = true,
+                                       .rawFloating = false});
+    }
+
+    std::ranges::sort(mutation.next.nodes, {}, &DguiDockSemanticNode::id);
+    std::ranges::sort(mutation.next.panes, {}, &DguiDockPaneTopology::id);
+    DUCT_TRY(ValidateDguiDockTopology(mutation.next));
+    DUCT_TRY_ASSIGN(mutation.events, DiffDguiDockTopology(snapshot, mutation.next));
+    return Result<DguiDockTopologyMutation>::Ok(std::move(mutation));
 }
 
 auto RemoveDguiDockPane(const DguiDockTopologySnapshot& snapshot, DguiDockPaneId pane)

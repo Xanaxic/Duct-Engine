@@ -156,7 +156,6 @@ TEST(EditorPaneRuntime, CapturesReturnAnchorsWithinTheirRegion) {
     const auto& hierarchy = runtime.State().panes[1].returnAnchor;
     ASSERT_TRUE(hierarchy.has_value());
     EXPECT_EQ(hierarchy->region, EditorDockRegion::Panels);
-    EXPECT_EQ(hierarchy->parentNode, scene_preset_nodes::Panels);
     EXPECT_EQ(hierarchy->sibling, Pane(3));
     EXPECT_EQ(hierarchy->splitDirection, EditorDockSplitDirection::Vertical);
     EXPECT_EQ(hierarchy->placement, EditorDockPlacementRelative::Before);
@@ -165,7 +164,6 @@ TEST(EditorPaneRuntime, CapturesReturnAnchorsWithinTheirRegion) {
     const auto& console = runtime.State().panes[4].returnAnchor;
     ASSERT_TRUE(console.has_value());
     EXPECT_EQ(console->region, EditorDockRegion::Utilities);
-    EXPECT_EQ(console->parentNode, scene_preset_nodes::Utilities);
     EXPECT_EQ(console->sibling, Pane(4));
     EXPECT_EQ(console->placement, EditorDockPlacementRelative::Tab);
     EXPECT_EQ(console->tabIndex, 1U);
@@ -176,7 +174,6 @@ TEST(EditorPaneRuntime, RejectsCrossRegionReturnAnchorState) {
     panes[1].returnAnchor = {
         .workspace = Workspace(1),
         .region = EditorDockRegion::Utilities,
-        .parentNode = scene_preset_nodes::Utilities,
         .splitDirection = EditorDockSplitDirection::None,
         .placement = EditorDockPlacementRelative::Tab,
         .splitRatio = 0.5F,
@@ -207,7 +204,7 @@ TEST(EditorPaneRuntime, CloseRemovesOnlyThePaneFromItsRegionTopology) {
     EXPECT_NE(FindEffect<EditorPersistPaneLayoutEffect>(closed.Unwrap()), nullptr);
 }
 
-TEST(EditorPaneRuntime, InvalidatedAnchorFallsBackToItsRegionPreset) {
+TEST(EditorPaneRuntime, CollapsedParentStillResolvesThroughStableSibling) {
     auto runtime = CreateSceneRuntime();
     const auto panels =
         RegionTopology(runtime.Catalog(), runtime.State().panes, EditorDockRegion::Panels);
@@ -221,10 +218,36 @@ TEST(EditorPaneRuntime, InvalidatedAnchorFallsBackToItsRegionPreset) {
                                                 applied->topology);
 
     ASSERT_TRUE(returned.IsOk()) << returned.GetError().Message();
+    EXPECT_FALSE(returned.Unwrap().usedPreset);
+    EXPECT_FALSE(returned.Unwrap().recoveryReason.has_value());
+    EXPECT_EQ(returned.Unwrap().anchor.region, EditorDockRegion::Panels);
+    EXPECT_EQ(returned.Unwrap().anchor.sibling, Pane(3));
+    EXPECT_EQ(returned.Unwrap().anchor.placement, EditorDockPlacementRelative::Before);
+    EXPECT_FLOAT_EQ(returned.Unwrap().anchor.splitRatio, 0.42F);
+}
+
+TEST(EditorPaneRuntime, MissingSiblingFallsBackToDeterministicPreset) {
+    auto panes = ScenePanes();
+    panes[1].returnAnchor = {
+        .workspace = Workspace(1),
+        .region = EditorDockRegion::Panels,
+        .sibling = Pane(999),
+        .splitDirection = EditorDockSplitDirection::Vertical,
+        .placement = EditorDockPlacementRelative::Before,
+        .splitRatio = 0.42F,
+    };
+    auto created = EditorPaneRuntime::Create(BuiltInCatalog(), {.panes = std::move(panes)});
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto runtime = std::move(created).Unwrap();
+    const auto panels =
+        RegionTopology(runtime.Catalog(), runtime.State().panes, EditorDockRegion::Panels);
+
+    auto returned =
+        runtime.ResolveReturnAnchor(Pane(2), Workspace(1), EditorWorkspaceKind::Scene, panels);
+
+    ASSERT_TRUE(returned.IsOk()) << returned.GetError().Message();
     EXPECT_TRUE(returned.Unwrap().usedPreset);
     EXPECT_EQ(returned.Unwrap().recoveryReason, EditorPaneRecoveryReason::InvalidReturnAnchor);
-    EXPECT_EQ(returned.Unwrap().anchor.region, EditorDockRegion::Panels);
-    EXPECT_EQ(returned.Unwrap().anchor.parentNode, scene_preset_nodes::Hierarchy);
 }
 
 TEST(EditorPaneRuntime, BuiltInPaneCannotEnterRawFloatingNormalization) {

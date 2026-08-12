@@ -78,28 +78,54 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return Result<bool>::Ok(changed);
 }
 
-[[nodiscard]] auto InsertPaneAtTabAnchor(dgui::DguiDockTopologySnapshot topology,
-                                         dgui::DguiDockPaneId pane,
-                                         const EditorDockReturnAnchor& anchor)
+[[nodiscard]] auto
+InsertPaneAtReturnAnchor(dgui::DguiDockTopologySnapshot topology, const EditorPaneCatalog& catalog,
+                         EditorWorkspaceKind workspaceKind,
+                         std::span<const EditorPaneInstanceState> panes, EditorPaneInstanceId pane,
+                         const EditorDockReturnAnchor& anchor)
     -> Result<dgui::DguiDockTopologySnapshot> {
-    if (anchor.placement != EditorDockPlacementRelative::Tab ||
-        FindDockPane(topology, pane) != nullptr) {
+    const auto returning = std::ranges::find(panes, pane, &EditorPaneInstanceState::id);
+    if (returning == panes.end() || !anchor.sibling.has_value() ||
+        FindDockPane(topology, returning->dockPane) != nullptr) {
         return InvalidState<dgui::DguiDockTopologySnapshot>(
-            "Pane return anchor is not an insertable tab anchor");
+            "Pane return anchor requires a stable sibling and a closed pane");
     }
-    auto* node = FindNode(topology, anchor.parentNode);
-    auto* leaf = node != nullptr ? std::get_if<dgui::DguiDockLeafNode>(&node->content) : nullptr;
-    if (leaf == nullptr || anchor.tabIndex > leaf->tabs.size()) {
+    const auto sibling = std::ranges::find(panes, *anchor.sibling, &EditorPaneInstanceState::id);
+    if (sibling == panes.end() || !sibling->open || sibling->workspace != returning->workspace) {
         return InvalidState<dgui::DguiDockTopologySnapshot>(
-            "Pane return tab anchor no longer exists");
+            "Pane return anchor sibling is not open in the target workspace");
     }
-    leaf->tabs.insert(leaf->tabs.begin() + static_cast<std::ptrdiff_t>(anchor.tabIndex), pane);
-    leaf->activeTab = pane;
-    topology.panes.push_back(
-        {.id = pane, .semanticNode = anchor.parentNode, .docked = true, .rawFloating = false});
-    std::ranges::sort(topology.panes, {}, [](const auto& item) { return item.id.Value(); });
-    DUCT_TRY(dgui::ValidateDguiDockTopology(topology));
-    return Result<dgui::DguiDockTopologySnapshot>::Ok(std::move(topology));
+
+    dgui::DguiDockPaneInsertionPlacement placement =
+        dgui::DguiDockTabInsertion{.tabIndex = anchor.tabIndex};
+    if (anchor.placement != EditorDockPlacementRelative::Tab) {
+        DUCT_TRY_ASSIGN(auto panePlacement, catalog.Placement(returning->kind, workspaceKind));
+        DUCT_TRY_ASSIGN(auto preset,
+                        BuildEditorWorkspaceRegionPreset(catalog, {.workspaceKind = workspaceKind,
+                                                                   .region = anchor.region,
+                                                                   .dockHost = topology.host,
+                                                                   .panes = panes}));
+        if (!preset.root.has_value()) {
+            return InvalidState<dgui::DguiDockTopologySnapshot>(
+                "Pane return split requires a deterministic region root");
+        }
+        placement = dgui::DguiDockSplitInsertion{
+            .paneNode = panePlacement.semanticNode,
+            .splitNode = *preset.root,
+            .axis = anchor.splitDirection == EditorDockSplitDirection::Horizontal
+                        ? dgui::DguiDockSplitAxis::Horizontal
+                        : dgui::DguiDockSplitAxis::Vertical,
+            .placement = anchor.placement == EditorDockPlacementRelative::Before
+                             ? dgui::DguiDockSplitPlacement::Before
+                             : dgui::DguiDockSplitPlacement::After,
+            .paneRatio = anchor.splitRatio,
+        };
+    }
+    DUCT_TRY_ASSIGN(auto inserted,
+                    dgui::InsertDguiDockPaneRelative(topology, {.pane = returning->dockPane,
+                                                                .sibling = sibling->dockPane,
+                                                                .placement = placement}));
+    return Result<dgui::DguiDockTopologySnapshot>::Ok(std::move(inserted.next));
 }
 
 [[nodiscard]] auto ClonePaneRuntime(const EditorPaneRuntime& source) -> Result<EditorPaneRuntime> {
@@ -688,10 +714,22 @@ auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
 
         bool usePreset = resolution.usedPreset;
         if (!usePreset) {
-            auto inserted =
-                InsertPaneAtTabAnchor(std::move(nextTopology), found->dockPane, resolution.anchor);
+            auto inserted = InsertPaneAtReturnAnchor(std::move(nextTopology), candidate.Catalog(),
+                                                     Workspace().kind, candidate.State().panes,
+                                                     pane, resolution.anchor);
             if (inserted.IsOk()) {
-                nextTopology = std::move(inserted).Unwrap();
+                auto candidateTopology = std::move(inserted).Unwrap();
+                auto productValid = ValidateObservedRegionMembership(
+                    candidate, Workspace().id, paneRegion, region.get().host, candidateTopology);
+                if (productValid.IsOk() && paneRegion == EditorDockRegion::Panels) {
+                    productValid = ValidateConstrainedScenePanelsTopology(candidateTopology);
+                }
+                if (productValid.IsOk()) {
+                    nextTopology = std::move(candidateTopology);
+                } else {
+                    usePreset = true;
+                    result.recoveryReason = EditorPaneRecoveryReason::InvalidReturnAnchor;
+                }
             } else {
                 usePreset = true;
                 result.recoveryReason = EditorPaneRecoveryReason::InvalidReturnAnchor;
@@ -704,6 +742,7 @@ auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
                                                               .region = paneRegion,
                                                               .dockHost = region.get().host,
                                                               .panes = candidate.State().panes}));
+            DUCT_TRY_ASSIGN(nextTopology, dgui::CanonicalizeDguiDockTopology(nextTopology));
             DUCT_TRY_ASSIGN(const bool activated, ActivatePane(nextTopology, found->dockPane));
             static_cast<void>(activated);
             if (!result.recoveryReason.has_value()) {
@@ -711,6 +750,11 @@ auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
             }
         }
         DUCT_TRY(dgui::ValidateDguiDockTopology(nextTopology));
+        DUCT_TRY(ValidateObservedRegionMembership(candidate, Workspace().id, paneRegion,
+                                                  region.get().host, nextTopology));
+        if (paneRegion == EditorDockRegion::Panels) {
+            DUCT_TRY(ValidateConstrainedScenePanelsTopology(nextTopology));
+        }
         paneRuntime_ = std::move(candidate);
         region.get().topology = std::move(nextTopology);
         ++region.get().topologyRevision;

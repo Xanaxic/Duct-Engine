@@ -85,28 +85,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return first.has_value() ? first : FirstPaneInSubtree(topology, split.secondChild);
 }
 
-[[nodiscard]] auto SubtreeContainsNode(const dgui::DguiDockTopologySnapshot& topology,
-                                       dgui::DguiDockSemanticNodeId root,
-                                       dgui::DguiDockSemanticNodeId candidate) -> bool {
-    if (root == candidate) {
-        return true;
-    }
-    const auto* node = FindNode(topology, root);
-    const auto* split =
-        node != nullptr ? std::get_if<dgui::DguiDockSplitNode>(&node->content) : nullptr;
-    return split != nullptr && (SubtreeContainsNode(topology, split->firstChild, candidate) ||
-                                SubtreeContainsNode(topology, split->secondChild, candidate));
-}
-
-[[nodiscard]] auto BasicAnchorValid(const EditorDockReturnAnchor& anchor) noexcept -> bool {
-    const bool tab = anchor.placement == EditorDockPlacementRelative::Tab;
-    return anchor.workspace.IsValid() && IsValidEditorDockRegion(anchor.region) &&
-           anchor.parentNode.IsValid() && std::isfinite(anchor.splitRatio) &&
-           anchor.splitRatio > 0.0F && anchor.splitRatio < 1.0F &&
-           ((tab && anchor.splitDirection == EditorDockSplitDirection::None) ||
-            (!tab && anchor.splitDirection != EditorDockSplitDirection::None));
-}
-
 [[nodiscard]] auto ValidateState(const EditorPaneCatalog& catalog,
                                  const EditorPaneRuntimeState& state) -> Result<void> {
     if (state.panes.empty()) {
@@ -132,7 +110,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
             !dockPaneIds.insert(pane.dockPane).second || hasWindow != hasDock ||
             pane.open != hasWindow ||
             (pane.returnAnchor.has_value() &&
-             (!BasicAnchorValid(*pane.returnAnchor) ||
+             (!IsValidEditorDockReturnAnchor(*pane.returnAnchor) ||
               pane.returnAnchor->region != definition.Unwrap().get().region))) {
             return InvalidData<void>(
                 "Editor pane instances require unique IDs and consistent open ownership");
@@ -187,7 +165,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     EditorDockReturnAnchor anchor{
         .workspace = pane.workspace,
         .region = region,
-        .parentNode = node->id,
         .splitDirection = EditorDockSplitDirection::None,
         .placement = EditorDockPlacementRelative::Tab,
         .splitRatio = 0.5F,
@@ -221,7 +198,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         }
         anchor.sibling = sibling->id;
     }
-    anchor.parentNode = parent->id;
     anchor.splitDirection = split->axis == dgui::DguiDockSplitAxis::Horizontal
                                 ? EditorDockSplitDirection::Horizontal
                                 : EditorDockSplitDirection::Vertical;
@@ -236,40 +212,38 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
                                          EditorWorkspaceInstanceId workspace,
                                          EditorDockRegion region,
                                          const dgui::DguiDockTopologySnapshot& topology) -> bool {
-    if (!BasicAnchorValid(anchor) || anchor.workspace != workspace || anchor.region != region) {
+    if (!IsValidEditorDockReturnAnchor(anchor) || anchor.workspace != workspace ||
+        anchor.region != region) {
         return false;
     }
-    const auto* node = FindNode(topology, anchor.parentNode);
-    if (node == nullptr) {
-        return false;
-    }
-    if (anchor.placement == EditorDockPlacementRelative::Tab) {
-        const auto* leaf = std::get_if<dgui::DguiDockLeafNode>(&node->content);
-        if (leaf == nullptr || anchor.tabIndex > leaf->tabs.size()) {
-            return false;
-        }
-        if (!anchor.sibling.has_value()) {
-            return true;
-        }
-        const auto* sibling = FindPane(state, *anchor.sibling);
-        return sibling != nullptr &&
-               std::ranges::find(leaf->tabs, sibling->dockPane) != leaf->tabs.end();
-    }
-    const auto* split = std::get_if<dgui::DguiDockSplitNode>(&node->content);
-    const auto expectedAxis = anchor.splitDirection == EditorDockSplitDirection::Horizontal
-                                  ? dgui::DguiDockSplitAxis::Horizontal
-                                  : dgui::DguiDockSplitAxis::Vertical;
-    if (split == nullptr || split->axis != expectedAxis || !anchor.sibling.has_value()) {
+    if (!anchor.sibling.has_value()) {
         return false;
     }
     const auto* sibling = FindPane(state, *anchor.sibling);
     const auto* siblingDock =
         sibling != nullptr ? FindDockPane(topology, sibling->dockPane) : nullptr;
-    return siblingDock != nullptr && siblingDock->semanticNode.has_value() &&
-           SubtreeContainsNode(topology, node->id, *siblingDock->semanticNode);
+    if (sibling == nullptr || !sibling->open || sibling->workspace != workspace ||
+        siblingDock == nullptr || !siblingDock->docked || siblingDock->rawFloating ||
+        !siblingDock->semanticNode.has_value()) {
+        return false;
+    }
+    const auto* node = FindNode(topology, *siblingDock->semanticNode);
+    const auto* leaf =
+        node != nullptr ? std::get_if<dgui::DguiDockLeafNode>(&node->content) : nullptr;
+    return leaf != nullptr && std::ranges::find(leaf->tabs, sibling->dockPane) != leaf->tabs.end();
 }
 
 } // namespace
+
+auto IsValidEditorDockReturnAnchor(const EditorDockReturnAnchor& anchor) noexcept -> bool {
+    const bool tab = anchor.placement == EditorDockPlacementRelative::Tab;
+    return anchor.workspace.IsValid() && IsValidEditorDockRegion(anchor.region) &&
+           std::isfinite(anchor.splitRatio) && anchor.splitRatio > 0.0F &&
+           anchor.splitRatio < 1.0F &&
+           ((tab && anchor.splitDirection == EditorDockSplitDirection::None) ||
+            (!tab && anchor.splitDirection != EditorDockSplitDirection::None &&
+             anchor.sibling.has_value()));
+}
 
 auto EditorPaneRuntime::Create(EditorPaneCatalog catalog, EditorPaneRuntimeState initialState)
     -> Result<EditorPaneRuntime> {
@@ -335,7 +309,6 @@ auto EditorPaneRuntime::ResolveReturnAnchor(
     return Result<EditorPaneReturnResolution>::Ok({
         .anchor = {.workspace = targetWorkspace,
                    .region = definition.Unwrap().get().region,
-                   .parentNode = placement.Unwrap().semanticNode,
                    .splitDirection = EditorDockSplitDirection::None,
                    .placement = EditorDockPlacementRelative::Tab,
                    .splitRatio = 0.5F,
@@ -367,7 +340,8 @@ auto EditorPaneRuntime::ClosePane(EditorPaneInstanceId pane, EditorWindowHostKin
     EditorDockReturnAnchor anchor;
     const auto* observedPane = FindDockPane(topology, instance->dockPane);
     if (observedPane != nullptr && observedPane->rawFloating && !observedPane->docked) {
-        if (!instance->returnAnchor.has_value() || !BasicAnchorValid(*instance->returnAnchor)) {
+        if (!instance->returnAnchor.has_value() ||
+            !IsValidEditorDockReturnAnchor(*instance->returnAnchor)) {
             return InvalidData<EditorPaneRuntimeMutation>(
                 "Raw-floating pane close requires its last stable dock anchor");
         }
