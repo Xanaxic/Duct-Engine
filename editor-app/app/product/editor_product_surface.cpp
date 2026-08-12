@@ -1263,8 +1263,10 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             DUCT_TRY_ASSIGN(auto current, impl_->docking.Topology(*closeRegion));
             DUCT_TRY(impl_->docking.ClosePane(*composition.closeRequested, current.get()));
         }
-        if (composition.focusDelivered.has_value()) {
-            DUCT_TRY(impl_->docking.ConfirmPaneFocus(*composition.focusDelivered));
+        if (composition.focusObservation.has_value()) {
+            DUCT_TRY_ASSIGN(const bool confirmed,
+                            impl_->docking.ObservePaneFocus(*composition.focusObservation));
+            static_cast<void>(confirmed);
         }
         DUCT_TRY(impl_->docking.SetShellState(shellState));
         impl_->shellInteraction = composition.shellInteraction;
@@ -1274,8 +1276,21 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         if (const auto* show = std::get_if<EditorShowPaneIntent>(&intent)) {
             DUCT_TRY_ASSIGN(auto shown, impl_->docking.ShowPane(show->pane));
             if (shown.recoveryReason.has_value()) {
-                DUCT_LOG_WARN(kLogCategory,
-                              "Pane return anchor was unavailable; restored deterministic preset");
+                switch (*shown.recoveryReason) {
+                case EditorPaneRecoveryReason::MissingReturnAnchor:
+                    DUCT_LOG_INFO(kLogCategory,
+                                  "Pane had no return anchor; restored deterministic preset");
+                    break;
+                case EditorPaneRecoveryReason::ReturnAnchorUnavailable:
+                    DUCT_LOG_INFO(kLogCategory,
+                                  "Pane return anchor is unavailable in the current topology; "
+                                  "restored deterministic preset");
+                    break;
+                case EditorPaneRecoveryReason::InvalidReturnAnchor:
+                    DUCT_LOG_WARN(kLogCategory,
+                                  "Pane return anchor was invalid; restored deterministic preset");
+                    break;
+                }
             }
         } else if (const auto* hide = std::get_if<EditorHidePaneIntent>(&intent)) {
             DUCT_TRY(impl_->docking.HidePane(hide->pane));
@@ -1283,6 +1298,13 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             DUCT_TRY(impl_->docking.ResetWorkspaceLayout());
             impl_->shellInteraction = {};
         }
+    }
+
+    if (pending.composition.has_value()) {
+        DUCT_TRY(
+            impl_->docking.FinalizeFrameMaterialization(pending.composition->materializedRegions));
+    } else {
+        DUCT_TRY(impl_->docking.FinalizeFrameMaterialization({}));
     }
 
     Result<void> windowAction = Result<void>::Ok();

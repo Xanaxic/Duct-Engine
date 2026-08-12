@@ -152,6 +152,10 @@ Split；sibling 不存在或恢复结构不合法时才应用 deterministic regi
 `Window > Panels/Utilities` 只投影当前 active workspace 的 singleton pane；勾选只反映 `open`，命令语义是
 ShowPane，不是 TogglePane。
 
+ShowPane 产生的 focus 请求保持 pending，直到 finalized composition 观察到对应 native pane 已 focused，
+或 settled native topology 已把它确认为 active tab；仅仅向 DGUI 提交 `requestFocus` 不能算成功确认。
+未物化、切换中的 region 不会伪造确认，下一帧继续重试同一稳定 pane instance。
+
 Documents/Panels 的 native drag 可短暂产生 `rawFloating`，但 built-in pane 不得以该状态进入产品
 topology。`EditorSceneWorkspaceDocking` 在 dragging、release frame 以及紧随其后的一个 native settlement
 frame 保留最后一份 accepted topology；Panels 上/下 constrained delivery 替换本帧 observation，并在
@@ -180,9 +184,16 @@ theme role、widget/surface 和几何代码产生，并在正式产品路径上�
    same-region return anchor、region preset、shell remembered extents 和 active identity；
 2. host-scoped opaque DGUI blob 保存对应 dock subtree 的 native payload。产品层只保存，不读取或合成。
 
+native blob 是可选加速层，不是 product state 的替代品。只有当前帧确实 materialize、产品 owner 接受了
+同一 topology revision、且 native observation 已 settled 的 region 才允许抓取 blob；zero-area、未物化、
+drag/release settlement 或本帧刚发生 topology mutation 的 region 显式按 ProductOnly 保存 `nullopt`。
+若 owner 声明 NativeSnapshot，DGUI capture 的失败仍是硬错误，不得吞掉并伪装成 ProductOnly。
+
 恢复顺序固定为：校验 product schema -> 重建产品实例 -> 尝试 scoped native restore -> 失败则应用
 确定性 Duct preset -> 保留可恢复产品状态并上报 diagnostic。禁止 silent fallback 和 partially restored
-topology。
+topology。ProductOnly 的 `blob=nullopt` 是显式保存结果，不是 native restore 失败，因此使用 preset 时不产生
+warning diagnostic；只有 blob 存在但损坏或与 host 不兼容时才报告 warning。return anchor 的稳定 sibling
+暂时关闭属于正常 preset 恢复并记录 Info；anchor 数据或恢复 topology 真正不合法时才记录 Warning。
 
 schema v2 读入时显式迁移到 v3：有稳定 sibling 的 return anchor 保留相对关系并丢弃旧临时 parent
 node；无 sibling 的旧 anchor 清除并记录 diagnostic。host 边界未变化，因此 v2 host-scoped native blob

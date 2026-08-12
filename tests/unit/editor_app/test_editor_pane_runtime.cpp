@@ -250,6 +250,35 @@ TEST(EditorPaneRuntime, MissingSiblingFallsBackToDeterministicPreset) {
     EXPECT_EQ(returned.Unwrap().recoveryReason, EditorPaneRecoveryReason::InvalidReturnAnchor);
 }
 
+TEST(EditorPaneRuntime, ClosedSiblingUsesExpectedPresetRecovery) {
+    auto panes = ScenePanes();
+    panes[1].returnAnchor = {
+        .workspace = Workspace(1),
+        .region = EditorDockRegion::Panels,
+        .sibling = Pane(3),
+        .splitDirection = EditorDockSplitDirection::Vertical,
+        .placement = EditorDockPlacementRelative::Before,
+        .splitRatio = 0.42F,
+    };
+    for (const std::size_t index : {1U, 2U}) {
+        panes[index].open = false;
+        panes[index].windowHost.reset();
+        panes[index].dockHost.reset();
+    }
+    auto created = EditorPaneRuntime::Create(BuiltInCatalog(), {.panes = std::move(panes)});
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto runtime = std::move(created).Unwrap();
+    const auto panels =
+        RegionTopology(runtime.Catalog(), runtime.State().panes, EditorDockRegion::Panels);
+
+    auto returned =
+        runtime.ResolveReturnAnchor(Pane(2), Workspace(1), EditorWorkspaceKind::Scene, panels);
+
+    ASSERT_TRUE(returned.IsOk()) << returned.GetError().Message();
+    EXPECT_TRUE(returned.Unwrap().usedPreset);
+    EXPECT_EQ(returned.Unwrap().recoveryReason, EditorPaneRecoveryReason::ReturnAnchorUnavailable);
+}
+
 TEST(EditorPaneRuntime, BuiltInPaneCannotEnterRawFloatingNormalization) {
     auto runtime = CreateSceneRuntime();
     const duct::dgui::DguiDockTopologySnapshot floating{

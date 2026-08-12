@@ -599,13 +599,19 @@ auto CaptureEditorWorkspaceLayout(EditorWorkspaceLayoutDocument product,
     EditorWorkspaceLayoutBundle bundle{.product = std::move(product)};
     std::unordered_set<dgui::DguiDockHostId> captured;
     for (const auto& source : dockHosts) {
-        if (!source.dockHost.IsValid() || source.runtime == nullptr ||
+        const bool capturesNative = source.mode == EditorDockHostCaptureMode::NativeSnapshot;
+        const bool productOnly = source.mode == EditorDockHostCaptureMode::ProductOnly;
+        if (!source.dockHost.IsValid() || (!capturesNative && !productOnly) ||
+            capturesNative != (source.runtime != nullptr) ||
             !std::ranges::binary_search(expected, source.dockHost) ||
             !captured.insert(source.dockHost).second) {
             return PersistenceError<EditorWorkspaceLayoutBundle>(
                 ErrorCode::InvalidData, "Workspace capture source is invalid or duplicated");
         }
-        DUCT_TRY_ASSIGN(auto blob, source.runtime->CaptureLayout(source.dockHost));
+        std::optional<dgui::DguiScopedDockLayoutBlob> blob;
+        if (capturesNative) {
+            DUCT_TRY_ASSIGN(blob, source.runtime->CaptureLayout(source.dockHost));
+        }
         bundle.dockHosts.push_back({.dockHost = source.dockHost, .blob = std::move(blob)});
     }
     std::ranges::sort(bundle.dockHosts, {},
@@ -623,11 +629,7 @@ auto PrepareEditorWorkspaceLayoutRestore(const EditorWorkspaceLayoutBundle& bund
                                           .diagnostics = bundle.diagnostics};
     for (const auto& record : bundle.dockHosts) {
         EditorDockHostRestoreDecision decision{.dockHost = record.dockHost};
-        if (!record.blob.has_value()) {
-            decision.diagnostic = "No compatible native layout for host " +
-                                  std::to_string(record.dockHost.Value()) +
-                                  "; using deterministic preset";
-        } else {
+        if (record.blob.has_value()) {
             const auto stable = lookup.dockStableIds.find(record.dockHost);
             const auto valid = dgui::ValidateDguiScopedDockLayoutBlob(*record.blob);
             if (valid.IsOk() && stable != lookup.dockStableIds.end() &&

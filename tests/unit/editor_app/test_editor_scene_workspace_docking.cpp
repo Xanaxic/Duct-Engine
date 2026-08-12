@@ -463,6 +463,56 @@ TEST(EditorSceneWorkspaceDocking, ShowOpenPaneActivatesAndIsOtherwiseIdempotent)
     EXPECT_EQ(docking.PendingPaneFocus(), output.Unwrap().get().id);
 }
 
+TEST(EditorSceneWorkspaceDocking, FocusRequestSurvivesUntilNativeFactConfirmsIt) {
+    auto docking = MakeDocking();
+    auto output = docking.Pane(EditorPaneKind::OutputLog);
+    ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
+    const auto pane = output.Unwrap().get().id;
+    ASSERT_TRUE(docking.ShowPane(pane).IsOk());
+
+    auto unconfirmed = docking.ObservePaneFocus({.pane = pane});
+    ASSERT_TRUE(unconfirmed.IsOk()) << unconfirmed.GetError().Message();
+    EXPECT_FALSE(unconfirmed.Unwrap());
+    EXPECT_EQ(docking.PendingPaneFocus(), pane);
+
+    auto confirmed = docking.ObservePaneFocus({.pane = pane, .activeTab = true});
+    ASSERT_TRUE(confirmed.IsOk()) << confirmed.GetError().Message();
+    EXPECT_TRUE(confirmed.Unwrap());
+    EXPECT_FALSE(docking.PendingPaneFocus().has_value());
+}
+
+TEST(EditorSceneWorkspaceDocking, UnmaterializedRegionsCaptureProductStateWithoutNativeBlobs) {
+    auto created = EditorSceneWorkspaceDocking::Create(MakeDocument());
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto docking = std::move(created).Unwrap();
+    ASSERT_TRUE(docking.EnsurePresets().IsOk());
+
+    auto captured = docking.CaptureLayout();
+
+    ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+    ASSERT_EQ(captured.Unwrap().dockHosts.size(), 3U);
+    EXPECT_TRUE(std::ranges::none_of(captured.Unwrap().dockHosts,
+                                     [](const auto& host) { return host.blob.has_value(); }));
+}
+
+TEST(EditorSceneWorkspaceDocking, MaterializationEvidenceCannotBypassAcceptedNativeTopology) {
+    auto docking = MakeDocking();
+    const auto revision = docking.TopologyRevision(EditorDockRegion::Panels);
+    ASSERT_TRUE(revision.IsOk()) << revision.GetError().Message();
+    const std::array materialized = {
+        EditorDockRegionMaterialization{.region = EditorDockRegion::Panels,
+                                        .topologyRevision = revision.Unwrap(),
+                                        .phase = EditorDockObservationPhase::Settled},
+    };
+    ASSERT_TRUE(docking.FinalizeFrameMaterialization(materialized).IsOk());
+
+    auto captured = docking.CaptureLayout();
+
+    ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+    EXPECT_TRUE(std::ranges::none_of(captured.Unwrap().dockHosts,
+                                     [](const auto& host) { return host.blob.has_value(); }));
+}
+
 TEST(EditorSceneWorkspaceDocking, ShowClosedPaneReusesIdentityAndValidTabAnchor) {
     auto docking = MakeDocking();
     auto output = docking.Pane(EditorPaneKind::OutputLog);

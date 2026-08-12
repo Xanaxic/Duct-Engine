@@ -78,8 +78,14 @@ struct EditorWorkspaceLayoutBundle {
     std::vector<std::string> diagnostics{};
 };
 
+enum class EditorDockHostCaptureMode : std::uint8_t {
+    ProductOnly,
+    NativeSnapshot,
+};
+
 struct EditorDockHostCaptureSource {
     dgui::DguiDockHostId dockHost;
+    EditorDockHostCaptureMode mode = EditorDockHostCaptureMode::ProductOnly;
     const dgui::DguiDockRuntime* runtime = nullptr;
 };
 

@@ -56,6 +56,7 @@ struct EditorPaneRuntimeState {
 
 enum class EditorPaneRecoveryReason : std::uint8_t {
     MissingReturnAnchor,
+    ReturnAnchorUnavailable,
     InvalidReturnAnchor,
 };
 

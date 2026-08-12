@@ -84,9 +84,10 @@ struct EditorSceneWorkspaceCompositionResult {
     std::vector<EditorOutputLogIntent> outputLogIntents{};
     std::vector<EditorConsoleIntent> consoleIntents{};
     std::vector<EditorObservedRegionTopology> observedTopologies{};
+    std::vector<EditorDockRegionMaterialization> materializedRegions{};
     std::optional<EditorPaneDockIntent> paneDockIntent{};
     std::optional<EditorPaneInstanceId> closeRequested{};
-    std::optional<EditorPaneInstanceId> focusDelivered{};
+    std::optional<EditorPaneFocusObservation> focusObservation{};
     EditorWorkspaceShellState shellState{};
     EditorWorkspaceShellInteractionState shellInteraction{};
     float nextToolRailScrollOffset = 0.0F;

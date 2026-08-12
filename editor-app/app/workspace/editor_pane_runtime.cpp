@@ -207,30 +207,41 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return Result<EditorDockReturnAnchor>::Ok(std::move(anchor));
 }
 
-[[nodiscard]] auto AnchorValidInTopology(const EditorPaneRuntimeState& state,
-                                         const EditorDockReturnAnchor& anchor,
-                                         EditorWorkspaceInstanceId workspace,
-                                         EditorDockRegion region,
-                                         const dgui::DguiDockTopologySnapshot& topology) -> bool {
+enum class ReturnAnchorAvailability : std::uint8_t {
+    Available,
+    TemporarilyUnavailable,
+    Invalid,
+};
+
+[[nodiscard]] auto
+ClassifyReturnAnchor(const EditorPaneRuntimeState& state, const EditorDockReturnAnchor& anchor,
+                     EditorWorkspaceInstanceId workspace, EditorDockRegion region,
+                     const dgui::DguiDockTopologySnapshot& topology) -> ReturnAnchorAvailability {
     if (!IsValidEditorDockReturnAnchor(anchor) || anchor.workspace != workspace ||
         anchor.region != region) {
-        return false;
+        return ReturnAnchorAvailability::Invalid;
     }
     if (!anchor.sibling.has_value()) {
-        return false;
+        return ReturnAnchorAvailability::TemporarilyUnavailable;
     }
     const auto* sibling = FindPane(state, *anchor.sibling);
-    const auto* siblingDock =
-        sibling != nullptr ? FindDockPane(topology, sibling->dockPane) : nullptr;
-    if (sibling == nullptr || !sibling->open || sibling->workspace != workspace ||
-        siblingDock == nullptr || !siblingDock->docked || siblingDock->rawFloating ||
+    if (sibling == nullptr || sibling->workspace != workspace) {
+        return ReturnAnchorAvailability::Invalid;
+    }
+    if (!sibling->open) {
+        return ReturnAnchorAvailability::TemporarilyUnavailable;
+    }
+    const auto* siblingDock = FindDockPane(topology, sibling->dockPane);
+    if (siblingDock == nullptr || !siblingDock->docked || siblingDock->rawFloating ||
         !siblingDock->semanticNode.has_value()) {
-        return false;
+        return ReturnAnchorAvailability::Invalid;
     }
     const auto* node = FindNode(topology, *siblingDock->semanticNode);
     const auto* leaf =
         node != nullptr ? std::get_if<dgui::DguiDockLeafNode>(&node->content) : nullptr;
-    return leaf != nullptr && std::ranges::find(leaf->tabs, sibling->dockPane) != leaf->tabs.end();
+    return leaf != nullptr && std::ranges::find(leaf->tabs, sibling->dockPane) != leaf->tabs.end()
+               ? ReturnAnchorAvailability::Available
+               : ReturnAnchorAvailability::Invalid;
 }
 
 } // namespace
@@ -296,16 +307,22 @@ auto EditorPaneRuntime::ResolveReturnAnchor(
     if (placement.IsErr()) {
         return Result<EditorPaneReturnResolution>::Err(std::move(placement).TakeError());
     }
+    EditorPaneRecoveryReason reason = EditorPaneRecoveryReason::MissingReturnAnchor;
     if (definition.Unwrap().get().returnAnchorPolicy ==
             EditorPaneReturnAnchorPolicy::PreviousDockOrPreset &&
-        instance->returnAnchor.has_value() &&
-        AnchorValidInTopology(state_, *instance->returnAnchor, targetWorkspace,
-                              definition.Unwrap().get().region, currentTopology)) {
-        return Result<EditorPaneReturnResolution>::Ok({.anchor = *instance->returnAnchor});
+        instance->returnAnchor.has_value()) {
+        switch (ClassifyReturnAnchor(state_, *instance->returnAnchor, targetWorkspace,
+                                     definition.Unwrap().get().region, currentTopology)) {
+        case ReturnAnchorAvailability::Available:
+            return Result<EditorPaneReturnResolution>::Ok({.anchor = *instance->returnAnchor});
+        case ReturnAnchorAvailability::TemporarilyUnavailable:
+            reason = EditorPaneRecoveryReason::ReturnAnchorUnavailable;
+            break;
+        case ReturnAnchorAvailability::Invalid:
+            reason = EditorPaneRecoveryReason::InvalidReturnAnchor;
+            break;
+        }
     }
-    const auto reason = instance->returnAnchor.has_value()
-                            ? EditorPaneRecoveryReason::InvalidReturnAnchor
-                            : EditorPaneRecoveryReason::MissingReturnAnchor;
     return Result<EditorPaneReturnResolution>::Ok({
         .anchor = {.workspace = targetWorkspace,
                    .region = definition.Unwrap().get().region,

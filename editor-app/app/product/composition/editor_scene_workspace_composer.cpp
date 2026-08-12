@@ -258,6 +258,12 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
                                                 .captureTopology = true}));
 
     std::optional<dgui::DguiDockPaneId> requestedUtilityTab;
+    struct PendingFocusObservation {
+        EditorPaneInstanceId pane;
+        dgui::DguiDockPaneId dockPane;
+        bool focused = false;
+    };
+    std::optional<PendingFocusObservation> pendingFocusObservation;
     DUCT_TRY_ASSIGN(auto panes, desc.docking->Panes(region));
     for (const auto paneRef : panes) {
         const auto& pane = paneRef.get();
@@ -298,7 +304,11 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         }
         DUCT_TRY_ASSIGN(auto paneResult, paneScope.End());
         if (requestFocus) {
-            result.focusDelivered = pane.id;
+            pendingFocusObservation = {
+                .pane = pane.id,
+                .dockPane = pane.dockPane,
+                .focused = paneResult.focused,
+            };
         }
         if (paneResult.closeRequested) {
             if (result.closeRequested.has_value()) {
@@ -362,8 +372,24 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         desc.input.primaryPointerDown       ? EditorDockObservationPhase::Dragging
         : desc.input.primaryPointerReleased ? EditorDockObservationPhase::ReleasePending
                                             : EditorDockObservationPhase::Settled;
+    if (pendingFocusObservation.has_value()) {
+        const bool activeTab = std::ranges::any_of(observed.nodes, [&](const auto& node) {
+            const auto* leaf = std::get_if<dgui::DguiDockLeafNode>(&node.content);
+            return leaf != nullptr && leaf->activeTab == pendingFocusObservation->dockPane;
+        });
+        if (result.focusObservation.has_value()) {
+            return InvalidState<void>("One frame observed multiple pending pane focus requests");
+        }
+        result.focusObservation = EditorPaneFocusObservation{
+            .pane = pendingFocusObservation->pane,
+            .focused = pendingFocusObservation->focused,
+            .activeTab = activeTab,
+        };
+    }
     result.observedTopologies.push_back(
         {.region = region, .topology = std::move(observed), .phase = observationPhase});
+    result.materializedRegions.push_back(
+        {.region = region, .topologyRevision = revision, .phase = observationPhase});
     DUCT_TRY_ASSIGN(auto events, desc.docking->Runtime().ConsumeTopologyEvents(hostId));
     static_cast<void>(events);
     return Result<void>::Ok();

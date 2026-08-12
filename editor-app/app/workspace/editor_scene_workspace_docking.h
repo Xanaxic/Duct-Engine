@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,18 @@ struct EditorPaneDockIntent {
 
     friend auto operator==(const EditorPaneDockIntent&, const EditorPaneDockIntent&) noexcept
         -> bool = default;
+};
+
+struct EditorPaneFocusObservation {
+    EditorPaneInstanceId pane;
+    bool focused = false;
+    bool activeTab = false;
+};
+
+struct EditorDockRegionMaterialization {
+    EditorDockRegion region = EditorDockRegion::Documents;
+    std::uint64_t topologyRevision = 0;
+    EditorDockObservationPhase phase = EditorDockObservationPhase::Settled;
 };
 
 class EditorSceneWorkspaceDocking final {
@@ -81,7 +94,9 @@ class EditorSceneWorkspaceDocking final {
     [[nodiscard]] auto PendingPaneFocus() const noexcept -> std::optional<EditorPaneInstanceId> {
         return pendingPaneFocus_;
     }
-    [[nodiscard]] auto ConfirmPaneFocus(EditorPaneInstanceId pane) -> Result<void>;
+    [[nodiscard]] auto ObservePaneFocus(EditorPaneFocusObservation observation) -> Result<bool>;
+    [[nodiscard]] auto FinalizeFrameMaterialization(
+        std::span<const EditorDockRegionMaterialization> materializedRegions) -> Result<void>;
 
     [[nodiscard]] auto ShellState() const noexcept -> const EditorWorkspaceShellState&;
     [[nodiscard]] auto SetShellState(EditorWorkspaceShellState state) -> Result<void>;
@@ -105,6 +120,8 @@ class EditorSceneWorkspaceDocking final {
         std::string stableId;
         std::optional<dgui::DguiDockTopologySnapshot> topology{};
         std::uint64_t topologyRevision = 1;
+        std::optional<std::uint64_t> acceptedNativeRevision{};
+        std::optional<std::uint64_t> capturableNativeRevision{};
         bool presetDirty = true;
         bool nativeReleaseSettlementPending = false;
     };

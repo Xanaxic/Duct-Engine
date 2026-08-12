@@ -476,6 +476,7 @@ auto EditorSceneWorkspaceDocking::ObserveTopology(EditorDockRegion region,
                                                   EditorDockObservationPhase phase)
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto state, Region(region));
+    state.get().acceptedNativeRevision.reset();
     DUCT_TRY(dgui::ValidateDguiDockTopology(topology));
     DUCT_TRY(ValidateObservedRegionMembership(paneRuntime_, Workspace().id, region,
                                               state.get().host, topology));
@@ -522,6 +523,7 @@ auto EditorSceneWorkspaceDocking::ObserveTopology(EditorDockRegion region,
     }
     paneRuntime_ = std::move(candidate);
     state.get().topology = std::move(topology);
+    state.get().acceptedNativeRevision = state.get().topologyRevision;
     return Result<void>::Ok();
 }
 
@@ -769,11 +771,43 @@ auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
     return Result<EditorShowPaneResult>::Ok(result);
 }
 
-auto EditorSceneWorkspaceDocking::ConfirmPaneFocus(EditorPaneInstanceId pane) -> Result<void> {
-    if (!pendingPaneFocus_.has_value() || *pendingPaneFocus_ != pane) {
-        return InvalidState<void>("Pane focus confirmation does not match the pending request");
+auto EditorSceneWorkspaceDocking::ObservePaneFocus(EditorPaneFocusObservation observation)
+    -> Result<bool> {
+    if (!pendingPaneFocus_.has_value() || *pendingPaneFocus_ != observation.pane) {
+        return InvalidState<bool>("Pane focus observation does not match the pending request");
+    }
+    if (!observation.focused && !observation.activeTab) {
+        return Result<bool>::Ok(false);
     }
     pendingPaneFocus_.reset();
+    return Result<bool>::Ok(true);
+}
+
+auto EditorSceneWorkspaceDocking::FinalizeFrameMaterialization(
+    std::span<const EditorDockRegionMaterialization> materializedRegions) -> Result<void> {
+    std::array<std::optional<EditorDockRegionMaterialization>, 3> observations{};
+    for (const auto& observation : materializedRegions) {
+        DUCT_TRY_ASSIGN(const auto region, Region(observation.region));
+        static_cast<void>(region);
+        const auto index = RegionIndex(observation.region);
+        if (observation.topologyRevision == 0 || observations[index].has_value()) {
+            return InvalidState<void>(
+                "Dock region materialization must identify one positive revision per region");
+        }
+        observations[index] = observation;
+    }
+    for (std::size_t index = 0; index < regions_.size(); ++index) {
+        auto& region = regions_[index];
+        const auto& observation = observations[index];
+        if (observation.has_value() && observation->topologyRevision == region.topologyRevision &&
+            region.acceptedNativeRevision == observation->topologyRevision &&
+            observation->phase == EditorDockObservationPhase::Settled &&
+            !region.nativeReleaseSettlementPending) {
+            region.capturableNativeRevision = observation->topologyRevision;
+        } else {
+            region.capturableNativeRevision.reset();
+        }
+    }
     return Result<void>::Ok();
 }
 
@@ -822,7 +856,14 @@ auto EditorSceneWorkspaceDocking::SetShellState(EditorWorkspaceShellState state)
 auto EditorSceneWorkspaceDocking::CaptureLayout() const -> Result<EditorWorkspaceLayoutBundle> {
     std::array<EditorDockHostCaptureSource, 3> sources{};
     for (std::size_t index = 0; index < regions_.size(); ++index) {
-        sources[index] = {.dockHost = regions_[index].host, .runtime = &dockRuntime_};
+        const auto& region = regions_[index];
+        const bool nativeSnapshotReady = region.capturableNativeRevision == region.topologyRevision;
+        sources[index] = {
+            .dockHost = region.host,
+            .mode = nativeSnapshotReady ? EditorDockHostCaptureMode::NativeSnapshot
+                                        : EditorDockHostCaptureMode::ProductOnly,
+            .runtime = nativeSnapshotReady ? &dockRuntime_ : nullptr,
+        };
     }
     return CaptureEditorWorkspaceLayout(Document(), sources);
 }

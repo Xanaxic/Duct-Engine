@@ -394,6 +394,50 @@ TEST(EditorWorkspacePersistence, ValidatorRejectsMissingAndDuplicateRegions) {
     EXPECT_TRUE(ValidateEditorWorkspaceLayoutDocument(duplicate).IsErr());
 }
 
+TEST(EditorWorkspacePersistence, ProductOnlyCapturePersistsNoNativeHostBlobs) {
+    const std::array sources = {
+        EditorDockHostCaptureSource{.dockHost = DockHost(401)},
+        EditorDockHostCaptureSource{.dockHost = DockHost(402)},
+        EditorDockHostCaptureSource{.dockHost = DockHost(403)},
+    };
+
+    auto captured = CaptureEditorWorkspaceLayout(MakeDocument(), sources);
+
+    ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+    ASSERT_EQ(captured.Unwrap().dockHosts.size(), 3U);
+    EXPECT_TRUE(std::ranges::none_of(captured.Unwrap().dockHosts,
+                                     [](const auto& host) { return host.blob.has_value(); }));
+}
+
+TEST(EditorWorkspacePersistence, NativeCaptureRequiresAnExplicitRuntime) {
+    std::array sources = {
+        EditorDockHostCaptureSource{.dockHost = DockHost(401)},
+        EditorDockHostCaptureSource{.dockHost = DockHost(402)},
+        EditorDockHostCaptureSource{.dockHost = DockHost(403)},
+    };
+    sources[0].mode = EditorDockHostCaptureMode::NativeSnapshot;
+
+    auto captured = CaptureEditorWorkspaceLayout(MakeDocument(), sources);
+
+    EXPECT_TRUE(captured.IsErr());
+}
+
+TEST(EditorWorkspacePersistence, ProductOnlyRestoreUsesPresetWithoutDiagnostic) {
+    auto bundle = MakeBundle();
+    for (auto& host : bundle.dockHosts) {
+        host.blob.reset();
+    }
+
+    auto recovery = PrepareEditorWorkspaceLayoutRestore(bundle);
+
+    ASSERT_TRUE(recovery.IsOk()) << recovery.GetError().Message();
+    EXPECT_TRUE(recovery.Unwrap().diagnostics.empty());
+    EXPECT_TRUE(std::ranges::all_of(recovery.Unwrap().dockHosts, [](const auto& host) {
+        return host.mode == EditorDockHostRestoreMode::DeterministicPreset &&
+               !host.blob.has_value() && host.diagnostic.empty();
+    }));
+}
+
 TEST(EditorWorkspacePersistence, ValidatorRejectsPaneAndAnchorRegionMismatch) {
     auto wrongHost = MakeDocument();
     wrongHost.panes[1].state.dockHost = DockHost(403);
@@ -426,6 +470,7 @@ TEST(EditorWorkspacePersistence, CorruptNativeBlobOnlyFallsBackItsOwnHost) {
     EXPECT_EQ(recovery.Unwrap().dockHosts[2].mode, EditorDockHostRestoreMode::NativeBlob);
     EXPECT_TRUE(recovery.Unwrap().dockHosts[1].blob == std::nullopt);
     EXPECT_FALSE(recovery.Unwrap().dockHosts[1].diagnostic.empty());
+    EXPECT_EQ(recovery.Unwrap().diagnostics.size(), 1U);
 }
 
 TEST(EditorWorkspacePersistence, AtomicallySavesAndLoadsV3Bundle) {
