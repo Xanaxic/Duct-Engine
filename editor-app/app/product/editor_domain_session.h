@@ -15,10 +15,8 @@ class DguiContext;
 } // namespace duct::dgui
 
 namespace duct::editor_framework {
-class EditorCommandRegistry;
 class EditorDocumentRegistry;
 class EditorInputSystem;
-class EditorMenuRegistry;
 class EditorReflectionContext;
 struct EditContext;
 } // namespace duct::editor_framework
@@ -90,8 +88,6 @@ class EditorDomainSession final {
     [[nodiscard]] auto ProjectSession() const noexcept -> const EditorProjectSession&;
     [[nodiscard]] auto SceneBinding() noexcept -> EditorSceneBinding&;
     [[nodiscard]] auto SceneBinding() const noexcept -> const EditorSceneBinding&;
-    [[nodiscard]] auto Commands() noexcept -> editor_framework::EditorCommandRegistry&;
-    [[nodiscard]] auto Menus() noexcept -> editor_framework::EditorMenuRegistry&;
     [[nodiscard]] auto CommandRouter() noexcept -> EditorCommandRouter&;
     [[nodiscard]] auto InputSystem() noexcept -> editor_framework::EditorInputSystem*;
     [[nodiscard]] auto Tools() noexcept -> EditorToolManager&;

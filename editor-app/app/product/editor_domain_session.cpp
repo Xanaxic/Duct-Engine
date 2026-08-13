@@ -24,7 +24,6 @@
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_input_system.h"
-#include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_viewport_camera_tuning.h"
@@ -113,7 +112,6 @@ struct EditorDomainSession::Impl {
     std::optional<editor_framework::EditorInputSystem> inputSystem;
     std::vector<editor_framework::EditorActionState> frameActionStates;
     editor_framework::EditorCommandRegistry commandRegistry{};
-    editor_framework::EditorMenuRegistry menuRegistry{};
     EditorCommandRouter commandRouter{};
     editor_framework::ViewportNavIds navIds{};
     editor_framework::ViewportNavigationTool navTool{};
@@ -229,12 +227,11 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
 
     DUCT_TRY(next->commandRouter.Initialize(EditorCommandRouterDesc{
         .commands = &next->commandRegistry,
-        .menus = &next->menuRegistry,
         .editContext = &next->editContext,
         .documents = &next->documentController,
         .tools = &next->toolManager,
     }));
-    DUCT_TRY(next->commandRouter.RegisterBuiltinCommandsAndMenus());
+    DUCT_TRY(next->commandRouter.RegisterBuiltinCommands());
     DUCT_TRY(CompleteStartupGate(startupGates));
 
     next->initialized = true;
@@ -444,12 +441,6 @@ auto EditorDomainSession::SceneBinding() noexcept -> EditorSceneBinding& {
 }
 auto EditorDomainSession::SceneBinding() const noexcept -> const EditorSceneBinding& {
     return impl_->binding;
-}
-auto EditorDomainSession::Commands() noexcept -> editor_framework::EditorCommandRegistry& {
-    return impl_->commandRegistry;
-}
-auto EditorDomainSession::Menus() noexcept -> editor_framework::EditorMenuRegistry& {
-    return impl_->menuRegistry;
 }
 auto EditorDomainSession::CommandRouter() noexcept -> EditorCommandRouter& {
     return impl_->commandRouter;

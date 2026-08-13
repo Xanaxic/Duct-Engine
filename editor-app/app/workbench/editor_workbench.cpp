@@ -149,8 +149,6 @@ struct EditorWorkbench::Impl {
             .theme = theme,
             .reflection = domainSession.Reflection(),
             .editContext = &domainSession.EditContext(),
-            .menus = &domainSession.Menus(),
-            .commands = &domainSession.Commands(),
             .input = domainSession.InputSystem(),
             .tools = &domainSession.Tools(),
             .activeToolName = domainSession.Tools().ActiveToolName(),

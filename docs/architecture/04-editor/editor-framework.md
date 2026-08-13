@@ -20,20 +20,23 @@ standards:
 ## 职责
 
 跨领域 editor foundation：reflection/edit context、selection、command/document/input state、
-native chrome coordination，以及 menu/command registries。它持有每帧 borrowed `EditorServices`，
+native chrome coordination，以及 command registry。它持有每帧 borrowed `EditorServices`，
 但不拥有 Application、backend、native context 或产品 workflow state。
 
 ## UI 边界
 
-- `EditorServices::dguiFrame` 是 command/menu projection 的 active frame borrow；需要绘制的调用者
+- `EditorServices::dguiFrame` 是 command/product-surface projection 的 active frame borrow；需要绘制的调用者
   在缺少 active DGUI frame 时返回 `Err`。
+- framework 不定义菜单树或菜单绘制 owner。正式主菜单是 editor-app 内部的
+  `EditorProductMainMenu` composition，只返回 typed intent；稳定命令由 app-private
+  `EditorCommandRouter` 通过 framework `EditorCommandRegistry` 执行。
 - framework 不定义 pane、dock topology 或 workspace persistence。正式 pane composition、布局事务与
   `workspace_layout.duct` 持久化由 app-private product workspace owner 管理；DGUI 只提供底层 runtime。
 - `EditorChromeController` 只协调 Duct-owned chrome geometry 与平台命令，不拥有 workspace layout。
 
 ## 服务与状态
 
-`EditorServices` 借用 theme/runtime、reflection、edit context、menu/command registries、input、tools、
+`EditorServices` 借用 theme/runtime、reflection、edit context、input、tools、
 documents、project session 和 owner window。panel/widget 只返回本帧 `Result`/interaction，
 命令执行、dirty state、native dialog 和持久化仍由 editor-app/document owners 管理。
 

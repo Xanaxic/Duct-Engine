@@ -21,8 +21,6 @@ add_library(duct_editor_framework STATIC
     editor_chrome_controller.cpp
     editor_command_registry.h
     editor_command_registry.cpp
-    editor_menu_registry.h
-    editor_menu_registry.cpp
     editor_input_chord.h
     editor_input_chord.cpp
     editor_action_registry.h
@@ -91,8 +89,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_chrome_controller.cpp
     editor_command_registry.h
     editor_command_registry.cpp
-    editor_menu_registry.h
-    editor_menu_registry.cpp
     editor_input_chord.h
     editor_input_chord.cpp
     editor_action_registry.h

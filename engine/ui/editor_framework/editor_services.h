@@ -1,6 +1,6 @@
 #pragma once
 
-// EditorServices — borrowed-services bag passed to menus/commands and product surfaces each
+// EditorServices — borrowed-services bag passed to commands and product surfaces each
 // frame. Avoids a global singleton: the workbench owns the service instances and
 // hands out borrowed pointers via this struct.
 //
@@ -29,8 +29,6 @@ namespace duct::editor_framework {
 
 class EditorReflectionContext;
 struct EditContext;
-class EditorMenuRegistry;
-class EditorCommandRegistry;
 class EditorDocumentRegistry;
 
 } // namespace duct::editor_framework
@@ -52,9 +50,6 @@ struct EditorServices {
     ui_theme::UiThemeRuntimeStore* theme = nullptr;
     EditorReflectionContext* reflection = nullptr;
     EditContext* editContext = nullptr;
-
-    EditorMenuRegistry* menus = nullptr;
-    EditorCommandRegistry* commands = nullptr;
 
     EditorInputSystem* input = nullptr;
     duct::editor::EditorToolManager* tools = nullptr;

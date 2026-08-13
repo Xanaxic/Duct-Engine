@@ -3,10 +3,10 @@
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
-#include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
@@ -44,11 +44,6 @@ auto EditorCommandRouter::Validate() const -> Result<void> {
     if (desc_.commands == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorCommandRouter: command registry is required",
-                                 duct::ErrorSubsystem::Editor);
-    }
-    if (desc_.menus == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRouter: menu registry is required",
                                  duct::ErrorSubsystem::Editor);
     }
     if (desc_.editContext == nullptr) {
@@ -96,19 +91,22 @@ auto EditorCommandRouter::RedoSceneEdit() -> Result<void> {
     return desc_.editContext->commandStack.Redo(cmdCtx);
 }
 
-auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
+auto EditorCommandRouter::RegisterBuiltinCommands() -> Result<void> {
     if (auto valid = Validate(); valid.IsErr()) {
         return valid;
     }
 
     const auto registerCommand =
         [this](editor_framework::EditorCommandDesc desc,
-               std::unique_ptr<editor_framework::IEditorCommandHandler> handler)
-        -> Result<editor_framework::EditorCommandId> {
-        return desc_.commands->Register(desc, std::move(handler));
+               std::unique_ptr<editor_framework::IEditorCommandHandler> handler) -> Result<void> {
+        auto registered = desc_.commands->Register(desc, std::move(handler));
+        if (registered.IsErr()) {
+            return Result<void>::Err(std::move(registered).TakeError());
+        }
+        return Result<void>::Ok();
     };
 
-    auto openScene = registerCommand(
+    DUCT_TRY(registerCommand(
         editor_framework::EditorCommandDesc{.stableName = "duct.command.file.open_scene",
                                             .displayName = "Open Scene",
                                             .defaultActionName = ""},
@@ -116,12 +114,9 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
             [this](editor_framework::EditorCommandInvokeContext& ctx) -> Result<void> {
                 return desc_.documents->RequestOpenScene(
                     ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
-            }));
-    if (openScene.IsErr()) {
-        return Result<void>::Err(std::move(openScene).TakeError());
-    }
+            })));
 
-    auto save = registerCommand(
+    DUCT_TRY(registerCommand(
         editor_framework::EditorCommandDesc{.stableName = "duct.command.file.save",
                                             .displayName = "Save",
                                             .defaultActionName = "duct.action.save"},
@@ -133,12 +128,9 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
                     return Result<void>::Err(std::move(saved).TakeError());
                 }
                 return Result<void>::Ok();
-            }));
-    if (save.IsErr()) {
-        return Result<void>::Err(std::move(save).TakeError());
-    }
+            })));
 
-    auto saveAs = registerCommand(
+    DUCT_TRY(registerCommand(
         editor_framework::EditorCommandDesc{.stableName = "duct.command.file.save_as",
                                             .displayName = "Save As",
                                             .defaultActionName = ""},
@@ -150,34 +142,25 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
                     return Result<void>::Err(std::move(saved).TakeError());
                 }
                 return Result<void>::Ok();
-            }));
-    if (saveAs.IsErr()) {
-        return Result<void>::Err(std::move(saveAs).TakeError());
-    }
+            })));
 
-    auto undo = registerCommand(
+    DUCT_TRY(registerCommand(
         editor_framework::EditorCommandDesc{.stableName = "duct.command.edit.undo",
                                             .displayName = "Undo",
                                             .defaultActionName = "duct.action.undo"},
         std::make_unique<LambdaCommandHandler>(
-            [this](editor_framework::EditorCommandInvokeContext&) { return UndoSceneEdit(); }));
-    if (undo.IsErr()) {
-        return Result<void>::Err(std::move(undo).TakeError());
-    }
+            [this](editor_framework::EditorCommandInvokeContext&) { return UndoSceneEdit(); })));
 
-    auto redo = registerCommand(
+    DUCT_TRY(registerCommand(
         editor_framework::EditorCommandDesc{.stableName = "duct.command.edit.redo",
                                             .displayName = "Redo",
                                             .defaultActionName = "duct.action.redo"},
         std::make_unique<LambdaCommandHandler>(
-            [this](editor_framework::EditorCommandInvokeContext&) { return RedoSceneEdit(); }));
-    if (redo.IsErr()) {
-        return Result<void>::Err(std::move(redo).TakeError());
-    }
+            [this](editor_framework::EditorCommandInvokeContext&) { return RedoSceneEdit(); })));
 
-    const auto registerToolCommand =
-        [&](std::string_view stableName, std::string_view displayName, std::string_view actionName,
-            std::string_view toolName) -> Result<editor_framework::EditorCommandId> {
+    const auto registerToolCommand = [&](std::string_view stableName, std::string_view displayName,
+                                         std::string_view actionName,
+                                         std::string_view toolName) -> Result<void> {
         return registerCommand(editor_framework::EditorCommandDesc{.stableName = stableName,
                                                                    .displayName = displayName,
                                                                    .defaultActionName = actionName},
@@ -188,105 +171,16 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
                                    }));
     };
 
-    auto select = registerToolCommand("duct.command.tool.select", "Select",
-                                      "duct.action.tool.select", "select");
-    if (select.IsErr()) {
-        return Result<void>::Err(std::move(select).TakeError());
-    }
-    auto translate = registerToolCommand("duct.command.tool.translate", "Translate",
-                                         "duct.action.tool.translate", "translate");
-    if (translate.IsErr()) {
-        return Result<void>::Err(std::move(translate).TakeError());
-    }
-    auto rotate = registerToolCommand("duct.command.tool.rotate", "Rotate",
-                                      "duct.action.tool.rotate", "rotate");
-    if (rotate.IsErr()) {
-        return Result<void>::Err(std::move(rotate).TakeError());
-    }
-    auto scale =
-        registerToolCommand("duct.command.tool.scale", "Scale", "duct.action.tool.scale", "scale");
-    if (scale.IsErr()) {
-        return Result<void>::Err(std::move(scale).TakeError());
-    }
+    DUCT_TRY(registerToolCommand("duct.command.tool.select", "Select", "duct.action.tool.select",
+                                 "select"));
+    DUCT_TRY(registerToolCommand("duct.command.tool.translate", "Translate",
+                                 "duct.action.tool.translate", "translate"));
+    DUCT_TRY(registerToolCommand("duct.command.tool.rotate", "Rotate", "duct.action.tool.rotate",
+                                 "rotate"));
+    DUCT_TRY(
+        registerToolCommand("duct.command.tool.scale", "Scale", "duct.action.tool.scale", "scale"));
 
-    if (auto result = desc_.menus->RegisterMenuItem(
-            editor_framework::EditorMenuItemDesc{.command = openScene.Unwrap(),
-                                                 .path = "File/Open Scene",
-                                                 .label = "Open Scene",
-                                                 .shortcut = "",
-                                                 .order = 5});
-        result.IsErr()) {
-        return result;
-    }
-    if (auto result = desc_.menus->RegisterMenuItem(
-            editor_framework::EditorMenuItemDesc{.command = save.Unwrap(),
-                                                 .path = "File/Save",
-                                                 .label = "Save",
-                                                 .shortcut = "Ctrl+S",
-                                                 .order = 10});
-        result.IsErr()) {
-        return result;
-    }
-    if (auto result = desc_.menus->RegisterMenuItem(
-            editor_framework::EditorMenuItemDesc{.command = saveAs.Unwrap(),
-                                                 .path = "File/Save As",
-                                                 .label = "Save As",
-                                                 .shortcut = "",
-                                                 .order = 20});
-        result.IsErr()) {
-        return result;
-    }
-    if (auto result = desc_.menus->RegisterMenuItem(
-            editor_framework::EditorMenuItemDesc{.command = undo.Unwrap(),
-                                                 .path = "Edit/Undo",
-                                                 .label = "Undo",
-                                                 .shortcut = "Ctrl+Z",
-                                                 .order = 10});
-        result.IsErr()) {
-        return result;
-    }
-    if (auto result = desc_.menus->RegisterMenuItem(
-            editor_framework::EditorMenuItemDesc{.command = redo.Unwrap(),
-                                                 .path = "Edit/Redo",
-                                                 .label = "Redo",
-                                                 .shortcut = "Ctrl+Y",
-                                                 .order = 20});
-        result.IsErr()) {
-        return result;
-    }
-    if (auto result = desc_.menus->RegisterMenuItem(
-            editor_framework::EditorMenuItemDesc{.command = select.Unwrap(),
-                                                 .path = "Tools/Select",
-                                                 .label = "Select",
-                                                 .shortcut = "Q",
-                                                 .order = 10});
-        result.IsErr()) {
-        return result;
-    }
-    if (auto result = desc_.menus->RegisterMenuItem(
-            editor_framework::EditorMenuItemDesc{.command = translate.Unwrap(),
-                                                 .path = "Tools/Translate",
-                                                 .label = "Translate",
-                                                 .shortcut = "W",
-                                                 .order = 20});
-        result.IsErr()) {
-        return result;
-    }
-    if (auto result = desc_.menus->RegisterMenuItem(
-            editor_framework::EditorMenuItemDesc{.command = rotate.Unwrap(),
-                                                 .path = "Tools/Rotate",
-                                                 .label = "Rotate",
-                                                 .shortcut = "E",
-                                                 .order = 30});
-        result.IsErr()) {
-        return result;
-    }
-    return desc_.menus->RegisterMenuItem(
-        editor_framework::EditorMenuItemDesc{.command = scale.Unwrap(),
-                                             .path = "Tools/Scale",
-                                             .label = "Scale",
-                                             .shortcut = "R",
-                                             .order = 40});
+    return Result<void>::Ok();
 }
 
 auto EditorCommandRouter::ExecuteByName(std::string_view stableName,
