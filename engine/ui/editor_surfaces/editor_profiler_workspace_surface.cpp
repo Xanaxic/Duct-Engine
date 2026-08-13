@@ -2,6 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -98,18 +100,8 @@ constexpr std::array kProfilerTools{
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
-
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.scale;
-}
-
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
 }
 
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
@@ -203,7 +195,7 @@ constexpr std::array kProfilerTools{
     if (fill.IsErr() || !border) {
         return fill;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 84),
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 84),
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
@@ -213,7 +205,7 @@ constexpr std::array kProfilerTools{
     if (fill.IsErr()) {
         return fill;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 96),
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
@@ -224,7 +216,7 @@ constexpr std::array kProfilerTools{
     }
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
-                          WithAlpha(context.desc.style.shadow, 160));
+                          dgui::WithAlpha(context.desc.style.shadow, 160));
 }
 
 [[nodiscard]] auto DrawSectionHeader(DrawContext& context, float x, float y, float width,
@@ -234,10 +226,11 @@ constexpr std::array kProfilerTools{
     if (fill.IsErr()) {
         return fill;
     }
-    auto marker = Fill(context,
-                       {x + Scaled(context, 7.0F), y + Scaled(context, 6.0F), Scaled(context, 2.0F),
-                        Scaled(context, 13.0F)},
-                       WithAlpha(context.desc.style.borderStrong, 190), Scaled(context, 1.0F));
+    auto marker =
+        Fill(context,
+             {x + Scaled(context, 7.0F), y + Scaled(context, 6.0F), Scaled(context, 2.0F),
+              Scaled(context, 13.0F)},
+             dgui::WithAlpha(context.desc.style.borderStrong, 190), Scaled(context, 1.0F));
     if (marker.IsErr()) {
         return marker;
     }
@@ -528,9 +521,10 @@ constexpr std::array kProfilerTools{
                              static_cast<float>(context.desc.model.frames.size());
     for (int line = 0; line <= 4; ++line) {
         const float y = plotBottom - plotHeight * (static_cast<float>(line) / 4.0F);
-        auto grid = HorizontalLine(context, graph.x + Scaled(context, 10.0F),
-                                   graph.x + graph.width - Scaled(context, 10.0F), y,
-                                   WithAlpha(context.desc.style.borderStrong, line == 2 ? 92 : 52));
+        auto grid =
+            HorizontalLine(context, graph.x + Scaled(context, 10.0F),
+                           graph.x + graph.width - Scaled(context, 10.0F), y,
+                           dgui::WithAlpha(context.desc.style.borderStrong, line == 2 ? 92 : 52));
         if (grid.IsErr()) {
             return grid;
         }
@@ -538,7 +532,7 @@ constexpr std::array kProfilerTools{
     const float budgetY = plotBottom - plotHeight * 0.72F;
     auto budgetLine = HorizontalLine(context, graph.x + Scaled(context, 10.0F),
                                      graph.x + graph.width - Scaled(context, 10.0F), budgetY,
-                                     WithAlpha(context.desc.style.warning, 130));
+                                     dgui::WithAlpha(context.desc.style.warning, 130));
     if (budgetLine.IsErr()) {
         return budgetLine;
     }
@@ -579,7 +573,7 @@ constexpr std::array kProfilerTools{
         }
         if (selected) {
             auto selectedLine = VerticalLine(context, x + frameWidth * 0.5F, plotTop, plotBottom,
-                                             WithAlpha(context.desc.style.accent, 160));
+                                             dgui::WithAlpha(context.desc.style.accent, 160));
             if (selectedLine.IsErr()) {
                 return selectedLine;
             }
@@ -635,7 +629,7 @@ constexpr std::array kProfilerTools{
         }
         auto laneDivider = HorizontalLine(context, lanes.x, lanes.x + lanes.width,
                                           y + laneHeight - Scaled(context, 1.0F),
-                                          WithAlpha(context.desc.style.divider, 78));
+                                          dgui::WithAlpha(context.desc.style.divider, 78));
         if (laneDivider.IsErr()) {
             return laneDivider;
         }
@@ -646,7 +640,7 @@ constexpr std::array kProfilerTools{
                 context,
                 {laneX + available * block.normalizedStart, y + Scaled(context, 5.0F),
                  available * block.normalizedWidth, laneHeight - Scaled(context, 10.0F)},
-                WithAlpha(
+                dgui::WithAlpha(
                     context.desc.style.laneColors[laneIndex % context.desc.style.laneColors.size()],
                     190),
                 Scaled(context, 2.0F));
@@ -724,7 +718,7 @@ constexpr std::array kProfilerTools{
                        hotspots.width - Scaled(context, 16.0F), Scaled(context, 28.0F)};
         auto divider = HorizontalLine(context, row.x, row.x + row.width,
                                       row.y + row.height - Scaled(context, 1.0F),
-                                      WithAlpha(context.desc.style.divider, 64));
+                                      dgui::WithAlpha(context.desc.style.divider, 64));
         if (divider.IsErr()) {
             return divider;
         }
@@ -870,13 +864,13 @@ constexpr std::array kProfilerTools{
         .selectedSurface = context.desc.style.surfaceSelected,
         .hoverSurface = context.desc.style.raisedHover,
         .pressedSurface = context.desc.style.inset,
-        .pressedBorder = WithAlpha(context.desc.style.border, 96),
+        .pressedBorder = dgui::WithAlpha(context.desc.style.border, 96),
         .accent = context.desc.style.accent,
         .primaryText = context.desc.style.text,
         .secondaryText = context.desc.style.textSecondary,
         .mutedText = context.desc.style.textMuted,
-        .tooltipSurface = WithAlpha(context.desc.style.popup, 248),
-        .tooltipBorder = WithAlpha(context.desc.style.borderStrong, 210),
+        .tooltipSurface = dgui::WithAlpha(context.desc.style.popup, 248),
+        .tooltipBorder = dgui::WithAlpha(context.desc.style.borderStrong, 210),
         .tooltipShortcut = context.desc.style.accentHigh,
     };
     auto drawn =
@@ -931,10 +925,10 @@ constexpr std::array kProfilerTools{
 [[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorProfilerPaneSurfaceDesc& desc)
     -> Result<void> {
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
-    if (!IsFiniteRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
-        !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
-        !std::isfinite(desc.metrics.documentToolbarHeight) ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale) ||
+        desc.uiScale <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
+        desc.metrics.toolRailWidth <= 0.0F || !std::isfinite(desc.metrics.paneGap) ||
+        desc.metrics.paneGap < 0.0F || !std::isfinite(desc.metrics.documentToolbarHeight) ||
         desc.metrics.documentToolbarHeight <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Profiler pane surface requires valid geometry and metrics",
@@ -1258,10 +1252,13 @@ auto DrawEditorProfilerWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& for
         return Result<EditorProfilerWorkspaceResult>::Err(std::move(model).TakeError());
     }
     if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !IsFiniteRect(desc.layout.contextToolbar) || !IsFiniteRect(desc.layout.toolRail) ||
-        !IsFiniteRect(desc.layout.contextDeck) || !IsFiniteRect(desc.layout.viewport) ||
-        !IsFiniteRect(desc.layout.viewportToolbar) || !IsFiniteRect(desc.layout.hotspots) ||
-        !IsFiniteRect(desc.layout.inspector)) {
+        !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.toolRail) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.contextDeck) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.viewport) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.viewportToolbar) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.hotspots) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.inspector)) {
         return Result<EditorProfilerWorkspaceResult>::Err(
             ErrorCode::InvalidData,
             "Profiler workspace requires positive scale and finite non-empty layout rectangles",

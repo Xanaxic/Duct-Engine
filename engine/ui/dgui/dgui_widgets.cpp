@@ -221,13 +221,6 @@ struct ButtonRoles {
     };
 }
 
-[[nodiscard]] auto RectInset(DguiRect rect, float x, float y) noexcept -> DguiRect {
-    return DguiRect{
-        .min = DguiVec2{.x = rect.min.x + x, .y = rect.min.y + y},
-        .max = DguiVec2{.x = rect.max.x - x, .y = rect.max.y - y},
-    };
-}
-
 [[nodiscard]] auto RectLeft(DguiRect rect, float width) noexcept -> DguiRect {
     return DguiRect{
         .min = rect.min,
@@ -386,7 +379,7 @@ struct ButtonRoles {
     }
 
     const bool hasCustomContentOffsets = desc.iconOffsetX >= 0.0F;
-    DguiRect textRect = RectInset(rect, pad, 0.0F);
+    DguiRect textRect = InsetRect(rect, pad, 0.0F);
     if (requireIcon || desc.hasIcon) {
         const float iconEdge = iconSize > 1.0F ? iconSize : 1.0F;
         DguiRect iconRect{};
@@ -404,7 +397,7 @@ struct ButtonRoles {
                 .max = {.x = iconX + iconEdge, .y = iconY + iconEdge},
             };
         } else {
-            iconRect = RectLeft(RectInset(rect, pad, pad), iconEdge);
+            iconRect = RectLeft(InsetRect(rect, pad, pad), iconEdge);
         }
         auto icon = DrawIcon(ctx, desc.iconRole, iconRect, roles.text);
         if (icon.IsErr()) {
@@ -573,7 +566,7 @@ auto StatusBadge(const DguiContext& ctx, const DguiStatusBadgeDesc& desc) -> Res
     if (surface.IsErr()) {
         return surface;
     }
-    return DrawTextClipped(ctx, RectInset(rect, pad, 0.0F), TextForStatus(desc.kind), desc.label,
+    return DrawTextClipped(ctx, InsetRect(rect, pad, 0.0F), TextForStatus(desc.kind), desc.label,
                            DguiTextAlign::Center, ui_theme::UiFontRole::Small);
 }
 
@@ -586,7 +579,7 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
 
     const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     const float pad = ctx.Style().metrics.padSm;
-    DguiRect textRect = RectInset(rect, pad, 0.0F);
+    DguiRect textRect = InsetRect(rect, pad, 0.0F);
     if (desc.status != nullptr && desc.status[0] != '\0') {
         auto statusSize = MeasureText(ctx, desc.status, ui_theme::UiFontRole::Small);
         if (statusSize.IsErr()) {
@@ -642,13 +635,13 @@ auto Card(const DguiContext& ctx, const DguiCardDesc& desc) -> Result<DguiShellR
 
     const DguiRect rect = ToRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     const float pad = ctx.Style().metrics.padMd;
-    auto label = DrawTextClipped(ctx, RectInset(rect, pad, pad), DguiTextRole::Primary, desc.label,
+    auto label = DrawTextClipped(ctx, InsetRect(rect, pad, pad), DguiTextRole::Primary, desc.label,
                                  DguiTextAlign::Left, ui_theme::UiFontRole::Heading);
     if (label.IsErr()) {
         return Result<DguiShellResult>::Err(std::move(label).TakeError());
     }
     if (desc.detail != nullptr && desc.detail[0] != '\0') {
-        DguiRect detailRect = RectInset(rect, pad, pad);
+        DguiRect detailRect = InsetRect(rect, pad, pad);
         detailRect.min.y += ctx.Style().metrics.controlHeight * 0.5F;
         auto detail = DrawTextClipped(ctx, detailRect, DguiTextRole::Secondary, desc.detail,
                                       DguiTextAlign::Left, ui_theme::UiFontRole::Small);
@@ -675,7 +668,7 @@ auto SidebarItem(const DguiContext& ctx, const DguiSidebarItemDesc& desc)
             return Result<DguiShellResult>::Err(std::move(accent).TakeError());
         }
     }
-    const DguiRect textRect = RectInset(rect, ctx.Style().metrics.padMd, 0.0F);
+    const DguiRect textRect = InsetRect(rect, ctx.Style().metrics.padMd, 0.0F);
     auto label = DrawTextClipped(ctx, textRect,
                                  desc.disabled ? DguiTextRole::Disabled : DguiTextRole::Primary,
                                  desc.label, DguiTextAlign::Left);

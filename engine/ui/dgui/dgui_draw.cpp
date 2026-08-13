@@ -19,11 +19,6 @@ namespace {
     return std::isfinite(value);
 }
 
-[[nodiscard]] auto IsFiniteRect(DguiRect rect) noexcept -> bool {
-    return IsFinite(rect.min.x) && IsFinite(rect.min.y) && IsFinite(rect.max.x) &&
-           IsFinite(rect.max.y);
-}
-
 [[nodiscard]] auto IsNonEmptyRect(DguiRect rect) noexcept -> bool {
     return rect.max.x > rect.min.x && rect.max.y > rect.min.y;
 }

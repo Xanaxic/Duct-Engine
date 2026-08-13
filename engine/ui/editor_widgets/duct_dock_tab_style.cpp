@@ -1,21 +1,13 @@
 #include "engine/ui/editor_widgets/duct_dock_tab_style.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 
 namespace duct::editor_widgets {
-
-namespace {
-
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
-}
-
-} // namespace
 
 auto ResolveDuctDockTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
     -> Result<DuctDockTabStyle> {
@@ -46,7 +38,7 @@ auto ResolveDuctDockTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
 
 auto BuildDuctDockTabStripLayout(const DuctDockTabStripDesc& desc)
     -> Result<DuctDockTabStripLayout> {
-    if (!IsFiniteRect(desc.stripRect) || desc.tabCount == 0) {
+    if (!dgui::IsFiniteNonEmptyRect(desc.stripRect) || desc.tabCount == 0) {
         return Result<DuctDockTabStripLayout>::Err(
             ErrorCode::InvalidData, "Duct dock tab strip requires geometry and at least one tab",
             ErrorSubsystem::Editor);

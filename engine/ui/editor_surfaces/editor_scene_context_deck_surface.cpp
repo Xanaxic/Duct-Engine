@@ -1,6 +1,8 @@
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
@@ -151,11 +153,6 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
-
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.scale;
 }
@@ -250,7 +247,7 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     if (fill.IsErr()) {
         return fill;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 96),
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
@@ -260,7 +257,7 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     if (fill.IsErr()) {
         return fill;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 84),
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 84),
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
@@ -330,10 +327,10 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     if (headerFill.IsErr()) {
         return headerFill;
     }
-    auto shadow =
-        HorizontalLine(context, header.x, header.x + header.width,
-                       header.y + header.height - Scaled(context, 1.0F),
-                       WithAlpha(context.desc.style.headerShadow, 160), Scaled(context, 1.0F));
+    auto shadow = HorizontalLine(context, header.x, header.x + header.width,
+                                 header.y + header.height - Scaled(context, 1.0F),
+                                 dgui::WithAlpha(context.desc.style.headerShadow, 160),
+                                 Scaled(context, 1.0F));
     if (shadow.IsErr()) {
         return shadow;
     }
@@ -461,7 +458,7 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     if (fill.IsErr()) {
         return fill;
     }
-    auto border = Stroke(context, box, WithAlpha(context.desc.style.border, 96),
+    auto border = Stroke(context, box, dgui::WithAlpha(context.desc.style.border, 96),
                          Scaled(context, 1.0F), Scaled(context, 1.0F));
     if (border.IsErr()) {
         return border;
@@ -795,9 +792,9 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
             if (border.IsErr()) {
                 return border;
             }
-            auto text =
-                TextVerticalCenter(context, context.desc.fonts.body, field, "Free",
-                                   WithAlpha(context.desc.style.textMuted, 90), 7.0F, kFontBody);
+            auto text = TextVerticalCenter(context, context.desc.fonts.body, field, "Free",
+                                           dgui::WithAlpha(context.desc.style.textMuted, 90), 7.0F,
+                                           kFontBody);
             if (text.IsErr()) {
                 return text;
             }
@@ -1239,9 +1236,7 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 }
 
 [[nodiscard]] auto ValidateDesc(const EditorSceneContextDeckDesc& desc) -> Result<void> {
-    const Rect rect = ToRect(desc.rect);
-    if (!std::isfinite(rect.x) || !std::isfinite(rect.y) || !std::isfinite(rect.width) ||
-        !std::isfinite(rect.height) || rect.width < 0.0F || rect.height < 0.0F ||
+    if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !std::isfinite(desc.headerHeight) || desc.headerHeight <= 0.0F ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || desc.title.empty() ||
         !ValidFont(desc.fonts.panelTitle) || !ValidFont(desc.fonts.sectionTitle) ||

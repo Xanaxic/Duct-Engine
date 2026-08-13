@@ -1,6 +1,7 @@
 #include "editor_workspace_shell_layout.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -11,11 +12,6 @@
 namespace duct::editor {
 
 namespace {
-
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
-}
 
 [[nodiscard]] auto InvalidLayout(std::string message) -> Result<EditorWorkspaceShellLayout> {
     return Result<EditorWorkspaceShellLayout>::Err(ErrorCode::InvalidData, std::move(message),
@@ -53,7 +49,8 @@ namespace {
 
 auto ResolveEditorWorkspaceShellLayout(const EditorWorkspaceShellLayoutRequest& request)
     -> Result<EditorWorkspaceShellLayout> {
-    if (!IsFiniteRect(request.rect) || !ValidPolicy(request.policy) ||
+    if (!dgui::IsFiniteRect(request.rect) || request.rect.Width() < 0.0F ||
+        request.rect.Height() < 0.0F || !ValidPolicy(request.policy) ||
         !std::isfinite(request.uiScale) || request.uiScale <= 0.0F || request.uiScale > 8.0F ||
         !std::isfinite(request.state.panelWidthLogical) ||
         request.state.panelWidthLogical <= 0.0F ||
@@ -134,7 +131,8 @@ auto ResolveEditorWorkspaceShellPanelDragWidth(const dgui::DguiRect& workspaceRe
                                                float uiScale,
                                                const EditorWorkspaceShellPolicy& policy)
     -> Result<float> {
-    if (!IsFiniteRect(workspaceRect) || !std::isfinite(pointerX) || !std::isfinite(uiScale) ||
+    if (!dgui::IsFiniteRect(workspaceRect) || workspaceRect.Width() < 0.0F ||
+        workspaceRect.Height() < 0.0F || !std::isfinite(pointerX) || !std::isfinite(uiScale) ||
         uiScale <= 0.0F || uiScale > 8.0F || !ValidPolicy(policy)) {
         return Result<float>::Err(
             ErrorCode::InvalidData,

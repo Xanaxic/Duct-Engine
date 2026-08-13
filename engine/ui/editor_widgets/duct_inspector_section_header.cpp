@@ -1,6 +1,8 @@
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -21,24 +23,16 @@ struct GradientRect {
     dgui::DguiColor lowerLeft = 0;
 };
 
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
-}
-
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
-
 [[nodiscard]] auto ValidateDesc(const DuctInspectorSectionHeaderDesc& desc) -> Result<void> {
     if (!desc.id.IsValid() || desc.label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctInspectorSectionHeader requires a stable id and label",
                                  ErrorSubsystem::Editor);
     }
-    if (!IsFiniteRect(desc.rect) || !IsFiniteRect(desc.interactionClip) ||
-        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
+    if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
+        !dgui::IsFiniteRect(desc.interactionClip) || desc.interactionClip.Width() < 0.0F ||
+        desc.interactionClip.Height() < 0.0F || !std::isfinite(desc.uiScale) ||
+        desc.uiScale <= 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "DuctInspectorSectionHeader requires finite non-empty scaled geometry",
@@ -88,7 +82,8 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
         .max = {.x = std::min(desc.rect.max.x, desc.interactionClip.max.x),
                 .y = std::min(desc.rect.max.y, desc.interactionClip.max.y)},
     };
-    if (desc.interactionEnabled && IsFiniteRect(hitRect)) {
+    if (desc.interactionEnabled && dgui::IsFiniteRect(hitRect) && hitRect.Width() >= 0.0F &&
+        hitRect.Height() >= 0.0F) {
         auto hit = canvas.HitTarget({.id = desc.id, .rect = hitRect});
         if (hit.IsErr()) {
             return Result<DuctInspectorSectionHeaderResult>::Err(std::move(hit).TakeError());
@@ -103,7 +98,7 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
     const float surfaceY = headerY + scaled(1.5F);
     const float surfaceRight = headerRight - scaled(3.0F);
     const float surfaceBottom = surfaceY + scaled(24.0F);
-    const dgui::DguiColor transparent = WithAlpha(desc.style.shadow, 0);
+    const dgui::DguiColor transparent = dgui::WithAlpha(desc.style.shadow, 0);
     const dgui::DguiColor shadow = desc.style.shadow;
 
     const std::array outerShadow{
@@ -166,8 +161,8 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
         return Result<DuctInspectorSectionHeaderResult>::Err(std::move(surface).TakeError());
     }
 
-    const dgui::DguiColor transparentBorder = WithAlpha(desc.style.border, 0);
-    const dgui::DguiColor innerGlow = WithAlpha(desc.style.border, 96);
+    const dgui::DguiColor transparentBorder = dgui::WithAlpha(desc.style.border, 0);
+    const dgui::DguiColor innerGlow = dgui::WithAlpha(desc.style.border, 96);
     const float one = scaled(1.0F);
     const std::array innerEdges{
         GradientRect{
@@ -228,7 +223,7 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
                                   .y = headerY + (desc.rect.Height() - scaled(10.0F)) * 0.5F},
                                  {.x = headerX + scaled(9.0F),
                                   .y = headerY + (desc.rect.Height() + scaled(10.0F)) * 0.5F},
-                                 WithAlpha(desc.style.accent, 210));
+                                 dgui::WithAlpha(desc.style.accent, 210));
         if (accent.IsErr()) {
             return Result<DuctInspectorSectionHeaderResult>::Err(std::move(accent).TakeError());
         }

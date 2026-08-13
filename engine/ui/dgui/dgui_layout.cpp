@@ -12,7 +12,55 @@ namespace {
     return rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
 }
 
+[[nodiscard]] auto AlignAxis(float origin, float outerSize, float innerSize,
+                             DguiAlign align) noexcept -> float {
+    switch (align) {
+    case DguiAlign::Start:
+        return origin;
+    case DguiAlign::Center:
+        return origin + (outerSize - innerSize) * 0.5F;
+    case DguiAlign::End:
+        return origin + (outerSize - innerSize);
+    }
+    return origin;
+}
+
 } // namespace
+
+auto IsFiniteRect(DguiRect rect) noexcept -> bool {
+    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
+           std::isfinite(rect.max.y);
+}
+
+auto IsFiniteNonEmptyRect(DguiRect rect) noexcept -> bool {
+    return IsFiniteRect(rect) && rect.Width() > 0.0F && rect.Height() > 0.0F;
+}
+
+auto InsetRect(DguiRect rect, float left, float top, float right, float bottom) noexcept
+    -> DguiRect {
+    return DguiRect{
+        .min = DguiVec2{.x = rect.min.x + left, .y = rect.min.y + top},
+        .max = DguiVec2{.x = rect.max.x - right, .y = rect.max.y - bottom},
+    };
+}
+
+auto InsetRect(DguiRect rect, float horizontal, float vertical) noexcept -> DguiRect {
+    return InsetRect(rect, horizontal, vertical, horizontal, vertical);
+}
+
+auto CenterInRect(DguiRect outer, DguiVec2 size) noexcept -> DguiRect {
+    return AlignInRect(outer, size, DguiAlign::Center, DguiAlign::Center);
+}
+
+auto AlignInRect(DguiRect outer, DguiVec2 size, DguiAlign horizontal, DguiAlign vertical) noexcept
+    -> DguiRect {
+    const float x = AlignAxis(outer.min.x, outer.Width(), size.x, horizontal);
+    const float y = AlignAxis(outer.min.y, outer.Height(), size.y, vertical);
+    return DguiRect{
+        .min = DguiVec2{.x = x, .y = y},
+        .max = DguiVec2{.x = x + size.x, .y = y + size.y},
+    };
+}
 
 auto SnapToPixel(float value) noexcept -> float {
     return std::round(value);

@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -20,11 +21,6 @@ constexpr float kTitleToCloseGap = 8.0F;
 constexpr float kCloseButtonRightInset = 12.0F;
 constexpr float kCloseButtonSize = 36.0F;
 constexpr float kGeometryTolerance = 0.5F;
-
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() > 0.0F && rect.Height() > 0.0F;
-}
 
 [[nodiscard]] auto NearlyEqual(float left, float right) noexcept -> bool {
     return std::abs(left - right) <= kGeometryTolerance;
@@ -55,9 +51,10 @@ constexpr float kGeometryTolerance = 0.5F;
                                  "DuctStructuredModal requires a stable id and title",
                                  ErrorSubsystem::Editor);
     }
-    if (!IsFiniteRect(desc.modalRect) || !IsFiniteRect(desc.headerRect) ||
-        !IsFiniteRect(desc.bodyRect) || !IsFiniteRect(desc.footerRect) ||
-        !std::isfinite(desc.headerDividerOffsetY)) {
+    if (!dgui::IsFiniteNonEmptyRect(desc.modalRect) ||
+        !dgui::IsFiniteNonEmptyRect(desc.headerRect) ||
+        !dgui::IsFiniteNonEmptyRect(desc.bodyRect) ||
+        !dgui::IsFiniteNonEmptyRect(desc.footerRect) || !std::isfinite(desc.headerDividerOffsetY)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctStructuredModal requires finite non-empty regions",
                                  ErrorSubsystem::Editor);
@@ -81,7 +78,7 @@ constexpr float kGeometryTolerance = 0.5F;
             "DuctStructuredModal header, body, and footer must tile the modal bounds",
             ErrorSubsystem::Editor);
     }
-    if (desc.sidebarRect.has_value() && !IsFiniteRect(*desc.sidebarRect)) {
+    if (desc.sidebarRect.has_value() && !dgui::IsFiniteNonEmptyRect(*desc.sidebarRect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctStructuredModal sidebar geometry is invalid",
                                  ErrorSubsystem::Editor);
@@ -92,7 +89,7 @@ constexpr float kGeometryTolerance = 0.5F;
                                  ErrorSubsystem::Editor);
     }
     if (desc.sidebarInsetRect.has_value() &&
-        (!desc.sidebarRect.has_value() || !IsFiniteRect(*desc.sidebarInsetRect) ||
+        (!desc.sidebarRect.has_value() || !dgui::IsFiniteNonEmptyRect(*desc.sidebarInsetRect) ||
          !Contains(*desc.sidebarRect, *desc.sidebarInsetRect))) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctStructuredModal sidebar inset requires a containing sidebar",
@@ -118,7 +115,7 @@ auto ResolveDuctStructuredModalGeometry(const DuctStructuredModalDesc& desc)
         .min = {.x = desc.headerRect.min.x + kTitleInsetX, .y = desc.headerRect.min.y},
         .max = {.x = closeButtonRect.min.x - kTitleToCloseGap, .y = desc.headerRect.max.y},
     };
-    if (!IsFiniteRect(titleRect)) {
+    if (!dgui::IsFiniteNonEmptyRect(titleRect)) {
         return Result<DuctStructuredModalGeometry>::Err(
             ErrorCode::InvalidData, "DuctStructuredModal header cannot fit title and close action",
             ErrorSubsystem::Editor);

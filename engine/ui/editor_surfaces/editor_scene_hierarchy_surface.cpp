@@ -1,6 +1,8 @@
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -130,11 +132,6 @@ constexpr std::array<std::string_view, 3> kTabIds{
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
-
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.scale;
 }
@@ -220,8 +217,8 @@ constexpr std::array<std::string_view, 3> kTabIds{
     if (fill.IsErr()) {
         return fill;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 96), Scaled(context, 2.0F),
-                  Scaled(context, 1.0F));
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
+                  Scaled(context, 2.0F), Scaled(context, 1.0F));
 }
 
 [[nodiscard]] auto DrawHeader(DrawContext& context, const Rect& panel) -> Result<void> {
@@ -231,10 +228,10 @@ constexpr std::array<std::string_view, 3> kTabIds{
     if (background.IsErr()) {
         return background;
     }
-    auto divider =
-        HorizontalLine(context, header.x, header.x + header.width,
-                       header.y + header.height - Scaled(context, 1.0F),
-                       WithAlpha(context.desc.style.headerShadow, 160), Scaled(context, 1.0F));
+    auto divider = HorizontalLine(context, header.x, header.x + header.width,
+                                  header.y + header.height - Scaled(context, 1.0F),
+                                  dgui::WithAlpha(context.desc.style.headerShadow, 160),
+                                  Scaled(context, 1.0F));
     if (divider.IsErr()) {
         return divider;
     }
@@ -406,21 +403,22 @@ constexpr std::array<std::string_view, 3> kTabIds{
         const dgui::DguiColor baseBackground =
             row.selected ? context.desc.style.surfaceSelected : context.desc.style.raisedHover;
         auto background =
-            Fill(context, rowRect, hidden ? WithAlpha(baseBackground, 144) : baseBackground);
+            Fill(context, rowRect, hidden ? dgui::WithAlpha(baseBackground, 144) : baseBackground);
         if (background.IsErr()) {
             return background;
         }
         if (row.selected) {
-            auto accent = Fill(
-                context, {rowRect.x, rowRect.y, Scaled(context, 2.0F), rowRect.height},
-                hidden ? WithAlpha(context.desc.style.accent, 128) : context.desc.style.accent);
+            auto accent =
+                Fill(context, {rowRect.x, rowRect.y, Scaled(context, 2.0F), rowRect.height},
+                     hidden ? dgui::WithAlpha(context.desc.style.accent, 128)
+                            : context.desc.style.accent);
             if (accent.IsErr()) {
                 return accent;
             }
         }
     }
 
-    const dgui::DguiColor hiddenContent = WithAlpha(context.desc.style.textMuted, 160);
+    const dgui::DguiColor hiddenContent = dgui::WithAlpha(context.desc.style.textMuted, 160);
     if (row.expandable) {
         auto chevron =
             context.canvas.AddIcon(row.expanded ? ui_theme::EditorIconRole::EditorChevronDown
@@ -451,7 +449,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
         row.visible ? ui_theme::EditorIconRole::EditorVisibility
                     : ui_theme::EditorIconRole::EditorVisibilityOff,
         Min(eyeRect), Max(eyeRect),
-        !row.visibilityActionEnabled ? WithAlpha(context.desc.style.textMuted, 48)
+        !row.visibilityActionEnabled ? dgui::WithAlpha(context.desc.style.textMuted, 48)
         : row.visible
             ? (eyeInteraction.Unwrap().hovered ? context.desc.style.text
                                                : context.desc.style.textMuted)
@@ -462,13 +460,13 @@ constexpr std::array<std::string_view, 3> kTabIds{
     return context.canvas.AddIcon(
         row.locked ? ui_theme::EditorIconRole::EditorLock : ui_theme::EditorIconRole::EditorUnlock,
         Min(lockRect), Max(lockRect),
-        !row.lockActionEnabled ? WithAlpha(context.desc.style.textMuted, 48)
+        !row.lockActionEnabled ? dgui::WithAlpha(context.desc.style.textMuted, 48)
         : row.locked ? (lockInteraction.Unwrap().hovered ? context.desc.style.text
                         : hidden                         ? hiddenContent
                                                          : context.desc.style.textSecondary)
                      : (lockInteraction.Unwrap().hovered ? context.desc.style.textSecondary
                         : hidden ? hiddenContent
-                                 : WithAlpha(context.desc.style.textMuted, 72)));
+                                 : dgui::WithAlpha(context.desc.style.textMuted, 72)));
 }
 
 [[nodiscard]] auto DrawRows(DrawContext& context, const Rect& panel,
@@ -539,7 +537,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const float thumbOffset = maxScroll > 0.0F ? thumbTravel * scrollOffset / maxScroll : 0.0F;
     const Rect thumb{track.x, track.y + thumbOffset, track.width, thumbHeight};
     auto trackDrawn =
-        Fill(context, track, WithAlpha(context.desc.style.inset, 150), Scaled(context, 3.0F));
+        Fill(context, track, dgui::WithAlpha(context.desc.style.inset, 150), Scaled(context, 3.0F));
     if (trackDrawn.IsErr()) {
         return trackDrawn;
     }
@@ -557,8 +555,9 @@ constexpr std::array<std::string_view, 3> kTabIds{
         }
     }
     return Fill(context, thumb,
-                thumbInteraction.Unwrap().hovered ? WithAlpha(context.desc.style.textMuted, 220)
-                                                  : WithAlpha(context.desc.style.textMuted, 180),
+                thumbInteraction.Unwrap().hovered
+                    ? dgui::WithAlpha(context.desc.style.textMuted, 220)
+                    : dgui::WithAlpha(context.desc.style.textMuted, 180),
                 Scaled(context, 3.0F));
 }
 
@@ -718,8 +717,7 @@ auto DrawEditorSceneHierarchy(dgui::DguiCanvas& canvas, const dgui::DguiContext&
         return Result<EditorSceneHierarchyResult>::Err(std::move(validModel).TakeError());
     }
     const Rect panel = ToRect(desc.rect);
-    if (!std::isfinite(panel.x) || !std::isfinite(panel.y) || !std::isfinite(panel.width) ||
-        !std::isfinite(panel.height) || panel.width < 0.0F || panel.height < 0.0F ||
+    if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
         !IsValidFont(desc.fonts.annotation) || !IsFinitePoint(desc.input.pointerPosition) ||
         !IsFinitePoint(desc.input.pointerDelta) || !IsFinitePoint(desc.input.scrollDelta)) {

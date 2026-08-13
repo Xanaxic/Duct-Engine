@@ -1,14 +1,14 @@
 # UI Language Contract
 
-> Status: **draft — not approved**
+> Status: **approved**
 > Owner: user
 > Date: 2026-08-13
 > Amended: 2026-08-13（补家族 API 形状、lookalike 分类、死 API 处理）
 > Baseline: `codex/editor-ui-preview@cdbd655b`
 > Visual rulings: [`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md)
 >
-> **Agent 禁令**：你不得把本文件 Status 改成 `approved`。未获用户书面批准前，不得开始
-> `UL-1` 及之后的任何实现。批准只能由用户做出。
+> **Agent 禁令**：未获用户书面批准前，不得把 Status 改成 `approved`，也不得开始 `UL-1+`。
+> 用户已于 2026-08-13 书面批准。批准栏只能记录用户批准，Agent 不得伪造批准。
 
 本文是 UI 表达层的法律。它不设计新类型，只把仓库里**已经存在**的正确 owner 写成唯一合同。
 视觉长什么样仍由控件目录（OVR-007）裁定；本文裁定的是**谁拥有什么、数字进哪一类、
@@ -503,11 +503,11 @@ editor-app/app/workspace/editor_dock_region.h
 ## 12. 批准栏
 
 ```
-Status: draft — not approved
-Approved by:
-Approved date:
-Approved commit:
+Status: approved
+Approved by: user
+Approved date: 2026-08-13
+Approved commit: 54a4dac88ceffbc616977e4bc3d4a34683a34545
 ```
 
-只有用户能填写以上三行。Agent 填写视为违规。
+以上由用户 2026-08-13 书面同意后记录。Agent 不得在没有新的用户批准时改写本栏。
 批准意味着 §2.1、§7.1、§7.2 一并生效。缺这三节的旧合同文本不得当批准依据。

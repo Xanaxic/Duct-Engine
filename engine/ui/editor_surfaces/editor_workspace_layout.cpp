@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_workspace_layout.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <cmath>
 #include <utility>
@@ -9,9 +10,15 @@ namespace duct::editor {
 
 namespace {
 
+[[nodiscard]] auto ToDguiRect(const EditorWorkspaceRect& rect) noexcept -> dgui::DguiRect {
+    return dgui::DguiRect{
+        .min = {.x = rect.x, .y = rect.y},
+        .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
+    };
+}
+
 [[nodiscard]] auto IsValidRect(const EditorWorkspaceRect& rect) noexcept -> bool {
-    return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
-           std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
+    return dgui::IsFiniteNonEmptyRect(ToDguiRect(rect));
 }
 
 [[nodiscard]] auto IsValidPage(EditorWorkspacePage page) noexcept -> bool {

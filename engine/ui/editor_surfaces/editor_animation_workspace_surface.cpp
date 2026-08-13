@@ -2,6 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -98,11 +100,6 @@ constexpr std::array kAnimationTools{
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
-
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.scale;
 }
@@ -119,11 +116,6 @@ constexpr std::array kAnimationTools{
             .y = rect.y / context.scale,
             .width = rect.width / context.scale,
             .height = rect.height / context.scale};
-}
-
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
 }
 
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
@@ -205,7 +197,7 @@ constexpr std::array kAnimationTools{
     if (fill.IsErr() || !border) {
         return fill;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 84),
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 84),
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
@@ -215,7 +207,7 @@ constexpr std::array kAnimationTools{
     if (fill.IsErr()) {
         return fill;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 96),
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
@@ -226,7 +218,7 @@ constexpr std::array kAnimationTools{
     }
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
-                          WithAlpha(context.desc.style.shadow, 160));
+                          dgui::WithAlpha(context.desc.style.shadow, 160));
 }
 
 [[nodiscard]] auto DrawSectionHeader(DrawContext& context, float x, float y, float width,
@@ -236,10 +228,11 @@ constexpr std::array kAnimationTools{
     if (fill.IsErr()) {
         return fill;
     }
-    auto marker = Fill(context,
-                       {x + Scaled(context, 7.0F), y + Scaled(context, 6.0F), Scaled(context, 2.0F),
-                        Scaled(context, 13.0F)},
-                       WithAlpha(context.desc.style.borderStrong, 190), Scaled(context, 1.0F));
+    auto marker =
+        Fill(context,
+             {x + Scaled(context, 7.0F), y + Scaled(context, 6.0F), Scaled(context, 2.0F),
+              Scaled(context, 13.0F)},
+             dgui::WithAlpha(context.desc.style.borderStrong, 190), Scaled(context, 1.0F));
     if (marker.IsErr()) {
         return marker;
     }
@@ -593,16 +586,16 @@ constexpr std::array kAnimationTools{
             {.x = Scaled(context, designPreview.x + designPreview.width * 0.5F +
                                       (x - (designPreview.x + designPreview.width * 0.5F)) * 0.18F),
              .y = Scaled(context, designHorizon)},
-            WithAlpha(context.desc.style.borderStrong, 65), Scaled(context, 1.0F));
+            dgui::WithAlpha(context.desc.style.borderStrong, 65), Scaled(context, 1.0F));
         if (line.IsErr()) {
             return line;
         }
     }
     for (float y = designHorizon; y < designPreview.y + designPreview.height; y += 28.0F) {
-        auto line =
-            HorizontalLine(context, Scaled(context, designPreview.x),
-                           Scaled(context, designPreview.x + designPreview.width),
-                           Scaled(context, y), WithAlpha(context.desc.style.borderStrong, 65));
+        auto line = HorizontalLine(context, Scaled(context, designPreview.x),
+                                   Scaled(context, designPreview.x + designPreview.width),
+                                   Scaled(context, y),
+                                   dgui::WithAlpha(context.desc.style.borderStrong, 65));
         if (line.IsErr()) {
             return line;
         }
@@ -702,8 +695,8 @@ constexpr std::array kAnimationTools{
         const bool major =
             (frame - context.desc.model.firstFrame) % context.desc.model.framesPerSecond == 0U;
         auto tick = VerticalLine(context, x, timeline.y, timeline.y + timeline.height,
-                                 major ? WithAlpha(context.desc.style.borderStrong, 105)
-                                       : WithAlpha(context.desc.style.divider, 62));
+                                 major ? dgui::WithAlpha(context.desc.style.borderStrong, 105)
+                                       : dgui::WithAlpha(context.desc.style.divider, 62));
         if (tick.IsErr()) {
             return tick;
         }
@@ -728,14 +721,15 @@ constexpr std::array kAnimationTools{
         const float rowY = timeline.y + rulerHeight + static_cast<float>(trackIndex) * rowHeight;
         const Rect row{timeline.x, rowY, timeline.width, rowHeight};
         if (context.desc.model.selectedTrackId == track.stableId) {
-            auto selected = Fill(context, row, WithAlpha(context.desc.style.surfaceSelected, 180));
+            auto selected =
+                Fill(context, row, dgui::WithAlpha(context.desc.style.surfaceSelected, 180));
             if (selected.IsErr()) {
                 return selected;
             }
         }
         auto rowDivider = HorizontalLine(context, timeline.x, timeline.x + timeline.width,
                                          rowY + rowHeight - Scaled(context, 1.0F),
-                                         WithAlpha(context.desc.style.divider, 85));
+                                         dgui::WithAlpha(context.desc.style.divider, 85));
         if (rowDivider.IsErr()) {
             return rowDivider;
         }
@@ -1086,13 +1080,13 @@ constexpr std::array kAnimationTools{
         .selectedSurface = context.desc.style.surfaceSelected,
         .hoverSurface = context.desc.style.raisedHover,
         .pressedSurface = context.desc.style.inset,
-        .pressedBorder = WithAlpha(context.desc.style.border, 96),
+        .pressedBorder = dgui::WithAlpha(context.desc.style.border, 96),
         .accent = context.desc.style.accent,
         .primaryText = context.desc.style.text,
         .secondaryText = context.desc.style.textSecondary,
         .mutedText = context.desc.style.textMuted,
-        .tooltipSurface = WithAlpha(context.desc.style.popup, 248),
-        .tooltipBorder = WithAlpha(context.desc.style.borderStrong, 210),
+        .tooltipSurface = dgui::WithAlpha(context.desc.style.popup, 248),
+        .tooltipBorder = dgui::WithAlpha(context.desc.style.borderStrong, 210),
         .tooltipShortcut = context.desc.style.accentHigh,
     };
     auto drawn =
@@ -1122,10 +1116,10 @@ constexpr std::array kAnimationTools{
 [[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorAnimationPaneSurfaceDesc& desc)
     -> Result<void> {
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
-    if (!IsFiniteRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
-        !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
-        !std::isfinite(desc.metrics.documentToolbarHeight) ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale) ||
+        desc.uiScale <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
+        desc.metrics.toolRailWidth <= 0.0F || !std::isfinite(desc.metrics.paneGap) ||
+        desc.metrics.paneGap < 0.0F || !std::isfinite(desc.metrics.documentToolbarHeight) ||
         desc.metrics.documentToolbarHeight <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Animation pane surface requires valid geometry and metrics",
@@ -1456,10 +1450,13 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
         return Result<EditorAnimationWorkspaceResult>::Err(std::move(model).TakeError());
     }
     if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !IsFiniteRect(desc.layout.contextToolbar) || !IsFiniteRect(desc.layout.toolRail) ||
-        !IsFiniteRect(desc.layout.contextDeck) || !IsFiniteRect(desc.layout.viewport) ||
-        !IsFiniteRect(desc.layout.viewportToolbar) || !IsFiniteRect(desc.layout.tracks) ||
-        !IsFiniteRect(desc.layout.inspector)) {
+        !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.toolRail) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.contextDeck) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.viewport) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.viewportToolbar) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.tracks) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.inspector)) {
         return Result<EditorAnimationWorkspaceResult>::Err(
             ErrorCode::InvalidData,
             "Animation workspace requires positive scale and finite non-empty layout rectangles",

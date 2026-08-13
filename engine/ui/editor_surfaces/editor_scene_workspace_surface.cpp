@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_scene_workspace_surface.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <cmath>
 #include <cstddef>
@@ -9,11 +10,6 @@
 namespace duct::editor {
 
 namespace {
-
-[[nodiscard]] auto IsValidRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
-}
 
 template <typename ChildIntent>
 auto AppendIntents(EditorSceneWorkspaceResult& result, std::vector<ChildIntent>& intents) -> void {
@@ -30,9 +26,11 @@ auto EditorSceneWorkspaceToolLabel(EditorSceneTool tool) -> Result<std::string_v
 
 auto ValidateEditorSceneWorkspace(const EditorSceneWorkspaceDesc& desc) -> Result<void> {
     if (!IsValidEditorSceneTool(desc.model.selectedTool) ||
-        !IsValidRect(desc.layout.contextToolbar) || !IsValidRect(desc.layout.toolRail) ||
-        (desc.model.contextDeckOpen && !IsValidRect(desc.layout.contextDeck)) ||
-        !IsValidRect(desc.layout.hierarchy) || !IsValidRect(desc.layout.inspector) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.toolRail) ||
+        (desc.model.contextDeckOpen && !dgui::IsFiniteNonEmptyRect(desc.layout.contextDeck)) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.hierarchy) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.inspector) ||
         !std::isfinite(desc.layout.contextDeckHeaderHeight) ||
         desc.layout.contextDeckHeaderHeight <= 0.0F || !std::isfinite(desc.uiScale) ||
         desc.uiScale <= 0.0F) {

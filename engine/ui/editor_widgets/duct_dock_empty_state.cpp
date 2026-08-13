@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
@@ -12,11 +13,6 @@
 namespace duct::editor_widgets {
 
 namespace {
-
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
-}
 
 [[nodiscard]] auto ValidateMetrics(const DuctDockEmptyStateMetrics& metrics) -> Result<void> {
     const float values[]{metrics.contentWidth,      metrics.iconSize,
@@ -96,7 +92,8 @@ auto ResolveDuctDockEmptyStateStyle(const ui_theme::UiThemeRuntimeTokens& tokens
 
 auto BuildDuctDockEmptyStateLayout(const DuctDockEmptyStateDesc& desc)
     -> Result<DuctDockEmptyStateLayout> {
-    if (!desc.id.IsValid() || !IsFiniteRect(desc.centralRect)) {
+    if (!desc.id.IsValid() || !dgui::IsFiniteRect(desc.centralRect) ||
+        desc.centralRect.Width() < 0.0F || desc.centralRect.Height() < 0.0F) {
         return Result<DuctDockEmptyStateLayout>::Err(
             ErrorCode::InvalidData,
             "Duct dock empty state requires identity and finite central geometry",

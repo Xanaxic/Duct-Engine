@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <array>
 #include <cmath>
@@ -11,11 +12,6 @@
 namespace duct::editor {
 
 namespace {
-
-[[nodiscard]] auto IsValidRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
-}
 
 [[nodiscard]] auto Contains(const dgui::DguiRect& outer, const dgui::DguiRect& inner) noexcept
     -> bool {
@@ -57,7 +53,7 @@ namespace {
 } // namespace
 
 auto ValidateEditorWorkspaceShell(const EditorWorkspaceShellDesc& desc) -> Result<void> {
-    if (!IsValidRect(desc.layout.workspaceBackground) ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.layout.workspaceBackground) ||
         !std::isfinite(desc.layout.sceneRightStackRounding) ||
         desc.layout.sceneRightStackRounding < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -65,7 +61,7 @@ auto ValidateEditorWorkspaceShell(const EditorWorkspaceShellDesc& desc) -> Resul
                                  ErrorSubsystem::Editor);
     }
     if (desc.layout.sceneRightStack.has_value() &&
-        (!IsValidRect(*desc.layout.sceneRightStack) ||
+        (!dgui::IsFiniteNonEmptyRect(*desc.layout.sceneRightStack) ||
          !Contains(desc.layout.workspaceBackground, *desc.layout.sceneRightStack))) {
         return Result<void>::Err(
             ErrorCode::InvalidData,

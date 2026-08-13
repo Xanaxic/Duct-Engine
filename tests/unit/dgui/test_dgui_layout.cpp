@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 TEST(DguiLayout, Split3ComputesSnappedColumns) {
     const duct::dgui::DguiSplit3Desc desc{
         .rect =
@@ -127,4 +129,85 @@ TEST(DguiLayout, FramebufferPixelSnappingPreservesFractionalLogicalCoordinates) 
     EXPECT_FLOAT_EQ(position.y, 8.0F);
 
     EXPECT_FLOAT_EQ(duct::dgui::SnapToFramebufferPixel(3.25F, 0.0F), 3.25F);
+}
+
+TEST(DguiLayout, IsFiniteRectAcceptsEmptyAndInvertedCoordinates) {
+    const duct::dgui::DguiRect empty{
+        .min = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
+        .max = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
+    };
+    const duct::dgui::DguiRect inverted{
+        .min = duct::dgui::DguiVec2{.x = 10.0F, .y = 10.0F},
+        .max = duct::dgui::DguiVec2{.x = 2.0F, .y = 3.0F},
+    };
+    EXPECT_TRUE(duct::dgui::IsFiniteRect(empty));
+    EXPECT_TRUE(duct::dgui::IsFiniteRect(inverted));
+    EXPECT_FALSE(duct::dgui::IsFiniteNonEmptyRect(empty));
+    EXPECT_FALSE(duct::dgui::IsFiniteNonEmptyRect(inverted));
+}
+
+TEST(DguiLayout, IsFiniteRectRejectsNonFiniteCorners) {
+    const duct::dgui::DguiRect nanRect{
+        .min = duct::dgui::DguiVec2{.x = std::numeric_limits<float>::quiet_NaN(), .y = 0.0F},
+        .max = duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F},
+    };
+    const duct::dgui::DguiRect infRect{
+        .min = duct::dgui::DguiVec2{.x = 0.0F, .y = 0.0F},
+        .max = duct::dgui::DguiVec2{.x = std::numeric_limits<float>::infinity(), .y = 1.0F},
+    };
+    EXPECT_FALSE(duct::dgui::IsFiniteRect(nanRect));
+    EXPECT_FALSE(duct::dgui::IsFiniteRect(infRect));
+    EXPECT_FALSE(duct::dgui::IsFiniteNonEmptyRect(nanRect));
+    EXPECT_FALSE(duct::dgui::IsFiniteNonEmptyRect(infRect));
+}
+
+TEST(DguiLayout, IsFiniteNonEmptyRectRequiresPositiveArea) {
+    const duct::dgui::DguiRect area{
+        .min = duct::dgui::DguiVec2{.x = 1.0F, .y = 2.0F},
+        .max = duct::dgui::DguiVec2{.x = 5.0F, .y = 6.0F},
+    };
+    EXPECT_TRUE(duct::dgui::IsFiniteNonEmptyRect(area));
+}
+
+TEST(DguiLayout, InsetRectOffsetsEachEdge) {
+    const duct::dgui::DguiRect rect{
+        .min = duct::dgui::DguiVec2{.x = 10.0F, .y = 20.0F},
+        .max = duct::dgui::DguiVec2{.x = 40.0F, .y = 50.0F},
+    };
+    const auto inset = duct::dgui::InsetRect(rect, 2.0F, 3.0F, 4.0F, 5.0F);
+    EXPECT_FLOAT_EQ(inset.min.x, 12.0F);
+    EXPECT_FLOAT_EQ(inset.min.y, 23.0F);
+    EXPECT_FLOAT_EQ(inset.max.x, 36.0F);
+    EXPECT_FLOAT_EQ(inset.max.y, 45.0F);
+
+    const auto symmetric = duct::dgui::InsetRect(rect, 1.0F, 2.0F);
+    EXPECT_FLOAT_EQ(symmetric.min.x, 11.0F);
+    EXPECT_FLOAT_EQ(symmetric.min.y, 22.0F);
+    EXPECT_FLOAT_EQ(symmetric.max.x, 39.0F);
+    EXPECT_FLOAT_EQ(symmetric.max.y, 48.0F);
+}
+
+TEST(DguiLayout, CenterInRectPlacesSizeInOuter) {
+    const duct::dgui::DguiRect outer{
+        .min = duct::dgui::DguiVec2{.x = 0.0F, .y = 10.0F},
+        .max = duct::dgui::DguiVec2{.x = 20.0F, .y = 30.0F},
+    };
+    const auto centered = duct::dgui::CenterInRect(outer, {.x = 8.0F, .y = 4.0F});
+    EXPECT_FLOAT_EQ(centered.min.x, 6.0F);
+    EXPECT_FLOAT_EQ(centered.min.y, 18.0F);
+    EXPECT_FLOAT_EQ(centered.max.x, 14.0F);
+    EXPECT_FLOAT_EQ(centered.max.y, 22.0F);
+}
+
+TEST(DguiLayout, AlignInRectHonorsStartAndEnd) {
+    const duct::dgui::DguiRect outer{
+        .min = duct::dgui::DguiVec2{.x = 2.0F, .y = 4.0F},
+        .max = duct::dgui::DguiVec2{.x = 12.0F, .y = 14.0F},
+    };
+    const auto aligned = duct::dgui::AlignInRect(
+        outer, {.x = 3.0F, .y = 5.0F}, duct::dgui::DguiAlign::End, duct::dgui::DguiAlign::Start);
+    EXPECT_FLOAT_EQ(aligned.min.x, 9.0F);
+    EXPECT_FLOAT_EQ(aligned.min.y, 4.0F);
+    EXPECT_FLOAT_EQ(aligned.max.x, 12.0F);
+    EXPECT_FLOAT_EQ(aligned.max.y, 9.0F);
 }

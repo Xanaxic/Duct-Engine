@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -64,11 +65,6 @@ struct DrawContext {
     return value * context.desc.uiScale;
 }
 
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
-
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
                         float rounding = 0.0F) -> Result<void> {
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
@@ -114,7 +110,7 @@ struct DrawContext {
     DUCT_TRY(Fill(context, rect, context.desc.style.toolbar, Scaled(context, 3.0F)));
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
-                          WithAlpha(context.desc.style.shadow, 160));
+                          dgui::WithAlpha(context.desc.style.shadow, 160));
 }
 
 [[nodiscard]] auto DrawTabs(DrawContext& context, const Rect& header, bool open) -> Result<void> {
@@ -266,7 +262,7 @@ auto DrawEditorWorkTray(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiC
                             drawer.x + drawer.width - Scaled(context, 2.0F), drawer.y,
                             resizeInteraction.hovered || resizeInteraction.active
                                 ? desc.style.accent
-                                : WithAlpha(desc.style.borderStrong, 165),
+                                : dgui::WithAlpha(desc.style.borderStrong, 165),
                             resizeInteraction.hovered || resizeInteraction.active ? 2.0F : 1.0F));
     return Result<EditorWorkTrayResult>::Ok(std::move(context.result));
 }

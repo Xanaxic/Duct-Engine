@@ -2,6 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -30,9 +32,8 @@ struct DrawContext {
     EditorSceneViewportResult result;
 };
 
-[[nodiscard]] auto IsFiniteNonReversed(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
+[[nodiscard]] auto IsFiniteNonInverted(const dgui::DguiRect& rect) noexcept -> bool {
+    return dgui::IsFiniteRect(rect) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
 [[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
@@ -53,11 +54,6 @@ struct DrawContext {
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.desc.uiScale;
-}
-
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 
 [[nodiscard]] auto Intersects(const Rect& a, const Rect& b) noexcept -> bool {
@@ -85,7 +81,7 @@ struct DrawContext {
                                dgui::DguiColor color) -> Result<void> {
     DUCT_TRY(Text(
         context, {.x = position.x + Scaled(context, 1.0F), .y = position.y + Scaled(context, 1.0F)},
-        text, WithAlpha(context.desc.style.shadow, 190)));
+        text, dgui::WithAlpha(context.desc.style.shadow, 190)));
     return Text(context, position, text, color);
 }
 
@@ -95,7 +91,7 @@ struct DrawContext {
         role, {.x = rect.x + Scaled(context, 1.0F), .y = rect.y + Scaled(context, 1.0F)},
         {.x = rect.x + rect.width + Scaled(context, 1.0F),
          .y = rect.y + rect.height + Scaled(context, 1.0F)},
-        WithAlpha(context.desc.style.shadow, 170)));
+        dgui::WithAlpha(context.desc.style.shadow, 170)));
     return context.canvas.AddIcon(role, Min(rect), Max(rect), tint);
 }
 
@@ -265,7 +261,7 @@ struct DrawContext {
         if (disabled) {
             tint = context.desc.style.textMuted;
         } else if (!active && !interaction.hovered) {
-            tint = WithAlpha(tint, 205);
+            tint = dgui::WithAlpha(tint, 205);
         }
         DUCT_TRY(OverlayIcon(context, roles[index],
                              {.x = button.x + Scaled(context, 3.0F),
@@ -326,7 +322,7 @@ auto ValidateEditorSceneViewportModel(const EditorSceneViewportModel& model) -> 
 }
 
 auto ValidateEditorSceneViewportLayout(const EditorSceneViewportLayout& layout) -> Result<void> {
-    if (!IsFiniteNonReversed(layout.viewport) || !std::isfinite(layout.occludedBottom) ||
+    if (!IsFiniteNonInverted(layout.viewport) || !std::isfinite(layout.occludedBottom) ||
         layout.occludedBottom < layout.viewport.min.y ||
         layout.occludedBottom > layout.viewport.max.y) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -334,7 +330,7 @@ auto ValidateEditorSceneViewportLayout(const EditorSceneViewportLayout& layout) 
                                  ErrorSubsystem::Editor);
     }
     for (std::size_t index = 0; index < layout.cells.size(); ++index) {
-        if (!IsFiniteNonReversed(layout.cells[index]) ||
+        if (!IsFiniteNonInverted(layout.cells[index]) ||
             !Contains(layout.viewport, layout.cells[index])) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Scene Viewport cell layout is invalid",
@@ -380,7 +376,7 @@ auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewport
                      [&](const auto& cell) { return cell.stableId == desc.model.activeCellId; });
     const std::size_t activeIndex =
         quad ? static_cast<std::size_t>(std::distance(desc.model.cells.begin(), active)) : 0U;
-    const dgui::DguiColor cellBorder = WithAlpha(desc.style.borderStrong, 110);
+    const dgui::DguiColor cellBorder = dgui::WithAlpha(desc.style.borderStrong, 110);
     const Rect transport = TransportRect(context, viewport);
 
     for (std::size_t index = 0; index < cellCount; ++index) {

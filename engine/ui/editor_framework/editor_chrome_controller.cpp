@@ -1,10 +1,10 @@
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 
 #include "engine/platform/window.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -50,15 +50,18 @@ void AddHitTestRect(platform::WindowHitTestProvider& provider, platform::WindowH
     return chromeRect;
 }
 
-[[nodiscard]] auto IsFiniteRect(const editor_widgets::DuctWindowChromeRect& rect) noexcept -> bool {
-    return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
-           std::isfinite(rect.height);
+[[nodiscard]] auto ToDguiRect(const editor_widgets::DuctWindowChromeRect& rect) noexcept
+    -> dgui::DguiRect {
+    return dgui::DguiRect{
+        .min = {.x = rect.x, .y = rect.y},
+        .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
+    };
 }
 
 [[nodiscard]] auto ValidateRectBounds(std::string_view name,
                                       const editor_widgets::DuctWindowChromeRect& rect,
                                       float maxWidth, float maxHeight) -> Result<void> {
-    if (!IsFiniteRect(rect)) {
+    if (!dgui::IsFiniteRect(ToDguiRect(rect))) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController hit-test strip has non-finite " +
                                      std::string(name),
@@ -118,7 +121,7 @@ ValidateHitTestStrip(std::uint32_t logicalWidth, const EditorChromeLayoutTokens&
         return tokenValidation;
     }
 
-    if (!IsFiniteRect(strip.titleBarRect)) {
+    if (!dgui::IsFiniteRect(ToDguiRect(strip.titleBarRect))) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorChromeController hit-test strip has non-finite title bar",
                                  duct::ErrorSubsystem::Editor);

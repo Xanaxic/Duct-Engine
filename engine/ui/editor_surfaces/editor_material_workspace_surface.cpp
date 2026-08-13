@@ -2,6 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -97,18 +99,8 @@ constexpr std::array kMaterialTools{
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
-
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.scale;
-}
-
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
 }
 
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
@@ -190,7 +182,7 @@ constexpr std::array kMaterialTools{
     if (fill.IsErr() || !border) {
         return fill;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 84),
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 84),
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
@@ -200,7 +192,7 @@ constexpr std::array kMaterialTools{
     if (fill.IsErr()) {
         return fill;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 96),
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
@@ -211,7 +203,7 @@ constexpr std::array kMaterialTools{
     }
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
-                          WithAlpha(context.desc.style.shadow, 160));
+                          dgui::WithAlpha(context.desc.style.shadow, 160));
 }
 
 [[nodiscard]] auto DrawSectionHeader(DrawContext& context, float x, float y, float width,
@@ -221,10 +213,11 @@ constexpr std::array kMaterialTools{
     if (fill.IsErr()) {
         return fill;
     }
-    auto marker = Fill(context,
-                       {x + Scaled(context, 7.0F), y + Scaled(context, 6.0F), Scaled(context, 2.0F),
-                        Scaled(context, 13.0F)},
-                       WithAlpha(context.desc.style.borderStrong, 190), Scaled(context, 1.0F));
+    auto marker =
+        Fill(context,
+             {x + Scaled(context, 7.0F), y + Scaled(context, 6.0F), Scaled(context, 2.0F),
+              Scaled(context, 13.0F)},
+             dgui::WithAlpha(context.desc.style.borderStrong, 190), Scaled(context, 1.0F));
     if (marker.IsErr()) {
         return marker;
     }
@@ -411,7 +404,7 @@ constexpr std::array kMaterialTools{
                        Scaled(context, 23.0F)};
         auto divider = HorizontalLine(context, row.x, row.x + row.width,
                                       row.y + row.height - Scaled(context, 1.0F),
-                                      WithAlpha(context.desc.style.divider, 64));
+                                      dgui::WithAlpha(context.desc.style.divider, 64));
         if (divider.IsErr()) {
             return divider;
         }
@@ -711,8 +704,8 @@ constexpr std::array kMaterialTools{
     for (float x = canvas.x; x < canvas.x + canvas.width; x += Scaled(context, 32.0F)) {
         const bool major = static_cast<int>((x - canvas.x) / Scaled(context, 32.0F)) % 4 == 0;
         auto grid = VerticalLine(context, x, canvas.y, canvas.y + canvas.height,
-                                 major ? WithAlpha(context.desc.style.borderStrong, 82)
-                                       : WithAlpha(context.desc.style.divider, 45));
+                                 major ? dgui::WithAlpha(context.desc.style.borderStrong, 82)
+                                       : dgui::WithAlpha(context.desc.style.divider, 45));
         if (grid.IsErr()) {
             return grid;
         }
@@ -720,8 +713,8 @@ constexpr std::array kMaterialTools{
     for (float y = canvas.y; y < canvas.y + canvas.height; y += Scaled(context, 32.0F)) {
         const bool major = static_cast<int>((y - canvas.y) / Scaled(context, 32.0F)) % 4 == 0;
         auto grid = HorizontalLine(context, canvas.x, canvas.x + canvas.width, y,
-                                   major ? WithAlpha(context.desc.style.borderStrong, 82)
-                                         : WithAlpha(context.desc.style.divider, 45));
+                                   major ? dgui::WithAlpha(context.desc.style.borderStrong, 82)
+                                         : dgui::WithAlpha(context.desc.style.divider, 45));
         if (grid.IsErr()) {
             return grid;
         }
@@ -763,7 +756,7 @@ constexpr std::array kMaterialTools{
                        parameters.width - Scaled(context, 16.0F), Scaled(context, 28.0F)};
         auto divider = HorizontalLine(context, row.x, row.x + row.width,
                                       row.y + row.height - Scaled(context, 1.0F),
-                                      WithAlpha(context.desc.style.divider, 64));
+                                      dgui::WithAlpha(context.desc.style.divider, 64));
         if (divider.IsErr()) {
             return divider;
         }
@@ -927,13 +920,13 @@ constexpr std::array kMaterialTools{
         .selectedSurface = context.desc.style.surfaceSelected,
         .hoverSurface = context.desc.style.raisedHover,
         .pressedSurface = context.desc.style.inset,
-        .pressedBorder = WithAlpha(context.desc.style.border, 96),
+        .pressedBorder = dgui::WithAlpha(context.desc.style.border, 96),
         .accent = context.desc.style.accent,
         .primaryText = context.desc.style.text,
         .secondaryText = context.desc.style.textSecondary,
         .mutedText = context.desc.style.textMuted,
-        .tooltipSurface = WithAlpha(context.desc.style.popup, 248),
-        .tooltipBorder = WithAlpha(context.desc.style.borderStrong, 210),
+        .tooltipSurface = dgui::WithAlpha(context.desc.style.popup, 248),
+        .tooltipBorder = dgui::WithAlpha(context.desc.style.borderStrong, 210),
         .tooltipShortcut = context.desc.style.accentHigh,
     };
     auto drawn =
@@ -963,10 +956,10 @@ constexpr std::array kMaterialTools{
 [[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorMaterialPaneSurfaceDesc& desc)
     -> Result<void> {
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
-    if (!IsFiniteRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
-        !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
-        !std::isfinite(desc.metrics.documentToolbarHeight) ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale) ||
+        desc.uiScale <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
+        desc.metrics.toolRailWidth <= 0.0F || !std::isfinite(desc.metrics.paneGap) ||
+        desc.metrics.paneGap < 0.0F || !std::isfinite(desc.metrics.documentToolbarHeight) ||
         desc.metrics.documentToolbarHeight <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Material pane surface requires valid geometry and metrics",
@@ -1251,10 +1244,13 @@ auto DrawEditorMaterialWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& for
         return Result<EditorMaterialWorkspaceResult>::Err(std::move(model).TakeError());
     }
     if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !IsFiniteRect(desc.layout.contextToolbar) || !IsFiniteRect(desc.layout.toolRail) ||
-        !IsFiniteRect(desc.layout.contextDeck) || !IsFiniteRect(desc.layout.viewport) ||
-        !IsFiniteRect(desc.layout.viewportToolbar) || !IsFiniteRect(desc.layout.parameters) ||
-        !IsFiniteRect(desc.layout.inspector)) {
+        !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.toolRail) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.contextDeck) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.viewport) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.viewportToolbar) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.parameters) ||
+        !dgui::IsFiniteNonEmptyRect(desc.layout.inspector)) {
         return Result<EditorMaterialWorkspaceResult>::Err(
             ErrorCode::InvalidData,
             "Material workspace requires positive scale and finite non-empty layout rectangles",

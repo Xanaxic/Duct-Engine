@@ -1,24 +1,16 @@
 #include "engine/ui/editor_surfaces/editor_work_tray_layout.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace duct::editor {
 
-namespace {
-
-[[nodiscard]] auto IsFiniteNonEmpty(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() > 0.0F && rect.Height() > 0.0F;
-}
-
-} // namespace
-
 auto ComputeEditorWorkTrayLayout(const EditorWorkTrayLayoutDesc& desc)
     -> Result<EditorWorkTrayLayout> {
-    if (!IsFiniteNonEmpty(desc.viewport) || !IsFiniteNonEmpty(desc.strip) ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.viewport) || !dgui::IsFiniteNonEmptyRect(desc.strip) ||
         !std::isfinite(desc.preferredDrawerHeight) || desc.preferredDrawerHeight < 0.0F ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
         return Result<EditorWorkTrayLayout>::Err(

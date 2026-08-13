@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -88,10 +89,6 @@ constexpr std::array kSeverityControls{
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.desc.uiScale;
 }
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
            point.y < rect.y + rect.height;
@@ -158,11 +155,12 @@ constexpr std::array kSeverityControls{
     DUCT_TRY(Fill(context, rect, context.desc.style.toolbar, Scaled(context, 3.0F)));
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
-                          WithAlpha(context.desc.style.shadow, 160));
+                          dgui::WithAlpha(context.desc.style.shadow, 160));
 }
 [[nodiscard]] auto DrawInset(DrawContext& context, const Rect& rect) -> Result<void> {
     DUCT_TRY(Fill(context, rect, context.desc.style.inset, Scaled(context, 2.0F)));
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 96), Scaled(context, 2.0F));
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
+                  Scaled(context, 2.0F));
 }
 [[nodiscard]] auto SeverityLabel(EditorOutputLogSeverity severity) -> std::string_view {
     switch (severity) {
@@ -260,7 +258,7 @@ constexpr std::array kSeverityControls{
     DUCT_TRY(Fill(context, gutter, context.desc.style.inset));
     DUCT_TRY(context.canvas.AddLine(
         {.x = gutter.x, .y = gutter.y}, {.x = gutter.x, .y = gutter.y + gutter.height},
-        WithAlpha(context.desc.style.divider, 150), context.desc.uiScale));
+        dgui::WithAlpha(context.desc.style.divider, 150), context.desc.uiScale));
     const float maxScroll = contentHeight - viewportHeight;
     const float clamped = std::clamp(offset, 0.0F, maxScroll);
     const float thumbHeight =
@@ -581,9 +579,9 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                 }
             }
             if (interaction.hovered) {
-                DUCT_TRY(Fill(context, row, WithAlpha(desc.style.raisedHover, 110)));
+                DUCT_TRY(Fill(context, row, dgui::WithAlpha(desc.style.raisedHover, 110)));
             } else if (index % 2 == 1) {
-                DUCT_TRY(Fill(context, row, WithAlpha(desc.style.raised, 80)));
+                DUCT_TRY(Fill(context, row, dgui::WithAlpha(desc.style.raised, 80)));
             }
             const auto severityColor = SeverityColor(context, entry.severity);
             DUCT_TRY(Fill(context,
@@ -651,7 +649,7 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     }
 
     DUCT_TRY(HorizontalLine(context, status.x, status.x + status.width, status.y,
-                            WithAlpha(desc.style.divider, 145)));
+                            dgui::WithAlpha(desc.style.divider, 145)));
     const std::string summary =
         desc.model.cleared ? "0 errors · 0 warnings · 0 messages"
                            : std::to_string(desc.model.counts.errors) + " errors · " +

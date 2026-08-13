@@ -2,6 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/math/epsilon.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
 #include "engine/ui/editor_widgets/duct_select.h"
@@ -71,18 +73,8 @@ constexpr float kScrollbarWidth = 6.0F;
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
-}
-
 [[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
-}
-
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
@@ -220,7 +212,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
     if (background.IsErr()) {
         return background;
     }
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 96), logicalRounding);
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96), logicalRounding);
 }
 
 [[nodiscard]] auto DrawField(DrawContext& context, const Rect& rect, std::string_view value)
@@ -332,7 +324,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
     }
     auto detail = VerticalLine(context, mesh.x + mesh.width * 0.35F, mesh.y + Scaled(context, 3.0F),
                                mesh.y + mesh.height - Scaled(context, 3.0F),
-                               WithAlpha(context.desc.style.textSecondary, 100));
+                               dgui::WithAlpha(context.desc.style.textSecondary, 100));
     if (detail.IsErr()) {
         return detail;
     }
@@ -858,7 +850,7 @@ template <typename Row>
     }
     auto separator = HorizontalLine(context, header.x, header.x + header.width,
                                     header.y + header.height - Scaled(context, 1.0F),
-                                    WithAlpha(context.desc.style.headerShadow, 160));
+                                    dgui::WithAlpha(context.desc.style.headerShadow, 160));
     if (separator.IsErr()) {
         return separator;
     }
@@ -1144,8 +1136,9 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     if (modelValid.IsErr()) {
         return Result<EditorInspectorResult>::Err(std::move(modelValid).TakeError());
     }
-    if (!IsFiniteRect(desc.rect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.panelTitle)) {
+    if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
+        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
+        !IsValidFont(desc.fonts.panelTitle)) {
         return Result<EditorInspectorResult>::Err(
             ErrorCode::InvalidData,
             "Editor Inspector requires finite geometry, scale, and valid font bindings",
@@ -1232,7 +1225,7 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                      .style = {.surface = desc.style.surfaceActive,
                                .surfaceHovered = desc.style.raised,
                                .surfacePressed = desc.style.toolbar,
-                               .shadow = WithAlpha(desc.style.sectionShadow, 44),
+                               .shadow = dgui::WithAlpha(desc.style.sectionShadow, 44),
                                .border = desc.style.border,
                                .accent = desc.style.accent,
                                .text = desc.style.textSecondary,

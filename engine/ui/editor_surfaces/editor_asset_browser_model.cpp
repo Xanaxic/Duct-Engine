@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_asset_browser_model.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -329,9 +330,7 @@ auto ComputeEditorAssetBrowserSourceLayout(float availableWidth, float available
 
 auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar, float uiScale)
     -> Result<EditorAssetBrowserToolbarLayout> {
-    if (!std::isfinite(toolbar.min.x) || !std::isfinite(toolbar.min.y) ||
-        !std::isfinite(toolbar.max.x) || !std::isfinite(toolbar.max.y) || toolbar.Width() <= 0.0F ||
-        toolbar.Height() <= 0.0F || !std::isfinite(uiScale) || uiScale <= 0.0F) {
+    if (!dgui::IsFiniteNonEmptyRect(toolbar) || !std::isfinite(uiScale) || uiScale <= 0.0F) {
         return Result<EditorAssetBrowserToolbarLayout>::Err(
             ErrorCode::InvalidData, "Asset browser toolbar layout input is invalid",
             ErrorSubsystem::Editor);

@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -33,17 +34,12 @@ struct ResolvedSelectStyle {
     dgui::DguiColor popupBorder = 0;
 };
 
-[[nodiscard]] auto IsFiniteOrdered(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
-}
-
 [[nodiscard]] auto ValidateDesc(const DuctSelectDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctSelect requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
-    if (!IsFiniteOrdered(desc.rect)) {
+    if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctSelect requires finite ordered geometry",
                                  ErrorSubsystem::Editor);

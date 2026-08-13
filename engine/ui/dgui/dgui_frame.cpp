@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
@@ -41,11 +42,6 @@ std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
                                           duct::ErrorSubsystem::Editor);
     }
     return Result<std::uint64_t>::Ok(candidate);
-}
-
-[[nodiscard]] auto IsFiniteNonEmptyRect(DguiRect rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
 }
 
 [[nodiscard]] auto ValidateWindowDesc(const DguiWindowDesc& desc) -> Result<void> {

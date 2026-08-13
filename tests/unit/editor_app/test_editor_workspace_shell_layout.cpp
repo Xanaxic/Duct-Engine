@@ -1,10 +1,11 @@
 #include "editor-app/app/workspace/editor_workspace_shell_layout.h"
 
+#include "engine/ui/dgui/dgui_layout.h"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <random>
@@ -13,8 +14,7 @@ namespace duct::editor {
 namespace {
 
 [[nodiscard]] auto FiniteNonReversed(const dgui::DguiRect& rect) -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.min.x <= rect.max.x && rect.min.y <= rect.max.y;
+    return dgui::IsFiniteRect(rect) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
 [[nodiscard]] auto Contained(const dgui::DguiRect& outer, const dgui::DguiRect& inner) -> bool {

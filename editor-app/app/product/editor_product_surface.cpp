@@ -30,6 +30,7 @@
 #include "engine/core/log/recent_log.h"
 #include "engine/platform/window.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_framework/edit_context.h"
@@ -177,11 +178,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
 }
 
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
-
 [[nodiscard]] auto HasArea(const dgui::DguiRect& rect) noexcept -> bool {
     return rect.Width() > 0.0F && rect.Height() > 0.0F;
 }
@@ -278,13 +274,13 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
                      .selectedSurface = palette.surfaceSelected,
                      .hoverSurface = palette.raisedHover,
                      .pressedSurface = palette.inset,
-                     .pressedBorder = WithAlpha(palette.border, 96),
+                     .pressedBorder = dgui::WithAlpha(palette.border, 96),
                      .accent = palette.accent,
                      .primaryText = palette.text,
                      .secondaryText = palette.textSecondary,
                      .mutedText = palette.textMuted,
-                     .tooltipSurface = WithAlpha(palette.popup, 248),
-                     .tooltipBorder = WithAlpha(palette.borderStrong, 210),
+                     .tooltipSurface = dgui::WithAlpha(palette.popup, 248),
+                     .tooltipBorder = dgui::WithAlpha(palette.borderStrong, 210),
                      .tooltipShortcut = palette.accentHigh},
         .contextDeck = {.panel = palette.panel,
                         .header = palette.toolbar,
@@ -596,7 +592,7 @@ DrawProductChrome(dgui::DguiCanvas& canvas, const ProductChromeGeometry& geometr
                                       1.5F * uiScale));
     }
     DUCT_TRY(canvas.AddRect(geometry.project.min, geometry.project.max,
-                            WithAlpha(palette.border, 170), 1.5F * uiScale));
+                            dgui::WithAlpha(palette.border, 170), 1.5F * uiScale));
 
     if (interaction.minimize.hovered) {
         DUCT_TRY(canvas.AddRectFilled(geometry.minimize.min, geometry.minimize.max,
@@ -1083,8 +1079,8 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                            desc.style->typography, palette, uiScale));
     if (width >= 1.0F && height >= 1.0F) {
         DUCT_TRY(canvas.AddRect({0.5F, 0.5F}, {width - 0.5F, height - 0.5F},
-                                WithAlpha(palette.border, 180), maximized ? 0.0F : 8.0F * uiScale,
-                                0.5F * uiScale));
+                                dgui::WithAlpha(palette.border, 180),
+                                maximized ? 0.0F : 8.0F * uiScale, 0.5F * uiScale));
     }
     DUCT_TRY(root.End());
     impl_->pending.emplace(std::move(next));

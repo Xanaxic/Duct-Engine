@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -20,11 +21,6 @@ namespace {
 
 [[nodiscard]] auto IsFinite(dgui::DguiVec2 value) noexcept -> bool {
     return std::isfinite(value.x) && std::isfinite(value.y);
-}
-
-[[nodiscard]] auto IsFiniteNonEmpty(dgui::DguiRect rect) noexcept -> bool {
-    return IsFinite(rect.min) && IsFinite(rect.max) && rect.Width() >= 0.0F &&
-           rect.Height() >= 0.0F;
 }
 
 [[nodiscard]] auto Contains(dgui::DguiRect rect, dgui::DguiVec2 point) noexcept -> bool {
@@ -70,8 +66,9 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateDesc(const DuctWorkspaceTabStripDesc& desc) -> Result<void> {
-    if (!desc.id.IsValid() || !IsFiniteNonEmpty(desc.rect) || !std::isfinite(desc.scale) ||
-        desc.scale <= 0.0F || desc.scale > 8.0F || !IsFinite(desc.input.pointerPosition)) {
+    if (!desc.id.IsValid() || !dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F ||
+        desc.rect.Height() < 0.0F || !std::isfinite(desc.scale) || desc.scale <= 0.0F ||
+        desc.scale > 8.0F || !IsFinite(desc.input.pointerPosition)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Duct workspace tab strip requires valid identity and geometry",
                                  ErrorSubsystem::Editor);

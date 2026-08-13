@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -89,10 +90,8 @@ auto EditorViewportController::ObserveViewportPane(EditorPaneInstanceId pane,
     -> Result<void> {
     if (!pane.IsValid() || !window.IsValid() || !geometry.dockHost.IsValid() ||
         !geometry.dockPane.IsValid() || !geometry.platformViewport.IsValid() || !geometry.visible ||
-        !std::isfinite(geometry.imageRect.min.x) || !std::isfinite(geometry.imageRect.min.y) ||
-        !std::isfinite(geometry.imageRect.max.x) || !std::isfinite(geometry.imageRect.max.y) ||
-        geometry.imageRect.Width() <= 0.0F || geometry.imageRect.Height() <= 0.0F ||
-        !std::isfinite(geometry.dpiScale) || geometry.dpiScale <= 0.0F) {
+        !dgui::IsFiniteNonEmptyRect(geometry.imageRect) || !std::isfinite(geometry.dpiScale) ||
+        geometry.dpiScale <= 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "Editor viewport pane observation requires visible host and image geometry",

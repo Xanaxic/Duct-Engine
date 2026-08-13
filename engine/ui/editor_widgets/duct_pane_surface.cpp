@@ -1,19 +1,14 @@
 #include "engine/ui/editor_widgets/duct_pane_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
-#include <algorithm>
 #include <cmath>
 #include <utility>
 
 namespace duct::editor_widgets {
 
 namespace {
-
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
-}
 
 [[nodiscard]] auto ValidateMetrics(const DuctPaneSurfaceMetrics& metrics) -> Result<void> {
     if (!std::isfinite(metrics.visualGap) || metrics.visualGap <= 0.0F ||
@@ -27,23 +22,11 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto InsetRect(const dgui::DguiRect& rect, float left, float top, float right,
-                             float bottom) noexcept -> dgui::DguiRect {
-    const float horizontalScale =
-        left + right > rect.Width() ? rect.Width() / (left + right) : 1.0F;
-    const float verticalScale =
-        top + bottom > rect.Height() ? rect.Height() / (top + bottom) : 1.0F;
-    return dgui::DguiRect{
-        .min = {.x = rect.min.x + left * horizontalScale, .y = rect.min.y + top * verticalScale},
-        .max = {.x = rect.max.x - right * horizontalScale,
-                .y = rect.max.y - bottom * verticalScale},
-    };
-}
-
 } // namespace
 
 auto BuildDuctPaneSurfaceLayout(const DuctPaneSurfaceDesc& desc) -> Result<DuctPaneSurfaceLayout> {
-    if (!IsFiniteRect(desc.allocationRect)) {
+    if (!dgui::IsFiniteRect(desc.allocationRect) || desc.allocationRect.Width() < 0.0F ||
+        desc.allocationRect.Height() < 0.0F) {
         return Result<DuctPaneSurfaceLayout>::Err(
             ErrorCode::InvalidData, "Duct pane surface requires finite ordered allocation geometry",
             ErrorSubsystem::Editor);
@@ -58,10 +41,10 @@ auto BuildDuctPaneSurfaceLayout(const DuctPaneSurfaceDesc& desc) -> Result<DuctP
     const float top = desc.edges.topOuter ? desc.metrics.outerPadding : sharedInset;
     const float right = desc.edges.rightOuter ? desc.metrics.outerPadding : sharedInset;
     const float bottom = desc.edges.bottomOuter ? desc.metrics.outerPadding : sharedInset;
-    const dgui::DguiRect surface = InsetRect(desc.allocationRect, left, top, right, bottom);
-    const dgui::DguiRect content =
-        InsetRect(surface, desc.metrics.innerShadowThickness, desc.metrics.innerShadowThickness,
-                  desc.metrics.innerShadowThickness, desc.metrics.innerShadowThickness);
+    const dgui::DguiRect surface = dgui::InsetRect(desc.allocationRect, left, top, right, bottom);
+    const dgui::DguiRect content = dgui::InsetRect(
+        surface, desc.metrics.innerShadowThickness, desc.metrics.innerShadowThickness,
+        desc.metrics.innerShadowThickness, desc.metrics.innerShadowThickness);
     return Result<DuctPaneSurfaceLayout>::Ok(DuctPaneSurfaceLayout{
         .allocationRect = desc.allocationRect,
         .surfaceRect = surface,

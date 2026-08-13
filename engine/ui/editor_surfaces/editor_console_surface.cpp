@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -50,10 +51,6 @@ constexpr float kEntryHeight = 46.0F;
 }
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.desc.uiScale;
-}
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
@@ -120,11 +117,12 @@ constexpr float kEntryHeight = 46.0F;
     DUCT_TRY(Fill(context, rect, context.desc.style.toolbar, Scaled(context, 3.0F)));
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
-                          WithAlpha(context.desc.style.shadow, 160));
+                          dgui::WithAlpha(context.desc.style.shadow, 160));
 }
 [[nodiscard]] auto DrawInset(DrawContext& context, const Rect& rect) -> Result<void> {
     DUCT_TRY(Fill(context, rect, context.desc.style.inset, Scaled(context, 2.0F)));
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 96), Scaled(context, 2.0F));
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
+                  Scaled(context, 2.0F));
 }
 [[nodiscard]] auto ValidateConsoleAction(editor_widgets::DuctActionSemantics semantics,
                                          editor_widgets::DuctActionRole role, const char* owner)
@@ -192,7 +190,7 @@ constexpr float kEntryHeight = 46.0F;
     DUCT_TRY(Fill(context, gutter, context.desc.style.inset));
     DUCT_TRY(context.canvas.AddLine(
         {.x = gutter.x, .y = gutter.y}, {.x = gutter.x, .y = gutter.y + gutter.height},
-        WithAlpha(context.desc.style.divider, 150), context.desc.uiScale));
+        dgui::WithAlpha(context.desc.style.divider, 150), context.desc.uiScale));
     const float maxScroll = std::max(0.0F, contentHeight - viewportHeight);
     if (maxScroll <= 0.0F) {
         return Result<void>::Ok();
@@ -390,7 +388,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     DUCT_TRY(Fill(context, transcript, desc.style.canvas));
     DUCT_TRY(Fill(context, inputBar, desc.style.panel));
     DUCT_TRY(HorizontalLine(context, inputBar.x, inputBar.x + inputBar.width, inputBar.y,
-                            WithAlpha(desc.style.divider, 150)));
+                            dgui::WithAlpha(desc.style.divider, 150)));
 
     std::vector<const EditorConsoleTranscriptEntryModel*> visible;
     for (const auto& entry : desc.model.transcript) {
@@ -425,7 +423,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                        Scaled(context, kEntryHeight - 2.0F)};
         if (row.y + row.height >= transcript.y && row.y <= transcript.y + transcript.height) {
             if (index % 2 == 1) {
-                DUCT_TRY(Fill(context, row, WithAlpha(desc.style.raised, 90)));
+                DUCT_TRY(Fill(context, row, dgui::WithAlpha(desc.style.raised, 90)));
             }
             DUCT_TRY(Text(context, desc.fonts.body,
                           {.x = row.x + Scaled(context, 8.0F), .y = row.y + Scaled(context, 5.0F)},
@@ -505,7 +503,8 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     DUCT_TRY(Fill(context, execute,
                   executeInteraction.hovered ? desc.style.raisedHover : desc.style.raised,
                   Scaled(context, 2.0F)));
-    DUCT_TRY(Stroke(context, execute, WithAlpha(desc.style.border, 84), Scaled(context, 2.0F)));
+    DUCT_TRY(
+        Stroke(context, execute, dgui::WithAlpha(desc.style.border, 84), Scaled(context, 2.0F)));
     DUCT_TRY(TextCentered(context, execute, "Execute",
                           executeInteraction.hovered ? desc.style.text : desc.style.textSecondary));
     if (executeInteraction.pressed) {

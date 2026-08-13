@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
@@ -18,11 +19,6 @@ namespace {
 
 [[nodiscard]] auto Scale(float value, const DuctToolRailDesc& desc) noexcept -> float {
     return value * desc.scale;
-}
-
-[[nodiscard]] auto ValidateRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
 [[nodiscard]] auto Intersects(const dgui::DguiRect& first, const dgui::DguiRect& second) noexcept
@@ -155,8 +151,9 @@ auto BuildDuctToolRailLayout(const DuctToolRailDesc& desc) -> Result<DuctToolRai
         return Result<DuctToolRailLayout>::Err(
             ErrorCode::InvalidData, "DuctToolRail requires a stable ID", ErrorSubsystem::Editor);
     }
-    if (!ValidateRect(desc.rect) || !std::isfinite(desc.scale) || desc.scale <= 0.0F ||
-        desc.scale > 8.0F || !std::isfinite(desc.scrollOffset) || desc.scrollOffset < 0.0F) {
+    if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
+        !std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F ||
+        !std::isfinite(desc.scrollOffset) || desc.scrollOffset < 0.0F) {
         return Result<DuctToolRailLayout>::Err(
             ErrorCode::InvalidData,
             "DuctToolRail requires finite non-reversed geometry, scale in (0,8], and scroll",

@@ -1,6 +1,7 @@
 #include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <cmath>
 #include <string_view>
@@ -26,11 +27,6 @@ namespace {
     return Result<EditorSceneViewportView>::Err(ErrorCode::InvalidData,
                                                 "Scene viewport intent references an unknown view",
                                                 ErrorSubsystem::Editor);
-}
-
-[[nodiscard]] auto IsFiniteNonEmpty(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() > 0.0F && rect.Height() > 0.0F;
 }
 
 [[nodiscard]] auto Contains(const dgui::DguiRect& rect,
@@ -117,7 +113,7 @@ auto ResolveEditorSceneViewportEventTarget(const EditorSceneViewportInputBinding
     const auto& geometry = binding.geometry;
     if (!binding.pane.IsValid() || !binding.window.IsValid() || !geometry.dockHost.IsValid() ||
         !geometry.dockPane.IsValid() || !geometry.platformViewport.IsValid() ||
-        !IsFiniteNonEmpty(geometry.imageRect) || !std::isfinite(geometry.dpiScale) ||
+        !dgui::IsFiniteNonEmptyRect(geometry.imageRect) || !std::isfinite(geometry.dpiScale) ||
         geometry.dpiScale <= 0.0F) {
         return Result<EditorSceneViewportEventTarget>::Err(
             ErrorCode::InvalidData,

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,11 +12,6 @@
 namespace duct::editor {
 
 namespace {
-
-[[nodiscard]] auto IsFiniteRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
-}
 
 [[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
@@ -78,8 +74,8 @@ auto DrawEditorUnavailableSurface(dgui::DguiCanvas& canvas,
                                   const EditorUnavailableSurfaceDesc& desc) -> Result<void> {
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
     if (desc.availability.state != EditorSurfaceAvailabilityState::Unavailable ||
-        !IsFiniteRect(desc.rect) || !IsValidFont(desc.titleFont) || !IsValidFont(desc.bodyFont) ||
-        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
+        !dgui::IsFiniteNonEmptyRect(desc.rect) || !IsValidFont(desc.titleFont) ||
+        !IsValidFont(desc.bodyFont) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Unavailable Editor surface description is invalid",
                                  ErrorSubsystem::Editor);

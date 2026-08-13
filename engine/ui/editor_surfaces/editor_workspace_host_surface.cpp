@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cmath>
@@ -13,11 +14,6 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto IsValidRect(dgui::DguiRect rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.Width() > 0.0F && rect.Height() > 0.0F;
-}
-
 [[nodiscard]] auto Color(const dgui::DguiContext& context, ui_theme::UiColorRole role) noexcept
     -> dgui::DguiColor {
     return dgui::PackColor(context.Ui()->theme->Current()->colors[static_cast<std::size_t>(role)]);
@@ -28,8 +24,8 @@ namespace {
 auto BuildEditorWorkspaceHostSurfaceLayout(const EditorWorkspaceHostSurfaceDesc& desc)
     -> Result<EditorWorkspaceHostSurfaceLayout> {
     const float stripHeight = desc.tabStrip.metrics.height * desc.tabStrip.scale;
-    if (!desc.id.IsValid() || !IsValidRect(desc.rect) || !std::isfinite(stripHeight) ||
-        stripHeight <= 0.0F || stripHeight >= desc.rect.Height()) {
+    if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.rect) ||
+        !std::isfinite(stripHeight) || stripHeight <= 0.0F || stripHeight >= desc.rect.Height()) {
         return Result<EditorWorkspaceHostSurfaceLayout>::Err(
             ErrorCode::InvalidData,
             "Workspace host surface requires valid identity and fitting tab strip",

@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -13,10 +14,8 @@ namespace duct::editor_widgets {
 namespace {
 
 [[nodiscard]] auto ValidateDesc(const DuctRaisedSurfaceDesc& desc) -> Result<void> {
-    if (!std::isfinite(desc.rect.min.x) || !std::isfinite(desc.rect.min.y) ||
-        !std::isfinite(desc.rect.max.x) || !std::isfinite(desc.rect.max.y) ||
-        desc.rect.max.x <= desc.rect.min.x || desc.rect.max.y <= desc.rect.min.y ||
-        !std::isfinite(desc.rounding) || desc.rounding < 0.0F) {
+    if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.rounding) ||
+        desc.rounding < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctRaisedSurface requires finite ordered geometry",
                                  ErrorSubsystem::Editor);

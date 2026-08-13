@@ -2,6 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 
 #include <cmath>
@@ -26,11 +28,6 @@ struct Rect {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
 
-[[nodiscard]] auto IsValidRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
-}
-
 [[nodiscard]] auto IsValidTone(EditorStatusBarTextTone tone) noexcept -> bool {
     switch (tone) {
     case EditorStatusBarTextTone::Secondary:
@@ -51,11 +48,6 @@ struct Rect {
         return true;
     }
     return false;
-}
-
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 
 [[nodiscard]] auto TextColor(const EditorStatusBarStyle& style,
@@ -167,7 +159,7 @@ auto ValidateEditorStatusBarModel(const EditorStatusBarModel& model) -> Result<v
 auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& desc)
     -> Result<void> {
     DUCT_TRY(ValidateEditorStatusBarModel(desc.model));
-    if (!IsValidRect(desc.layout.rect) || !std::isfinite(desc.layout.topBorderY) ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.layout.rect) || !std::isfinite(desc.layout.topBorderY) ||
         desc.layout.topBorderY < desc.layout.rect.min.y - desc.uiScale ||
         desc.layout.topBorderY > desc.layout.rect.max.y || !std::isfinite(desc.uiScale) ||
         desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
@@ -180,7 +172,7 @@ auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& de
     DUCT_TRY(canvas.AddRectFilled(desc.layout.rect.min, desc.layout.rect.max, desc.style.chrome));
     DUCT_TRY(canvas.AddLine({.x = desc.layout.rect.min.x, .y = desc.layout.topBorderY},
                             {.x = desc.layout.rect.max.x, .y = desc.layout.topBorderY},
-                            WithAlpha(desc.style.borderStrong, 105), desc.uiScale));
+                            dgui::WithAlpha(desc.style.borderStrong, 105), desc.uiScale));
 
     const Rect logicalRect{
         .x = desc.layout.rect.min.x / desc.uiScale,

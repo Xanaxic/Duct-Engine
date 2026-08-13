@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -62,11 +63,6 @@ constexpr float kScrollbarWidth = 11.0F;
 
 [[nodiscard]] auto ToDguiRect(const Rect& rect) noexcept -> dgui::DguiRect {
     return {.min = Min(rect), .max = Max(rect)};
-}
-
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
@@ -168,8 +164,8 @@ constexpr float kScrollbarWidth = 11.0F;
 
 [[nodiscard]] auto DrawInsetSurface(DrawContext& context, const Rect& rect) -> Result<void> {
     DUCT_TRY(Fill(context, rect, context.desc.style.inset, Scaled(context, 2.0F)));
-    return Stroke(context, rect, WithAlpha(context.desc.style.border, 96), Scaled(context, 2.0F),
-                  Scaled(context, 1.0F));
+    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
+                  Scaled(context, 2.0F), Scaled(context, 1.0F));
 }
 
 [[nodiscard]] auto DrawRecessedDivider(DrawContext& context, float x, float y0, float y1)
@@ -219,13 +215,13 @@ constexpr float kScrollbarWidth = 11.0F;
     DUCT_TRY(Icon(context, role,
                   {rect.x + Scaled(context, 7.0F), rect.y + (rect.height - iconSize) * 0.5F,
                    iconSize, iconSize},
-                  !enabled ? WithAlpha(context.desc.style.textMuted, 96)
+                  !enabled ? dgui::WithAlpha(context.desc.style.textMuted, 96)
                            : (role == ui_theme::EditorIconRole::EditorAssetAdd
                                   ? context.desc.style.accentHigh
                                   : (interaction.hovered ? context.desc.style.text
                                                          : context.desc.style.textSecondary))));
     DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, rect, label,
-                                !enabled ? WithAlpha(context.desc.style.textMuted, 96)
+                                !enabled ? dgui::WithAlpha(context.desc.style.textMuted, 96)
                                          : (interaction.hovered ? context.desc.style.text
                                                                 : context.desc.style.textSecondary),
                                 27.0F, kFontBody));
@@ -274,7 +270,7 @@ constexpr float kScrollbarWidth = 11.0F;
     DUCT_TRY(Icon(context, role,
                   {rect.x + Scaled(context, 6.0F), rect.y + Scaled(context, 6.0F),
                    rect.width - Scaled(context, 12.0F), rect.height - Scaled(context, 12.0F)},
-                  !enabled ? WithAlpha(context.desc.style.textMuted, 96)
+                  !enabled ? dgui::WithAlpha(context.desc.style.textMuted, 96)
                            : (active || interaction.hovered ? context.desc.style.text
                                                             : context.desc.style.textSecondary)));
     return Result<bool>::Ok(interaction.clicked);
@@ -289,7 +285,7 @@ constexpr float kScrollbarWidth = 11.0F;
     const float fraction = static_cast<float>(value) / 2.0F;
     const float thumbX = trackX0 + (trackX1 - trackX0) * fraction;
     DUCT_TRY(HorizontalLine(context, trackX0, trackX1, trackY,
-                            WithAlpha(context.desc.style.borderStrong, 190), 2.0F));
+                            dgui::WithAlpha(context.desc.style.borderStrong, 190), 2.0F));
     DUCT_TRY(HorizontalLine(context, trackX0, thumbX, trackY, context.desc.style.accent, 2.0F));
     DUCT_TRY(context.canvas.AddCircleFilled(
         {.x = thumbX, .y = trackY}, Scaled(context, interaction.hovered ? 4.0F : 3.5F),
@@ -314,7 +310,7 @@ constexpr float kScrollbarWidth = 11.0F;
     -> Result<void> {
     DUCT_TRY(Fill(context, gutter, context.desc.style.inset));
     DUCT_TRY(VerticalLine(context, gutter.x, gutter.y, gutter.y + gutter.height,
-                          WithAlpha(context.desc.style.divider, 150)));
+                          dgui::WithAlpha(context.desc.style.divider, 150)));
     const float maxScroll = std::max(0.0F, contentHeight - viewportHeight);
     if (maxScroll <= 0.0F) {
         return Result<void>::Ok();
@@ -700,12 +696,12 @@ constexpr float kScrollbarWidth = 11.0F;
             Fill(context,
                  {preview.x + preview.width * 0.42F, preview.y + context.scale,
                   preview.width * 0.58F - context.scale, preview.height - Scaled(context, 2.0F)},
-                 WithAlpha(bright, 190), Scaled(context, 2.0F)));
+                 dgui::WithAlpha(bright, 190), Scaled(context, 2.0F)));
         for (int line = 1; line < 4; ++line) {
             const float lineX = preview.x + preview.width * static_cast<float>(line) / 4.0F;
             DUCT_TRY(VerticalLine(context, lineX, preview.y + Scaled(context, 3.0F),
                                   preview.y + preview.height - Scaled(context, 3.0F),
-                                  WithAlpha(context.desc.style.borderStrong, 80)));
+                                  dgui::WithAlpha(context.desc.style.borderStrong, 80)));
         }
         return Result<void>::Ok();
     }
@@ -759,7 +755,7 @@ constexpr float kScrollbarWidth = 11.0F;
         DUCT_TRY(VerticalLine(context, header.x + Scaled(context, 28.0F),
                               header.y + Scaled(context, 4.0F),
                               header.y + header.height - Scaled(context, 4.0F),
-                              WithAlpha(context.desc.style.divider, 128)));
+                              dgui::WithAlpha(context.desc.style.divider, 128)));
         countLabelOffset = 36.0F;
     }
     DUCT_TRY_ASSIGN(auto currentFolder, CurrentFolderIndex(context.desc.model));
@@ -780,7 +776,7 @@ constexpr float kScrollbarWidth = 11.0F;
         const Rect columns{header.x, header.y + Scaled(context, 25.0F), header.width,
                            Scaled(context, 25.0F)};
         DUCT_TRY(HorizontalLine(context, columns.x, columns.x + columns.width, columns.y,
-                                WithAlpha(context.desc.style.divider, 96)));
+                                dgui::WithAlpha(context.desc.style.divider, 96)));
         DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
                                     {columns.x, columns.y, columns.width * 0.48F, columns.height},
                                     "Name", context.desc.style.textMuted, 9.0F, kFontAnnotation));
@@ -935,7 +931,7 @@ constexpr float kScrollbarWidth = 11.0F;
                 context.desc.style.textMuted, 0.0F, kFontBody));
             DUCT_TRY(HorizontalLine(context, row.x, row.x + row.width,
                                     row.y + row.height - context.scale,
-                                    WithAlpha(context.desc.style.divider, 80)));
+                                    dgui::WithAlpha(context.desc.style.divider, 80)));
         }
     }
     DUCT_TRY(clip.End());
@@ -975,8 +971,9 @@ constexpr float kScrollbarWidth = 11.0F;
             DUCT_TRY(Fill(context, item, context.desc.style.raisedHover, context.scale));
         }
         DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, item, kLabels[index],
-                                    enabled[index] ? context.desc.style.textSecondary
-                                                   : WithAlpha(context.desc.style.textMuted, 96),
+                                    enabled[index]
+                                        ? context.desc.style.textSecondary
+                                        : dgui::WithAlpha(context.desc.style.textMuted, 96),
                                     8.0F, kFontBody));
         if (interaction.clicked) {
             context.result.intents.emplace_back(
@@ -1061,8 +1058,7 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
     }
     DUCT_TRY(ValidateEditorAssetBrowserModel(desc.model));
     const Rect surface = ToRect(desc.rect);
-    if (!std::isfinite(surface.x) || !std::isfinite(surface.y) || !std::isfinite(surface.width) ||
-        !std::isfinite(surface.height) || surface.width < 0.0F || surface.height < 0.0F ||
+    if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !std::isfinite(desc.uiState.preferredSourcesWidth) ||
         desc.uiState.preferredSourcesWidth < 0.0F || !std::isfinite(desc.uiState.sourceScroll) ||
@@ -1123,7 +1119,7 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
         DUCT_TRY(VerticalLine(context, dividerX, body.y, body.y + body.height,
                               interaction.hovered || interaction.active
                                   ? desc.style.accent
-                                  : WithAlpha(desc.style.divider, 96),
+                                  : dgui::WithAlpha(desc.style.divider, 96),
                               interaction.hovered || interaction.active ? 2.0F : 1.0F));
     }
     DUCT_TRY(DrawMenus(context, surface, toolbar));

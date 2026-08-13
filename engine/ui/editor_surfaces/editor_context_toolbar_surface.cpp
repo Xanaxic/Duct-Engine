@@ -1,6 +1,8 @@
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -92,11 +94,6 @@ constexpr std::array<Availability, 7> kAvailability{
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
-}
-
 [[nodiscard]] auto Measure(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                            std::string_view text, float size, float scale)
     -> Result<dgui::DguiVec2> {
@@ -171,7 +168,7 @@ constexpr std::array<Availability, 7> kAvailability{
     if (fill.IsErr()) {
         return fill;
     }
-    return Stroke(canvas, rect, WithAlpha(style.border, 96), 2.0F * scale, 1.0F * scale);
+    return Stroke(canvas, rect, dgui::WithAlpha(style.border, 96), 2.0F * scale, 1.0F * scale);
 }
 
 [[nodiscard]] auto DrawButtonBackground(dgui::DguiCanvas& canvas, const Rect& rect,
@@ -240,12 +237,10 @@ constexpr std::array<Availability, 7> kAvailability{
 [[nodiscard]] auto ValidateCommon(const dgui::DguiRect& rect,
                                   const EditorContextToolbarFonts& fonts, float scale)
     -> Result<void> {
-    if (!std::isfinite(rect.min.x) || !std::isfinite(rect.min.y) || !std::isfinite(rect.max.x) ||
-        !std::isfinite(rect.max.y) || rect.max.x <= rect.min.x || rect.max.y <= rect.min.y ||
-        !std::isfinite(scale) || scale <= 0.0F || !fonts.body.handle.IsValid() ||
-        !std::isfinite(fonts.body.sizePx) || fonts.body.sizePx <= 0.0F ||
-        !fonts.annotation.handle.IsValid() || !std::isfinite(fonts.annotation.sizePx) ||
-        fonts.annotation.sizePx <= 0.0F) {
+    if (!dgui::IsFiniteNonEmptyRect(rect) || !std::isfinite(scale) || scale <= 0.0F ||
+        !fonts.body.handle.IsValid() || !std::isfinite(fonts.body.sizePx) ||
+        fonts.body.sizePx <= 0.0F || !fonts.annotation.handle.IsValid() ||
+        !std::isfinite(fonts.annotation.sizePx) || fonts.annotation.sizePx <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor context toolbar requires valid geometry, scale, and fonts",
                                  ErrorSubsystem::Editor);
@@ -368,7 +363,7 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
          .y = objectTab.y + (objectTab.height + scaled(15.0F)) * 0.5F},
         desc.model.objectModeActive
             ? desc.style.text
-            : (!model.objectModeEnabled ? WithAlpha(desc.style.textMuted, 96) : 0xFFFFFFFFU));
+            : (!model.objectModeEnabled ? dgui::WithAlpha(desc.style.textMuted, 96) : 0xFFFFFFFFU));
     if (objectIcon.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(objectIcon).TakeError());
     }
@@ -506,7 +501,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
         if (background.IsErr()) {
             return background;
         }
-        const dgui::DguiColor resolvedRestingTint = !enabled ? WithAlpha(desc.style.textMuted, 72)
+        const dgui::DguiColor resolvedRestingTint = !enabled
+                                                        ? dgui::WithAlpha(desc.style.textMuted, 72)
                                                     : restingTint == 0U ? desc.style.textSecondary
                                                                         : restingTint;
         auto icon = canvas.AddIcon(role, {.x = rect.x + scaled(4.5F), .y = rect.y + scaled(3.5F)},
@@ -639,7 +635,7 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
                                    model.lockSelection ? ui_theme::EditorIconRole::EditorLock
                                                        : ui_theme::EditorIconRole::EditorUnlock,
                                    model.lockSelection, EditorSceneContextOption::LockSelection,
-                                   WithAlpha(desc.style.textMuted, 96));
+                                   dgui::WithAlpha(desc.style.textMuted, 96));
         if (lock.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(lock).TakeError());
         }

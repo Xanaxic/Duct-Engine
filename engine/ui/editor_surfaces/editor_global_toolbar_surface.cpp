@@ -1,8 +1,10 @@
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
@@ -50,11 +52,6 @@ constexpr float kCommandButtonRounding = 1.5F;
 
 [[nodiscard]] auto ToDguiRect(const Rect& rect) noexcept -> dgui::DguiRect {
     return {.min = ToMin(rect), .max = ToMax(rect)};
-}
-
-[[nodiscard]] auto WithAlpha(dgui::DguiColor color, std::uint8_t alpha) noexcept
-    -> dgui::DguiColor {
-    return (color & 0x00FFFFFFU) | (static_cast<dgui::DguiColor>(alpha) << 24U);
 }
 
 [[nodiscard]] auto PackSrgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue,
@@ -136,13 +133,11 @@ constexpr float kCommandButtonRounding = 1.5F;
 }
 
 [[nodiscard]] auto ValidateDesc(const EditorGlobalToolbarDesc& desc) -> Result<void> {
-    if (!std::isfinite(desc.rect.min.x) || !std::isfinite(desc.rect.min.y) ||
-        !std::isfinite(desc.rect.max.x) || !std::isfinite(desc.rect.max.y) ||
-        desc.rect.max.x <= desc.rect.min.x || desc.rect.max.y <= desc.rect.min.y ||
-        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !desc.fonts.label.handle.IsValid() || !std::isfinite(desc.fonts.label.sizePx) ||
-        desc.fonts.label.sizePx <= 0.0F || !desc.fonts.body.handle.IsValid() ||
-        !std::isfinite(desc.fonts.body.sizePx) || desc.fonts.body.sizePx <= 0.0F ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.uiScale) ||
+        desc.uiScale <= 0.0F || !desc.fonts.label.handle.IsValid() ||
+        !std::isfinite(desc.fonts.label.sizePx) || desc.fonts.label.sizePx <= 0.0F ||
+        !desc.fonts.body.handle.IsValid() || !std::isfinite(desc.fonts.body.sizePx) ||
+        desc.fonts.body.sizePx <= 0.0F ||
         static_cast<std::uint8_t>(desc.model.activePage) >
             static_cast<std::uint8_t>(EditorWorkspacePage::Profiler) ||
         static_cast<std::uint8_t>(desc.model.buildConfiguration) >
@@ -213,7 +208,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                         button.y + (button.height - fileIconSize) * 0.5F, fileIconSize,
                         fileIconSize};
         const auto iconTint = available ? (hovered ? actionIconActive : actionIconRest)
-                                        : WithAlpha(actionIconRest, 96);
+                                        : dgui::WithAlpha(actionIconRest, 96);
         auto drawn = DrawAtlasIcon(canvas, context, fileRoles[index], icon, iconTint);
         if (drawn.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(drawn).TakeError());
@@ -254,7 +249,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                         button.y + (button.height - historyIconSize) * 0.5F, historyIconSize,
                         historyIconSize};
         const auto iconTint = available ? (hovered ? actionIconActive : actionIconRest)
-                                        : WithAlpha(actionIconRest, 96);
+                                        : dgui::WithAlpha(actionIconRest, 96);
         auto drawn = DrawAtlasIcon(canvas, context, historyRoles[index], icon, iconTint);
         if (drawn.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(drawn).TakeError());
@@ -432,7 +427,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
         return Result<EditorGlobalToolbarResult>::Err(std::move(debugTargetFill).TakeError());
     }
     auto debugTargetBorder = canvas.AddRect(ToMin(debugTarget), ToMax(debugTarget),
-                                            WithAlpha(desc.style.border, 170), 1.5F);
+                                            dgui::WithAlpha(desc.style.border, 170), 1.5F);
     if (debugTargetBorder.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(debugTargetBorder).TakeError());
     }
@@ -615,13 +610,12 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     if (scalePopupSize.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(scalePopupSize).TakeError());
     }
-    auto scalePopupStyle =
-        dgui::DguiStyleScope::Begin(context, {.preset = dgui::DguiStylePreset::Popup,
-                                              .padding = {scaled(kScalePopupPadding),
-                                                          scaled(kScalePopupPadding)},
-                                              .firstColor = desc.style.inset,
-                                              .secondColor = desc.style.border,
-                                              .popupRounding = scaled(2.0F)});
+    auto scalePopupStyle = dgui::DguiStyleScope::Begin(
+        context, {.preset = dgui::DguiStylePreset::Popup,
+                  .padding = {scaled(kScalePopupPadding), scaled(kScalePopupPadding)},
+                  .firstColor = desc.style.inset,
+                  .secondColor = desc.style.border,
+                  .popupRounding = scaled(2.0F)});
     if (scalePopupStyle.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(scalePopupStyle).TakeError());
     }

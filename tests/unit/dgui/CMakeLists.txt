@@ -4,6 +4,7 @@ duct_add_gtest(duct_test_dgui
     SOURCES
         test_dgui_style.cpp
         test_dgui_layout.cpp
+        test_dgui_color.cpp
         test_dgui_frame_stats.cpp
         test_dgui_gizmo.cpp
         test_dgui_draw_contracts.cpp

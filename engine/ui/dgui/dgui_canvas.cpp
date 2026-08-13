@@ -122,9 +122,7 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI hit target requires an ID",
                                  duct::ErrorSubsystem::Editor);
     }
-    const bool finite = std::isfinite(desc.rect.min.x) && std::isfinite(desc.rect.min.y) &&
-                        std::isfinite(desc.rect.max.x) && std::isfinite(desc.rect.max.y);
-    if (!finite || desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F) {
+    if (!IsFiniteNonEmptyRect(desc.rect)) {
         std::string message = "DGUI hit target '";
         message.append(desc.id.value);
         message.append("' requires a finite non-empty rectangle: min=(");
@@ -143,8 +141,7 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateClipScopeDesc(const DguiCanvasClipScopeDesc& desc) -> Result<void> {
-    if (!std::isfinite(desc.min.x) || !std::isfinite(desc.min.y) || !std::isfinite(desc.max.x) ||
-        !std::isfinite(desc.max.y) || desc.max.x <= desc.min.x || desc.max.y <= desc.min.y) {
+    if (!IsFiniteNonEmptyRect(DguiRect{.min = desc.min, .max = desc.max})) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI canvas clip scope requires a finite non-empty rectangle",
                                  duct::ErrorSubsystem::Editor);
@@ -154,8 +151,7 @@ namespace {
 
 [[nodiscard]] auto ValidateRect(DguiVec2 min, DguiVec2 max, std::string_view owner)
     -> Result<void> {
-    if (!std::isfinite(min.x) || !std::isfinite(min.y) || !std::isfinite(max.x) ||
-        !std::isfinite(max.y) || max.x <= min.x || max.y <= min.y) {
+    if (!IsFiniteNonEmptyRect(DguiRect{.min = min, .max = max})) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " requires a finite non-empty rectangle",
                                  duct::ErrorSubsystem::Editor);

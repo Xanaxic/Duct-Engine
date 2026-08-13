@@ -87,6 +87,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   点、半径、颜色、旋转、thickness 和 segment 参数；DGUI 在提交前拒绝非有限坐标、非正
   半径/线宽、非法 segment、少于三个顶点及非严格凸序列，上层 graph/preview surface 不接触
   native draw list。
+- `WithAlpha` is the unique packed-alpha helper on canvas colors. `IsFiniteRect` /
+  `IsFiniteNonEmptyRect` / `InsetRect` / `CenterInRect` / `AlignInRect` are the unique geometry
+  helpers in `dgui_layout`. Callers must not keep local copies.
 - `MakeSrgbDeltaOverlay` 是批准过的 sRGB8 明暗带算法，只负责可复用颜色计算；它不决定 divider、
   panel 或 Inspector 的使用范围，视觉语义仍由上层 widget 明确选择。
 - `DguiTextInputDesc` 保留调用方提供固定缓冲区的兼容合同；需要无业务容量上限的单行文本时使用

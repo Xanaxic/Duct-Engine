@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
@@ -659,8 +660,7 @@ void NormalizeNativeLeafTabBars(ImGuiDockNode* node) noexcept {
     const bool visible = !window->Hidden && !window->Collapsed && selected;
     DguiRect contentRect = NativeRect(
         scrollOwner == DguiDockPaneScrollOwner::PaneContent ? window->InnerRect : window->WorkRect);
-    const bool finiteRect = std::isfinite(contentRect.min.x) && std::isfinite(contentRect.min.y) &&
-                            std::isfinite(contentRect.max.x) && std::isfinite(contentRect.max.y);
+    const bool finiteRect = IsFiniteRect(contentRect);
     if (!finiteRect) {
         contentRect = {};
     } else {

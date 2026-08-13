@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
@@ -66,11 +67,6 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     dgui::DguiKey::Q, dgui::DguiKey::W, dgui::DguiKey::E,
     dgui::DguiKey::R, dgui::DguiKey::T, dgui::DguiKey::Insert,
 };
-
-[[nodiscard]] auto IsValidRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
-}
 
 [[nodiscard]] auto ResolveShortcut(const dgui::DguiContext& context,
                                    const EditorToolboxSurfaceDesc& desc)
@@ -161,7 +157,8 @@ auto EditorToolboxToolLabel(EditorSceneTool tool) -> Result<std::string_view> {
 }
 
 auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void> {
-    if (!IsValidRect(desc.contentRect) || !IsValidEditorSceneTool(desc.model.selectedTool) ||
+    if (!dgui::IsFiniteRect(desc.contentRect) || desc.contentRect.Width() < 0.0F ||
+        desc.contentRect.Height() < 0.0F || !IsValidEditorSceneTool(desc.model.selectedTool) ||
         !desc.model.toolEnabled[EditorSceneToolIndex(desc.model.selectedTool)] ||
         !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||

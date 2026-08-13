@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <cmath>
 #include <cstddef>
@@ -12,9 +13,8 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto IsValidRect(const dgui::DguiRect& rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
+[[nodiscard]] auto IsFiniteNonInverted(const dgui::DguiRect& rect) noexcept -> bool {
+    return dgui::IsFiniteRect(rect) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
 [[nodiscard]] auto BuildLayout(const EditorSceneViewportPaneDesc& desc)
@@ -50,9 +50,10 @@ auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc) ->
     const bool textureValid = desc.texture.state == EditorSceneViewportTextureState::Valid;
     const bool textureUnavailable =
         desc.texture.state == EditorSceneViewportTextureState::Unavailable;
-    if (!IsValidRect(desc.contentRect) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !std::isfinite(desc.metrics.quadCellGap) || desc.metrics.quadCellGap < 0.0F ||
-        (!product && !harness) || (!textureValid && !textureUnavailable) ||
+    if (!IsFiniteNonInverted(desc.contentRect) || !std::isfinite(desc.uiScale) ||
+        desc.uiScale <= 0.0F || !std::isfinite(desc.metrics.quadCellGap) ||
+        desc.metrics.quadCellGap < 0.0F || (!product && !harness) ||
+        (!textureValid && !textureUnavailable) ||
         (textureValid && (!desc.texture.texture.IsValid() || !desc.imageId.IsValid() ||
                           !desc.texture.unavailableReason.empty())) ||
         (textureUnavailable && desc.texture.texture.IsValid()) ||
@@ -76,7 +77,8 @@ auto BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& des
     DUCT_TRY(ValidateEditorSceneViewportPane(desc));
     EditorSceneViewportPaneGeometry geometry{
         .paneRect = desc.contentRect,
-        .imageRect = IsValidRect(imageInteraction.rect) ? imageInteraction.rect : desc.contentRect,
+        .imageRect =
+            IsFiniteNonInverted(imageInteraction.rect) ? imageInteraction.rect : desc.contentRect,
         .dockHost = {},
         .dockPane = {},
         .platformViewport = {},

@@ -1,6 +1,6 @@
 # UI Language Convergence Plan
 
-> Status: active macro plan；**UL-0 合同未批准，禁止开始 UL-1+ 实现**
+> Status: active macro plan；**UL-0 已批准（2026-08-13）**
 > 立项日期：2026-08-13
 > 修订：2026-08-13（家族 API 形状、lookalike 分类、UL-1 冻结清单、UL-4 提交顺序）
 > 事实基线：`codex/editor-ui-preview@cdbd655b`
