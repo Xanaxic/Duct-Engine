@@ -44,6 +44,9 @@ PushNativeDockHostStyle(const DguiContext& context,
 [[nodiscard]] auto PushNativeAuxiliaryHostStyle() noexcept -> DguiNativeStyleToken;
 [[nodiscard]] auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept
     -> DguiNativeStyleToken;
+[[nodiscard]] auto PushNativeDockLeadingAccessoryStyle(const DguiContext& context,
+                                                       float verticalPadding)
+    -> Result<DguiNativeStyleToken>;
 
 void PopNativeStyle(DguiNativeStyleToken token) noexcept;
 void PopNativeDockStyle(DguiNativeDockStyleToken token) noexcept;

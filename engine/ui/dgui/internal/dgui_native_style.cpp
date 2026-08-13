@@ -384,6 +384,32 @@ auto PushNativeAuxiliaryHostStyle() noexcept -> DguiNativeStyleToken {
     return EncodeStyleDepth(0, 3);
 }
 
+auto PushNativeDockLeadingAccessoryStyle(const DguiContext& context, float verticalPadding)
+    -> Result<DguiNativeStyleToken> {
+    if (!std::isfinite(verticalPadding) || verticalPadding < 0.0F) {
+        return Result<DguiNativeStyleToken>::Err(
+            ErrorCode::InvalidData,
+            "DGUI dock leading accessory requires finite tab-bar vertical padding",
+            ErrorSubsystem::Editor);
+    }
+    auto themeResult = ResolvedTheme(context, "DGUI dock leading accessory style");
+    if (themeResult.IsErr()) {
+        return Result<DguiNativeStyleToken>::Err(std::move(themeResult).TakeError());
+    }
+    const auto& theme = *themeResult.Unwrap();
+    const ImVec4 transparent = ThemeColor(theme, ui_theme::UiColorRole::OverlayTransparent);
+    ImGui::PushStyleColor(ImGuiCol_Tab, transparent);
+    ImGui::PushStyleColor(ImGuiCol_TabHovered, transparent);
+    ImGui::PushStyleColor(ImGuiCol_TabSelected, transparent);
+    ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline, transparent);
+    ImGui::PushStyleColor(ImGuiCol_TabDimmed, transparent);
+    ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected, transparent);
+    ImGui::PushStyleColor(ImGuiCol_TabDimmedSelectedOverline, transparent);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2{ImGui::GetStyle().FramePadding.x, verticalPadding});
+    return Result<DguiNativeStyleToken>::Ok(EncodeStyleDepth(7, 1));
+}
+
 void PopNativeStyle(DguiNativeStyleToken token) noexcept {
     const std::uint8_t colorCount = ColorCount(token);
     const std::uint8_t variableCount = VariableCount(token);

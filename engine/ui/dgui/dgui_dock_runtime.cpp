@@ -1386,6 +1386,122 @@ auto DguiDockRuntime::SubmitTabWellAccessory(const DguiContext& context,
     });
 }
 
+auto DguiDockRuntime::SubmitTabWellLeadingAccessory(const DguiContext& context,
+                                                    const DguiDockTabWellLeadingAccessoryDesc& desc)
+    -> Result<DguiDockTabWellLeadingAccessoryResult> {
+    auto validContext = ValidateNativeDockContext(context);
+    if (validContext.IsErr()) {
+        return Result<DguiDockTabWellLeadingAccessoryResult>::Err(
+            std::move(validContext).TakeError());
+    }
+    if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != desc.host ||
+        impl_->activeHostFrameSerial != context.HostFrameSerial() ||
+        impl_->activePane.has_value()) {
+        return DockError<DguiDockTabWellLeadingAccessoryResult>(
+            ErrorCode::InvalidState,
+            "DGUI dock leading accessory requires its active host after pane submission");
+    }
+    if (!desc.semanticNode.IsValid() || !desc.id.IsValid() || !std::isfinite(desc.width) ||
+        !std::isfinite(desc.iconSize) || desc.width <= 0.0F || desc.iconSize <= 0.0F ||
+        desc.iconSize > desc.width) {
+        return DockError<DguiDockTabWellLeadingAccessoryResult>(
+            ErrorCode::InvalidData,
+            "DGUI dock leading accessory requires valid identity and finite geometry");
+    }
+    const ui_runtime::UiDrawContext* ui = context.Ui();
+    if (ui == nullptr || ui->icons == nullptr || ui->theme == nullptr ||
+        ui->theme->Current() == nullptr) {
+        return DockError<DguiDockTabWellLeadingAccessoryResult>(
+            ErrorCode::InvalidData, "DGUI dock leading accessory requires resolved UI resources");
+    }
+
+    auto& host = impl_->hosts.at(desc.host);
+    const auto nativeBinding = host.semanticToNative.find(desc.semanticNode);
+    ImGuiDockNode* nativeNode = nativeBinding != host.semanticToNative.end()
+                                    ? ImGui::DockBuilderGetNode(nativeBinding->second)
+                                    : nullptr;
+    if (nativeNode == nullptr || nativeNode->TabBar == nullptr ||
+        nativeNode->TabBar->Tabs.Size < 2 || nativeNode->TabBar->BarRect.GetWidth() <= 0.0F ||
+        nativeNode->TabBar->BarRect.GetHeight() <= 0.0F ||
+        !ImGui::DockNodeBeginAmendTabBar(nativeNode)) {
+        return Result<DguiDockTabWellLeadingAccessoryResult>::Ok({});
+    }
+
+    const float accessoryVerticalPadding =
+        std::max(0.0F, (nativeNode->TabBar->BarRect.GetHeight() - ImGui::GetFontSize()) * 0.5F);
+    auto accessoryStyle =
+        detail::PushNativeDockLeadingAccessoryStyle(context, accessoryVerticalPadding);
+    if (accessoryStyle.IsErr()) {
+        ImGui::DockNodeEndAmendTabBar();
+        return Result<DguiDockTabWellLeadingAccessoryResult>::Err(
+            std::move(accessoryStyle).TakeError());
+    }
+    const std::string nativeId = "##" + std::string(desc.id.value);
+    ImGui::SetNextItemWidth(desc.width);
+    if (desc.disabled) {
+        ImGui::BeginDisabled();
+    }
+    static_cast<void>(ImGui::TabItemButton(nativeId.c_str(), ImGuiTabItemFlags_Leading |
+                                                                 ImGuiTabItemFlags_NoTooltip));
+    const DguiInteractionResult interaction =
+        detail::CaptureActivatedNativeInteraction(false, desc.disabled);
+    const ImRect nativeItemRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+    if (desc.disabled) {
+        ImGui::EndDisabled();
+    }
+    detail::PopNativeStyle(accessoryStyle.Unwrap());
+    ImGui::DockNodeEndAmendTabBar();
+
+    auto icon = ui->icons->Icon(desc.icon, ui->scale.fontRasterScale);
+    if (icon.IsErr()) {
+        return duct::PropagateError(std::move(icon).TakeError(),
+                                    "DGUI dock leading accessory icon unavailable");
+    }
+    const auto& theme = *ui->theme->Current();
+    ImDrawList* drawList = nativeNode->TabBar->Window != nullptr
+                               ? nativeNode->TabBar->Window->DrawList
+                               : nativeNode->HostWindow->DrawList;
+    const auto themeColor = [&](ui_theme::UiColorRole role) {
+        const auto& color = theme.colors[static_cast<std::size_t>(role)];
+        return ImGui::ColorConvertFloat4ToU32(ImVec4{color.x, color.y, color.z, color.w});
+    };
+    const ImRect nativeAccessoryRect{
+        {nativeItemRect.Min.x, nativeNode->TabBar->BarRect.Min.y},
+        {nativeItemRect.Max.x, nativeNode->TabBar->BarRect.Max.y},
+    };
+    ImRect nativeSurfaceRect = nativeAccessoryRect;
+    nativeSurfaceRect.Min.y += GImGui->CurrentDpiScale;
+    const float rounding = std::max(0.0F, 3.0F * ui->scale.userScale);
+    const auto surfaceRole = interaction.active    ? ui_theme::UiColorRole::Accent
+                             : interaction.hovered ? ui_theme::UiColorRole::SurfaceRaisedHover
+                                                   : ui_theme::UiColorRole::SurfaceRaised;
+    drawList->AddRectFilled(nativeSurfaceRect.Min, nativeSurfaceRect.Max, themeColor(surfaceRole),
+                            rounding, ImDrawFlags_RoundCornersTop);
+
+    const float iconSize = std::min(desc.iconSize, std::max(0.0F, nativeAccessoryRect.GetHeight() -
+                                                                      4.0F * ui->scale.userScale));
+    const ImVec2 iconMin{nativeAccessoryRect.GetCenter().x - iconSize * 0.5F,
+                         nativeAccessoryRect.GetCenter().y - iconSize * 0.5F};
+    const auto& iconDesc = icon.Unwrap();
+    drawList->AddImage(static_cast<ImTextureID>(iconDesc.texture.Pack()), iconMin,
+                       {iconMin.x + iconSize, iconMin.y + iconSize},
+                       {iconDesc.uv.u0, iconDesc.uv.v0}, {iconDesc.uv.u1, iconDesc.uv.v1},
+                       IM_COL32_WHITE);
+
+    const DguiRect accessoryRect = NativeRect(nativeAccessoryRect);
+    auto recorded = context.RecordSemanticTarget(desc.id.value, DguiSemanticTargetKind::HitTarget,
+                                                 accessoryRect);
+    if (recorded.IsErr()) {
+        return Result<DguiDockTabWellLeadingAccessoryResult>::Err(std::move(recorded).TakeError());
+    }
+    return Result<DguiDockTabWellLeadingAccessoryResult>::Ok({
+        .tabWellRect = NativeRect(nativeNode->TabBar->BarRect),
+        .accessoryRect = accessoryRect,
+        .interaction = interaction,
+        .visible = true,
+    });
+}
+
 auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial)
     -> Result<DguiDockPaneResult> {
     if (!impl_ || !impl_->activeHost.has_value() || !impl_->activePane.has_value() ||

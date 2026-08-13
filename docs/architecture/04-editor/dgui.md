@@ -49,6 +49,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `DguiDockRuntime` 以 opaque host/pane/node identity 管理当前 frame 的 docking lifecycle，并在
   transaction copy 上校验 topology 后提交；它不拥有产品 pane identity、workspace region policy 或
   `workspace_layout.duct` 持久化。
+- `DguiDockRuntime` 可在已 materialize 且包含多个 native Tab 的 leaf 上提交 leading accessory；
+  该 seam 只保留 Tab 栏几何、绘制批准的控件状态并返回 typed interaction，不解释整组拖拽，
+  也不得直接产生 topology event 或布局事务。
 - `DguiWindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
   behavior（包括无导航的全屏 custom-chrome root）以 Duct-owned descriptor 表达；普通 Popup
   同样通过 descriptor 明确 no-move/no-title/no-saved-state 等 host 行为，不由产品层传 native flags。

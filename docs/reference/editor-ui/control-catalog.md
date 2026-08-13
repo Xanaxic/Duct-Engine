@@ -128,6 +128,31 @@ DGUI dock tree 内部 splitter。它只调整 region 外层 remembered extent，
   floor 以下且不得报错；
 - splitter 不 materialize、产品 interaction disabled 或 region 无面积时，不绘制反馈也不请求 cursor。
 
+## Tab Group Drag 入口
+
+Tab Group Drag 是一个位于同组第一个 Tab 之前的小型工具入口，用于未来移动整组
+Tab。当前批次只建立已批准的视觉与按压反馈，不定义 Dock 落点、拖拽阈值或布局事务。
+
+### 视觉合同
+
+- 只有同一 Tab group 包含两个或以上 Tab 时显示；单 Tab 时完全不显示且不占位；
+- 使用 `EditorDockGroupDrag` 六点图标，图标保持 SVG 原始白色，不根据交互状态做 tint 变色；
+- rest 状态使用与 Asset Browser 下方工具栏一致的 `SurfaceRaised`，让入口向下视觉连通；
+- hover 使用 Editor Undo/Redo 工具按钮相同的 `SurfaceRaisedHover` 暗色底；
+- pointer 按下并持续按住时，按钮底使用 `Accent` 橙色，中间六点图标仍保持白色；
+- 按钮宽度为 `22` logical px，图标画布尺寸为 `16` logical px；按钮只在左上、右上使用
+  `3` logical px 圆角，左下、右下必须为直角；入口必须复用所属 TabBar 的实际纵向度量，
+  顶边、底边与相邻 Tab 对齐，图标在该真实矩形内完整居中，不允许用独立高度或经验像素
+  偏移补偿；
+- 原生 Tab 的 hover/selected 背景不得透过该入口，避免灰色闪烁或与批准状态叠加。
+
+### 当前交互边界
+
+- 当前批次只返回普通 hover/active interaction；
+- 按下、移动或松开不得产生 Dock intent、topology event、layout mutation 或 persistence 写入；
+- 未来实现 Group Drag 时可消费该入口的 interaction，但必须在独立审批的 Dock 交互合同中
+  定义拖拽状态机与落点，不得把它们预埋在本控件。
+
 ## Editor Global Toolbar 临时 Settings 入口
 
 Editor Global Toolbar 的 UI Scale 不是普通下拉选择框。当前 Settings 窗口尚未实现，因此使用

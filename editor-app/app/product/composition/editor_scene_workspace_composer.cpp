@@ -314,6 +314,25 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         }
     }
 
+    for (const auto& node : topology.get().nodes) {
+        const auto* leaf = std::get_if<dgui::DguiDockLeafNode>(&node.content);
+        if (leaf == nullptr || leaf->tabs.size() < 2) {
+            continue;
+        }
+        const std::string accessoryId =
+            "editor.scene.tab_group.leading_accessory." + std::to_string(node.id.Value());
+        DUCT_TRY_ASSIGN(auto accessory, desc.docking->Runtime().SubmitTabWellLeadingAccessory(
+                                            desc.frame->Context(),
+                                            {.host = hostId,
+                                             .semanticNode = node.id,
+                                             .id = {.value = accessoryId},
+                                             .icon = ui_theme::EditorIconRole::EditorDockGroupDrag,
+                                             .width = 22.0F * desc.uiScale,
+                                             .iconSize = 16.0F * desc.uiScale,
+                                             .disabled = !desc.interactionEnabled}));
+        static_cast<void>(accessory);
+    }
+
     if (region == EditorDockRegion::Utilities) {
         DUCT_TRY(DrawUtilityAccessory(desc, result.shellState, hostId, result));
     }

@@ -7,6 +7,7 @@
 #include "engine/ui/dgui/dgui_dock_topology.h"
 #include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/dgui/dgui_scoped_dock_layout.h"
+#include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <memory>
 #include <optional>
@@ -30,6 +31,23 @@ struct DguiDockTabWellAccessoryResult {
     bool visible = false;
 };
 
+struct DguiDockTabWellLeadingAccessoryDesc {
+    DguiDockHostId host;
+    DguiDockSemanticNodeId semanticNode;
+    DguiId id;
+    ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorDockGroupDrag;
+    float width = 0.0F;
+    float iconSize = 0.0F;
+    bool disabled = false;
+};
+
+struct DguiDockTabWellLeadingAccessoryResult {
+    DguiRect tabWellRect{};
+    DguiRect accessoryRect{};
+    DguiInteractionResult interaction{};
+    bool visible = false;
+};
+
 class DguiDockRuntime final {
   public:
     DguiDockRuntime();
@@ -47,6 +65,10 @@ class DguiDockRuntime final {
     [[nodiscard]] auto SubmitTabWellAccessory(const DguiContext& context,
                                               const DguiDockTabWellAccessoryDesc& desc)
         -> Result<DguiDockTabWellAccessoryResult>;
+    [[nodiscard]] auto
+    SubmitTabWellLeadingAccessory(const DguiContext& context,
+                                  const DguiDockTabWellLeadingAccessoryDesc& desc)
+        -> Result<DguiDockTabWellLeadingAccessoryResult>;
     [[nodiscard]] auto Topology(DguiDockHostId host) const -> Result<DguiDockTopologySnapshot>;
     [[nodiscard]] auto ConsumeTopologyEvents(DguiDockHostId host)
         -> Result<std::vector<DguiDockTopologyEvent>>;

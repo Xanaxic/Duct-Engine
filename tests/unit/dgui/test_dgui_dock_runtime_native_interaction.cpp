@@ -592,4 +592,136 @@ TEST(DguiDockRuntimeNativeInteraction, ResizeAndRepeatedCaptureKeepAValidStableS
     }
 }
 
+TEST(DguiDockRuntimeNativeInteraction, LeadingAccessoryDoesNotMaterializeForSingleTabLeaf) {
+    duct::dgui::test::ImGuiContextGuard guard(600.0F, 400.0F);
+    NativeDockFixture fixture;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(50);
+    const auto nodeId = NodeId(500);
+    const auto paneId = PaneId(501);
+    const auto topology = SinglePaneTopology(hostId, paneId, nodeId);
+
+    DguiDockTabWellLeadingAccessoryResult accessory{};
+    const auto drawFrame = [&] {
+        BeginNativeDockWindow();
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+        auto frame = std::move(frameResult).Unwrap();
+        auto host = dockRuntime.BeginHost(frame.Context(),
+                                          {.id = hostId,
+                                           .stableId = "duct.test.single-tab-leading-accessory",
+                                           .size = {560.0F, 340.0F},
+                                           .topology = topology,
+                                           .capabilities = DguiDockHostCapability::UserSplit});
+        ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
+        auto pane = SubmitPane(dockRuntime, frame.Context(), hostId, paneId, nodeId, "Only",
+                               "duct.test.single-tab-leading-accessory.only");
+        ASSERT_TRUE(pane.IsOk()) << pane.GetError().Message();
+        auto submitted = dockRuntime.SubmitTabWellLeadingAccessory(
+            frame.Context(), {.host = hostId,
+                              .semanticNode = nodeId,
+                              .id = {.value = "duct.test.single-tab-leading-accessory.control"},
+                              .width = 22.0F,
+                              .iconSize = 12.0F});
+        ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+        accessory = submitted.Unwrap();
+        ASSERT_TRUE(host.Unwrap().End().IsOk());
+        ASSERT_TRUE(frame.End().IsOk());
+        EndNativeDockWindow();
+    };
+
+    drawFrame();
+    drawFrame();
+
+    EXPECT_FALSE(accessory.visible);
+    EXPECT_FLOAT_EQ(accessory.accessoryRect.Width(), 0.0F);
+}
+
+TEST(DguiDockRuntimeNativeInteraction, LeadingAccessoryReportsInteractionWithoutTopologyEvents) {
+    duct::dgui::test::ImGuiContextGuard guard(600.0F, 400.0F);
+    NativeDockFixture fixture;
+    ImGui::GetIO().ConfigInputTrickleEventQueue = false;
+    DguiRuntime frameRuntime;
+    DguiDockRuntime dockRuntime;
+    const auto hostId = HostId(51);
+    const auto nodeId = NodeId(510);
+    const auto firstPane = PaneId(511);
+    const auto secondPane = PaneId(512);
+    const DguiDockTopologySnapshot topology{
+        .host = hostId,
+        .root = nodeId,
+        .nodes = {Leaf(510, {firstPane, secondPane}, firstPane, true)},
+        .panes = {Pane(511, 510, true), Pane(512, 510, true)},
+    };
+
+    DguiDockTabWellLeadingAccessoryResult accessory{};
+    std::vector<DguiDockTopologyEvent> events;
+    const auto drawFrame = [&] {
+        BeginNativeDockWindow();
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+        auto frame = std::move(frameResult).Unwrap();
+        auto host = dockRuntime.BeginHost(frame.Context(),
+                                          {.id = hostId,
+                                           .stableId = "duct.test.multi-tab-leading-accessory",
+                                           .size = {560.0F, 340.0F},
+                                           .topology = topology,
+                                           .capabilities = DguiDockHostCapability::UserSplit});
+        ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
+        auto first = SubmitPane(dockRuntime, frame.Context(), hostId, firstPane, nodeId, "First",
+                                "duct.test.multi-tab-leading-accessory.first");
+        auto second = SubmitPane(dockRuntime, frame.Context(), hostId, secondPane, nodeId, "Second",
+                                 "duct.test.multi-tab-leading-accessory.second");
+        ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+        ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+        auto submitted = dockRuntime.SubmitTabWellLeadingAccessory(
+            frame.Context(), {.host = hostId,
+                              .semanticNode = nodeId,
+                              .id = {.value = "duct.test.multi-tab-leading-accessory.control"},
+                              .width = 22.0F,
+                              .iconSize = 12.0F});
+        ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+        accessory = submitted.Unwrap();
+        ASSERT_TRUE(host.Unwrap().End().IsOk());
+        auto consumed = dockRuntime.ConsumeTopologyEvents(hostId);
+        ASSERT_TRUE(consumed.IsOk()) << consumed.GetError().Message();
+        events = consumed.Unwrap();
+        ASSERT_TRUE(frame.End().IsOk());
+        EndNativeDockWindow();
+    };
+
+    drawFrame();
+    drawFrame();
+    drawFrame();
+    ASSERT_TRUE(accessory.visible);
+    EXPECT_NEAR(accessory.accessoryRect.Width(), 22.0F, 0.5F);
+    ImGuiWindow* firstWindow =
+        ImGui::FindWindowByName("First###duct.test.multi-tab-leading-accessory.first");
+    ASSERT_NE(firstWindow, nullptr);
+    ASSERT_NE(firstWindow->DockNode, nullptr);
+    ASSERT_NE(firstWindow->DockNode->TabBar, nullptr);
+    EXPECT_NEAR(accessory.accessoryRect.min.y, firstWindow->DockNode->TabBar->BarRect.Min.y, 0.01F);
+    EXPECT_NEAR(accessory.accessoryRect.max.y, firstWindow->DockNode->TabBar->BarRect.Max.y, 0.01F);
+    events.clear();
+
+    const DguiVec2 center{
+        (accessory.accessoryRect.min.x + accessory.accessoryRect.max.x) * 0.5F,
+        (accessory.accessoryRect.min.y + accessory.accessoryRect.max.y) * 0.5F,
+    };
+    duct::dgui::test::QueueMousePosition(center.x, center.y);
+    drawFrame();
+    EXPECT_TRUE(accessory.interaction.hovered);
+    EXPECT_TRUE(events.empty());
+
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    drawFrame();
+    EXPECT_TRUE(accessory.interaction.active);
+    EXPECT_TRUE(events.empty());
+
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    drawFrame();
+    EXPECT_TRUE(events.empty());
+}
+
 } // namespace
