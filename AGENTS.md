@@ -191,10 +191,14 @@ doubt, build the real thing.
 
 ## Convergence Period (CV batches)
 
-The repository is in the convergence period defined by `docs/plans/convergence-remediation-plan.md`.
+The repository is in the convergence period defined by `docs/engineering/project-coding-overrides.md`.
 New facilities must have a current consumer on the default product path; modules, tests, or docs
-alone do not prove closure. Detailed freezes and admission rules live in
-`docs/engineering/project-coding-overrides.md`; do not duplicate them here.
+alone do not prove closure. Do not duplicate those freeze and admission rules here.
+
+Editor UI expression-layer work is gated by `docs/engineering/ui-language-contract.md`.
+It does not replace DGUI/ImGui and does not unfreeze Dock. Do not start UL-1+
+implementation until the contract status is `approved`. Production code must not
+use `V3` / `Legacy` / `Compat` migration names.
 
 ## labs/ Sandbox Rules
 

@@ -1,8 +1,8 @@
 # Duct Engine Architecture Docs
 
 This folder contains 58 module design documents, generated architecture indexes, and local
-navigation notes for agents. It is architecture only; implementation details belong in code,
-tests, or active execution plans under `docs/plans/`.
+navigation notes for agents. It is architecture only; implementation details belong in code
+or tests.
 
 ## Source Of Truth
 

@@ -87,8 +87,7 @@ their typed intents through app-private dispatchers.
   preview state 映射与 intent 执行，不再拥有这些区域的绘制算法。当前 Hierarchy 产品面仍只读：
   CV-2 已提供
   `CreateEntityCommand` / `ReparentEntityCommand`，但旧 UI 尚未消费；Delete 尚无命令与
-  产品入口。Editor 重写进入可编辑 Hierarchy 时必须激活
-  `docs/plans/batch-cv-6-delete-subtree-snapshot-spec.md`，把通用子树快照、事务恢复、
+  产品入口。Editor 重写进入可编辑 Hierarchy 时，必须把通用子树快照、事务恢复、
   `DeleteEntityCommand` 与真实 Hierarchy consumer 同批交付。
 - 旧 writable `InspectorPanel` 已随退役 panel library 删除；正式 Context Inspector 仍须通过当前
   surface/projector/dispatcher 路径接入反射写回 owner，本批不宣称真实 property edit workflow 已完成。

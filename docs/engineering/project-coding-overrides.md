@@ -64,7 +64,7 @@
 ### OVR-004: DGUI widget 级表面积冻结
 
 - Base Rule: `AGENTS.md` Non-Negotiable Rules 第 1、4、5、10 条；Base 第 5 章 架构与设计约束；Base 第 7 章 变更策略
-- Override: 收敛期内冻结 widget 级 public API 的增长，不得新增 `Dgui*EditDesc`、`Dgui*NodeDesc` 等“一个控件一个入口”的 API。canvas primitive 层不冻结：rect、line、text、icon、image、clip、hit-test、style scope 等 primitive 在编辑器 UI 重写确有需要时可以新增，但 PR 必须说明为何不能由现有 primitive 组合实现。允许 bug 修复、安全修复和既有契约收敛。
+- Override: 收敛期内冻结 widget 级 public API 的增长，不得新增 `Dgui*EditDesc`、`Dgui*NodeDesc` 等“一个控件一个入口”的 API。canvas primitive 层不冻结：rect、line、text、icon、image、clip、hit-test、style scope 等 primitive 在编辑器 UI 重写确有需要时可以新增，但 PR 必须说明为何不能由现有 primitive 组合实现。允许 bug 修复、安全修复和既有契约收敛。UI 表达层可以把已有颜色/几何/交互 helper 收进 `dgui_color` / `dgui_layout` / 既有 `DguiInteractionResult`，产品 recipe 只进 `editor_widgets`；这仍不是授权新增 widget 级 DGUI API，也不是授权替换 imgui_backend。
 - Scope: `engine/ui/dgui/**`、`engine/ui/imgui_backend/**` 及其直接测试和架构文档
 - Reason: DGUI primitive 层是正确的 Duct-owned 可替换边界；继续扩大 widget 级 API 会加深仓库内两种 UI 构建模式，而冻结整个 DGUI 又会阻断建立在 primitive 上的编辑器 UI 重写。
 - Risk: 个别语义控件需要在调用侧组合更多 primitive；若误把真实 primitive 缺口当作 widget 需求，可能产生重复代码。
@@ -101,6 +101,15 @@
 - Reason: 将 UI 裁定入口固定到 AGENTS 强制阅读链中的单一仓库文档，避免不同会话、产品区域或实现层各自形成未获批准的视觉与交互约定。
 - Risk: 控件目录尚未覆盖的用户可见改动必须等待明确裁定，因此可能阻塞原本可直接实现的局部 UI 需求；该阻塞用于保护裁决边界。
 - Verification: Review 任何新增或修改用户可见控件的变更时，必须核对提交说明引用 [`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md) 中的现有条目；引用缺失、条目不存在或实现自行扩展条目语义时拒绝合入。
+
+### OVR-008: UI Language 收敛执行锁
+
+- Base Rule: `AGENTS.md` Non-Negotiable Rules 第 1、4、5、6、10 条；Base 第 5 章；Base 第 7 章
+- Override: Editor UI 表达层收敛只允许按 [`docs/engineering/ui-language-contract.md`](ui-language-contract.md) 的单个 UL batch 推进。合同 Status 不是 `approved` 时禁止 UL-1+ 实现。禁止 `V3` / `Legacy` / `Compat` / `NewXxx` 生产命名；禁止新增 `surface_utils.h`、`ui_common.h`、第三套 token 文件或 engine UI 静态库；禁止把标准 Button / Search / Tab / PanelHeader / 普通 Row chrome 再手绘一份；禁止借本工作改 Dock 冻结文件（UL-1 替换局部 `WithAlpha` / `IsFiniteRect` 除外）。新旧 API 并存或兼容包装视为该 batch 未完成。
+- Scope: `engine/ui/**`、`editor-app/**` 中与 Editor/Project Manager 可见 UI 相关的改动，以及对应测试和文档
+- Reason: 当前 UI 的病灶是同一视觉多种绘制，而不是缺少另一套框架。开放式“重构 UI”会让 agent 再造 token、layout engine 或兼容层。
+- Risk: 未批准的视觉决策和跨家族大改会被挡住；这是有意取舍。
+- Verification: Review 时核对该 PR 是否只覆盖一个 UL 主题、owner 是否为合同已点名的现成类型、冻结清单是否迁完并删除旧实现、是否出现迁移命名或新 utils 头。合同未批准却改表达层实现，直接拒绝。
 
 ## 典型示例（按需删除）
 

@@ -150,7 +150,7 @@ def test_retired_nmake_presets_are_absent_from_operational_instructions() -> Non
         files.extend(path for path in root.rglob("*") if path.suffix in {".md", ".json", ".ps1", ".py"})
 
     allowed_historical = {
-        REPO_ROOT / "docs" / "plans" / "strict-gpu-gate-hardening-plan.md",
+        REPO_ROOT / "docs" / "archive" / "plans" / "strict-gpu-gate-hardening-plan.md",
     }
     this_file = Path(__file__).resolve()
     violations: list[str] = []
