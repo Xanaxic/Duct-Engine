@@ -61,6 +61,8 @@ class Window {
 
     auto GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
     auto GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
+    /// Returns the current ratio of framebuffer pixels to window logical coordinates.
+    [[nodiscard]] auto GetPixelDensity() const -> Result<float>;
     /// Returns the latest virtual-desktop logical position reported by the window system.
     [[nodiscard]] auto GetPosition() const -> Result<WindowLogicalPosition>;
     /// Requests a virtual-desktop logical position. The window system may constrain or deny it.

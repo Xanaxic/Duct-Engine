@@ -190,7 +190,8 @@ SDL3 使用 Properties API 替代旧版 flag 系统，所有窗口属性通过 `
 | 窗口属性 | `SDL_PropertiesID` | `SDL_GetWindowProperties()` 获取 |
 | 显示模式 | `SDL_DisplayMode` | 包含 pixelW/H、refreshRate、pixelDensity |
 | 显示 ID | `SDL_DisplayID` | 多显示器枚举 |
-| DPI 缩放 | `SDL_GetWindowDisplayScale()` | 逻辑像素 → 物理像素比例 |
+| Window pixel density | `SDL_GetWindowPixelDensity()` | framebuffer pixel 与 window logical coordinate 的单次查询比例 |
+| Content/display scale | `SDL_GetWindowDisplayScale()` | pixel density 与显示内容缩放的组合 |
 | 窗口标志 | `SDL_WINDOW_HIGH_PIXEL_DENSITY` 等 | Properties 中设置 |
 | 全屏切换 | `SDL_SetWindowFullscreen()` | true=桌面模式, false=窗口 |
 | Client chrome hit-test | `SDL_SetWindowHitTest()` | Linux X11/Wayland 由当前 SDL video backend 执行拖拽/resize |

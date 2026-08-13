@@ -44,10 +44,11 @@ DGUI 始终使用 binding 携带的逻辑字号绘制；surface 传入的 expect
   重复 role、零纹理句柄或不一致的预算返回 `Err`。
 - `CreateDrawContext()` 在 runtime 未初始化时返回 `Err`；成功值只借用 theme/icon/policy/
   icon/texture snapshot 与当前 scale environment，不能跨 frame 或跨 runtime 保存。
-- `UiScaleEnvironment` 同时记录由 window framebuffer/logical extent 比值解析出的 framebuffer scale、用户/accessibility scale 和二者乘积
+- `UiScaleEnvironment` 同时记录由 Platform 单次查询的 window pixel density、用户/accessibility scale 和二者乘积
   font raster scale。逻辑布局只使用 user scale；字体 atlas 烘焙与图标 registry 都使用 composite
   font raster scale，图标从 manifest 的 1x / 2x SVG raster variants 中选择不低于目标密度的资源。
-  Display/content scale 不是 framebuffer scale，不能替代 extent 比值参与字体或图标采样。
+  Display/content scale 不是 framebuffer scale，不能替代 pixel density 参与字体或图标采样；调用方也不得
+  通过两次独立的 logical/framebuffer extent 查询拼接 scale snapshot。
 - `UiUserScale` 是 Manager、Workspace、settings schema 与产品 window policy 共用的离散语义值，
   当前闭合集合为 100% / 125% / 150%；`ResolveUiUserScaleMultiplier()` 是该语义到 logical scale 的
   唯一转换。surface 只能消费 frame 中已解析的 user scale，不得保存另一套比例枚举。

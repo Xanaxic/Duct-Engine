@@ -27,20 +27,6 @@ concept HasPublicFontResolver = requires(T& host) { host.FontResolver(); };
 
 static_assert(!HasPublicFontResolver<duct::editor::EditorProductUiHost>);
 
-TEST(EditorProductUiHost, DerivesFramebufferScaleFromLogicalAndPixelExtents) {
-    auto one = duct::editor::ResolveEditorFramebufferScale({1920, 1080}, {1920, 1080});
-    auto oneAndHalf = duct::editor::ResolveEditorFramebufferScale({1280, 720}, {1920, 1080});
-    auto zero = duct::editor::ResolveEditorFramebufferScale({0, 720}, {1920, 1080});
-    auto nonUniform = duct::editor::ResolveEditorFramebufferScale({1280, 720}, {1920, 720});
-
-    ASSERT_TRUE(one.IsOk()) << one.GetError().Message();
-    ASSERT_TRUE(oneAndHalf.IsOk()) << oneAndHalf.GetError().Message();
-    EXPECT_FLOAT_EQ(one.Unwrap(), 1.0F);
-    EXPECT_FLOAT_EQ(oneAndHalf.Unwrap(), 1.5F);
-    EXPECT_TRUE(zero.IsErr());
-    EXPECT_TRUE(nonUniform.IsErr());
-}
-
 TEST(EditorRenderPathShutdownPolicy, StartupFailureDiscardsTransientUserState) {
     auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(
         duct::app::RenderPathShutdownDisposition::StartupFailed);

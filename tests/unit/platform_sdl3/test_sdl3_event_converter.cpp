@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL_events.h>
 
+#include <cmath>
 #include <cstring>
 #include <gtest/gtest.h>
 #include <limits>
@@ -609,6 +610,15 @@ TEST(WindowTextInput, UninitializedWindow_GetDisplayScaleReturnsErr) {
     EXPECT_TRUE(result.IsErr());
 }
 
+TEST(WindowTextInput, UninitializedWindow_GetPixelDensityReturnsErr) {
+    duct::platform::Window win;
+
+    auto result = win.GetPixelDensity();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::NotInitialized);
+}
+
 // Note on SDL lifecycle tests (start/stop success path and SDL failure mapping):
 // SDL_StartTextInput / SDL_StopTextInput / SDL_SetTextInputArea require a real
 // SDL_Window*, which requires SDL_Init + SDL_CreateWindow.  These functions
@@ -707,4 +717,17 @@ TEST(WindowTextInputLive, DisplayScaleSuccessPath) {
     if (scaleResult.IsOk()) {
         EXPECT_GT(scaleResult.Unwrap(), 0.0f);
     }
+}
+
+TEST(WindowTextInputLive, PixelDensitySuccessPath) {
+    std::optional<duct::platform::Platform> platform;
+    std::optional<duct::platform::Window> window;
+    if (!TryCreateLiveWindow(platform, window))
+        GTEST_SKIP() << "No display server (headless); cannot create real SDL_Window.";
+
+    auto density = window->GetPixelDensity();
+
+    ASSERT_TRUE(density.IsOk()) << density.GetError().Message();
+    EXPECT_GT(density.Unwrap(), 0.0F);
+    EXPECT_TRUE(std::isfinite(density.Unwrap()));
 }

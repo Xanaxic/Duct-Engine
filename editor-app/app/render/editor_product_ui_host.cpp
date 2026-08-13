@@ -15,29 +15,6 @@
 
 namespace duct::editor {
 
-auto ResolveEditorFramebufferScale(std::pair<std::uint32_t, std::uint32_t> logicalSize,
-                                   std::pair<std::uint32_t, std::uint32_t> framebufferSize)
-    -> Result<float> {
-    const auto [logicalWidth, logicalHeight] = logicalSize;
-    const auto [framebufferWidth, framebufferHeight] = framebufferSize;
-    if (logicalWidth == 0 || logicalHeight == 0 || framebufferWidth == 0 ||
-        framebufferHeight == 0) {
-        return Result<float>::Err(ErrorCode::InvalidData,
-                                  "Editor framebuffer scale requires non-zero extents",
-                                  ErrorSubsystem::Editor);
-    }
-    const float scaleX = static_cast<float>(framebufferWidth) / static_cast<float>(logicalWidth);
-    const float scaleY = static_cast<float>(framebufferHeight) / static_cast<float>(logicalHeight);
-    constexpr float kAxisTolerance = 0.01F;
-    if (!std::isfinite(scaleX) || !std::isfinite(scaleY) || scaleX <= 0.0F || scaleY <= 0.0F ||
-        std::abs(scaleX - scaleY) > kAxisTolerance) {
-        return Result<float>::Err(ErrorCode::InvalidData,
-                                  "Editor framebuffer scale must be finite, positive, and uniform",
-                                  ErrorSubsystem::Editor);
-    }
-    return Result<float>::Ok((scaleX + scaleY) * 0.5F);
-}
-
 namespace {
 
 [[nodiscard]] auto IsUsableState(EditorUiHostState state) noexcept -> bool {
@@ -585,23 +562,12 @@ auto EditorProductUiHost::InputCaptureState() const -> Result<imgui_backend::UiI
 
 auto EditorProductUiHost::ResolveScaleEnvironment(platform::Window& window, float userScale) const
     -> Result<ui_runtime::UiScaleEnvironment> {
-    auto logicalSize = window.GetLogicalSize();
-    if (logicalSize.IsErr()) {
-        return duct::PropagateError(std::move(logicalSize).TakeError(),
-                                    "EditorProductUiHost logical size");
+    auto pixelDensity = window.GetPixelDensity();
+    if (pixelDensity.IsErr()) {
+        return duct::PropagateError(std::move(pixelDensity).TakeError(),
+                                    "EditorProductUiHost pixel density");
     }
-    auto framebufferSize = window.GetFramebufferSize();
-    if (framebufferSize.IsErr()) {
-        return duct::PropagateError(std::move(framebufferSize).TakeError(),
-                                    "EditorProductUiHost framebuffer size");
-    }
-    auto framebufferScale =
-        ResolveEditorFramebufferScale(logicalSize.Unwrap(), framebufferSize.Unwrap());
-    if (framebufferScale.IsErr()) {
-        return duct::PropagateError(std::move(framebufferScale).TakeError(),
-                                    "EditorProductUiHost framebuffer scale");
-    }
-    return ui_runtime::MakeUiScaleEnvironment(framebufferScale.Unwrap(), userScale);
+    return ui_runtime::MakeUiScaleEnvironment(pixelDensity.Unwrap(), userScale);
 }
 
 auto EditorProductUiHost::WouldScaleChange(platform::Window& window, float userScale) const

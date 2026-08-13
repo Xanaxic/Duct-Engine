@@ -472,6 +472,26 @@ auto Window::GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::
         {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)});
 }
 
+auto Window::GetPixelDensity() const -> Result<float> {
+    if (!impl_) {
+        return Result<float>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("GetPixelDensity");
+    if (validation.IsErr()) {
+        return Result<float>::Err(std::move(validation).TakeError());
+    }
+
+    const float density = SDL_GetWindowPixelDensity(impl_->window_);
+    if (!std::isfinite(density) || density <= 0.0F) {
+        return Result<float>::Err(ErrorCode::PlatformFailure,
+                                  std::string("SDL_GetWindowPixelDensity failed: ") +
+                                      SDL_GetError(),
+                                  duct::ErrorSubsystem::Platform);
+    }
+    return Result<float>::Ok(density);
+}
+
 auto Window::GetPosition() const -> Result<WindowLogicalPosition> {
     if (!impl_) {
         return Result<WindowLogicalPosition>::Err(
