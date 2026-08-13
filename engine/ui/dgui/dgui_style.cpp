@@ -157,7 +157,17 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     if (borderWidth.IsErr()) {
         return Result<DguiStyle>::Err(std::move(borderWidth).TakeError());
     }
+    auto controlHeight = FetchMetric(theme, UiMetricRole::ControlHeight);
+    if (controlHeight.IsErr()) {
+        return Result<DguiStyle>::Err(std::move(controlHeight).TakeError());
+    }
+    auto sectionSpacing = FetchMetric(theme, UiMetricRole::SectionSpacing);
+    if (sectionSpacing.IsErr()) {
+        return Result<DguiStyle>::Err(std::move(sectionSpacing).TakeError());
+    }
     const float rounding = borderRadius.Unwrap();
+    // Unique chain: authored UiMetricRole → DguiMetrics (visual approval 2026-08-13).
+    // DockTabPadding stays on the Dock theme path until Dock unfreeze.
     style.metrics = DguiMetrics{
         .grid = grid,
         .radiusXs = rounding * 0.5F,
@@ -172,8 +182,8 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
         .padXl = padding + grid * 2.0F,
         .gapXs = grid * 0.5F,
         .gapSm = grid,
-        .gapMd = grid * 2.0F,
-        .controlHeight = row,
+        .gapMd = sectionSpacing.Unwrap(),
+        .controlHeight = controlHeight.Unwrap(),
         .toolbarHeight = row + toolbar * 2.0F,
         .rowHeight = row,
     };

@@ -44,7 +44,7 @@ struct PropertyInteraction {
     bool committed = false;
 };
 
-constexpr float kPanelRounding = 3.0F;
+constexpr float kPanelRounding = 4.0F;
 constexpr float kHeaderHeight = 27.0F;
 constexpr float kIdentityHeight = 57.0F;
 constexpr float kSectionHeaderHeight = 27.0F;

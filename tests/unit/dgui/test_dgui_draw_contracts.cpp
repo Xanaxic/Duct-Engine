@@ -2323,6 +2323,46 @@ TEST(DguiDrawContracts, CommandMenuPopupUsesCompactPanelTypographyAndRowHeight) 
     ImGui::Render();
 }
 
+TEST(DguiDrawContracts, CommandMenuPopupPaddingFollowsDguiMetrics) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGui::NewFrame();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto windowResult = duct::dgui::DguiWindowScope::Begin(
+        frame, duct::dgui::DguiWindowDesc{.stableId = "duct.test.command_menu.metrics.window",
+                                          .title = "Command Menu Metrics Window",
+                                          .noSavedState = true});
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    auto window = std::move(windowResult).Unwrap();
+
+    const auto& metrics = frame.Context().Style().metrics;
+    auto styleResult = duct::dgui::DguiStyleScope::Begin(
+        frame.Context(), {.preset = duct::dgui::DguiStylePreset::CommandMenuPopup});
+    ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetError().Message();
+    auto style = std::move(styleResult).Unwrap();
+
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowPadding.x, metrics.padXs);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowPadding.y, metrics.padXs);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().FramePadding.x, metrics.padSm);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().ItemSpacing.x, metrics.padXs);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().PopupRounding, metrics.radiusXs);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowBorderSize, metrics.border);
+
+    EXPECT_TRUE(style.End().IsOk());
+    EXPECT_TRUE(window.End().IsOk());
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+}
+
 TEST(DguiDrawContracts, TreeNodeScopeRequiresStableIdentityAndUsesRaii) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;

@@ -44,7 +44,7 @@ struct DrawContext {
 constexpr float kFontPanelTitle = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
-constexpr float kPanelRounding = 3.0F;
+constexpr float kPanelRounding = 4.0F;
 constexpr float kContextDeckMinimumWidth = 112.0F;
 
 constexpr std::array kMaterialTools{

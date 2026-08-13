@@ -119,6 +119,13 @@ class ImGuiContextGuard {
     return policy;
 }
 
+[[nodiscard]] auto ThemeMetric(const duct::ui_theme::UiThemeRuntimeStore& store,
+                               duct::ui_theme::UiMetricRole role) -> float {
+    auto metric = duct::ui_theme::TryMetric(store, role);
+    EXPECT_TRUE(metric.IsOk()) << metric.GetError().Message();
+    return metric.IsOk() ? metric.Unwrap() : 0.0F;
+}
+
 } // namespace
 
 TEST(DguiStyle, EmptyThemeStoreReturnsErr) {
@@ -157,6 +164,128 @@ TEST(DguiStyle, ResolvesSemanticRolesWithNonZeroAlpha) {
         0.0F);
     EXPECT_GT(style.Unwrap().strokes[static_cast<std::size_t>(duct::dgui::DguiStrokeRole::Error)].w,
               0.0F);
+}
+
+TEST(DguiStyle, MetricsGridMatchesAuthoredItemSpacing) {
+    duct::ui_theme::UiThemeRuntimeStore store;
+    auto applied = ApplyThemeStore(store, 1.0F);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+
+    auto style = duct::dgui::ResolveDguiStyle(store);
+
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+    EXPECT_FLOAT_EQ(style.Unwrap().metrics.grid,
+                    ThemeMetric(store, duct::ui_theme::UiMetricRole::ItemSpacing));
+}
+
+TEST(DguiStyle, MetricsPadMdMatchesAuthoredPanelPadding) {
+    duct::ui_theme::UiThemeRuntimeStore store;
+    auto applied = ApplyThemeStore(store, 1.0F);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+
+    auto style = duct::dgui::ResolveDguiStyle(store);
+
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+    EXPECT_FLOAT_EQ(style.Unwrap().metrics.padMd,
+                    ThemeMetric(store, duct::ui_theme::UiMetricRole::PanelPadding));
+}
+
+TEST(DguiStyle, MetricsRadiusSmMatchesAuthoredBorderRadius) {
+    duct::ui_theme::UiThemeRuntimeStore store;
+    auto applied = ApplyThemeStore(store, 1.0F);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+
+    auto style = duct::dgui::ResolveDguiStyle(store);
+
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+    EXPECT_FLOAT_EQ(style.Unwrap().metrics.radiusSm,
+                    ThemeMetric(store, duct::ui_theme::UiMetricRole::BorderRadius));
+}
+
+TEST(DguiStyle, MetricsBorderMatchesAuthoredBorderWidth) {
+    duct::ui_theme::UiThemeRuntimeStore store;
+    auto applied = ApplyThemeStore(store, 1.0F);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+
+    auto style = duct::dgui::ResolveDguiStyle(store);
+
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+    EXPECT_FLOAT_EQ(style.Unwrap().metrics.border,
+                    ThemeMetric(store, duct::ui_theme::UiMetricRole::BorderWidth));
+}
+
+TEST(DguiStyle, MetricsRowHeightMatchesAuthoredRowHeight) {
+    duct::ui_theme::UiThemeRuntimeStore store;
+    auto applied = ApplyThemeStore(store, 1.0F);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+
+    auto style = duct::dgui::ResolveDguiStyle(store);
+
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+    EXPECT_FLOAT_EQ(style.Unwrap().metrics.rowHeight,
+                    ThemeMetric(store, duct::ui_theme::UiMetricRole::RowHeight));
+}
+
+TEST(DguiStyle, MetricsControlHeightMatchesAuthoredControlHeight) {
+    duct::ui_theme::UiThemeRuntimeStore store;
+    auto applied = ApplyThemeStore(store, 1.0F);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+
+    auto style = duct::dgui::ResolveDguiStyle(store);
+
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+    EXPECT_FLOAT_EQ(style.Unwrap().metrics.controlHeight,
+                    ThemeMetric(store, duct::ui_theme::UiMetricRole::ControlHeight));
+    EXPECT_FLOAT_EQ(style.Unwrap().metrics.rowHeight,
+                    ThemeMetric(store, duct::ui_theme::UiMetricRole::RowHeight));
+}
+
+TEST(DguiStyle, MetricsToolbarHeightAddsTwiceAuthoredToolbarPadding) {
+    duct::ui_theme::UiThemeRuntimeStore store;
+    auto applied = ApplyThemeStore(store, 1.0F);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+
+    auto style = duct::dgui::ResolveDguiStyle(store);
+
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+    const float rowHeight = ThemeMetric(store, duct::ui_theme::UiMetricRole::RowHeight);
+    const float toolbarPadding = ThemeMetric(store, duct::ui_theme::UiMetricRole::ToolbarPadding);
+    EXPECT_FLOAT_EQ(style.Unwrap().metrics.toolbarHeight, rowHeight + toolbarPadding * 2.0F);
+}
+
+TEST(DguiStyle, DerivedPadsGapsAndRadiiFollowAuthoredGridAndRadius) {
+    duct::ui_theme::UiThemeRuntimeStore store;
+    auto applied = ApplyThemeStore(store, 1.0F);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+
+    auto style = duct::dgui::ResolveDguiStyle(store);
+
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+    const auto& metrics = style.Unwrap().metrics;
+    const float grid = ThemeMetric(store, duct::ui_theme::UiMetricRole::ItemSpacing);
+    const float padding = ThemeMetric(store, duct::ui_theme::UiMetricRole::PanelPadding);
+    const float rounding = ThemeMetric(store, duct::ui_theme::UiMetricRole::BorderRadius);
+    EXPECT_FLOAT_EQ(metrics.padXs, grid * 0.5F);
+    EXPECT_FLOAT_EQ(metrics.padSm, grid);
+    EXPECT_FLOAT_EQ(metrics.padLg, padding + grid);
+    EXPECT_FLOAT_EQ(metrics.padXl, padding + grid * 2.0F);
+    EXPECT_FLOAT_EQ(metrics.gapXs, grid * 0.5F);
+    EXPECT_FLOAT_EQ(metrics.gapSm, grid);
+    EXPECT_FLOAT_EQ(metrics.radiusXs, rounding * 0.5F);
+    EXPECT_FLOAT_EQ(metrics.radiusMd, rounding * 2.0F);
+    EXPECT_FLOAT_EQ(metrics.radiusLg, rounding * 3.0F);
+}
+
+TEST(DguiStyle, MetricsGapMdMatchesAuthoredSectionSpacing) {
+    duct::ui_theme::UiThemeRuntimeStore store;
+    auto applied = ApplyThemeStore(store, 1.0F);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+
+    auto style = duct::dgui::ResolveDguiStyle(store);
+
+    ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+    EXPECT_FLOAT_EQ(style.Unwrap().metrics.gapMd,
+                    ThemeMetric(store, duct::ui_theme::UiMetricRole::SectionSpacing));
 }
 
 TEST(DguiStyle, MetricsScaleWithThemeDpi) {

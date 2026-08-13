@@ -120,14 +120,16 @@ auto PushNativeStylePreset(const DguiContext& context, const DguiStyleScopeDesc&
                 ErrorSubsystem::Editor);
         }
         const float scale = ui->scale.userScale;
+        const DguiMetrics& metrics = style.metrics;
+        // Compact 24px row is the Command Menu recipe, not DguiMetrics.rowHeight.
         const float rowHeight = 24.0F * scale;
         const float verticalPadding = std::max(0.0F, (rowHeight - font.sizePx) * 0.5F);
         const float verticalSpacing = std::max(0.0F, rowHeight - font.sizePx);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{4.0F * scale, 4.0F * scale});
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{8.0F * scale, verticalPadding});
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{4.0F * scale, verticalSpacing});
-        ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 2.0F * scale);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0F * scale);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{metrics.padXs, metrics.padXs});
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{metrics.padSm, verticalPadding});
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{metrics.padXs, verticalSpacing});
+        ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, metrics.radiusXs);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, metrics.border);
         ImGui::PushStyleColor(ImGuiCol_PopupBg,
                               ThemeColor(theme, ui_theme::UiColorRole::SurfaceChrome));
         ImGui::PushStyleColor(ImGuiCol_Border, ThemeColor(theme, ui_theme::UiColorRole::Border));

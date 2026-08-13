@@ -107,7 +107,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] auto DrawHeaderSurface(DrawContext& context, const Rect& rect) -> Result<void> {
-    DUCT_TRY(Fill(context, rect, context.desc.style.toolbar, Scaled(context, 3.0F)));
+    DUCT_TRY(Fill(context, rect, context.desc.style.toolbar, Scaled(context, 4.0F)));
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
                           dgui::WithAlpha(context.desc.style.shadow, 160));
@@ -238,7 +238,7 @@ auto DrawEditorWorkTray(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiC
             EditorSetWorkTrayDrawerHeightIntent{.height = nextOutputHeight / desc.uiScale});
     }
 
-    DUCT_TRY(Fill(context, drawer, desc.style.browser, Scaled(context, 3.0F)));
+    DUCT_TRY(Fill(context, drawer, desc.style.browser, Scaled(context, 4.0F)));
     DUCT_TRY(DrawHeaderSurface(context, header));
     DUCT_TRY(DrawTabs(context, header, true));
     const Rect close{header.x + header.width - Scaled(context, 29.0F),

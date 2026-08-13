@@ -335,6 +335,55 @@ DguiMetrics 现有字段
 
 然后决定每个数字进合同 §5 的 A / B / C。拿不准就问，不要新开档位。
 
+### Inventory（2026-08-13）
+
+`UiMetricRole` 1x authored（`MakeEditorGraphiteSource`）：
+
+| Role | 1x |
+|------|----|
+| PanelPadding | 16 |
+| ItemSpacing | 8 |
+| SectionSpacing | 12 |
+| ToolbarPadding | 8 |
+| ControlHeight | 32 |
+| RowHeight | 40 |
+| DockTabPadding | 8（Dock 冻结，不得重解释） |
+| BorderRadius | 4 |
+| BorderWidth | 1 |
+
+`ResolveDguiStyle()` → `DguiMetrics`（1x）：
+
+| Field | 公式 | 1x |
+|-------|------|----|
+| grid / padSm / gapSm | ItemSpacing | 8 |
+| padXs / gapXs | grid × 0.5 | 4 |
+| padMd | PanelPadding | 16 |
+| padLg / padXl | PanelPadding + n×grid | 24 / 32 |
+| gapMd | **SectionSpacing** | 12 |
+| radiusXs/Sm/Md/Lg | BorderRadius × 0.5 / 1 / 2 / 3 | 2 / 4 / 8 / 12 |
+| border | BorderWidth | 1 |
+| controlHeight / rowHeight | **ControlHeight** / **RowHeight** | 32 / 40 |
+| toolbarHeight | RowHeight + 2×ToolbarPadding | 56 |
+
+用户视觉批准（2026-08-13）：`controlHeight` 读 32；`gapMd` 读 12；canvas 面板圆角 4（对齐 `BorderRadius` / `radiusSm`）。`6` 保持 Recipe，不升 Foundation。
+
+分类（不得抹平）：
+
+| 数字 / 概念 | 类 | 处理 |
+|-------------|----|------|
+| 已等于 `DguiMetrics` 的 4 / 8 / 2 / 1（已有 `Style()` 的路径） | A | 改读取路径 |
+| `controlHeight` 读 authored `ControlHeight` 32 | A | 用户已批准 |
+| `gapMd` 读 authored `SectionSpacing` 12 | A | 用户已批准；产品路径暂无消费者 |
+| canvas `kPanelRounding` = 4（对齐 theme `BorderRadius`） | A | 用户已批准 |
+| 6（modal / scrollbar rounding） | B Recipe | 用户已批准：不升 Foundation |
+| 22 / 26 dense control / row | B/C | 留下，不折进 32/40 |
+| Console 36 / Asset 29 / Output 38 工具条 | C | 留下 |
+| Inspector header 27、Hierarchy search 22 | C / recipe | 留下 |
+| DockTabPadding、ToolRail / PaneSurface / TabStrip 私有表 | B / 冻结 | 留下 |
+| Command Menu 紧凑行高 24 | B recipe | 留下 |
+
+本批实际改动：锁住映射测试；Command Menu padding/rounding/border 改读 `DguiMetrics`；`controlHeight=32`、`gapMd=12`、面板圆角 4 已视觉批准。不平均工具条，不新建 `FoundationTokens`。
+
 ### 唯一事实链
 
 ```
@@ -364,7 +413,7 @@ DockTabPadding 的重新解释
 - 被点名的共享数字走 `DguiMetrics`
 - 无第三套默认值表
 - 产品 / 领域几何仍留在原 owner
-- 视觉审查通过，或证明只是换读取路径、像素未变
+- 视觉审查通过（2026-08-13）：`controlHeight=32`，`gapMd=12`，面板圆角 4；`6` 保持 Recipe
 
 ---
 

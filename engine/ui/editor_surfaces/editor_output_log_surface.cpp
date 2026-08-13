@@ -152,7 +152,7 @@ constexpr std::array kSeverityControls{
     return context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)});
 }
 [[nodiscard]] auto DrawHeader(DrawContext& context, const Rect& rect) -> Result<void> {
-    DUCT_TRY(Fill(context, rect, context.desc.style.toolbar, Scaled(context, 3.0F)));
+    DUCT_TRY(Fill(context, rect, context.desc.style.toolbar, Scaled(context, 4.0F)));
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
                           dgui::WithAlpha(context.desc.style.shadow, 160));

@@ -90,6 +90,15 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `WithAlpha` is the unique packed-alpha helper on canvas colors. `IsFiniteRect` /
   `IsFiniteNonEmptyRect` / `InsetRect` / `CenterInRect` / `AlignInRect` are the unique geometry
   helpers in `dgui_layout`. Callers must not keep local copies.
+- `ResolveDguiStyle()` is the unique mapping from authored `UiMetricRole` into `DguiMetrics`.
+  Callers that already have `DguiContext` must read `Style().metrics` instead of duplicating
+  those formulas. Current mapping: `ItemSpacing` → `grid` / `padSm` / `gapSm`; `PanelPadding` →
+  `padMd`; `BorderRadius` → `radiusSm` (and derived `radiusXs/Md/Lg`); `BorderWidth` → `border`;
+  `RowHeight` → `rowHeight`; `ControlHeight` → `controlHeight`; `SectionSpacing` → `gapMd`;
+  `ToolbarPadding` → `toolbarHeight = RowHeight + 2×ToolbarPadding`. Canvas panel rounding
+  uses 4 to match `BorderRadius` / `radiusSm` (user visual approval 2026-08-13). Modal and
+  scrollbar rounding 6 stay Recipe, not a new Foundation radius tier. `DockTabPadding` stays
+  on the Dock theme path until Dock unfreeze. Do not add a third token table.
 - `MakeSrgbDeltaOverlay` 是批准过的 sRGB8 明暗带算法，只负责可复用颜色计算；它不决定 divider、
   panel 或 Inspector 的使用范围，视觉语义仍由上层 widget 明确选择。
 - `DguiTextInputDesc` 保留调用方提供固定缓冲区的兼容合同；需要无业务容量上限的单行文本时使用
@@ -102,8 +111,10 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   直接调用 native input API 模拟动态输入。
 - `DguiMenuScope` / `MenuItem` 接受显式 semantic font role；默认 `Ui` 只保留兼容语义，正式
   Editor 命令菜单必须使用 `PanelTitle`。`CommandMenuPopup` style preset 把控件目录批准的紧凑
-  行高、padding、Chrome surface、hover/pressed、checkmark 和 separator 主题角色投影到 private native
-  style stack，产品 composition 不得直接 Push/Pop native style 或依赖当前 native font。
+  行高（recipe，1x = 24）、Chrome surface、hover/pressed、checkmark 和 separator 主题角色投影到
+  private native style stack；window/frame padding、popup rounding 与 border 走 `DguiMetrics`
+  （`padXs` / `padSm` / `radiusXs` / `border`）。产品 composition 不得直接 Push/Pop native style
+  或依赖当前 native font。
 - `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
   `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。
 - `DguiFrame::ObserveSemanticTarget()` 是 dev/tooling 使用的单目标、单帧 geometry probe；

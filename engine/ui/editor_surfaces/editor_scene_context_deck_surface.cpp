@@ -43,7 +43,7 @@ struct DrawContext {
 constexpr float kFontPanelTitle = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
-constexpr float kPanelRounding = 3.0F;
+constexpr float kPanelRounding = 4.0F;
 constexpr float kDeckInset = 9.0F;
 constexpr float kDeckControlX = 88.0F;
 constexpr float kDeckRowHeight = 25.0F;

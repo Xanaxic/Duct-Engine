@@ -41,7 +41,7 @@ struct DrawContext {
     float scale = 1.0F;
 };
 
-constexpr float kPanelRounding = 3.0F;
+constexpr float kPanelRounding = 4.0F;
 constexpr float kHeaderHeight = 27.0F;
 constexpr float kTabWidth = 62.0F;
 constexpr float kTabAdvance = 64.0F;

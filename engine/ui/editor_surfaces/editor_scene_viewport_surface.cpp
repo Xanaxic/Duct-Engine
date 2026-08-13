@@ -17,7 +17,7 @@ namespace duct::editor {
 namespace {
 
 constexpr float kBodySize = 11.0F;
-constexpr float kPanelRounding = 3.0F;
+constexpr float kPanelRounding = 4.0F;
 
 struct Rect {
     float x = 0.0F;

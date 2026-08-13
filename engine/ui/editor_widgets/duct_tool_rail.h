@@ -46,7 +46,7 @@ struct DuctToolRailMetrics {
     float iconInset = 5.5F;
     float iconSize = 18.0F;
     float selectedStripeWidth = 2.0F;
-    float panelRounding = 3.0F;
+    float panelRounding = 4.0F;
     float itemRounding = 1.0F;
     float auxiliaryBottomInset = 4.0F;
     float auxiliaryIconInset = 5.0F;
