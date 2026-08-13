@@ -39,9 +39,6 @@ struct EditorToolboxFonts {
 struct EditorToolboxToolRailStyle {
     dgui::DguiColor surface = 0;
     dgui::DguiColor selectedSurface = 0;
-    dgui::DguiColor hoverSurface = 0;
-    dgui::DguiColor pressedSurface = 0;
-    dgui::DguiColor pressedBorder = 0;
     dgui::DguiColor accent = 0;
     dgui::DguiColor primaryText = 0;
     dgui::DguiColor secondaryText = 0;

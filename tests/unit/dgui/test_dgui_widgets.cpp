@@ -435,6 +435,38 @@ TEST(DguiWidgets, DisabledButtonCannotClick) {
     EXPECT_EQ(result.Unwrap().interactionState, duct::dgui::DguiButtonInteractionState::Disabled);
 }
 
+TEST(DguiWidgets, ButtonInteractionStateDisablesBeforeForcedOrHover) {
+    const duct::dgui::DguiInteractionResult hit{.hovered = true, .active = true};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(
+                  hit, true, true, duct::dgui::DguiButtonInteractionState::Pressed),
+              duct::dgui::DguiButtonInteractionState::Disabled);
+}
+
+TEST(DguiWidgets, ButtonInteractionStateForcedStateOverridesHover) {
+    const duct::dgui::DguiInteractionResult hit{.hovered = true};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(
+                  hit, false, false, duct::dgui::DguiButtonInteractionState::Selected),
+              duct::dgui::DguiButtonInteractionState::Selected);
+}
+
+TEST(DguiWidgets, ButtonInteractionStatePressedBeatsHoveredAndSelected) {
+    const duct::dgui::DguiInteractionResult hit{.hovered = true, .active = true};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(hit, false, true),
+              duct::dgui::DguiButtonInteractionState::Pressed);
+}
+
+TEST(DguiWidgets, ButtonInteractionStateHoveredBeatsSelected) {
+    const duct::dgui::DguiInteractionResult hit{.hovered = true};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(hit, false, true),
+              duct::dgui::DguiButtonInteractionState::Hovered);
+}
+
+TEST(DguiWidgets, ButtonInteractionStateSelectedBeatsIdle) {
+    const duct::dgui::DguiInteractionResult hit{};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(hit, false, true),
+              duct::dgui::DguiButtonInteractionState::Selected);
+}
+
 TEST(DguiWidgets, FoundationShellsValidateInputs) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;

@@ -117,6 +117,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   或依赖当前 native font。
 - `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
   `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。
+- `DguiInteractionResult` is the unique per-frame hit/hover/pressed/focused fact.
+  `ResolveDguiButtonInteractionState()` is the unique visual interpretation
+  (Disabled > forcedState > Pressed > Hovered > Selected > Idle). Callers must not keep a
+  second Idle/Hover/Press enum. `DuctToolRail` hover/press chrome reads `DguiStyle`
+  (`CardHover` / `Inset`) from that state; selected stripe stays a ToolRail recipe.
 - `DguiFrame::ObserveSemanticTarget()` 是 dev/tooling 使用的单目标、单帧 geometry probe；
   `DguiCanvas::HitTarget` 可记录实际 logical hit rect，`DguiChildScope` 可记录 native vertical
   scrollbar thumb rect。thumb geometry 使用当前 native window 的 scrollbar frame、content/visible

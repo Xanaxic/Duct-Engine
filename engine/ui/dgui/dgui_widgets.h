@@ -26,6 +26,13 @@ enum class DguiButtonInteractionState : std::uint8_t {
     Selected,
 };
 
+// Unique visual interpretation of per-frame button facts.
+// Priority: Disabled > forcedState > Pressed > Hovered > Selected > Idle.
+[[nodiscard]] auto ResolveDguiButtonInteractionState(
+    const DguiInteractionResult& interaction, bool disabled = false, bool selected = false,
+    DguiButtonInteractionState forcedState = DguiButtonInteractionState::Idle) noexcept
+    -> DguiButtonInteractionState;
+
 struct DguiButtonDesc {
     DguiId id{};
     const char* label = nullptr;

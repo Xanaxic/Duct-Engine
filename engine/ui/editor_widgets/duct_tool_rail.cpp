@@ -1,8 +1,10 @@
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
@@ -38,6 +40,16 @@ namespace {
         .min = {.x = std::max(rect.min.x, bounds.min.x), .y = std::max(rect.min.y, bounds.min.y)},
         .max = {.x = std::min(rect.max.x, bounds.max.x), .y = std::min(rect.max.y, bounds.max.y)},
     };
+}
+
+[[nodiscard]] auto PackedSurface(const dgui::DguiContext& context, dgui::DguiSurfaceRole role)
+    -> dgui::DguiColor {
+    return dgui::PackColor(context.Style().surfaces[static_cast<std::size_t>(role)]);
+}
+
+[[nodiscard]] auto PackedStroke(const dgui::DguiContext& context, dgui::DguiStrokeRole role)
+    -> dgui::DguiColor {
+    return dgui::PackColor(context.Style().strokes[static_cast<std::size_t>(role)]);
 }
 
 [[nodiscard]] auto ValidateMetrics(const DuctToolRailMetrics& metrics) -> Result<void> {
@@ -371,13 +383,32 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
             result.activatedIndex = index;
         }
         const bool selected = desc.selectedIndex == index;
-        if (selected) {
-            auto selectedFill =
-                canvas.AddRectFilled(button.min, button.max, desc.style.selectedSurface,
-                                     Scale(desc.metrics.itemRounding, desc));
-            if (selectedFill.IsErr()) {
-                return Result<DuctToolRailResult>::Err(std::move(selectedFill).TakeError());
+        const auto state = dgui::ResolveDguiButtonInteractionState(
+            interaction.Unwrap(), !desc.interactionEnabled || !itemEnabled, selected);
+        dgui::DguiColor fill = 0;
+        switch (state) {
+        case dgui::DguiButtonInteractionState::Pressed:
+            fill = PackedSurface(context, dgui::DguiSurfaceRole::Inset);
+            break;
+        case dgui::DguiButtonInteractionState::Hovered:
+            fill = PackedSurface(context, dgui::DguiSurfaceRole::CardHover);
+            break;
+        case dgui::DguiButtonInteractionState::Selected:
+        case dgui::DguiButtonInteractionState::Disabled:
+        case dgui::DguiButtonInteractionState::Idle:
+            if (selected) {
+                fill = desc.style.selectedSurface;
             }
+            break;
+        }
+        if (fill != 0) {
+            auto chrome = canvas.AddRectFilled(button.min, button.max, fill,
+                                               Scale(desc.metrics.itemRounding, desc));
+            if (chrome.IsErr()) {
+                return Result<DuctToolRailResult>::Err(std::move(chrome).TakeError());
+            }
+        }
+        if (selected) {
             auto stripe = canvas.AddRectFilled(
                 button.min,
                 {.x = button.min.x + Scale(desc.metrics.selectedStripeWidth, desc),
@@ -386,21 +417,16 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
             if (stripe.IsErr()) {
                 return Result<DuctToolRailResult>::Err(std::move(stripe).TakeError());
             }
-        } else if (interaction.Unwrap().hovered) {
-            auto hoverFill = canvas.AddRectFilled(button.min, button.max, desc.style.hoverSurface,
-                                                  Scale(desc.metrics.itemRounding, desc));
-            if (hoverFill.IsErr()) {
-                return Result<DuctToolRailResult>::Err(std::move(hoverFill).TakeError());
-            }
         }
         const dgui::DguiVec2 iconMin{
             .x = button.min.x + Scale(desc.metrics.iconInset, desc),
             .y = button.min.y + Scale(desc.metrics.iconInset, desc),
         };
+        const bool emphasize = selected || state == dgui::DguiButtonInteractionState::Hovered ||
+                               state == dgui::DguiButtonInteractionState::Pressed;
         const dgui::DguiColor iconColor =
             !itemEnabled ? desc.style.mutedText
-                         : (selected || interaction.Unwrap().hovered ? desc.style.primaryText
-                                                                     : desc.style.secondaryText);
+                         : (emphasize ? desc.style.primaryText : desc.style.secondaryText);
         auto icon = canvas.AddIcon(item.iconRole, iconMin,
                                    {.x = iconMin.x + Scale(desc.metrics.iconSize, desc),
                                     .y = iconMin.y + Scale(desc.metrics.iconSize, desc)},
@@ -481,22 +507,29 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
         if (interaction.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(interaction).TakeError());
         }
-        if (interaction.Unwrap().active) {
+        const auto state = dgui::ResolveDguiButtonInteractionState(
+            interaction.Unwrap(), !desc.interactionEnabled, false);
+        if (state == dgui::DguiButtonInteractionState::Pressed) {
             auto pressedFill =
-                canvas.AddRectFilled(button.min, button.max, desc.style.pressedSurface,
+                canvas.AddRectFilled(button.min, button.max,
+                                     PackedSurface(context, dgui::DguiSurfaceRole::Inset),
                                      Scale(desc.metrics.auxiliaryPressedRounding, desc));
             if (pressedFill.IsErr()) {
                 return Result<DuctToolRailResult>::Err(std::move(pressedFill).TakeError());
             }
-            auto pressedBorder = canvas.AddRect(button.min, button.max, desc.style.pressedBorder,
-                                                Scale(desc.metrics.auxiliaryPressedRounding, desc),
-                                                Scale(1.0F, desc));
+            const dgui::DguiColor pressedBorderColor =
+                dgui::WithAlpha(PackedStroke(context, dgui::DguiStrokeRole::Subtle), 96);
+            auto pressedBorder =
+                canvas.AddRect(button.min, button.max, pressedBorderColor,
+                               Scale(desc.metrics.auxiliaryPressedRounding, desc),
+                               Scale(1.0F, desc));
             if (pressedBorder.IsErr()) {
                 return Result<DuctToolRailResult>::Err(std::move(pressedBorder).TakeError());
             }
-        } else if (interaction.Unwrap().hovered) {
-            auto hoverFill = canvas.AddRectFilled(button.min, button.max, desc.style.hoverSurface,
-                                                  Scale(desc.metrics.auxiliaryHoverRounding, desc));
+        } else if (state == dgui::DguiButtonInteractionState::Hovered) {
+            auto hoverFill = canvas.AddRectFilled(
+                button.min, button.max, PackedSurface(context, dgui::DguiSurfaceRole::CardHover),
+                Scale(desc.metrics.auxiliaryHoverRounding, desc));
             if (hoverFill.IsErr()) {
                 return Result<DuctToolRailResult>::Err(std::move(hoverFill).TakeError());
             }
@@ -509,7 +542,10 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
             auxiliary.active ? auxiliary.activeIconRole : auxiliary.inactiveIconRole, iconMin,
             {.x = iconMin.x + Scale(desc.metrics.auxiliaryIconSize, desc),
              .y = iconMin.y + Scale(desc.metrics.auxiliaryIconSize, desc)},
-            interaction.Unwrap().hovered ? desc.style.primaryText : desc.style.secondaryText);
+            state == dgui::DguiButtonInteractionState::Hovered ||
+                    state == dgui::DguiButtonInteractionState::Pressed
+                ? desc.style.primaryText
+                : desc.style.secondaryText);
         if (icon.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(icon).TakeError());
         }

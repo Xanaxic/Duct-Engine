@@ -81,7 +81,7 @@ struct DuctToolbarItemResult {
     bool clicked = false;
     bool activated = false;
     DuctToolbarItemId activeItemId{};
-    DuctButtonInteractionState interactionState = DuctButtonInteractionState::Idle;
+    dgui::DguiButtonInteractionState interactionState = dgui::DguiButtonInteractionState::Idle;
 };
 
 struct DuctToolbarDesc {

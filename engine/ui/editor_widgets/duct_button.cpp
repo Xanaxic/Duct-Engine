@@ -55,21 +55,6 @@ namespace {
     return dgui::DguiButtonVariant::Secondary;
 }
 
-[[nodiscard]] auto ToDuctInteraction(dgui::DguiButtonInteractionState state) noexcept
-    -> DuctButtonInteractionState {
-    switch (state) {
-    case dgui::DguiButtonInteractionState::Hovered:
-        return DuctButtonInteractionState::Hovered;
-    case dgui::DguiButtonInteractionState::Pressed:
-        return DuctButtonInteractionState::Pressed;
-    case dgui::DguiButtonInteractionState::Idle:
-    case dgui::DguiButtonInteractionState::Disabled:
-    case dgui::DguiButtonInteractionState::Selected:
-        break;
-    }
-    return DuctButtonInteractionState::Idle;
-}
-
 [[nodiscard]] auto MakeDguiDesc(const DuctButtonDesc& desc, bool hasIcon) -> dgui::DguiButtonDesc {
     return dgui::DguiButtonDesc{
         .id = desc.id,
@@ -100,8 +85,9 @@ namespace {
         return Result<DuctButtonResult>::Err(std::move(drawn).TakeError());
     }
     return Result<DuctButtonResult>::Ok(DuctButtonResult{
+        .interaction = drawn.Unwrap().interaction,
+        .interactionState = drawn.Unwrap().interactionState,
         .clicked = drawn.Unwrap().interaction.pressed,
-        .interactionState = ToDuctInteraction(drawn.Unwrap().interactionState),
     });
 }
 

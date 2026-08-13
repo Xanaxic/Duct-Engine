@@ -26,6 +26,28 @@ auto RecordWidgetSemanticTarget(const DguiContext& context, std::string_view id,
 
 } // namespace detail
 
+auto ResolveDguiButtonInteractionState(const DguiInteractionResult& interaction, bool disabled,
+                                       bool selected,
+                                       DguiButtonInteractionState forcedState) noexcept
+    -> DguiButtonInteractionState {
+    if (disabled) {
+        return DguiButtonInteractionState::Disabled;
+    }
+    if (forcedState != DguiButtonInteractionState::Idle) {
+        return forcedState;
+    }
+    if (interaction.active) {
+        return DguiButtonInteractionState::Pressed;
+    }
+    if (interaction.hovered) {
+        return DguiButtonInteractionState::Hovered;
+    }
+    if (selected) {
+        return DguiButtonInteractionState::Selected;
+    }
+    return DguiButtonInteractionState::Idle;
+}
+
 namespace {
 
 struct ButtonRoles {
@@ -235,27 +257,6 @@ struct ButtonRoles {
     };
 }
 
-[[nodiscard]] auto ResolveInteraction(const DguiButtonDesc& desc,
-                                      const DguiInteractionResult& interaction)
-    -> DguiButtonInteractionState {
-    if (desc.disabled) {
-        return DguiButtonInteractionState::Disabled;
-    }
-    if (desc.forcedState != DguiButtonInteractionState::Idle) {
-        return desc.forcedState;
-    }
-    if (interaction.active) {
-        return DguiButtonInteractionState::Pressed;
-    }
-    if (interaction.hovered) {
-        return DguiButtonInteractionState::Hovered;
-    }
-    if (desc.selected) {
-        return DguiButtonInteractionState::Selected;
-    }
-    return DguiButtonInteractionState::Idle;
-}
-
 [[nodiscard]] auto SurfaceForInteraction(const ButtonRoles& roles,
                                          DguiButtonInteractionState state) noexcept
     -> DguiSurfaceRole {
@@ -349,7 +350,8 @@ struct ButtonRoles {
     auto scope = std::move(idScope).Unwrap();
     const DguiInteractionResult item =
         detail::SubmitNativeInvisibleButton("##dgui.button", size.x, size.y, desc.disabled);
-    const DguiButtonInteractionState interaction = ResolveInteraction(desc, item);
+    const DguiButtonInteractionState interaction = ResolveDguiButtonInteractionState(
+        item, desc.disabled, desc.selected, desc.forcedState);
     auto closed = scope.End();
     if (closed.IsErr()) {
         return Result<DguiButtonResult>::Err(std::move(closed).TakeError());

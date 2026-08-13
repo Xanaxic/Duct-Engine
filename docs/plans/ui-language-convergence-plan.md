@@ -448,6 +448,11 @@ DockTabPadding 的重新解释
 - 不统一全部 widget 函数签名（那是各家族 batch）
 - 不上 Layout
 
+本批（2026-08-13）：删除 `DuctButtonInteractionState`；`DuctButton` / Toolbar / TabBar 改用
+`DguiButtonInteractionState`；公开 `ResolveDguiButtonInteractionState()`；`DuctToolRail`
+hover/press 不再接受调用方颜色表，改由该状态 + `DguiStyle`（`CardHover` / `Inset`）解释。
+Canvas surface 里的局部 `struct Interaction` 留给 UL-10/11，不在本批抹平。
+
 ---
 
 ## 8. UL-4 — 家族 A（按提交顺序，一个家族一个提交）

@@ -272,9 +272,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return {
         .toolRail = {.surface = palette.toolbar,
                      .selectedSurface = palette.surfaceSelected,
-                     .hoverSurface = palette.raisedHover,
-                     .pressedSurface = palette.inset,
-                     .pressedBorder = dgui::WithAlpha(palette.border, 96),
                      .accent = palette.accent,
                      .primaryText = palette.text,
                      .secondaryText = palette.textSecondary,

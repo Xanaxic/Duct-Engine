@@ -2,6 +2,7 @@
 
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_id.h"
+#include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 
 #include "engine/core/error/result.h"
@@ -34,12 +35,6 @@ enum class DuctButtonStateFlags : std::uint32_t {
     return (static_cast<std::uint32_t>(flags & flag) != 0U);
 }
 
-enum class DuctButtonInteractionState : std::uint8_t {
-    Idle,
-    Hovered,
-    Pressed,
-};
-
 struct DuctButtonDesc {
     dgui::DguiId id{};
     const char* label = nullptr;
@@ -55,8 +50,9 @@ struct DuctButtonDesc {
 };
 
 struct DuctButtonResult {
+    dgui::DguiInteractionResult interaction{};
+    dgui::DguiButtonInteractionState interactionState = dgui::DguiButtonInteractionState::Idle;
     bool clicked = false;
-    DuctButtonInteractionState interactionState = DuctButtonInteractionState::Idle;
 };
 
 [[nodiscard]] auto DuctTextButton(const dgui::DguiContext& context, const DuctButtonDesc& desc)
