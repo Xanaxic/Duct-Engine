@@ -1,6 +1,6 @@
 # 项目级代码准则覆盖（Template）
 
-更新时间：2026-08-10
+更新时间：2026-08-13
 适用范围：仅覆盖 `docs/engineering/agent-coding-guidelines.md` 中不适合本项目的差异项。
 
 ## 使用原则
@@ -105,11 +105,11 @@
 ### OVR-008: UI Language 收敛执行锁
 
 - Base Rule: `AGENTS.md` Non-Negotiable Rules 第 1、4、5、6、10 条；Base 第 5 章；Base 第 7 章
-- Override: Editor UI 表达层收敛只允许按 [`docs/engineering/ui-language-contract.md`](ui-language-contract.md) 的单个 UL batch 推进。合同 Status 不是 `approved` 时禁止 UL-1+ 实现。禁止 `V3` / `Legacy` / `Compat` / `NewXxx` 生产命名；禁止新增 `surface_utils.h`、`ui_common.h`、第三套 token 文件或 engine UI 静态库；禁止把标准 Button / Search / Tab / PanelHeader / 普通 Row chrome 再手绘一份；禁止借本工作改 Dock 冻结文件（UL-1 替换局部 `WithAlpha` / `IsFiniteRect` 除外）。新旧 API 并存或兼容包装视为该 batch 未完成。
+- Override: Editor UI 表达层收敛只允许按 [`docs/engineering/ui-language-contract.md`](ui-language-contract.md) 的单个 UL batch 推进。合同 Status 不是 `approved` 时禁止 UL-1+ 实现。禁止 `V3` / `Legacy` / `Compat` / `NewXxx` 生产命名；禁止新增 `surface_utils.h`、`ui_common.h`、第三套 token 文件或 engine UI 静态库；禁止把标准 Select / Button / Search / Tab / PanelHeader / Toolbar / 普通 Row chrome 再手绘一份；禁止把 ImGui cursor 死 API 当 canvas drop-in；禁止把目录已登记的区域按钮视觉族抹成一种皮；禁止借本工作改 Dock 冻结文件（UL-1 替换局部 `WithAlpha` / `IsFiniteRect` 除外）。新旧 API 并存或兼容包装视为该 batch 未完成。Surface-facing 家族公开 API 必须是合同 §2.1（`DuctSelect` 形状：`context + canvas + rect + DguiId`）。
 - Scope: `engine/ui/**`、`editor-app/**` 中与 Editor/Project Manager 可见 UI 相关的改动，以及对应测试和文档
-- Reason: 当前 UI 的病灶是同一视觉多种绘制，而不是缺少另一套框架。开放式“重构 UI”会让 agent 再造 token、layout engine 或兼容层。
+- Reason: 当前 UI 的病灶是同一视觉多种绘制、没有家族合同，而不是缺少另一套框架。开放式“重构 UI”会让 agent 再造 token、layout engine、兼容层，或把 Tab/Toolbar 收进万能 Header。
 - Risk: 未批准的视觉决策和跨家族大改会被挡住；这是有意取舍。
-- Verification: Review 时核对该 PR 是否只覆盖一个 UL 主题、owner 是否为合同已点名的现成类型、冻结清单是否迁完并删除旧实现、是否出现迁移命名或新 utils 头。合同未批准却改表达层实现，直接拒绝。
+- Verification: Review 时核对该 PR 是否只覆盖一个 UL 主题、owner 是否符合合同（含死 API 必须改形状或删除）、冻结清单是否迁完并删除旧实现、surface-facing API 是否为 §2.1 形状、lookalike 是否分类正确、是否出现迁移命名或新 utils 头。合同未批准却改表达层实现，直接拒绝。
 
 ## 典型示例（按需删除）
 

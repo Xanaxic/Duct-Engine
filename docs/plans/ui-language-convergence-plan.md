@@ -2,6 +2,7 @@
 
 > Status: active macro plan；**UL-0 合同未批准，禁止开始 UL-1+ 实现**
 > 立项日期：2026-08-13
+> 修订：2026-08-13（家族 API 形状、lookalike 分类、UL-1 冻结清单、UL-4 提交顺序）
 > 事实基线：`codex/editor-ui-preview@cdbd655b`
 > Batch 前缀：`UL`（UI Language）
 > 语言：中文
@@ -17,7 +18,8 @@
 ## 0. 一句话目标
 
 停止扩张 Editor UI。在不替换 DGUI host、不重开 ImGui 隔离、不解冻 Dock 的前提下，
-把已经正确的架构留下，把已经发散的表达层收敛成一套语言。
+把已经正确的架构留下，把已经发散的表达层收敛成一套**家族语言**。
+相似像素不是同一个家族；没有家族卡时每个页面只能当独立插画。
 
 最终验收不是“功能完成”，而是：
 
@@ -37,6 +39,8 @@ old/new 双轨 = 0
 - **不是** Flexbox / CSS / retained tree / 通用 effect engine。
 - **不是** 把所有数字扔进 Theme。
 - **不是** 重写 Hierarchy / Inspector / Animation 业务。
+- **不是** 把所有顶栏收成一个 PanelHeader，也不是把所有按钮收成一种皮。
+- **不是** 把 ImGui cursor 版死 API（当前 `DuctPanelHeader` / `SearchBox` / `DuctToolbar`）当 canvas drop-in。
 
 ### 0.2 与既有计划的关系
 
@@ -66,7 +70,7 @@ old/new 双轨 = 0
 
 ### 1.2 重复 helper（UL-1 冻结清单）
 
-`WithAlpha(` 局部定义，15 处，必须收到 `dgui_color`：
+`WithAlpha(` 局部**定义**，必须收到 `dgui_color`。实现前重搜；基线至少这些文件：
 
 ```
 engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp
@@ -84,9 +88,10 @@ engine/ui/editor_surfaces/editor_scene_viewport_surface.cpp
 engine/ui/editor_surfaces/editor_status_bar_surface.cpp
 engine/ui/editor_surfaces/editor_work_tray_surface.cpp
 engine/ui/editor_widgets/duct_inspector_section_header.cpp
+editor-app/app/product/editor_product_surface.cpp
 ```
 
-`IsFiniteRect` / `IsFiniteNonEmpty` 局部定义，至少这些文件，必须收到 `dgui_layout`：
+`IsFiniteRect` / `IsFiniteNonEmpty` 局部定义，必须收到 `dgui_layout`。基线至少这些文件：
 
 ```
 engine/ui/dgui/dgui_draw.cpp                  （匿名 namespace，可上提为唯一实现）
@@ -104,30 +109,43 @@ engine/ui/editor_widgets/duct_inspector_section_header.cpp
 engine/ui/editor_widgets/duct_pane_surface.cpp
 engine/ui/editor_widgets/duct_structured_modal.cpp
 engine/ui/editor_widgets/duct_workspace_tab_strip.cpp
+editor-app/app/workspace/editor_workspace_shell_layout.cpp
+editor-app/app/product/dispatch/editor_scene_intent_dispatcher.cpp
 ```
 
-`struct DrawContext` 局部定义 12 处。**不要**把它们提取成公共头。
-它们在 UL-10 / UL-11 随 Surface 迁移删除。
+`struct DrawContext` 局部定义 12 处（含 `project_manager_surface_internal.h`）。
+**不要**把它们提取成公共头。它们在 UL-10 / UL-11 随 Surface 迁移删除。
+
+UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 文件”。
+`editor-app` 的 helper 拷贝必须收口。Dock 冻结文件仍只允许这一类替换。
 
 ### 1.3 同类多实现（后续家族 batch 冻结清单）
 
 | 概念 | 并存实现 | 共享代码 |
 |------|----------|----------|
-| Tab | `duct_tab_bar.cpp` 178 行；`duct_workspace_tab_strip.cpp` 465 行；`duct_dock_tab_style.cpp`（Dock，冻结） | 零 |
-| Chrome | `duct_shell_chrome` / `duct_window_chrome` / `duct_secondary_window_chrome` / `duct_viewport_chrome` | 零 |
-| Button 交互 | `duct_button` → `dgui::Button`；`duct_tool_rail.cpp` 手搓 `HitTarget` | 两套状态机 |
-| PanelHeader | Console / Hierarchy / Animation / Material / Work Tray 各画一次；`DuctPanelHeader` 已存在但消费不足 | 分割线 alpha / rounding 各写各的 |
-| Search | Hierarchy filter、Asset Browser、Project Manager 手绘；`dgui::SearchBox` 已存在 | 零 |
-| Relief | `duct_raised_surface` 硬编码 delta；Inspector section header 渐变；`duct_pane_surface` | 零 |
+| Select | `DuctSelect` 已有真实消费者；Inspector/Material/Animation/Profiler `DrawDropDownField` 只绘；Debug Configuration / Settings 齿轮是目录特例 | `DuctSelect` 路径已共享；手绘路径为零 |
+| Tab | `duct_tab_bar.cpp` 178 行；`duct_workspace_tab_strip.cpp` 465 行；Hierarchy `DrawHeader` 本地 tabs；`duct_dock_tab_style.cpp`（Dock，冻结） | 零 |
+| Chrome | `duct_shell_chrome` / `duct_window_chrome` / `duct_secondary_window_chrome` / `duct_viewport_chrome`；`editor_product_surface` 手绘标题栏 | 零 |
+| Button 交互 | `duct_button` → `dgui::Button`（cursor）；各 canvas toolbar 手绘；`duct_tool_rail.cpp` 手搓 `HitTarget` | 至少两套状态机 |
+| PanelHeader | Inspector `DrawPanelChrome`；Material/Animation/Profiler `DrawPanelHeaderSurface`；`DuctPanelHeader` 是 cursor 死 API（生产调用 = 0） | 分割线 alpha / rounding 各写各的 |
+| Toolbar | Asset 29px 条；Console/Output 工具条；Global / Context toolbar；`DuctToolbar` 生产调用 = 0 | 零 |
+| Search | Hierarchy / Asset Browser / Project Manager 手绘 canvas chrome + `TextInput`；`dgui::SearchBox` 不是这条路径 | 零 |
+| Command Menu | Editor `Window` 已走目录 recipe；Asset Add 仍手绘 | 部分 |
+| Scrollbar | Console / Output Log / Inspector 各一份 `DrawScrollbar` | 零 |
+| Relief | `duct_raised_surface` 硬编码 delta；多份 `DrawInsetSurface`；Inspector section header 渐变；`duct_pane_surface` | 零 |
+
+分类以合同 §7.1 为准。Hierarchy 头不是 PanelHeader。Asset 29px 条不是 PanelHeader。
 
 ### 1.4 现成正确类型（禁止平行新建）
 
-见合同 §2。这里只重复最容易被 agent 再造的四个：
+见合同 §2 / §2.1。这里只重复最容易被 agent 再造或用错的：
 
 - `dgui::DguiId`
 - `dgui::DguiInteractionResult`
 - `dgui::DguiButtonInteractionState`
 - `dgui::DguiStyle` / `dgui::DguiMetrics` / `ResolveDguiStyle()`
+- 产品家族公开形状：`DuctSelect`（`context + canvas + rect + DguiId`）
+- 禁止把 `dgui::SearchBox` / cursor `DuctPanelHeader` / cursor `DuctButton` 当 canvas owner
 
 ### 1.5 Dock 只读清单
 
@@ -145,9 +163,9 @@ engine/ui/editor_widgets/duct_workspace_tab_strip.cpp
 ```
 1. 读合同 + 本计划对应 UL 节
 2. 按本节冻结清单重搜，列出当前重复实现
-3. 指定唯一 owner（必须是合同已点名的现成类型/文件）
-4. 强化该 owner
-5. 迁移本批全部消费者
+3. 指定唯一 owner（合同已点名的类型/文件；若当前是死 API / cursor API，本批必须改成合同 §2.1 形状）
+4. 强化该 owner，或按合同 §2.2 改形状 / 删除
+5. 迁移本批全部**分类正确**的消费者（合同 §7.1）
 6. 删除旧实现和旧 API
 7. 删除因此失效的测试/文档
 8. 构建 + 相关测试
@@ -156,6 +174,7 @@ engine/ui/editor_widgets/duct_workspace_tab_strip.cpp
 ```
 
 禁止“下一批顺便也做了”。
+禁止把 Tab / Toolbar 消费者写进 PanelHeader 提交。
 
 ### 2.2 完成条件（默认失败）
 
@@ -167,6 +186,9 @@ engine/ui/editor_widgets/duct_workspace_tab_strip.cpp
 - 本批冻结清单上仍有局部拷贝
 - 为了迁移动了合同 §9 的 Dock 文件（UL-1 helper 替换除外）
 - 提交里混了两个 UL 主题
+- 把 cursor 死 API 当 canvas drop-in，或为同一家族留了 cursor/canvas 双签名
+- 把合同 §7.1 标明“不是这一族”的绘制收进本族
+- 把目录已登记的区域按钮视觉族抹成一种皮
 
 ### 2.3 提交规模红线
 
@@ -195,10 +217,11 @@ UL-10 / UL-11 按 **一个 surface 一个提交** 拆，不要一次收 8 个页
 surface_utils.h / ui_common.h / v3_helpers.h
 FoundationTokens 新文件
 Flex / Grid / constraint / retained layout tree
-UniversalRow / MegaTab / 万能 Chrome
+UniversalRow / MegaTab / 万能 Chrome / 万能 PanelHeader
 Dgui*EditDesc / Dgui*NodeDesc
 第二套 ID 体系
 第二套 Interaction 结构
+SearchBox 包装成 DuctSearchField
 ```
 
 ### 2.5 视觉不变是默认值
@@ -206,6 +229,7 @@ Dgui*EditDesc / Dgui*NodeDesc
 helper 收敛、metric 映射、API 改名，默认用户可见像素不变。
 若收敛必然改变外观：停下，引用 `control-catalog.md` 问用户。
 禁止“先改成统一的，看起来差不多就行”。
+禁止把目录已登记的区域按钮视觉族抹成一种皮。
 
 ---
 
@@ -213,20 +237,23 @@ helper 收敛、metric 映射、API 改名，默认用户可见像素不变。
 
 | ID | 主题 | 写代码？ | 依赖 |
 |----|------|----------|------|
-| UL-0 | 合同批准 | 否 | 用户签字 |
+| UL-0 | 合同批准（含 §2.1 / §7.1 / §7.2） | 否 | 用户签字 |
 | UL-1 | 几何 / 颜色重复删除 | 是 | UL-0 |
 | UL-2 | Foundation metric 收到现有 `DguiMetrics` | 是 | UL-1 |
 | UL-3 | Interaction 收到现有 `DguiInteractionResult` | 是 | UL-1 |
-| UL-4 | Button / SearchField / PanelHeader | 是 | UL-2, UL-3 |
-| UL-5 | Tab shared core | 是 | UL-4 |
-| UL-6 | Row foundation | 是 | UL-4 |
-| UL-7 | Raised / Inset / Relief | 是 | UL-2 |
+| UL-4 | 家族 A：Select → SearchField → PanelHeader → Button → Toolbar / Command Menu | 是 | UL-2, UL-3 |
+| UL-5 | Tab shared core（含 Hierarchy 头） | 是 | UL-4 |
+| UL-6 | Row foundation（canvas-rect） | 是 | UL-4 |
+| UL-7 | Raised / Inset / Relief + Scrollbar | 是 | UL-2 |
 | UL-8 | Chrome foundation | 是 | UL-3, UL-4 |
 | UL-9 | 最小 Layout（仅当前面仍痛） | 可能跳过 | UL-4 之后评估 |
 | UL-10 | Surface A：Hierarchy / Console / Asset Browser | 是 | UL-4..UL-6，UL-9 若做了 |
 | UL-11 | Surface B：其余 | 是 | UL-10 |
 | UL-12 | editor-app 组合层 | 是 | UL-8, UL-11 |
 | UL-13 | 删垃圾 + 门禁 | 是 | UL-12 |
+
+UL-4 必须按上表箭头顺序提交，每个提交只含一个家族。
+**第一个家族提交是 Select**（唯一已闭环的族，用来证明方法），不是 Button，也不是把所有顶栏收进 Header。
 
 UL-9 默认后置。缺的不是 `column.Take()`，是同一套 Header / Search / Row 被画了十几遍。
 组件家族落地后，若手算 y 仍是主痛，再开 UL-9；否则跳过并在本文件记一笔。
@@ -241,9 +268,10 @@ UL-9 默认后置。缺的不是 `column.Take()`，是同一套 Header / Search 
 
 - 本文
 - [`docs/engineering/ui-language-contract.md`](../engineering/ui-language-contract.md)
+  （必须含 §2.1 家族 API 形状、§7.1 lookalike 分类、§7.2 家族卡）
 - 用户把合同 Status 改成 `approved` 并填写批准栏
 
-Agent 在批准前开始 UL-1 = 违规。
+没有 §2.1 / §7.1 / §7.2 不得批准。Agent 在批准前开始 UL-1 = 违规。
 
 ---
 
@@ -273,10 +301,10 @@ Agent 在批准前开始 UL-1 = 违规。
 ### Done
 
 ```
-WithAlpha 定义 = 1
-IsFiniteRect 定义 = 1
+WithAlpha 定义 = 1（含 editor-app）
+IsFiniteRect 定义 = 1（含 editor-app）
 Inset / Center / Align 定义各 = 1
-§1.2 清单文件不再有局部拷贝
+§1.2 清单文件不再有局部拷贝；全仓重搜无漏网定义
 像素不变
 无新目录、无新库
 ```
@@ -373,21 +401,42 @@ DockTabPadding 的重新解释
 
 ---
 
-## 8. UL-4 — Button / SearchField / PanelHeader
+## 8. UL-4 — 家族 A（按提交顺序，一个家族一个提交）
 
-先收最高复用、最成熟的三个家族。可以拆成最多 3 个提交，每个提交只含一个家族。
+这是第一批产品家族。**禁止**一次提交里混两个家族。
+**禁止**把 Hierarchy 头 / Asset 29px 条 / Console 工具条写进 PanelHeader。
 
-### Button
+Surface-facing API 必须是合同 §2.1（`DuctSelect` 形状）。
+目录还没有完整视觉条目的家族：默认像素不变；要改外观先问。
 
-Owner：`dgui::Button` / `IconButton` + `DuctTextButton` / `DuctIconButton` / `DuctToolButton`。
+### 提交 1 — Select（方法验证，必须先做）
 
-收进去：interaction、state 解释、icon/text 对齐、padding、variant、disabled。
-迁完删除手搓标准按钮路径。
+Owner：现有 `editor_widgets::DuctSelect`。已经是正确形状，已有真实消费者。
 
-### SearchField
+本提交只收普通 Select 漏网，并遵守目录特例：
 
-Owner：现有 `dgui::SearchBox`，产品包装放 `editor_widgets`，名字就叫 `DuctSearchField`。
-不要叫 `DuctSearchFieldV3`。
+```
+迁入（若仍手绘普通 trigger/popup）：
+  无 DuctSelect、但语义是普通下拉的调用点（重搜后贴进 PR）
+
+保持目录特例，不得收成普通 Select：
+  Debug Configuration
+  Settings 齿轮 / UI Scale popup
+  Asset Filter
+  Editor Window 命令菜单
+  主 chrome Project trigger（工作流未裁定）
+
+停下问：
+  Inspector / Material / Animation / Profiler 的 DrawDropDownField（只绘、无命中）
+```
+
+Done：普通 Select 标准路径只剩 `DuctSelect`；特例仍按目录；没有 Mega Select。
+
+### 提交 2 — SearchField
+
+Owner：`editor_widgets::DuctSearchField`，**新建或在现有头文件落地唯一 canvas recipe**。
+内部：canvas chrome + `dgui::TextInput`。
+**不是** `dgui::SearchBox` 的包装。不要叫 `DuctSearchFieldV3`。
 
 必须迁入：
 
@@ -399,22 +448,74 @@ Project Manager search
 
 Console 命令行 **不是** SearchField。只允许共享 TextField / Input primitive。
 
-### PanelHeader
+`SearchBox` 若无产品消费者，本提交或 UL-13 删除，不要留“将来用”。
 
-Owner：现有 `DuctPanelHeader`。强化它，而不是新建 `duct_panel_header.h`。
+### 提交 3 — PanelHeader
 
-统一：background、title、font、separator、standard padding、optional actions。
-Hierarchy / Console / Material / Animation / Work Tray 只传标题、附加 action、可选内容。
+Owner：`DuctPanelHeader`。先把它改成 §2.1 形状（或删除 cursor 实现后在同头文件写出唯一 canvas 实现），
+再迁**真正的**面板头。不要新建 `duct_panel_header.h`。
 
-若现有 `DuctPanelHeader` 的视觉与产品面板头不一致：停下问用户，不要偷偷改外观，
-也不要再写一个“真正的” header。
+只迁合同 §7.1 标为 PanelHeader 的：
 
-### Done（每个家族）
+```
+Inspector DrawPanelChrome
+Material / Animation / Profiler DrawPanelHeaderSurface（底板 + 标题，若有）
+```
 
-- 该家族标准路径只剩一个实现
-- 点名消费者已迁完
-- 旧手绘删除
-- 控件目录已有条目则必须引用；没有条目则先问
+**不准迁：**
+
+```
+Hierarchy DrawHeader          → UL-5 Tab
+Console DrawHeader            → 本批后续 Toolbar
+Asset Browser 29px 条         → Toolbar
+Work Tray tab strip           → UL-5 Tab
+```
+
+若改形状后视觉与产品面板头不一致：停下问。禁止偷偷改外观，禁止再写一个“真正的” header。
+
+### 提交 4 — Button
+
+Owner：`editor_widgets` 的 `DuctTextButton` / `DuctIconButton` / `DuctToolButton`。
+Surface-facing 收成 §2.1 形状。`dgui::Button` 只做 primitive，不新增 `Dgui*EditDesc`。
+
+收进去：interaction、state 解释、icon/text 对齐、padding、disabled、动作角色×后果映射。
+
+视觉必须走目录已登记的**区域视觉族**，不是一种皮：
+
+```
+Project Manager 主 surface
+PM modal footer
+标准 dialog button row
+Asset Browser toolbar
+Console / Output toolbar
+Workspace Empty
+modal header 关闭钮
+```
+
+迁完删除手搓**标准按钮**路径。ToolRail 的 hit geometry 可保持专用，hover/press 事实走 UL-3 已收口的类型。
+
+### 提交 5 — Toolbar / Command Menu（可再拆成两个提交）
+
+Toolbar owner：canvas Toolbar recipe。零调用的 cursor `DuctToolbar` 必须在本提交改成 §2.1 并接上消费者，或删除。
+
+迁入标准工具条 chrome（不是 PanelHeader）：
+
+```
+Asset Browser 29px 条
+Console / Output 工具条底板与工具项
+Global / Context toolbar 里的标准工具项（Debug Configuration / Settings 特例除外）
+```
+
+Command Menu：Editor `Window` 已有目录 recipe。Asset Add 手绘菜单迁入同一文法。
+Asset Filter 仍是独立目录条目，不是 Command Menu，也不是 Select。
+
+### Done（每个提交）
+
+- 该家族标准路径只剩一个实现，且是 §2.1 形状（Select 已满足）
+- 点名消费者已迁完；§7.1 排除项未误迁
+- 旧手绘 / 旧 cursor API 已删除
+- 控件目录已有条目则必须引用；没有条目则像素不变或先问
+- 未把区域按钮族抹平
 
 ---
 
@@ -435,12 +536,19 @@ Basic  Workspace  （Dock 冻结，不在本批）
 `duct_tab_bar` 与 `duct_workspace_tab_strip` 迁完后，重复的那份删除。
 不保留 old tab / new tab。
 
+`DuctTabBarItemId`（`uint32_t`）本批一次性迁到 `dgui::DguiId` 后删除。禁止双轨。
+
+Hierarchy `DrawHeader` 的 Scene/Prefabs tabs 是本批 Basic Tab 消费者，**不是** PanelHeader 漏网。
+Work Tray tab strip 同样。
+
 `duct_dock_tab_style` **不是**本批消费者。
 
 ### Done
 
-- 普通 Tab 视觉核心一份
+- 普通 Tab 视觉核心一份，surface-facing 为 §2.1 形状
 - Workspace 特化只保留自己的 drag/overflow
+- Hierarchy / Work Tray 标准 tabs 不再手绘一份核心
+- `DuctTabBarItemId` 删除
 - Dock tab 文件未改（除早已完成的 UL-1 helper）
 
 ---
@@ -472,18 +580,33 @@ LogRow
 Inspector 的 Transform / Vector / Asset / Enum 业务行继续存在。
 它们只是不再各自重画一遍普通 chrome。
 
-Owner 优先强化 `dgui::DenseRow` + 新的 `editor_widgets` 语义包装。
-不要在 `editor_surfaces` 里长出 row 库。
+Owner：`editor_widgets` 的 canvas-rect Row recipe（合同 §2.1）。
+`dgui::DenseRow` 是 primitive，**不是** Hierarchy / Inspector canvas 页的 drop-in owner。
+不要在 `editor_surfaces` 里长出 row 库。不要新增 `Dgui*EditDesc`。
 
 ---
 
-## 11. UL-7 — Raised / Inset / Relief
+## 11. UL-7 — Raised / Inset / Relief + Scrollbar
 
-只处理真正重复的视觉基础。
+只处理真正重复的视觉基础。可以拆成 Relief 一个提交、Scrollbar 一个提交。
 
 Owner：现有 `duct_raised_surface`、已批准的 inset、`duct_compact_divider`。
+多份 `DrawInsetSurface`（Hierarchy / Asset Browser / Context Deck / Material / Animation / Profiler）
+必须收到唯一 inset recipe。
+
 Inspector section-header relief 继续是 Inspector 专用，**禁止**扩散到普通 panel
 （`CODEBASE_REALITY.md` 已写死）。
+
+Scrollbar owner：一个 `editor_widgets` canvas-rect recipe。迁入：
+
+```
+editor_console_surface.cpp DrawScrollbar
+editor_output_log_surface.cpp DrawScrollbar
+editor_inspector_surface.cpp DrawScrollbar
+```
+
+theme 已有 `ScrollbarBackground` / `Track` / `Grab` / `GrabHovered`。不要新开颜色角色。
+默认像素不变。
 
 禁止：
 
@@ -491,6 +614,7 @@ Inspector section-header relief 继续是 Inspector 专用，**禁止**扩散到
 Elevation 0–24
 general shadow graph
 effect framework
+通用 overlay scrollbar 框架
 ```
 
 `duct_raised_surface.cpp` 里的 12 个 delta 若要保留，应收成该 recipe 的内部常量，
@@ -604,9 +728,14 @@ local WithAlpha（若 UL-1 漏网）
 local rect helpers
 local Fill / Stroke / Text wrapper
 hand-made Search
-hand-made Header
+hand-made 普通 PanelHeader（Inspector 那种，不是 Hierarchy Tab）
+hand-made 普通 Toolbar chrome
 hand-made generic Row
+hand-made 普通 Select / Command Menu / Scrollbar（若 UL-4/UL-7 已落地）
 ```
+
+Hierarchy 头必须调用 Tab 家族，不得改成 PanelHeader。
+Asset Browser 顶栏必须调用 Toolbar 家族，不得改成 PanelHeader。
 
 成功的 diff：
 
@@ -631,13 +760,18 @@ hand-made generic Row
 ```
 Property row       → Widget
 Search             → Widget
-Panel header       → Widget
+Select             → Widget
+Panel header       → Widget（仅 §7.1 的 PanelHeader）
+Toolbar chrome     → Widget
+Command menu       → Widget
+Scrollbar          → Widget
 
 Graph curve        → Canvas
 Timeline tick      → Canvas
 Profiler graph     → Canvas
 Gizmo              → Canvas
 Viewport grid      → Canvas
+DrawDropDownField 展示字段 → 停下问
 ```
 
 范围：
@@ -733,12 +867,16 @@ Architecture review 规则写入本计划和合同即可：
 | Layout | 单一最小语言，或书面跳过 UL-9 |
 | Interaction | 单一 `DguiInteractionResult` |
 | Widget ID | 单一 `DguiId` |
-| Widget API | 家族内统一，无双轨 |
-| Button | 一个基础实现 |
-| Search | 一个标准 recipe |
-| PanelHeader | 一个标准 recipe |
-| Tab | 一个 shared core |
-| Row | 一个 shared foundation，无 UniversalRow |
+| Widget API | 家族内统一为 §2.1 形状，无 cursor/canvas 双轨 |
+| Button | 一个家族入口；区域视觉 recipe 按目录，不是一种皮 |
+| Select | 一个 `DuctSelect`；目录特例仍在 |
+| Search | 一个 `DuctSearchField`（canvas + TextInput） |
+| PanelHeader | 一个 canvas `DuctPanelHeader`；不含 Tab/Toolbar lookalike |
+| Toolbar | 一个 canvas Toolbar recipe |
+| Command Menu | 一个目录文法；Asset Add 不再手绘一份 |
+| Tab | 一个 shared core；`DuctTabBarItemId` 已删除 |
+| Row | 一个 shared canvas foundation，无 UniversalRow |
+| Scrollbar | 一个标准 recipe |
 | Chrome | 共享 foundation，无万能组件 |
 | Surface | 不重复实现标准控件 |
 | Canvas | 保留领域绘制 |
@@ -754,14 +892,17 @@ Architecture review 规则写入本计划和合同即可：
 每个 UL 实现 PR 的描述必须逐条回答：
 
 ```
-[ ] 合同 Status 已是 approved
-[ ] 本 PR 只覆盖一个 UL 主题
+[ ] 合同 Status 已是 approved（含 §2.1 / §7.1 / §7.2）
+[ ] 本 PR 只覆盖一个 UL 主题；UL-4 还只覆盖一个家族
 [ ] 重搜过本节冻结清单，清单贴在 PR
-[ ] 唯一 owner 是合同已点名的现成类型/文件
-[ ] 旧实现已删除，不是 deprecated
-[ ] 未新增 engine 库 / utils 头 / V3 命名
+[ ] 唯一 owner 符合合同；死/cursor API 已改成 §2.1 或已删除
+[ ] Surface-facing 家族 API 是 DuctSelect 形状（context + canvas + rect + DguiId）
+[ ] 遵守 lookalike 分类：未把 Tab/Toolbar 收进 PanelHeader
+[ ] 未把目录区域视觉族抹成一种皮
+[ ] 旧实现已删除，不是 deprecated，无 cursor/canvas 双签名
+[ ] 未新增 engine 库 / utils 头 / V3 命名 / Dgui*EditDesc
 [ ] 未改 Dock 冻结文件（UL-1 helper 除外）
-[ ] 用户可见变更已引用 control-catalog 或已询问
+[ ] 用户可见变更已引用 control-catalog，或家族卡写明像素不变，或已询问
 [ ] 文件数与主题规模未踩 §2.3 红线
 [ ] 相关测试已跑
 ```
