@@ -1,7 +1,6 @@
 #include "editor_workspace_persistence.h"
 
 #include "editor_workspace_host_reducer.h"
-#include "editor_workspace_persistence_v1.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/asset_id.h"
@@ -813,26 +812,17 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
         return PersistenceError<EditorWorkspaceLayoutBundle>(ErrorCode::InvalidData,
                                                              "Workspace file size is invalid");
     }
-    {
-        std::istringstream header{std::string(text)};
-        std::string magic;
-        std::uint32_t schema = 0;
-        if (!(header >> magic >> schema) || magic != kMagic) {
-            return PersistenceError<EditorWorkspaceLayoutBundle>(
-                ErrorCode::InvalidData, "Workspace layout signature is invalid");
-        }
-        if (schema == 1) {
-            return detail::DecodeAndMigrateEditorWorkspaceLayoutV1(text);
-        }
-        if (schema != 2 && schema != EditorWorkspaceLayoutDocument::kSchemaVersion) {
-            return PersistenceError<EditorWorkspaceLayoutBundle>(
-                ErrorCode::SchemaVersionMismatch, "Workspace layout schema is unsupported");
-        }
-    }
-
     TokenReader reader(text);
-    DUCT_TRY(reader.Expect(kMagic));
+    DUCT_TRY_ASSIGN(auto magic, reader.Next("signature"));
+    if (magic != kMagic) {
+        return PersistenceError<EditorWorkspaceLayoutBundle>(
+            ErrorCode::InvalidData, "Workspace layout signature is invalid");
+    }
     DUCT_TRY_ASSIGN(auto schema, ReadInteger<std::uint32_t>(reader, "schema"));
+    if (schema != EditorWorkspaceLayoutDocument::kSchemaVersion) {
+        return PersistenceError<EditorWorkspaceLayoutBundle>(
+            ErrorCode::SchemaVersionMismatch, "Workspace layout schema is unsupported");
+    }
     EditorWorkspaceLayoutBundle bundle;
     bundle.product.schemaVersion = EditorWorkspaceLayoutDocument::kSchemaVersion;
 
@@ -952,11 +942,6 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
                             ReadInteger<std::uint64_t>(reader, "anchor workspace"));
             DUCT_TRY_ASSIGN(auto region,
                             ReadEnum(reader, EditorDockRegion::Utilities, "anchor region"));
-            if (schema == 2) {
-                DUCT_TRY_ASSIGN(auto legacyParent,
-                                ReadInteger<std::uint64_t>(reader, "legacy anchor node"));
-                static_cast<void>(legacyParent);
-            }
             DUCT_TRY_ASSIGN(auto sibling, ReadInteger<std::uint64_t>(reader, "anchor sibling"));
             DUCT_TRY_ASSIGN(auto split,
                             ReadEnum(reader, EditorDockSplitDirection::Vertical, "anchor split"));
@@ -964,22 +949,16 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
                                                      "anchor placement"));
             DUCT_TRY_ASSIGN(auto ratio, ReadFloat(reader, "anchor ratio"));
             DUCT_TRY_ASSIGN(auto tabIndex, ReadInteger<std::size_t>(reader, "anchor tab index"));
-            if (schema != 2 || sibling != 0) {
-                pane.returnAnchor = EditorDockReturnAnchor{
-                    .workspace = EditorWorkspaceInstanceId{anchorWorkspace},
-                    .region = region,
-                    .sibling =
-                        sibling == 0 ? std::nullopt : std::optional{EditorPaneInstanceId{sibling}},
-                    .splitDirection = split,
-                    .placement = placement,
-                    .splitRatio = ratio,
-                    .tabIndex = tabIndex,
-                };
-            } else {
-                bundle.diagnostics.push_back(
-                    "Cleared schema v2 return anchor without a stable sibling for pane " +
-                    stableId);
-            }
+            pane.returnAnchor = EditorDockReturnAnchor{
+                .workspace = EditorWorkspaceInstanceId{anchorWorkspace},
+                .region = region,
+                .sibling =
+                    sibling == 0 ? std::nullopt : std::optional{EditorPaneInstanceId{sibling}},
+                .splitDirection = split,
+                .placement = placement,
+                .splitRatio = ratio,
+                .tabIndex = tabIndex,
+            };
         }
         bundle.product.panes.push_back({.stableId = std::move(stableId), .state = pane});
     }
@@ -1015,10 +994,6 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
     if (reader.HasTrailingToken()) {
         return PersistenceError<EditorWorkspaceLayoutBundle>(
             ErrorCode::InvalidData, "Workspace layout contains trailing data");
-    }
-    if (schema == 2) {
-        bundle.diagnostics.push_back(
-            "Migrated editor workspace layout from schema v2 to schema v3");
     }
     DUCT_TRY(ValidateEditorWorkspaceLayoutDocument(bundle.product));
     DUCT_TRY(ValidateBundleHostSet(bundle));

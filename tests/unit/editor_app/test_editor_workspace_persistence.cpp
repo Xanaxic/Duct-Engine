@@ -10,8 +10,6 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
-#include <string_view>
-#include <vector>
 
 namespace {
 
@@ -39,20 +37,6 @@ constexpr auto DockHost(std::uint64_t value) -> duct::dgui::DguiDockHostId {
 
 constexpr auto DockPane(std::uint64_t value) -> duct::dgui::DguiDockPaneId {
     return duct::dgui::DguiDockPaneId{value};
-}
-
-auto Encode(std::string_view value) -> std::string {
-    if (value.empty()) {
-        return "-";
-    }
-    constexpr char kHex[] = "0123456789abcdef";
-    std::string result;
-    result.reserve(value.size() * 2U);
-    for (const unsigned char byte : value) {
-        result.push_back(kHex[byte >> 4U]);
-        result.push_back(kHex[byte & 0x0FU]);
-    }
-    return result;
 }
 
 auto MakeNativeBlob(std::string stableId, std::uint32_t root)
@@ -177,85 +161,6 @@ auto MakeBundle() -> EditorWorkspaceLayoutBundle {
     };
 }
 
-auto MakeV2Text(bool keepSibling) -> std::string {
-    auto bundle = MakeBundle();
-    if (!keepSibling) {
-        bundle.product.panes[1].state.returnAnchor->sibling.reset();
-    }
-    auto serialized = SerializeEditorWorkspaceLayout(bundle);
-    EXPECT_TRUE(serialized.IsOk()) << serialized.GetError().Message();
-
-    std::istringstream input(serialized.Unwrap());
-    std::ostringstream output;
-    std::string line;
-    const std::string inspectorPrefix = "pane " + Encode("duct.editor.pane.scene.inspector") + " ";
-    while (std::getline(input, line)) {
-        if (line == "DUCT_EDITOR_WORKSPACE_LAYOUT 3") {
-            output << "DUCT_EDITOR_WORKSPACE_LAYOUT 2\n";
-            continue;
-        }
-        if (!line.starts_with(inspectorPrefix)) {
-            output << line << '\n';
-            continue;
-        }
-
-        std::istringstream record(line);
-        std::vector<std::string> tokens;
-        for (std::string token; record >> token;) {
-            tokens.push_back(std::move(token));
-        }
-        EXPECT_EQ(tokens.size(), 18U);
-        tokens.insert(tokens.begin() + 13, std::to_string(scene_preset_nodes::Panels.Value()));
-        for (std::size_t index = 0; index < tokens.size(); ++index) {
-            output << (index == 0 ? "" : " ") << tokens[index];
-        }
-        output << '\n';
-    }
-    return output.str();
-}
-
-auto MakeV1Text(bool toolboxExpanded, bool toolboxActive, bool auxiliaryToolHost) -> std::string {
-    const auto workspaceBlob = MakeNativeBlob("duct.editor.dock.scene", 60'000);
-    const auto toolBlob = MakeNativeBlob("duct.editor.dock.tool.inspector", 61'000);
-    std::ostringstream out;
-    out << "DUCT_EDITOR_WORKSPACE_LAYOUT 1\n";
-    out << "hosts " << (auxiliaryToolHost ? 2 : 1) << '\n';
-    out << "host 1 0 " << Encode("duct.editor.primary") << " 0 - 0\n";
-    if (auxiliaryToolHost) {
-        out << "host 3 2 " << Encode("duct.editor.tool.inspector") << " 2001 "
-            << Encode("duct.editor.dock.tool.inspector") << " 0\n";
-    }
-    out << "workspace_hosts 1\n";
-    out << "workspace_host 11 1 1 101 1 101\n";
-    out << "workspaces 1\n";
-    out << "workspace 101 0 " << Encode("duct.editor.workspace.scene") << " 1001 "
-        << Encode("duct.editor.dock.scene") << ' ' << Encode("duct.editor.preset.scene.v1")
-        << " 0 0 -\n";
-    out << "panes 3\n";
-    out << "pane " << Encode("duct.editor.pane.scene.toolbox") << " 1 0 0 101 3001 1 1001 1 "
-        << (toolboxExpanded ? 1 : 0) << " 0\n";
-    out << "pane " << Encode("duct.editor.pane.scene.viewport") << " 2 1 0 101 3002 1 1001 1 1 0\n";
-    out << "pane " << Encode("duct.editor.pane.scene.inspector") << " 3 3 0 101 3003 "
-        << (auxiliaryToolHost ? 3 : 1) << ' ' << (auxiliaryToolHost ? 2001 : 1001)
-        << " 1 1 1 101 180 0 0 0 0.5 0\n";
-    out << "active 101 " << (toolboxActive ? 1 : 3) << '\n';
-    out << "dock_hosts " << (auxiliaryToolHost ? 2 : 1) << '\n';
-    out << "dock_host 1001 1 " << Encode(workspaceBlob.hostStableId) << ' '
-        << Encode(workspaceBlob.nativePayload) << '\n';
-    if (auxiliaryToolHost) {
-        out << "dock_host 2001 1 " << Encode(toolBlob.hostStableId) << ' '
-            << Encode(toolBlob.nativePayload) << '\n';
-    }
-    out << "end\n";
-    return out.str();
-}
-
-auto HasDiagnostic(const std::vector<std::string>& diagnostics, std::string_view needle) -> bool {
-    return std::ranges::any_of(diagnostics, [needle](const std::string& diagnostic) {
-        return diagnostic.find(needle) != std::string::npos;
-    });
-}
-
 TEST(EditorWorkspacePersistence, V3RoundTripsProductStateAndHostScopedDockBlobs) {
     auto bundle = MakeBundle();
     ASSERT_TRUE(ValidateEditorWorkspaceLayoutDocument(bundle.product).IsOk());
@@ -306,82 +211,14 @@ TEST(EditorWorkspacePersistence, V3RoundTripsClosedPaneIdentityAndReturnAnchor) 
     EXPECT_EQ(restored.returnAnchor->region, EditorDockRegion::Panels);
 }
 
-TEST(EditorWorkspacePersistence, V2MigratesStableSiblingAndPreservesNativeBlobs) {
-    const auto expectedPayload = MakeBundle().dockHosts[0].blob->nativePayload;
-    auto migrated = DeserializeEditorWorkspaceLayout(MakeV2Text(true));
+TEST(EditorWorkspacePersistence, RejectsUnsupportedSchemaWithoutParsingLegacyPayload) {
+    for (const std::uint32_t schema : {1U, 2U, 4U}) {
+        const auto loaded = DeserializeEditorWorkspaceLayout(
+            "DUCT_EDITOR_WORKSPACE_LAYOUT " + std::to_string(schema) + "\nlegacy payload\n");
 
-    ASSERT_TRUE(migrated.IsOk()) << migrated.GetError().Message();
-    EXPECT_EQ(migrated.Unwrap().product.schemaVersion, 3U);
-    ASSERT_TRUE(migrated.Unwrap().product.panes[1].state.returnAnchor.has_value());
-    EXPECT_EQ(migrated.Unwrap().product.panes[1].state.returnAnchor->sibling, Pane(4));
-    ASSERT_TRUE(migrated.Unwrap().dockHosts[0].blob.has_value());
-    EXPECT_EQ(migrated.Unwrap().dockHosts[0].blob->nativePayload, expectedPayload);
-    EXPECT_TRUE(HasDiagnostic(migrated.Unwrap().diagnostics, "schema v2 to schema v3"));
-}
-
-TEST(EditorWorkspacePersistence, V2ClearsAnchorWithoutStableSibling) {
-    auto migrated = DeserializeEditorWorkspaceLayout(MakeV2Text(false));
-
-    ASSERT_TRUE(migrated.IsOk()) << migrated.GetError().Message();
-    EXPECT_FALSE(migrated.Unwrap().product.panes[1].state.returnAnchor.has_value());
-    EXPECT_TRUE(
-        HasDiagnostic(migrated.Unwrap().diagnostics, "return anchor without a stable sibling"));
-}
-
-TEST(EditorWorkspacePersistence, V1MigratesToolboxStateForExpandedAndCollapsedLayouts) {
-    for (const bool expanded : {false, true}) {
-        auto migrated = DeserializeEditorWorkspaceLayout(MakeV1Text(expanded, false, false));
-        ASSERT_TRUE(migrated.IsOk()) << migrated.GetError().Message();
-        ASSERT_EQ(migrated.Unwrap().product.workspaces.size(), 1U);
-        EXPECT_EQ(migrated.Unwrap().product.workspaces[0].shellState.contextDeckOpen, expanded);
-        EXPECT_EQ(migrated.Unwrap().product.workspaces[0].dockRegions.size(), 3U);
-        EXPECT_EQ(migrated.Unwrap().product.panes.size(), 2U);
-        EXPECT_TRUE(
-            std::ranges::none_of(migrated.Unwrap().product.panes, [](const EditorPaneRecord& pane) {
-                return pane.stableId.find("toolbox") != std::string::npos;
-            }));
-        EXPECT_TRUE(HasDiagnostic(migrated.Unwrap().diagnostics, "schema v1 to schema v3"));
-        EXPECT_TRUE(HasDiagnostic(migrated.Unwrap().diagnostics, "Discarded schema v1 native"));
-        EXPECT_TRUE(HasDiagnostic(migrated.Unwrap().diagnostics, "Cleared schema v1 return"));
+        ASSERT_TRUE(loaded.IsErr());
+        EXPECT_EQ(loaded.GetError().Code(), duct::ErrorCode::SchemaVersionMismatch);
     }
-}
-
-TEST(EditorWorkspacePersistence, V1ActiveToolboxFallsBackToOpenSceneViewport) {
-    auto migrated = DeserializeEditorWorkspaceLayout(MakeV1Text(true, true, false));
-
-    ASSERT_TRUE(migrated.IsOk()) << migrated.GetError().Message();
-    EXPECT_EQ(migrated.Unwrap().product.activePane, Pane(2));
-}
-
-TEST(EditorWorkspacePersistence, V1AuxiliaryToolHostReturnsPaneToPrimaryRegion) {
-    auto migrated = DeserializeEditorWorkspaceLayout(MakeV1Text(true, false, true));
-
-    ASSERT_TRUE(migrated.IsOk()) << migrated.GetError().Message();
-    const auto inspector =
-        std::ranges::find_if(migrated.Unwrap().product.panes, [](const auto& pane) {
-            return pane.state.kind == EditorPaneKind::Inspector;
-        });
-    ASSERT_NE(inspector, migrated.Unwrap().product.panes.end());
-    EXPECT_EQ(inspector->state.windowHost, Window(1));
-    EXPECT_EQ(inspector->state.dockHost, DockHost((101U << 2U) | 2U));
-    EXPECT_FALSE(inspector->state.returnAnchor.has_value());
-    EXPECT_TRUE(HasDiagnostic(migrated.Unwrap().diagnostics, "auxiliary workspace and tool-host"));
-    EXPECT_EQ(migrated.Unwrap().dockHosts.size(), 3U);
-    EXPECT_TRUE(std::ranges::all_of(migrated.Unwrap().dockHosts,
-                                    [](const auto& host) { return !host.blob.has_value(); }));
-}
-
-TEST(EditorWorkspacePersistence, MigratedV1CanRoundTripAsV3) {
-    auto migrated = DeserializeEditorWorkspaceLayout(MakeV1Text(false, true, true));
-    ASSERT_TRUE(migrated.IsOk()) << migrated.GetError().Message();
-    auto serialized = SerializeEditorWorkspaceLayout(migrated.Unwrap());
-    ASSERT_TRUE(serialized.IsOk()) << serialized.GetError().Message();
-    EXPECT_EQ(serialized.Unwrap().find("DUCT_EDITOR_WORKSPACE_LAYOUT 3"), 0U);
-    auto loaded = DeserializeEditorWorkspaceLayout(serialized.Unwrap());
-    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
-    EXPECT_EQ(loaded.Unwrap().product.workspaces[0].dockRegions.size(), 3U);
-    EXPECT_EQ(loaded.Unwrap().product.workspaces[0].shellState.contextDeckOpen, false);
-    EXPECT_EQ(loaded.Unwrap().product.activePane, Pane(2));
 }
 
 TEST(EditorWorkspacePersistence, ValidatorRejectsMissingAndDuplicateRegions) {

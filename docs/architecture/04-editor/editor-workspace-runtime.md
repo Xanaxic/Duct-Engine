@@ -189,9 +189,9 @@ topology。ProductOnly 的 `blob=nullopt` 是显式保存结果，不是 native 
 warning diagnostic；只有 blob 存在但损坏或与 host 不兼容时才报告 warning。return anchor 的稳定 sibling
 暂时关闭属于正常 preset 恢复并记录 Info；anchor 数据或恢复 topology 真正不合法时才记录 Warning。
 
-schema v2 读入时显式迁移到 v3：有稳定 sibling 的 return anchor 保留相对关系并丢弃旧临时 parent
-node；无 sibling 的旧 anchor 清除并记录 diagnostic。host 边界未变化，因此 v2 host-scoped native blob
-原样保留。schema v1 仍走既有 single-host 到 three-region-host 迁移，并直接产出 v3 product document。
+当前产品只读写 schema v3，不保留早期 workspace layout 迁移器。任何非 v3 文件都显式返回
+`SchemaVersionMismatch`；`EditorWorkbench` 记录诊断后使用确定性 Scene preset，不尝试部分解码或
+隐式迁移旧 topology。
 
 ## 迁移边界
 

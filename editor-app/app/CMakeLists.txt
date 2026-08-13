@@ -119,8 +119,6 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_scene_workspace_docking.cpp
     workspace/editor_workspace_persistence.h
     workspace/editor_workspace_persistence.cpp
-    workspace/editor_workspace_persistence_v1.h
-    workspace/editor_workspace_persistence_v1.cpp
     workbench/editor_workbench.h
     workbench/editor_workbench.cpp
     workbench/command/editor_command_router.h
