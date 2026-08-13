@@ -241,8 +241,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     DUCT_TRY_ASSIGN(const auto stableId, desc.docking->HostStableId(region));
     DUCT_TRY_ASSIGN(const auto topology, desc.docking->Topology(region));
     DUCT_TRY_ASSIGN(const auto revision, desc.docking->TopologyRevision(region));
-    DUCT_TRY_ASSIGN(const auto capabilities, desc.docking->Capabilities(region));
-    DUCT_TRY_ASSIGN(const auto splitResize, desc.docking->SplitResizePolicy(region));
     DUCT_TRY(dgui::SetCursorScreenPosition(desc.frame->Context(), rect.min));
     DUCT_TRY_ASSIGN(auto host,
                     desc.docking->Runtime().BeginHost(
@@ -251,8 +249,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
                                                 .size = {.x = rect.Width(), .y = rect.Height()},
                                                 .topology = topology.get(),
                                                 .tabFont = desc.typography->body,
-                                                .capabilities = capabilities,
-                                                .splitResize = splitResize,
                                                 .topologyRevision = revision,
                                                 .initializeNativeTopology = true,
                                                 .captureTopology = true}));
@@ -318,39 +314,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         }
     }
 
-    if (region == EditorDockRegion::Panels && desc.interactionEnabled) {
-        DUCT_TRY_ASSIGN(auto constrainedDrop,
-                        desc.docking->Runtime().SubmitConstrainedDropTargets(
-                            desc.frame->Context(),
-                            {.host = hostId, .splitAxis = dgui::DguiDockSplitAxis::Vertical}));
-        if (constrainedDrop.delivery.has_value()) {
-            const auto source = std::ranges::find_if(panes, [&](const auto& paneRef) {
-                return paneRef.get().dockPane == constrainedDrop.delivery->sourcePane;
-            });
-            const auto target = std::ranges::find_if(panes, [&](const auto& paneRef) {
-                return paneRef.get().dockPane == constrainedDrop.delivery->targetPane;
-            });
-            if (source == panes.end() || target == panes.end()) {
-                return InvalidState<void>(
-                    "Constrained dock delivery lost its Scene Panel instance mapping");
-            }
-            EditorPaneDockPlacement placement = EditorPaneDockPlacement::SplitBefore;
-            switch (constrainedDrop.delivery->placement) {
-            case dgui::DguiDockDropPlacement::SplitBefore:
-                placement = EditorPaneDockPlacement::SplitBefore;
-                break;
-            case dgui::DguiDockDropPlacement::SplitAfter:
-                placement = EditorPaneDockPlacement::SplitAfter;
-                break;
-            }
-            result.paneDockIntent = EditorPaneDockIntent{
-                .source = source->get().id,
-                .target = target->get().id,
-                .placement = placement,
-            };
-        }
-    }
-
     if (region == EditorDockRegion::Utilities) {
         DUCT_TRY(DrawUtilityAccessory(desc, result.shellState, hostId, result));
     }
@@ -368,10 +331,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         }
         leaf->activeTab = *requestedUtilityTab;
     }
-    const auto observationPhase =
-        desc.input.primaryPointerDown       ? EditorDockObservationPhase::Dragging
-        : desc.input.primaryPointerReleased ? EditorDockObservationPhase::ReleasePending
-                                            : EditorDockObservationPhase::Settled;
     if (pendingFocusObservation.has_value()) {
         const bool activeTab = std::ranges::any_of(observed.nodes, [&](const auto& node) {
             const auto* leaf = std::get_if<dgui::DguiDockLeafNode>(&node.content);
@@ -386,10 +345,8 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
             .activeTab = activeTab,
         };
     }
-    result.observedTopologies.push_back(
-        {.region = region, .topology = std::move(observed), .phase = observationPhase});
-    result.materializedRegions.push_back(
-        {.region = region, .topologyRevision = revision, .phase = observationPhase});
+    result.observedTopologies.push_back({.region = region, .topology = std::move(observed)});
+    result.materializedRegions.push_back({.region = region, .topologyRevision = revision});
     DUCT_TRY_ASSIGN(auto events, desc.docking->Runtime().ConsumeTopologyEvents(hostId));
     static_cast<void>(events);
     return Result<void>::Ok();

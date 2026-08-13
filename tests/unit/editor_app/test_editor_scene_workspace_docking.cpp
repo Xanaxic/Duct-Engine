@@ -104,18 +104,6 @@ auto ActiveTab(const duct::dgui::DguiDockTopologySnapshot& topology,
     });
 }
 
-auto RawFloatingTopology(const duct::dgui::DguiDockTopologySnapshot& accepted,
-                         duct::dgui::DguiDockPaneId pane) -> duct::dgui::DguiDockTopologySnapshot {
-    auto removed = duct::dgui::RemoveDguiDockPane(accepted, pane);
-    EXPECT_TRUE(removed.IsOk()) << removed.GetError().Message();
-    auto floating = std::move(removed).Unwrap().next;
-    floating.panes.push_back(
-        {.id = pane, .semanticNode = std::nullopt, .docked = false, .rawFloating = true});
-    std::ranges::sort(floating.panes, {}, [](const auto& item) { return item.id.Value(); });
-    EXPECT_TRUE(duct::dgui::ValidateDguiDockTopology(floating).IsOk());
-    return floating;
-}
-
 TEST(EditorProductMainMenu, ProjectsCatalogNamesAndRuntimeOpenState) {
     auto docking = MakeDocking();
     Close(docking, EditorPaneKind::Hierarchy);
@@ -203,71 +191,7 @@ TEST(EditorSceneWorkspaceDocking, RequiredViewportCannotEnterHideVisibilityContr
     EXPECT_TRUE(viewport.Unwrap().get().open);
 }
 
-TEST(EditorSceneWorkspaceDocking, RegionCapabilitiesSeparateNativeExtractionFromFloatingPolicy) {
-    auto docking = MakeDocking();
-    const auto documents = docking.Capabilities(EditorDockRegion::Documents);
-    const auto panels = docking.Capabilities(EditorDockRegion::Panels);
-    const auto utilities = docking.Capabilities(EditorDockRegion::Utilities);
-    ASSERT_TRUE(documents.IsOk() && panels.IsOk() && utilities.IsOk());
-
-    EXPECT_TRUE(
-        duct::dgui::HasFlag(documents.Unwrap(), duct::dgui::DguiDockHostCapability::UserSplit));
-    EXPECT_TRUE(duct::dgui::HasFlag(documents.Unwrap(),
-                                    duct::dgui::DguiDockHostCapability::NativeTabExtraction));
-    EXPECT_FALSE(
-        duct::dgui::HasFlag(panels.Unwrap(), duct::dgui::DguiDockHostCapability::UserSplit));
-    EXPECT_TRUE(duct::dgui::HasFlag(panels.Unwrap(),
-                                    duct::dgui::DguiDockHostCapability::NativeTabExtraction));
-    EXPECT_EQ(utilities.Unwrap(), duct::dgui::DguiDockHostCapability::None);
-}
-
-TEST(EditorSceneWorkspaceDocking, PanelDockIntentProducesOnlyVerticalTwoLeafShapes) {
-    for (const auto placement :
-         {EditorPaneDockPlacement::SplitBefore, EditorPaneDockPlacement::SplitAfter}) {
-        SCOPED_TRACE(static_cast<int>(placement));
-        auto docking = MakeDocking();
-        const auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
-        const auto inspector = docking.Pane(EditorPaneKind::Inspector);
-        ASSERT_TRUE(hierarchy.IsOk() && inspector.IsOk());
-        const auto hierarchyId = hierarchy.Unwrap().get().id;
-        const auto hierarchyDockPane = hierarchy.Unwrap().get().dockPane;
-        const auto inspectorId = inspector.Unwrap().get().id;
-        const auto inspectorDockPane = inspector.Unwrap().get().dockPane;
-
-        const auto beforeRevision = docking.TopologyRevision(EditorDockRegion::Panels).Unwrap();
-        auto applied = docking.ApplyPaneDockIntent(
-            {.source = hierarchyId, .target = inspectorId, .placement = placement});
-        ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
-        EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Panels).Unwrap(), beforeRevision + 1U);
-
-        const auto topology = docking.Topology(EditorDockRegion::Panels).Unwrap().get();
-        ASSERT_TRUE(topology.root.has_value());
-        EXPECT_EQ(topology.panes.size(), 2U);
-        EXPECT_TRUE(std::ranges::all_of(topology.panes, [](const auto& pane) {
-            return pane.docked && !pane.rawFloating && pane.semanticNode.has_value();
-        }));
-        ASSERT_EQ(topology.nodes.size(), 3U);
-        const auto root = std::ranges::find(topology.nodes, *topology.root,
-                                            &duct::dgui::DguiDockSemanticNode::id);
-        ASSERT_NE(root, topology.nodes.end());
-        const auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&root->content);
-        ASSERT_NE(split, nullptr);
-        EXPECT_EQ(split->axis, duct::dgui::DguiDockSplitAxis::Vertical);
-        const auto expectedFirst = placement == EditorPaneDockPlacement::SplitBefore
-                                       ? hierarchyDockPane
-                                       : inspectorDockPane;
-        const auto first = std::ranges::find(topology.nodes, split->firstChild,
-                                             &duct::dgui::DguiDockSemanticNode::id);
-        ASSERT_NE(first, topology.nodes.end());
-        const auto* firstLeaf = std::get_if<duct::dgui::DguiDockLeafNode>(&first->content);
-        ASSERT_NE(firstLeaf, nullptr);
-        ASSERT_EQ(firstLeaf->tabs.size(), 1U);
-        EXPECT_EQ(firstLeaf->tabs.front(), expectedFirst);
-        EXPECT_EQ(docking.PendingPaneFocus(), hierarchyId);
-    }
-}
-
-TEST(EditorSceneWorkspaceDocking, NativeTabObservationCommitsDuringReleaseSettlement) {
+TEST(EditorSceneWorkspaceDocking, DockedTopologyObservationCommitsStablePaneState) {
     auto docking = MakeDocking();
     const auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
     const auto inspector = docking.Pane(EditorPaneKind::Inspector);
@@ -300,12 +224,7 @@ TEST(EditorSceneWorkspaceDocking, NativeTabObservationCommitsDuringReleaseSettle
     }
     ASSERT_TRUE(duct::dgui::ValidateDguiDockTopology(merged).IsOk());
 
-    const auto floating = RawFloatingTopology(accepted.Unwrap().get(), hierarchyDockPane);
-    auto observed = docking.ObserveTopology(EditorDockRegion::Panels, floating,
-                                            EditorDockObservationPhase::ReleasePending);
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    observed = docking.ObserveTopology(EditorDockRegion::Panels, merged,
-                                       EditorDockObservationPhase::Settled);
+    auto observed = docking.ObserveTopology(EditorDockRegion::Panels, merged);
     ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
 
     const auto committed = docking.Topology(EditorDockRegion::Panels);
@@ -316,161 +235,6 @@ TEST(EditorSceneWorkspaceDocking, NativeTabObservationCommitsDuringReleaseSettle
     ASSERT_NE(leaf, nullptr);
     EXPECT_EQ(leaf->tabs, (std::vector{inspectorDockPane, hierarchyDockPane}));
     EXPECT_EQ(leaf->activeTab, hierarchyDockPane);
-}
-
-TEST(EditorSceneWorkspaceDocking, PanelDockIntentRejectsCrossRegionWithoutMutation) {
-    auto docking = MakeDocking();
-    const auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
-    const auto viewport = docking.Pane(EditorPaneKind::SceneViewport);
-    ASSERT_TRUE(hierarchy.IsOk() && viewport.IsOk());
-    const auto beforeRevision = docking.TopologyRevision(EditorDockRegion::Panels).Unwrap();
-    const auto before = docking.Topology(EditorDockRegion::Panels).Unwrap().get();
-
-    auto applied = docking.ApplyPaneDockIntent({.source = hierarchy.Unwrap().get().id,
-                                                .target = viewport.Unwrap().get().id,
-                                                .placement = EditorPaneDockPlacement::SplitBefore});
-    EXPECT_TRUE(applied.IsErr());
-    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Panels).Unwrap(), beforeRevision);
-    const auto after = docking.Topology(EditorDockRegion::Panels).Unwrap().get();
-    EXPECT_EQ(after.root, before.root);
-    EXPECT_EQ(after.nodes.size(), before.nodes.size());
-    EXPECT_EQ(after.panes.size(), before.panes.size());
-}
-
-TEST(EditorSceneWorkspaceDocking, InvalidPanelSplitIsRejectedAndStableTopologyIsReplayed) {
-    auto docking = MakeDocking();
-    const auto beforeRevision = docking.TopologyRevision(EditorDockRegion::Panels).Unwrap();
-    const auto before = docking.Topology(EditorDockRegion::Panels).Unwrap().get();
-    auto invalid = before;
-    const auto root =
-        std::ranges::find(invalid.nodes, *invalid.root, &duct::dgui::DguiDockSemanticNode::id);
-    ASSERT_NE(root, invalid.nodes.end());
-    auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&root->content);
-    ASSERT_NE(split, nullptr);
-    split->axis = duct::dgui::DguiDockSplitAxis::Horizontal;
-    ASSERT_TRUE(duct::dgui::ValidateDguiDockTopology(invalid).IsOk());
-
-    auto observed = docking.ObserveTopology(EditorDockRegion::Panels, std::move(invalid),
-                                            EditorDockObservationPhase::Settled);
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Panels).Unwrap(), beforeRevision + 1U);
-    const auto after = docking.Topology(EditorDockRegion::Panels).Unwrap().get();
-    EXPECT_EQ(after.root, before.root);
-    EXPECT_EQ(after.nodes.size(), before.nodes.size());
-    EXPECT_EQ(after.panes.size(), before.panes.size());
-    const auto afterRoot =
-        std::ranges::find(after.nodes, *after.root, &duct::dgui::DguiDockSemanticNode::id);
-    ASSERT_NE(afterRoot, after.nodes.end());
-    const auto* afterSplit = std::get_if<duct::dgui::DguiDockSplitNode>(&afterRoot->content);
-    ASSERT_NE(afterSplit, nullptr);
-    EXPECT_EQ(afterSplit->axis, duct::dgui::DguiDockSplitAxis::Vertical);
-}
-
-TEST(EditorSceneWorkspaceDocking, PanelContainerIdentityCannotMasqueradeAsMergedLeaf) {
-    auto docking = MakeDocking();
-    const auto beforeRevision = docking.TopologyRevision(EditorDockRegion::Panels).Unwrap();
-    const auto before = docking.Topology(EditorDockRegion::Panels).Unwrap().get();
-    ASSERT_TRUE(before.root.has_value());
-
-    auto invalid = before;
-    std::vector<duct::dgui::DguiDockPaneId> tabs;
-    tabs.reserve(invalid.panes.size());
-    for (auto& pane : invalid.panes) {
-        tabs.push_back(pane.id);
-        pane.semanticNode = *invalid.root;
-        pane.docked = true;
-        pane.rawFloating = false;
-    }
-    invalid.nodes = {{
-        .id = *invalid.root,
-        .content =
-            duct::dgui::DguiDockLeafNode{
-                .tabs = tabs,
-                .activeTab = tabs.front(),
-            },
-    }};
-    ASSERT_TRUE(duct::dgui::ValidateDguiDockTopology(invalid).IsOk());
-
-    auto observed = docking.ObserveTopology(EditorDockRegion::Panels, std::move(invalid),
-                                            EditorDockObservationPhase::Settled);
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Panels).Unwrap(), beforeRevision + 1U);
-    const auto after = docking.Topology(EditorDockRegion::Panels).Unwrap().get();
-    EXPECT_EQ(after.root, before.root);
-    EXPECT_EQ(after.nodes.size(), before.nodes.size());
-    const auto afterRoot =
-        std::ranges::find(after.nodes, *after.root, &duct::dgui::DguiDockSemanticNode::id);
-    ASSERT_NE(afterRoot, after.nodes.end());
-    EXPECT_TRUE(std::holds_alternative<duct::dgui::DguiDockSplitNode>(afterRoot->content));
-}
-
-TEST(EditorSceneWorkspaceDocking, RawFloatingWaitsForNativeReleaseThenRollsBackAtomically) {
-    auto docking = MakeDocking();
-    const auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
-    ASSERT_TRUE(hierarchy.IsOk()) << hierarchy.GetError().Message();
-    const auto hierarchyDockPane = hierarchy.Unwrap().get().dockPane;
-    const auto accepted = docking.Topology(EditorDockRegion::Panels);
-    ASSERT_TRUE(accepted.IsOk()) << accepted.GetError().Message();
-    const auto acceptedRevision = docking.TopologyRevision(EditorDockRegion::Panels);
-    ASSERT_TRUE(acceptedRevision.IsOk()) << acceptedRevision.GetError().Message();
-    const auto floating = RawFloatingTopology(accepted.Unwrap().get(), hierarchyDockPane);
-
-    auto observed = docking.ObserveTopology(EditorDockRegion::Panels, floating,
-                                            EditorDockObservationPhase::Dragging);
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Panels).Unwrap(),
-              acceptedRevision.Unwrap());
-    EXPECT_TRUE(ActiveTab(docking.Topology(EditorDockRegion::Panels).Unwrap().get(),
-                          hierarchy.Unwrap().get().dockPane));
-
-    observed = docking.ObserveTopology(EditorDockRegion::Panels, floating,
-                                       EditorDockObservationPhase::ReleasePending);
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Panels).Unwrap(),
-              acceptedRevision.Unwrap());
-
-    observed = docking.ObserveTopology(EditorDockRegion::Panels, floating,
-                                       EditorDockObservationPhase::Settled);
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Panels).Unwrap(),
-              acceptedRevision.Unwrap());
-
-    observed = docking.ObserveTopology(EditorDockRegion::Panels, floating,
-                                       EditorDockObservationPhase::Settled);
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Panels).Unwrap(),
-              acceptedRevision.Unwrap() + 1U);
-    EXPECT_TRUE(ActiveTab(docking.Topology(EditorDockRegion::Panels).Unwrap().get(),
-                          hierarchy.Unwrap().get().dockPane));
-}
-
-TEST(EditorSceneWorkspaceDocking, LegalDockCommitWinsDuringNativeReleaseSettlement) {
-    auto docking = MakeDocking();
-    const auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
-    ASSERT_TRUE(hierarchy.IsOk()) << hierarchy.GetError().Message();
-    const auto hierarchyDockPane = hierarchy.Unwrap().get().dockPane;
-    const auto accepted = docking.Topology(EditorDockRegion::Panels);
-    ASSERT_TRUE(accepted.IsOk()) << accepted.GetError().Message();
-    const auto acceptedRevision = docking.TopologyRevision(EditorDockRegion::Panels);
-    ASSERT_TRUE(acceptedRevision.IsOk()) << acceptedRevision.GetError().Message();
-    const auto floating = RawFloatingTopology(accepted.Unwrap().get(), hierarchyDockPane);
-
-    auto observed = docking.ObserveTopology(EditorDockRegion::Panels, floating,
-                                            EditorDockObservationPhase::ReleasePending);
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    observed = docking.ObserveTopology(EditorDockRegion::Panels, accepted.Unwrap().get(),
-                                       EditorDockObservationPhase::Settled);
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-
-    EXPECT_EQ(docking.TopologyRevision(EditorDockRegion::Panels).Unwrap(),
-              acceptedRevision.Unwrap());
-    const auto settled = docking.Topology(EditorDockRegion::Panels);
-    ASSERT_TRUE(settled.IsOk()) << settled.GetError().Message();
-    const auto settledPane = std::ranges::find(settled.Unwrap().get().panes, hierarchyDockPane,
-                                               &duct::dgui::DguiDockPaneTopology::id);
-    ASSERT_NE(settledPane, settled.Unwrap().get().panes.end());
-    EXPECT_TRUE(settledPane->docked);
-    EXPECT_FALSE(settledPane->rawFloating);
 }
 
 TEST(EditorSceneWorkspaceDocking, ShowOpenPaneActivatesAndIsOtherwiseIdempotent) {
@@ -531,8 +295,7 @@ TEST(EditorSceneWorkspaceDocking, MaterializationEvidenceCannotBypassAcceptedNat
     ASSERT_TRUE(revision.IsOk()) << revision.GetError().Message();
     const std::array materialized = {
         EditorDockRegionMaterialization{.region = EditorDockRegion::Panels,
-                                        .topologyRevision = revision.Unwrap(),
-                                        .phase = EditorDockObservationPhase::Settled},
+                                        .topologyRevision = revision.Unwrap()},
     };
     ASSERT_TRUE(docking.FinalizeFrameMaterialization(materialized).IsOk());
 
@@ -575,10 +338,7 @@ TEST(EditorSceneWorkspaceDocking, ClosedPanelRestoresBesideSiblingWithRemembered
     auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&root->content);
     ASSERT_NE(split, nullptr);
     split->splitRatio = 0.63F;
-    ASSERT_TRUE(docking
-                    .ObserveTopology(EditorDockRegion::Panels, std::move(arranged),
-                                     EditorDockObservationPhase::Settled)
-                    .IsOk());
+    ASSERT_TRUE(docking.ObserveTopology(EditorDockRegion::Panels, std::move(arranged)).IsOk());
     Close(docking, EditorPaneKind::Hierarchy);
 
     auto shown = docking.ShowPane(instance);
@@ -611,10 +371,7 @@ TEST(EditorSceneWorkspaceDocking, ClosedLowerPanelRestoresAfterSiblingWithRememb
     auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&root->content);
     ASSERT_NE(split, nullptr);
     split->splitRatio = 0.63F;
-    ASSERT_TRUE(docking
-                    .ObserveTopology(EditorDockRegion::Panels, std::move(arranged),
-                                     EditorDockObservationPhase::Settled)
-                    .IsOk());
+    ASSERT_TRUE(docking.ObserveTopology(EditorDockRegion::Panels, std::move(arranged)).IsOk());
     Close(docking, EditorPaneKind::Inspector);
 
     auto shown = docking.ShowPane(instance);

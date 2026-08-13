@@ -46,11 +46,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `DguiRuntime` 在首个 frame 为当前 lifecycle 分配进程内单调且不回绕的 generation，`Reset()`
   使该 generation 失效。generation 空间耗尽返回 `PoolExhausted`，禁止以 native context 地址作为
   lifecycle identity，因为 allocator 可以在 backend rebuild 后复用同一地址。
-- `DguiDockspaceHandle` 是当前 DGUI generation 与 host frame 内的 opaque capability。
-  `ApplyBuiltInLayout` / `ResetLayout` 必须同时接收活动 `DguiContext`，并校验 runtime generation、
-  host frame serial 与 native context；旧 generation、旧 frame 或其他 context 的 handle 必须显式
-  返回 `InvalidData`。pending native dock layout 也绑定同一 runtime generation，不能泄漏到重建后的
-  context。
+- `DguiDockRuntime` 以 opaque host/pane/node identity 管理当前 frame 的 docking lifecycle，并在
+  transaction copy 上校验 topology 后提交；它不拥有产品 pane identity、workspace region policy 或
+  `workspace_layout.duct` 持久化。
 - `DguiWindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
   behavior（包括无导航的全屏 custom-chrome root）以 Duct-owned descriptor 表达；普通 Popup
   同样通过 descriptor 明确 no-move/no-title/no-saved-state 等 host 行为，不由产品层传 native flags。
@@ -125,10 +123,6 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - host/pane RAII scope 和 pane content rect；
 - `DguiDockHostDesc::capabilities` 分离 `UserSplit` 与 `NativeTabExtraction`。后者只表示 native tab 可暂时
   离开当前 node，不表示产品接受永久浮动。每个 typed host 仍以独立 native window class 隔离；
-- 对不允许 native free split、但仍需有限重组的 host，`SubmitConstrainedDropTargets()` 在 DGUI private
-  implementation 内把 native window payload 映射成 Duct-owned pane identity，只返回 `SplitBefore /
-  SplitAfter` typed intent。Tab regroup 继续使用 Dear ImGui 原生 tab-bar docking，不经过 constrained intent。
-  两条路径都不把 payload 或 `ImGui*` 类型暴露到产品层；
 - `DguiDockHostDesc::splitResize` 是窄的 native child-splitter 交互下限：以 logical px 输入并只在用户实时
   拖动 splitter 时投影到 native style。它不是 pane catalog minimum、outer-region constraint 或持久化
   topology 规则；host 被窗口缩放到不足空间时允许合法欠尺寸。Panels/Utilities 等外部尺寸仍由产品 shell
@@ -161,10 +155,6 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - capture 以 pane 所属 native tree 的 root 是否仍为当前 typed host 判定 dock membership；抽出的 loose
   window 或 detached native dock-node root 统一报告为 `rawFloating`。DGUI 不决定该状态能否提交，也不在
   当前路径创建 Tool Host；
-- 上/下两个 constrained target 复用 native docking preview 的颜色、边框、圆角和密度；Tab preview 与
-  delivery 仍由 Dear ImGui 原生 tab bar 拥有。target interaction identity 由 typed host 与 target pane
-  构成，不依赖可被 native merge/collapse 回收的 dock-node ID。Duct 不复制 Dear ImGui docking state
-  machine。
 
 Host/pane scope 的显式 `End()` 保持严格且可失败；析构与 move-overwrite 只执行 no-throw rollback，关闭
 native/semantic scope 并把 cleanup contract failure 延迟到下一次 `BeginHost` 显式返回。RAII cleanup
@@ -180,10 +170,9 @@ domain action。
 canonicalize，并以产品 semantic preset 的 persistent 声明为准，不能依赖 undocumented native cleanup。
 产品 shell 的固定种子 property 门以
 4,096 组 host extent/UI Scale/shell state 验证有限、非负、无重叠 geometry；DGUI 不复制该 outer-layout
-公式。另有 native docking 回归门通过 ImGui 的真实 drag payload 证明 constrained 上/下 delivery 不会
-排入 native split request，并覆盖 native tab-bar 双向 extraction/regroup 后目标 leaf identity、same-host
-split、canonical rematerialization、redock、cross-host reject
-与 100/125/150% logical splitter floor；测试不得用直接改 semantic snapshot 代替用户操作。
+公式。native docking 回归门通过 ImGui 的真实 drag payload 覆盖 native tab-bar 双向
+extraction/regroup 后目标 leaf identity、same-host split、canonical rematerialization、redock、
+cross-host reject 与 100/125/150% logical splitter floor；测试不得用直接改 semantic snapshot 代替用户操作。
 
 ## Native host 依赖账
 

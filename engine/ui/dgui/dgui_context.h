@@ -13,7 +13,6 @@ namespace duct::dgui {
 class DguiRuntime;
 class DguiContext;
 class DguiChildScope;
-class DguiDockLayoutService;
 class DguiDockRuntime;
 enum class DguiSemanticTargetKind : std::uint8_t;
 
@@ -101,7 +100,6 @@ class DguiContext final {
                                          const ui_runtime::UiDrawContext&) -> Result<DguiContext>;
     friend class DguiFrame;
     friend class DguiChildScope;
-    friend class DguiDockLayoutService;
     friend class DguiDockRuntime;
     friend auto detail::RecordWidgetSemanticTarget(const DguiContext&, std::string_view, DguiRect)
         -> Result<void>;

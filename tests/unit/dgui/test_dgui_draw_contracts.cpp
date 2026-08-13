@@ -2,7 +2,6 @@
 
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
-#include "engine/ui/dgui/dgui_dock_layout_service.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -446,48 +445,6 @@ TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
-}
-
-TEST(DguiDockLayout, DockspaceRequiresStableIdentityAndPositiveSize) {
-    duct::dgui::DguiDockLayoutService service;
-    auto emptyId = service.BeginDockspace(
-        duct::dgui::DguiFrame{}.Context(),
-        duct::dgui::DguiDockspaceDesc{.stableId = "", .size = {.x = 100.0F, .y = 100.0F}});
-    ASSERT_TRUE(emptyId.IsErr());
-    EXPECT_EQ(emptyId.GetError().Code(), duct::ErrorCode::InvalidData);
-
-    auto invalidSize =
-        service.BeginDockspace(duct::dgui::DguiFrame{}.Context(),
-                               duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.dockspace",
-                                                             .size = {.x = 0.0F, .y = 100.0F}});
-    ASSERT_TRUE(invalidSize.IsErr());
-    EXPECT_EQ(invalidSize.GetError().Code(), duct::ErrorCode::InvalidData);
-}
-
-TEST(DguiDockLayout, DockspaceReturnsOpaqueHandleInsideActiveWindow) {
-    ImGuiContextGuard guard;
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-    duct::dgui::DguiRuntime runtime;
-    duct::ui_theme::UiThemeRuntimeStore theme;
-    duct::ui_runtime::UiIconRegistry icons;
-    duct::ui_runtime::UiTexturePolicy texturePolicy;
-    auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
-
-    BeginTestWindow();
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-    auto frame = std::move(frameResult).Unwrap();
-    duct::dgui::DguiDockLayoutService service;
-    auto result = service.BeginDockspace(
-        frame.Context(), duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.dockspace",
-                                                       .size = {.x = 128.0F, .y = 96.0F}});
-    auto aborted = frame.Abort();
-    EndTestWindow();
-
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
-    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    EXPECT_TRUE(result.Unwrap().IsValid());
 }
 
 TEST(DguiDrawContracts, MeasureTextUsesRequestedFontRoleSize) {

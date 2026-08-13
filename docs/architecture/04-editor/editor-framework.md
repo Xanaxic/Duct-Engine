@@ -19,29 +19,21 @@ standards:
 
 ## 职责
 
-跨领域 editor foundation：shell、viewport panel、reflection/edit context、selection、
-command stack，以及 panel/menu/command registries。它持有每帧 borrowed `EditorServices`，
+跨领域 editor foundation：reflection/edit context、selection、command/document/input state、
+native chrome coordination，以及 menu/command registries。它持有每帧 borrowed `EditorServices`，
 但不拥有 Application、backend、native context 或产品 workflow state。
 
 ## UI 边界
 
-- `EditorServices::dguiFrame` 是 panel/shell 绘制的必需 owner；没有 active DGUI frame 直接返回
-  `Err`。
-- `EditorShell` 通过 `DguiWindowScope`、DGUI dockspace owner 和 editor widgets 组织 workspace
-  chrome、panel registry 和 layout；不包含 `<imgui.h>`，不链接 native UI target。
-- `ViewportPanel` 接收 `ui_runtime::UiTextureHandle`，用 DGUI canvas 绘制 viewport texture，
-  反馈 content rect/size 给 render path；不暴露 raw `ImTextureID`。
-- `EditorPanelContext` 只传 Duct-owned texture handle、service bag 和 viewport flags；旧
-  `EditorTextureId` raw seam 已删除。
-- layout manager 只读写 Duct-owned versioned layout blob 和路径，不调用 native DockBuilder/ini
-  API。旧无版本/native layout 文件不会被迁移或覆盖；Load 只返回 explicit recovery report，
-  用户后续显式 Save 才写入新格式。built-in layout descriptor 必须透传当前活动
-  `DguiContext`，由 DGUI 验证 dockspace capability 的 generation 与 frame 归属；framework 不自行
-  推断 native context identity。
+- `EditorServices::dguiFrame` 是 command/menu projection 的 active frame borrow；需要绘制的调用者
+  在缺少 active DGUI frame 时返回 `Err`。
+- framework 不定义 pane、dock topology 或 workspace persistence。正式 pane composition、布局事务与
+  `workspace_layout.duct` 持久化由 app-private product workspace owner 管理；DGUI 只提供底层 runtime。
+- `EditorChromeController` 只协调 Duct-owned chrome geometry 与平台命令，不拥有 workspace layout。
 
 ## 服务与状态
 
-`EditorServices` 借用 theme/runtime、reflection、edit context、registries、layout、input、tools、
+`EditorServices` 借用 theme/runtime、reflection、edit context、menu/command registries、input、tools、
 documents、project session 和 owner window。panel/widget 只返回本帧 `Result`/interaction，
 命令执行、dirty state、native dialog 和持久化仍由 editor-app/document owners 管理。
 
@@ -57,6 +49,6 @@ controls 提交到 document command stack；不把旧 native implementation 搬�
 
 ## 验证
 
-framework unit tests 只验证 registry/command/reflection/layout/error contracts；native UI
+framework unit tests 只验证 command/reflection/input/settings/error contracts；native UI
 behavior 由 DGUI tests、editor app smoke、正式产品交互 gate 和人工视觉验收验证。历史 fake preview
 图片不定义 framework 行为。production framework 目录的 include/call scan 必须没有 ImGui native access。

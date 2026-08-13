@@ -72,7 +72,6 @@ struct EditorSceneWorkspaceCompositionDesc {
 struct EditorObservedRegionTopology {
     EditorDockRegion region = EditorDockRegion::Documents;
     dgui::DguiDockTopologySnapshot topology{};
-    EditorDockObservationPhase phase = EditorDockObservationPhase::Settled;
 };
 
 struct EditorSceneWorkspaceCompositionResult {
@@ -85,7 +84,6 @@ struct EditorSceneWorkspaceCompositionResult {
     std::vector<EditorConsoleIntent> consoleIntents{};
     std::vector<EditorObservedRegionTopology> observedTopologies{};
     std::vector<EditorDockRegionMaterialization> materializedRegions{};
-    std::optional<EditorPaneDockIntent> paneDockIntent{};
     std::optional<EditorPaneInstanceId> closeRequested{};
     std::optional<EditorPaneFocusObservation> focusObservation{};
     EditorWorkspaceShellState shellState{};

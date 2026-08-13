@@ -3,8 +3,6 @@
 #include "engine/core/error/error_code.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
-#include "engine/ui/editor_framework/viewport_panel.h"
-
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -83,21 +81,6 @@ auto EditorViewportController::SubmitSceneCameraView(
 void EditorViewportController::BeginViewportLayoutFrame() noexcept {
     currentFrameRenderSize_.reset();
     currentPane_.reset();
-}
-
-void EditorViewportController::ObserveViewportPanelSize(
-    const editor_framework::ViewportPanel* viewportPanel) noexcept {
-    if (viewportPanel == nullptr) {
-        return;
-    }
-    const std::uint32_t panelW = viewportPanel->ContentWidth();
-    const std::uint32_t panelH = viewportPanel->ContentHeight();
-    if (panelW == 0 || panelH == 0) {
-        return;
-    }
-
-    currentFrameRenderSize_ = EditorViewportSize{.width = panelW, .height = panelH};
-    lastValidCameraSize_ = currentFrameRenderSize_;
 }
 
 auto EditorViewportController::ObserveViewportPane(EditorPaneInstanceId pane,

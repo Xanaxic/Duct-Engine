@@ -1,8 +1,6 @@
 add_library(duct_editor_framework STATIC
     editor_framework.h
     editor_framework.cpp
-    viewport_panel.h
-    viewport_panel.cpp
     editor_reflection_context.h
     editor_reflection_context.cpp
     reflected_property_writeback.h
@@ -19,18 +17,12 @@ add_library(duct_editor_framework STATIC
     editor_command_stack.h
     editor_command_stack.cpp
     editor_services.h
-    editor_shell.h
-    editor_shell.cpp
     editor_chrome_controller.h
     editor_chrome_controller.cpp
-    editor_panel_registry.h
-    editor_panel_registry.cpp
     editor_command_registry.h
     editor_command_registry.cpp
     editor_menu_registry.h
     editor_menu_registry.cpp
-    editor_layout_manager.h
-    editor_layout_manager.cpp
     editor_input_chord.h
     editor_input_chord.cpp
     editor_action_registry.h
@@ -79,8 +71,6 @@ duct_target_precompiled_headers(duct_editor_framework)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_framework.h
     editor_framework.cpp
-    viewport_panel.h
-    viewport_panel.cpp
     editor_reflection_context.h
     editor_reflection_context.cpp
     reflected_property_writeback.h
@@ -97,18 +87,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_command_stack.h
     editor_command_stack.cpp
     editor_services.h
-    editor_shell.h
-    editor_shell.cpp
     editor_chrome_controller.h
     editor_chrome_controller.cpp
-    editor_panel_registry.h
-    editor_panel_registry.cpp
     editor_command_registry.h
     editor_command_registry.cpp
     editor_menu_registry.h
     editor_menu_registry.cpp
-    editor_layout_manager.h
-    editor_layout_manager.cpp
     editor_input_chord.h
     editor_input_chord.cpp
     editor_action_registry.h

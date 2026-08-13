@@ -1583,7 +1583,7 @@ System 耗时采集:
 调试面板注册:
   - 面板在 DebugMenu 中列出: Window → Debug → [ECS Browser | Component Inspector | ...]
   - 面板可停靠到 DockSpace 任意位置
-  - 面板位置和大小通过 ImGui Docking 持久化（layout.ini）
+  - 面板位置和大小由产品 Workspace owner 持久化到 versioned `workspace_layout.duct`
   - 面板可在 Play Mode 和 Pause Mode 中使用
   - 面板在 Release 构建中不存在（通过 #ifdef 条件编译）
 

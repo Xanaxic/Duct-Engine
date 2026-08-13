@@ -120,16 +120,10 @@ Idle -> Collecting -> Finalized -> Committed
 
 ## 默认 Scene topology 与折叠规则
 
-Scene 使用三个互不兼容的 typed dock host：Documents、Panels、Utilities。Documents 保留 persistent
-document leaf；Panels preset 为 Hierarchy/Inspector 上下 stack；Utilities preset 为
-Asset Browser/Console/Output Log tab well。DGUI host class 阻止 pane 进入其他 region。Documents 保留 native
-user split；Panels 允许 native tab extraction，但关闭 native free split：Tab regroup 使用 Dear ImGui 原生
-tab bar，只额外投影上方/下方两个受约束目标；Utilities 禁止 extraction 与 user split，只保留同一 tab well
-内 reorder。Panels 上/下 delivery 由 composition 转成 `EditorPaneDockIntent`，native Tab 通过 topology
-observation 提交；`EditorSceneWorkspaceDocking` 在 transaction copy 上归约、验证并提交，不接受横向、递归
-或额外 leaf 组合。DGUI 对 settled capture 删除普通空 leaf、递归收折单 child split，并在下一帧从产品已接受
-topology rematerialize native tree；关闭 region 内最后一个 pane 后 region 外部尺寸归零，但 shell 保留
-remembered extent。
+Scene 当前默认构图使用 Documents、Panels、Utilities 三个 typed host；Documents 保留 persistent document
+leaf，Panels preset 为 Hierarchy/Inspector 上下 stack，Utilities preset 为 Asset Browser/Console/Output Log
+tab well。当前产品构图不给这些 host 开放用户 split 或 tab extraction；host 只负责投影默认 topology、活动
+tab 与 pane 内容。关闭 region 内最后一个 pane 后 region 外部尺寸归零，shell 保留 remembered extent。
 
 outer layout 由 `ResolveEditorWorkspaceShellLayout` 以 total geometry 求解，不读取 pane minimum/maximum：
 
@@ -164,15 +158,6 @@ native blob 不得重新进入持久化。
 ShowPane 产生的 focus 请求保持 pending，直到 finalized composition 观察到对应 native pane 已 focused，
 或 settled native topology 已把它确认为 active tab；仅仅向 DGUI 提交 `requestFocus` 不能算成功确认。
 未物化、切换中的 region 不会伪造确认，下一帧继续重试同一稳定 pane instance。
-
-Documents/Panels 的 native drag 可短暂产生 `rawFloating`，但 built-in pane 不得以该状态进入产品
-topology。`EditorSceneWorkspaceDocking` 在 dragging、release frame 以及紧随其后的一个 native settlement
-frame 保留最后一份 accepted topology；Panels 上/下 constrained delivery 替换本帧 observation，并在
-finalized action 中原子提交；native Tab 结果通过 settled topology observation 提交。若 settlement 后仍是
-raw floating，owner 只提升对应 region 的 topology revision，使下一帧
-重放最后一份 accepted topology；若 native capture 产生不在受约束集合内的 Panels topology，也走同一稳定
-replay 路径并写 warning diagnostic。
-该回滚不修改 pane identity、region、return anchor 或持久化状态，也不触发整帧 UI recovery。
 
 ## 视觉合同
 
@@ -218,8 +203,8 @@ node；无 sibling 的旧 anchor 清除并记录 diagnostic。host 边界未变�
 - `EditorWorkTrayRegionSurface`；
 - preview-only session/runtime route 与 Editor preview capture harness。
 
-默认 Editor 已走 `EditorWorkbench -> EditorProductSurface`；legacy `EditorShell` 仍编译供清理前兼容测试，
-但不得重新接回产品绘制入口。Project Manager 自己的受控 visual fixture 只验证 Project Manager 正式
+默认 Editor 走 `EditorWorkbench -> EditorProductSurface`；旧 shell、panel registry 和 layout manager
+已从产品源码与构建图删除。Project Manager 自己的受控 visual fixture 只验证 Project Manager 正式
 surface，不是 Editor preview，也不能托管 Editor workspace。
 
 ## 验证

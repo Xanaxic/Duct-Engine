@@ -6,7 +6,6 @@
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
-#include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
@@ -60,11 +59,6 @@ auto EditorCommandRouter::Validate() const -> Result<void> {
     if (desc_.documents == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorCommandRouter: document controller is required",
-                                 duct::ErrorSubsystem::Editor);
-    }
-    if (desc_.layout == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRouter: layout manager is required",
                                  duct::ErrorSubsystem::Editor);
     }
     if (desc_.tools == nullptr) {
@@ -181,18 +175,6 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
         return Result<void>::Err(std::move(redo).TakeError());
     }
 
-    auto resetLayout = registerCommand(
-        editor_framework::EditorCommandDesc{.stableName = "duct.command.view.reset_layout",
-                                            .displayName = "Reset Layout",
-                                            .defaultActionName = ""},
-        std::make_unique<LambdaCommandHandler>(
-            [this](editor_framework::EditorCommandInvokeContext&) {
-                return desc_.layout->ResetToBuiltInDefault();
-            }));
-    if (resetLayout.IsErr()) {
-        return Result<void>::Err(std::move(resetLayout).TakeError());
-    }
-
     const auto registerToolCommand =
         [&](std::string_view stableName, std::string_view displayName, std::string_view actionName,
             std::string_view toolName) -> Result<editor_framework::EditorCommandId> {
@@ -269,15 +251,6 @@ auto EditorCommandRouter::RegisterBuiltinCommandsAndMenus() -> Result<void> {
                                                  .label = "Redo",
                                                  .shortcut = "Ctrl+Y",
                                                  .order = 20});
-        result.IsErr()) {
-        return result;
-    }
-    if (auto result = desc_.menus->RegisterMenuItem(
-            editor_framework::EditorMenuItemDesc{.command = resetLayout.Unwrap(),
-                                                 .path = "View/Reset Layout",
-                                                 .label = "Reset Layout",
-                                                 .shortcut = "",
-                                                 .order = 10});
         result.IsErr()) {
         return result;
     }

@@ -58,9 +58,8 @@ NATIVE_UI_ALLOWED_PREFIXES = (
     "tests/unit/dgui/",
     "tests/unit/imgui_backend/",
     # These tests deliberately drive real ImGui input to verify public DGUI
-    # widgets/panels; production code remains forbidden from doing so.
+    # widgets; production code remains forbidden from doing so.
     "tests/unit/editor_widgets/",
-    "tests/unit/editor_panels/",
 )
 
 NATIVE_UI_ALLOWED_PATHS = {
@@ -149,7 +148,6 @@ BACKEND_FRAME_API_ALLOWED_PATHS = {
 
 BACKEND_FRAME_API_SCAN_PREFIXES = (
     "engine/ui/editor_framework/",
-    "engine/ui/editor_panels/",
     "engine/ui/editor_surfaces/",
     "engine/ui/editor_tools/",
     "engine/ui/editor_widgets/",
@@ -169,7 +167,6 @@ LOW_LEVEL_DGUI_HELPER_PATTERNS = (
 
 LOW_LEVEL_DGUI_HELPER_SCAN_PREFIXES = (
     "engine/ui/editor_framework/",
-    "engine/ui/editor_panels/",
     "engine/ui/editor_surfaces/",
     "engine/ui/editor_tools/",
     "engine/ui/editor_widgets/",
@@ -316,14 +313,6 @@ APP_OWNED_PM_MOCK_TOKENS = (
     "project_manager/mock",
     "project_manager/preview",
 )
-R9_LEGACY_SYMBOL_RULES = {
-    "engine/ui/editor_panels/inspector_panel.h": ("Draw(editor_framework::EditContext",),
-    "engine/ui/editor_panels/inspector_panel.cpp": ("InspectorPanel::Draw(editor_framework::EditContext",),
-    "engine/ui/editor_panels/hierarchy_panel.h": ("Draw(editor_framework::EditContext",),
-    "engine/ui/editor_panels/hierarchy_panel.cpp": ("HierarchyPanel::Draw(editor_framework::EditContext",),
-    "engine/ui/editor_framework/viewport_panel.h": ("Draw(ui_runtime::UiTextureHandle", "MouseInside("),
-    "engine/ui/editor_framework/viewport_panel.cpp": ("ViewportPanel::Draw(ui_runtime::UiTextureHandle",),
-}
 RENDER_PATH_IMPLEMENTATION_PATHS = {
     "editor-app/app/render/editor_render_path.cpp",
     "editor-app/app/render/editor_render_path.h",
@@ -347,7 +336,6 @@ PRODUCT_FONT_RESOLUTION_SCAN_PREFIXES = (
     "editor-app/app/product/",
     "editor-app/app/workbench/",
     "editor-app/app/manager/",
-    "engine/ui/editor_panels/",
     "engine/ui/editor_surfaces/",
     "engine/ui/editor_widgets/",
 )
@@ -356,7 +344,6 @@ UPPER_UI_FRAMEBUFFER_SCALE_SCAN_PREFIXES = (
     "editor-app/app/product/",
     "editor-app/app/manager/",
     "editor-app/app/workbench/",
-    "engine/ui/editor_panels/",
     "engine/ui/editor_surfaces/",
     "engine/ui/editor_widgets/",
 )
@@ -781,17 +768,6 @@ def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
                         line_no,
                         line.strip(),
                         "render paths must delegate backend and finalized-frame ownership to EditorProductUiHost",
-                    )
-                )
-
-        for legacy_symbol in R9_LEGACY_SYMBOL_RULES.get(rel, ()):
-            if legacy_symbol in line:
-                violations.append(
-                    Violation(
-                        rel,
-                        line_no,
-                        legacy_symbol,
-                        "UI migration compatibility overloads must not be reintroduced",
                     )
                 )
 

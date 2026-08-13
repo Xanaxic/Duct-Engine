@@ -4,7 +4,6 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/core/log/log.h"
 
 #include <algorithm>
 #include <array>
@@ -16,9 +15,6 @@
 namespace duct::editor {
 
 namespace {
-
-constexpr log::Category kLogCategory{"EditorSceneWorkspaceDocking"};
-constexpr float kPanelMinimumPaneExtentLogical = 120.0F;
 
 template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
@@ -132,89 +128,6 @@ InsertPaneAtReturnAnchor(dgui::DguiDockTopologySnapshot topology, const EditorPa
 
 [[nodiscard]] auto ClonePaneRuntime(const EditorPaneRuntime& source) -> Result<EditorPaneRuntime> {
     return EditorPaneRuntime::Create(source.Catalog(), source.State());
-}
-
-[[nodiscard]] constexpr auto IsValid(EditorPaneDockPlacement placement) noexcept -> bool {
-    return placement >= EditorPaneDockPlacement::SplitBefore &&
-           placement <= EditorPaneDockPlacement::SplitAfter;
-}
-
-[[nodiscard]] auto
-ValidateConstrainedScenePanelsTopology(const dgui::DguiDockTopologySnapshot& topology)
-    -> Result<void> {
-    if (!topology.root.has_value() || topology.panes.empty() || topology.panes.size() > 2U ||
-        std::ranges::any_of(topology.panes, [](const auto& pane) {
-            return !pane.docked || pane.rawFloating || !pane.semanticNode.has_value();
-        })) {
-        return InvalidState<void>(
-            "Scene Panels topology requires one or two docked pane instances");
-    }
-
-    if (topology.nodes.size() == 1U) {
-        const auto& node = topology.nodes.front();
-        const auto* leaf = std::get_if<dgui::DguiDockLeafNode>(&node.content);
-        const bool knownLeaf =
-            node.id == scene_preset_nodes::Hierarchy || node.id == scene_preset_nodes::Inspector;
-        if (!knownLeaf || topology.root != node.id || leaf == nullptr ||
-            leaf->tabs.size() != topology.panes.size()) {
-            return InvalidState<void>(
-                "Scene Panels tab topology must use one deterministic Panel leaf");
-        }
-        return Result<void>::Ok();
-    }
-
-    if (topology.nodes.size() != 3U || topology.panes.size() != 2U ||
-        topology.root != scene_preset_nodes::Panels) {
-        return InvalidState<void>(
-            "Scene Panels split topology must contain one root and two leaves");
-    }
-    const auto* rootNode = FindNode(topology, scene_preset_nodes::Panels);
-    const auto* split =
-        rootNode != nullptr ? std::get_if<dgui::DguiDockSplitNode>(&rootNode->content) : nullptr;
-    if (split == nullptr || split->axis != dgui::DguiDockSplitAxis::Vertical ||
-        split->firstChild == split->secondChild) {
-        return InvalidState<void>("Scene Panels only support a vertical two-leaf split");
-    }
-    const bool knownChildren = (split->firstChild == scene_preset_nodes::Hierarchy &&
-                                split->secondChild == scene_preset_nodes::Inspector) ||
-                               (split->firstChild == scene_preset_nodes::Inspector &&
-                                split->secondChild == scene_preset_nodes::Hierarchy);
-    const auto* firstNode = FindNode(topology, split->firstChild);
-    const auto* secondNode = FindNode(topology, split->secondChild);
-    const auto* firstLeaf =
-        firstNode != nullptr ? std::get_if<dgui::DguiDockLeafNode>(&firstNode->content) : nullptr;
-    const auto* secondLeaf =
-        secondNode != nullptr ? std::get_if<dgui::DguiDockLeafNode>(&secondNode->content) : nullptr;
-    if (!knownChildren || firstLeaf == nullptr || secondLeaf == nullptr ||
-        firstLeaf->tabs.size() != 1U || secondLeaf->tabs.size() != 1U) {
-        return InvalidState<void>(
-            "Scene Panels split leaves must each own one stable pane instance");
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto PanelPresetRatioForFirstPane(const EditorPaneCatalog& catalog,
-                                                EditorWorkspaceKind workspaceKind,
-                                                dgui::DguiDockHostId host,
-                                                std::span<const EditorPaneInstanceState> panes,
-                                                dgui::DguiDockSemanticNodeId firstNode)
-    -> Result<float> {
-    DUCT_TRY_ASSIGN(auto preset,
-                    BuildEditorWorkspaceRegionPreset(catalog, {.workspaceKind = workspaceKind,
-                                                               .region = EditorDockRegion::Panels,
-                                                               .dockHost = host,
-                                                               .panes = panes}));
-    if (!preset.root.has_value()) {
-        return InvalidState<float>("Scene Panels preset has no root");
-    }
-    const auto* root = FindNode(preset, *preset.root);
-    const auto* split =
-        root != nullptr ? std::get_if<dgui::DguiDockSplitNode>(&root->content) : nullptr;
-    if (split == nullptr || (firstNode != split->firstChild && firstNode != split->secondChild)) {
-        return InvalidState<float>("Scene Panels preset cannot resolve a stable split ratio");
-    }
-    return Result<float>::Ok(firstNode == split->firstChild ? split->splitRatio
-                                                            : 1.0F - split->splitRatio);
 }
 
 [[nodiscard]] auto ValidateObservedRegionMembership(const EditorPaneRuntime& paneRuntime,
@@ -443,39 +356,8 @@ auto EditorSceneWorkspaceDocking::TopologyRevision(EditorDockRegion region) cons
     return Result<std::uint64_t>::Ok(state.get().topologyRevision);
 }
 
-auto EditorSceneWorkspaceDocking::Capabilities(EditorDockRegion region) const
-    -> Result<dgui::DguiDockHostCapability> {
-    DUCT_TRY_ASSIGN(const auto validRegion, Region(region));
-    static_cast<void>(validRegion);
-    if (region == EditorDockRegion::Utilities) {
-        return Result<dgui::DguiDockHostCapability>::Ok(dgui::DguiDockHostCapability::None);
-    }
-    if (region == EditorDockRegion::Panels) {
-        return Result<dgui::DguiDockHostCapability>::Ok(
-            dgui::DguiDockHostCapability::NativeTabExtraction);
-    }
-    return Result<dgui::DguiDockHostCapability>::Ok(
-        dgui::DguiDockHostCapability::UserSplit |
-        dgui::DguiDockHostCapability::NativeTabExtraction);
-}
-
-auto EditorSceneWorkspaceDocking::SplitResizePolicy(EditorDockRegion region) const
-    -> Result<std::optional<dgui::DguiDockSplitResizePolicy>> {
-    DUCT_TRY_ASSIGN(const auto validRegion, Region(region));
-    static_cast<void>(validRegion);
-    if (region != EditorDockRegion::Panels) {
-        return Result<std::optional<dgui::DguiDockSplitResizePolicy>>::Ok(std::nullopt);
-    }
-    return Result<std::optional<dgui::DguiDockSplitResizePolicy>>::Ok(
-        dgui::DguiDockSplitResizePolicy{
-            .axis = dgui::DguiDockSplitAxis::Vertical,
-            .minimumPaneExtentLogical = kPanelMinimumPaneExtentLogical,
-        });
-}
-
 auto EditorSceneWorkspaceDocking::ObserveTopology(EditorDockRegion region,
-                                                  dgui::DguiDockTopologySnapshot topology,
-                                                  EditorDockObservationPhase phase)
+                                                  dgui::DguiDockTopologySnapshot topology)
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto state, Region(region));
     state.get().acceptedNativeRevision.reset();
@@ -485,31 +367,7 @@ auto EditorSceneWorkspaceDocking::ObserveTopology(EditorDockRegion region,
     const bool hasRawFloatingPane = std::ranges::any_of(
         topology.panes, [](const auto& pane) { return pane.rawFloating && !pane.docked; });
     if (hasRawFloatingPane) {
-        if (phase == EditorDockObservationPhase::Dragging) {
-            state.get().nativeReleaseSettlementPending = false;
-            return Result<void>::Ok();
-        }
-        if (phase == EditorDockObservationPhase::ReleasePending) {
-            state.get().nativeReleaseSettlementPending = true;
-            return Result<void>::Ok();
-        }
-        if (state.get().nativeReleaseSettlementPending) {
-            state.get().nativeReleaseSettlementPending = false;
-            return Result<void>::Ok();
-        }
-        ++state.get().topologyRevision;
         return Result<void>::Ok();
-    }
-    state.get().nativeReleaseSettlementPending = false;
-    if (region == EditorDockRegion::Panels) {
-        auto constrained = ValidateConstrainedScenePanelsTopology(topology);
-        if (constrained.IsErr()) {
-            DUCT_LOG_WARN(kLogCategory,
-                          "Rejected unsupported Scene Panels dock topology; replaying the last "
-                          "stable topology");
-            ++state.get().topologyRevision;
-            return Result<void>::Ok();
-        }
     }
     DUCT_TRY_ASSIGN(auto candidate, ClonePaneRuntime(paneRuntime_));
     for (const auto& pane : candidate.State().panes) {
@@ -526,100 +384,6 @@ auto EditorSceneWorkspaceDocking::ObserveTopology(EditorDockRegion region,
     paneRuntime_ = std::move(candidate);
     state.get().topology = std::move(topology);
     state.get().acceptedNativeRevision = state.get().topologyRevision;
-    return Result<void>::Ok();
-}
-
-auto EditorSceneWorkspaceDocking::ApplyPaneDockIntent(const EditorPaneDockIntent& intent)
-    -> Result<void> {
-    if (!intent.source.IsValid() || !intent.target.IsValid() || intent.source == intent.target ||
-        !IsValid(intent.placement)) {
-        return InvalidState<void>("Pane dock intent requires distinct valid pane instances");
-    }
-    const auto source =
-        std::ranges::find(paneRuntime_.State().panes, intent.source, &EditorPaneInstanceState::id);
-    const auto target =
-        std::ranges::find(paneRuntime_.State().panes, intent.target, &EditorPaneInstanceState::id);
-    if (source == paneRuntime_.State().panes.end() || target == paneRuntime_.State().panes.end() ||
-        !source->open || !target->open || source->workspace != Workspace().id ||
-        target->workspace != Workspace().id) {
-        return InvalidState<void>(
-            "Pane dock intent requires two open panes in the active workspace");
-    }
-    DUCT_TRY_ASSIGN(auto sourceDefinition, paneRuntime_.Catalog().Definition(source->kind));
-    DUCT_TRY_ASSIGN(auto targetDefinition, paneRuntime_.Catalog().Definition(target->kind));
-    if (sourceDefinition.get().region != EditorDockRegion::Panels ||
-        targetDefinition.get().region != EditorDockRegion::Panels) {
-        return InvalidState<void>("Constrained pane dock intents only apply to Scene Panels");
-    }
-    DUCT_TRY_ASSIGN(auto panelPanes, Panes(EditorDockRegion::Panels));
-    if (panelPanes.size() != 2U) {
-        return InvalidState<void>(
-            "Constrained Scene Panels docking requires exactly two open panel instances");
-    }
-    DUCT_TRY_ASSIGN(auto sourcePlacement,
-                    paneRuntime_.Catalog().Placement(source->kind, Workspace().kind));
-    DUCT_TRY_ASSIGN(auto targetPlacement,
-                    paneRuntime_.Catalog().Placement(target->kind, Workspace().kind));
-    if (sourcePlacement.semanticNode == targetPlacement.semanticNode) {
-        return InvalidState<void>("Scene Panel instances require distinct preset leaves");
-    }
-    DUCT_TRY_ASSIGN(auto region, Region(EditorDockRegion::Panels));
-
-    const auto leaf = [](dgui::DguiDockSemanticNodeId id, dgui::DguiDockPaneId pane) {
-        return dgui::DguiDockSemanticNode{
-            .id = id,
-            .content =
-                dgui::DguiDockLeafNode{.tabs = {pane}, .activeTab = pane, .persistent = false},
-        };
-    };
-    dgui::DguiDockTopologySnapshot next{.host = region.get().host};
-    const bool sourceFirst = intent.placement == EditorPaneDockPlacement::SplitBefore;
-    const auto firstNode =
-        sourceFirst ? sourcePlacement.semanticNode : targetPlacement.semanticNode;
-    const auto secondNode =
-        sourceFirst ? targetPlacement.semanticNode : sourcePlacement.semanticNode;
-    const auto firstPane = sourceFirst ? source->dockPane : target->dockPane;
-    const auto secondPane = sourceFirst ? target->dockPane : source->dockPane;
-    DUCT_TRY_ASSIGN(const float splitRatio,
-                    PanelPresetRatioForFirstPane(paneRuntime_.Catalog(), Workspace().kind,
-                                                 region.get().host, paneRuntime_.State().panes,
-                                                 firstNode));
-    next.root = scene_preset_nodes::Panels;
-    next.nodes = {
-        {.id = scene_preset_nodes::Panels,
-         .content =
-             dgui::DguiDockSplitNode{
-                 .axis = dgui::DguiDockSplitAxis::Vertical,
-                 .firstChild = firstNode,
-                 .secondChild = secondNode,
-                 .splitRatio = splitRatio,
-             }},
-        leaf(firstNode, firstPane),
-        leaf(secondNode, secondPane),
-    };
-    next.panes = {
-        {.id = source->dockPane,
-         .semanticNode = sourcePlacement.semanticNode,
-         .docked = true,
-         .rawFloating = false},
-        {.id = target->dockPane,
-         .semanticNode = targetPlacement.semanticNode,
-         .docked = true,
-         .rawFloating = false},
-    };
-    std::ranges::sort(next.panes, {}, [](const auto& pane) { return pane.id.Value(); });
-    DUCT_TRY(dgui::ValidateDguiDockTopology(next));
-    DUCT_TRY(ValidateConstrainedScenePanelsTopology(next));
-
-    DUCT_TRY_ASSIGN(auto candidate, ClonePaneRuntime(paneRuntime_));
-    DUCT_TRY(candidate.RecordStableDockCommit(intent.source, next));
-    DUCT_TRY(candidate.RecordStableDockCommit(intent.target, next));
-    paneRuntime_ = std::move(candidate);
-    region.get().topology = std::move(next);
-    region.get().nativeReleaseSettlementPending = false;
-    ++region.get().topologyRevision;
-    document_.activePane = intent.source;
-    pendingPaneFocus_ = intent.source;
     return Result<void>::Ok();
 }
 
@@ -725,9 +489,6 @@ auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
                 auto candidateTopology = std::move(inserted).Unwrap();
                 auto productValid = ValidateObservedRegionMembership(
                     candidate, Workspace().id, paneRegion, region.get().host, candidateTopology);
-                if (productValid.IsOk() && paneRegion == EditorDockRegion::Panels) {
-                    productValid = ValidateConstrainedScenePanelsTopology(candidateTopology);
-                }
                 if (productValid.IsOk()) {
                     nextTopology = std::move(candidateTopology);
                 } else {
@@ -756,9 +517,6 @@ auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
         DUCT_TRY(dgui::ValidateDguiDockTopology(nextTopology));
         DUCT_TRY(ValidateObservedRegionMembership(candidate, Workspace().id, paneRegion,
                                                   region.get().host, nextTopology));
-        if (paneRegion == EditorDockRegion::Panels) {
-            DUCT_TRY(ValidateConstrainedScenePanelsTopology(nextTopology));
-        }
         paneRuntime_ = std::move(candidate);
         region.get().topology = std::move(nextTopology);
         ++region.get().topologyRevision;
@@ -802,9 +560,7 @@ auto EditorSceneWorkspaceDocking::FinalizeFrameMaterialization(
         auto& region = regions_[index];
         const auto& observation = observations[index];
         if (observation.has_value() && observation->topologyRevision == region.topologyRevision &&
-            region.acceptedNativeRevision == observation->topologyRevision &&
-            observation->phase == EditorDockObservationPhase::Settled &&
-            !region.nativeReleaseSettlementPending) {
+            region.acceptedNativeRevision == observation->topologyRevision) {
             region.capturableNativeRevision = observation->topologyRevision;
         } else {
             region.capturableNativeRevision.reset();
@@ -873,9 +629,6 @@ auto EditorSceneWorkspaceDocking::ResetWorkspaceLayout() -> Result<void> {
                                                           .panes = candidate.State().panes}));
         DUCT_TRY(ValidateObservedRegionMembership(candidate, Workspace().id, region.region,
                                                   region.host, topologies[index]));
-        if (region.region == EditorDockRegion::Panels) {
-            DUCT_TRY(ValidateConstrainedScenePanelsTopology(topologies[index]));
-        }
         if (region.region == EditorDockRegion::Documents) {
             const auto active = std::ranges::find(candidate.State().panes, *defaultActivePane,
                                                   &EditorPaneInstanceState::id);
@@ -894,7 +647,6 @@ auto EditorSceneWorkspaceDocking::ResetWorkspaceLayout() -> Result<void> {
         regions_[index].presetDirty = false;
         regions_[index].acceptedNativeRevision.reset();
         regions_[index].capturableNativeRevision.reset();
-        regions_[index].nativeReleaseSettlementPending = false;
         ++regions_[index].topologyRevision;
     }
     Workspace().shellState = defaults.workspaces.front().shellState;

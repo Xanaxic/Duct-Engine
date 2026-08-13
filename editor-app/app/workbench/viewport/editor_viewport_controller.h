@@ -20,10 +20,6 @@ namespace duct::render_runtime {
 class RenderRuntimeInstance;
 } // namespace duct::render_runtime
 
-namespace duct::editor_framework {
-class ViewportPanel;
-} // namespace duct::editor_framework
-
 namespace duct::editor {
 
 enum class EditorViewportPreviewDiagnosticState : std::uint8_t {
@@ -67,7 +63,6 @@ class EditorViewportController {
         -> Result<void>;
 
     void BeginViewportLayoutFrame() noexcept;
-    void ObserveViewportPanelSize(const editor_framework::ViewportPanel* viewportPanel) noexcept;
     [[nodiscard]] auto ObserveViewportPane(EditorPaneInstanceId pane, platform::WindowId window,
                                            const EditorSceneViewportPaneGeometry& geometry)
         -> Result<void>;

@@ -18,7 +18,6 @@ namespace duct::editor_framework {
 class EditorCommandRegistry;
 class EditorDocumentRegistry;
 class EditorInputSystem;
-class EditorLayoutManager;
 class EditorMenuRegistry;
 class EditorReflectionContext;
 struct EditContext;
@@ -60,7 +59,6 @@ class EditorDomainSession final {
     auto operator=(EditorDomainSession&&) noexcept -> EditorDomainSession&;
 
     [[nodiscard]] auto Initialize(app::EngineContext& engine,
-                                  editor_framework::EditorLayoutManager& layout,
                                   app::StartupGateWriter* startupGates = nullptr) -> Result<void>;
     [[nodiscard]] auto Validate() const -> Result<void>;
     void Shutdown() noexcept;

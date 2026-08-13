@@ -35,7 +35,7 @@ standards:
 - `duct_ecs`：`ComponentEditorRegistry`、`EntityHandle`。
 - `duct_core`：`SceneEntityId`、`PropertyInfo`、`Result`、`ErrorCode`。
 
-不依赖 `duct_application`（L12）、`duct_editor_panels`（L11）、`duct_imgui_backend`（L7）。
+不依赖 `duct_application`（L12）或 `duct_imgui_backend`（L7）。
 
 ## 当前 v0
 

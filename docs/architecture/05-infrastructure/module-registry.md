@@ -62,14 +62,14 @@
 | 54 | editor-framework | L10 | v1 | duct_editor_framework | core, editor-widgets, dgui, ui-runtime, ecs, scene, resource, camera, serialization, platform |
 | 55 | editor-documents | L10 | v0 | duct_editor_documents | core, editor-framework, ecs, scene |
 | 56 | material-editor | L10 | planned |  | scene-renderer, rendering-rhi, ecs, resource, serialization |
-| 57 | editor | L11 | v0 | duct_editor_panels | core, camera, editor-framework, editor-documents, ecs, scene |
+| 57 | editor | L11 | v0 |  | core, camera, editor-framework, editor-documents, ecs, scene |
 | 58 | editor-tools | L11 | v0 | duct_editor_tools | core, ecs, scene, editor-framework, editor-widgets, editor-documents |
 | 59 | sequencer | L11 | planned |  | ecs, camera, animation, audio, scripting |
 | 60 | application | L12 | v0 | duct_application | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | 61 | build-system | L12 | v0 |  |  |
 | 62 | debugging | L12 | planned |  | core, rendering-rhi, runtime-ui, platform |
 | 63 | editor-project | L12 | v0 | duct_editor_project | core, serialization, scene, ecs |
-| 64 | editor-app | L12 | v1 | duct_editor_app | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation |
+| 64 | editor-app | L12 | v1 | duct_editor_app | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation |
 | 65 | editor-window-hosts | L12 | planned |  | core, platform, application, imgui-backend, dgui, ui-runtime |
 | 66 | editor-workspace-runtime | L12 | v0 |  | core, editor-framework, editor-widgets, dgui, ui-runtime, editor-window-hosts |
 | 67 | localization | L12 | planned |  | resource, runtime-ui |
@@ -264,10 +264,9 @@
 - `duct_editor_widgets` -> `duct_core`, `duct_ui_theme`, `duct_ui_runtime`, `duct_dgui`
 - `duct_editor_documents` -> `duct_core`, `duct_editor_framework`, `duct_ecs`, `duct_scene`
 - `duct_editor_framework` -> `duct_core`, `duct_editor_widgets`, `duct_dgui`, `duct_ui_runtime`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_camera`, `duct_serialization`, `duct_platform`
-- `duct_editor_panels` -> `duct_core`, `duct_camera`, `duct_editor_framework`, `duct_editor_documents`, `duct_ecs`, `duct_scene`
 - `duct_editor_tools` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_editor_framework`, `duct_editor_widgets`, `duct_editor_documents`
 - `duct_application` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_pipeline_forward`, `duct_render_pipeline_forward_runtime_provider`, `duct_shader_system`, `duct_gpu_runtime`, `duct_jobs`, `duct_resource`, `duct_ecs`, `duct_scene`, `duct_camera`
-- `duct_editor_app` -> `duct_core`, `duct_jobs`, `duct_platform`, `duct_application`, `duct_render_runtime`, `duct_render_pipeline_forward`, `duct_render_pipeline_forward_runtime_provider`, `duct_shader_system`, `duct_editor_panels`, `duct_editor_framework`, `duct_editor_tools`, `duct_editor_project`, `duct_editor_widgets`, `duct_dgui`, `duct_imgui_backend`, `duct_ui_theme`, `duct_ui_runtime`, `duct_startup_presentation`
+- `duct_editor_app` -> `duct_core`, `duct_jobs`, `duct_platform`, `duct_application`, `duct_render_runtime`, `duct_render_pipeline_forward`, `duct_render_pipeline_forward_runtime_provider`, `duct_shader_system`, `duct_editor_framework`, `duct_editor_tools`, `duct_editor_project`, `duct_editor_widgets`, `duct_dgui`, `duct_imgui_backend`, `duct_ui_theme`, `duct_ui_runtime`, `duct_startup_presentation`
 - `duct_editor_project` -> `duct_core`, `duct_serialization`, `duct_scene`, `duct_ecs`
 - `duct_networking` -> `duct_core`
 - `duct_replication` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_networking`

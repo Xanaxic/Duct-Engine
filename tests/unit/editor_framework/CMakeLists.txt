@@ -75,11 +75,3 @@ duct_add_gtest(duct_test_viewport_nav_integration
         duct_editor_framework
     LABELS unit
 )
-
-duct_add_gtest(duct_test_editor_layout_manager
-    SOURCES test_editor_layout_manager.cpp
-    LIBS
-        duct_core
-        duct_editor_framework
-    LABELS unit
-)

@@ -30,28 +30,6 @@ struct SameHostMaterialization {
     return *static_cast<ImGuiWindow**>(payload->Data);
 }
 
-[[nodiscard]] auto ProbeTargetRect(const ImGuiDockNode* targetRoot,
-                                   DguiDockDropPlacement placement) noexcept -> ImRect {
-    const ImRect hostRect{targetRoot->Pos, ImVec2{targetRoot->Pos.x + targetRoot->Size.x,
-                                                  targetRoot->Pos.y + targetRoot->Size.y}};
-    ImVec2 center = hostRect.GetCenter();
-    constexpr float kMarkerOffset = 36.0F;
-    constexpr ImVec2 kMarkerHalfExtent{14.0F, 10.0F};
-    if (placement == DguiDockDropPlacement::SplitBefore) {
-        center.y -= kMarkerOffset;
-    } else if (placement == DguiDockDropPlacement::SplitAfter) {
-        center.y += kMarkerOffset;
-    }
-    return {ImVec2{center.x - kMarkerHalfExtent.x, center.y - kMarkerHalfExtent.y},
-            ImVec2{center.x + kMarkerHalfExtent.x, center.y + kMarkerHalfExtent.y}};
-}
-
-[[nodiscard]] auto ProbeTargetPosition(const ImGuiWindow* target,
-                                       DguiDockDropPlacement placement) noexcept -> ImVec2 {
-    const ImGuiDockNode* targetRoot = target != nullptr ? NativeRoot(target->DockNode) : nullptr;
-    return targetRoot != nullptr ? ProbeTargetRect(targetRoot, placement).GetCenter() : ImVec2{};
-}
-
 [[nodiscard]] auto
 DrawSameHost(DguiRuntime& frameRuntime, DguiDockRuntime& dockRuntime, NativeDockFixture& fixture,
              const DguiDockTopologySnapshot& topology,
@@ -59,7 +37,6 @@ DrawSameHost(DguiRuntime& frameRuntime, DguiDockRuntime& dockRuntime, NativeDock
                                                    DguiDockHostCapability::NativeTabExtraction,
              DguiDockSemanticNodeId firstNode = NodeId(4010),
              DguiDockSemanticNodeId secondNode = NodeId(4020),
-             DguiDockConstrainedDropResult* constrainedDrop = nullptr,
              std::optional<DguiDockSplitResizePolicy> splitResize = std::nullopt,
              DguiVec2 hostSize = {560.0F, 340.0F}) -> duct::Result<SameHostMaterialization> {
     BeginNativeDockWindow(hostSize.x + 40.0F, hostSize.y + 60.0F);
@@ -82,12 +59,6 @@ DrawSameHost(DguiRuntime& frameRuntime, DguiDockRuntime& dockRuntime, NativeDock
     ImGuiWindow* firstWindow = ImGui::FindWindowByName("First###duct.test.native-extraction.first");
     ImGuiWindow* secondWindow =
         ImGui::FindWindowByName("Second###duct.test.native-extraction.second");
-    if (constrainedDrop != nullptr) {
-        DUCT_TRY_ASSIGN(*constrainedDrop,
-                        dockRuntime.SubmitConstrainedDropTargets(
-                            frame.Context(),
-                            {.host = topology.host, .splitAxis = DguiDockSplitAxis::Vertical}));
-    }
     DUCT_TRY(host.End());
     SameHostMaterialization materialized{
         .first = firstWindow,
@@ -199,90 +170,6 @@ TEST(DguiDockRuntimeNativeInteraction, SameHostTabsRemainVisibleAndReorderableWi
     EXPECT_EQ(leaf->tabs, (std::vector{secondPane, firstPane}));
 }
 
-TEST(DguiDockRuntimeNativeInteraction,
-     ConstrainedSplitTargetsOwnDeliveryWithoutQueuingNativeSplit) {
-    for (const auto placement :
-         {DguiDockDropPlacement::SplitBefore, DguiDockDropPlacement::SplitAfter}) {
-        SCOPED_TRACE(static_cast<int>(placement));
-        duct::dgui::test::ImGuiContextGuard guard(640.0F, 440.0F);
-        NativeDockFixture fixture;
-        ImGui::GetIO().ConfigInputTrickleEventQueue = false;
-        DguiRuntime frameRuntime;
-        DguiDockRuntime dockRuntime;
-        const auto host = HostId(40);
-        const auto root = NodeId(400);
-        const DguiDockTopologySnapshot topology{
-            .host = host,
-            .root = root,
-            .nodes = {Leaf(400, {PaneId(401), PaneId(402)}, PaneId(401), true)},
-            .panes = {Pane(401, 400, true), Pane(402, 400, true)},
-        };
-        SameHostMaterialization materialized;
-        DguiDockConstrainedDropResult constrainedDrop;
-        const auto drawFrame = [&] {
-            auto drawn = DrawSameHost(frameRuntime, dockRuntime, fixture, topology,
-                                      DguiDockHostCapability::NativeTabExtraction, root, root,
-                                      &constrainedDrop);
-            ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
-            materialized = drawn.Unwrap();
-        };
-        const auto inputFrame = [&](ImVec2 position, std::optional<bool> primaryDown) {
-            duct::dgui::test::QueueMousePosition(position.x, position.y);
-            if (primaryDown.has_value()) {
-                duct::dgui::test::QueuePrimaryMouseButton(*primaryDown);
-            }
-            drawFrame();
-        };
-
-        drawFrame();
-        drawFrame();
-        ASSERT_NE(materialized.first, nullptr);
-        ASSERT_NE(materialized.second, nullptr);
-        const ImVec2 source = materialized.first->DC.DockTabItemRect.GetCenter();
-        inputFrame(source, false);
-        inputFrame(source, true);
-        inputFrame({source.x + 32.0F, source.y + 24.0F}, std::nullopt);
-        inputFrame({source.x + 32.0F, 390.0F}, std::nullopt);
-        inputFrame({source.x + 32.0F, 390.0F}, std::nullopt);
-        ASSERT_NE(NativeWindowPayload(), nullptr);
-        ASSERT_NE(materialized.second, nullptr);
-        ASSERT_NE(materialized.second->DockNode, nullptr);
-
-        ImVec2 target = ProbeTargetPosition(materialized.second, placement);
-        inputFrame(target, std::nullopt);
-        target = ProbeTargetPosition(materialized.second, placement);
-        inputFrame(target, std::nullopt);
-        target = ProbeTargetPosition(materialized.second, placement);
-        inputFrame(target, std::nullopt);
-        ASSERT_TRUE(constrainedDrop.preview.has_value());
-        EXPECT_EQ(constrainedDrop.preview->sourcePane, PaneId(401));
-        EXPECT_EQ(constrainedDrop.preview->targetPane, PaneId(402));
-        EXPECT_EQ(constrainedDrop.preview->placement, placement);
-
-        inputFrame(target, false);
-        ASSERT_TRUE(constrainedDrop.delivery.has_value());
-        EXPECT_EQ(constrainedDrop.delivery->sourcePane, PaneId(401));
-        EXPECT_EQ(constrainedDrop.delivery->targetPane, PaneId(402));
-        EXPECT_EQ(constrainedDrop.delivery->placement, placement);
-        EXPECT_EQ(GImGui->DockContext.Requests.Size, 0);
-        for (int frame = 0; frame < 3 && GImGui->DragDropActive; ++frame) {
-            inputFrame(target, std::nullopt);
-        }
-        EXPECT_FALSE(GImGui->DragDropActive);
-
-        const auto captured = dockRuntime.Topology(host);
-        ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
-        EXPECT_TRUE(std::ranges::none_of(captured.Unwrap().nodes, [](const auto& node) {
-            return std::holds_alternative<DguiDockSplitNode>(node.content);
-        }));
-        const auto sourcePane =
-            std::ranges::find(captured.Unwrap().panes, PaneId(401), &DguiDockPaneTopology::id);
-        ASSERT_NE(sourcePane, captured.Unwrap().panes.end());
-        EXPECT_FALSE(sourcePane->docked);
-        EXPECT_TRUE(sourcePane->rawFloating);
-    }
-}
-
 TEST(DguiDockRuntimeNativeInteraction, SplitResizeFloorStopsLiveDragAtScaledMinimum) {
     for (const float userScale : {1.0F, 1.25F, 1.5F}) {
         SCOPED_TRACE(userScale);
@@ -305,12 +192,11 @@ TEST(DguiDockRuntimeNativeInteraction, SplitResizeFloorStopsLiveDragAtScaledMini
         };
         SameHostMaterialization materialized;
         const auto drawFrame = [&] {
-            auto drawn =
-                DrawSameHost(frameRuntime, dockRuntime, fixture, topology,
-                             DguiDockHostCapability::UserSplit, firstNode, secondNode, nullptr,
-                             DguiDockSplitResizePolicy{.axis = DguiDockSplitAxis::Vertical,
-                                                       .minimumPaneExtentLogical = 120.0F},
-                             {680.0F, 600.0F});
+            auto drawn = DrawSameHost(frameRuntime, dockRuntime, fixture, topology,
+                                      DguiDockHostCapability::UserSplit, firstNode, secondNode,
+                                      DguiDockSplitResizePolicy{.axis = DguiDockSplitAxis::Vertical,
+                                                                .minimumPaneExtentLogical = 120.0F},
+                                      {680.0F, 600.0F});
             ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
             materialized = drawn.Unwrap();
         };
@@ -476,7 +362,6 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabExtractionCanCreateSameHostTabGr
     DguiDockRuntime dockRuntime;
     auto topology = ExtractionTopology();
     SameHostMaterialization materialized;
-    DguiDockConstrainedDropResult constrainedDrop;
     const auto drawFrame = [&] {
         const auto first =
             std::ranges::find(topology.panes, PaneId(401), &DguiDockPaneTopology::id);
@@ -488,7 +373,7 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabExtractionCanCreateSameHostTabGr
         ASSERT_TRUE(second->semanticNode.has_value());
         auto drawn = DrawSameHost(frameRuntime, dockRuntime, fixture, topology,
                                   DguiDockHostCapability::NativeTabExtraction, *first->semanticNode,
-                                  *second->semanticNode, &constrainedDrop);
+                                  *second->semanticNode);
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         materialized = drawn.Unwrap();
     };
@@ -523,7 +408,6 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabExtractionCanCreateSameHostTabGr
     target = materialized.second->DockNode->TabBar->BarRect.GetCenter();
     inputFrame(target, std::nullopt);
     inputFrame(target, std::nullopt);
-    EXPECT_FALSE(constrainedDrop.preview.has_value());
     ASSERT_TRUE(GImGui->DragDropActive)
         << "moving=" << (GImGui->MovingWindow != nullptr ? GImGui->MovingWindow->Name : "null")
         << " hovered-under="
@@ -536,7 +420,6 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabExtractionCanCreateSameHostTabGr
                 ? GImGui->HoveredWindowUnderMovingWindow->Name
                 : "null");
     inputFrame(target, false);
-    EXPECT_FALSE(constrainedDrop.delivery.has_value());
     for (int frame = 0; frame < 3 && GImGui->DragDropActive; ++frame) {
         inputFrame(target, std::nullopt);
     }
@@ -595,11 +478,10 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabMergePreservesOuterTargetLeafIde
     DguiDockRuntime dockRuntime;
     const auto topology = ExtractionTopology();
     SameHostMaterialization materialized;
-    DguiDockConstrainedDropResult constrainedDrop;
     const auto drawFrame = [&] {
-        auto drawn = DrawSameHost(frameRuntime, dockRuntime, fixture, topology,
-                                  DguiDockHostCapability::NativeTabExtraction, NodeId(4010),
-                                  NodeId(4020), &constrainedDrop);
+        auto drawn =
+            DrawSameHost(frameRuntime, dockRuntime, fixture, topology,
+                         DguiDockHostCapability::NativeTabExtraction, NodeId(4010), NodeId(4020));
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         materialized = drawn.Unwrap();
     };

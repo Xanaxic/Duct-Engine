@@ -159,12 +159,11 @@ target_include_directories(duct_editor_app PUBLIC
 target_compile_features(duct_editor_app PUBLIC cxx_std_20)
 
 # duct_editor_app is the only library in the editor stack that may depend on
-# duct_application.  All other editor libs (panels, widgets, etc.) must NOT.
+# duct_application. All lower editor libraries must NOT.
 target_link_libraries(duct_editor_app
     PUBLIC  duct_application
             duct_render_runtime
             duct_render_overlays
-            duct_editor_panels
     PRIVATE duct_core
             duct_jobs
             duct_editor_framework

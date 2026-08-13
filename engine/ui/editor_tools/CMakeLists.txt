@@ -1,6 +1,6 @@
 # duct_editor_tools — viewport tool layer.
 #
-# Layer: L11 (same layer as duct_editor_panels, above duct_editor_framework).
+# Layer: L11 (above duct_editor_framework).
 # Dependency chain per spec §6 / §20.3:
 #   duct_core, duct_scene, duct_ecs,
 #   duct_editor_framework, duct_editor_widgets, duct_editor_documents.

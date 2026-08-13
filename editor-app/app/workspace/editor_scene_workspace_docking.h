@@ -19,26 +19,6 @@ struct EditorShowPaneResult {
     std::optional<EditorPaneRecoveryReason> recoveryReason;
 };
 
-enum class EditorDockObservationPhase : std::uint8_t {
-    Settled,
-    Dragging,
-    ReleasePending,
-};
-
-enum class EditorPaneDockPlacement : std::uint8_t {
-    SplitBefore,
-    SplitAfter,
-};
-
-struct EditorPaneDockIntent {
-    EditorPaneInstanceId source;
-    EditorPaneInstanceId target;
-    EditorPaneDockPlacement placement = EditorPaneDockPlacement::SplitBefore;
-
-    friend auto operator==(const EditorPaneDockIntent&, const EditorPaneDockIntent&) noexcept
-        -> bool = default;
-};
-
 struct EditorPaneFocusObservation {
     EditorPaneInstanceId pane;
     bool focused = false;
@@ -48,7 +28,6 @@ struct EditorPaneFocusObservation {
 struct EditorDockRegionMaterialization {
     EditorDockRegion region = EditorDockRegion::Documents;
     std::uint64_t topologyRevision = 0;
-    EditorDockObservationPhase phase = EditorDockObservationPhase::Settled;
 };
 
 class EditorSceneWorkspaceDocking final {
@@ -77,15 +56,8 @@ class EditorSceneWorkspaceDocking final {
     [[nodiscard]] auto Topology(EditorDockRegion region) const
         -> Result<std::reference_wrapper<const dgui::DguiDockTopologySnapshot>>;
     [[nodiscard]] auto TopologyRevision(EditorDockRegion region) const -> Result<std::uint64_t>;
-    [[nodiscard]] auto Capabilities(EditorDockRegion region) const
-        -> Result<dgui::DguiDockHostCapability>;
-    [[nodiscard]] auto SplitResizePolicy(EditorDockRegion region) const
-        -> Result<std::optional<dgui::DguiDockSplitResizePolicy>>;
-
     [[nodiscard]] auto ObserveTopology(EditorDockRegion region,
-                                       dgui::DguiDockTopologySnapshot topology,
-                                       EditorDockObservationPhase phase) -> Result<void>;
-    [[nodiscard]] auto ApplyPaneDockIntent(const EditorPaneDockIntent& intent) -> Result<void>;
+                                       dgui::DguiDockTopologySnapshot topology) -> Result<void>;
     [[nodiscard]] auto ClosePane(EditorPaneInstanceId pane,
                                  const dgui::DguiDockTopologySnapshot& topology) -> Result<void>;
     [[nodiscard]] auto HidePane(EditorPaneInstanceId pane) -> Result<void>;
@@ -123,7 +95,6 @@ class EditorSceneWorkspaceDocking final {
         std::optional<std::uint64_t> acceptedNativeRevision{};
         std::optional<std::uint64_t> capturableNativeRevision{};
         bool presetDirty = true;
-        bool nativeReleaseSettlementPending = false;
     };
 
     EditorSceneWorkspaceDocking(EditorWorkspaceLayoutDocument document,

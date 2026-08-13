@@ -31,24 +31,6 @@ UI0 已删除旧 gallery/effect/budget 体系并重建 DGUI 单一 native 边界
 scripting、audio、runtime save system、terrain、PCG、blueprint 等仍没有 runtime 实现；不要从散文设计推断为
 已实现契约。E6 内部也有若干 partial / deferred 项（见"E6 部分/推迟项"小节）。
 
-### Editor Workspace docking（首批正式路径已切换，multi-window 仍 staged）
-
-当前真实正式入口是 `EditorRenderPath -> EditorWorkbench -> EditorProductSurface -> DguiDockRuntime ->
-pane-local editor surfaces -> finalized Commit`。首批产品 runtime 拥有 primary Scene workspace、pane
-catalog/topology、折叠与 Work Tray 状态、versioned layout bundle 和 deterministic preset；旧
-`EditorShell/DguiDockLayoutService v1/EditorPanelRegistry` 不再位于默认绘制路径。默认
-`EditorProductUiBackend` 明确使用 `MultiViewportPolicy::Disabled`；`editor-window-hosts.md` 描述的辅助
-Workspace/Tool native window 完整 rollout 仍未进入默认产品入口。当前 Preview 的绝对
-`EditorWorkspaceSurface`、`EditorWorkspaceLayout` 和 Work Tray/page composition 只是 dev fixture 与迁移
-bridge；它们不会成为最终正式 root，也不拥有 palette。后续实现必须复用 pane 内 typed surface，并从
-`EditorGraphite` 语义 token 取色，不能依据旧 Editor/preview 截图重画。
-
-Scene Panels 当前关闭 native free split，只允许 Hierarchy/Inspector 成 Tab、上下 stack；DGUI private
-adapter 把 native drag 映射成 typed delivery，`EditorSceneWorkspaceDocking` 在 finalized transaction 中
-归约并拒绝横向/递归 topology。Panels 外层 splitter 的用户 drag 在 `120` logical px 实时停住，但窗口
-被动缩放仍允许欠尺寸；该 interaction floor 不是 pane catalog minimum。built-in pane 仍为
-`canFloat=false`，drop outside 的 raw-floating 只作为 settlement 瞬态并重放 last accepted topology。
-
 ---
 
 ## 图例
@@ -74,11 +56,11 @@ L12 应用/基础设施
      🔵 editor-project(1128)  🔴 localization    🔴 debugging
 
 L11 编辑器
-     🔵 editor-panels(695)   🔵 editor-tools(485, E6 新增)
+     🔵 editor-tools(485, E6 新增)
      🔴 sequencer
 
 L10 编辑器框架
-     🔵 editor-framework(5561, E6 显著扩展)
+     🔵 editor-framework(5243, E6 显著扩展)
      🔵 editor-documents(1048, E6/CV-2)
      🔴 blueprint             🔴 material-editor
 
@@ -167,14 +149,13 @@ L0 平台
 | **render-assets** | 🟢 RF-10 新增 | 166 | `unit/rendering` | `duct_render_assets` 定义 typed render-asset：`geometry/geometry_asset` (geometry vertex/index layout) + `material/standard_pbr_material` (StandardPBR material model)；依赖 `duct_core` + `duct_resource`，是 SceneRenderer / Forward pipeline 消费的 render-side asset policy 单一事实源 | 只有 StandardPBR + geometry 两种 asset type；其它 material model / skinned mesh / procedural asset type 未实现 |
 | **render-residency** | 🟢 RF-10 + CV-3 transaction | 1748 | `unit/rendering` | `duct_render_residency::RenderResidencyManager` 是唯一 GPU mesh/texture/material/environment typed render residency owner；texture residency key 包含 resource handle + slot/color-space policy；move-only upload transaction 限制同一 manager 只有一个活动事务，Forward 的 scene/mesh/texture/material/environment startup resolution 全部加入该事务，新 record 保持 Uploading，batch 成功后统一 Resident，submit failure/abort/RAII destruction 逆序销毁并撤销 map publication；非事务调用不能绕过活动事务；records 统计 resident byte metrics、failed upload accounting、device-lost invalidation 和显式 shutdown destroy order；SceneRenderer 只借用该 owner 并消费 render-assets policy，不再自己持有 GPU cache | streaming eviction/residency policy、virtual texture streaming、BLAS/TLAS residency records、compaction/readback metadata 仍是后续；当前 residency 只覆盖 mesh/texture/material/environment 四类 |
 | **ui-theme** | 🟢 | 608 | `unit/ui_theme` | `EditorGraphite` 是正式 Editor/Project Manager/fixture 共用的唯一 source/runtime token 源；拥有 opaque font binding、semantic icon roles 和 generated role contract；不依赖 native UI | theme persistence and user-authored themes are future work |
-| **editor-framework** | 🔵 | 5561 | `unit/editor_framework` | reflection/edit context、selection、command/input/document/session registries、Duct layout contracts 和 legacy `EditorShell` 实现；所有绘制都经 DGUI scope/widget contract | legacy `EditorShell` 仍编译但不在默认产品绘制路径；正式 pane composition/layout owner 已移至 app-private `EditorProductSurface`，keymap 编辑 UI 仍待后续 |
+| **editor-framework** | 🔵 | 5243 | `unit/editor_framework` | reflection/edit context、selection、command/input/document/session registries、settings 与 native chrome coordination | 不拥有 pane registry、dock topology 或 workspace persistence；正式 pane composition/layout owner 位于 app-private product workspace，keymap 编辑 UI 仍待后续 |
 | **editor-documents** | 🔵 | 1048 | `unit/editor_documents` | SceneCommandContext（IEditorCommandContext Scene 实现）；CreateEntityCommand（构造期稳定 SceneEntityId、失败回滚、undo/redo 同身份）；ReparentEntityCommand（稳定 id + 会话内 sibling-order 精确恢复）；SetTrivialReflectedPropertyCommand；SetTransformCommand（带父矩阵 world↔local TRS + undo/redo）；SceneDocument v0（DocumentId 派生自项目相对路径，dirty/save/IsDirty） | v0 只覆盖 Scene 文档；命令层尚无 DeleteEntityCommand——现有整场景固定组件 serializer 不能充当任意组件子树 undo 快照；正式 CV-6 规格已保存，但受 Editor 重写的真实 Hierarchy Delete consumer 激活门约束，不能独立提前合并；Create/Reparent 尚未接旧 UI，等待 UI 重写消费；Material/Blueprint/Graph 文档 post-E6 |
-| **editor-panels** | 🔵 | 695 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | Console/Asset Browser/Play Mode 等产品面等待新的产品 owner / certified widgets 路线后再接回 |
 | **editor-tools** | 🔵 | 485 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
 | **editor-widgets** | 🔵 | 2882 | `unit/editor_widgets` | Duct-owned button/status/panel/header/card/row/toolbar/chrome primitives；组件只消费 `DguiContext` / `DguiFrame` 和 DGUI contracts，返回本帧 typed interaction result；批准的 compact divider、raised surface，以及 Inspector 专用 section-header relief 算法由此层单点拥有，后者禁止复用于普通 panel/header；EditorGizmo/EditorViewGizmo 只保留 Duct-owned transform/result seam，不暴露 native gizmo types | 组件不拥有 controller、filesystem、dialog、page state；通用 property-field 交互控件、资产浏览器等产品面仍待后续 |
 | **editor-surfaces** | 🔵 | 20460 | `unit/editor_surfaces` | Shared stateless editor surface drawing for product paths；正式 `ProjectManagerSurface`、`EditorGlobalToolbar`、Scene/Materials/Animation/Profiler Context Toolbar、Scene Viewport、typed Scene Context Deck、动态 Scene Hierarchy、Context Inspector、完整 Asset Browser、完整 Materials Workspace、完整 Animation Workspace、完整 Profiler Workspace、完整 Work Tray Region，以及 Preview migration bridge `EditorWorkspaceSurface` 接收 borrowed model/style/fonts/input 并返回 owning typed action intents；当前 bridge 以 typed variant 表达唯一活动页面，单点解析一份绝对 workspace layout，并固定组合 shell background、活动页面、Work Tray、shell dividers 与 Status Bar；Scene Viewport 以稳定 cell ID、Single / Quad layout 与 typed transport state 单点绘制 canvas/cell/overlay/HUD，并消费 Work Tray occlusion layout；Hierarchy 负责扁平 DFS 行模型的折叠/筛选投影和非 overlay 溢出滚动；Inspector 负责 identity、section/row、asset thumbnail、专用 relief 与非 overlay scrollbar，并保持 body relief extent 和 row advance 为独立视觉合同；Asset Browser 以稳定字符串身份表达 folder/asset，单点拥有校验、目录/搜索/筛选/排序投影、toolbar/splitter/grid/list/menu/non-overlay scrollbar drawing 与纯布局；Materials Workspace 以稳定 node ID 表达 borrowed category/node/parameter graph，单点绘制 page toolbar、tool rail、deck、graph/preview 和右侧参数/节点面板，并返回 view/tool/node/option intents；Animation Workspace 以稳定 track ID 与有序 keyframe 表达 clip/rig/timeline 状态，单点绘制 page toolbar、tool rail、deck、rig preview、dope sheet/curve editor 和右侧 track/key inspector，并返回 view/tool/transport/track/key/option intents；Profiler Workspace 以稳定 frame ID、归一化 sample/lane block 和 metric row 表达 profiling snapshot，单点绘制 page toolbar、tool rail、capture deck、frame graph、thread lanes、hotspots 与 frame inspector，并返回 domain/tool/capture/frame intents；Work Tray 单点计算 drawer/header/content/viewport occlusion，Region surface 同时借用三个稳定 Tab model，组合 shell 与活动的 Asset Browser / Console / Output Log，保留无状态同帧切换并聚合 owning child intents；Console 与 Output Log 单点绘制 transcript/filter/rows/status 与按需预留的非 overlay scrollbar gutter；受保护 renderer 的 graphite runtime bindings、layout/style、button/badge/search/select/text/toggle/form-label/project-row/template-card/modal-shell/navigation/project-template-toolbar/status-bar/project-template-detail/panel-frame/empty-message canvas controls 位于这里 | Zero persistent business state；formal product session、dev-only preview mock catalog/handler、transient state、custom chrome 和 intent 执行由 app-private adapter/route 组合；Preview 每帧只构造 fixture/style、调用一次共享 bridge，并在 Session 副本上原子执行聚合 intents；该绝对布局 bridge 不进入最终 docking product root；当前 Scene Viewport 与 Context Inspector consumer 仅为 Preview adapter，正式 scene texture/camera/play-mode owner 与反射写回 `InspectorPanel` 尚未切换；Asset Browser 的 mock folder membership/history/intent execution 仍在 Preview adapter，正式 Asset Database/filesystem/action owner 尚未接入；Materials mock graph/session mapping 仍在 Preview adapter，正式 Material Graph/document/compile command owner 尚未接入；Animation mock track/key catalog 与 intent execution 仍在 Preview adapter，正式 Animation Clip/Skeleton/document/command owner 尚未实现或接入；Profiler deterministic fixture/session mapping 仍在 Preview adapter，正式 sample query、capture lifecycle 与数据 owner 尚未实现或接入；Work Tray transcript/log fixture、borrowed backing storage、command history/completion/execution、跨 Tab 原子 intent 应用与 output action 仍在 Preview adapter，正式 Console backend / diagnostic source 尚未接入；controller IO、filesystem/dialog/action execution 不属于 shared surface layer |
 | **dgui** | 🔵 CV-5 dependency closure | 6747 | `unit/dgui` | 唯一 Duct-owned native drawing facade：frame/window scope、stable ID、布局/命中/focus/disabled、popup/modal、canvas rect/line/text/icon/image/multicolor fill/filled circle/outline circle/filled ellipse/cubic Bezier/filled convex polygon（显式 rotation、segment、thickness 与严格凸顶点合同）、font/texture handle resolution、transform/orientation gizmo、input capture 和 Result/error contract；typed input snapshot 暴露文本输入占用、Enter/Tab/Up/Down 等类型化键、修饰键、screen-space pointer position/delta 与 backend-neutral 单帧 scroll delta，由产品层解释快捷键、拖拽和滚动行为；transparent input style 可显式绑定正文与 placeholder 颜色；CV-5 将 raw style stack 与 raw item interaction 分别集中到两个 private adapter，产品 style 值只来自 Duct theme/descriptor，public draw/result 失败语义保持；单帧 semantic target probe 可记录真实 hit rect / native vertical scrollbar thumb logical geometry；main-viewport resize presentation 为 Linux SDL custom chrome Product UI Host 提供唯一 native presentation seam；native owner 由全生产树默认拒绝的 checker 锁定 | docking 与 text input/IME 是点名 host 锁定，不自研替代状态机；`imgui_internal.h` 仍在 3 个顶层 private implementation 与 1 个 internal header 中，未来可继续物理收口但不构成 public 泄漏；不拥有 resize 事件分类、平台 owner 或 Project Manager/Content Browser/Console workflow |
-| **editor-project** | 🔵 | 1128 | `unit/editor_project` | CreateProjectFromTemplate：完整 preflight 后在同父目录 owned staging 内 atomic 写空 scene / engine.toml / .ductproj，经 `LoadProject(path)` 验证，再以 atomic no-replace directory rename 作为唯一 commit point；失败只清理 owned staging，cleanup failure 作为 related error；显式 legacy policy 暂时兼容预存在空目录且不删除调用方根目录/ACL；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/set-state，缺失 index 返回空、损坏格式返回 Err，remove/set-state 对不存在 ProjectId 返回 `FileNotFound`，save 拒绝无效 entry state | 数据/IO 已由正式 Project Manager product session消费：Create 显式要求 missing target，Open/Import/Scan/Remove/Reveal/reset进入产品路径，Favorite/Refresh仍只有controller API；正式模板仅`empty-project`。Application handoff由editor-app/bootstrap拥有；Workspace内项目热切换、per-project registry隔离和完整模板管理未实现 |
+| **editor-project** | 🔵 | 1128 | `unit/editor_project` | CreateProjectFromTemplate：完整 preflight 后在同父目录 owned staging 内 atomic 写空 scene / engine.toml / .ductproj，经 `LoadProject(path)` 验证，再以 atomic no-replace directory rename 作为唯一 commit point；失败只清理 owned staging，cleanup failure 作为 related error；显式 legacy policy 暂时兼容预存在空目录且不删除调用方根目录/ACL；项目模板不生成机器本地 workspace 布局；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/set-state，缺失 index 返回空、损坏格式返回 Err，remove/set-state 对不存在 ProjectId 返回 `FileNotFound`，save 拒绝无效 entry state | 数据/IO 已由正式 Project Manager product session消费：Create 显式要求 missing target，Open/Import/Scan/Remove/Reveal/reset进入产品路径，Favorite/Refresh仍只有controller API；正式模板仅`empty-project`。Application handoff由editor-app/bootstrap拥有；Workspace内项目热切换、per-project registry隔离和完整模板管理未实现 |
 
 **工具与入口（非 engine/LOC 表）**：
 
@@ -212,7 +193,7 @@ L0 平台
   dirty document close 通过 `EditorWorkbench::OnCloseRequested()` 委托 `EditorDocumentController` 扫描 registry dirty document 并 defer 到 pending close state，Workbench 下一帧显示 modal dirty decision surface，pending 期间阻断背景命令输入，Escape/Enter 分别映射 Cancel/Save，Cancel/Discard/SaveAndClose 显式处理，保存失败不退出；
   `EditorProductSurface` + product projection/dispatch 接线，E7.5 产品 caption/menu/toolbar/status chrome 走认证 widgets；
   正式 workspace layout 使用 project-scoped versioned `EditorWorkspaceLayoutBundle`，启动首帧前恢复，
-  缺失/损坏时使用 deterministic Scene preset；legacy `EditorLayoutManager` 不再拥有默认 pane root；
+  缺失/损坏时使用 deterministic Scene preset；只有 app-private product workspace owner 可提交布局状态；
   InputSystem 接线；`EditorViewportController` 拥有 preview runtime policy、editor camera、viewport size 与 analytic grid overlay config，`EditorRenderPath` 只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`EditorChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `EditorSettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
   EditorToolManager + Duct-owned gizmo/result seam 接线（document-scoped transaction）；
   Scene 的 Toolbox/Viewport/Hierarchy/Inspector/Asset Browser/Console/Output Log 已进入正式 pane tree；
@@ -388,9 +369,8 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 |----|------|-------------|
 | EditorGraphite theme（纯 Duct token/runtime API） | 🟢 GREEN | `duct_ui_theme`；`MakeEditorGraphiteSource` / `MakeThemeSource` / `ResolveThemeTokens`；`unit/ui_theme` 测试；无 preview override、无 native style 写入 |
 | EditorWorkbench 成为 editor 内部服务 owner | 🟢 GREEN | `editor_workbench.h/.cpp` 作为 composition root；document/command/viewport/chrome/settings owner 已拆出；EditorRenderPath 瘦身并委托 close request |
-| Panel 通过 registry 注册和绘制 | 🟢 GREEN | `EditorPanelRegistry`；稳定名 + interned handle |
 | Main menu 通过 command registry 执行命令 | 🟢 GREEN | `EditorCommandRegistry`；`EditorMenuRegistry` |
-| Dock layout deterministic default + reset + dock 状态唯一所有者 | 🟢 GREEN | `EditorLayoutManager`（Duct layout blob；real workbench path 首帧前 load；无 app-side native layout API） |
+| Dock layout deterministic default + reset + dock 状态唯一所有者 | 🟢 GREEN | app-private product workspace（`EditorWorkspaceLayoutBundle`；首帧前 load，finalized transaction 后提交） |
 | ProjectSession 持有 config::Project | 🟢 GREEN | `EditorProjectSession::project`（`optional<config::Project>`，不拆字段） |
 | Scene document + DocumentId 派生自源路径 + exactly-one invariant | 🟢 GREEN | product path: `EditorSceneDocument` + `EditorSceneDocumentSource`；framework identity: `EditorDocumentId` AssetId / project-relative / external absolute / transient；`EditorDocumentRegistry` |
 | Save/dirty/undo/redo 通过 document boundary 工作 | 🟢 GREEN | `EditorSceneDocument::Save()`/`IsDirty()`；`EditorCommandStack` 与 document 绑定 |

@@ -24,7 +24,6 @@
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_input_system.h"
-#include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
@@ -137,7 +136,6 @@ auto EditorDomainSession::operator=(EditorDomainSession&& other) noexcept -> Edi
 }
 
 auto EditorDomainSession::Initialize(app::EngineContext& engine,
-                                     editor_framework::EditorLayoutManager& layout,
                                      app::StartupGateWriter* startupGates) -> Result<void> {
     if (impl_ && impl_->initialized) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -175,8 +173,6 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
         auto userProjectConfig = ResolveEditorUserProjectConfigDir(engine.project->id);
         if (userProjectConfig.IsOk()) {
             next->projectSession.userProjectConfigDir = std::move(userProjectConfig).Unwrap();
-            next->projectSession.userLayoutPath =
-                next->projectSession.userProjectConfigDir / "layout.ini";
             next->projectSession.userWorkspaceLayoutPath =
                 next->projectSession.userProjectConfigDir / "workspace_layout.duct";
             next->projectSession.userKeymapPath =
@@ -236,7 +232,6 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
         .menus = &next->menuRegistry,
         .editContext = &next->editContext,
         .documents = &next->documentController,
-        .layout = &layout,
         .tools = &next->toolManager,
     }));
     DUCT_TRY(next->commandRouter.RegisterBuiltinCommandsAndMenus());

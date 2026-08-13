@@ -2,8 +2,6 @@
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 
 #include "engine/application/engine_context.h"
-#include "engine/ui/editor_framework/editor_layout_manager.h"
-
 #include <gtest/gtest.h>
 
 #include <array>
@@ -108,10 +106,9 @@ TEST(EditorProductProjection, RejectsInconsistentPaneAndViewportStates) {
 
 TEST(EditorProductProjection, DomainSessionRejectsMissingRequiredEngineServices) {
     app::EngineContext engine{};
-    editor_framework::EditorLayoutManager layout;
     EditorDomainSession domain;
 
-    const auto initialized = domain.Initialize(engine, layout);
+    const auto initialized = domain.Initialize(engine);
     ASSERT_TRUE(initialized.IsErr());
     EXPECT_EQ(initialized.GetError().Code(), ErrorCode::InvalidData);
 }

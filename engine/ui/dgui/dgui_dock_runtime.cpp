@@ -283,7 +283,6 @@ struct NativeHostRecord {
     std::optional<DguiDockTopologySnapshot> lastSnapshot;
     std::vector<DguiDockTopologyEvent> pendingEvents;
     std::vector<NativePaneObservation> framePanes;
-    bool constrainedDropTargetsSubmitted = false;
     bool captureTopology = true;
     bool nativeTopologyAppliedThisFrame = false;
     bool nativeRematerializationPending = false;
@@ -442,85 +441,6 @@ void UpdateNativeDragIdentity(NativeHostRecord& host) noexcept {
     }
     host.nativeDragIdentity->targetPane = target->pane;
     host.nativeDragIdentity->targetNode = *target->preferredNode;
-}
-
-struct NativeConstrainedDropTarget {
-    DguiDockDropPlacement placement = DguiDockDropPlacement::SplitBefore;
-    ImGuiDir direction = ImGuiDir_None;
-    ImRect rect{};
-    ImGuiID id = 0;
-};
-
-[[nodiscard]] auto BuildConstrainedDropTargets(const NativeHostRecord& host,
-                                               const ImGuiDockNode& targetNode,
-                                               DguiDockPaneId targetPane, DguiDockSplitAxis axis)
-    -> std::array<NativeConstrainedDropTarget, 2> {
-    const ImRect nodeRect{targetNode.Pos, ImVec2{targetNode.Pos.x + targetNode.Size.x,
-                                                 targetNode.Pos.y + targetNode.Size.y}};
-    const ImVec2 center = ImFloor(nodeRect.GetCenter());
-    const float markerHalfWidth = ImFloor(std::max(10.0F, GImGui->FontSize * 1.05F));
-    const float markerHalfHeight = ImFloor(std::max(8.0F, GImGui->FontSize * 0.75F));
-    const float markerOffset = ImFloor(markerHalfWidth * 2.55F);
-    const ImVec2 halfExtent{markerHalfWidth, markerHalfHeight};
-    const auto targetRect = [&](ImVec2 targetCenter) {
-        return ImRect{ImVec2{targetCenter.x - halfExtent.x, targetCenter.y - halfExtent.y},
-                      ImVec2{targetCenter.x + halfExtent.x, targetCenter.y + halfExtent.y}};
-    };
-    const ImVec2 beforeCenter = axis == DguiDockSplitAxis::Vertical
-                                    ? ImVec2{center.x, center.y - markerOffset}
-                                    : ImVec2{center.x - markerOffset, center.y};
-    const ImVec2 afterCenter = axis == DguiDockSplitAxis::Vertical
-                                   ? ImVec2{center.x, center.y + markerOffset}
-                                   : ImVec2{center.x + markerOffset, center.y};
-    const ImGuiDir beforeDirection =
-        axis == DguiDockSplitAxis::Vertical ? ImGuiDir_Up : ImGuiDir_Left;
-    const ImGuiDir afterDirection =
-        axis == DguiDockSplitAxis::Vertical ? ImGuiDir_Down : ImGuiDir_Right;
-    const std::uint64_t targetPaneValue = targetPane.Value();
-    const ImGuiID seed =
-        ImHashData(&targetPaneValue, sizeof(targetPaneValue), host.nativeDockspace);
-    return {
-        NativeConstrainedDropTarget{.placement = DguiDockDropPlacement::SplitBefore,
-                                    .direction = beforeDirection,
-                                    .rect = targetRect(beforeCenter),
-                                    .id = ImHashStr("##duct-dock-before", 0, seed)},
-        NativeConstrainedDropTarget{.placement = DguiDockDropPlacement::SplitAfter,
-                                    .direction = afterDirection,
-                                    .rect = targetRect(afterCenter),
-                                    .id = ImHashStr("##duct-dock-after", 0, seed)},
-    };
-}
-
-void DrawConstrainedDropTarget(const NativeConstrainedDropTarget& target, bool hovered,
-                               ImGuiViewport* viewport) noexcept {
-    if (viewport == nullptr) {
-        return;
-    }
-    ImDrawList* drawList = ImGui::GetForegroundDrawList(viewport);
-    ImVec4 fill = ImGui::GetStyleColorVec4(ImGuiCol_DockingPreview);
-    fill.w *= hovered ? 1.0F : 0.70F;
-    ImVec4 outline = ImGui::GetStyleColorVec4(ImGuiCol_NavWindowingHighlight);
-    outline.w *= 0.60F;
-    const float rounding = std::max(3.0F, ImGui::GetStyle().FrameRounding);
-    drawList->AddRectFilled(target.rect.Min, target.rect.Max, ImGui::ColorConvertFloat4ToU32(fill),
-                            rounding);
-    drawList->AddRect(ImVec2{target.rect.Min.x + 2.0F, target.rect.Min.y + 2.0F},
-                      ImVec2{target.rect.Max.x - 2.0F, target.rect.Max.y - 2.0F},
-                      ImGui::ColorConvertFloat4ToU32(outline), rounding, 0, 1.0F);
-    if (target.direction == ImGuiDir_None) {
-        return;
-    }
-    const ImVec2 center = target.rect.GetCenter();
-    const float halfLine = target.direction == ImGuiDir_Up || target.direction == ImGuiDir_Down
-                               ? target.rect.GetWidth() * 0.27F
-                               : target.rect.GetHeight() * 0.27F;
-    const ImVec2 lineStart = target.direction == ImGuiDir_Up || target.direction == ImGuiDir_Down
-                                 ? ImVec2{center.x - halfLine, center.y}
-                                 : ImVec2{center.x, center.y - halfLine};
-    const ImVec2 lineEnd = target.direction == ImGuiDir_Up || target.direction == ImGuiDir_Down
-                               ? ImVec2{center.x + halfLine, center.y}
-                               : ImVec2{center.x, center.y + halfLine};
-    drawList->AddLine(lineStart, lineEnd, ImGui::ColorConvertFloat4ToU32(outline), 1.0F);
 }
 
 void ApplyRequestedActiveTabs(NativeHostRecord& host) noexcept {
@@ -1166,7 +1086,6 @@ auto DguiDockRuntime::BeginHost(const DguiContext& context, const DguiDockHostDe
     }
     record.tabFont = desc.tabFont;
     record.framePanes.clear();
-    record.constrainedDropTargetsSubmitted = false;
     record.captureTopology = desc.captureTopology;
     record.nativeTopologyAppliedThisFrame = false;
 
@@ -1465,74 +1384,6 @@ auto DguiDockRuntime::SubmitTabWellAccessory(const DguiContext& context,
         .interaction = CaptureNativeRectInteraction(nativeRect, nativeNode, desc.disabled),
         .visible = true,
     });
-}
-
-auto DguiDockRuntime::SubmitConstrainedDropTargets(const DguiContext& context,
-                                                   const DguiDockConstrainedDropDesc& desc)
-    -> Result<DguiDockConstrainedDropResult> {
-    auto validContext = ValidateNativeDockContext(context);
-    if (validContext.IsErr()) {
-        return Result<DguiDockConstrainedDropResult>::Err(std::move(validContext).TakeError());
-    }
-    if (!impl_ || !impl_->activeHost.has_value() || *impl_->activeHost != desc.host ||
-        impl_->activeHostFrameSerial != context.HostFrameSerial() ||
-        impl_->activePane.has_value()) {
-        return DockError<DguiDockConstrainedDropResult>(
-            ErrorCode::InvalidState,
-            "DGUI constrained dock targets require their active host after pane submission");
-    }
-    if (desc.splitAxis != DguiDockSplitAxis::Horizontal &&
-        desc.splitAxis != DguiDockSplitAxis::Vertical) {
-        return DockError<DguiDockConstrainedDropResult>(
-            ErrorCode::InvalidData, "DGUI constrained dock targets require a valid split axis");
-    }
-
-    auto& host = impl_->hosts.at(desc.host);
-    if (host.constrainedDropTargetsSubmitted) {
-        return DockError<DguiDockConstrainedDropResult>(
-            ErrorCode::InvalidState,
-            "DGUI constrained dock targets may only be submitted once per host frame");
-    }
-    host.constrainedDropTargetsSubmitted = true;
-
-    ImGuiWindow* payloadWindow = NativeWindowDragPayload();
-    NativePaneObservation* source = FindDraggedObservation(host, payloadWindow);
-    if (source == nullptr) {
-        return Result<DguiDockConstrainedDropResult>::Ok({});
-    }
-    NativePaneObservation* target = FindDropTargetObservation(host, *source);
-    if (target == nullptr || target->window == nullptr || target->window->DockNode == nullptr) {
-        return Result<DguiDockConstrainedDropResult>::Ok({});
-    }
-
-    const auto targets =
-        BuildConstrainedDropTargets(host, *target->window->DockNode, target->pane, desc.splitAxis);
-    DguiDockConstrainedDropResult result;
-    for (const auto& dropTarget : targets) {
-        bool hovered = false;
-        if (ImGui::BeginDragDropTargetCustom(dropTarget.rect, dropTarget.id)) {
-            const ImGuiPayload* accepted = ImGui::AcceptDragDropPayload(
-                IMGUI_PAYLOAD_TYPE_WINDOW, ImGuiDragDropFlags_AcceptBeforeDelivery |
-                                               ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
-            hovered = accepted != nullptr;
-            if (accepted != nullptr) {
-                const DguiDockDropIntent intent{
-                    .sourcePane = source->pane,
-                    .targetPane = target->pane,
-                    .placement = dropTarget.placement,
-                };
-                if (accepted->IsPreview()) {
-                    result.preview = intent;
-                }
-                if (accepted->IsDelivery()) {
-                    result.delivery = intent;
-                }
-            }
-            ImGui::EndDragDropTarget();
-        }
-        DrawConstrainedDropTarget(dropTarget, hovered, target->window->Viewport);
-    }
-    return Result<DguiDockConstrainedDropResult>::Ok(std::move(result));
 }
 
 auto DguiDockRuntime::EndPane(DguiDockPaneId pane, std::uint64_t hostFrameSerial)

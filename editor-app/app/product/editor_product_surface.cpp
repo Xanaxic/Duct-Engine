@@ -1173,20 +1173,11 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             DUCT_TRY_ASSIGN(auto definition, impl_->docking.Catalog().Definition(pane->kind));
             closeRegion = definition.get().region;
         }
-        if (composition.closeRequested.has_value() && composition.paneDockIntent.has_value()) {
-            return InvalidState<void>(
-                "One frame cannot finalize both a pane close and a pane dock transaction");
-        }
         for (auto& observed : composition.observedTopologies) {
-            const bool replacedByDockIntent = composition.paneDockIntent.has_value() &&
-                                              observed.region == EditorDockRegion::Panels;
-            if (closeRegion != observed.region && !replacedByDockIntent) {
-                DUCT_TRY(impl_->docking.ObserveTopology(
-                    observed.region, std::move(observed.topology), observed.phase));
+            if (closeRegion != observed.region) {
+                DUCT_TRY(
+                    impl_->docking.ObserveTopology(observed.region, std::move(observed.topology)));
             }
-        }
-        if (composition.paneDockIntent.has_value()) {
-            DUCT_TRY(impl_->docking.ApplyPaneDockIntent(*composition.paneDockIntent));
         }
         if (composition.closeRequested.has_value()) {
             DUCT_TRY_ASSIGN(auto current, impl_->docking.Topology(*closeRegion));

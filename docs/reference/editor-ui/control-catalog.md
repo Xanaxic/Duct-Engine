@@ -128,34 +128,6 @@ DGUI dock tree 内部 splitter。它只调整 region 外层 remembered extent，
   floor 以下且不得报错；
 - splitter 不 materialize、产品 interaction disabled 或 region 无面积时，不绘制反馈也不请求 cursor。
 
-## Scene Panels 受约束停靠
-
-Hierarchy 与 Inspector 的当前 Scene Panels 产品只支持三种 finalized 结果：通过 native tab bar 与目标成
-Tab、置于目标上方、置于目标下方。左右方向、outer-host 方向和递归 free split 均不显示合法目标，也不得
-进入 finalized topology。
-
-### 视觉合同
-
-- 上、下两个 constrained target 沿用当前 DGUI native docking preview 的颜色、边框、圆角、透明度与紧凑
-  密度；本批只删去
-  未授权方向，不创建第二套 target 皮肤；
-- Tab 合并完全使用 Dear ImGui 原生 tab-bar preview，不绘制 Duct center target；上、下 target 只沿 Panels
-  的垂直 stack 轴排列；
-- hover 只提高当前 target 的既有 preview 强度，不新增橙色产品状态、文字说明或大面积遮罩；
-- host 内部垂直 splitter 的实时交互 floor 为 `120` logical px，并随 UI Scale 换算；host 被窗口外部尺寸
-  压缩时允许 leaf 暂时欠尺寸，不触发回弹或 recovery。
-
-### 交互合同
-
-- drag 期间 DGUI 的 constrained seam 只返回上/下的 Duct-owned preview/delivery identity，不直接改产品
-  topology；Tab 合并继续由 Dear ImGui 原生 docking 处理；
-- 上/下 delivery 转成一次 `EditorPaneDockIntent`；native Tab 结果则由 topology observation 收敛为单 tab
-  leaf。两者都只在 frame finalization 后由 Workspace owner 验证并原子提交；
-- 拖到合法目标之外可以产生 native `rawFloating` 瞬态，但当前 `canFloat=false`；settlement 结束后重放
-  last accepted topology，不持久化 loose window；
-- 非法横向、递归或额外 leaf capture 是可恢复的 topology reject，写 diagnostic 并重放稳定 topology，
-  不显示整帧 recovery banner。
-
 ## Editor Global Toolbar 临时 Settings 入口
 
 Editor Global Toolbar 的 UI Scale 不是普通下拉选择框。当前 Settings 窗口尚未实现，因此使用

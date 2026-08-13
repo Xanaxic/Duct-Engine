@@ -585,12 +585,8 @@ def test_project_manager_surface_symbols_are_confined_to_formal_route(tmp_path: 
     )
 
 
-def test_r9_compatibility_symbols_and_unregister_serial_are_rejected(tmp_path: Path) -> None:
+def test_caller_supplied_unregister_serial_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
-    _write(
-        tmp_path / "engine/ui/editor_framework/viewport_panel.h",
-        "auto Draw(ui_runtime::UiTextureHandle texture);\nbool MouseInside();\n",
-    )
     _write(
         tmp_path / "engine/ui/imgui_backend/illegal_unregister.h",
         "auto RequestUnregister(UiTextureHandle id, std::uint64_t frameSerial);\n",
@@ -598,7 +594,6 @@ def test_r9_compatibility_symbols_and_unregister_serial_are_rejected(tmp_path: P
 
     violations = module.check_root(tmp_path)
 
-    assert sum("compatibility overloads" in violation.description for violation in violations) == 2
     assert any("caller-supplied frame serials" in violation.description for violation in violations)
 
 

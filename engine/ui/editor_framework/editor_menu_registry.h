@@ -45,7 +45,7 @@ class EditorMenuRegistry {
     [[nodiscard]] auto RegisterMenuItem(EditorMenuItemDesc desc) -> Result<void>;
 
     /// Draw registered top-level menus into an already-open DGUI menu bar.
-    /// Used by EditorShell to place the app title and menus in one caption row.
+    /// Optional title rendered before this registry's menus.
     [[nodiscard]] auto DrawMenuItems(EditorMenuContext& ctx) -> Result<void>;
 
   private:

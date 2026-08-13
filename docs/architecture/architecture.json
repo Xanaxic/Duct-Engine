@@ -1348,9 +1348,7 @@
       "layer": 11,
       "title": "Editor",
       "status": "v0",
-      "cmake_targets": [
-        "duct_editor_panels"
-      ],
+      "cmake_targets": [],
       "doc": "04-editor/11-editor.md",
       "depends_on": [
         "core",
@@ -1519,7 +1517,6 @@
         "render-runtime",
         "render-pipeline-forward",
         "pipeline-cache",
-        "editor",
         "editor-framework",
         "editor-tools",
         "editor-project",
@@ -2995,11 +2992,6 @@
     {
       "from": "editor-app",
       "to": "pipeline-cache",
-      "kind": "depends_on"
-    },
-    {
-      "from": "editor-app",
-      "to": "editor",
       "kind": "depends_on"
     },
     {

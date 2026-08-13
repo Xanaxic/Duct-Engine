@@ -30,30 +30,6 @@ struct DguiDockTabWellAccessoryResult {
     bool visible = false;
 };
 
-enum class DguiDockDropPlacement : std::uint8_t {
-    SplitBefore,
-    SplitAfter,
-};
-
-struct DguiDockDropIntent {
-    DguiDockPaneId sourcePane;
-    DguiDockPaneId targetPane;
-    DguiDockDropPlacement placement = DguiDockDropPlacement::SplitBefore;
-
-    friend auto operator==(const DguiDockDropIntent&, const DguiDockDropIntent&) noexcept
-        -> bool = default;
-};
-
-struct DguiDockConstrainedDropDesc {
-    DguiDockHostId host;
-    DguiDockSplitAxis splitAxis = DguiDockSplitAxis::Vertical;
-};
-
-struct DguiDockConstrainedDropResult {
-    std::optional<DguiDockDropIntent> preview{};
-    std::optional<DguiDockDropIntent> delivery{};
-};
-
 class DguiDockRuntime final {
   public:
     DguiDockRuntime();
@@ -71,10 +47,6 @@ class DguiDockRuntime final {
     [[nodiscard]] auto SubmitTabWellAccessory(const DguiContext& context,
                                               const DguiDockTabWellAccessoryDesc& desc)
         -> Result<DguiDockTabWellAccessoryResult>;
-    [[nodiscard]] auto SubmitConstrainedDropTargets(const DguiContext& context,
-                                                    const DguiDockConstrainedDropDesc& desc)
-        -> Result<DguiDockConstrainedDropResult>;
-
     [[nodiscard]] auto Topology(DguiDockHostId host) const -> Result<DguiDockTopologySnapshot>;
     [[nodiscard]] auto ConsumeTopologyEvents(DguiDockHostId host)
         -> Result<std::vector<DguiDockTopologyEvent>>;

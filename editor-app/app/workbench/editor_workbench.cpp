@@ -26,7 +26,6 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
-#include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_settings.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
@@ -87,7 +86,6 @@ struct EditorWorkbench::Impl {
     EditorWorkbenchDesc desc{};
     bool initialized = false;
     EditorDomainSession domainSession{};
-    editor_framework::EditorLayoutManager layoutManager{};
     std::optional<EditorProductSurface> productSurface{};
 
     EditorInputCaptureState inputCapture{};
@@ -151,11 +149,8 @@ struct EditorWorkbench::Impl {
             .theme = theme,
             .reflection = domainSession.Reflection(),
             .editContext = &domainSession.EditContext(),
-            .panels = nullptr,
             .menus = &domainSession.Menus(),
             .commands = &domainSession.Commands(),
-            .layout = &layoutManager,
-            .dockLayout = nullptr,
             .input = domainSession.InputSystem(),
             .tools = &domainSession.Tools(),
             .activeToolName = domainSession.Tools().ActiveToolName(),
@@ -312,7 +307,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
     next->desc = desc;
     next->settings = desc.settings;
 
-    auto domain = next->domainSession.Initialize(engine, next->layoutManager, startupGates);
+    auto domain = next->domainSession.Initialize(engine, startupGates);
     if (domain.IsErr()) {
         return duct::PropagateError(std::move(domain).TakeError(),
                                     "EditorWorkbench domain session");

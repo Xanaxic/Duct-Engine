@@ -6,7 +6,6 @@
 
 namespace duct::editor_framework {
 class EditorCommandRegistry;
-class EditorLayoutManager;
 class EditorMenuRegistry;
 struct EditContext;
 struct EditorServices;
@@ -22,7 +21,6 @@ struct EditorCommandRouterDesc {
     editor_framework::EditorMenuRegistry* menus = nullptr;
     editor_framework::EditContext* editContext = nullptr;
     EditorDocumentController* documents = nullptr;
-    editor_framework::EditorLayoutManager* layout = nullptr;
     EditorToolManager* tools = nullptr;
 };
 
@@ -33,8 +31,7 @@ class EditorCommandRouter {
     [[nodiscard]] auto RegisterBuiltinCommandsAndMenus() -> Result<void>;
 
     [[nodiscard]] auto ExecuteByName(std::string_view stableName,
-                                     editor_framework::EditorServices& services)
-        -> Result<void>;
+                                     editor_framework::EditorServices& services) -> Result<void>;
 
   private:
     [[nodiscard]] auto Validate() const -> Result<void>;

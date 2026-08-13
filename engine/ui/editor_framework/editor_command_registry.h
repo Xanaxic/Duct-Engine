@@ -4,7 +4,7 @@
 // commands (file.save, edit.undo, etc.) by stable string name + interned
 // handle.
 //
-// Identity model: same as EditorPanelRegistry — stable string name is the
+// Identity model: the stable string name is the
 // contract, EditorCommandId is a process-local interned handle, never
 // persisted.
 //

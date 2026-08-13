@@ -4,7 +4,7 @@ layer: 11
 title: Editor
 status: v0
 group: tools
-cmake_targets: [duct_editor_panels]
+cmake_targets: []
 depends_on: [core, camera, editor-framework, editor-documents, ecs, scene]
 depends_on_planned: [scripting]
 standards:
@@ -30,21 +30,20 @@ platform events
     -> duct_imgui_backend (native context/input/font/texture/RHI)
     -> duct_dgui (frame/window/canvas/control contract)
     -> editor_widgets (semantic components)
-    -> editor_surfaces / editor_panels (page composition and view models)
+    -> editor_surfaces (pane-local drawing and view models)
     -> editor-app (controller, IO, dialogs, application lifetime)
 ```
 
-`duct_editor_panels` consumes `EditorServices` and returns `Result`/typed
-interaction intents. It may read editor domain state through the service bag,
-but it must not include a native UI header, use a native ID, or execute
-filesystem/platform/application operations.
+The retired `duct_editor_panels` library is no longer part of this path. The formal
+product projects domain state into pane-local `duct_editor_surfaces` models and applies
+their typed intents through app-private dispatchers.
 
 ## 模块分工
 
 | 层 | 责任 | 不负责 |
 |---|---|---|
 | `editor-framework` | document/selection/command/input/session/layout ownership | native layout API、raw texture ID、页面绘制 primitive |
-| `editor-panels` | hierarchy/project/inspector domain view models and panel intents | controller IO、native UI calls |
+| `editor-surfaces` | pane-local stateless drawing and typed intents | controller IO、domain state ownership、native UI calls |
 | `editor-tools` | tool activation and transform transaction semantics | native gizmo implementation |
 | `editor-app` | frame lifecycle, controller adaptation, dialogs, file IO and intent execution | direct native UI calls |
 
@@ -91,8 +90,8 @@ filesystem/platform/application operations.
   产品入口。Editor 重写进入可编辑 Hierarchy 时必须激活
   `docs/plans/batch-cv-6-delete-subtree-snapshot-spec.md`，把通用子树快照、事务恢复、
   `DeleteEntityCommand` 与真实 Hierarchy consumer 同批交付。
-- Context Inspector 当前只接 Preview adapter；正式反射写回 `InspectorPanel` 尚未改为该 surface
-  consumer，本批不宣称真实 property edit workflow 已迁移。
+- 旧 writable `InspectorPanel` 已随退役 panel library 删除；正式 Context Inspector 仍须通过当前
+  surface/projector/dispatcher 路径接入反射写回 owner，本批不宣称真实 property edit workflow 已完成。
 - Asset Browser、Materials、Animation、Profiler 与 Work Tray 已分别成为完整无状态 shared surface：
   Asset Browser 接收稳定 folder/asset identity 与目录投影，Materials 接收稳定 node/parameter graph，
   Animation 接收稳定 track/keyframe timeline，Profiler 接收稳定 frame/sample/lane/metric snapshot；
