@@ -4,6 +4,8 @@ duct_add_gtest(duct_test_editor_widgets
     test_duct_dialog_button_row.cpp
     test_duct_structured_modal.cpp
         test_duct_select.cpp
+        test_duct_search_field.cpp
+        test_duct_tab.cpp
         test_duct_dock_tab_style.cpp
         test_duct_secondary_window_chrome.cpp
         test_duct_workspace_tab_strip.cpp

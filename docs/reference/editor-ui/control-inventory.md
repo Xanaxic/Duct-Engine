@@ -128,13 +128,12 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | editor_widgets | [DuctTabBar](../../../engine/ui/editor_widgets/duct_tab_bar.cpp#L139) | Button 派生的连续 tab item，active state | token | 单击更新 active item | 生产范围内没有调用点 |
-| 定义 | editor_widgets | [DuctWorkspaceTabStrip](../../../engine/ui/editor_widgets/duct_workspace_tab_strip.cpp#L268) | 可变宽 workspace tab、overflow、拖拽插入、context menu | token | 激活、拖动、右键、overflow | 产品 workspace tab |
+| 定义 | editor_widgets | [DuctTab](../../../engine/ui/editor_widgets/duct_tab.cpp) | 普通 Tab 视觉核心；Basic / Workspace kind；§2.1 canvas-rect | token | 返回本帧 interaction，不改产品 selected | Hierarchy / Work Tray / Workspace strip chrome |
+| 定义 | editor_widgets | [DuctWorkspaceTabStrip](../../../engine/ui/editor_widgets/duct_workspace_tab_strip.cpp) | 可变宽 workspace tab、overflow、拖拽插入、context menu；chrome 走 DuctTab | token | 激活、拖动、右键、overflow | 产品 workspace tab |
 | 调用 | Editor workspace host | [workspace tab strip](../../../engine/ui/editor_surfaces/editor_workspace_host_surface.cpp#L85) | 调用 DuctWorkspaceTabStrip | token | 激活/拖拽/菜单结果上送 | primary/secondary host |
 | 调用 | Global toolbar | [Scene / Materials / Animation / Profiler](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L300) | raised rectangular tabs、selected 下边 accent rail | token + 内联色 | 单击选择 workspace page | DrawEditorGlobalToolbar 内固定四项实例 |
-| 调用 | Hierarchy | [Scene / Layers / Sets](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp#L238) | panel 顶部三等分 tab；active 使用 tabSelected | token + 内联透明度 | enabled tab 可切换 | DrawEditorSceneHierarchy 内固定三项实例；Layers/Sets 可禁用 |
-| 定义 | Work Tray | [DrawTabs](../../../engine/ui/editor_surfaces/editor_work_tray_surface.cpp#L122) | pane header 内紧凑 tag；active 底色 | token + 内联透明度 | 单击 tab | surface 局部 helper |
-| 调用 | Work Tray | [折叠调用](../../../engine/ui/editor_surfaces/editor_work_tray_surface.cpp#L211) / [展开调用](../../../engine/ui/editor_surfaces/editor_work_tray_surface.cpp#L244) | Asset Browser / Console / Output Log 三项 | token + 内联透明度 | 展开时切换；折叠时请求展开对应 pane | 与 native dock tab 状态相连 |
+| 调用 | Hierarchy | [Scene / Layers / Sets](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp) | panel 顶部 Basic Tab；`DuctTab` | token | enabled tab 可切换 | DrawEditorSceneHierarchy 固定三项；Layers/Sets 可禁用 |
+| 调用 | Work Tray | [DrawTabs](../../../engine/ui/editor_surfaces/editor_work_tray_surface.cpp) | Basic Tab + icon；折叠态底边 accent 与 error count 仍在 surface | token | 展开时切换；折叠时请求展开对应 pane | Asset Browser / Console / Output Log |
 | 调用 | Project Manager | [Projects / Templates navigation](../../../engine/ui/editor_surfaces/project_manager_surface_controls_shell.cpp#L19) | 大型导航 tab、active accent 下边线 | token | 切换 PM section | PM 独立导航样式 |
 | 定义 | dgui dock | [BeginPane](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L967) / [tab icon helper](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L210) | ImGui native dock tab + 自绘 icon/tag accessory | token / native mapping | 激活、重排、关闭、拖出 | dock pane tag 实现 |
 | 调用 | Editor 产品 | [BeginPane call](../../../editor-app/app/product/editor_product_surface.cpp#L1333) | pane catalog 中各 pane 的 native dock tab | token / native mapping | 激活、重排、关闭、拖出 | 数据驱动 pane 调用组 |
@@ -144,13 +143,14 @@ Project Manager palette 映射见
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [固定 buffer TextInput](../../../engine/ui/dgui/dgui_controls.cpp#L1260) / [动态 string TextInput](../../../engine/ui/dgui/dgui_controls.cpp#L1305) | 原生 InputText；DGUI style scope 控制 frame/input 色 | token | 键盘输入、focus、commit 状态 | 两个数据所有权变体 |
-| 定义 | dgui | [SearchBox](../../../engine/ui/dgui/dgui_widgets.cpp#L624) | 搜索输入复合控件 | token | 输入并返回 changed | 生产范围没有调用点 |
-| 定义 | Project Manager | [SearchField](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L331) | search 图标 + TextInput | token | 实时筛选 | 项目/模板页调用 |
-| 定义 | Project Manager | [PathField](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L475) / [TextField](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L551) / [Multiline](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L600) | PM 表单 field；path 带 browse action | token | 输入、browse、multiline | modal 表单调用 |
-| 调用 | Asset Browser | [search](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L372) | 手绘 inset/search icon + Dgui TextInput | token | 更新 query、focus 边框 | surface 复合 |
-| 调用 | Hierarchy | [search](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp#L294) | 手绘 search shell + dynamic TextInput | token + 内联透明度 | 更新 filter | surface 复合 |
-| 调用 | Console | [search 与 command](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L354) | 手绘 shell + Dgui TextInput | token + 内联透明度 | 搜索；command Enter 执行 | 两个输入实例 |
-| 调用 | Output Log | [search](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L192) | 手绘 search shell + Dgui TextInput | token + 内联透明度 | 更新过滤文本 | surface 复合 |
+| 定义 | dgui | [SearchBox](../../../engine/ui/dgui/dgui_widgets.cpp#L624) | 搜索输入复合控件 | token | 输入并返回 changed | 生产范围没有调用点；产品 Search 走 DuctSearchField |
+| 定义 | editor_widgets | [DuctSearchField](../../../engine/ui/editor_widgets/duct_search_field.cpp) | canvas chrome + TextInput；kind 保持区域像素 | token | 输入并返回 edited/focused | Hierarchy / Asset / PM / Console 工具条 / Output Log |
+| 定义 | Project Manager | [SearchField adapter](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) | 转调 DuctSearchField ProjectManager kind | token | 实时筛选 | 项目/模板页调用 |
+| 定义 | Project Manager | [PathField](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) / [TextField](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) / [Multiline](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) | PM 表单 field；path 带 browse action | token | 输入、browse、multiline | modal 表单调用 |
+| 调用 | Asset Browser | [search](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp) | DuctSearchField AssetBrowser kind | token | 更新 query、focus 边框 | surface 复合 |
+| 调用 | Hierarchy | [search](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp) | DuctSearchField Hierarchy kind；可见性图标仍在 surface | token | 更新 filter | surface 复合 |
+| 调用 | Console | [toolbar search](../../../engine/ui/editor_surfaces/editor_console_surface.cpp) / [command](../../../engine/ui/editor_surfaces/editor_console_surface.cpp) | 工具条搜索走 DuctSearchField WorkTray kind；命令行仍是 TextInput | token | 搜索；command Enter 执行 | 两个输入实例 |
+| 调用 | Output Log | [search](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp) | DuctSearchField WorkTray kind | token | 更新过滤文本 | surface 复合 |
 | 调用 | Inspector | [text property row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L550) | 自绘 property field | token | 点击/commit 发出 edit intent | 不调用 Dgui TextInput，当前是 canvas 命中模型 |
 
 ### 2.8 复选 / 开关 / segmented 切换
@@ -322,7 +322,7 @@ Project Manager palette 映射见
 | Window actions | DuctWindowChrome | DuctSecondaryWindowChrome | Editor ProductChrome 内联 | — |
 | Toolbar | DuctToolbar（仅定义） | DuctToolRail（多 workspace 调用） | Global/Context toolbar 内联 | PM 与 Asset Browser 各自内联 |
 | Tab | DuctWorkspaceTabStrip | native dock tab | Global toolbar workspace tab | Hierarchy / Work Tray / PM navigation 内容 tab |
-| Input | DGUI TextInput | PM 表单 wrapper | Editor surface 手绘 shell + DGUI input | Inspector canvas property field |
+| Input | DGUI TextInput | DuctSearchField（Hierarchy / Asset / PM / Work Tray） | Console 命令行 / PM 表单 field | Inspector canvas property field |
 | Toggle | DGUI BoolEdit | PM checkbox/toggle | Inspector checkbox/segmented | Deck/workspace 局部 switch/toggle |
 | Scrollbar | DGUI native child | Asset Browser custom | Hierarchy/Inspector custom | Console/Output custom |
 | Status | DGUI StatusBadge | DuctBadge / DuctStatusPill | PM status bar | Editor status bar / Output severity count |

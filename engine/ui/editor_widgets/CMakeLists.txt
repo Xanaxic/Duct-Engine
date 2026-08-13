@@ -12,6 +12,8 @@ add_library(duct_editor_widgets STATIC
     duct_structured_modal.cpp
     duct_select.h
     duct_select.cpp
+    duct_search_field.h
+    duct_search_field.cpp
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
@@ -39,8 +41,8 @@ add_library(duct_editor_widgets STATIC
     duct_inspector_section_header.cpp
     duct_tool_rail.h
     duct_tool_rail.cpp
-    duct_tab_bar.h
-    duct_tab_bar.cpp
+    duct_tab.h
+    duct_tab.cpp
     duct_toolbar.h
     duct_toolbar.cpp
     duct_panel_shell.h
@@ -90,6 +92,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_structured_modal.cpp
     duct_select.h
     duct_select.cpp
+    duct_search_field.h
+    duct_search_field.cpp
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
@@ -117,8 +121,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_inspector_section_header.cpp
     duct_tool_rail.h
     duct_tool_rail.cpp
-    duct_tab_bar.h
-    duct_tab_bar.cpp
+    duct_tab.h
+    duct_tab.cpp
     duct_toolbar.h
     duct_toolbar.cpp
     duct_panel_shell.h

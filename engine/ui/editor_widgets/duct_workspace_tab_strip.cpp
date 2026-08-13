@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_tab.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -302,54 +303,24 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
     for (const auto& itemLayout : result.layout.visibleTabs) {
         const auto& tab = desc.tabs[itemLayout.sourceIndex];
         const std::string nativeId = "workspace-tab-" + std::to_string(tab.id.value);
-        auto interaction = canvas.HitTarget(dgui::DguiHitTargetDesc{
-            .id = {.value = nativeId},
-            .rect = itemLayout.rect,
-            .disabled = tab.disabled || !desc.interactionEnabled,
-        });
-        if (interaction.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(interaction).TakeError());
-        }
         const bool selected = desc.activeTab == tab.id;
         const bool ghost = result.layout.ghostPlaceholderRect.has_value() &&
                            result.layout.ghostPlaceholderRect->min.x == itemLayout.rect.min.x;
-        const auto surfaceRole = selected ? ui_theme::UiColorRole::SurfaceActive
-                                 : interaction.Unwrap().hovered
-                                     ? ui_theme::UiColorRole::SurfaceRaisedHover
-                                     : ui_theme::UiColorRole::TabInactive;
-        auto fill = canvas.AddRectFilled(itemLayout.rect.min, itemLayout.rect.max,
-                                         Color(context, surfaceRole));
-        if (fill.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(fill).TakeError());
-        }
-        if (selected) {
-            const float top = Scale(desc.metrics.topAccentThickness, desc);
-            const float bottom = Scale(desc.metrics.bottomAccentThickness, desc);
-            auto topLine = canvas.AddRectFilled(
-                itemLayout.rect.min, {.x = itemLayout.rect.max.x, .y = itemLayout.rect.min.y + top},
-                Color(context, ui_theme::UiColorRole::Accent));
-            auto bottomLine = canvas.AddRectFilled(
-                {.x = itemLayout.rect.min.x, .y = itemLayout.rect.max.y - bottom},
-                itemLayout.rect.max, Color(context, ui_theme::UiColorRole::Accent));
-            if (topLine.IsErr()) {
-                return Result<DuctWorkspaceTabStripResult>::Err(std::move(topLine).TakeError());
-            }
-            if (bottomLine.IsErr()) {
-                return Result<DuctWorkspaceTabStripResult>::Err(std::move(bottomLine).TakeError());
-            }
-        }
-        const dgui::DguiVec2 textPosition{
-            .x = itemLayout.rect.min.x + Scale(desc.metrics.textInset, desc),
-            .y = itemLayout.rect.min.y + (itemLayout.rect.Height() - font.sizePx) * 0.5F,
-        };
-        auto text =
-            canvas.AddTextClipped(font, textPosition,
-                                  Color(context, ghost      ? ui_theme::UiColorRole::TextDisabled
-                                                 : selected ? ui_theme::UiColorRole::TextPrimary
-                                                            : ui_theme::UiColorRole::TextSecondary),
-                                  tab.label, itemLayout.rect.min, itemLayout.rect.max);
-        if (text.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(text).TakeError());
+        auto drawn = DuctTab(context, canvas,
+                             DuctTabDesc{
+                                 .id = {.value = nativeId},
+                                 .rect = itemLayout.rect,
+                                 .label = tab.label,
+                                 .kind = DuctTabKind::Workspace,
+                                 .fontRole = ui_theme::UiFontRole::Ui,
+                                 .selected = selected,
+                                 .disabled = tab.disabled,
+                                 .interactionEnabled = desc.interactionEnabled,
+                                 .ghost = ghost,
+                                 .scale = desc.scale,
+                             });
+        if (drawn.IsErr()) {
+            return Result<DuctWorkspaceTabStripResult>::Err(std::move(drawn).TakeError());
         }
         if (ghost) {
             auto outline = canvas.AddRect(itemLayout.rect.min, itemLayout.rect.max,
@@ -358,13 +329,14 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
                 return Result<DuctWorkspaceTabStripResult>::Err(std::move(outline).TakeError());
             }
         }
-        if (interaction.Unwrap().pressed) {
+        const DuctTabResult tabResult = std::move(drawn).Unwrap();
+        if (tabResult.interaction.pressed) {
             result.activatedTab = tab.id;
         }
-        if (interaction.Unwrap().active) {
+        if (tabResult.interaction.active) {
             result.heldTab = tab.id;
         }
-        if (interaction.Unwrap().contextPressed) {
+        if (tabResult.interaction.contextPressed) {
             contextRequest = tab.id;
         }
     }

@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_action.h"
+#include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
@@ -367,23 +368,20 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     const Rect search{toolbar.x + toolbar.width - Scaled(context, 218.0F),
                       toolbar.y + Scaled(context, 6.0F), Scaled(context, 208.0F),
                       Scaled(context, 24.0F)};
-    DUCT_TRY(DrawInset(context, search));
-    DUCT_TRY_ASSIGN(auto searchInput, DrawTextInput(context, "editor.console.search",
-                                                    {search.x + Scaled(context, 22.0F),
-                                                     search.y + Scaled(context, 1.0F),
-                                                     search.width - Scaled(context, 25.0F),
-                                                     search.height - Scaled(context, 2.0F)},
-                                                    "Search console...", desc.model.search, 4.0F));
-    if (desc.interactionEnabled && searchInput.second.edited &&
-        searchInput.first != desc.model.search) {
+    std::string searchValue{desc.model.search};
+    DUCT_TRY_ASSIGN(auto searchField, editor_widgets::DuctSearchField(
+                                          context.dguiContext, canvas,
+                                          {.id = {.value = "editor.console.search"},
+                                           .rect = ToDguiRect(search),
+                                           .kind = editor_widgets::DuctSearchFieldKind::WorkTray,
+                                           .placeholder = "Search console...",
+                                           .value = &searchValue,
+                                           .font = desc.fonts.body,
+                                           .scale = desc.uiScale}));
+    if (desc.interactionEnabled && searchField.input.edited && searchValue != desc.model.search) {
         context.result.intents.emplace_back(
-            EditorSetConsoleSearchIntent{.search = std::move(searchInput.first)});
+            EditorSetConsoleSearchIntent{.search = std::move(searchValue)});
     }
-    DUCT_TRY(canvas.AddIcon(
-        ui_theme::EditorIconRole::EditorSearch,
-        {.x = search.x + Scaled(context, 6.0F), .y = search.y + Scaled(context, 6.0F)},
-        {.x = search.x + Scaled(context, 18.0F), .y = search.y + Scaled(context, 18.0F)},
-        desc.style.textMuted));
 
     DUCT_TRY(Fill(context, transcript, desc.style.canvas));
     DUCT_TRY(Fill(context, inputBar, desc.style.panel));

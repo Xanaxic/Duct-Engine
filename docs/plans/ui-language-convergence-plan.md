@@ -2,7 +2,7 @@
 
 > Status: active macro plan；**UL-0 已批准（2026-08-13）**
 > 立项日期：2026-08-13
-> 修订：2026-08-13（家族 API 形状、lookalike 分类、UL-1 冻结清单、UL-4 提交顺序）
+> 修订：2026-08-14（UL-4 Select 结案；SearchField 家族落地）
 > 事实基线：`codex/editor-ui-preview@cdbd655b`
 > Batch 前缀：`UL`（UI Language）
 > 语言：中文
@@ -123,13 +123,13 @@ UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 
 
 | 概念 | 并存实现 | 共享代码 |
 |------|----------|----------|
-| Select | `DuctSelect` 已有真实消费者；Inspector/Material/Animation/Profiler `DrawDropDownField` 只绘；Debug Configuration / Settings 齿轮是目录特例 | `DuctSelect` 路径已共享；手绘路径为零 |
-| Tab | `duct_tab_bar.cpp` 178 行；`duct_workspace_tab_strip.cpp` 465 行；Hierarchy `DrawHeader` 本地 tabs；`duct_dock_tab_style.cpp`（Dock，冻结） | 零 |
+| Select | `DuctSelect` 已有真实消费者。`DrawDropDownField` 是未接通工作区的展示字段（产品路径画 Unavailable），不是普通 Select。Debug Configuration / Settings 齿轮是目录特例 | `DuctSelect` 路径已共享；手绘普通 Select 为零 |
+| Tab | `DuctTab`（§2.1）；`DuctWorkspaceTabStrip` 只保留 drag/overflow/context；Hierarchy / Work Tray 已消费 Basic。`duct_tab_bar` / `DuctTabBarItemId` 已删除。`duct_dock_tab_style` 冻结 | Hierarchy / Work Tray / Workspace 标准 tab chrome |
 | Chrome | `duct_shell_chrome` / `duct_window_chrome` / `duct_secondary_window_chrome` / `duct_viewport_chrome`；`editor_product_surface` 手绘标题栏 | 零 |
 | Button 交互 | `duct_button` → `dgui::Button`（cursor）；各 canvas toolbar 手绘；`duct_tool_rail.cpp` 手搓 `HitTarget` | 至少两套状态机 |
 | PanelHeader | Inspector `DrawPanelChrome`；Material/Animation/Profiler `DrawPanelHeaderSurface`；`DuctPanelHeader` 是 cursor 死 API（生产调用 = 0） | 分割线 alpha / rounding 各写各的 |
 | Toolbar | Asset 29px 条；Console/Output 工具条；Global / Context toolbar；`DuctToolbar` 生产调用 = 0 | 零 |
-| Search | Hierarchy / Asset Browser / Project Manager 手绘 canvas chrome + `TextInput`；`dgui::SearchBox` 不是这条路径 | 零 |
+| Search | `DuctSearchField`（§2.1）；Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。Console 命令行不是 SearchField。`dgui::SearchBox` 无产品消费者 | Hierarchy / Asset / PM / Work Tray 标准 search chrome |
 | Command Menu | Editor `Window` 已走目录 recipe；Asset Add 仍手绘 | 部分 |
 | Scrollbar | Console / Output Log / Inspector 各一份 `DrawScrollbar` | 零 |
 | Relief | `duct_raised_surface` 硬编码 delta；多份 `DrawInsetSurface`；Inspector section header 渐变；`duct_pane_surface` | 零 |
@@ -144,7 +144,7 @@ UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 
 - `dgui::DguiInteractionResult`
 - `dgui::DguiButtonInteractionState`
 - `dgui::DguiStyle` / `dgui::DguiMetrics` / `ResolveDguiStyle()`
-- 产品家族公开形状：`DuctSelect`（`context + canvas + rect + DguiId`）
+- 产品家族公开形状：`DuctSelect`、`DuctTab`、`DuctSearchField`（`context + canvas + rect + DguiId`）
 - 禁止把 `dgui::SearchBox` / cursor `DuctPanelHeader` / cursor `DuctButton` 当 canvas owner
 
 ### 1.5 Dock 只读清单
@@ -448,10 +448,12 @@ DockTabPadding 的重新解释
 - 不统一全部 widget 函数签名（那是各家族 batch）
 - 不上 Layout
 
-本批（2026-08-13）：删除 `DuctButtonInteractionState`；`DuctButton` / Toolbar / TabBar 改用
+本批（2026-08-13）：删除 `DuctButtonInteractionState`；`DuctButton` / Toolbar 改用
 `DguiButtonInteractionState`；公开 `ResolveDguiButtonInteractionState()`；`DuctToolRail`
 hover/press 不再接受调用方颜色表，改由该状态 + `DguiStyle`（`CardHover` / `Inset`）解释。
 Canvas surface 里的局部 `struct Interaction` 留给 UL-10/11，不在本批抹平。
+
+视觉审查（2026-08-13）：用户确认 ToolRail / button-like 收口没有看出问题。锁定。
 
 ---
 
@@ -462,6 +464,20 @@ Canvas surface 里的局部 `struct Interaction` 留给 UL-10/11，不在本批�
 
 Surface-facing API 必须是合同 §2.1（`DuctSelect` 形状）。
 目录还没有完整视觉条目的家族：默认像素不变；要改外观先问。
+
+### 状态（2026-08-14）
+
+用户在 UL-3 视觉确认后先做了 UL-5，再回来做 UL-4。Select 已结案。本提交只做 SearchField。
+
+**提交 1 — Select：Done（2026-08-14）**
+
+重搜后普通下拉已经全部走 `DuctSelect`（PM Sort/Settings、Asset Sort、Console Context、Output Channel、Inspector enum、Context Toolbar Grid/Angle、Context Deck choices）。无漏网 trigger/popup 可迁。
+
+目录特例未动：Debug Configuration、Settings/UI Scale、Asset Filter、Window 菜单、主 chrome Project。
+
+`DrawDropDownField`（Material Domain/Blend/Type、Animation Clip/Rig/Interpolation、Profiler Target/Window）：产品路径上 Materials / Animation / Profiler 画 Unavailable，这些格子只存在于无产品调用的 mock workspace surface。用户裁定保持展示字段，不接通成 `DuctSelect`。Inspector 枚举已是 `DuctSelect`，合同旧写法“Inspector DrawDropDownField”已过时。
+
+**提交 2 — SearchField：本提交**
 
 ### 提交 1 — Select（方法验证，必须先做）
 
@@ -485,6 +501,7 @@ Owner：现有 `editor_widgets::DuctSelect`。已经是正确形状，已有真�
 ```
 
 Done：普通 Select 标准路径只剩 `DuctSelect`；特例仍按目录；没有 Mega Select。
+`DrawDropDownField` 已裁定为展示字段（见上）。
 
 ### 提交 2 — SearchField
 
@@ -498,11 +515,20 @@ Owner：`editor_widgets::DuctSearchField`，**新建或在现有头文件落地�
 Hierarchy filter
 Asset Browser search
 Project Manager search
+Console toolbar search（过滤 transcript，不是命令行）
+Output Log search
 ```
 
 Console 命令行 **不是** SearchField。只允许共享 TextField / Input primitive。
 
+Material / Profiler mock 工作区里只绘、无命中的 search chrome 与 `DrawDropDownField` 同类：产品路径不画这些页，保持展示字段，不接通成 `DuctSearchField`。
+
 `SearchBox` 若无产品消费者，本提交或 UL-13 删除，不要留“将来用”。
+本提交核实：`dgui::SearchBox` 只有 `tests/unit/dgui/test_dgui_widgets.cpp` 调用，生产路径为零。删除留给 UL-13，避免本家族提交混进 DGUI widget 删除。
+
+目录 Search 条目待补：kinds 保持现有区域像素（Hierarchy / AssetBrowser / WorkTray / ProjectManager），不要平均成一种皮。
+
+Done：标准 Search 路径只剩 `DuctSearchField`；Console 命令行仍是 TextField；mock 展示 search 未接通；`SearchBox` 无产品消费者，删除留给 UL-13。
 
 ### 提交 3 — PanelHeader
 
@@ -604,6 +630,13 @@ Work Tray tab strip 同样。
 - Hierarchy / Work Tray 标准 tabs 不再手绘一份核心
 - `DuctTabBarItemId` 删除
 - Dock tab 文件未改（除早已完成的 UL-1 helper）
+
+本批（2026-08-13）：新增 `DuctTab`（`duct_tab.h`，§2.1）。删除 cursor `DuctTabBar` / `DuctTabBarItemId`。
+Hierarchy Scene/Layers/Sets 与 Work Tray Asset/Console/Output 消费 Basic；`DuctWorkspaceTabStrip` 的 tab chrome 走 Workspace kind，drag/overflow/context menu/ghost outline 留在 strip。
+目录 Tab 本体待补：Basic 无 icon 保持 Hierarchy 像素（`SurfaceActive`、圆角 2、居中标注字），有 icon 保持 Work Tray 像素（`SurfaceSelected`、圆角 1.5、icon+label）；Workspace 保持 idle `TabInactive` + 选中 accent。Work Tray 折叠态底边 accent 与 error count 仍是 surface 特化。
+`DuctWorkspaceTabId` 仍是工作区产品身份（`uint64`），不是 widget hit ID；命中走 `DguiId`。
+
+视觉审查（2026-08-14）：用户确认 Hierarchy / Work Tray / Workspace Tab 没有看出问题。锁定。
 
 ---
 
@@ -825,7 +858,7 @@ Timeline tick      → Canvas
 Profiler graph     → Canvas
 Gizmo              → Canvas
 Viewport grid      → Canvas
-DrawDropDownField 展示字段 → 停下问
+DrawDropDownField 展示字段 → 已裁定保持展示；产品路径不画这些页
 ```
 
 范围：

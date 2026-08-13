@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_action.h"
+#include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
@@ -107,10 +108,6 @@ constexpr std::array kSeverityControls{
                         float rounding = 0.0F) -> Result<void> {
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
 }
-[[nodiscard]] auto Stroke(DrawContext& context, const Rect& rect, dgui::DguiColor color,
-                          float rounding = 0.0F) -> Result<void> {
-    return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, context.desc.uiScale);
-}
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
     const float aligned = std::floor(y / context.desc.uiScale) * context.desc.uiScale;
@@ -156,11 +153,6 @@ constexpr std::array kSeverityControls{
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
                           dgui::WithAlpha(context.desc.style.shadow, 160));
-}
-[[nodiscard]] auto DrawInset(DrawContext& context, const Rect& rect) -> Result<void> {
-    DUCT_TRY(Fill(context, rect, context.desc.style.inset, Scaled(context, 2.0F)));
-    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
-                  Scaled(context, 2.0F));
 }
 [[nodiscard]] auto SeverityLabel(EditorOutputLogSeverity severity) -> std::string_view {
     switch (severity) {
@@ -217,41 +209,22 @@ constexpr std::array kSeverityControls{
     return Result<bool>::Ok(interaction.pressed);
 }
 [[nodiscard]] auto DrawSearch(DrawContext& context, const Rect& rect) -> Result<void> {
-    DUCT_TRY(DrawInset(context, rect));
-    const Rect inputRect{rect.x + Scaled(context, 22.0F), rect.y + Scaled(context, 1.0F),
-                         rect.width - Scaled(context, 25.0F), rect.height - Scaled(context, 2.0F)};
-    DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(inputRect)));
-    DUCT_TRY_ASSIGN(
-        auto style,
-        dgui::DguiStyleScope::Begin(
-            context.dguiContext,
-            {.preset = dgui::DguiStylePreset::TransparentInput,
-             .padding = {.x = Scaled(context, 4.0F),
-                         .y = std::max(
-                             0.0F, std::floor((inputRect.height - Scaled(context, 11.0F)) * 0.5F))},
-             .firstColor = 0,
-             .secondColor = context.desc.style.text,
-             .thirdColor = context.desc.style.textMuted}));
     std::string search{context.desc.model.search};
-    auto input = dgui::TextInput(context.dguiContext, {.id = {.value = "editor.output_log.search"},
-                                                       .placeholder = "Search logs...",
-                                                       .value = &search,
-                                                       .font = context.desc.fonts.body,
-                                                       .width = inputRect.width});
-    if (input.IsErr()) {
-        return Result<void>::Err(std::move(input).TakeError());
-    }
-    DUCT_TRY(style.End());
-    if (context.desc.interactionEnabled && input.Unwrap().edited &&
+    DUCT_TRY_ASSIGN(auto field, editor_widgets::DuctSearchField(
+                                    context.dguiContext, context.canvas,
+                                    {.id = {.value = "editor.output_log.search"},
+                                     .rect = ToDguiRect(rect),
+                                     .kind = editor_widgets::DuctSearchFieldKind::WorkTray,
+                                     .placeholder = "Search logs...",
+                                     .value = &search,
+                                     .font = context.desc.fonts.body,
+                                     .scale = context.desc.uiScale}));
+    if (context.desc.interactionEnabled && field.input.edited &&
         search != context.desc.model.search) {
         context.result.intents.emplace_back(
             EditorSetOutputLogSearchIntent{.search = std::move(search)});
     }
-    return context.canvas.AddIcon(
-        ui_theme::EditorIconRole::EditorSearch,
-        {.x = rect.x + Scaled(context, 6.0F), .y = rect.y + Scaled(context, 6.0F)},
-        {.x = rect.x + Scaled(context, 18.0F), .y = rect.y + Scaled(context, 18.0F)},
-        context.desc.style.textMuted);
+    return Result<void>::Ok();
 }
 [[nodiscard]] auto DrawScrollbar(DrawContext& context, const Rect& gutter, float viewportHeight,
                                  float contentHeight, float offset) -> Result<void> {

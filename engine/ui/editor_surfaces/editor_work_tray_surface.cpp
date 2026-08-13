@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/editor_widgets/duct_tab.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -120,38 +121,31 @@ struct DrawContext {
         const Rect tab{x, header.y + Scaled(context, 1.0F), Scaled(context, descriptor.width),
                        header.height - Scaled(context, open ? 1.0F : 2.0F)};
         const std::string id = "editor.work_tray.tab." + std::to_string(index);
-        DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, tab));
         const bool selected = context.desc.model.activeTab == descriptor.tab;
-        if (selected) {
-            DUCT_TRY(Fill(context, tab, context.desc.style.surfaceSelected, Scaled(context, 1.5F)));
-            if (!open) {
-                DUCT_TRY(HorizontalLine(context, tab.x + Scaled(context, 2.0F),
-                                        tab.x + tab.width - Scaled(context, 2.0F),
-                                        tab.y + tab.height - Scaled(context, 1.0F),
-                                        context.desc.style.accent, 2.0F));
-            }
-        } else if (interaction.hovered) {
-            DUCT_TRY(Fill(context, tab, context.desc.style.raisedHover, Scaled(context, 1.5F)));
+        DUCT_TRY_ASSIGN(auto drawn, editor_widgets::DuctTab(
+                                        context.dguiContext, context.canvas,
+                                        editor_widgets::DuctTabDesc{
+                                            .id = {.value = id},
+                                            .rect = ToDguiRect(tab),
+                                            .label = descriptor.label,
+                                            .kind = editor_widgets::DuctTabKind::Basic,
+                                            .fontRole = ui_theme::UiFontRole::Body,
+                                            .icon = descriptor.icon,
+                                            .selected = selected,
+                                            .interactionEnabled = context.desc.interactionEnabled,
+                                            .scale = context.desc.uiScale,
+                                        }));
+        if (selected && !open) {
+            DUCT_TRY(HorizontalLine(
+                context, tab.x + Scaled(context, 2.0F), tab.x + tab.width - Scaled(context, 2.0F),
+                tab.y + tab.height - Scaled(context, 1.0F), context.desc.style.accent, 2.0F));
         }
-        if (interaction.pressed) {
+        if (drawn.interaction.pressed) {
             context.result.intents.emplace_back(EditorSetWorkTrayTabIntent{.tab = descriptor.tab});
             if (!open) {
                 context.result.intents.emplace_back(EditorSetWorkTrayOpenIntent{.open = true});
             }
         }
-        const float iconSize = Scaled(context, 14.0F);
-        DUCT_TRY(context.canvas.AddIcon(
-            descriptor.icon,
-            {.x = tab.x + Scaled(context, 8.0F), .y = tab.y + Scaled(context, 6.0F)},
-            {.x = tab.x + Scaled(context, 8.0F) + iconSize,
-             .y = tab.y + Scaled(context, 6.0F) + iconSize},
-            selected || interaction.hovered ? context.desc.style.text
-                                            : context.desc.style.textSecondary));
-        DUCT_TRY(TextVerticalCenter(context, tab, descriptor.label,
-                                    selected || interaction.hovered
-                                        ? context.desc.style.text
-                                        : context.desc.style.textSecondary,
-                                    28.0F, 11.0F));
         if (descriptor.tab == EditorWorkTrayTab::OutputLog &&
             context.desc.model.outputErrorCount > 0) {
             DUCT_TRY_ASSIGN(auto labelSize,

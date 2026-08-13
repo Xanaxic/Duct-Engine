@@ -116,12 +116,15 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   （`padXs` / `padSm` / `radiusXs` / `border`）。产品 composition 不得直接 Push/Pop native style
   或依赖当前 native font。
 - `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
-  `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。
+  `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。产品 Search 走
+  `editor_widgets::DuctSearchField`（canvas chrome + `TextInput`）；`SearchBox` 无产品消费者。
 - `DguiInteractionResult` is the unique per-frame hit/hover/pressed/focused fact.
   `ResolveDguiButtonInteractionState()` is the unique visual interpretation
   (Disabled > forcedState > Pressed > Hovered > Selected > Idle). Callers must not keep a
   second Idle/Hover/Press enum. `DuctToolRail` hover/press chrome reads `DguiStyle`
   (`CardHover` / `Inset`) from that state; selected stripe stays a ToolRail recipe.
+- Ordinary editor Tab chrome is `editor_widgets::DuctTab` (`context + canvas + rect + DguiId`).
+  Workspace drag/overflow/context menu stay on `DuctWorkspaceTabStrip`. Dock tabs stay frozen.
 - `DguiFrame::ObserveSemanticTarget()` 是 dev/tooling 使用的单目标、单帧 geometry probe；
   `DguiCanvas::HitTarget` 可记录实际 logical hit rect，`DguiChildScope` 可记录 native vertical
   scrollbar thumb rect。thumb geometry 使用当前 native window 的 scrollbar frame、content/visible

@@ -1,8 +1,11 @@
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_search_field.h"
+#include "engine/ui/editor_widgets/duct_tab.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -50,7 +53,6 @@ constexpr float kSearchHeight = 22.0F;
 constexpr float kRowsTop = 59.0F;
 constexpr float kRowHeight = 23.0F;
 constexpr float kFontBody = 11.0F;
-constexpr float kFontAnnotation = 10.0F;
 constexpr float kScrollbarReserve = 10.0F;
 constexpr float kScrollbarWidth = 6.0F;
 
@@ -146,11 +148,6 @@ constexpr std::array<std::string_view, 3> kTabIds{
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
 }
 
-[[nodiscard]] auto Stroke(DrawContext& context, const Rect& rect, dgui::DguiColor color,
-                          float rounding = 0.0F, float thickness = 1.0F) -> Result<void> {
-    return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, thickness);
-}
-
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
     const float snappedY = std::floor(y / context.scale) * context.scale;
@@ -183,19 +180,6 @@ constexpr std::array<std::string_view, 3> kTabIds{
                 text, color, size);
 }
 
-[[nodiscard]] auto TextCentered(DrawContext& context, const ui_theme::UiFontBinding& font,
-                                const Rect& rect, std::string_view text, dgui::DguiColor color,
-                                float size) -> Result<void> {
-    auto measured = Measure(context, font, text, size);
-    if (measured.IsErr()) {
-        return Result<void>::Err(std::move(measured).TakeError());
-    }
-    return Text(context, font,
-                {.x = rect.x + (rect.width - measured.Unwrap().x) * 0.5F,
-                 .y = rect.y + (rect.height - measured.Unwrap().y) * 0.5F},
-                text, color, size);
-}
-
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
                        bool enabled = true) -> Result<Interaction> {
     if (!context.desc.interactionEnabled || !enabled) {
@@ -210,15 +194,6 @@ constexpr std::array<std::string_view, 3> kTabIds{
                                     .active = interaction.active,
                                     .clicked = interaction.pressed,
                                     .doubleClicked = interaction.doublePressed});
-}
-
-[[nodiscard]] auto DrawInsetSurface(DrawContext& context, const Rect& rect) -> Result<void> {
-    auto fill = Fill(context, rect, context.desc.style.inset, Scaled(context, 2.0F));
-    if (fill.IsErr()) {
-        return fill;
-    }
-    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
-                  Scaled(context, 2.0F), Scaled(context, 1.0F));
 }
 
 [[nodiscard]] auto DrawHeader(DrawContext& context, const Rect& panel) -> Result<void> {
@@ -239,33 +214,24 @@ constexpr std::array<std::string_view, 3> kTabIds{
     float x = panel.x;
     for (std::size_t index = 0; index < kTabLabels.size(); ++index) {
         const Rect tab{x, panel.y, Scaled(context, kTabWidth), Scaled(context, kHeaderHeight)};
-        auto interaction = Hit(context, kTabIds[index], tab, context.desc.model.tabEnabled[index]);
-        if (interaction.IsErr()) {
-            return Result<void>::Err(std::move(interaction).TakeError());
-        }
-        if (interaction.Unwrap().clicked && index != TabIndex(context.desc.model.activeTab)) {
+        const bool active = index == TabIndex(context.desc.model.activeTab);
+        DUCT_TRY_ASSIGN(auto drawn, editor_widgets::DuctTab(
+                                        context.dguiContext, context.canvas,
+                                        editor_widgets::DuctTabDesc{
+                                            .id = {.value = kTabIds[index]},
+                                            .rect = ToDguiRect(tab),
+                                            .label = kTabLabels[index],
+                                            .kind = editor_widgets::DuctTabKind::Basic,
+                                            .fontRole = ui_theme::UiFontRole::Annotation,
+                                            .selected = active,
+                                            .disabled = !context.desc.model.tabEnabled[index],
+                                            .interactionEnabled = context.desc.interactionEnabled,
+                                            .scale = context.scale,
+                                        }));
+        if (drawn.interaction.pressed && index != TabIndex(context.desc.model.activeTab)) {
             context.result.intents.emplace_back(EditorSelectSceneHierarchyTabIntent{
                 .tab = static_cast<EditorSceneHierarchyTab>(index),
             });
-        }
-        const bool active = index == TabIndex(context.desc.model.activeTab);
-        if (active || interaction.Unwrap().hovered) {
-            auto surface =
-                Fill(context, tab,
-                     active ? context.desc.style.tabSelected : context.desc.style.raisedHover,
-                     Scaled(context, 2.0F));
-            if (surface.IsErr()) {
-                return surface;
-            }
-        }
-        auto label = TextCentered(context, context.desc.fonts.annotation, tab, kTabLabels[index],
-                                  active ? context.desc.style.text
-                                         : (context.desc.model.tabEnabled[index]
-                                                ? context.desc.style.textSecondary
-                                                : context.desc.style.textMuted),
-                                  kFontAnnotation);
-        if (label.IsErr()) {
-            return label;
         }
         x += Scaled(context, kTabAdvance);
     }
@@ -280,59 +246,22 @@ constexpr std::array<std::string_view, 3> kTabIds{
 [[nodiscard]] auto DrawSearch(DrawContext& context, const Rect& panel) -> Result<void> {
     const Rect search{panel.x + Scaled(context, 7.0F), panel.y + Scaled(context, kSearchTop),
                       panel.width - Scaled(context, 36.0F), Scaled(context, kSearchHeight)};
-    auto inset = DrawInsetSurface(context, search);
-    if (inset.IsErr()) {
-        return inset;
-    }
-
-    auto cursor = dgui::SetCursorScreenPosition(context.dguiContext, Min(search));
-    if (cursor.IsErr()) {
-        return cursor;
-    }
-    auto inputStyle = dgui::DguiStyleScope::Begin(
-        context.dguiContext, {.preset = dgui::DguiStylePreset::TransparentInput,
-                              .padding = {.x = Scaled(context, 24.0F),
-                                          .y = Scaled(context, (kSearchHeight - kFontBody) * 0.5F)},
-                              .firstColor = 0});
-    if (inputStyle.IsErr()) {
-        return Result<void>::Err(std::move(inputStyle).TakeError());
-    }
-    auto activeInputStyle = std::move(inputStyle).Unwrap();
     std::string filter{context.desc.model.filter};
-    auto input =
-        dgui::TextInput(context.dguiContext, dgui::DguiDynamicTextInputDesc{
-                                                 .id = {.value = "editor.scene.hierarchy.filter"},
-                                                 .value = &filter,
-                                                 .font = context.desc.fonts.body,
-                                                 .width = search.width,
-                                             });
-    if (input.IsErr()) {
-        return Result<void>::Err(std::move(input).TakeError());
+    auto field = editor_widgets::DuctSearchField(
+        context.dguiContext, context.canvas,
+        {.id = {.value = "editor.scene.hierarchy.filter"},
+         .rect = ToDguiRect(search),
+         .kind = editor_widgets::DuctSearchFieldKind::Hierarchy,
+         .placeholder = kSearchHints[TabIndex(context.desc.model.activeTab)],
+         .value = &filter,
+         .font = context.desc.fonts.body,
+         .scale = context.scale});
+    if (field.IsErr()) {
+        return Result<void>::Err(std::move(field).TakeError());
     }
-    auto closedStyle = activeInputStyle.End();
-    if (closedStyle.IsErr()) {
-        return closedStyle;
-    }
-    if (context.desc.interactionEnabled && input.Unwrap().edited) {
+    if (context.desc.interactionEnabled && field.Unwrap().input.edited) {
         context.result.intents.emplace_back(
             EditorSetSceneHierarchyFilterIntent{.filter = std::move(filter)});
-    }
-    if (context.desc.model.filter.empty() && !input.Unwrap().focused) {
-        auto hint = TextVerticalCenter(context, context.desc.fonts.body, search,
-                                       kSearchHints[TabIndex(context.desc.model.activeTab)],
-                                       context.desc.style.textMuted, 24.0F, kFontBody);
-        if (hint.IsErr()) {
-            return hint;
-        }
-    }
-
-    auto searchIcon = context.canvas.AddIcon(
-        ui_theme::EditorIconRole::EditorSearch,
-        {.x = search.x + Scaled(context, 5.0F), .y = search.y + Scaled(context, 4.0F)},
-        {.x = search.x + Scaled(context, 19.0F), .y = search.y + Scaled(context, 18.0F)},
-        context.desc.style.textMuted);
-    if (searchIcon.IsErr()) {
-        return searchIcon;
     }
     return context.canvas.AddIcon(
         ui_theme::EditorIconRole::EditorVisibility,

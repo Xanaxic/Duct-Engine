@@ -5,6 +5,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
@@ -13,6 +14,7 @@
 #include <iterator>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -292,50 +294,18 @@ auto DrawProjectManagerFilterAction(const ProjectManagerCanvasContext& context,
 auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context, const char* stableId,
                                    const char* hint, char* buffer, std::size_t bufferSize,
                                    dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.search, Scaled(context, 4.0F)).Unwrap();
-    context.canvas.AddRect(min, max, context.colors.border, Scaled(context, 4.0F)).Unwrap();
-    const float height = max.y - min.y;
-    const float iconSize = Scaled(context, 24.0F);
-    const dgui::DguiVec2 searchIconMin{min.x + Scaled(context, 12.0F),
-                                       min.y + (height - iconSize) * 0.5F};
-    auto searchIcon =
-        DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSearch, searchIconMin,
-                 dgui::DguiVec2{searchIconMin.x + iconSize, searchIconMin.y + iconSize},
-                 context.colors.muted);
-    if (searchIcon.IsErr()) {
-        return searchIcon;
-    }
-
-    auto cursor = dgui::SetCursorScreenPosition(
-        *context.dgui, dgui::DguiVec2{min.x + Scaled(context, 42.0F), min.y});
-    if (cursor.IsErr()) {
-        return cursor;
-    }
-    auto itemWidth = dgui::SetNextItemWidth(*context.dgui, max.x - min.x - Scaled(context, 50.0F));
-    if (itemWidth.IsErr()) {
-        return itemWidth;
-    }
-    const dgui::DguiVec2 inputPadding{0.0F,
-                                      std::max(0.0F, (height - context.fonts.ui.sizePx) * 0.5F)};
-    auto inputStyleResult = dgui::DguiStyleScope::Begin(
-        *context.dgui, dgui::DguiStyleScopeDesc{
-                           .preset = dgui::DguiStylePreset::TransparentInput,
-                           .padding = inputPadding,
-                           .firstColor = context.colors.transparentOverlay,
-                       });
-    if (inputStyleResult.IsErr()) {
-        return Result<void>::Err(std::move(inputStyleResult).TakeError());
-    }
-    auto inputStyle = std::move(inputStyleResult).Unwrap();
-    auto input = dgui::TextInput(*context.dgui, dgui::DguiTextInputDesc{
-                                                    .id = dgui::DguiId{.value = stableId},
-                                                    .placeholder = hint,
-                                                    .buffer = buffer,
-                                                    .bufferSize = bufferSize,
-                                                    .width = max.x - min.x - Scaled(context, 50.0F),
-                                                });
-    if (input.IsErr()) {
-        return Result<void>::Err(std::move(input).TakeError());
+    auto field = editor_widgets::DuctSearchField(
+        *context.dgui, context.canvas,
+        {.id = {.value = stableId == nullptr ? std::string_view{} : std::string_view{stableId}},
+         .rect = {.min = min, .max = max},
+         .kind = editor_widgets::DuctSearchFieldKind::ProjectManager,
+         .placeholder = hint == nullptr ? std::string_view{} : std::string_view{hint},
+         .buffer = buffer,
+         .bufferSize = bufferSize,
+         .font = context.fonts.ui,
+         .scale = context.uiScale});
+    if (field.IsErr()) {
+        return Result<void>::Err(std::move(field).TakeError());
     }
     return Result<void>::Ok();
 }

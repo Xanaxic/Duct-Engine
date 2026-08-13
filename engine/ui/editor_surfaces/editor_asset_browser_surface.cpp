@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
+#include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
@@ -160,12 +161,6 @@ constexpr float kScrollbarWidth = 11.0F;
     }
     return Result<std::size_t>::Ok(
         static_cast<std::size_t>(std::distance(model.folders.begin(), found)));
-}
-
-[[nodiscard]] auto DrawInsetSurface(DrawContext& context, const Rect& rect) -> Result<void> {
-    DUCT_TRY(Fill(context, rect, context.desc.style.inset, Scaled(context, 2.0F)));
-    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
-                  Scaled(context, 2.0F), Scaled(context, 1.0F));
 }
 
 [[nodiscard]] auto DrawRecessedDivider(DrawContext& context, float x, float y0, float y1)
@@ -342,43 +337,20 @@ constexpr float kScrollbarWidth = 11.0F;
 }
 
 [[nodiscard]] auto DrawSearch(DrawContext& context, const Rect& search) -> Result<void> {
-    DUCT_TRY(DrawInsetSurface(context, search));
-    DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(search)));
-    DUCT_TRY_ASSIGN(
-        auto inputStyle,
-        dgui::DguiStyleScope::Begin(context.dguiContext,
-                                    {.preset = dgui::DguiStylePreset::TransparentInput,
-                                     .padding = {.x = Scaled(context, 24.0F),
-                                                 .y = Scaled(context, (24.0F - kFontBody) * 0.5F)},
-                                     .firstColor = 0}));
     std::string searchValue{context.desc.model.search};
-    auto input =
-        dgui::TextInput(context.dguiContext, {.id = {.value = "editor.asset_browser.search"},
-                                              .value = &searchValue,
-                                              .font = context.desc.fonts.body,
-                                              .width = search.width});
-    if (input.IsErr()) {
-        return Result<void>::Err(std::move(input).TakeError());
-    }
-    DUCT_TRY(inputStyle.End());
-    if (context.desc.interactionEnabled && input.Unwrap().edited &&
+    DUCT_TRY_ASSIGN(auto field, editor_widgets::DuctSearchField(
+                                    context.dguiContext, context.canvas,
+                                    {.id = {.value = "editor.asset_browser.search"},
+                                     .rect = ToDguiRect(search),
+                                     .kind = editor_widgets::DuctSearchFieldKind::AssetBrowser,
+                                     .placeholder = "Search assets...",
+                                     .value = &searchValue,
+                                     .font = context.desc.fonts.body,
+                                     .scale = context.scale}));
+    if (context.desc.interactionEnabled && field.input.edited &&
         searchValue != context.desc.model.search) {
         context.result.intents.emplace_back(
             EditorSetAssetBrowserSearchIntent{.search = std::move(searchValue)});
-    }
-    if (context.desc.model.search.empty() && !input.Unwrap().focused) {
-        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, search, "Search assets...",
-                                    context.desc.style.textMuted, 24.0F, kFontBody));
-    }
-    DUCT_TRY(Icon(context, ui_theme::EditorIconRole::EditorSearch,
-                  {search.x + Scaled(context, 6.0F), search.y + Scaled(context, 6.0F),
-                   Scaled(context, 12.0F), Scaled(context, 12.0F)},
-                  context.desc.style.textMuted));
-    if (input.Unwrap().focused) {
-        DUCT_TRY(HorizontalLine(context, search.x + Scaled(context, 3.0F),
-                                search.x + search.width - Scaled(context, 3.0F),
-                                search.y + search.height - Scaled(context, 2.0F),
-                                context.desc.style.accent));
     }
     return Result<void>::Ok();
 }

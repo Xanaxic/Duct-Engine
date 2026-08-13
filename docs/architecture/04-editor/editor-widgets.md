@@ -45,7 +45,9 @@ Manager IO、document dirty state 或 native context。
 | `DuctProjectRow` / `DuctProjectCard` | project data 的视觉布局，不读 index/IO |
 | `DuctToolbar` / `DuctShellBar` / `DuctStatusPill` | editor chrome composition |
 | `DuctViewportChrome` / `DuctWindowChromeButtonStrip` | viewport/chrome geometry 与本帧交互 |
+| `DuctSelect` / `DuctTab` / `DuctSearchField` | 标准 Select / 普通 Tab / 普通 SearchField 的 canvas-rect recipe |
 | `DuctToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
+| `DuctWorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow、context menu；tab chrome 走 `DuctTab` |
 | `DuctCompactDivider` | 仅用于短小工具组的 recessed 色带分隔，不承担 panel 边界 |
 | `DuctGizmo` / `DuctViewGizmo` | Duct-owned transform/result adapter；native gizmo 实现由 DGUI private seam 承担 |
 
