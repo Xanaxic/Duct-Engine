@@ -45,8 +45,9 @@ DGUI 始终使用 binding 携带的逻辑字号绘制；surface 传入的 expect
 - `CreateDrawContext()` 在 runtime 未初始化时返回 `Err`；成功值只借用 theme/icon/policy/
   icon/texture snapshot 与当前 scale environment，不能跨 frame 或跨 runtime 保存。
 - `UiScaleEnvironment` 同时记录由 Platform 单次查询的 window pixel density、用户/accessibility scale 和二者乘积
-  font raster scale。逻辑布局只使用 user scale；字体 atlas 烘焙与图标 registry 都使用 composite
-  font raster scale，图标从 manifest 的 1x / 2x SVG raster variants 中选择不低于目标密度的资源。
+  font raster scale。逻辑布局与字体 binding size 只使用 user scale；backend font source 以独立
+  rasterizer density 消费 framebuffer scale，图标 registry 使用 composite font raster scale，并从
+  manifest 的 1x / 2x SVG raster variants 中选择不低于目标密度的资源。
   Display/content scale 不是 framebuffer scale，不能替代 pixel density 参与字体或图标采样；调用方也不得
   通过两次独立的 logical/framebuffer extent 查询拼接 scale snapshot。
 - `UiUserScale` 是 Manager、Workspace、settings schema 与产品 window policy 共用的离散语义值，
@@ -77,7 +78,9 @@ app/widget/surface 使用 DGUI
 backend teardown 或 scale generation rebuild 前必须结束所有借用的 draw context；字体 binding
 与 scale environment 只在当前 runtime generation 内有效，DGUI 和 product surface 不得反向拥有
 runtime 或 backend。正式 Editor 与 Project Manager 共用 `EditorProductUiHost` 这一个 scale/font
-generation owner；render path、workbench、pane 和 surface 禁止再次查询 display scale。
+generation owner；render path 只在 primary window 的 `WindowDisplayScaleChanged` 携带了与当前
+generation 不同的 scale，或用户/accessibility scale 改变时请求 rebuild。最小化、恢复、resize 期间的
+裸 pixel-density 轮询值不得触发 generation 变化；workbench、pane 和 surface 禁止再次查询 display scale。
 
 ## Multi-host 目标合同（planned）
 

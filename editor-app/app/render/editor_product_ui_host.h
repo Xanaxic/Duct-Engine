@@ -71,6 +71,14 @@ struct EditorProductUiEventResult {
     imgui_backend::UiInputCaptureState capture{};
 };
 
+namespace detail {
+[[nodiscard]] auto ShouldRequestEditorUiScaleRebuild(float currentDisplayScale,
+                                                     float currentUserScale,
+                                                     float requestedUserScale,
+                                                     std::optional<float> notifiedDisplayScale)
+    -> Result<bool>;
+}
+
 class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
                                   public IEditorManagedWindowPlatform {
   public:
@@ -144,9 +152,11 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
 
     [[nodiscard]] auto InputCaptureState() const -> Result<imgui_backend::UiInputCaptureState>;
 
-    [[nodiscard]] auto WouldScaleChange(platform::Window& window, float userScale) const
+    [[nodiscard]] auto WouldScaleChange(float userScale,
+                                        std::optional<float> notifiedDisplayScale) const
         -> Result<bool>;
-    [[nodiscard]] auto RequestScaleRebuild(platform::Window& window, float userScale)
+    [[nodiscard]] auto RequestScaleRebuild(platform::Window& window, float userScale,
+                                           std::optional<float> notifiedDisplayScale)
         -> Result<void>;
     [[nodiscard]] auto RebuildAfterDrain(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto ShutdownAfterDrain(app::EngineContext& engine) -> Result<void>;
@@ -182,6 +192,8 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
     EditorUiHostState state_ = EditorUiHostState::Cold;
     ui_runtime::UiScaleEnvironment scaleEnvironment_{};
     std::optional<ui_runtime::UiScaleEnvironment> requestedScaleEnvironment_;
+    float displayScale_ = 0.0F;
+    std::optional<float> requestedDisplayScale_;
     bool generationLive_ = false;
 };
 

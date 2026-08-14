@@ -41,6 +41,29 @@ namespace {
 
 } // namespace
 
+auto detail::ShouldRequestEditorUiScaleRebuild(float currentDisplayScale, float currentUserScale,
+                                               float requestedUserScale,
+                                               std::optional<float> notifiedDisplayScale)
+    -> Result<bool> {
+    if (!std::isfinite(currentDisplayScale) || currentDisplayScale <= 0.0F ||
+        currentDisplayScale > 8.0F || !std::isfinite(currentUserScale) ||
+        currentUserScale <= 0.0F || currentUserScale > 8.0F || !std::isfinite(requestedUserScale) ||
+        requestedUserScale <= 0.0F || requestedUserScale > 8.0F ||
+        (notifiedDisplayScale.has_value() &&
+         (!std::isfinite(*notifiedDisplayScale) || *notifiedDisplayScale <= 0.0F ||
+          *notifiedDisplayScale > 8.0F))) {
+        return Result<bool>::Err(
+            ErrorCode::InvalidData,
+            "Editor UI scale rebuild policy requires current display and user scales in "
+            "(0,8]",
+            duct::ErrorSubsystem::Editor);
+    }
+    const bool displayScaleChanged = notifiedDisplayScale.has_value() &&
+                                     std::abs(*notifiedDisplayScale - currentDisplayScale) > 0.01F;
+    return Result<bool>::Ok(displayScaleChanged ||
+                            std::abs(requestedUserScale - currentUserScale) > 0.01F);
+}
+
 auto BuildFormalEditorProductUiHostDesc(std::string shaderDir, std::uint32_t framesInFlight)
     -> EditorProductUiHostDesc {
     EditorProductUiHostDesc desc{
@@ -86,6 +109,7 @@ auto EditorProductUiHost::Initialize(app::EngineContext& engine,
         RollbackPartialGeneration();
         desc_ = EditorProductUiHostDesc{};
         requestedScaleEnvironment_.reset();
+        requestedDisplayScale_.reset();
         state_ = EditorUiHostState::Cold;
         return initialized;
     }
@@ -570,24 +594,20 @@ auto EditorProductUiHost::ResolveScaleEnvironment(platform::Window& window, floa
     return ui_runtime::MakeUiScaleEnvironment(pixelDensity.Unwrap(), userScale);
 }
 
-auto EditorProductUiHost::WouldScaleChange(platform::Window& window, float userScale) const
+auto EditorProductUiHost::WouldScaleChange(float userScale,
+                                           std::optional<float> notifiedDisplayScale) const
     -> Result<bool> {
     if (!generationLive_) {
         return Result<bool>::Err(ErrorCode::NotInitialized,
                                  "EditorProductUiHost has no live scale generation",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto requested = ResolveScaleEnvironment(window, userScale);
-    if (requested.IsErr()) {
-        return Result<bool>::Err(std::move(requested).TakeError());
-    }
-    const auto& value = requested.Unwrap();
-    return Result<bool>::Ok(std::abs(value.framebufferScale - scaleEnvironment_.framebufferScale) >
-                                0.01F ||
-                            std::abs(value.userScale - scaleEnvironment_.userScale) > 0.01F);
+    return detail::ShouldRequestEditorUiScaleRebuild(displayScale_, scaleEnvironment_.userScale,
+                                                     userScale, notifiedDisplayScale);
 }
 
-auto EditorProductUiHost::RequestScaleRebuild(platform::Window& window, float userScale)
+auto EditorProductUiHost::RequestScaleRebuild(platform::Window& window, float userScale,
+                                              std::optional<float> notifiedDisplayScale)
     -> Result<void> {
     if (state_ != EditorUiHostState::Ready || finalizedFrame_.has_value()) {
         return Result<void>::Err(
@@ -599,7 +619,19 @@ auto EditorProductUiHost::RequestScaleRebuild(platform::Window& window, float us
     if (requested.IsErr()) {
         return Result<void>::Err(std::move(requested).TakeError());
     }
+    auto policy = detail::ShouldRequestEditorUiScaleRebuild(
+        displayScale_, scaleEnvironment_.userScale, userScale, notifiedDisplayScale);
+    if (policy.IsErr()) {
+        return Result<void>::Err(std::move(policy).TakeError());
+    }
+    if (!policy.Unwrap()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::RequestScaleRebuild requires a changed display or user scale",
+            duct::ErrorSubsystem::Editor);
+    }
     requestedScaleEnvironment_ = requested.Unwrap();
+    requestedDisplayScale_ = notifiedDisplayScale.value_or(displayScale_);
     state_ = EditorUiHostState::RebuildPending;
     return Result<void>::Ok();
 }
@@ -611,7 +643,7 @@ auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine) -> Resul
                                  "without finalized frame",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (!requestedScaleEnvironment_.has_value()) {
+    if (!requestedScaleEnvironment_.has_value() || !requestedDisplayScale_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost rebuild has no requested scale environment",
                                  duct::ErrorSubsystem::Editor);
@@ -629,10 +661,12 @@ auto EditorProductUiHost::RebuildAfterDrain(app::EngineContext& engine) -> Resul
     if (initialized.IsErr()) {
         RollbackPartialGeneration();
         requestedScaleEnvironment_.reset();
+        requestedDisplayScale_.reset();
         TransitionToFailed();
         return initialized;
     }
     requestedScaleEnvironment_.reset();
+    requestedDisplayScale_.reset();
     state_ = EditorUiHostState::Ready;
     return Result<void>::Ok();
 }
@@ -654,6 +688,8 @@ auto EditorProductUiHost::ShutdownAfterDrain(app::EngineContext& engine) -> Resu
             return destroyed;
         }
     }
+    displayScale_ = 0.0F;
+    requestedDisplayScale_.reset();
     state_ = EditorUiHostState::Destroyed;
     return Result<void>::Ok();
 }
@@ -704,6 +740,24 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
         requestedScale = initialScale.Unwrap();
     }
 
+    float generationDisplayScale = 0.0F;
+    if (requestedDisplayScale_.has_value()) {
+        generationDisplayScale = *requestedDisplayScale_;
+    } else {
+        auto displayScale = engine.window->GetDisplayScale();
+        if (displayScale.IsErr()) {
+            return duct::PropagateError(std::move(displayScale).TakeError(),
+                                        "EditorProductUiHost display scale");
+        }
+        generationDisplayScale = displayScale.Unwrap();
+    }
+    if (!std::isfinite(generationDisplayScale) || generationDisplayScale <= 0.0F ||
+        generationDisplayScale > 8.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorProductUiHost display scale must be in (0,8]",
+                                 duct::ErrorSubsystem::Editor);
+    }
+
     auto backendInfo =
         InitializeEditorProductUiBackend(*backend_, engine, desc_.framesInFlight, desc_.shaderDir,
                                          desc_.ownerName, desc_.backendOptions, requestedScale);
@@ -733,6 +787,7 @@ auto EditorProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Re
         return duct::PropagateError(std::move(resize).TakeError(), "EditorProductUiHost resize");
     }
     scaleEnvironment_ = info.scale;
+    displayScale_ = generationDisplayScale;
     generationLive_ = true;
     return Result<void>::Ok();
 }
@@ -762,6 +817,8 @@ void EditorProductUiHost::RollbackPartialGeneration() noexcept {
     uiRuntime_.Reset();
     finalizedFrame_.reset();
     scaleEnvironment_ = {};
+    displayScale_ = 0.0F;
+    requestedDisplayScale_.reset();
     generationLive_ = false;
 }
 

@@ -36,6 +36,7 @@
 #include <string_view>
 
 #include <filesystem>
+#include <optional>
 
 #ifndef DUCT_SHADER_DIR
 #define DUCT_SHADER_DIR "../../../../shaders"
@@ -494,7 +495,7 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     ASSERT_TRUE(host.FinalizeFrame(std::move(discardedSession).Unwrap()).IsOk());
     ASSERT_TRUE(host.DiscardFinalizedFrame().IsOk());
 
-    ASSERT_TRUE(host.RequestScaleRebuild(window, 1.25F).IsOk());
+    ASSERT_TRUE(host.RequestScaleRebuild(window, 1.25F, std::nullopt).IsOk());
     auto frozenResize = host.HandleFramebufferResized(0, 0);
     ASSERT_TRUE(frozenResize.IsOk()) << frozenResize.GetError().Message();
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::RebuildPending);

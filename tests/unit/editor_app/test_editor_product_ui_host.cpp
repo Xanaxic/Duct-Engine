@@ -27,6 +27,36 @@ concept HasPublicFontResolver = requires(T& host) { host.FontResolver(); };
 
 static_assert(!HasPublicFontResolver<duct::editor::EditorProductUiHost>);
 
+TEST(EditorProductUiScaleRebuildPolicy, IgnoresUnsignaledPlatformDensityChanges) {
+    auto rebuild =
+        duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.0F, std::nullopt);
+
+    ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
+    EXPECT_FALSE(rebuild.Unwrap());
+}
+
+TEST(EditorProductUiScaleRebuildPolicy, IgnoresSameDisplayScaleNotification) {
+    auto rebuild = duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.0F, 1.5F);
+
+    ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
+    EXPECT_FALSE(rebuild.Unwrap());
+}
+
+TEST(EditorProductUiScaleRebuildPolicy, RebuildsForChangedDisplayScaleNotification) {
+    auto rebuild = duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.0F, 1.0F);
+
+    ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
+    EXPECT_TRUE(rebuild.Unwrap());
+}
+
+TEST(EditorProductUiScaleRebuildPolicy, RebuildsForUserScaleChangeWithoutDisplayNotification) {
+    auto rebuild =
+        duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.25F, std::nullopt);
+
+    ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
+    EXPECT_TRUE(rebuild.Unwrap());
+}
+
 TEST(EditorRenderPathShutdownPolicy, StartupFailureDiscardsTransientUserState) {
     auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(
         duct::app::RenderPathShutdownDisposition::StartupFailed);

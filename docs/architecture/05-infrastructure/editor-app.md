@@ -236,6 +236,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 20. Project Manager 的 bespoke geometry 与字体、图标、custom chrome 必须消费同一 frame user scale；
     responsive layout resolver 在 design logical units 中求解后整体投影。surface 不得查询 framebuffer
     scale 做文本吸附；physical-pixel projection 只属于 DGUI。
+21. Product UI framebuffer-scale rebuild 是 event-qualified transaction：只有 primary window 的
+    `WindowDisplayScaleChanged` 携带与当前 generation 不同的 scale 才能触发；用户 scale 变化仍可独立触发。
+    最小化/恢复期间的 transient logical/framebuffer extent 或裸 `GetPixelDensity()` 样本不能创建新
+    generation。Project Manager 在 minimized 或小于正式 minimum constraints 的过渡 extent 上仍开始并
+    finalize 空 UI frame，但不解析 scale、不绘制 surface，也不执行 chrome action。
 
 ## 验证
 

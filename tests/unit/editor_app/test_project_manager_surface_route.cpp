@@ -27,6 +27,25 @@ class RecordingApplicationControl final : public duct::app::IApplicationControl 
     int requestCount = 0;
 };
 
+TEST(ProjectManagerWindowTransition, MinimizedWindowDefersSurfaceWork) {
+    const duct::platform::WindowSizeConstraints constraints{
+        .minimumWidth = 760,
+        .minimumHeight = 624,
+    };
+
+    EXPECT_FALSE(detail::CanEnterProjectManagerSurfaceFrame(true, {1360, 980}, constraints));
+}
+
+TEST(ProjectManagerWindowTransition, TransientRestoreExtentDefersSurfaceDraw) {
+    const duct::platform::WindowSizeConstraints constraints{
+        .minimumWidth = 760,
+        .minimumHeight = 624,
+    };
+
+    EXPECT_FALSE(detail::CanEnterProjectManagerSurfaceFrame(false, {160, 28}, constraints));
+    EXPECT_TRUE(detail::CanEnterProjectManagerSurfaceFrame(false, {1360, 980}, constraints));
+}
+
 TEST(ProjectManagerSurfaceRoute, AcceptsStartupWithoutError) {
     auto route = ProjectManagerSurfaceRoute::CreatePreview(ProjectManagerPreviewScenario::Projects,
                                                            std::nullopt);

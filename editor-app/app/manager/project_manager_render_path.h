@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace duct::editor {
 
@@ -27,6 +28,9 @@ class ProjectManagerNativeDialogCloseGuard {
 };
 
 [[nodiscard]] auto ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept -> bool;
+[[nodiscard]] auto CanEnterProjectManagerSurfaceFrame(
+    bool windowMinimized, std::pair<std::uint32_t, std::uint32_t> logicalSize,
+    const platform::WindowSizeConstraints& constraints) noexcept -> bool;
 
 } // namespace detail
 

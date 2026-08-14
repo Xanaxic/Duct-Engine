@@ -330,6 +330,7 @@ struct EditorRenderPath::Impl {
     std::optional<Error> recoverableFrameFailure;
     std::optional<std::string> pendingUiFrameErrorBanner;
     bool uiFrameErrorBannerDrawnThisFrame = false;
+    std::optional<float> pendingPrimaryDisplayScale;
 
     void RecordRecoverableUiFrameFailure(Error failure) {
         pendingUiFrameErrorBanner = FormatError(failure);
@@ -558,8 +559,12 @@ struct EditorRenderPath::Impl {
 
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
         bool scaleChanged = rebuildPending;
+        std::optional<float> notifiedDisplayScale;
         if (!rebuildPending) {
-            DUCT_TRY_ASSIGN(scaleChanged, uiHost->WouldScaleChange(*engine.window, userScale));
+            notifiedDisplayScale = pendingPrimaryDisplayScale;
+            pendingPrimaryDisplayScale.reset();
+            DUCT_TRY_ASSIGN(scaleChanged,
+                            uiHost->WouldScaleChange(userScale, notifiedDisplayScale));
         }
         if (scaleChanged) {
             if (!rebuildPending) {
@@ -568,7 +573,8 @@ struct EditorRenderPath::Impl {
                     return duct::PropagateError(std::move(snapshot).TakeError(),
                                                 "EditorRenderPath DPI layout snapshot");
                 }
-                auto requested = uiHost->RequestScaleRebuild(*engine.window, userScale);
+                auto requested =
+                    uiHost->RequestScaleRebuild(*engine.window, userScale, notifiedDisplayScale);
                 if (requested.IsErr()) {
                     return duct::PropagateError(std::move(requested).TakeError(),
                                                 "EditorRenderPath UI scale rebuild request");
@@ -1749,6 +1755,10 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
 
     if (impl_->uiHost == nullptr) {
         return Result<ER>::Ok(ER::PassThrough);
+    }
+    if (event.type == ET::WindowDisplayScaleChanged && engine.window != nullptr &&
+        event.windowId == engine.window->Id()) {
+        impl_->pendingPrimaryDisplayScale = event.data.windowDisplayScale.scale;
     }
     auto eventResult = impl_->uiHost->ProcessEvent(event);
     if (eventResult.IsErr()) {

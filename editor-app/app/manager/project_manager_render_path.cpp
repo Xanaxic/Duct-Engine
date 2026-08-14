@@ -183,6 +183,13 @@ auto detail::ShouldConsumeUiInteractionEvent(platform::EventType eventType) noex
     return true;
 }
 
+auto detail::CanEnterProjectManagerSurfaceFrame(
+    bool windowMinimized, std::pair<std::uint32_t, std::uint32_t> logicalSize,
+    const platform::WindowSizeConstraints& constraints) noexcept -> bool {
+    return !windowMinimized && logicalSize.first >= constraints.minimumWidth &&
+           logicalSize.second >= constraints.minimumHeight;
+}
+
 struct ProjectManagerRenderPath::Impl {
     std::string shaderDir;
     std::unique_ptr<EditorProductUiHost> uiHost;
@@ -205,6 +212,7 @@ struct ProjectManagerRenderPath::Impl {
     detail::ProjectManagerNativeDialogCloseGuard nativeDialogCloseGuard;
     EditorSettingsSession* settings = nullptr;
     std::optional<ui_runtime::UiUserScale> appliedUiScale;
+    std::optional<float> pendingPrimaryDisplayScale;
 
     [[nodiscard]] auto ApplyUserScalePolicy(platform::Window& window) -> Result<void> {
         if (settings == nullptr) {
@@ -234,7 +242,24 @@ struct ProjectManagerRenderPath::Impl {
         return Result<void>::Ok();
     }
 
-    void ResetProductUiState() noexcept { haveLastTime = false; }
+    void ResetProductUiState() noexcept {
+        haveLastTime = false;
+        pendingPrimaryDisplayScale.reset();
+    }
+
+    [[nodiscard]] auto CanDrawSurface(platform::Window& window) const -> Result<bool> {
+        if (settings == nullptr) {
+            return Result<bool>::Err(ErrorCode::InvalidState,
+                                     "Project Manager settings session is unavailable",
+                                     ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(const bool windowMinimized, window.IsMinimized());
+        DUCT_TRY_ASSIGN(const auto logicalSize, window.GetLogicalSize());
+        DUCT_TRY_ASSIGN(const auto constraints,
+                        ResolveProjectManagerWindowSizeConstraints(settings->Settings().uiScale));
+        return Result<bool>::Ok(
+            detail::CanEnterProjectManagerSurfaceFrame(windowMinimized, logicalSize, constraints));
+    }
 
     [[nodiscard]] auto EnsureProductUiHostInitialized(app::EngineContext& engine) -> Result<void> {
         if (uiHost != nullptr && uiHost->IsInitialized()) {
@@ -328,8 +353,13 @@ struct ProjectManagerRenderPath::Impl {
         if (!appliedUiScale.has_value() || *appliedUiScale != settings->Settings().uiScale) {
             DUCT_TRY(ApplyUserScalePolicy(*engine.window));
         }
+        DUCT_TRY_ASSIGN(const bool canDrawSurface, CanDrawSurface(*engine.window));
+        if (!canDrawSurface) {
+            return Result<void>::Ok();
+        }
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
         bool scaleChanged = rebuildPending;
+        std::optional<float> notifiedDisplayScale;
         if (!rebuildPending) {
             if (settings == nullptr) {
                 return Result<void>::Err(ErrorCode::InvalidState,
@@ -338,7 +368,9 @@ struct ProjectManagerRenderPath::Impl {
             }
             DUCT_TRY_ASSIGN(const float userScale,
                             ui_runtime::ResolveUiUserScaleMultiplier(settings->Settings().uiScale));
-            auto scaleChangedResult = uiHost->WouldScaleChange(*engine.window, userScale);
+            notifiedDisplayScale = pendingPrimaryDisplayScale;
+            pendingPrimaryDisplayScale.reset();
+            auto scaleChangedResult = uiHost->WouldScaleChange(userScale, notifiedDisplayScale);
             if (scaleChangedResult.IsErr()) {
                 return duct::PropagateError(std::move(scaleChangedResult).TakeError(),
                                             "ProjectManager UI scale change detection");
@@ -349,7 +381,8 @@ struct ProjectManagerRenderPath::Impl {
             if (!rebuildPending) {
                 DUCT_TRY_ASSIGN(const float userScale, ui_runtime::ResolveUiUserScaleMultiplier(
                                                            settings->Settings().uiScale));
-                auto requested = uiHost->RequestScaleRebuild(*engine.window, userScale);
+                auto requested =
+                    uiHost->RequestScaleRebuild(*engine.window, userScale, notifiedDisplayScale);
                 if (requested.IsErr()) {
                     return duct::PropagateError(std::move(requested).TakeError(),
                                                 "ProjectManager UI scale rebuild request");
@@ -570,11 +603,17 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
+    DUCT_TRY_ASSIGN(const bool drawSurface, impl_->CanDrawSurface(*engine.window));
+
     auto sessionResult = impl_->uiHost->BeginFrame(*engine.window, dt);
     if (sessionResult.IsErr()) {
         return Result<void>::Err(std::move(sessionResult).TakeError());
     }
     auto uiSession = std::move(sessionResult).Unwrap();
+
+    if (!drawSurface) {
+        return impl_->uiHost->FinalizeFrame(std::move(uiSession));
+    }
 
     if (impl_->surfaceRoute != nullptr) {
         auto actionFrame = impl_->surfaceRoute->BeginActionFrame();
@@ -1032,8 +1071,7 @@ auto ProjectManagerRenderPath::CurrentRenderFrameSlot() const -> Result<std::uin
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }
 
-auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
-                                           const platform::Event& event)
+auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& event)
     -> Result<app::EventRouteResult> {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
@@ -1046,6 +1084,10 @@ auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
 
     if (!impl_->uiHost) {
         return Result<ER>::Ok(ER::PassThrough);
+    }
+    if (event.type == ET::WindowDisplayScaleChanged && engine.window != nullptr &&
+        event.windowId == engine.window->Id()) {
+        impl_->pendingPrimaryDisplayScale = event.data.windowDisplayScale.scale;
     }
     auto eventResult = impl_->uiHost->ProcessEvent(event);
     if (eventResult.IsErr()) {
