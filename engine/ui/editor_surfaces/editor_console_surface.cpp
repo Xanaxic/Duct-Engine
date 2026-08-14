@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_action.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -140,19 +141,20 @@ constexpr float kEntryHeight = 46.0F;
                               editor_widgets::DuctActionSemantics semantics) -> Result<bool> {
     DUCT_TRY(ValidateConsoleAction(semantics, editor_widgets::DuctActionRole::Utility,
                                    "Console toolbar"));
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect));
-    if (active) {
-        DUCT_TRY(Fill(context, rect, context.desc.style.raised, Scaled(context, 2.0F)));
-        DUCT_TRY(HorizontalLine(
-            context, rect.x + Scaled(context, 5.0F), rect.x + rect.width - Scaled(context, 5.0F),
-            rect.y + rect.height - Scaled(context, 1.0F), context.desc.style.accent, 2.0F));
-    } else if (interaction.hovered) {
-        DUCT_TRY(Fill(context, rect, context.desc.style.raisedHover, Scaled(context, 2.0F)));
-    }
-    DUCT_TRY(TextCentered(context, rect, label,
-                          active || interaction.hovered ? context.desc.style.text
-                                                        : context.desc.style.textSecondary));
-    return Result<bool>::Ok(interaction.pressed);
+    DUCT_TRY_ASSIGN(auto drawn, editor_widgets::DuctButton(
+                                    context.dguiContext, context.canvas,
+                                    {
+                                        .id = {.value = id},
+                                        .rect = ToDguiRect(rect),
+                                        .kind = editor_widgets::DuctButtonKind::ConsoleToolbar,
+                                        .semantics = semantics,
+                                        .label = label,
+                                        .fontRole = ui_theme::UiFontRole::Body,
+                                        .selected = active,
+                                        .disabled = !context.desc.interactionEnabled,
+                                        .scale = context.desc.uiScale,
+                                    }));
+    return Result<bool>::Ok(drawn.clicked);
 }
 
 [[nodiscard]] auto DrawTextInput(DrawContext& context, std::string_view id, const Rect& rect,
@@ -497,15 +499,21 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                        Scaled(context, 27.0F)};
     DUCT_TRY(ValidateConsoleAction(kExecuteAction, editor_widgets::DuctActionRole::Primary,
                                    "Console Execute"));
-    DUCT_TRY_ASSIGN(auto executeInteraction, Hit(context, "editor.console.execute", execute));
-    DUCT_TRY(Fill(context, execute,
-                  executeInteraction.hovered ? desc.style.raisedHover : desc.style.raised,
-                  Scaled(context, 2.0F)));
-    DUCT_TRY(
-        Stroke(context, execute, dgui::WithAlpha(desc.style.border, 84), Scaled(context, 2.0F)));
-    DUCT_TRY(TextCentered(context, execute, "Execute",
-                          executeInteraction.hovered ? desc.style.text : desc.style.textSecondary));
-    if (executeInteraction.pressed) {
+    DUCT_TRY_ASSIGN(
+        auto executeButton,
+        editor_widgets::DuctButton(dguiContext, canvas,
+                                   {
+                                       .id = {.value = "editor.console.execute"},
+                                       .rect = ToDguiRect(execute),
+                                       .kind = editor_widgets::DuctButtonKind::ConsoleToolbar,
+                                       .semantics = kExecuteAction,
+                                       .label = "Execute",
+                                       .fontRole = ui_theme::UiFontRole::Body,
+                                       .disabled = !desc.interactionEnabled,
+                                       .persistentSurface = true,
+                                       .scale = desc.uiScale,
+                                   }));
+    if (executeButton.clicked) {
         context.result.intents.emplace_back(EditorExecuteConsoleCommandIntent{});
     }
     return Result<EditorConsoleResult>::Ok(std::move(context.result));

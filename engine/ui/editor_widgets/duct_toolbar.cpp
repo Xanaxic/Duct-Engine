@@ -43,47 +43,32 @@ namespace {
     return Result<const ui_theme::UiThemeRuntimeTokens*>::Ok(tokens);
 }
 
-[[nodiscard]] auto ButtonStateFor(const DuctToolbarState& state,
-                                  const DuctToolbarItemDesc& item) noexcept
-    -> DuctButtonStateFlags {
-    DuctButtonStateFlags flags = DuctButtonStateFlags::None;
-    if (state.activeItemId == item.itemId) {
-        flags = flags | DuctButtonStateFlags::Selected;
-    }
-    if (HasFlag(item.flags, DuctToolbarItemFlags::Disabled)) {
-        flags = flags | DuctButtonStateFlags::Disabled;
-    }
-    return flags;
-}
-
-[[nodiscard]] auto ButtonDescFor(const DuctToolbarState& state,
-                                 const DuctToolbarItemDesc& item) noexcept -> DuctButtonDesc {
-    return DuctButtonDesc{
+[[nodiscard]] auto DrawButtonForVisual(const dgui::DguiContext& context,
+                                       const DuctToolbarState& state,
+                                       const DuctToolbarItemDesc& item)
+    -> Result<dgui::DguiButtonResult> {
+    const bool selected = state.activeItemId == item.itemId;
+    const bool disabled = HasFlag(item.flags, DuctToolbarItemFlags::Disabled);
+    const std::string buttonId = "duct.toolbar." + std::to_string(item.itemId.value);
+    const dgui::DguiButtonDesc button{
+        .id = {.value = buttonId},
         .label = item.label,
-        .semantics = {.role = DuctActionRole::Utility},
-        .state = ButtonStateFor(state, item),
+        .variant = dgui::DguiButtonVariant::Ghost,
+        .selected = selected,
+        .disabled = disabled,
+        .hasIcon = item.visual != DuctToolbarItemVisual::Text,
         .iconRole = item.iconRole,
         .width = item.width,
         .height = item.height,
     };
-}
-
-[[nodiscard]] auto DrawButtonForVisual(const dgui::DguiContext& context,
-                                       const DuctToolbarState& state,
-                                       const DuctToolbarItemDesc& item)
-    -> Result<DuctButtonResult> {
-    std::string buttonId = "duct.toolbar." + std::to_string(item.itemId.value);
-    DuctButtonDesc button = ButtonDescFor(state, item);
-    button.id = dgui::DguiId{.value = buttonId};
     switch (item.visual) {
     case DuctToolbarItemVisual::Text:
-        return DuctTextButton(context, button);
-    case DuctToolbarItemVisual::Icon:
-        return DuctIconButton(context, button);
     case DuctToolbarItemVisual::IconAndText:
-        return DuctToolButton(context, button);
+        return dgui::Button(context, button);
+    case DuctToolbarItemVisual::Icon:
+        return dgui::IconButton(context, button);
     }
-    return Result<DuctButtonResult>::Err(
+    return Result<dgui::DguiButtonResult>::Err(
         ErrorCode::InvalidData, "DuctToolbar item visual is invalid", duct::ErrorSubsystem::Editor);
 }
 
@@ -134,9 +119,9 @@ auto DuctToolbarItem(const dgui::DguiContext& context, DuctToolbarState& state,
         return duct::PropagateError(std::move(button).TakeError(), "DuctToolbar item draw failed");
     }
 
-    const DuctButtonResult buttonResult = button.Unwrap();
+    const dgui::DguiButtonResult buttonResult = button.Unwrap();
     DuctToolbarItemResult result{
-        .clicked = buttonResult.clicked,
+        .clicked = buttonResult.interaction.pressed,
         .activated = false,
         .activeItemId = state.activeItemId,
         .interactionState = buttonResult.interactionState,

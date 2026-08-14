@@ -1,9 +1,9 @@
 #pragma once
 
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_widgets.h"
 
 #include "engine/core/error/result.h"
-#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstddef>

@@ -339,67 +339,75 @@ TEST(DuctWindowChrome, ProducesTypedActionsForEveryButton) {
               duct::editor_widgets::DuctWindowChromeAction::Close);
 }
 
-TEST(DuctButtonCompile, TextButtonRequiresActiveDguiContext) {
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.text_button.inactive"};
-    desc.label = "Primary";
-    desc.semantics.role = duct::editor_widgets::DuctActionRole::Primary;
+[[nodiscard]] auto MakeDialogButtonDesc() -> duct::editor_widgets::DuctButtonDesc {
+    return {
+        .id = {.value = "test.dialog.button"},
+        .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 140.0F, .y = 72.0F}},
+        .kind = duct::editor_widgets::DuctButtonKind::Dialog,
+        .semantics = {.role = duct::editor_widgets::DuctActionRole::Primary},
+        .label = "Primary",
+    };
+}
 
-    const auto result =
-        duct::editor_widgets::DuctTextButton(duct::dgui::DguiFrame{}.Context(), desc);
+TEST(DuctButton, RejectsInvalidStaticContractsBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+
+    auto missingId = MakeDialogButtonDesc();
+    missingId.id = {};
+    auto missingIdResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, missingId);
+    ASSERT_TRUE(missingIdResult.IsErr());
+    EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto emptyRect = MakeDialogButtonDesc();
+    emptyRect.rect = {};
+    auto emptyRectResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, emptyRect);
+    ASSERT_TRUE(emptyRectResult.IsErr());
+    EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto missingLabel = MakeDialogButtonDesc();
+    missingLabel.label = {};
+    auto missingLabelResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, missingLabel);
+    ASSERT_TRUE(missingLabelResult.IsErr());
+    EXPECT_EQ(missingLabelResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto invalidSemantics = MakeDialogButtonDesc();
+    invalidSemantics.semantics.role = static_cast<duct::editor_widgets::DuctActionRole>(255);
+    auto invalidSemanticsResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, invalidSemantics);
+    ASSERT_TRUE(invalidSemanticsResult.IsErr());
+    EXPECT_EQ(invalidSemanticsResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(invalidSemanticsResult.GetError().Message().find("semantics"),
+              std::string_view::npos);
+
+    auto utilityDialog = MakeDialogButtonDesc();
+    utilityDialog.semantics.role = duct::editor_widgets::DuctActionRole::Utility;
+    auto utilityDialogResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, utilityDialog);
+    ASSERT_TRUE(utilityDialogResult.IsErr());
+    EXPECT_EQ(utilityDialogResult.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DuctButton, AssetTreatmentsAreExplicitAndLimitedToAssetToolbar) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+
+    auto dialog = MakeDialogButtonDesc();
+    dialog.assetTreatment = duct::editor_widgets::DuctButtonAssetTreatment::Navigation;
+
+    auto result = duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, dialog);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("active DGUI context"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("asset treatment"), std::string_view::npos);
 }
 
-TEST(DuctButtonCompile, IconButtonRequiresActiveDguiContext) {
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.icon_button.inactive"};
-    desc.label = "Duct Logo";
-    desc.iconRole = duct::ui_theme::EditorIconRole::DuctLogo;
-
-    const auto result =
-        duct::editor_widgets::DuctIconButton(duct::dgui::DguiFrame{}.Context(), desc);
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("active DGUI context"), std::string_view::npos);
-}
-
-TEST(DuctButtonCompile, InvalidSemanticsReturnErrForAllButtonKinds) {
-    duct::dgui::test::ImGuiContextGuard guard;
-    WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-    auto frame = std::move(frameResult).Unwrap();
-
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.invalid_semantics"};
-    desc.label = "Invalid Semantics";
-    desc.semantics.role = static_cast<duct::editor_widgets::DuctActionRole>(255);
-
-    const auto text = duct::editor_widgets::DuctTextButton(frame.Context(), desc);
-    ASSERT_TRUE(text.IsErr());
-    EXPECT_EQ(text.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(text.GetError().Message().find("semantics"), std::string_view::npos);
-
-    const auto icon = duct::editor_widgets::DuctIconButton(frame.Context(), desc);
-    ASSERT_TRUE(icon.IsErr());
-    EXPECT_EQ(icon.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(icon.GetError().Message().find("semantics"), std::string_view::npos);
-
-    const auto tool = duct::editor_widgets::DuctToolButton(frame.Context(), desc);
-    ASSERT_TRUE(tool.IsErr());
-    EXPECT_EQ(tool.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(tool.GetError().Message().find("semantics"), std::string_view::npos);
-
-    auto aborted = frame.Abort();
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
-}
-
-TEST(DuctButtonCompile, ToolButtonWithRasterIconDrawsInActiveWindow) {
+TEST(DuctButton, DialogKindDrawsWithoutOwningProductState) {
     duct::dgui::test::ImGuiContextGuard guard;
     duct::dgui::test::ImGuiWindowScope window{"editor widget button", 240.0F, 120.0F};
     WidgetFixture fixture;
@@ -407,15 +415,12 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconDrawsInActiveWindow) {
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.tool_button"};
-    desc.label = "Duct Logo";
-    desc.iconRole = duct::ui_theme::EditorIconRole::DuctLogo;
-    desc.semantics.role = duct::editor_widgets::DuctActionRole::Utility;
-    desc.state = duct::editor_widgets::DuctButtonStateFlags::Selected |
-                 duct::editor_widgets::DuctButtonStateFlags::Disabled;
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
 
-    const auto result = duct::editor_widgets::DuctToolButton(frame.Context(), desc);
+    const auto result =
+        duct::editor_widgets::DuctButton(frame.Context(), canvas, MakeDialogButtonDesc());
     auto ended = frame.End();
 
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
@@ -423,20 +428,27 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconDrawsInActiveWindow) {
     EXPECT_FALSE(result.Unwrap().clicked);
 }
 
-TEST(DuctButtonCompile, ToolButtonInvalidIconRoleIsReportedBeforeLiveContext) {
+TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
     duct::dgui::test::ImGuiContextGuard guard;
+    duct::dgui::test::ImGuiWindowScope window{"invalid asset button", 240.0F, 120.0F};
     WidgetFixture fixture;
     duct::dgui::DguiRuntime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
 
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.invalid_icon"};
-    desc.label = "Invalid Icon";
-    desc.iconRole = static_cast<duct::ui_theme::EditorIconRole>(255);
-
-    const auto result = duct::editor_widgets::DuctToolButton(frame.Context(), desc);
+    duct::editor_widgets::DuctButtonDesc desc{
+        .id = {.value = "test.invalid_icon"},
+        .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 48.0F, .y = 64.0F}},
+        .kind = duct::editor_widgets::DuctButtonKind::AssetToolbar,
+        .semantics = {.role = duct::editor_widgets::DuctActionRole::Utility},
+        .presentation = duct::editor_widgets::DuctButtonPresentation::Icon,
+        .iconRole = static_cast<duct::ui_theme::EditorIconRole>(255),
+    };
+    const auto result = duct::editor_widgets::DuctButton(frame.Context(), canvas, desc);
     auto aborted = frame.Abort();
 
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();

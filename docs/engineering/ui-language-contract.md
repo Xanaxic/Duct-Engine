@@ -3,7 +3,7 @@
 > Status: **approved**
 > Owner: user
 > Date: 2026-08-13
-> Amended: 2026-08-14（Select 展示字段裁定；SearchField / PanelHeader owner 落地）
+> Amended: 2026-08-14（Select 展示字段裁定；SearchField / PanelHeader / Button 结案）
 > Baseline: `codex/editor-ui-preview@cdbd655b`
 > Visual rulings: [`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md)
 >
@@ -75,7 +75,7 @@ Phase 0 **确认**下列类型，不发明替代品。实现批次只强化、�
 | 颜色打包 | `dgui::DguiColor` + `dgui::PackColor()` | `dgui_color.h` / `dgui_controls.h` | 各文件私有 pack |
 | 语义色 / 字体 / 度量源 | `ui_theme::UiColorRole` / `UiFontRole` / `UiMetricRole` | `engine/ui/ui_theme/ui_theme_tokens.h` | 新的全局 token enum |
 | 标准下拉 | `editor_widgets::DuctSelect` | `duct_select.h` | Surface 手搓 Select / `DrawDropDownField` 再发明一份 trigger |
-| 标准按钮 | 产品 recipe `DuctTextButton` / `DuctIconButton` / `DuctToolButton`（家族 batch 收成 canvas-rect 形状）；`dgui::Button` 只是 primitive，不是 canvas surface owner | `duct_button.h` / `dgui_widgets.h` | Surface 手搓标准 Button；为 canvas 再包一套 Compat overload |
+| 标准按钮 | 产品 recipe `DuctButton`（§2.1；按目录区域 kind 分皮）。`dgui::Button` 只是 ImGui-layout primitive，不是 canvas surface owner | `duct_button.h` / `dgui_widgets.h` | Surface 手搓标准 Button；为 canvas 再包一套 Compat overload |
 | 标准搜索 | 产品 recipe `DuctSearchField`（`editor_widgets`，canvas chrome + `dgui::TextInput`）。`dgui::SearchBox` **不是** surface owner | `duct_search_field.h`；`dgui_widgets.h` 仅保留无产品消费者的 cursor `SearchBox` | Surface 手搓 Search；把 `SearchBox` 当 drop-in 塞进 canvas 页 |
 | 标准 Tab | 产品 recipe `DuctTab`（§2.1）。Workspace 拖拽/overflow 仍由 `DuctWorkspaceTabStrip` 特化 | `duct_tab.h` | Surface 手搓普通 Tab；`DuctTabBarItemId`；Mega Tab；Dock tab |
 | 标准面板头 | 产品 recipe `DuctPanelHeader`（§2.1；`duct_panel_shell.h`）。Inspector / Workspace kind 保持现有像素 | `duct_panel_shell.h` | Surface 手搓普通 PanelHeader；把 Hierarchy Tab / Asset Toolbar 收进 Header |
@@ -136,6 +136,7 @@ canvas + rect；ImGui-layout 调用方先得到明确 rect 再调，不另开第
 | 当前符号 | 基线事实 | 家族 batch 怎么处理 |
 |----------|----------|---------------------|
 | `DuctPanelHeader` | canvas-rect §2.1；Inspector / Workspace kind。生产消费者：Inspector + Material/Animation/Profiler | 已改形状并接上消费者。`DuctEmptyState` 仍在同头文件，不是 Header 家族 |
+| `DuctButton` | canvas-rect §2.1；按目录区域 kind 分皮。生产消费者：PM / Asset / Console·Output / Workspace Empty / modal close | 已改形状并接上消费者。cursor `DuctTextButton` / `DuctIconButton` / `DuctToolButton` 已删除。`dgui::Button` 只服务 ImGui-layout recipe |
 | `dgui::SearchBox` | `ImGui::InputTextWithHint`；产品 Search 走 `DuctSearchField`。生产调用 = 0（仅 dgui 单测） | 不是 `DuctSearchField` owner。UL-13 删除 |
 | `DuctToolbar` | 生产调用 = 0 | Toolbar 家族 batch 改成 canvas-rect 并迁消费者，或删除 |
 | `DuctFeedbackBanner` | 生产调用 = 0 | 本计划不提前强化。需要 Banner 家族时再立卡；否则 UL-13 删除 |
@@ -347,7 +348,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | Rect 合法性 | `dgui_layout` 一处 | dgui/widget/surface 多份 + `editor_workspace_shell_layout.cpp` + `editor_scene_intent_dispatcher.cpp` |
 | Inset / Center / Align | `dgui_layout` | 各文件手算 `(h - size) * 0.5F` |
 | 标准 Select | `DuctSelect` | `DrawDropDownField` 是未接通工作区展示字段，不是普通 Select。Debug Configuration 与 Settings 齿轮是目录特例 |
-| 标准 Button 交互 + 视觉 | `editor_widgets` Button recipe + 目录已登记的区域视觉族 | `duct_tool_rail` 手搓 HitTarget；各 toolbar 手绘按钮。不是一种皮 |
+| 标准 Button 交互 + 视觉 | `DuctButton`（§2.1，按目录区域 kind） | PM / dialog / Asset / Console·Output / Workspace Empty / modal close 已迁。ToolRail hit geometry 仍专用 |
 | 标准 Search | `DuctSearchField`（canvas + `TextInput`） | Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。`SearchBox` 不是 owner |
 | 标准 PanelHeader | `DuctPanelHeader`（§2.1） | Inspector `DrawPanelChrome`；Material / Animation / Profiler 的 header 底板与标题。**不含** Hierarchy Tab、Console/Asset Toolbar、Work Tray strip |
 | 标准 Toolbar | 一个 canvas Toolbar recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项。`DuctToolbar` 当前零调用 |
@@ -401,7 +402,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 | Select | 现有 `DuctSelect` | 已是 §2.1 | trigger、chevron、popup、option row、打开/取消不提交 | 普通 Select；Debug Configuration 特例不得扩散 | 不得收 Filter / 命令菜单 / 未接通的展示字段 | 已裁定普通 Select + 特例 |
 | SearchField | `DuctSearchField`（`duct_search_field.h`） | §2.1；内部用 `dgui::TextInput`，不用 `SearchBox` | inset/filled chrome、search icon、placeholder、focus 线 | Hierarchy / AssetBrowser / WorkTray / ProjectManager 保持各页现有像素直到用户批目录 | Console 命令行；mock 展示 search | 待补；本批默认像素不变 |
 | PanelHeader | `DuctPanelHeader`（`duct_panel_shell.h`） | §2.1 | 底板、标题、font、separator、Inspector more | Inspector / Workspace 保持现有像素直到用户批目录；高度是 recipe/product | Hierarchy Tab、Console/Asset Toolbar、Work Tray strip | 待补；本批默认像素不变 |
-| Button | `editor_widgets` Button recipe | surface-facing 用 §2.1 | 身份、本帧 interaction、disabled/selected、角色×后果映射 | **按目录已登记区域视觉族**，不是一种皮 | 不得把 PM 主按钮、modal footer、Asset toolbar、Console toolbar 画成同一皮肤 | 已裁定动作角色/后果与区域族 |
+| Button | `DuctButton`（`duct_button.h`） | §2.1 | 身份、本帧 interaction、disabled/selected、角色×后果映射 | **按目录已登记区域视觉族**，不是一种皮 | 不得把 PM 主按钮、modal footer、Asset toolbar、Console toolbar 画成同一皮肤；Global/Context chrome 与 ToolRail 不是本族 | 已裁定动作角色/后果与区域族 |
 | Toolbar | canvas Toolbar recipe（可强化或替换零调用的 `DuctToolbar`） | §2.1 | 工具项几何、hover/selected、组内间距 | Asset / Console·Output / Global·Context 以目录或现有像素为 recipe | 不是 PanelHeader，不是万能 Button | Asset/Console 工具条视觉已部分登记 |
 | Tab | `DuctTab`（`duct_tab.h`） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者。目录补齐前 Basic 保持现有区域像素（无 icon = Hierarchy，有 icon = Work Tray） | Mega Tab；Dock tab | Tab Group Drag 已裁定；Tab 本体待补 |
 | Row | `editor_widgets` row chrome | §2.1 | height、padding、hover/selected、icon/text、action、indent base | TreeRow / PropertyRow / DenseRow / LogRow 是语义包装 | UniversalRow；Inspector 业务行控件 | 待补 |

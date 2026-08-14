@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -172,25 +173,18 @@ auto DuctStructuredModal(const dgui::DguiContext& context, dgui::DguiCanvas& can
 
     constexpr DuctActionSemantics kCloseSemantics{.role = DuctActionRole::Utility};
     static_assert(IsValid(kCloseSemantics));
-    DUCT_TRY_ASSIGN(auto close,
-                    canvas.HitTarget({.id = desc.id, .rect = geometry.closeButtonRect}));
-    DUCT_TRY_ASSIGN(auto secondary, ResolveColor(context, ui_theme::UiColorRole::TextSecondary));
-    if (close.hovered) {
-        DUCT_TRY_ASSIGN(auto hover,
-                        ResolveColor(context, ui_theme::UiColorRole::SurfaceControlHover));
-        DUCT_TRY(canvas.AddRectFilled(geometry.closeButtonRect.min, geometry.closeButtonRect.max,
-                                      hover, 4.0F));
-    }
-    constexpr float kCloseIconInset = 8.0F;
-    DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::ChromeClose,
-                            {.x = geometry.closeButtonRect.min.x + kCloseIconInset,
-                             .y = geometry.closeButtonRect.min.y + kCloseIconInset},
-                            {.x = geometry.closeButtonRect.max.x - kCloseIconInset,
-                             .y = geometry.closeButtonRect.max.y - kCloseIconInset},
-                            close.hovered ? text : secondary));
+    DUCT_TRY_ASSIGN(auto close, DuctButton(context, canvas,
+                                           {
+                                               .id = desc.id,
+                                               .rect = geometry.closeButtonRect,
+                                               .kind = DuctButtonKind::ModalClose,
+                                               .semantics = kCloseSemantics,
+                                               .presentation = DuctButtonPresentation::Icon,
+                                               .iconRole = ui_theme::EditorIconRole::ChromeClose,
+                                           }));
     return Result<DuctStructuredModalResult>::Ok({
         .geometry = geometry,
-        .closeClicked = close.pressed,
+        .closeClicked = close.clicked,
     });
 }
 

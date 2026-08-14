@@ -3,7 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
-#include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -115,6 +115,27 @@ auto MeasureStatusBadgeWidth(const dgui::DguiContext& context, const char* label
     return Result<float>::Ok(textWidth + context.Style().metrics.padSm * 2.0F);
 }
 
+[[nodiscard]] auto ToDguiVariant(DuctActionSemantics semantics) noexcept
+    -> dgui::DguiButtonVariant {
+    switch (semantics.effect) {
+    case DuctActionEffect::DestructiveEntry:
+        return dgui::DguiButtonVariant::Danger;
+    case DuctActionEffect::DestructiveCommit:
+        return dgui::DguiButtonVariant::DangerSolid;
+    case DuctActionEffect::Normal:
+        break;
+    }
+    switch (semantics.role) {
+    case DuctActionRole::Primary:
+        return dgui::DguiButtonVariant::Primary;
+    case DuctActionRole::Utility:
+        return dgui::DguiButtonVariant::Ghost;
+    case DuctActionRole::Secondary:
+        break;
+    }
+    return dgui::DguiButtonVariant::Secondary;
+}
+
 auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDesc& action,
                       const char* owner) -> Result<bool> {
     auto valid = ValidateAction(context, action, owner);
@@ -122,29 +143,25 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
         return Result<bool>::Err(std::move(valid).TakeError());
     }
 
-    DuctButtonStateFlags state = DuctButtonStateFlags::None;
-    if (action.disabled) {
-        state = state | DuctButtonStateFlags::Disabled;
-    }
-
     const std::string buttonId = "duct.action." + std::to_string(action.actionId.value);
-    const DuctButtonDesc button{
+    const dgui::DguiButtonDesc button{
         .id = dgui::DguiId{.value = buttonId},
         .label = action.label,
-        .semantics = action.semantics,
-        .state = state,
+        .variant = ToDguiVariant(action.semantics),
+        .selected = false,
+        .disabled = action.disabled,
+        .hasIcon = action.hasIcon || action.iconOnly,
         .iconRole = action.iconRole,
         .width = action.width,
         .height = action.height,
     };
-    auto result = action.iconOnly  ? DuctIconButton(context, button)
-                  : action.hasIcon ? DuctToolButton(context, button)
-                                   : DuctTextButton(context, button);
+    auto result =
+        action.iconOnly ? dgui::IconButton(context, button) : dgui::Button(context, button);
     if (result.IsErr()) {
         return duct::PropagateError(std::move(result).TakeError(),
                                     std::string(owner) + " action draw failed");
     }
-    return Result<bool>::Ok(!action.disabled && result.Unwrap().clicked);
+    return Result<bool>::Ok(!action.disabled && result.Unwrap().interaction.pressed);
 }
 
 } // namespace duct::editor_widgets::detail

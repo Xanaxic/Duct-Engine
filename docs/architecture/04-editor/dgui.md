@@ -127,6 +127,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   Workspace drag/overflow/context menu stay on `DuctWorkspaceTabStrip`. Dock tabs stay frozen.
 - Ordinary editor PanelHeader chrome is `editor_widgets::DuctPanelHeader` (`context + canvas + rect + DguiId`).
   Hierarchy tabs, Console/Asset toolbars, and Work Tray strips are not this family.
+- Ordinary editor action buttons are `editor_widgets::DuctButton` (`context + canvas + rect + DguiId`).
+  Catalog regional kinds stay separate. `dgui::Button` is the ImGui-layout primitive, not the canvas owner.
 - `DguiFrame::ObserveSemanticTarget()` 是 dev/tooling 使用的单目标、单帧 geometry probe；
   `DguiCanvas::HitTarget` 可记录实际 logical hit rect，`DguiChildScope` 可记录 native vertical
   scrollbar thumb rect。thumb geometry 使用当前 native window 的 scrollbar frame、content/visible

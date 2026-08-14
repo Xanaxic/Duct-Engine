@@ -145,27 +145,44 @@ TEST(DuctButtonSemantics, AllCatalogRoleAndEffectMappingsDraw) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
 
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    constexpr duct::dgui::DguiRect kRect{.min = {.x = 20.0F, .y = 40.0F},
+                                         .max = {.x = 160.0F, .y = 72.0F}};
     constexpr std::array semantics{
         duct::editor_widgets::DuctButtonDesc{
             .id = {.value = "primary"},
-            .label = "Primary",
-            .semantics = {.role = duct::editor_widgets::DuctActionRole::Primary}},
-        duct::editor_widgets::DuctButtonDesc{.id = {.value = "secondary"}, .label = "Secondary"},
+            .rect = kRect,
+            .kind = duct::editor_widgets::DuctButtonKind::Dialog,
+            .semantics = {.role = duct::editor_widgets::DuctActionRole::Primary},
+            .label = "Primary"},
+        duct::editor_widgets::DuctButtonDesc{.id = {.value = "secondary"},
+                                             .rect = kRect,
+                                             .kind = duct::editor_widgets::DuctButtonKind::Dialog,
+                                             .label = "Secondary"},
         duct::editor_widgets::DuctButtonDesc{
             .id = {.value = "destructive-entry"},
-            .label = "Destructive Entry",
-            .semantics = {.effect = duct::editor_widgets::DuctActionEffect::DestructiveEntry}},
+            .rect = kRect,
+            .kind = duct::editor_widgets::DuctButtonKind::Dialog,
+            .semantics = {.effect = duct::editor_widgets::DuctActionEffect::DestructiveEntry},
+            .label = "Destructive Entry"},
         duct::editor_widgets::DuctButtonDesc{
             .id = {.value = "destructive-commit"},
-            .label = "Destructive Commit",
-            .semantics = {.effect = duct::editor_widgets::DuctActionEffect::DestructiveCommit}},
+            .rect = kRect,
+            .kind = duct::editor_widgets::DuctButtonKind::Dialog,
+            .semantics = {.effect = duct::editor_widgets::DuctActionEffect::DestructiveCommit},
+            .label = "Destructive Commit"},
         duct::editor_widgets::DuctButtonDesc{
             .id = {.value = "utility"},
+            .rect = kRect,
+            .kind = duct::editor_widgets::DuctButtonKind::ConsoleToolbar,
+            .semantics = {.role = duct::editor_widgets::DuctActionRole::Utility},
             .label = "Utility",
-            .semantics = {.role = duct::editor_widgets::DuctActionRole::Utility}},
+            .fontRole = duct::ui_theme::UiFontRole::Body},
     };
     for (const auto& desc : semantics) {
-        const auto result = duct::editor_widgets::DuctTextButton(frame.Context(), desc);
+        const auto result = duct::editor_widgets::DuctButton(frame.Context(), canvas, desc);
         EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     }
     EXPECT_TRUE(frame.End().IsOk());

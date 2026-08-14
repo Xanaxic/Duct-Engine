@@ -2,7 +2,7 @@
 
 > Status: active macro plan；**UL-0 已批准（2026-08-13）**
 > 立项日期：2026-08-13
-> 修订：2026-08-14（UL-4 Select / SearchField 结案；PanelHeader 家族落地）
+> 修订：2026-08-14（UL-4 Select / SearchField / PanelHeader / Button 结案）
 > 事实基线：`codex/editor-ui-preview@cdbd655b`
 > Batch 前缀：`UL`（UI Language）
 > 语言：中文
@@ -126,7 +126,7 @@ UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 
 | Select | `DuctSelect` 已有真实消费者。`DrawDropDownField` 是未接通工作区的展示字段（产品路径画 Unavailable），不是普通 Select。Debug Configuration / Settings 齿轮是目录特例 | `DuctSelect` 路径已共享；手绘普通 Select 为零 |
 | Tab | `DuctTab`（§2.1）；`DuctWorkspaceTabStrip` 只保留 drag/overflow/context；Hierarchy / Work Tray 已消费 Basic。`duct_tab_bar` / `DuctTabBarItemId` 已删除。`duct_dock_tab_style` 冻结 | Hierarchy / Work Tray / Workspace 标准 tab chrome |
 | Chrome | `duct_shell_chrome` / `duct_window_chrome` / `duct_secondary_window_chrome` / `duct_viewport_chrome`；`editor_product_surface` 手绘标题栏 | 零 |
-| Button 交互 | `duct_button` → `dgui::Button`（cursor）；各 canvas toolbar 手绘；`duct_tool_rail.cpp` 手搓 `HitTarget` | 至少两套状态机 |
+| Button 交互 | `DuctButton`（§2.1，按目录区域 kind）；`dgui::Button` 只服务 ImGui-layout recipe。ToolRail hit geometry 仍专用 | 区域皮一份；hover/press 走 `DguiButtonInteractionState` |
 | PanelHeader | `DuctPanelHeader`（§2.1）；Inspector / Material / Animation / Profiler 已迁。Hierarchy 头、Console/Asset 顶栏、Work Tray strip 不是 PanelHeader | 底板 + 标题；Inspector 另有 more 图标 |
 | Toolbar | Asset 29px 条；Console/Output 工具条；Global / Context toolbar；`DuctToolbar` 生产调用 = 0 | 零 |
 | Search | `DuctSearchField`（§2.1）；Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。Console 命令行不是 SearchField。`dgui::SearchBox` 无产品消费者 | Hierarchy / Asset / PM / Work Tray 标准 search chrome |
@@ -144,7 +144,7 @@ UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 
 - `dgui::DguiInteractionResult`
 - `dgui::DguiButtonInteractionState`
 - `dgui::DguiStyle` / `dgui::DguiMetrics` / `ResolveDguiStyle()`
-- 产品家族公开形状：`DuctSelect`、`DuctTab`、`DuctSearchField`、`DuctPanelHeader`（`context + canvas + rect + DguiId`）
+- 产品家族公开形状：`DuctSelect`、`DuctTab`、`DuctSearchField`、`DuctPanelHeader`、`DuctButton`（`context + canvas + rect + DguiId`）
 - 禁止把 `dgui::SearchBox` / cursor `DuctButton` 当 canvas owner
 
 ### 1.5 Dock 只读清单
@@ -467,7 +467,7 @@ Surface-facing API 必须是合同 §2.1（`DuctSelect` 形状）。
 
 ### 状态（2026-08-14）
 
-用户在 UL-3 视觉确认后先做了 UL-5，再回来做 UL-4。Select / SearchField 已结案。本提交只做 PanelHeader。
+用户在 UL-3 视觉确认后先做了 UL-5，再回来做 UL-4。Select / SearchField / PanelHeader 已结案。本提交只做 Button。
 
 **提交 1 — Select：Done（2026-08-14）**
 
@@ -479,7 +479,9 @@ Surface-facing API 必须是合同 §2.1（`DuctSelect` 形状）。
 
 **提交 2 — SearchField：Done（2026-08-14）**
 
-**提交 3 — PanelHeader：本提交**
+**提交 3 — PanelHeader：Done（2026-08-14）**
+
+**提交 4 — Button：Done（2026-08-14）**
 
 ### 提交 1 — Select（方法验证，必须先做）
 
@@ -561,10 +563,13 @@ Work Tray `DrawHeaderSurface` 未迁（合同：Tab + 可选底板；tab strip �
 
 Done：标准 PanelHeader 路径只剩 canvas `DuctPanelHeader`；Inspector / Material / Animation / Profiler 已迁；Hierarchy / Console / Asset / Work Tray 未收进 Header。
 
+视觉审查（2026-08-14）：用户确认 Inspector 顶栏（`CONTEXT INSPECTOR` + more）没有看出问题。锁定。Materials / Animation / Profiler 产品路径仍画 Unavailable，未作为本批像素验收面。
+
 ### 提交 4 — Button
 
-Owner：`editor_widgets` 的 `DuctTextButton` / `DuctIconButton` / `DuctToolButton`。
-Surface-facing 收成 §2.1 形状。`dgui::Button` 只做 primitive，不新增 `Dgui*EditDesc`。
+Owner：`editor_widgets::DuctButton`（`duct_button.h`，§2.1）。按目录区域 kind 分皮，不是一种按钮。
+`dgui::Button` / `IconButton` 只做 ImGui-layout primitive，供 dialog row / EmptyState / Toolbar 内部使用。不新增 `Dgui*EditDesc`。
+已删除 cursor `DuctTextButton` / `DuctIconButton` / `DuctToolButton`。
 
 收进去：interaction、state 解释、icon/text 对齐、padding、disabled、动作角色×后果映射。
 
@@ -581,6 +586,13 @@ modal header 关闭钮
 ```
 
 迁完删除手搓**标准按钮**路径。ToolRail 的 hit geometry 可保持专用，hover/press 事实走 UL-3 已收口的类型。
+Global / Context toolbar 与窗口 chrome 按钮不是本族。`DuctDialogButtonRow` / `DuctEmptyState` / `DuctToolbar` 仍是 ImGui-layout recipe，内部走 `dgui::Button`。
+
+Done：标准 Button 路径只剩 canvas `DuctButton`；目录点名的区域消费者已迁；cursor
+`DuctTextButton` / `DuctIconButton` / `DuctToolButton` 已删除。
+
+视觉审查（2026-08-14）：用户确认 Button 本批产品路径视觉通过。锁定。Global / Context toolbar、
+窗口 chrome、ToolRail hit geometry 与 Toolbar / Command Menu 仍不属于本提交。
 
 ### 提交 5 — Toolbar / Command Menu（可再拆成两个提交）
 

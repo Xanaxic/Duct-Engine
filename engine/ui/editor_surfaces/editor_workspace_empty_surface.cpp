@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/editor_widgets/duct_action.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
@@ -65,47 +66,23 @@ namespace {
 
 [[nodiscard]] auto DrawButton(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                               dgui::DguiId id, dgui::DguiRect rect, std::string_view label,
-                              editor_widgets::DuctActionSemantics semantics, bool enabled)
-    -> Result<bool> {
-    if (!editor_widgets::IsValid(semantics) ||
-        semantics.effect != editor_widgets::DuctActionEffect::Normal ||
-        semantics.role == editor_widgets::DuctActionRole::Utility) {
-        return Result<bool>::Err(ErrorCode::InvalidData,
-                                 "Workspace restore action semantics are invalid",
-                                 ErrorSubsystem::Editor);
+                              editor_widgets::DuctActionSemantics semantics, bool enabled,
+                              float scale) -> Result<bool> {
+    auto drawn =
+        editor_widgets::DuctButton(context, canvas,
+                                   {
+                                       .id = id,
+                                       .rect = rect,
+                                       .kind = editor_widgets::DuctButtonKind::WorkspaceEmpty,
+                                       .semantics = semantics,
+                                       .label = label,
+                                       .disabled = !enabled,
+                                       .scale = scale,
+                                   });
+    if (drawn.IsErr()) {
+        return Result<bool>::Err(std::move(drawn).TakeError());
     }
-    if (rect.Width() <= 0.0F || rect.Height() <= 0.0F) {
-        return Result<bool>::Ok(false);
-    }
-    auto interaction =
-        canvas.HitTarget(dgui::DguiHitTargetDesc{.id = id, .rect = rect, .disabled = !enabled});
-    if (interaction.IsErr()) {
-        return Result<bool>::Err(std::move(interaction).TakeError());
-    }
-    auto fill = canvas.AddRectFilled(rect.min, rect.max,
-                                     Color(context, interaction.Unwrap().hovered
-                                                        ? ui_theme::UiColorRole::SurfaceControlHover
-                                                        : ui_theme::UiColorRole::SurfaceControl),
-                                     2.0F);
-    if (fill.IsErr()) {
-        return Result<bool>::Err(std::move(fill).TakeError());
-    }
-    const auto& font =
-        context.Ui()->theme->Current()->fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Ui)];
-    auto measured = canvas.MeasureText(font, label);
-    if (measured.IsErr()) {
-        return Result<bool>::Err(std::move(measured).TakeError());
-    }
-    auto text = canvas.AddText(font,
-                               {.x = rect.min.x + (rect.Width() - measured.Unwrap().x) * 0.5F,
-                                .y = rect.min.y + (rect.Height() - font.sizePx) * 0.5F},
-                               Color(context, enabled ? ui_theme::UiColorRole::TextPrimary
-                                                      : ui_theme::UiColorRole::TextDisabled),
-                               label);
-    if (text.IsErr()) {
-        return Result<bool>::Err(std::move(text).TakeError());
-    }
-    return Result<bool>::Ok(enabled && interaction.Unwrap().pressed);
+    return Result<bool>::Ok(drawn.Unwrap().clicked);
 }
 
 } // namespace
@@ -217,9 +194,10 @@ auto DrawEditorWorkspaceEmptySurface(const dgui::DguiContext& context, dgui::Dgu
     auto scene =
         DrawButton(context, canvas, {.value = "restore-scene"}, result.layout.restoreSceneRect,
                    "Restore Scene", {.role = editor_widgets::DuctActionRole::Primary},
-                   desc.interactionEnabled && desc.restoreSceneAvailable);
+                   desc.interactionEnabled && desc.restoreSceneAvailable, desc.scale);
     auto all = DrawButton(context, canvas, {.value = "restore-all"}, result.layout.restoreAllRect,
-                          "Restore All", {}, desc.interactionEnabled && desc.restoreAllAvailable);
+                          "Restore All", {}, desc.interactionEnabled && desc.restoreAllAvailable,
+                          desc.scale);
     if (scene.IsErr()) {
         return Result<EditorWorkspaceEmptySurfaceResult>::Err(std::move(scene).TakeError());
     }

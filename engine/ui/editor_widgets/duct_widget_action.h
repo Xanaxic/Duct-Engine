@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>

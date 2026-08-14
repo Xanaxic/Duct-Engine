@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -193,34 +194,26 @@ constexpr float kScrollbarWidth = 11.0F;
                                      editor_widgets::DuctActionSemantics semantics,
                                      bool enabled = true) -> Result<bool> {
     DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser command"));
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, !enabled));
-    if (persistentSurface) {
-        const auto fill = interaction.active ? context.desc.style.surfaceSelected
-                                             : (interaction.hovered ? context.desc.style.raisedHover
-                                                                    : context.desc.style.raised);
-        DUCT_TRY(Fill(context, rect, fill, Scaled(context, 2.0F)));
-    } else if (interaction.hovered || interaction.active) {
-        DUCT_TRY(Fill(context, rect,
-                      interaction.active ? context.desc.style.surfaceSelected
-                                         : context.desc.style.raisedHover,
-                      Scaled(context, 1.5F)));
-    }
-    const float iconSize =
-        Scaled(context, role == ui_theme::EditorIconRole::EditorAssetAdd ? 17.0F : 15.0F);
-    DUCT_TRY(Icon(context, role,
-                  {rect.x + Scaled(context, 7.0F), rect.y + (rect.height - iconSize) * 0.5F,
-                   iconSize, iconSize},
-                  !enabled ? dgui::WithAlpha(context.desc.style.textMuted, 96)
-                           : (role == ui_theme::EditorIconRole::EditorAssetAdd
-                                  ? context.desc.style.accentHigh
-                                  : (interaction.hovered ? context.desc.style.text
-                                                         : context.desc.style.textSecondary))));
-    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, rect, label,
-                                !enabled ? dgui::WithAlpha(context.desc.style.textMuted, 96)
-                                         : (interaction.hovered ? context.desc.style.text
-                                                                : context.desc.style.textSecondary),
-                                27.0F, kFontBody));
-    return Result<bool>::Ok(interaction.clicked);
+    DUCT_TRY_ASSIGN(auto drawn,
+                    editor_widgets::DuctButton(
+                        context.dguiContext, context.canvas,
+                        {
+                            .id = {.value = id},
+                            .rect = ToDguiRect(rect),
+                            .kind = editor_widgets::DuctButtonKind::AssetToolbar,
+                            .semantics = semantics,
+                            .presentation = editor_widgets::DuctButtonPresentation::IconAndText,
+                            .iconTone = role == ui_theme::EditorIconRole::EditorAssetAdd
+                                            ? editor_widgets::DuctButtonIconTone::Accent
+                                            : editor_widgets::DuctButtonIconTone::Inherit,
+                            .label = label,
+                            .iconRole = role,
+                            .fontRole = ui_theme::UiFontRole::Body,
+                            .disabled = !enabled || !context.desc.interactionEnabled,
+                            .persistentSurface = persistentSurface,
+                            .scale = context.scale,
+                        }));
+    return Result<bool>::Ok(drawn.clicked);
 }
 
 [[nodiscard]] auto DrawNavigationButton(DrawContext& context, std::string_view id, const Rect& rect,
@@ -228,21 +221,21 @@ constexpr float kScrollbarWidth = 11.0F;
                                         editor_widgets::DuctActionSemantics semantics, bool enabled)
     -> Result<bool> {
     DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser navigation"));
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, !enabled));
-    if (enabled && (interaction.hovered || interaction.active)) {
-        DUCT_TRY(Fill(context, rect,
-                      interaction.active ? context.desc.style.surfaceSelected
-                                         : context.desc.style.raisedHover,
-                      Scaled(context, 1.5F)));
-    }
-    const float iconSize = Scaled(context, 14.0F);
-    DUCT_TRY(Icon(
-        context, role,
-        {rect.x + (rect.width - iconSize) * 0.5F, rect.y + (rect.height - iconSize) * 0.5F,
-         iconSize, iconSize},
-        enabled ? (interaction.hovered ? context.desc.style.text : context.desc.style.textSecondary)
-                : context.desc.style.textMuted));
-    return Result<bool>::Ok(enabled && interaction.clicked);
+    DUCT_TRY_ASSIGN(auto drawn,
+                    editor_widgets::DuctButton(
+                        context.dguiContext, context.canvas,
+                        {
+                            .id = {.value = id},
+                            .rect = ToDguiRect(rect),
+                            .kind = editor_widgets::DuctButtonKind::AssetToolbar,
+                            .semantics = semantics,
+                            .presentation = editor_widgets::DuctButtonPresentation::Icon,
+                            .assetTreatment = editor_widgets::DuctButtonAssetTreatment::Navigation,
+                            .iconRole = role,
+                            .disabled = !enabled || !context.desc.interactionEnabled,
+                            .scale = context.scale,
+                        }));
+    return Result<bool>::Ok(drawn.clicked);
 }
 
 [[nodiscard]] auto DrawIconToggle(DrawContext& context, std::string_view id, const Rect& rect,
@@ -250,25 +243,22 @@ constexpr float kScrollbarWidth = 11.0F;
                                   editor_widgets::DuctActionSemantics semantics,
                                   bool enabled = true) -> Result<bool> {
     DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser toggle"));
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, !enabled));
-    const auto fill = active ? context.desc.style.surfaceSelected
-                             : (interaction.hovered ? context.desc.style.raisedHover
-                                                    : context.desc.style.control);
-    if (active || interaction.hovered || interaction.active) {
-        DUCT_TRY(Fill(context, rect, fill, Scaled(context, 2.0F)));
-    }
-    if (active) {
-        DUCT_TRY(HorizontalLine(
-            context, rect.x + Scaled(context, 3.0F), rect.x + rect.width - Scaled(context, 3.0F),
-            rect.y + rect.height - Scaled(context, 2.0F), context.desc.style.accent, 2.0F));
-    }
-    DUCT_TRY(Icon(context, role,
-                  {rect.x + Scaled(context, 6.0F), rect.y + Scaled(context, 6.0F),
-                   rect.width - Scaled(context, 12.0F), rect.height - Scaled(context, 12.0F)},
-                  !enabled ? dgui::WithAlpha(context.desc.style.textMuted, 96)
-                           : (active || interaction.hovered ? context.desc.style.text
-                                                            : context.desc.style.textSecondary)));
-    return Result<bool>::Ok(interaction.clicked);
+    DUCT_TRY_ASSIGN(auto drawn,
+                    editor_widgets::DuctButton(
+                        context.dguiContext, context.canvas,
+                        {
+                            .id = {.value = id},
+                            .rect = ToDguiRect(rect),
+                            .kind = editor_widgets::DuctButtonKind::AssetToolbar,
+                            .semantics = semantics,
+                            .presentation = editor_widgets::DuctButtonPresentation::Icon,
+                            .assetTreatment = editor_widgets::DuctButtonAssetTreatment::Toggle,
+                            .iconRole = role,
+                            .selected = active,
+                            .disabled = !enabled || !context.desc.interactionEnabled,
+                            .scale = context.scale,
+                        }));
+    return Result<bool>::Ok(drawn.clicked);
 }
 
 [[nodiscard]] auto DrawThumbnailSlider(DrawContext& context, const Rect& rect) -> Result<void> {

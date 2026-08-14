@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_action.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -191,22 +192,21 @@ constexpr std::array kSeverityControls{
                                  "Output toolbar requires Utility + Normal semantics",
                                  ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect));
-    const auto marker = semantic == 0 ? context.desc.style.accent : semantic;
-    if (active) {
-        DUCT_TRY(Fill(context, rect, context.desc.style.raised, Scaled(context, 2.0F)));
-        DUCT_TRY(HorizontalLine(context, rect.x + Scaled(context, 5.0F),
-                                rect.x + rect.width - Scaled(context, 5.0F),
-                                rect.y + rect.height - Scaled(context, 1.0F), marker, 2.0F));
-    } else if (interaction.hovered) {
-        DUCT_TRY(Fill(context, rect, context.desc.style.raisedHover, Scaled(context, 2.0F)));
-    }
-    const auto color = semantic != 0
-                           ? semantic
-                           : (active || interaction.hovered ? context.desc.style.text
-                                                            : context.desc.style.textSecondary);
-    DUCT_TRY(TextCentered(context, rect, label, color));
-    return Result<bool>::Ok(interaction.pressed);
+    DUCT_TRY_ASSIGN(auto drawn, editor_widgets::DuctButton(
+                                    context.dguiContext, context.canvas,
+                                    {
+                                        .id = {.value = id},
+                                        .rect = ToDguiRect(rect),
+                                        .kind = editor_widgets::DuctButtonKind::ConsoleToolbar,
+                                        .semantics = semantics,
+                                        .label = label,
+                                        .fontRole = ui_theme::UiFontRole::Body,
+                                        .marker = semantic,
+                                        .selected = active,
+                                        .disabled = !context.desc.interactionEnabled,
+                                        .scale = context.desc.uiScale,
+                                    }));
+    return Result<bool>::Ok(drawn.clicked);
 }
 [[nodiscard]] auto DrawSearch(DrawContext& context, const Rect& rect) -> Result<void> {
     std::string search{context.desc.model.search};
