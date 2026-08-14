@@ -49,7 +49,7 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
     }
 
     auto runtime = ui_theme::ResolveThemeTokens(source.Unwrap(), *desc.fontResolver,
-                                                desc.scale.userScale, desc.scale.fontRasterScale);
+                                                desc.scale.userScale, desc.scale.framebufferScale);
     if (runtime.IsErr()) {
         return duct::PropagateError(std::move(runtime).TakeError(),
                                     "EditorUiRuntime theme resolve");
@@ -152,8 +152,8 @@ auto EditorUiRuntime::ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> 
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto runtime =
-        ui_theme::ResolveThemeTokens(src, *fontResolver_, scale_.userScale, scale_.fontRasterScale);
+    auto runtime = ui_theme::ResolveThemeTokens(src, *fontResolver_, scale_.userScale,
+                                                scale_.framebufferScale);
     if (runtime.IsErr()) {
         return duct::PropagateError(std::move(runtime).TakeError(),
                                     "EditorUiRuntime::ReapplyTheme resolve");

@@ -109,7 +109,7 @@ TEST(UiTheme, ResolvingConvertsSrgbOnceAndScalesGeometry) {
     EXPECT_FLOAT_EQ(runtime.fonts[static_cast<std::size_t>(UiFontRole::Small)].sizePx, 28.0F);
 }
 
-TEST(UiTheme, FramebufferScaleOnlyChangesRasterRequests) {
+TEST(UiTheme, FramebufferScaleDoesNotChangeLogicalFontRequests) {
     RecordingFontResolver resolver;
     const auto source = MakeEditorGraphiteSource();
     const auto result = ResolveThemeTokens(source, resolver, 1.0F, 2.0F);
@@ -117,7 +117,7 @@ TEST(UiTheme, FramebufferScaleOnlyChangesRasterRequests) {
 
     const auto& runtime = result.Unwrap();
     EXPECT_FLOAT_EQ(runtime.metrics[static_cast<std::size_t>(UiMetricRole::ControlHeight)], 32.0F);
-    EXPECT_FLOAT_EQ(resolver.requests[static_cast<std::size_t>(UiFontRole::Ui)].sizePx, 38.0F);
+    EXPECT_FLOAT_EQ(resolver.requests[static_cast<std::size_t>(UiFontRole::Ui)].sizePx, 19.0F);
     EXPECT_FLOAT_EQ(runtime.fonts[static_cast<std::size_t>(UiFontRole::Ui)].sizePx, 19.0F);
 }
 

@@ -36,8 +36,9 @@ standards:
 
 - `UiThemeId::EditorGraphite`、`UiColorRole`、`UiMetricRole`、`UiFontRole` 和
   `UiFontBinding` 是唯一公共主题 API。
-- `ResolveThemeTokens()` 用 user scale 解析逻辑 metric/font size，并用 font raster scale 请求
-  backend atlas binding；字体、字号、role 越界和空
+- `ResolveThemeTokens()` 用 user scale 解析逻辑 metric/font size，并以该逻辑字号请求 backend atlas
+  binding；framebuffer scale 由 backend font source 的 rasterizer density 独立携带，不得乘进逻辑字号，
+  也不得在 DGUI draw 时请求第二个 bake size。字体、字号、role 越界和空
   resolver 均显式返回 `Result` 错误，不使用默认主题或静默 fallback。
 - `MakeEditorGraphiteSource()` 是字体 family/style/size 的唯一 authoring owner；backend font atlas
   从同一 source 枚举并烘焙资产。Project Manager、Editor style sheet、pane 和 widget 只能引用

@@ -170,8 +170,8 @@ struct UiFontHandle {
 
 struct UiFontBinding {
     UiFontHandle handle{};
-    // Logical draw size. The backend-owned font referenced by handle is baked
-    // at authored size * user scale * framebuffer scale.
+    // Logical draw size: authored size * user scale. The backend-owned font source carries
+    // framebuffer scale separately as rasterizer density; DGUI never requests a second size.
     float sizePx = 0.0F;
 };
 

@@ -23,7 +23,7 @@ class IUiFontResolver {
 };
 
 [[nodiscard]] auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts,
-                                      float userScale, float fontRasterScale)
+                                      float userScale, float framebufferScale)
     -> Result<UiThemeRuntimeTokens>;
 
 class UiThemeRuntimeStore {

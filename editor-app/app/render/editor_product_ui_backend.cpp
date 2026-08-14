@@ -99,8 +99,8 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
                                     Prefix(ownerName, "scale environment"));
     }
 
-    auto fontAssets =
-        imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, scale.fontRasterScale);
+    auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, scale.userScale,
+                                                                 scale.framebufferScale);
     if (fontAssets.IsErr()) {
         return Result<EditorProductUiBackendInitResult>::Err(std::move(fontAssets).TakeError());
     }

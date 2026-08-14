@@ -247,9 +247,9 @@ auto MakeThemeSource(UiThemeId id) -> Result<UiThemeSourceTokens> {
 }
 
 auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts, float userScale,
-                        float fontRasterScale) -> Result<UiThemeRuntimeTokens> {
+                        float framebufferScale) -> Result<UiThemeRuntimeTokens> {
     if (!std::isfinite(userScale) || userScale <= 0.0F || userScale > 8.0F ||
-        !std::isfinite(fontRasterScale) || fontRasterScale <= 0.0F || fontRasterScale > 8.0F) {
+        !std::isfinite(framebufferScale) || framebufferScale <= 0.0F || framebufferScale > 8.0F) {
         return Result<UiThemeRuntimeTokens>::Err(
             ErrorCode::InvalidData,
             "ResolveThemeTokens: user and font raster scales must be in (0,8]",
@@ -273,7 +273,7 @@ auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& font
 
     for (std::size_t i = 0; i < source.fonts.size(); ++i) {
         UiFontSpec request = source.fonts[i];
-        request.sizePx *= fontRasterScale;
+        request.sizePx *= userScale;
         auto resolved = fonts.ResolveFont(request);
         if (resolved.IsErr()) {
             return duct::PropagateError(std::move(resolved).TakeError(),

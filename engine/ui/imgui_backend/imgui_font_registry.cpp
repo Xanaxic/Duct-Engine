@@ -83,9 +83,12 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
                                      "ImGuiFontRegistry: font style is empty",
                                      duct::ErrorSubsystem::Editor);
         }
-        if (desc.sizePx <= 0.0F) {
+        if (!std::isfinite(desc.sizePx) || desc.sizePx <= 0.0F ||
+            !std::isfinite(desc.rasterizerDensity) || desc.rasterizerDensity <= 0.0F ||
+            desc.rasterizerDensity > 8.0F) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ImGuiFontRegistry: font size must be positive",
+                                     "ImGuiFontRegistry: font size and rasterizer density must be "
+                                     "finite and positive",
                                      duct::ErrorSubsystem::Editor);
         }
         switch (desc.glyphCoverage) {
@@ -160,6 +163,7 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const UiFontA
         // FreeType hinting remains enabled. A small coverage lift keeps Inter's 12-17 px
         // strokes crisp on dark editor surfaces without changing metrics or layout.
         config.RasterizerMultiply = 1.10F;
+        config.RasterizerDensity = desc.rasterizerDensity;
         switch (desc.glyphCoverage) {
         case UiFontGlyphCoverage::DefaultLatin:
             config.GlyphRanges = io.Fonts->GetGlyphRangesDefault();

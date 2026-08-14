@@ -27,11 +27,14 @@ namespace {
 
 } // namespace
 
-auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float fontRasterScale)
+auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float userScale, float framebufferScale)
     -> Result<std::vector<UiFontAssetDesc>> {
-    if (!std::isfinite(fontRasterScale) || fontRasterScale <= 0.0F || fontRasterScale > 8.0F) {
+    if (!std::isfinite(userScale) || userScale <= 0.0F || userScale > 8.0F ||
+        !std::isfinite(framebufferScale) || framebufferScale <= 0.0F || framebufferScale > 8.0F ||
+        userScale * framebufferScale > 8.0F) {
         return Result<std::vector<UiFontAssetDesc>>::Err(
-            ErrorCode::InvalidData, "Duct Graphite font raster scale must be in (0,8]",
+            ErrorCode::InvalidData,
+            "Duct Graphite font user, framebuffer, and composite scales must be in (0,8]",
             duct::ErrorSubsystem::Editor);
     }
 
@@ -73,11 +76,11 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float fontRasterScale)
                 duct::ErrorSubsystem::Editor);
         }
 
-        const float rasterSize = spec.sizePx * fontRasterScale;
+        const float logicalSize = spec.sizePx * userScale;
         const auto duplicate =
             std::find_if(fonts.begin(), fonts.end(), [&](const UiFontAssetDesc& existing) {
                 return existing.family == spec.family && existing.style == spec.style &&
-                       std::abs(existing.sizePx - rasterSize) <= 0.01F;
+                       std::abs(existing.sizePx - logicalSize) <= 0.01F;
             });
         if (duplicate != fonts.end()) {
             continue;
@@ -86,7 +89,8 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float fontRasterScale)
             .family = spec.family,
             .style = spec.style,
             .path = *path,
-            .sizePx = rasterSize,
+            .sizePx = logicalSize,
+            .rasterizerDensity = framebufferScale,
         });
     }
     return Result<std::vector<UiFontAssetDesc>>::Ok(std::move(fonts));
