@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -94,11 +95,79 @@ LRESULT CALLBACK ChainedWindowSubclassProc(HWND hwnd, UINT message, WPARAM wPara
     return count;
 }
 
+struct NativeCreationEventInjection {
+    std::atomic<bool> allowInjection{true};
+    std::atomic<bool> injected{false};
+    std::atomic<bool> pushSucceeded{false};
+};
+
+constexpr std::int32_t kNativeCreationMovedX = -12'345;
+constexpr std::int32_t kNativeCreationMovedY = 23'456;
+
+bool SDLCALL InjectWindowEventDuringNativeCreation(void* userdata, SDL_Event* event) {
+    auto& injection = *static_cast<NativeCreationEventInjection*>(userdata);
+    if (!injection.allowInjection.load(std::memory_order_acquire) ||
+        event->type < SDL_EVENT_WINDOW_FIRST || event->type > SDL_EVENT_WINDOW_LAST ||
+        event->window.windowID == 0) {
+        return true;
+    }
+
+    bool expected = false;
+    if (!injection.injected.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        return true;
+    }
+
+    SDL_Event moved{};
+    moved.window.type = SDL_EVENT_WINDOW_MOVED;
+    moved.window.timestamp = event->common.timestamp;
+    moved.window.windowID = event->window.windowID;
+    moved.window.data1 = kNativeCreationMovedX;
+    moved.window.data2 = kNativeCreationMovedY;
+    injection.pushSucceeded.store(SDL_PushEvent(&moved), std::memory_order_release);
+    return true;
+}
+
 } // namespace
 
 TEST(SdlPlatformWindowRegistry, DefaultWindowHasInvalidTypedIdentity) {
     const Window window;
     EXPECT_FALSE(window.Id().IsValid());
+}
+
+TEST(SdlPlatformWindowRegistry, EventsQueuedDuringNativeCreationBelongToNewWindow) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    NativeCreationEventInjection injection;
+    ASSERT_TRUE(SDL_AddEventWatch(InjectWindowEventDuringNativeCreation, &injection));
+    auto windowResult = platform->CreateWindow(WindowDesc{
+        .title = "M1 Native Creation Event Boundary",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = WindowInitialVisibility::Visible,
+    });
+    injection.allowInjection.store(false, std::memory_order_release);
+    SDL_RemoveEventWatch(InjectWindowEventDuringNativeCreation, &injection);
+
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    if (!injection.injected.load(std::memory_order_acquire)) {
+        GTEST_SKIP() << "SDL backend emitted no window event during native creation";
+    }
+    ASSERT_TRUE(injection.pushSucceeded.load(std::memory_order_acquire));
+    Window window = std::move(windowResult).Unwrap();
+
+    auto poll = platform->PollEvents();
+    ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
+    const auto moved = std::find_if(
+        platform->GetEvents().begin(), platform->GetEvents().end(), [&](const Event& event) {
+            return event.type == EventType::WindowMoved && event.windowId == window.Id() &&
+                   event.data.windowMoved.x == kNativeCreationMovedX &&
+                   event.data.windowMoved.y == kNativeCreationMovedY;
+        });
+    EXPECT_NE(moved, platform->GetEvents().end());
 }
 
 TEST(SdlPlatformWindowRegistry, PlatformRejectsInvalidApplicationMetadata) {

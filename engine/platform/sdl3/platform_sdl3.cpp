@@ -770,6 +770,7 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
         return Result<Window>::Err(std::move(error));
     }
 
+    const std::uint64_t nativeCreationStartedAtNs = SDL_GetTicksNS();
     SDL_Window* sdlWindow = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
 
@@ -793,8 +794,8 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
         return Result<Window>::Err(ErrorCode::PlatformFailure, message,
                                    duct::ErrorSubsystem::Platform);
     }
-    auto registration =
-        impl_->windowRegistry_.Register(sdlWindow, sdlWindowId, SDL_GetTicksNS(), desc.parent);
+    auto registration = impl_->windowRegistry_.Register(sdlWindow, sdlWindowId,
+                                                        nativeCreationStartedAtNs, desc.parent);
     if (registration.IsErr()) {
         Error error = std::move(registration).TakeError();
         SDL_DestroyWindow(sdlWindow);
