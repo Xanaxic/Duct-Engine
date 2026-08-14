@@ -78,11 +78,12 @@ struct AssetBrowserFixture {
     duct::ui_runtime::UiDrawContext ui;
     duct::editor::EditorAssetBrowserFonts fonts;
 
-    AssetBrowserFixture() {
+    explicit AssetBrowserFixture(float userScale = 1.0F) {
         TestFontResolver resolver;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
+        auto tokens =
+            duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, userScale, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
         EXPECT_TRUE(icons
@@ -108,7 +109,10 @@ struct AssetBrowserFixture {
     }
 };
 
-[[nodiscard]] auto DrawAssetBrowser(duct::dgui::DguiRuntime& runtime, AssetBrowserFixture& fixture)
+[[nodiscard]] auto DrawAssetBrowser(
+    duct::dgui::DguiRuntime& runtime, AssetBrowserFixture& fixture,
+    duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 400.0F}},
+    float uiScale = 1.0F)
     -> duct::Result<duct::editor::EditorAssetBrowserResult> {
     duct::dgui::test::ImGuiWindowScope window{"asset-browser", 1024.0F, 420.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -130,7 +134,7 @@ struct AssetBrowserFixture {
     }
     auto result = duct::editor::DrawEditorAssetBrowser(
         canvas, frame.Context(),
-        {.rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 400.0F}},
+        {.rect = rect,
          .model = {.folders = kFolders,
                    .assets = kAssets,
                    .currentFolderId = "content",
@@ -161,7 +165,8 @@ struct AssetBrowserFixture {
                    .materialMid = 0xFF383838U,
                    .materialHighlight = 0xFF707070U,
                    .textureNeutral = 0xFF403830U},
-         .input = input.Unwrap()});
+         .input = input.Unwrap(),
+         .uiScale = uiScale});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -204,6 +209,20 @@ TEST(EditorAssetBrowserSurfaceContract, DrawsThroughDguiWithoutOwningSessionStat
     dgui::DguiRuntime runtime;
 
     auto drawn = DrawAssetBrowser(runtime, fixture);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_TRUE(drawn.Unwrap().intents.empty());
+}
+
+TEST(EditorAssetBrowserSurfaceContract, SkipsTransientEmptyContentViewportAtHighScale) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture(1.5F);
+    dgui::DguiRuntime runtime;
+
+    auto drawn = DrawAssetBrowser(runtime, fixture,
+                                   {.min = {.x = 10.0F, .y = 10.0F},
+                                    .max = {.x = 1000.0F, .y = 90.0F}},
+                                   1.5F);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().intents.empty());

@@ -554,6 +554,9 @@ constexpr float kScrollbarWidth = 11.0F;
 
     const Rect viewport{tree.x, tree.y + Scaled(context, 25.0F), tree.width,
                         std::max(0.0F, tree.height - Scaled(context, 25.0F))};
+    if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
+        return Result<void>::Ok();
+    }
     DUCT_TRY_ASSIGN(auto layout,
                     ComputeEditorAssetBrowserSourceLayout(tree.width, viewport.height,
                                                           visibleFolders.size(), context.scale));
@@ -774,6 +777,9 @@ constexpr float kScrollbarWidth = 11.0F;
     DUCT_TRY_ASSIGN(auto headerHeight, DrawContentHeader(context, content, assets.size()));
     const Rect viewport{content.x, content.y + headerHeight, content.width,
                         std::max(0.0F, content.height - headerHeight)};
+    if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
+        return Result<void>::Ok();
+    }
     DUCT_TRY_ASSIGN(auto layout,
                     ComputeEditorAssetBrowserContentLayout(
                         viewport.width, viewport.height, assets.size(), context.desc.model.viewMode,

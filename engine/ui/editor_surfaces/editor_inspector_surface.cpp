@@ -1190,6 +1190,9 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
         panel.width - (scrollbarVisible ? Scaled(context, kScrollbarGutterWidth) : 0.0F);
     const Rect contentViewport{
         .x = viewport.x, .y = viewport.y, .width = sectionWidth, .height = viewport.height};
+    if (contentViewport.width <= 0.0F || contentViewport.height <= 0.0F) {
+        return Result<EditorInspectorResult>::Ok(std::move(context.result));
+    }
     auto clip = canvas.BeginClipScope(
         {.min = Min(contentViewport), .max = Max(contentViewport), .intersect = true});
     if (clip.IsErr()) {

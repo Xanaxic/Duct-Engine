@@ -84,11 +84,12 @@ struct HierarchyFixture {
     duct::ui_runtime::UiDrawContext ui;
     duct::editor::EditorSceneHierarchyFonts fonts;
 
-    HierarchyFixture() {
+    explicit HierarchyFixture(float userScale = 1.0F) {
         TestFontResolver resolver;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
+        auto tokens =
+            duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, userScale, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
         EXPECT_TRUE(icons
@@ -114,7 +115,10 @@ struct HierarchyFixture {
     }
 };
 
-[[nodiscard]] auto DrawHierarchy(duct::dgui::DguiRuntime& runtime, HierarchyFixture& fixture)
+[[nodiscard]] auto DrawHierarchy(
+    duct::dgui::DguiRuntime& runtime, HierarchyFixture& fixture,
+    duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 344.0F, .y = 350.0F}},
+    float uiScale = 1.0F)
     -> duct::Result<duct::editor::EditorSceneHierarchyResult> {
     duct::dgui::test::ImGuiWindowScope window{"hierarchy", 420.0F, 380.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -136,7 +140,7 @@ struct HierarchyFixture {
     }
     auto result = duct::editor::DrawEditorSceneHierarchy(
         canvas, frame.Context(),
-        {.rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 344.0F, .y = 350.0F}},
+        {.rect = rect,
          .model = {.rows = kSceneRows},
          .fonts = fixture.fonts,
          .style = {.panel = 0xFF181818U,
@@ -151,7 +155,8 @@ struct HierarchyFixture {
                    .text = 0xFFFFFFFFU,
                    .textSecondary = 0xFFB0B0B0U,
                    .textMuted = 0xFF707070U},
-         .input = input.Unwrap()});
+         .input = input.Unwrap(),
+         .uiScale = uiScale});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -232,6 +237,20 @@ TEST(EditorSceneHierarchyContract, StoresOwningTypedIntents) {
     EXPECT_TRUE(std::holds_alternative<EditorSetSceneHierarchyRowVisibleIntent>(result.intents[4]));
     EXPECT_TRUE(std::holds_alternative<EditorSetSceneHierarchyRowLockedIntent>(result.intents[5]));
     EXPECT_TRUE(std::holds_alternative<EditorSetSceneHierarchyScrollIntent>(result.intents[6]));
+}
+
+TEST(EditorSceneHierarchyContract, SkipsTransientEmptyRowsViewportAtHighScale) {
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture(1.5F);
+    dgui::DguiRuntime runtime;
+
+    auto drawn = DrawHierarchy(runtime, fixture,
+                                {.min = {.x = 10.0F, .y = 10.0F},
+                                 .max = {.x = 344.0F, .y = 70.0F}},
+                                1.5F);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_TRUE(drawn.Unwrap().intents.empty());
 }
 
 TEST(EditorSceneHierarchyInteraction, ReturnsSelectionWithoutOwningSessionState) {

@@ -420,6 +420,9 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const bool hasScrollbar = maxScroll > 0.0F && (scrollOffset > 0.01F || revealScrollbar);
     const float reserve = hasScrollbar ? Scaled(context, kScrollbarReserve) : 0.0F;
     const Rect viewport{panel.x, rowsTop, panel.width - reserve, viewportHeight};
+    if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
+        return Result<void>::Ok();
+    }
 
     const bool offsetChanged = std::fabs(scrollOffset - context.desc.model.scrollOffset) > 0.01F;
     if (offsetChanged) {

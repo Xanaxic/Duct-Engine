@@ -51,11 +51,12 @@ struct InspectorFixture {
     duct::ui_runtime::UiDrawContext ui;
     duct::editor::EditorInspectorFonts fonts;
 
-    InspectorFixture() {
+    explicit InspectorFixture(float userScale = 1.0F) {
         TestFontResolver resolver;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
+        auto tokens =
+            duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, userScale, 1.0F);
         EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
         EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
         EXPECT_TRUE(icons
@@ -114,7 +115,8 @@ DrawInspector(duct::dgui::DguiRuntime& runtime, InspectorFixture& fixture,
               const duct::editor::EditorInspectorModel& model,
               duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F},
                                            .max = {.x = 330.0F, .y = 240.0F}},
-              std::optional<duct::dgui::DguiInputState> inputOverride = std::nullopt)
+              std::optional<duct::dgui::DguiInputState> inputOverride = std::nullopt,
+              float uiScale = 1.0F)
     -> duct::Result<duct::editor::EditorInspectorResult> {
     duct::dgui::test::ImGuiWindowScope window{"inspector", 360.0F, 280.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -139,7 +141,8 @@ DrawInspector(duct::dgui::DguiRuntime& runtime, InspectorFixture& fixture,
                                            .model = model,
                                            .fonts = fixture.fonts,
                                            .style = MakeStyle(),
-                                           .input = inputOverride.value_or(input.Unwrap())});
+                                           .input = inputOverride.value_or(input.Unwrap()),
+                                           .uiScale = uiScale});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -236,6 +239,29 @@ TEST(EditorInspectorContract, StoresExplicitPropertyEditPhases) {
         EXPECT_EQ(edit->key, key);
         EXPECT_EQ(edit->phase, static_cast<EditorPropertyEditPhase>(index));
     }
+}
+
+TEST(EditorInspectorContract, SkipsTransientEmptySectionsViewportAtHighScale) {
+    dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
+    InspectorFixture fixture(1.5F);
+    dgui::DguiRuntime runtime;
+    constexpr std::array rows{
+        EditorInspectorRowModel{EditorInspectorTextRowModel{.label = "Value", .value = "1"}},
+    };
+    const std::array sections{EditorInspectorSectionModel{
+        .key = EditorUiKey{10}, .title = "TRANSFORM", .bodySurfaceHeight = 27.0F, .rows = rows}};
+    const EditorInspectorModel model{
+        .identity = {.name = "Entity", .typeLabel = "Actor", .status = "Static"},
+        .sections = sections,
+    };
+
+    auto drawn = DrawInspector(runtime, fixture, model,
+                                {.min = {.x = 10.0F, .y = 10.0F},
+                                 .max = {.x = 330.0F, .y = 100.0F}},
+                                std::nullopt, 1.5F);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_TRUE(drawn.Unwrap().intents.empty());
 }
 
 TEST(EditorInspectorInteraction, ReturnsOwningSectionIntentWithoutMutatingModel) {
