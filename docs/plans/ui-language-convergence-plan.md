@@ -2,7 +2,7 @@
 
 > Status: active macro plan；**UL-0 已批准（2026-08-13）**
 > 立项日期：2026-08-13
-> 修订：2026-08-14（UL-4 Select 结案；SearchField 家族落地）
+> 修订：2026-08-14（UL-4 Select / SearchField 结案；PanelHeader 家族落地）
 > 事实基线：`codex/editor-ui-preview@cdbd655b`
 > Batch 前缀：`UL`（UI Language）
 > 语言：中文
@@ -40,7 +40,7 @@ old/new 双轨 = 0
 - **不是** 把所有数字扔进 Theme。
 - **不是** 重写 Hierarchy / Inspector / Animation 业务。
 - **不是** 把所有顶栏收成一个 PanelHeader，也不是把所有按钮收成一种皮。
-- **不是** 把 ImGui cursor 版死 API（当前 `DuctPanelHeader` / `SearchBox` / `DuctToolbar`）当 canvas drop-in。
+- **不是** 把 ImGui cursor 版死 API（当前 `SearchBox` / `DuctToolbar`）当 canvas drop-in。
 
 ### 0.2 与既有计划的关系
 
@@ -127,7 +127,7 @@ UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 
 | Tab | `DuctTab`（§2.1）；`DuctWorkspaceTabStrip` 只保留 drag/overflow/context；Hierarchy / Work Tray 已消费 Basic。`duct_tab_bar` / `DuctTabBarItemId` 已删除。`duct_dock_tab_style` 冻结 | Hierarchy / Work Tray / Workspace 标准 tab chrome |
 | Chrome | `duct_shell_chrome` / `duct_window_chrome` / `duct_secondary_window_chrome` / `duct_viewport_chrome`；`editor_product_surface` 手绘标题栏 | 零 |
 | Button 交互 | `duct_button` → `dgui::Button`（cursor）；各 canvas toolbar 手绘；`duct_tool_rail.cpp` 手搓 `HitTarget` | 至少两套状态机 |
-| PanelHeader | Inspector `DrawPanelChrome`；Material/Animation/Profiler `DrawPanelHeaderSurface`；`DuctPanelHeader` 是 cursor 死 API（生产调用 = 0） | 分割线 alpha / rounding 各写各的 |
+| PanelHeader | `DuctPanelHeader`（§2.1）；Inspector / Material / Animation / Profiler 已迁。Hierarchy 头、Console/Asset 顶栏、Work Tray strip 不是 PanelHeader | 底板 + 标题；Inspector 另有 more 图标 |
 | Toolbar | Asset 29px 条；Console/Output 工具条；Global / Context toolbar；`DuctToolbar` 生产调用 = 0 | 零 |
 | Search | `DuctSearchField`（§2.1）；Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。Console 命令行不是 SearchField。`dgui::SearchBox` 无产品消费者 | Hierarchy / Asset / PM / Work Tray 标准 search chrome |
 | Command Menu | Editor `Window` 已走目录 recipe；Asset Add 仍手绘 | 部分 |
@@ -144,8 +144,8 @@ UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 
 - `dgui::DguiInteractionResult`
 - `dgui::DguiButtonInteractionState`
 - `dgui::DguiStyle` / `dgui::DguiMetrics` / `ResolveDguiStyle()`
-- 产品家族公开形状：`DuctSelect`、`DuctTab`、`DuctSearchField`（`context + canvas + rect + DguiId`）
-- 禁止把 `dgui::SearchBox` / cursor `DuctPanelHeader` / cursor `DuctButton` 当 canvas owner
+- 产品家族公开形状：`DuctSelect`、`DuctTab`、`DuctSearchField`、`DuctPanelHeader`（`context + canvas + rect + DguiId`）
+- 禁止把 `dgui::SearchBox` / cursor `DuctButton` 当 canvas owner
 
 ### 1.5 Dock 只读清单
 
@@ -467,7 +467,7 @@ Surface-facing API 必须是合同 §2.1（`DuctSelect` 形状）。
 
 ### 状态（2026-08-14）
 
-用户在 UL-3 视觉确认后先做了 UL-5，再回来做 UL-4。Select 已结案。本提交只做 SearchField。
+用户在 UL-3 视觉确认后先做了 UL-5，再回来做 UL-4。Select / SearchField 已结案。本提交只做 PanelHeader。
 
 **提交 1 — Select：Done（2026-08-14）**
 
@@ -477,7 +477,9 @@ Surface-facing API 必须是合同 §2.1（`DuctSelect` 形状）。
 
 `DrawDropDownField`（Material Domain/Blend/Type、Animation Clip/Rig/Interpolation、Profiler Target/Window）：产品路径上 Materials / Animation / Profiler 画 Unavailable，这些格子只存在于无产品调用的 mock workspace surface。用户裁定保持展示字段，不接通成 `DuctSelect`。Inspector 枚举已是 `DuctSelect`，合同旧写法“Inspector DrawDropDownField”已过时。
 
-**提交 2 — SearchField：本提交**
+**提交 2 — SearchField：Done（2026-08-14）**
+
+**提交 3 — PanelHeader：本提交**
 
 ### 提交 1 — Select（方法验证，必须先做）
 
@@ -552,6 +554,12 @@ Work Tray tab strip           → UL-5 Tab
 ```
 
 若改形状后视觉与产品面板头不一致：停下问。禁止偷偷改外观，禁止再写一个“真正的” header。
+
+目录 PanelHeader 条目待补：Inspector / Workspace kinds 保持现有像素（共享 toolbar 底板 + rounding 4 + shadow 线；Inspector 另绘 more；Workspace 标题可选）。Deck collapse chevron 和 viewport toolbar 上的多段正文仍留在 surface。
+
+Work Tray `DrawHeaderSurface` 未迁（合同：Tab + 可选底板；tab strip 已是 Tab）。`DuctEmptyState` 仍是同文件里的 cursor API，不是本家族。
+
+Done：标准 PanelHeader 路径只剩 canvas `DuctPanelHeader`；Inspector / Material / Animation / Profiler 已迁；Hierarchy / Console / Asset / Work Tray 未收进 Header。
 
 ### 提交 4 — Button
 

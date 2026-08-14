@@ -3,7 +3,7 @@
 > Status: **approved**
 > Owner: user
 > Date: 2026-08-13
-> Amended: 2026-08-14（Select 展示字段裁定；SearchField owner 落地）
+> Amended: 2026-08-14（Select 展示字段裁定；SearchField / PanelHeader owner 落地）
 > Baseline: `codex/editor-ui-preview@cdbd655b`
 > Visual rulings: [`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md)
 >
@@ -78,7 +78,7 @@ Phase 0 **确认**下列类型，不发明替代品。实现批次只强化、�
 | 标准按钮 | 产品 recipe `DuctTextButton` / `DuctIconButton` / `DuctToolButton`（家族 batch 收成 canvas-rect 形状）；`dgui::Button` 只是 primitive，不是 canvas surface owner | `duct_button.h` / `dgui_widgets.h` | Surface 手搓标准 Button；为 canvas 再包一套 Compat overload |
 | 标准搜索 | 产品 recipe `DuctSearchField`（`editor_widgets`，canvas chrome + `dgui::TextInput`）。`dgui::SearchBox` **不是** surface owner | `duct_search_field.h`；`dgui_widgets.h` 仅保留无产品消费者的 cursor `SearchBox` | Surface 手搓 Search；把 `SearchBox` 当 drop-in 塞进 canvas 页 |
 | 标准 Tab | 产品 recipe `DuctTab`（§2.1）。Workspace 拖拽/overflow 仍由 `DuctWorkspaceTabStrip` 特化 | `duct_tab.h` | Surface 手搓普通 Tab；`DuctTabBarItemId`；Mega Tab；Dock tab |
-| 标准面板头 | `editor_widgets::DuctPanelHeader`，必须先改成 §2.1 形状再迁 canvas 消费者。当前 cursor 实现零生产调用，不是 drop-in owner | `duct_panel_shell.h` | Surface 手搓普通 PanelHeader；把 Hierarchy Tab / Asset Toolbar 收进 Header |
+| 标准面板头 | 产品 recipe `DuctPanelHeader`（§2.1；`duct_panel_shell.h`）。Inspector / Workspace kind 保持现有像素 | `duct_panel_shell.h` | Surface 手搓普通 PanelHeader；把 Hierarchy Tab / Asset Toolbar 收进 Header |
 | 标准密集行 | 产品 Row recipe 在 `editor_widgets`（canvas-rect）。`dgui::DenseRow` 是 primitive，不是 canvas surface owner | `dgui_widgets.h` | 再做一个 UniversalRow |
 
 事实链只有这一条：
@@ -118,7 +118,7 @@ struct DuctXxxDesc {
 
 禁止：
 
-- 用 `dgui::SearchBox` / cursor 版 `DuctPanelHeader` / cursor 版 `DuctButton` 当 canvas surface 的 drop-in owner
+- 用 `dgui::SearchBox` / cursor 版 `DuctButton` 当 canvas surface 的 drop-in owner
 - 为同一家族同时提供 cursor overload 与 canvas overload（那是 Compat 双轨）
 - 新增 `Dgui*EditDesc` 来承载这些产品 recipe（OVR-004）。产品 recipe 只进 `editor_widgets`
 - 把 canvas Button / Search / Header 塞回 DGUI widget 级 API
@@ -135,7 +135,7 @@ canvas + rect；ImGui-layout 调用方先得到明确 rect 再调，不另开第
 
 | 当前符号 | 基线事实 | 家族 batch 怎么处理 |
 |----------|----------|---------------------|
-| `DuctPanelHeader` | ImGui group + `DenseRow`；生产调用 = 0 | 原地改成 canvas-rect，或删掉后在同头文件写出唯一 canvas 实现 |
+| `DuctPanelHeader` | canvas-rect §2.1；Inspector / Workspace kind。生产消费者：Inspector + Material/Animation/Profiler | 已改形状并接上消费者。`DuctEmptyState` 仍在同头文件，不是 Header 家族 |
 | `dgui::SearchBox` | `ImGui::InputTextWithHint`；产品 Search 走 `DuctSearchField`。生产调用 = 0（仅 dgui 单测） | 不是 `DuctSearchField` owner。UL-13 删除 |
 | `DuctToolbar` | 生产调用 = 0 | Toolbar 家族 batch 改成 canvas-rect 并迁消费者，或删除 |
 | `DuctFeedbackBanner` | 生产调用 = 0 | 本计划不提前强化。需要 Banner 家族时再立卡；否则 UL-13 删除 |
@@ -349,7 +349,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | 标准 Select | `DuctSelect` | `DrawDropDownField` 是未接通工作区展示字段，不是普通 Select。Debug Configuration 与 Settings 齿轮是目录特例 |
 | 标准 Button 交互 + 视觉 | `editor_widgets` Button recipe + 目录已登记的区域视觉族 | `duct_tool_rail` 手搓 HitTarget；各 toolbar 手绘按钮。不是一种皮 |
 | 标准 Search | `DuctSearchField`（canvas + `TextInput`） | Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。`SearchBox` 不是 owner |
-| 标准 PanelHeader | 改成 §2.1 形状后的 `DuctPanelHeader` | Inspector `DrawPanelChrome`；Material / Animation / Profiler 的 header 底板。**不含** Hierarchy Tab、Console/Asset Toolbar |
+| 标准 PanelHeader | `DuctPanelHeader`（§2.1） | Inspector `DrawPanelChrome`；Material / Animation / Profiler 的 header 底板与标题。**不含** Hierarchy Tab、Console/Asset Toolbar、Work Tray strip |
 | 标准 Toolbar | 一个 canvas Toolbar recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项。`DuctToolbar` 当前零调用 |
 | Tab 视觉核心 | `editor_widgets::DuctTab`；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、`DuctWorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除。Dock tab 冻结 |
 | 普通 Row chrome | 一个 shared canvas row foundation | Hierarchy / Inspector / Console / DenseRow |
@@ -372,9 +372,9 @@ Tab 禁止 Mega Tab。共享视觉核心，拖拽 / close / overflow / dirty 分
 |----------|------|------|------|
 | Hierarchy `DrawHeader`（Scene/Prefabs + more） | `editor_scene_hierarchy_surface.cpp` | **Tab** | PanelHeader |
 | Console `DrawHeader`（toolbar 底板 fill） | `editor_console_surface.cpp` | **Toolbar** chrome | PanelHeader |
-| Inspector `DrawPanelChrome`（标题 + more） | `editor_inspector_surface.cpp` | **PanelHeader** | Toolbar / Tab |
+| Inspector `DrawPanelChrome`（标题 + more） | `editor_inspector_surface.cpp` | **PanelHeader**（`DuctPanelHeader` Inspector kind） | Toolbar / Tab |
 | Asset Browser 29px 条（Add/Import/Filter/Sort） | `editor_asset_browser_surface.cpp` | **Toolbar**（目录已有 Asset toolbar 视觉族） | PanelHeader |
-| Material / Animation / Profiler `DrawPanelHeaderSurface` | 各 workspace surface | **PanelHeader** 底板 | 领域图 / timeline |
+| Material / Animation / Profiler 面板头 | 各 workspace surface | **PanelHeader**（`DuctPanelHeader` Workspace kind） | 领域图 / timeline |
 | Work Tray `DrawHeaderSurface` + tab strip | `editor_work_tray_surface.cpp` | Tab + 可选 PanelHeader 底板 | 万能 Header |
 | Hierarchy / Asset Browser / PM `DrawSearch` | 各 surface | **SearchField**（`DuctSearchField`） | Console 命令行 |
 | Console 工具条搜索 / Output Log 搜索 | `editor_console_surface.cpp` / `editor_output_log_surface.cpp` | **SearchField**（WorkTray kind） | Console 命令行 |
@@ -400,7 +400,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 |------|-------|------|------|---------------------|------|---------|
 | Select | 现有 `DuctSelect` | 已是 §2.1 | trigger、chevron、popup、option row、打开/取消不提交 | 普通 Select；Debug Configuration 特例不得扩散 | 不得收 Filter / 命令菜单 / 未接通的展示字段 | 已裁定普通 Select + 特例 |
 | SearchField | `DuctSearchField`（`duct_search_field.h`） | §2.1；内部用 `dgui::TextInput`，不用 `SearchBox` | inset/filled chrome、search icon、placeholder、focus 线 | Hierarchy / AssetBrowser / WorkTray / ProjectManager 保持各页现有像素直到用户批目录 | Console 命令行；mock 展示 search | 待补；本批默认像素不变 |
-| PanelHeader | `DuctPanelHeader` 改成 §2.1 | §2.1 | 底板、标题、font、separator、optional more/actions | 高度是 recipe/product，不是 Foundation | Hierarchy Tab、Console/Asset Toolbar | 待补；本批默认像素不变 |
+| PanelHeader | `DuctPanelHeader`（`duct_panel_shell.h`） | §2.1 | 底板、标题、font、separator、Inspector more | Inspector / Workspace 保持现有像素直到用户批目录；高度是 recipe/product | Hierarchy Tab、Console/Asset Toolbar、Work Tray strip | 待补；本批默认像素不变 |
 | Button | `editor_widgets` Button recipe | surface-facing 用 §2.1 | 身份、本帧 interaction、disabled/selected、角色×后果映射 | **按目录已登记区域视觉族**，不是一种皮 | 不得把 PM 主按钮、modal footer、Asset toolbar、Console toolbar 画成同一皮肤 | 已裁定动作角色/后果与区域族 |
 | Toolbar | canvas Toolbar recipe（可强化或替换零调用的 `DuctToolbar`） | §2.1 | 工具项几何、hover/selected、组内间距 | Asset / Console·Output / Global·Context 以目录或现有像素为 recipe | 不是 PanelHeader，不是万能 Button | Asset/Console 工具条视觉已部分登记 |
 | Tab | `DuctTab`（`duct_tab.h`） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者。目录补齐前 Basic 保持现有区域像素（无 icon = Hierarchy，有 icon = Work Tray） | Mega Tab；Dock tab | Tab Group Drag 已裁定；Tab 本体待补 |
@@ -493,7 +493,7 @@ editor-app/app/workspace/editor_dock_region.h
 5. 看起来必须改 §9 冻结的 Dock 文件（除 UL-1 的 helper 替换）。
 6. 看起来必须新增 `Dgui*EditDesc` 或新的 engine 库。
 7. 两个现成 owner 都像对的，合同没写死。
-8. 准备把 cursor 版 `DuctPanelHeader` / `SearchBox` / `DuctButton` 当 drop-in 塞进 canvas surface。
+8. 准备把 cursor 版 `SearchBox` / `DuctButton` 当 drop-in 塞进 canvas surface。
 9. 准备把 Hierarchy 头、Asset 29px 条、Console 工具条收进同一个 PanelHeader。
 10. 准备把目录已登记的区域按钮视觉族抹成一种皮。
 11. ~~无法判断 `DrawDropDownField` 是展示字段还是未接通的 Select。~~ 2026-08-14 已裁定：展示字段。

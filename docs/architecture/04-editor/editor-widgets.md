@@ -41,11 +41,11 @@ Manager IO、document dirty state 或 native context。
 | 语义 | 责任 |
 | --- | --- |
 | `DuctButton` / `DuctIconButton` / `DuctTextButton` | DGUI button variant + action result |
-| `DuctPanelHeader` / `DuctFeedbackBanner` / `DuctModalSurface` | grouped surface 与 action rail |
+| `DuctPanelHeader` / `DuctFeedbackBanner` / `DuctModalSurface` | canvas PanelHeader recipe；EmptyState / Banner / Modal 仍是 grouped surface |
 | `DuctProjectRow` / `DuctProjectCard` | project data 的视觉布局，不读 index/IO |
 | `DuctToolbar` / `DuctShellBar` / `DuctStatusPill` | editor chrome composition |
 | `DuctViewportChrome` / `DuctWindowChromeButtonStrip` | viewport/chrome geometry 与本帧交互 |
-| `DuctSelect` / `DuctTab` / `DuctSearchField` | 标准 Select / 普通 Tab / 普通 SearchField 的 canvas-rect recipe |
+| `DuctSelect` / `DuctTab` / `DuctSearchField` / `DuctPanelHeader` | 标准 Select / 普通 Tab / 普通 SearchField / 普通 PanelHeader 的 canvas-rect recipe |
 | `DuctToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
 | `DuctWorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow、context menu；tab chrome 走 `DuctTab` |
 | `DuctCompactDivider` | 仅用于短小工具组的 recessed 色带分隔，不承担 panel 边界 |

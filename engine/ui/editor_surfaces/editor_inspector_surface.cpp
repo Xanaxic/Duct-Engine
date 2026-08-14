@@ -6,6 +6,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
@@ -49,7 +50,6 @@ constexpr float kHeaderHeight = 27.0F;
 constexpr float kIdentityHeight = 57.0F;
 constexpr float kSectionHeaderHeight = 27.0F;
 constexpr float kLabelColumnWidth = 112.0F;
-constexpr float kFontPanelTitle = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kScrollbarGutterWidth = 11.0F;
 constexpr float kScrollbarWidth = 6.0F;
@@ -843,28 +843,17 @@ template <typename Row>
     }
     const Rect header{
         .x = panel.x, .y = panel.y, .width = panel.width, .height = Scaled(context, kHeaderHeight)};
-    auto headerSurface =
-        Fill(context, header, context.desc.style.toolbar, Scaled(context, kPanelRounding));
-    if (headerSurface.IsErr()) {
-        return headerSurface;
+    auto drawn =
+        editor_widgets::DuctPanelHeader(context.dguiContext, context.canvas,
+                                        {.id = {.value = "editor.inspector.panel.header"},
+                                         .rect = ToDguiRect(header),
+                                         .kind = editor_widgets::DuctPanelHeaderKind::Inspector,
+                                         .title = "CONTEXT INSPECTOR",
+                                         .scale = context.scale});
+    if (drawn.IsErr()) {
+        return Result<void>::Err(std::move(drawn).TakeError());
     }
-    auto separator = HorizontalLine(context, header.x, header.x + header.width,
-                                    header.y + header.height - Scaled(context, 1.0F),
-                                    dgui::WithAlpha(context.desc.style.headerShadow, 160));
-    if (separator.IsErr()) {
-        return separator;
-    }
-    auto title =
-        TextVerticalCenter(context, context.desc.fonts.panelTitle, header, "CONTEXT INSPECTOR",
-                           context.desc.style.textSecondary, 10.0F, kFontPanelTitle);
-    if (title.IsErr()) {
-        return title;
-    }
-    return context.canvas.AddIcon(
-        ui_theme::EditorIconRole::EditorMore,
-        {.x = panel.x + panel.width - Scaled(context, 22.0F), .y = panel.y + Scaled(context, 7.0F)},
-        {.x = panel.x + panel.width - Scaled(context, 9.0F), .y = panel.y + Scaled(context, 20.0F)},
-        context.desc.style.textMuted);
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawIdentity(DrawContext& context, const Rect& panel, float y) -> Result<void> {

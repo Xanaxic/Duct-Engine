@@ -452,10 +452,10 @@ Project Manager palette 映射见
 
 | 构件 | 类型 | 层级 | 位置 | 当前实现事实 | 颜色来源 |
 |---|---|---|---|---|---|
-| Panel shell | 定义 | editor_widgets | [DuctPanelHeader](../../../engine/ui/editor_widgets/duct_panel_shell.cpp#L143) | header row、title、badge、active state；另有 EmptyState | token |
+| Panel shell | 定义 | editor_widgets | [DuctPanelHeader](../../../engine/ui/editor_widgets/duct_panel_shell.cpp) | §2.1 canvas-rect；Inspector / Workspace kind；EmptyState 仍在同文件 | token |
 | Shell bar | 定义 | editor_widgets | [DuctShellBar](../../../engine/ui/editor_widgets/duct_shell_chrome.cpp#L88) | Primary/Secondary/Tertiary 三种 shell bar kind，提交背景矩形和内容槽 | token；生产锁定范围内无调用点 |
 | Pane surface | 定义 | editor_widgets | [DrawDuctPaneSurface](../../../engine/ui/editor_widgets/duct_pane_surface.cpp#L114) | pane 背景、border 与 content rect 几何 | token；生产锁定范围内无调用点 |
-| Panel shell | 调用/并行实现 | editor_surfaces | [Inspector panel chrome](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L840)、[workspace panel header](../../../engine/ui/editor_surfaces/editor_material_workspace_surface.cpp#L218) | Inspector、Materials、Animation、Profiler 各有 surface 内联 shell/header | token + 内联透明度 |
+| Panel shell | 调用 | editor_surfaces | [Inspector](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp)、[Material](../../../engine/ui/editor_surfaces/editor_material_workspace_surface.cpp)、[Animation](../../../engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp)、[Profiler](../../../engine/ui/editor_surfaces/editor_profiler_workspace_surface.cpp) | 标准 PanelHeader；Deck collapse / viewport 多段正文仍在 surface | token |
 | Popup shell | 定义 | dgui | [DguiPopupScope](../../../engine/ui/dgui/dgui_controls.cpp#L819) | native popup window shell | token |
 | Popup shell | 并行实现 | editor_surfaces | [Asset Browser menus](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L1093) | pane 内 canvas popup-like surface | token + 内联透明度 |
 | Modal shell | 定义 | dgui/editor_widgets | [BeginModal](../../../engine/ui/dgui/dgui_controls.cpp#L866)、[DuctModalSurface](../../../engine/ui/editor_widgets/duct_feedback.cpp#L294)、[DuctStructuredModal](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L132) | popup 容器、MessageModal 内容与结构化 header/body/footer/sidebar 分层 | token |

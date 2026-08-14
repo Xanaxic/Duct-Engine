@@ -1,42 +1,35 @@
 #pragma once
 
-#include "engine/ui/dgui/dgui_context.h"
-#include "engine/ui/dgui/dgui_id.h"
-
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
-#include <span>
+#include <cstdint>
+#include <string_view>
 
 namespace duct::editor_widgets {
 
-enum class DuctPanelHeaderState {
-    Normal,
-    Active,
-    Dirty,
-    Error,
+enum class DuctPanelHeaderKind : std::uint8_t {
+    Inspector,
+    Workspace,
 };
 
 struct DuctPanelHeaderDesc {
     dgui::DguiId id{};
-    const char* title = nullptr;
-    const char* subtitle = nullptr;
-    DuctPanelHeaderState state = DuctPanelHeaderState::Normal;
-    bool hasLeadingIcon = false;
-    ui_theme::EditorIconRole leadingIconRole = ui_theme::EditorIconRole::DuctLogo;
-    std::span<const DuctWidgetActionDesc> actions{};
-    // Total grouped header width, including optional icon, status badge, and actions.
-    float width = 0.0F;
+    dgui::DguiRect rect{};
+    DuctPanelHeaderKind kind = DuctPanelHeaderKind::Inspector;
+    std::string_view title{};
+    float scale = 1.0F;
 };
 
-struct DuctPanelHeaderResult {
-    bool hovered = false;
-    DuctWidgetActionId clickedActionId{};
-};
+struct DuctPanelHeaderResult {};
 
-// Draws a grouped header row and does not leave DGUI inline layout state active for the caller.
-[[nodiscard]] auto DuctPanelHeader(const dgui::DguiContext& context,
+/// Draws one ordinary panel header. Catalog PanelHeader is pending, so regional pixels stay as
+/// they are: Inspector keeps title + more glyph; Workspace keeps chrome and optional title.
+/// Hierarchy tabs, Console/Asset toolbars, and Work Tray strips are not this family.
+[[nodiscard]] auto DuctPanelHeader(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                    const DuctPanelHeaderDesc& desc)
     -> Result<DuctPanelHeaderResult>;
 

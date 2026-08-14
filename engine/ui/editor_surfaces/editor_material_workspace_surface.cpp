@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -196,14 +197,19 @@ constexpr std::array kMaterialTools{
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
-[[nodiscard]] auto DrawPanelHeaderSurface(DrawContext& context, const Rect& rect) -> Result<void> {
-    auto fill = Fill(context, rect, context.desc.style.toolbar, Scaled(context, kPanelRounding));
-    if (fill.IsErr()) {
-        return fill;
+[[nodiscard]] auto DrawPanelHeader(DrawContext& context, const Rect& rect, std::string_view id,
+                                   std::string_view title = {}) -> Result<void> {
+    auto drawn =
+        editor_widgets::DuctPanelHeader(context.dguiContext, context.canvas,
+                                        {.id = {.value = id},
+                                         .rect = ToDguiRect(rect),
+                                         .kind = editor_widgets::DuctPanelHeaderKind::Workspace,
+                                         .title = title,
+                                         .scale = context.scale});
+    if (drawn.IsErr()) {
+        return Result<void>::Err(std::move(drawn).TakeError());
     }
-    return HorizontalLine(context, rect.x, rect.x + rect.width,
-                          rect.y + rect.height - Scaled(context, 1.0F),
-                          dgui::WithAlpha(context.desc.style.shadow, 160));
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawSectionHeader(DrawContext& context, float x, float y, float width,
@@ -295,15 +301,10 @@ constexpr std::array kMaterialTools{
         return panel;
     }
     const Rect header{deck.x, deck.y, deck.width, Scaled(context, 27.0F)};
-    auto headerSurface = DrawPanelHeaderSurface(context, header);
+    auto headerSurface =
+        DrawPanelHeader(context, header, "editor.material.deck.header", "MATERIAL DECK");
     if (headerSurface.IsErr()) {
         return headerSurface;
-    }
-    auto headerText =
-        TextVerticalCenter(context, context.desc.fonts.panelTitle, header, "MATERIAL DECK",
-                           context.desc.style.textSecondary, 10.0F, kFontPanelTitle);
-    if (headerText.IsErr()) {
-        return headerText;
     }
     auto collapse =
         Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
@@ -662,7 +663,7 @@ constexpr std::array kMaterialTools{
         return surface;
     }
     const Rect toolbar = ToRect(context.desc.layout.viewportToolbar);
-    auto toolbarSurface = DrawPanelHeaderSurface(context, toolbar);
+    auto toolbarSurface = DrawPanelHeader(context, toolbar, "editor.material.viewport.toolbar");
     if (toolbarSurface.IsErr()) {
         return toolbarSurface;
     }
@@ -740,15 +741,10 @@ constexpr std::array kMaterialTools{
     }
     const Rect parametersHeader{parameters.x, parameters.y, parameters.width,
                                 Scaled(context, 27.0F)};
-    auto headerSurface = DrawPanelHeaderSurface(context, parametersHeader);
+    auto headerSurface = DrawPanelHeader(
+        context, parametersHeader, "editor.material.parameters.header", "MATERIAL PARAMETERS");
     if (headerSurface.IsErr()) {
         return headerSurface;
-    }
-    auto title = TextVerticalCenter(context, context.desc.fonts.panelTitle, parametersHeader,
-                                    "MATERIAL PARAMETERS", context.desc.style.textSecondary, 10.0F,
-                                    kFontPanelTitle);
-    if (title.IsErr()) {
-        return title;
     }
     float y = parameters.y + Scaled(context, 34.0F);
     for (const auto& parameter : context.desc.model.parameters) {
@@ -790,15 +786,10 @@ constexpr std::array kMaterialTools{
         return inspectorPanel;
     }
     const Rect inspectorHeader{inspector.x, inspector.y, inspector.width, Scaled(context, 27.0F)};
-    auto inspectorHeaderSurface = DrawPanelHeaderSurface(context, inspectorHeader);
+    auto inspectorHeaderSurface = DrawPanelHeader(
+        context, inspectorHeader, "editor.material.node.inspector.header", "NODE INSPECTOR");
     if (inspectorHeaderSurface.IsErr()) {
         return inspectorHeaderSurface;
-    }
-    auto inspectorTitle = TextVerticalCenter(
-        context, context.desc.fonts.panelTitle, inspectorHeader, "NODE INSPECTOR",
-        context.desc.style.textSecondary, 10.0F, kFontPanelTitle);
-    if (inspectorTitle.IsErr()) {
-        return inspectorTitle;
     }
     const EditorMaterialNodeModel* node = SelectedNode(context.desc.model);
     if (node == nullptr) {

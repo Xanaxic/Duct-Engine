@@ -1,113 +1,134 @@
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
-#include <algorithm>
-#include <cstddef>
+#include <cmath>
+#include <cstdint>
 #include <string>
+#include <utility>
 
 namespace duct::editor_widgets {
 
 namespace {
 
-[[nodiscard]] auto StatusText(DuctPanelHeaderState state) noexcept -> const char* {
-    switch (state) {
-    case DuctPanelHeaderState::Active:
-        return "Active";
-    case DuctPanelHeaderState::Dirty:
-        return "Dirty";
-    case DuctPanelHeaderState::Error:
-        return "Error";
-    case DuctPanelHeaderState::Normal:
-        break;
-    }
-    return nullptr;
+constexpr float kRounding = 4.0F;
+constexpr float kTitleInset = 10.0F;
+constexpr float kMoreMinX = 22.0F;
+constexpr float kMoreMaxX = 9.0F;
+constexpr float kMoreMinY = 7.0F;
+constexpr float kMoreMaxY = 20.0F;
+constexpr std::uint8_t kSeparatorAlpha = 160;
+
+struct ResolvedHeaderStyle {
+    ui_theme::UiFontBinding titleFont{};
+    dgui::DguiColor toolbar = 0;
+    dgui::DguiColor shadow = 0;
+    dgui::DguiColor textSecondary = 0;
+    dgui::DguiColor muted = 0;
+};
+
+[[nodiscard]] auto Scale(const DuctPanelHeaderDesc& desc, float value) noexcept -> float {
+    return value * desc.scale;
 }
 
-[[nodiscard]] auto StatusKind(DuctPanelHeaderState state) noexcept -> dgui::DguiStatusKind {
-    switch (state) {
-    case DuctPanelHeaderState::Active:
-        return dgui::DguiStatusKind::Success;
-    case DuctPanelHeaderState::Dirty:
-        return dgui::DguiStatusKind::Warning;
-    case DuctPanelHeaderState::Error:
-        return dgui::DguiStatusKind::Error;
-    case DuctPanelHeaderState::Normal:
-        break;
+[[nodiscard]] auto ValidateDesc(const DuctPanelHeaderDesc& desc) -> Result<void> {
+    if (!desc.id.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctPanelHeader requires a stable control id",
+                                 ErrorSubsystem::Editor);
     }
-    return dgui::DguiStatusKind::Neutral;
+    if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctPanelHeader requires finite ordered geometry",
+                                 ErrorSubsystem::Editor);
+    }
+    if (desc.kind != DuctPanelHeaderKind::Inspector &&
+        desc.kind != DuctPanelHeaderKind::Workspace) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctPanelHeader kind is out of range",
+                                 ErrorSubsystem::Editor);
+    }
+    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctPanelHeader requires a positive finite scale",
+                                 ErrorSubsystem::Editor);
+    }
+    if (desc.kind == DuctPanelHeaderKind::Inspector && desc.title.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctPanelHeader Inspector requires a title",
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidatePanelState(DuctPanelHeaderState state) -> Result<void> {
-    switch (state) {
-    case DuctPanelHeaderState::Normal:
-    case DuctPanelHeaderState::Active:
-    case DuctPanelHeaderState::Dirty:
-    case DuctPanelHeaderState::Error:
+[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
+                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
+    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
+    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+}
+
+[[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context) -> Result<ResolvedHeaderStyle> {
+    DUCT_TRY(detail::ValidateContext(context, "DuctPanelHeader"));
+    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
+        return Result<ResolvedHeaderStyle>::Err(ErrorCode::InvalidData,
+                                                "DuctPanelHeader requires an active theme",
+                                                ErrorSubsystem::Editor);
+    }
+    const auto& theme = *context.Ui()->theme;
+    DUCT_TRY(
+        detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorMore, "DuctPanelHeader"));
+    DUCT_TRY_ASSIGN(auto titleFont, ui_theme::TryFont(theme, ui_theme::UiFontRole::PanelTitle));
+    DUCT_TRY_ASSIGN(auto toolbar, ResolveColor(theme, ui_theme::UiColorRole::SurfaceToolbar));
+    DUCT_TRY_ASSIGN(auto shadow, ResolveColor(theme, ui_theme::UiColorRole::NavigationShadow));
+    DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(theme, ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto muted, ResolveColor(theme, ui_theme::UiColorRole::TextDisabled));
+    return Result<ResolvedHeaderStyle>::Ok({
+        .titleFont = titleFont,
+        .toolbar = toolbar,
+        .shadow = shadow,
+        .textSecondary = textSecondary,
+        .muted = muted,
+    });
+}
+
+[[nodiscard]] auto DrawChrome(dgui::DguiCanvas& canvas, const DuctPanelHeaderDesc& desc,
+                              const ResolvedHeaderStyle& style) -> Result<void> {
+    DUCT_TRY(
+        canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.toolbar, Scale(desc, kRounding)));
+    const float y = desc.rect.max.y - Scale(desc, 1.0F);
+    const float snappedY = std::floor(y / desc.scale) * desc.scale;
+    return canvas.AddLine({.x = desc.rect.min.x, .y = snappedY},
+                          {.x = desc.rect.max.x, .y = snappedY},
+                          dgui::WithAlpha(style.shadow, kSeparatorAlpha), Scale(desc, 1.0F));
+}
+
+[[nodiscard]] auto DrawTitle(dgui::DguiCanvas& canvas, const DuctPanelHeaderDesc& desc,
+                             const ResolvedHeaderStyle& style) -> Result<void> {
+    if (desc.title.empty()) {
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "DuctPanelHeader state is invalid",
-                             duct::ErrorSubsystem::Editor);
+    DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(style.titleFont, desc.title));
+    return canvas.AddText(style.titleFont,
+                          {.x = desc.rect.min.x + Scale(desc, kTitleInset),
+                           .y = desc.rect.min.y + (desc.rect.Height() - measured.y) * 0.5F},
+                          style.textSecondary, desc.title);
 }
 
-[[nodiscard]] auto RightRailWidth(const dgui::DguiContext& context, const DuctPanelHeaderDesc& desc)
-    -> Result<float> {
-    const float sameLineSpacing = context.Style().metrics.gapSm;
-    float width = 0.0F;
-    std::size_t itemCount = 0;
-
-    auto addItem = [&](float itemWidth) {
-        if (itemCount > 0) {
-            width += sameLineSpacing;
-        }
-        width += itemWidth;
-        ++itemCount;
-    };
-
-    if (desc.state != DuctPanelHeaderState::Normal) {
-        auto badgeWidth = detail::MeasureStatusBadgeWidth(context, StatusText(desc.state));
-        if (badgeWidth.IsErr()) {
-            return Result<float>::Err(std::move(badgeWidth).TakeError());
-        }
-        addItem(badgeWidth.Unwrap());
-    }
-    for (const DuctWidgetActionDesc& action : desc.actions) {
-        auto actionWidth = detail::MeasureActionButtonWidth(context, action);
-        if (actionWidth.IsErr()) {
-            return Result<float>::Err(std::move(actionWidth).TakeError());
-        }
-        addItem(actionWidth.Unwrap());
-    }
-
-    return Result<float>::Ok(itemCount > 0 ? width + sameLineSpacing : 0.0F);
-}
-
-[[nodiscard]] auto DrawActions(const dgui::DguiContext& context,
-                               std::span<const DuctWidgetActionDesc> actions, const char* owner,
-                               bool hasPreviousItem) -> Result<DuctWidgetActionId> {
-    DuctWidgetActionId clicked{};
-    bool needsSameLine = hasPreviousItem;
-    for (const DuctWidgetActionDesc& action : actions) {
-        if (needsSameLine) {
-            auto sameLine = dgui::NextInlineItem(context);
-            if (sameLine.IsErr()) {
-                return Result<DuctWidgetActionId>::Err(std::move(sameLine).TakeError());
-            }
-        }
-        auto actionResult = detail::DrawActionButton(context, action, owner);
-        if (actionResult.IsErr()) {
-            return Result<DuctWidgetActionId>::Err(std::move(actionResult).TakeError());
-        }
-        if (actionResult.Unwrap()) {
-            clicked = action.actionId;
-        }
-        needsSameLine = true;
-    }
-    return Result<DuctWidgetActionId>::Ok(clicked);
+[[nodiscard]] auto DrawMore(dgui::DguiCanvas& canvas, const DuctPanelHeaderDesc& desc,
+                            const ResolvedHeaderStyle& style) -> Result<void> {
+    return canvas.AddIcon(ui_theme::EditorIconRole::EditorMore,
+                          {.x = desc.rect.max.x - Scale(desc, kMoreMinX),
+                           .y = desc.rect.min.y + Scale(desc, kMoreMinY)},
+                          {.x = desc.rect.max.x - Scale(desc, kMoreMaxX),
+                           .y = desc.rect.min.y + Scale(desc, kMoreMaxY)},
+                          style.muted);
 }
 
 [[nodiscard]] auto DrawLeadingIcon(const dgui::DguiContext& context, ui_theme::EditorIconRole role,
@@ -140,114 +161,16 @@ namespace {
 
 } // namespace
 
-auto DuctPanelHeader(const dgui::DguiContext& context, const DuctPanelHeaderDesc& desc)
-    -> Result<DuctPanelHeaderResult> {
-    if (!desc.id.IsValid()) {
-        return Result<DuctPanelHeaderResult>::Err(ErrorCode::InvalidData,
-                                                  "DuctPanelHeader requires a stable DGUI id",
-                                                  duct::ErrorSubsystem::Editor);
+auto DuctPanelHeader(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                     const DuctPanelHeaderDesc& desc) -> Result<DuctPanelHeaderResult> {
+    DUCT_TRY(ValidateDesc(desc));
+    DUCT_TRY_ASSIGN(const auto style, ResolveStyle(context));
+    DUCT_TRY(DrawChrome(canvas, desc, style));
+    DUCT_TRY(DrawTitle(canvas, desc, style));
+    if (desc.kind == DuctPanelHeaderKind::Inspector) {
+        DUCT_TRY(DrawMore(canvas, desc, style));
     }
-    auto label = detail::ValidateStableLabel(desc.title, "DuctPanelHeader");
-    if (label.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(label).TakeError());
-    }
-    auto size = detail::ValidateNonNegativeSize(desc.width, "DuctPanelHeader");
-    if (size.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(size).TakeError());
-    }
-    auto state = ValidatePanelState(desc.state);
-    if (state.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(state).TakeError());
-    }
-    if (desc.hasLeadingIcon) {
-        auto icon = detail::ValidateIconRole(context, desc.leadingIconRole, "DuctPanelHeader");
-        if (icon.IsErr()) {
-            return Result<DuctPanelHeaderResult>::Err(std::move(icon).TakeError());
-        }
-    }
-    for (const DuctWidgetActionDesc& action : desc.actions) {
-        auto actionValid = detail::ValidateAction(context, action, "DuctPanelHeader");
-        if (actionValid.IsErr()) {
-            return Result<DuctPanelHeaderResult>::Err(std::move(actionValid).TakeError());
-        }
-    }
-
-    auto validContext = detail::ValidateContext(context, "DuctPanelHeader");
-    if (validContext.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(validContext).TakeError());
-    }
-    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
-    if (idScope.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(idScope).TakeError());
-    }
-    auto scope = std::move(idScope).Unwrap();
-    auto content = dgui::ContentRegionAvailable(context);
-    if (content.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(content).TakeError());
-    }
-    const float baseWidth = desc.width > 0.0F ? desc.width : std::max(1.0F, content.Unwrap().x);
-    const float leadingWidth =
-        desc.hasLeadingIcon ? context.Style().metrics.rowHeight + context.Style().metrics.gapSm
-                            : 0.0F;
-    auto railWidth = RightRailWidth(context, desc);
-    if (railWidth.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(railWidth).TakeError());
-    }
-    const float rowWidth = std::max(1.0F, baseWidth - leadingWidth - railWidth.Unwrap());
-
-    auto groupResult = dgui::DguiGroupScope::Begin(context);
-    if (groupResult.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(groupResult).TakeError());
-    }
-    auto group = std::move(groupResult).Unwrap();
-    if (desc.hasLeadingIcon) {
-        auto icon = DrawLeadingIcon(context, desc.leadingIconRole, "DuctPanelHeader");
-        if (icon.IsErr()) {
-            return Result<DuctPanelHeaderResult>::Err(std::move(icon).TakeError());
-        }
-    }
-    auto row = dgui::DenseRow(context, dgui::DguiDenseRowDesc{
-                                           .id = dgui::DguiId{.value = "row"},
-                                           .label = desc.title,
-                                           .detail = desc.subtitle,
-                                           .selected = desc.state == DuctPanelHeaderState::Active,
-                                           .width = rowWidth,
-                                       });
-    if (row.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(row).TakeError());
-    }
-
-    if (desc.state != DuctPanelHeaderState::Normal) {
-        auto sameLine = dgui::NextInlineItem(context);
-        if (sameLine.IsErr()) {
-            return Result<DuctPanelHeaderResult>::Err(std::move(sameLine).TakeError());
-        }
-        auto badge = dgui::StatusBadge(context, dgui::DguiStatusBadgeDesc{
-                                                    .label = StatusText(desc.state),
-                                                    .kind = StatusKind(desc.state),
-                                                });
-        if (badge.IsErr()) {
-            return Result<DuctPanelHeaderResult>::Err(std::move(badge).TakeError());
-        }
-    }
-
-    auto actions = DrawActions(context, desc.actions, "DuctPanelHeader", true);
-    if (actions.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(actions).TakeError());
-    }
-
-    auto endGroup = group.End();
-    if (endGroup.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(endGroup).TakeError());
-    }
-    auto endScope = scope.End();
-    if (endScope.IsErr()) {
-        return Result<DuctPanelHeaderResult>::Err(std::move(endScope).TakeError());
-    }
-    return Result<DuctPanelHeaderResult>::Ok(DuctPanelHeaderResult{
-        .hovered = row.Unwrap().hovered,
-        .clickedActionId = actions.Unwrap(),
-    });
+    return Result<DuctPanelHeaderResult>::Ok({});
 }
 
 auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& desc)

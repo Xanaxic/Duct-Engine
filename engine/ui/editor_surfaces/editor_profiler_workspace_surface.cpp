@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -209,14 +210,19 @@ constexpr std::array kProfilerTools{
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
-[[nodiscard]] auto DrawPanelHeaderSurface(DrawContext& context, const Rect& rect) -> Result<void> {
-    auto fill = Fill(context, rect, context.desc.style.toolbar, Scaled(context, kPanelRounding));
-    if (fill.IsErr()) {
-        return fill;
+[[nodiscard]] auto DrawPanelHeader(DrawContext& context, const Rect& rect, std::string_view id,
+                                   std::string_view title = {}) -> Result<void> {
+    auto drawn =
+        editor_widgets::DuctPanelHeader(context.dguiContext, context.canvas,
+                                        {.id = {.value = id},
+                                         .rect = ToDguiRect(rect),
+                                         .kind = editor_widgets::DuctPanelHeaderKind::Workspace,
+                                         .title = title,
+                                         .scale = context.scale});
+    if (drawn.IsErr()) {
+        return Result<void>::Err(std::move(drawn).TakeError());
     }
-    return HorizontalLine(context, rect.x, rect.x + rect.width,
-                          rect.y + rect.height - Scaled(context, 1.0F),
-                          dgui::WithAlpha(context.desc.style.shadow, 160));
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawSectionHeader(DrawContext& context, float x, float y, float width,
@@ -338,15 +344,10 @@ constexpr std::array kProfilerTools{
         return panel;
     }
     const Rect header{deck.x, deck.y, deck.width, Scaled(context, 27.0F)};
-    auto headerSurface = DrawPanelHeaderSurface(context, header);
+    auto headerSurface =
+        DrawPanelHeader(context, header, "editor.profiler.deck.header", "CAPTURE DECK");
     if (headerSurface.IsErr()) {
         return headerSurface;
-    }
-    auto headerText =
-        TextVerticalCenter(context, context.desc.fonts.panelTitle, header, "CAPTURE DECK",
-                           context.desc.style.textSecondary, 10.0F, kFontPanelTitle);
-    if (headerText.IsErr()) {
-        return headerText;
     }
     auto collapse =
         Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
@@ -656,7 +657,7 @@ constexpr std::array kProfilerTools{
     const Rect viewport = ToRect(context.desc.layout.viewport);
     const Rect viewportToolbar = ToRect(context.desc.layout.viewportToolbar);
     DUCT_TRY(Fill(context, viewport, context.desc.style.canvas, Scaled(context, kPanelRounding)));
-    DUCT_TRY(DrawPanelHeaderSurface(context, viewportToolbar));
+    DUCT_TRY(DrawPanelHeader(context, viewportToolbar, "editor.profiler.viewport.toolbar"));
     const std::string captureTitle = "FRAME CAPTURE · " + std::string(context.desc.model.target);
     DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, viewportToolbar, captureTitle,
                                 context.desc.style.text, 10.0F, kFontBody));
@@ -701,15 +702,10 @@ constexpr std::array kProfilerTools{
         return hotspotPanel;
     }
     const Rect hotspotHeader{hotspots.x, hotspots.y, hotspots.width, Scaled(context, 27.0F)};
-    auto hotspotHeaderSurface = DrawPanelHeaderSurface(context, hotspotHeader);
+    auto hotspotHeaderSurface =
+        DrawPanelHeader(context, hotspotHeader, "editor.profiler.hotspots.header", "HOTSPOTS");
     if (hotspotHeaderSurface.IsErr()) {
         return hotspotHeaderSurface;
-    }
-    auto hotspotTitle =
-        TextVerticalCenter(context, context.desc.fonts.panelTitle, hotspotHeader, "HOTSPOTS",
-                           context.desc.style.textSecondary, 10.0F, kFontPanelTitle);
-    if (hotspotTitle.IsErr()) {
-        return hotspotTitle;
     }
     float y = hotspots.y + Scaled(context, 34.0F);
     for (std::size_t index = 0; index < context.desc.model.hotspots.size(); ++index) {
@@ -755,15 +751,10 @@ constexpr std::array kProfilerTools{
         return inspectorPanel;
     }
     const Rect inspectorHeader{inspector.x, inspector.y, inspector.width, Scaled(context, 27.0F)};
-    auto inspectorHeaderSurface = DrawPanelHeaderSurface(context, inspectorHeader);
+    auto inspectorHeaderSurface = DrawPanelHeader(
+        context, inspectorHeader, "editor.profiler.frame.inspector.header", "FRAME INSPECTOR");
     if (inspectorHeaderSurface.IsErr()) {
         return inspectorHeaderSurface;
-    }
-    auto inspectorTitle = TextVerticalCenter(
-        context, context.desc.fonts.panelTitle, inspectorHeader, "FRAME INSPECTOR",
-        context.desc.style.textSecondary, 10.0F, kFontPanelTitle);
-    if (inspectorTitle.IsErr()) {
-        return inspectorTitle;
     }
     float y = inspector.y + Scaled(context, 36.0F);
     const std::string frame = "Frame " + std::to_string(context.desc.model.selectedFrameId);

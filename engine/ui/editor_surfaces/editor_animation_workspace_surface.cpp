@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -211,14 +212,19 @@ constexpr std::array kAnimationTools{
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
-[[nodiscard]] auto DrawPanelHeaderSurface(DrawContext& context, const Rect& rect) -> Result<void> {
-    auto fill = Fill(context, rect, context.desc.style.toolbar, Scaled(context, kPanelRounding));
-    if (fill.IsErr()) {
-        return fill;
+[[nodiscard]] auto DrawPanelHeader(DrawContext& context, const Rect& rect, std::string_view id,
+                                   std::string_view title = {}) -> Result<void> {
+    auto drawn =
+        editor_widgets::DuctPanelHeader(context.dguiContext, context.canvas,
+                                        {.id = {.value = id},
+                                         .rect = ToDguiRect(rect),
+                                         .kind = editor_widgets::DuctPanelHeaderKind::Workspace,
+                                         .title = title,
+                                         .scale = context.scale});
+    if (drawn.IsErr()) {
+        return Result<void>::Err(std::move(drawn).TakeError());
     }
-    return HorizontalLine(context, rect.x, rect.x + rect.width,
-                          rect.y + rect.height - Scaled(context, 1.0F),
-                          dgui::WithAlpha(context.desc.style.shadow, 160));
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawSectionHeader(DrawContext& context, float x, float y, float width,
@@ -337,15 +343,10 @@ constexpr std::array kAnimationTools{
         return panel;
     }
     const Rect header{deck.x, deck.y, deck.width, Scaled(context, 27.0F)};
-    auto headerSurface = DrawPanelHeaderSurface(context, header);
+    auto headerSurface =
+        DrawPanelHeader(context, header, "editor.animation.deck.header", "ANIMATION DECK");
     if (headerSurface.IsErr()) {
         return headerSurface;
-    }
-    auto headerText =
-        TextVerticalCenter(context, context.desc.fonts.panelTitle, header, "ANIMATION DECK",
-                           context.desc.style.textSecondary, 10.0F, kFontPanelTitle);
-    if (headerText.IsErr()) {
-        return headerText;
     }
     auto collapse =
         Icon(context, ui_theme::EditorIconRole::EditorChevronRight,
@@ -808,7 +809,7 @@ constexpr std::array kAnimationTools{
     if (viewportSurface.IsErr()) {
         return viewportSurface;
     }
-    auto header = DrawPanelHeaderSurface(context, toolbar);
+    auto header = DrawPanelHeader(context, toolbar, "editor.animation.viewport.toolbar");
     if (header.IsErr()) {
         return header;
     }
@@ -871,15 +872,10 @@ constexpr std::array kAnimationTools{
         return tracksSurface;
     }
     const Rect tracksHeader{tracks.x, tracks.y, tracks.width, Scaled(context, 27.0F)};
-    auto headerSurface = DrawPanelHeaderSurface(context, tracksHeader);
+    auto headerSurface =
+        DrawPanelHeader(context, tracksHeader, "editor.animation.tracks.header", "RIG TRACKS");
     if (headerSurface.IsErr()) {
         return headerSurface;
-    }
-    auto headerText =
-        TextVerticalCenter(context, context.desc.fonts.panelTitle, tracksHeader, "RIG TRACKS",
-                           context.desc.style.textSecondary, 10.0F, kFontPanelTitle);
-    if (headerText.IsErr()) {
-        return headerText;
     }
     float y = tracks.y + Scaled(context, 34.0F);
     for (const auto& track : context.desc.model.tracks) {
@@ -943,15 +939,10 @@ constexpr std::array kAnimationTools{
         return inspectorSurface;
     }
     const Rect inspectorHeader{inspector.x, inspector.y, inspector.width, Scaled(context, 27.0F)};
-    auto inspectorHeaderSurface = DrawPanelHeaderSurface(context, inspectorHeader);
+    auto inspectorHeaderSurface = DrawPanelHeader(
+        context, inspectorHeader, "editor.animation.key.inspector.header", "KEY INSPECTOR");
     if (inspectorHeaderSurface.IsErr()) {
         return inspectorHeaderSurface;
-    }
-    auto inspectorHeaderText =
-        TextVerticalCenter(context, context.desc.fonts.panelTitle, inspectorHeader, "KEY INSPECTOR",
-                           context.desc.style.textSecondary, 10.0F, kFontPanelTitle);
-    if (inspectorHeaderText.IsErr()) {
-        return inspectorHeaderText;
     }
     float y = inspector.y + Scaled(context, 36.0F);
     auto trackName =
@@ -1325,7 +1316,7 @@ auto DrawEditorAnimationRigPreviewPane(dgui::DguiCanvas& canvas,
     const Rect viewport = ToRect(workspace.layout.viewport);
     const Rect toolbar = ToRect(workspace.layout.viewportToolbar);
     DUCT_TRY(Fill(context, viewport, workspace.style.canvas, Scaled(context, kPanelRounding)));
-    DUCT_TRY(DrawPanelHeaderSurface(context, toolbar));
+    DUCT_TRY(DrawPanelHeader(context, toolbar, "editor.animation.document.toolbar"));
     DUCT_TRY(TextVerticalCenter(context, workspace.fonts.body, toolbar, workspace.model.clipName,
                                 workspace.style.text, 10.0F, kFontBody));
     const std::string range = std::to_string(workspace.model.framesPerSecond) + " fps · " +
