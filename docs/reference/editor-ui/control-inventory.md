@@ -107,15 +107,15 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | editor_widgets | [DuctToolbarItem](../../../engine/ui/editor_widgets/duct_toolbar.cpp#L119) / [DuctToolbar](../../../engine/ui/editor_widgets/duct_toolbar.cpp#L163) | 横向 icon、icon+label、separator；active state | token | 单击激活 item | 生产范围内没有调用点 |
+| 定义 | editor_widgets | [DuctToolbar / DuctToolbarItem](../../../engine/ui/editor_widgets/duct_toolbar.cpp) | canvas Toolbar chrome、Global icon command / debug session、Context text / icon / selected state / segmented group | token + 已登记 Global 静态 icon 色 | 返回本帧 interaction，不拥有产品 selected 或 intent | Asset、Console/Output、Global、Context 已消费；不是 Tab / Select special / Command Menu |
 | 定义 | editor_widgets | [DuctToolRail](../../../engine/ui/editor_widgets/duct_tool_rail.cpp#L217) | 竖向方形图标按钮、selected stripe、auxiliary button | token + 调用方透明度 | 单击选择工具，hover 生成 tooltip | 统一 rail 复合控件 |
 | 调用 | Scene Toolbox | [tool rail](../../../engine/ui/editor_surfaces/editor_toolbox_pane_surface.cpp#L200) | Select/Move/Rotate/Scale/Transform/Pivot/Create | token + 内联透明度 | 选择 tool；底部折叠/展开辅助按钮 | 生产调用 |
 | 调用 | Materials | [tool rail](../../../engine/ui/editor_surfaces/editor_material_workspace_surface.cpp#L934) | workspace 左 rail | token + 内联透明度/白 tint | 选择 material tool | placeholder workspace |
 | 调用 | Animation | [tool rail](../../../engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp#L1092) | workspace 左 rail | token + 内联透明度/白 tint | 选择 animation tool | placeholder workspace |
 | 调用 | Profiler | [tool rail](../../../engine/ui/editor_surfaces/editor_profiler_workspace_surface.cpp#L876) | workspace 左 rail | token + 内联透明度/白 tint | 选择 profiler tool | placeholder workspace |
-| 定义 | Global toolbar | [DrawEditorGlobalToolbar](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L179) | 文件、撤销/重做、workspace、播放控制、debug config | token + 内联色 | 各按钮发出 intent | surface 工具栏函数 |
+| 定义 | Global toolbar | [DrawEditorGlobalToolbar](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp) | 文件、撤销/重做、运行/停止经 `DuctToolbarItem`；workspace Tab、Debug Configuration 与 Settings 保留专属表达 | token + 特例内联色 | 各按钮发出 intent | 标准工具项已迁；Tab / Select special 未误收 |
 | 调用 | Editor 产品 | [global toolbar call](../../../editor-app/app/product/editor_product_surface.cpp#L1700) | 主 chrome 下方全局工具栏 | token + 内联色 | intents 进入产品 pending state | 产品 draw path |
-| 定义 | Context toolbar | [scene context toolbar](../../../engine/ui/editor_surfaces/editor_context_toolbar_surface.cpp#L295) / [page context toolbar](../../../engine/ui/editor_surfaces/editor_context_toolbar_surface.cpp#L662) | icon toggle、text mode button、divider、状态文字 | token + 内联透明度/白 tint | 发出 scene/page intent | 两个 public surface 函数 |
+| 定义 | Context toolbar | [scene / page context toolbar](../../../engine/ui/editor_surfaces/editor_context_toolbar_surface.cpp) | text mode、icon toggle、icon+text 与 segmented group 经 `DuctToolbar` family；divider、Select、状态文字保留 surface 语义 | token + 已登记白 tint | 发出 scene/page intent | 两个 public surface 函数；Grid/Angle 仍是 Select |
 | 调用 | Scene workspace | [scene context call](../../../engine/ui/editor_surfaces/editor_scene_workspace_surface.cpp#L84) | Scene workspace 顶部 context bar | token + 内联透明度 | 发 scene intent | 产品后端当前拒绝非空 scene context intents |
 | 调用 | Material workspace | [page context call](../../../engine/ui/editor_surfaces/editor_material_workspace_surface.cpp#L905) | Materials context bar | token + 内联透明度 | 发 page mode intent | workspace 调用 |
 | 调用 | Animation workspace | [page context call](../../../engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp#L1064) | Animation context bar | token + 内联透明度 | 发 page mode intent | workspace 调用 |

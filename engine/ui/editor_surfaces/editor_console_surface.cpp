@@ -7,6 +7,7 @@
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
+#include "engine/ui/editor_widgets/duct_toolbar.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -114,12 +115,6 @@ constexpr float kEntryHeight = 46.0F;
         return Result<dgui::DguiHitTargetResult>::Ok({});
     }
     return context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)});
-}
-[[nodiscard]] auto DrawHeader(DrawContext& context, const Rect& rect) -> Result<void> {
-    DUCT_TRY(Fill(context, rect, context.desc.style.toolbar, Scaled(context, 4.0F)));
-    return HorizontalLine(context, rect.x, rect.x + rect.width,
-                          rect.y + rect.height - Scaled(context, 1.0F),
-                          dgui::WithAlpha(context.desc.style.shadow, 160));
 }
 [[nodiscard]] auto DrawInset(DrawContext& context, const Rect& rect) -> Result<void> {
     DUCT_TRY(Fill(context, rect, context.desc.style.inset, Scaled(context, 2.0F)));
@@ -309,7 +304,15 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                         surface.width, Scaled(context, kInputBarHeight)};
     const Rect transcript{surface.x, toolbar.y + toolbar.height, surface.width,
                           inputBar.y - (toolbar.y + toolbar.height)};
-    DUCT_TRY(DrawHeader(context, toolbar));
+    auto toolbarChrome = editor_widgets::DuctToolbar(
+        dguiContext, canvas,
+        {.id = {.value = "editor.console.toolbar"},
+         .rect = ToDguiRect(toolbar),
+         .kind = editor_widgets::DuctToolbarKind::Console,
+         .scale = desc.uiScale});
+    if (toolbarChrome.IsErr()) {
+        return Result<EditorConsoleResult>::Err(std::move(toolbarChrome).TakeError());
+    }
 
     float x = toolbar.x + Scaled(context, 7.0F);
     const Rect contextButton{x, toolbar.y + Scaled(context, 5.0F), Scaled(context, 126.0F),

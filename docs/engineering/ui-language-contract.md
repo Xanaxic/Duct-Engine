@@ -138,7 +138,7 @@ canvas + rect；ImGui-layout 调用方先得到明确 rect 再调，不另开第
 | `DuctPanelHeader` | canvas-rect §2.1；Inspector / Workspace kind。生产消费者：Inspector + Material/Animation/Profiler | 已改形状并接上消费者。`DuctEmptyState` 仍在同头文件，不是 Header 家族 |
 | `DuctButton` | canvas-rect §2.1；按目录区域 kind 分皮。生产消费者：PM / Asset / Console·Output / Workspace Empty / modal close | 已改形状并接上消费者。cursor `DuctTextButton` / `DuctIconButton` / `DuctToolButton` 已删除。`dgui::Button` 只服务 ImGui-layout recipe |
 | `dgui::SearchBox` | `ImGui::InputTextWithHint`；产品 Search 走 `DuctSearchField`。生产调用 = 0（仅 dgui 单测） | 不是 `DuctSearchField` owner。UL-13 删除 |
-| `DuctToolbar` | 生产调用 = 0 | Toolbar 家族 batch 改成 canvas-rect 并迁消费者，或删除 |
+| `DuctToolbar` / `DuctToolbarItem` | canvas-rect §2.1；生产消费者：Asset、Console/Output、Global/Context | Toolbar chrome、标准工具项和 Context segmented group 已迁；Debug Configuration / Settings / workspace Tab / Command Menu 保持各自家族 |
 | `DuctFeedbackBanner` | 生产调用 = 0 | 本计划不提前强化。需要 Banner 家族时再立卡；否则 UL-13 删除 |
 | `DuctTabBarItemId`（`uint32_t`） | 已删除 | UL-5 已迁到 `DguiId` 并删除；禁止再引入 |
 
@@ -351,7 +351,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | 标准 Button 交互 + 视觉 | `DuctButton`（§2.1，按目录区域 kind） | PM / dialog / Asset / Console·Output / Workspace Empty / modal close 已迁。ToolRail hit geometry 仍专用 |
 | 标准 Search | `DuctSearchField`（canvas + `TextInput`） | Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。`SearchBox` 不是 owner |
 | 标准 PanelHeader | `DuctPanelHeader`（§2.1） | Inspector `DrawPanelChrome`；Material / Animation / Profiler 的 header 底板与标题。**不含** Hierarchy Tab、Console/Asset Toolbar、Work Tray strip |
-| 标准 Toolbar | 一个 canvas Toolbar recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项。`DuctToolbar` 当前零调用 |
+| 标准 Toolbar | `DuctToolbar` + `DuctToolbarItem` canvas recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项已迁。Debug Configuration / Settings / workspace Tab / Command Menu 不属于本族 |
 | Tab 视觉核心 | `editor_widgets::DuctTab`；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、`DuctWorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除。Dock tab 冻结 |
 | 普通 Row chrome | 一个 shared canvas row foundation | Hierarchy / Inspector / Console / DenseRow |
 | Command Menu | 目录已裁定的命令菜单 recipe | Editor `Window` 菜单已走目录；Asset Add 仍手绘 |
@@ -403,7 +403,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 | SearchField | `DuctSearchField`（`duct_search_field.h`） | §2.1；内部用 `dgui::TextInput`，不用 `SearchBox` | inset/filled chrome、search icon、placeholder、focus 线 | Hierarchy / AssetBrowser / WorkTray / ProjectManager 保持各页现有像素直到用户批目录 | Console 命令行；mock 展示 search | 待补；本批默认像素不变 |
 | PanelHeader | `DuctPanelHeader`（`duct_panel_shell.h`） | §2.1 | 底板、标题、font、separator、Inspector more | Inspector / Workspace 保持现有像素直到用户批目录；高度是 recipe/product | Hierarchy Tab、Console/Asset Toolbar、Work Tray strip | 待补；本批默认像素不变 |
 | Button | `DuctButton`（`duct_button.h`） | §2.1 | 身份、本帧 interaction、disabled/selected、角色×后果映射 | **按目录已登记区域视觉族**，不是一种皮 | 不得把 PM 主按钮、modal footer、Asset toolbar、Console toolbar 画成同一皮肤；Global/Context chrome 与 ToolRail 不是本族 | 已裁定动作角色/后果与区域族 |
-| Toolbar | canvas Toolbar recipe（可强化或替换零调用的 `DuctToolbar`） | §2.1 | 工具项几何、hover/selected、组内间距 | Asset / Console·Output / Global·Context 以目录或现有像素为 recipe | 不是 PanelHeader，不是万能 Button | Asset/Console 工具条视觉已部分登记 |
+| Toolbar | `DuctToolbar` + `DuctToolbarItem` canvas recipe | §2.1 | 工具项几何、hover/selected、组内间距 | Asset / Console·Output / Global·Context 保持目录或既有像素 | 不是 PanelHeader，不是万能 Button；不收 Debug Configuration / Settings / workspace Tab / Command Menu | Asset/Console 工具条视觉已部分登记 |
 | Tab | `DuctTab`（`duct_tab.h`） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者。目录补齐前 Basic 保持现有区域像素（无 icon = Hierarchy，有 icon = Work Tray） | Mega Tab；Dock tab | Tab Group Drag 已裁定；Tab 本体待补 |
 | Row | `editor_widgets` row chrome | §2.1 | height、padding、hover/selected、icon/text、action、indent base | TreeRow / PropertyRow / DenseRow / LogRow 是语义包装 | UniversalRow；Inspector 业务行控件 | 待补 |
 | Command Menu | 目录已裁定的命令菜单 recipe | 已有 Editor `Window` 消费者 | popup shell、行高、hover、勾选槽、分隔线 | Asset Add 迁入同一文法；Filter 仍是独立目录条目 | 不得做成 Select | 已裁定 Editor 命令菜单 |

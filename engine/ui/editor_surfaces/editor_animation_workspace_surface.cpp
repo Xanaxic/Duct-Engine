@@ -1036,7 +1036,7 @@ constexpr std::array kAnimationTools{
         .surfaceSelected = context.desc.style.surfaceSelected,
     };
     auto drawn = DrawEditorPageContextToolbar(
-        context.canvas,
+        context.canvas, context.dguiContext,
         {.rect = context.desc.layout.contextToolbar,
          .page = EditorWorkspacePage::Animation,
          .activeMode = static_cast<std::size_t>(context.desc.model.view),

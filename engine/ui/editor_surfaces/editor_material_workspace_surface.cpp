@@ -876,7 +876,7 @@ constexpr std::array kMaterialTools{
         .surfaceSelected = context.desc.style.surfaceSelected,
     };
     auto drawn = DrawEditorPageContextToolbar(
-        context.canvas,
+        context.canvas, context.dguiContext,
         {.rect = context.desc.layout.contextToolbar,
          .page = EditorWorkspacePage::Materials,
          .activeMode = static_cast<std::size_t>(context.desc.model.view),

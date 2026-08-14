@@ -596,7 +596,9 @@ Done：标准 Button 路径只剩 canvas `DuctButton`；目录点名的区域消
 
 ### 提交 5 — Toolbar / Command Menu（可再拆成两个提交）
 
-Toolbar owner：canvas Toolbar recipe。零调用的 cursor `DuctToolbar` 必须在本提交改成 §2.1 并接上消费者，或删除。
+Toolbar owner：canvas Toolbar recipe。cursor `DuctToolbar` 已在本提交改为 §2.1 canvas
+`DuctToolbar(context, canvas, desc)`，并以 `DuctToolbarItem` 覆盖标准 Global / Context 工具项；不再
+保留 cursor state / item-id API。Command Menu 仍按本节允许的独立提交处理。
 
 迁入标准工具条 chrome（不是 PanelHeader）：
 

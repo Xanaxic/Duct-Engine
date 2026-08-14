@@ -7,6 +7,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
+#include "engine/ui/editor_widgets/duct_toolbar.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -163,20 +164,21 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
 
     EditorGlobalToolbarResult result{};
     EditorGlobalToolbarModel model = desc.model;
-    const Rect toolbar = ToRect(desc.rect);
-    auto toolbarFill = canvas.AddRectFilled(ToMin(toolbar), ToMax(toolbar), desc.style.background);
-    if (toolbarFill.IsErr()) {
-        return Result<EditorGlobalToolbarResult>::Err(std::move(toolbarFill).TakeError());
-    }
     const auto& context = frame.Context();
+    const Rect toolbar = ToRect(desc.rect);
+    auto toolbarChrome = editor_widgets::DuctToolbar(
+        context, canvas,
+        {.id = {.value = "editor.global_toolbar.chrome"},
+         .rect = desc.rect,
+         .kind = editor_widgets::DuctToolbarKind::Global,
+         .scale = desc.uiScale});
+    if (toolbarChrome.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(toolbarChrome).TakeError());
+    }
     const auto scaled = [uiScale = desc.uiScale](float value) noexcept { return value * uiScale; };
     const float buttonSize = scaled(28.0F);
-    const float fileIconSize = scaled(15.0F);
-    const float historyIconSize = scaled(16.0F);
     const float buttonGap = scaled(2.0F);
     const float groupGap = scaled(9.0F);
-    const dgui::DguiColor actionIconRest = PackSrgb(154, 158, 157);
-    const dgui::DguiColor actionIconActive = PackSrgb(218, 220, 216);
     float leftX = toolbar.x + scaled(8.0F);
     const float buttonY = toolbar.y + (toolbar.height - buttonSize) * 0.5F;
 
@@ -192,28 +194,18 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     for (std::size_t index = 0; index < fileRoles.size(); ++index) {
         const bool available = index != 2U || model.saveDocumentAvailable;
         const Rect button{leftX, buttonY, buttonSize, buttonSize};
-        auto interaction = canvas.HitTarget({.id = {.value = kFileButtonIds[index]},
-                                             .rect = ToDguiRect(button),
-                                             .disabled = !desc.interactionEnabled || !available});
-        if (interaction.IsErr()) {
-            return Result<EditorGlobalToolbarResult>::Err(std::move(interaction).TakeError());
+        auto item = editor_widgets::DuctToolbarItem(
+            context, canvas,
+            {.id = {.value = kFileButtonIds[index]},
+             .rect = ToDguiRect(button),
+             .kind = editor_widgets::DuctToolbarItemKind::GlobalFileCommand,
+             .iconRole = fileRoles[index],
+             .disabled = !desc.interactionEnabled || !available,
+             .scale = desc.uiScale});
+        if (item.IsErr()) {
+            return Result<EditorGlobalToolbarResult>::Err(std::move(item).TakeError());
         }
-        const bool hovered = interaction.Unwrap().hovered;
-        auto surface = DrawCommandButtonSurface(canvas, button, hovered,
-                                                interaction.Unwrap().active, desc.style);
-        if (surface.IsErr()) {
-            return Result<EditorGlobalToolbarResult>::Err(std::move(surface).TakeError());
-        }
-        const Rect icon{button.x + (button.width - fileIconSize) * 0.5F,
-                        button.y + (button.height - fileIconSize) * 0.5F, fileIconSize,
-                        fileIconSize};
-        const auto iconTint = available ? (hovered ? actionIconActive : actionIconRest)
-                                        : dgui::WithAlpha(actionIconRest, 96);
-        auto drawn = DrawAtlasIcon(canvas, context, fileRoles[index], icon, iconTint);
-        if (drawn.IsErr()) {
-            return Result<EditorGlobalToolbarResult>::Err(std::move(drawn).TakeError());
-        }
-        if (interaction.Unwrap().pressed) {
+        if (item.Unwrap().clicked) {
             result.intents.emplace_back(EditorGlobalCommandIntent{fileCommands[index]});
         }
         leftX += buttonSize + buttonGap;
@@ -233,28 +225,18 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     for (std::size_t index = 0; index < historyRoles.size(); ++index) {
         const bool available = index == 0U ? model.undoAvailable : model.redoAvailable;
         const Rect button{leftX, buttonY, buttonSize, buttonSize};
-        auto interaction = canvas.HitTarget({.id = {.value = kHistoryButtonIds[index]},
-                                             .rect = ToDguiRect(button),
-                                             .disabled = !desc.interactionEnabled || !available});
-        if (interaction.IsErr()) {
-            return Result<EditorGlobalToolbarResult>::Err(std::move(interaction).TakeError());
+        auto item = editor_widgets::DuctToolbarItem(
+            context, canvas,
+            {.id = {.value = kHistoryButtonIds[index]},
+             .rect = ToDguiRect(button),
+             .kind = editor_widgets::DuctToolbarItemKind::GlobalHistoryCommand,
+             .iconRole = historyRoles[index],
+             .disabled = !desc.interactionEnabled || !available,
+             .scale = desc.uiScale});
+        if (item.IsErr()) {
+            return Result<EditorGlobalToolbarResult>::Err(std::move(item).TakeError());
         }
-        const bool hovered = interaction.Unwrap().hovered;
-        auto surface = DrawCommandButtonSurface(canvas, button, hovered,
-                                                interaction.Unwrap().active, desc.style);
-        if (surface.IsErr()) {
-            return Result<EditorGlobalToolbarResult>::Err(std::move(surface).TakeError());
-        }
-        const Rect icon{button.x + (button.width - historyIconSize) * 0.5F,
-                        button.y + (button.height - historyIconSize) * 0.5F, historyIconSize,
-                        historyIconSize};
-        const auto iconTint = available ? (hovered ? actionIconActive : actionIconRest)
-                                        : dgui::WithAlpha(actionIconRest, 96);
-        auto drawn = DrawAtlasIcon(canvas, context, historyRoles[index], icon, iconTint);
-        if (drawn.IsErr()) {
-            return Result<EditorGlobalToolbarResult>::Err(std::move(drawn).TakeError());
-        }
-        if (interaction.Unwrap().pressed) {
+        if (item.Unwrap().clicked) {
             result.intents.emplace_back(EditorGlobalCommandIntent{historyCommands[index]});
         }
         leftX += buttonSize + buttonGap;
@@ -367,45 +349,22 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                                                                    "Release"};
     const Rect debugRun{debugSeparatorX + scaled(9.0F), toolbar.y + scaled(4.0F), scaled(28.0F),
                         scaled(28.0F)};
-    auto debugRunInteraction = canvas.HitTarget({.id = {.value = "editor.global_toolbar.debug.run"},
-                                                 .rect = ToDguiRect(debugRun),
-                                                 .disabled = !desc.interactionEnabled});
-    if (debugRunInteraction.IsErr()) {
-        return Result<EditorGlobalToolbarResult>::Err(std::move(debugRunInteraction).TakeError());
+    auto debugRunItem = editor_widgets::DuctToolbarItem(
+        context, canvas,
+        {.id = {.value = "editor.global_toolbar.debug.run"},
+         .rect = ToDguiRect(debugRun),
+         .kind = editor_widgets::DuctToolbarItemKind::GlobalDebugSession,
+         .iconRole = model.debugSessionActive ? ui_theme::EditorIconRole::EditorStop
+                                              : ui_theme::EditorIconRole::EditorRun,
+         .selected = model.debugSessionActive,
+         .disabled = !desc.interactionEnabled,
+         .scale = desc.uiScale});
+    if (debugRunItem.IsErr()) {
+        return Result<EditorGlobalToolbarResult>::Err(std::move(debugRunItem).TakeError());
     }
-    const bool debugRunHovered = debugRunInteraction.Unwrap().hovered;
-    const bool debugRunPressed = debugRunInteraction.Unwrap().active;
-    const float debugRunPressedOffset = debugRunPressed ? 1.0F : 0.0F;
-    if (model.debugSessionActive) {
-        auto activeFill = canvas.AddRectFilled(ToMin(debugRun), ToMax(debugRun),
-                                               PackSrgb(42, 24, 25), kCommandButtonRounding);
-        if (activeFill.IsErr()) {
-            return Result<EditorGlobalToolbarResult>::Err(std::move(activeFill).TakeError());
-        }
-        auto activeBorder = canvas.AddRect(ToMin(debugRun), ToMax(debugRun), PackSrgb(108, 48, 52),
-                                           kCommandButtonRounding);
-        if (activeBorder.IsErr()) {
-            return Result<EditorGlobalToolbarResult>::Err(std::move(activeBorder).TakeError());
-        }
-    }
-    auto debugRunSurface =
-        DrawCommandButtonSurface(canvas, debugRun, debugRunHovered, debugRunPressed, desc.style);
-    if (debugRunSurface.IsErr()) {
-        return Result<EditorGlobalToolbarResult>::Err(std::move(debugRunSurface).TakeError());
-    }
-    if (debugRunInteraction.Unwrap().pressed) {
+    if (debugRunItem.Unwrap().clicked) {
         model.debugSessionActive = !model.debugSessionActive;
         result.intents.emplace_back(EditorToggleDebugSessionIntent{});
-    }
-    const auto debugRole = model.debugSessionActive ? ui_theme::EditorIconRole::EditorStop
-                                                    : ui_theme::EditorIconRole::EditorRun;
-    auto debugIcon =
-        DrawAtlasIcon(canvas, context, debugRole,
-                      {debugRun.x + scaled(4.0F), debugRun.y + scaled(4.0F) + debugRunPressedOffset,
-                       scaled(20.0F), scaled(20.0F)},
-                      model.debugSessionActive ? desc.style.error : 0xFFFFFFFFU);
-    if (debugIcon.IsErr()) {
-        return Result<EditorGlobalToolbarResult>::Err(std::move(debugIcon).TakeError());
     }
 
     const Rect debugTarget{debugRun.x + debugRun.width + scaled(4.0F), toolbar.y + scaled(5.0F),

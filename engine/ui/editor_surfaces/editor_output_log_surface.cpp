@@ -7,6 +7,7 @@
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
+#include "engine/ui/editor_widgets/duct_toolbar.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -149,7 +150,7 @@ constexpr std::array kSeverityControls{
     }
     return context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)});
 }
-[[nodiscard]] auto DrawHeader(DrawContext& context, const Rect& rect) -> Result<void> {
+[[nodiscard]] auto DrawColumnHeader(DrawContext& context, const Rect& rect) -> Result<void> {
     DUCT_TRY(Fill(context, rect, context.desc.style.toolbar, Scaled(context, 4.0F)));
     return HorizontalLine(context, rect.x, rect.x + rect.width,
                           rect.y + rect.height - Scaled(context, 1.0F),
@@ -391,8 +392,16 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                       surface.width, Scaled(context, kStatusHeight)};
     const Rect body{surface.x, columns.y + columns.height, surface.width,
                     status.y - (columns.y + columns.height)};
-    DUCT_TRY(DrawHeader(context, toolbar));
-    DUCT_TRY(DrawHeader(context, columns));
+    auto toolbarChrome = editor_widgets::DuctToolbar(
+        dguiContext, canvas,
+        {.id = {.value = "editor.output_log.toolbar"},
+         .rect = ToDguiRect(toolbar),
+         .kind = editor_widgets::DuctToolbarKind::OutputLog,
+         .scale = desc.uiScale});
+    if (toolbarChrome.IsErr()) {
+        return Result<EditorOutputLogResult>::Err(std::move(toolbarChrome).TakeError());
+    }
+    DUCT_TRY(DrawColumnHeader(context, columns));
     DUCT_TRY(Fill(context, body, desc.style.canvas));
     DUCT_TRY(Fill(context, status, desc.style.panel));
 

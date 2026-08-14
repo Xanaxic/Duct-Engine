@@ -820,7 +820,7 @@ constexpr std::array kProfilerTools{
         .surfaceSelected = context.desc.style.surfaceSelected,
     };
     auto drawn = DrawEditorPageContextToolbar(
-        context.canvas,
+        context.canvas, context.dguiContext,
         {.rect = context.desc.layout.contextToolbar,
          .page = EditorWorkspacePage::Profiler,
          .activeMode = static_cast<std::size_t>(context.desc.model.domain),
