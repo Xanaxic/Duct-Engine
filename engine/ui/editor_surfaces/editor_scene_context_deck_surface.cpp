@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
@@ -327,10 +328,9 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     if (headerFill.IsErr()) {
         return headerFill;
     }
-    auto shadow = HorizontalLine(context, header.x, header.x + header.width,
-                                 header.y + header.height - Scaled(context, 1.0F),
-                                 dgui::WithAlpha(context.desc.style.headerShadow, 160),
-                                 Scaled(context, 1.0F));
+    auto shadow = editor_widgets::DrawDuctHeaderDropShadow(
+        context.dguiContext, context.canvas,
+        {.headerRect = ToDguiRect(header), .scale = context.scale});
     if (shadow.IsErr()) {
         return shadow;
     }

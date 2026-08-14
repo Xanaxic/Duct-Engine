@@ -6,6 +6,7 @@
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <imgui.h>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -177,4 +178,37 @@ TEST(DuctPanelHeader, WorkspaceKindDrawsOptionalTitle) {
     };
     auto titledResult = DrawHeader(runtime, fixture, titled);
     ASSERT_TRUE(titledResult.IsOk()) << titledResult.GetError().Message();
+}
+
+TEST(DuctHeaderDropShadow, DrawsOneDownwardFadeWithoutAnOpaqueSeparatorLine) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
+    HeaderFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    duct::dgui::test::ImGuiWindowScope window{"header shadow", 320.0F, 180.0F};
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const int vertexCountBefore = drawList->VtxBuffer.Size;
+
+    auto shadow = duct::editor_widgets::DrawDuctHeaderDropShadow(
+        frame.Context(), canvas,
+        {.headerRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 67.0F}},
+         .scale = 1.0F});
+
+    ASSERT_TRUE(shadow.IsOk()) << shadow.GetError().Message();
+    ASSERT_EQ(drawList->VtxBuffer.Size, vertexCountBefore + 4);
+    const ImDrawVert* vertices = drawList->VtxBuffer.Data + vertexCountBefore;
+    EXPECT_FLOAT_EQ(vertices[0].pos.y, 67.0F);
+    EXPECT_FLOAT_EQ(vertices[1].pos.y, 67.0F);
+    EXPECT_FLOAT_EQ(vertices[2].pos.y, 71.0F);
+    EXPECT_FLOAT_EQ(vertices[3].pos.y, 71.0F);
+    EXPECT_EQ((vertices[0].col >> 24U) & 0xFFU, 64U);
+    EXPECT_EQ((vertices[1].col >> 24U) & 0xFFU, 64U);
+    EXPECT_EQ((vertices[2].col >> 24U) & 0xFFU, 0U);
+    EXPECT_EQ((vertices[3].col >> 24U) & 0xFFU, 0U);
+    EXPECT_TRUE(frame.End().IsOk());
 }

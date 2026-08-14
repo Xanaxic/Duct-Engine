@@ -25,12 +25,12 @@ constexpr float kMoreMinX = 22.0F;
 constexpr float kMoreMaxX = 9.0F;
 constexpr float kMoreMinY = 7.0F;
 constexpr float kMoreMaxY = 20.0F;
-constexpr std::uint8_t kSeparatorAlpha = 160;
+constexpr float kHeaderShadowHeight = 4.0F;
+constexpr std::uint8_t kHeaderShadowAlpha = 64;
 
 struct ResolvedHeaderStyle {
     ui_theme::UiFontBinding titleFont{};
     dgui::DguiColor toolbar = 0;
-    dgui::DguiColor shadow = 0;
     dgui::DguiColor textSecondary = 0;
     dgui::DguiColor muted = 0;
 };
@@ -86,13 +86,11 @@ struct ResolvedHeaderStyle {
         detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorMore, "DuctPanelHeader"));
     DUCT_TRY_ASSIGN(auto titleFont, ui_theme::TryFont(theme, ui_theme::UiFontRole::PanelTitle));
     DUCT_TRY_ASSIGN(auto toolbar, ResolveColor(theme, ui_theme::UiColorRole::SurfaceToolbar));
-    DUCT_TRY_ASSIGN(auto shadow, ResolveColor(theme, ui_theme::UiColorRole::NavigationShadow));
     DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(theme, ui_theme::UiColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(auto muted, ResolveColor(theme, ui_theme::UiColorRole::TextDisabled));
     return Result<ResolvedHeaderStyle>::Ok({
         .titleFont = titleFont,
         .toolbar = toolbar,
-        .shadow = shadow,
         .textSecondary = textSecondary,
         .muted = muted,
     });
@@ -100,13 +98,8 @@ struct ResolvedHeaderStyle {
 
 [[nodiscard]] auto DrawChrome(dgui::DguiCanvas& canvas, const DuctPanelHeaderDesc& desc,
                               const ResolvedHeaderStyle& style) -> Result<void> {
-    DUCT_TRY(
-        canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.toolbar, Scale(desc, kRounding)));
-    const float y = desc.rect.max.y - Scale(desc, 1.0F);
-    const float snappedY = std::floor(y / desc.scale) * desc.scale;
-    return canvas.AddLine({.x = desc.rect.min.x, .y = snappedY},
-                          {.x = desc.rect.max.x, .y = snappedY},
-                          dgui::WithAlpha(style.shadow, kSeparatorAlpha), Scale(desc, 1.0F));
+    return canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.toolbar,
+                                Scale(desc, kRounding));
 }
 
 [[nodiscard]] auto DrawTitle(dgui::DguiCanvas& canvas, const DuctPanelHeaderDesc& desc,
@@ -161,6 +154,32 @@ struct ResolvedHeaderStyle {
 
 } // namespace
 
+auto DrawDuctHeaderDropShadow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                              const DuctHeaderDropShadowDesc& desc) -> Result<void> {
+    DUCT_TRY(detail::ValidateContext(context, "DuctHeaderDropShadow"));
+    if (!dgui::IsFiniteNonEmptyRect(desc.headerRect) || !std::isfinite(desc.scale) ||
+        desc.scale <= 0.0F || desc.scale > 8.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctHeaderDropShadow requires finite ordered geometry and scale",
+                                 ErrorSubsystem::Editor);
+    }
+    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctHeaderDropShadow requires an active theme",
+                                 ErrorSubsystem::Editor);
+    }
+    DUCT_TRY_ASSIGN(auto shadow,
+                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::NavigationShadow));
+    const auto rect = dgui::SnapRectToFramebufferPixelGrid(
+        {.min = {.x = desc.headerRect.min.x, .y = desc.headerRect.max.y},
+         .max = {.x = desc.headerRect.max.x,
+                 .y = desc.headerRect.max.y + desc.scale * kHeaderShadowHeight}},
+        context.Ui()->scale.framebufferScale);
+    const dgui::DguiColor near = dgui::WithAlpha(shadow, kHeaderShadowAlpha);
+    const dgui::DguiColor transparent = dgui::WithAlpha(shadow, 0);
+    return canvas.AddRectFilledMultiColor(rect.min, rect.max, near, near, transparent, transparent);
+}
+
 auto DuctPanelHeader(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                      const DuctPanelHeaderDesc& desc) -> Result<DuctPanelHeaderResult> {
     DUCT_TRY(ValidateDesc(desc));
@@ -170,6 +189,8 @@ auto DuctPanelHeader(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     if (desc.kind == DuctPanelHeaderKind::Inspector) {
         DUCT_TRY(DrawMore(canvas, desc, style));
     }
+    DUCT_TRY(DrawDuctHeaderDropShadow(context, canvas,
+                                     {.headerRect = desc.rect, .scale = desc.scale}));
     return Result<DuctPanelHeaderResult>::Ok({});
 }
 

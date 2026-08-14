@@ -6,6 +6,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -1084,6 +1085,9 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
                                   : dgui::WithAlpha(desc.style.divider, 96),
                               interaction.hovered || interaction.active ? 2.0F : 1.0F));
     }
+    DUCT_TRY(editor_widgets::DrawDuctHeaderDropShadow(
+        context.dguiContext, context.canvas,
+        {.headerRect = ToDguiRect(toolbar), .scale = context.scale}));
     DUCT_TRY(DrawMenus(context, surface, toolbar));
     return Result<EditorAssetBrowserResult>::Ok(std::move(context.result));
 }

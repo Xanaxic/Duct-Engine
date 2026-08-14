@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_tab.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -203,10 +204,9 @@ constexpr std::array<std::string_view, 3> kTabIds{
     if (background.IsErr()) {
         return background;
     }
-    auto divider = HorizontalLine(context, header.x, header.x + header.width,
-                                  header.y + header.height - Scaled(context, 1.0F),
-                                  dgui::WithAlpha(context.desc.style.headerShadow, 160),
-                                  Scaled(context, 1.0F));
+    auto divider = editor_widgets::DrawDuctHeaderDropShadow(
+        context.dguiContext, context.canvas,
+        {.headerRect = ToDguiRect(header), .scale = context.scale});
     if (divider.IsErr()) {
         return divider;
     }
