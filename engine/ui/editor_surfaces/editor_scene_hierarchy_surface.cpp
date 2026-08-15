@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_row.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_tab.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -289,9 +290,19 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const std::string eyeId = "editor.scene.hierarchy.visible." + key;
     const std::string lockId = "editor.scene.hierarchy.locked." + key;
 
-    auto rowInteraction = Hit(context, rowId, rowContent, row.selectable || row.expandable);
-    if (rowInteraction.IsErr()) {
-        return Result<void>::Err(std::move(rowInteraction).TakeError());
+    auto rowDrawn = editor_widgets::DuctRow(
+        context.dguiContext, context.canvas,
+        {.id = {.value = rowId},
+         .rect = ToDguiRect(rowRect),
+         .primaryActionRect = ToDguiRect(rowContent),
+         .kind = editor_widgets::DuctRowKind::Tree,
+         .selected = row.selected,
+         .dimmed = !row.visible,
+         .disabled = !row.selectable && !row.expandable,
+         .interactionEnabled = context.desc.interactionEnabled,
+         .scale = context.scale});
+    if (rowDrawn.IsErr()) {
+        return Result<void>::Err(std::move(rowDrawn).TakeError());
     }
     auto eyeInteraction = Hit(context, eyeId, eyeRect, row.visibilityActionEnabled);
     if (eyeInteraction.IsErr()) {
@@ -302,14 +313,15 @@ constexpr std::array<std::string_view, 3> kTabIds{
         return Result<void>::Err(std::move(lockInteraction).TakeError());
     }
 
-    const bool chevronClicked = row.expandable && rowInteraction.Unwrap().clicked &&
+    const auto& rowInteraction = rowDrawn.Unwrap().interaction;
+    const bool chevronClicked = row.expandable && rowInteraction.pressed &&
                                 Contains(chevronRect, context.desc.input.pointerPosition);
-    if (chevronClicked || (row.expandable && rowInteraction.Unwrap().doubleClicked)) {
+    if (chevronClicked || (row.expandable && rowInteraction.doublePressed)) {
         context.result.intents.emplace_back(EditorSetSceneHierarchyRowExpandedIntent{
             .key = row.key,
             .expanded = !row.expanded,
         });
-    } else if (row.selectable && rowInteraction.Unwrap().clicked) {
+    } else if (row.selectable && rowInteraction.pressed) {
         context.result.intents.emplace_back(EditorSelectSceneHierarchyRowIntent{
             .key = row.key,
         });
@@ -328,24 +340,6 @@ constexpr std::array<std::string_view, 3> kTabIds{
     }
 
     const bool hidden = !row.visible;
-    if (row.selected || rowInteraction.Unwrap().hovered) {
-        const dgui::DguiColor baseBackground =
-            row.selected ? context.desc.style.surfaceSelected : context.desc.style.raisedHover;
-        auto background =
-            Fill(context, rowRect, hidden ? dgui::WithAlpha(baseBackground, 144) : baseBackground);
-        if (background.IsErr()) {
-            return background;
-        }
-        if (row.selected) {
-            auto accent =
-                Fill(context, {rowRect.x, rowRect.y, Scaled(context, 2.0F), rowRect.height},
-                     hidden ? dgui::WithAlpha(context.desc.style.accent, 128)
-                            : context.desc.style.accent);
-            if (accent.IsErr()) {
-                return accent;
-            }
-        }
-    }
 
     const dgui::DguiColor hiddenContent = dgui::WithAlpha(context.desc.style.textMuted, 160);
     if (row.expandable) {

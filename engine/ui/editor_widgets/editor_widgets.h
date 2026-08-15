@@ -19,6 +19,7 @@ namespace duct::editor_widgets {
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_project_card.h"
 #include "engine/ui/editor_widgets/duct_project_widgets.h"
+#include "engine/ui/editor_widgets/duct_row.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_shell_chrome.h"
 #include "engine/ui/editor_widgets/duct_status_pill.h"

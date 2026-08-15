@@ -14,6 +14,8 @@ add_library(duct_editor_widgets STATIC
     duct_select.cpp
     duct_search_field.h
     duct_search_field.cpp
+    duct_row.h
+    duct_row.cpp
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
@@ -94,6 +96,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_select.cpp
     duct_search_field.h
     duct_search_field.cpp
+    duct_row.h
+    duct_row.cpp
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
