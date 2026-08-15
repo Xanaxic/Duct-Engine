@@ -38,7 +38,8 @@ constexpr std::uint8_t kDimmedAccentAlpha = 128;
                                  "DuctRow requires finite primary action geometry within its row",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != DuctRowKind::Tree) {
+    if (desc.kind != DuctRowKind::Tree && desc.kind != DuctRowKind::Property &&
+        desc.kind != DuctRowKind::Log) {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctRow kind is out of range",
                                  ErrorSubsystem::Editor);
     }
@@ -71,18 +72,43 @@ auto DuctRow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
                                           ErrorSubsystem::Editor);
     }
 
-    DUCT_TRY_ASSIGN(const auto selectedFill,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceSelected));
-    DUCT_TRY_ASSIGN(const auto hoverFill,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(const auto accent,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
     DUCT_TRY_ASSIGN(auto interaction,
                     canvas.HitTarget({.id = desc.id,
                                       .rect = desc.primaryActionRect,
                                       .disabled = desc.disabled || !desc.interactionEnabled}));
     const auto interactionState =
         dgui::ResolveDguiButtonInteractionState(interaction, desc.disabled, desc.selected);
+    if (desc.kind == DuctRowKind::Property) {
+        return Result<DuctRowResult>::Ok({
+            .interaction = interaction,
+            .interactionState = interactionState,
+        });
+    }
+    if (desc.kind == DuctRowKind::Log) {
+        DUCT_TRY_ASSIGN(const auto raised,
+                        ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaised));
+        DUCT_TRY_ASSIGN(
+            const auto raisedHover,
+            ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaisedHover));
+        if (interaction.hovered) {
+            DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max,
+                                          dgui::WithAlpha(raisedHover, desc.hoverFillAlpha)));
+        } else if (desc.alternate && desc.alternateFillAlpha != 0) {
+            DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max,
+                                          dgui::WithAlpha(raised, desc.alternateFillAlpha)));
+        }
+        return Result<DuctRowResult>::Ok({
+            .interaction = interaction,
+            .interactionState = interactionState,
+        });
+    }
+
+    DUCT_TRY_ASSIGN(const auto selectedFill,
+                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceSelected));
+    DUCT_TRY_ASSIGN(const auto hoverFill,
+                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(const auto accent,
+                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
     if (desc.selected || interactionState == dgui::DguiButtonInteractionState::Hovered ||
         interactionState == dgui::DguiButtonInteractionState::Pressed) {
         const auto fill = desc.selected ? selectedFill : hoverFill;

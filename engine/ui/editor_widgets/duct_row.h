@@ -11,6 +11,8 @@ namespace duct::editor_widgets {
 
 enum class DuctRowKind : std::uint8_t {
     Tree,
+    Property,
+    Log,
 };
 
 struct DuctRowDesc {
@@ -22,6 +24,9 @@ struct DuctRowDesc {
     bool dimmed = false;
     bool disabled = false;
     bool interactionEnabled = true;
+    bool alternate = false;
+    std::uint8_t alternateFillAlpha = 0;
+    std::uint8_t hoverFillAlpha = 255;
     float scale = 1.0F;
 };
 
@@ -30,9 +35,12 @@ struct DuctRowResult {
     dgui::DguiButtonInteractionState interactionState = dgui::DguiButtonInteractionState::Idle;
 };
 
-/// Draws ordinary TreeRow chrome. The caller retains tree semantics, content, and trailing
-/// actions; primaryActionRect excludes those actions so their clicks cannot select the row.
-/// Catalog Row is pending, so this recipe preserves the existing Hierarchy pixels.
+/// Draws ordinary TreeRow, PropertyRow, or LogRow chrome. The caller retains its domain content
+/// and actions; primaryActionRect excludes trailing actions from the primary row interaction.
+/// Property rows preserve the Inspector's existing business chrome while owning the editable
+/// field hit area. Log rows preserve their existing alternating and hover fill alpha while their
+/// surfaces retain severity rails, text, and expanded details. Catalog Row is pending, so this
+/// recipe preserves the existing product pixels.
 [[nodiscard]] auto DuctRow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                            const DuctRowDesc& desc) -> Result<DuctRowResult>;
 

@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_row.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
@@ -425,9 +426,20 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                        transcript.width - Scaled(context, 8.0F) - gutterWidth,
                        Scaled(context, kEntryHeight - 2.0F)};
         if (row.y + row.height >= transcript.y && row.y <= transcript.y + transcript.height) {
-            if (index % 2 == 1) {
-                DUCT_TRY(Fill(context, row, dgui::WithAlpha(desc.style.raised, 90)));
-            }
+            const std::string rowId = "editor.console.transcript." + std::string(entry.stableId);
+            DUCT_TRY_ASSIGN(auto rowChrome,
+                            editor_widgets::DuctRow(
+                                dguiContext, canvas,
+                                {.id = {.value = rowId},
+                                 .rect = ToDguiRect(row),
+                                 .primaryActionRect = ToDguiRect(row),
+                                 .kind = editor_widgets::DuctRowKind::Log,
+                                 .disabled = true,
+                                 .alternate = index % 2 == 1,
+                                 .alternateFillAlpha = 90,
+                                 .hoverFillAlpha = 0,
+                                 .scale = desc.uiScale}));
+            static_cast<void>(rowChrome);
             DUCT_TRY(Text(context, desc.fonts.body,
                           {.x = row.x + Scaled(context, 8.0F), .y = row.y + Scaled(context, 5.0F)},
                           ">", desc.style.accent, 11.0F));

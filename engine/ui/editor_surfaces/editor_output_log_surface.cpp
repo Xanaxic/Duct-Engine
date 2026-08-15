@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_row.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
@@ -549,8 +550,18 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
         if (row.y + row.height >= body.y && row.y <= body.y + body.height) {
             DUCT_TRY_ASSIGN(
                 auto interaction,
-                Hit(context, "editor.output_log.row." + std::string(entry.stableId), rowHeader));
-            if (interaction.pressed) {
+                editor_widgets::DuctRow(
+                    dguiContext, canvas,
+                    {.id = {.value = "editor.output_log.row." + std::string(entry.stableId)},
+                     .rect = ToDguiRect(row),
+                     .primaryActionRect = ToDguiRect(rowHeader),
+                     .kind = editor_widgets::DuctRowKind::Log,
+                     .interactionEnabled = desc.interactionEnabled,
+                     .alternate = index % 2 == 1,
+                     .alternateFillAlpha = 80,
+                     .hoverFillAlpha = 110,
+                     .scale = desc.uiScale}));
+            if (interaction.interaction.pressed) {
                 if (!entry.detail.empty() &&
                     entry.action == EditorOutputLogEntryAction::OpenSource) {
                     context.result.intents.emplace_back(
@@ -559,11 +570,6 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                     context.result.intents.emplace_back(EditorRequestOutputLogEntryActionIntent{
                         .stableId = std::string(entry.stableId), .action = entry.action});
                 }
-            }
-            if (interaction.hovered) {
-                DUCT_TRY(Fill(context, row, dgui::WithAlpha(desc.style.raisedHover, 110)));
-            } else if (index % 2 == 1) {
-                DUCT_TRY(Fill(context, row, dgui::WithAlpha(desc.style.raised, 80)));
             }
             const auto severityColor = SeverityColor(context, entry.severity);
             DUCT_TRY(Fill(context,

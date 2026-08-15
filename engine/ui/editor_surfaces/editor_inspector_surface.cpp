@@ -7,6 +7,7 @@
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_row.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
@@ -91,18 +92,23 @@ constexpr float kScrollbarWidth = 6.0F;
     return std::string(prefix) + std::to_string(key.Value()) + "." + std::to_string(part);
 }
 
-[[nodiscard]] auto HitProperty(DrawContext& context, std::string_view id, const Rect& rect,
-                               bool enabled) -> Result<PropertyInteraction> {
+[[nodiscard]] auto HitProperty(DrawContext& context, std::string_view id, const Rect& row,
+                               const Rect& action, bool enabled) -> Result<PropertyInteraction> {
     if (!context.desc.interactionEnabled || !enabled) {
         return Result<PropertyInteraction>::Ok({});
     }
-    auto hit = context.canvas.HitTarget(
-        {.id = {.value = id}, .rect = ToDguiRect(rect), .disabled = false});
+    auto hit = editor_widgets::DuctRow(
+        context.dguiContext, context.canvas,
+        {.id = {.value = id},
+         .rect = ToDguiRect(row),
+         .primaryActionRect = ToDguiRect(action),
+         .kind = editor_widgets::DuctRowKind::Property,
+         .scale = context.scale});
     if (hit.IsErr()) {
         return Result<PropertyInteraction>::Err(std::move(hit).TakeError());
     }
     return Result<PropertyInteraction>::Ok(
-        {.active = hit.Unwrap().active, .committed = hit.Unwrap().pressed});
+        {.active = hit.Unwrap().interaction.active, .committed = hit.Unwrap().interaction.pressed});
 }
 
 void AppendDiscretePropertyEdit(DrawContext& context, EditorUiKey key,
@@ -520,7 +526,11 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
         return drawn;
     }
     const std::string id = PropertyId("editor.inspector.bool.", row.key);
-    auto interaction = HitProperty(context, id, checkbox, true);
+    const Rect propertyRow{.x = section.x,
+                           .y = y,
+                           .width = section.width,
+                           .height = Scaled(context, 23.0F)};
+    auto interaction = HitProperty(context, id, propertyRow, checkbox, true);
     if (interaction.IsErr()) {
         return Result<void>::Err(std::move(interaction).TakeError());
     }
@@ -565,7 +575,11 @@ template <typename Row>
         return fieldDrawn;
     }
     const std::string id = PropertyId(idPrefix, row.key);
-    auto interaction = HitProperty(context, id, field, true);
+    const Rect propertyRow{.x = section.x,
+                           .y = y,
+                           .width = section.width,
+                           .height = Scaled(context, 23.0F)};
+    auto interaction = HitProperty(context, id, propertyRow, field, true);
     if (interaction.IsErr()) {
         return Result<void>::Err(std::move(interaction).TakeError());
     }
@@ -632,7 +646,11 @@ template <typename Row>
             continue;
         }
         const std::string id = PropertyId("editor.inspector.float3.", row.key, axis);
-        auto interaction = HitProperty(context, id, field, true);
+        const Rect propertyRow{.x = section.x,
+                               .y = y,
+                               .width = section.width,
+                               .height = Scaled(context, 23.0F)};
+        auto interaction = HitProperty(context, id, propertyRow, field, true);
         if (interaction.IsErr()) {
             return Result<void>::Err(std::move(interaction).TakeError());
         }
