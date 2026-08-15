@@ -315,6 +315,7 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
         auto productSurface,
         EditorProductSurface::Create({.project = engine.project,
                                       .consoleVisualReview = desc.consoleVisualReview,
+                                      .sceneVisualReview = desc.sceneVisualReview,
                                       .initialUiScale = desc.settings->Settings().uiScale}));
     next->productSurface.emplace(std::move(productSurface));
 

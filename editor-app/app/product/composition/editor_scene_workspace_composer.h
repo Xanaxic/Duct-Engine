@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor-app/app/product/development/editor_console_visual_review.h"
+#include "editor-app/app/product/development/editor_scene_visual_review.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
@@ -58,6 +59,7 @@ struct EditorSceneWorkspaceCompositionDesc {
     EditorAssetBrowserProjection* assetBrowser = nullptr;
     EditorOutputLogProjection* outputLog = nullptr;
     EditorConsoleVisualReview* console = nullptr;
+    EditorSceneVisualReview* sceneVisualReview = nullptr;
     EditorAssetBrowserProductState* assetBrowserState = nullptr;
     EditorSceneControlsProjection controls{};
     EditorSceneWorkspaceComposerStyle style{};

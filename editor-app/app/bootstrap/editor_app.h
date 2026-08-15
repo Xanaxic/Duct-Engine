@@ -102,6 +102,7 @@ struct EditorLaunchDesc {
     // ownership only until Ready/Failed/Aborted and never expose it to EngineContext or Workbench.
     std::shared_ptr<app::StartupTransaction> startupTransaction;
     bool consoleVisualReview = false;
+    bool sceneVisualReview = false;
     EditorSettingsSession* settings = nullptr;
 };
 

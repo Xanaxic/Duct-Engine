@@ -37,6 +37,7 @@ class EditorSettingsSession;
 struct EditorProductSurfaceCreateDesc {
     const config::Project* project = nullptr;
     bool consoleVisualReview = false;
+    bool sceneVisualReview = false;
     ui_runtime::UiUserScale initialUiScale = ui_runtime::UiUserScale::Percent100;
 };
 

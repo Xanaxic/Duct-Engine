@@ -1,4 +1,5 @@
 #include "editor-app/app/product/development/editor_console_visual_review.h"
+#include "editor-app/app/product/development/editor_scene_visual_review.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
@@ -207,6 +208,43 @@ TEST(EditorUtilityPaneIntegration, ConsoleVisualReviewOwnsFixtureInteractionsOnl
     EXPECT_TRUE(review.Apply(invalid).IsErr());
     auto afterRejectedTranscript = review.BuildTranscriptModel();
     EXPECT_EQ(review.Model(afterRejectedTranscript).activeContextId, "render");
+}
+
+TEST(EditorUtilityPaneIntegration, SceneVisualReviewOwnsFixtureInteractionsOnly) {
+    auto created = EditorSceneVisualReview::Create();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto review = std::move(created).Unwrap();
+
+    const auto initial = review.Model();
+    ASSERT_TRUE(ValidateEditorSceneHierarchyModel(initial).IsOk());
+    ASSERT_EQ(initial.activeTab, EditorSceneHierarchyTab::Scene);
+    ASSERT_GT(initial.rows.size(), 12U);
+    EXPECT_TRUE(initial.rows[6].selected);
+    EXPECT_FALSE(initial.rows[8].visible);
+
+    const std::array<EditorSceneHierarchyIntent, 5> interactions{
+        EditorSelectSceneHierarchyRowIntent{.key = initial.rows[11].key},
+        EditorSetSceneHierarchyRowExpandedIntent{.key = initial.rows[1].key, .expanded = false},
+        EditorSetSceneHierarchyRowVisibleIntent{.key = initial.rows[8].key, .visible = true},
+        EditorSetSceneHierarchyRowLockedIntent{.key = initial.rows[11].key, .locked = true},
+        EditorSetSceneHierarchyFilterIntent{.filter = "camera"},
+    };
+    ASSERT_TRUE(review.Apply(interactions).IsOk());
+
+    const auto updated = review.Model();
+    ASSERT_TRUE(ValidateEditorSceneHierarchyModel(updated).IsOk());
+    EXPECT_FALSE(updated.rows[6].selected);
+    EXPECT_TRUE(updated.rows[11].selected);
+    EXPECT_FALSE(updated.rows[1].expanded);
+    EXPECT_TRUE(updated.rows[8].visible);
+    EXPECT_TRUE(updated.rows[11].locked);
+    EXPECT_EQ(updated.filter, "camera");
+
+    const std::array<EditorSceneHierarchyIntent, 1> invalid{
+        EditorSelectSceneHierarchyRowIntent{.key = EditorUiKey{999999}},
+    };
+    EXPECT_TRUE(review.Apply(invalid).IsErr());
+    EXPECT_TRUE(review.Model().rows[11].selected);
 }
 
 } // namespace

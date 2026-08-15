@@ -68,6 +68,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/composition/editor_scene_workspace_composer.cpp
     product/development/editor_console_visual_review.h
     product/development/editor_console_visual_review.cpp
+    product/development/editor_scene_visual_review.h
+    product/development/editor_scene_visual_review.cpp
     product/projection/editor_scene_projector.h
     product/projection/editor_scene_projector.cpp
     product/projection/editor_hierarchy_projector.h

@@ -106,10 +106,16 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         return Result<void>::Ok();
     }
     case EditorPaneKind::Hierarchy: {
+        if (desc.sceneVisualReview == nullptr && desc.hierarchy == nullptr) {
+            return InvalidState<void>(
+                "Hierarchy surface requires a product projection or review fixture");
+        }
+        const auto model = desc.sceneVisualReview != nullptr ? desc.sceneVisualReview->Model()
+                                                             : desc.hierarchy->Model();
         DUCT_TRY_ASSIGN(auto surface, DrawEditorSceneHierarchy(
                                           canvas, desc.frame->Context(),
                                           {.rect = paneFrame.contentRect,
-                                           .model = desc.hierarchy->Model(),
+                                           .model = model,
                                            .fonts = {.body = desc.typography->body,
                                                      .annotation = desc.typography->annotation},
                                            .style = desc.style.hierarchy,
@@ -377,7 +383,8 @@ auto ComposeEditorSceneWorkspace(const EditorSceneWorkspaceCompositionDesc& desc
     -> Result<EditorSceneWorkspaceCompositionResult> {
     if (desc.engine == nullptr || desc.domain == nullptr || desc.frame == nullptr ||
         desc.resolvedStyle == nullptr || desc.typography == nullptr || desc.services == nullptr ||
-        desc.docking == nullptr || desc.scene == nullptr || desc.hierarchy == nullptr ||
+        desc.docking == nullptr || desc.scene == nullptr ||
+        (desc.hierarchy == nullptr && desc.sceneVisualReview == nullptr) ||
         desc.inspector == nullptr || desc.outputLog == nullptr ||
         desc.assetBrowserState == nullptr || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
         return Result<EditorSceneWorkspaceCompositionResult>::Err(

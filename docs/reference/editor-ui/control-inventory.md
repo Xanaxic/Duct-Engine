@@ -603,6 +603,11 @@ Console 的正常产品服务投影仍明确返回 `Unavailable`。开发参数
 确定性样例状态，便于审查真实 Console surface；Release 构建和无项目启动拒绝该参数。该入口不安装
 command service，也不改变产品 readiness 结论。
 
+同样，`--editor-scene-visual-review --project <path>` 只为人工验收向正式 Workspace 的 Hierarchy
+surface 提供 app-private 确定性行模型。它不写入 `SceneWorld`、项目文件或任何持久化状态；无参数和
+普通 `--project` 启动仍只投影真实 SceneWorld 数据。Release、无项目和 Project Manager preview 组合均
+明确拒绝该参数。
+
 ### 12.2 2026-08-10 自动验证证据
 
 - MSVC + Ninja 默认全目标图完成重链，随后增量复核为 no work，exit code 为 0。运行时 DLL 复制步骤仍报告

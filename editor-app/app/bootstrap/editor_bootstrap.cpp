@@ -200,6 +200,22 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
             ErrorCode::InvalidData, "Console visual review is unavailable in release editor builds",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.sceneVisualReview && desc.pmVisualPreview) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "--editor-scene-visual-review cannot be combined with --pm-visual-preview",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.sceneVisualReview && !HasProjectPath(desc)) {
+        return Result<EditorBootstrapPlan>::Err(ErrorCode::InvalidData,
+                                                "--editor-scene-visual-review requires --project",
+                                                duct::ErrorSubsystem::Editor);
+    }
+    if (desc.sceneVisualReview && desc.buildKind == EditorBuildKind::Release) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData, "Scene visual review is unavailable in release editor builds",
+            duct::ErrorSubsystem::Editor);
+    }
     if (desc.pmVisualPreviewCaptureSync && !desc.pmVisualPreview) {
         return Result<EditorBootstrapPlan>::Err(
             ErrorCode::InvalidData, "--pm-visual-preview-capture-sync requires --pm-visual-preview",
@@ -462,6 +478,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 .engineResourceRoot = desc.engineResourceRoot,
                 .startupTransaction = startupTransaction,
                 .consoleVisualReview = desc.consoleVisualReview,
+                .sceneVisualReview = desc.sceneVisualReview,
             });
             LogStartupPresentationDiagnostics(startupSession);
             if (runResult.IsErr()) {

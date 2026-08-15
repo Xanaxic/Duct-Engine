@@ -4,6 +4,7 @@
 #include "editor-app/app/product/composition/editor_product_main_menu.h"
 #include "editor-app/app/product/composition/editor_scene_workspace_composer.h"
 #include "editor-app/app/product/development/editor_console_visual_review.h"
+#include "editor-app/app/product/development/editor_scene_visual_review.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
@@ -152,6 +153,7 @@ struct ProductUiState {
     EditorAssetBrowserProductState assetBrowser{};
     EditorOutputLogUiState outputLog{};
     std::optional<EditorConsoleVisualReview> consoleVisualReview{};
+    std::optional<EditorSceneVisualReview> sceneVisualReview{};
 };
 
 struct PendingProductFrame {
@@ -805,12 +807,14 @@ struct EditorProductSurface::Impl {
         next.scene.emplace(std::move(scene));
         DUCT_TRY_ASSIGN(auto controls,
                         ProjectEditorSceneControls(desc.frame, docking.ShellState()));
-        DUCT_TRY_ASSIGN(auto hierarchy,
-                        EditorHierarchyProjection::Project({.sceneWorld = desc.engine->sceneWorld,
-                                                            .frame = desc.frame,
-                                                            .uiState = &state.hierarchy,
-                                                            .capabilities = {}}));
-        next.hierarchy.emplace(std::move(hierarchy));
+        if (!state.sceneVisualReview.has_value()) {
+            DUCT_TRY_ASSIGN(auto hierarchy, EditorHierarchyProjection::Project(
+                                                {.sceneWorld = desc.engine->sceneWorld,
+                                                 .frame = desc.frame,
+                                                 .uiState = &state.hierarchy,
+                                                 .capabilities = {}}));
+            next.hierarchy.emplace(std::move(hierarchy));
+        }
         DUCT_TRY_ASSIGN(auto inspector,
                         EditorInspectorProjection::Project({.sceneWorld = desc.engine->sceneWorld,
                                                             .reflection = desc.domain->Reflection(),
@@ -871,6 +875,10 @@ auto EditorProductSurface::Create(const EditorProductSurfaceCreateDesc& desc)
     if (desc.consoleVisualReview) {
         DUCT_TRY_ASSIGN(auto review, EditorConsoleVisualReview::Create());
         impl->state.consoleVisualReview.emplace(std::move(review));
+    }
+    if (desc.sceneVisualReview) {
+        DUCT_TRY_ASSIGN(auto review, EditorSceneVisualReview::Create());
+        impl->state.sceneVisualReview.emplace(std::move(review));
     }
     return Result<EditorProductSurface>::Ok(EditorProductSurface{std::move(impl)});
 }
@@ -1050,13 +1058,16 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                  .services = &impl_->paneServices,
                  .docking = &impl_->docking,
                  .scene = &*next.scene,
-                 .hierarchy = &*next.hierarchy,
+                 .hierarchy = next.hierarchy.has_value() ? &*next.hierarchy : nullptr,
                  .inspector = &*next.inspector,
                  .assetBrowser = next.assetBrowser.has_value() ? &*next.assetBrowser : nullptr,
                  .outputLog = &*next.outputLog,
                  .console = impl_->state.consoleVisualReview.has_value()
                                 ? &*impl_->state.consoleVisualReview
                                 : nullptr,
+                 .sceneVisualReview = impl_->state.sceneVisualReview.has_value()
+                                          ? &*impl_->state.sceneVisualReview
+                                          : nullptr,
                  .assetBrowserState = &impl_->state.assetBrowser,
                  .controls = std::move(controls),
                  .style = BuildComposerStyle(palette),
@@ -1128,9 +1139,16 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         DUCT_TRY(
             DispatchEditorSceneViewportIntents(next.viewport, composition.viewportIntents, {}));
         if (!composition.hierarchyIntents.empty()) {
-            DUCT_TRY(DispatchEditorHierarchyIntents(
-                next.hierarchy, *pending.hierarchy, composition.hierarchyIntents,
-                *desc.engine->sceneWorld, desc.domain->EditContext()));
+            if (next.sceneVisualReview.has_value()) {
+                DUCT_TRY(next.sceneVisualReview->Apply(composition.hierarchyIntents));
+            } else {
+                if (!pending.hierarchy.has_value()) {
+                    return InvalidState<void>("Hierarchy intents lost their product projection");
+                }
+                DUCT_TRY(DispatchEditorHierarchyIntents(
+                    next.hierarchy, *pending.hierarchy, composition.hierarchyIntents,
+                    *desc.engine->sceneWorld, desc.domain->EditContext()));
+            }
         }
         if (!composition.inspectorIntents.empty()) {
             DUCT_TRY(impl_->inspectorDispatcher.Dispatch(
