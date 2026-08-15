@@ -180,13 +180,6 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                                                  "Asset Browser menu is invalid",
                                                  ErrorSubsystem::Editor);
                     }
-                    const bool anyCreate = capabilities.createFolder ||
-                                           capabilities.createMaterial || capabilities.createPrefab;
-                    if (typed.menu == EditorAssetBrowserMenu::Add && !anyCreate) {
-                        return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Asset creation is unavailable",
-                                                 ErrorSubsystem::Editor);
-                    }
                     next.surface.openMenu = typed.menu;
                 } else if constexpr (std::is_same_v<T, EditorRequestAssetBrowserActionIntent>) {
                     if (!ActionEnabled(typed.action, capabilities)) {

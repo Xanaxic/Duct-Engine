@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
-#include <variant>
 
 namespace duct::editor_widgets {
 
@@ -137,21 +136,9 @@ struct ResolvedSearchStyle {
                                  "DuctSearchField requires a writable buffer",
                                  ErrorSubsystem::Editor);
     }
-    if (const auto* role = std::get_if<ui_theme::UiFontRole>(&desc.font)) {
-        if (static_cast<std::size_t>(*role) >= ui_theme::kUiFontRoleCount) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctSearchField font role is out of range",
-                                     ErrorSubsystem::Editor);
-        }
-    } else if (const auto* binding = std::get_if<ui_theme::UiFontBinding>(&desc.font)) {
-        if (!binding->handle.IsValid() || !std::isfinite(binding->sizePx) ||
-            binding->sizePx <= 0.0F) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctSearchField font binding is invalid",
-                                     ErrorSubsystem::Editor);
-        }
-    } else {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctSearchField font source is invalid",
+    if (static_cast<std::size_t>(desc.font) >= ui_theme::kUiFontRoleCount) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctSearchField font role is out of range",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -161,15 +148,6 @@ struct ResolvedSearchStyle {
                                 ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
     DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
     return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
-}
-
-[[nodiscard]] auto ResolveFont(const dgui::DguiContext& context,
-                               const dgui::DguiTextInputFontSource& source)
-    -> Result<ui_theme::UiFontBinding> {
-    if (const auto* role = std::get_if<ui_theme::UiFontRole>(&source)) {
-        return ui_theme::TryFont(*context.Ui()->theme, *role);
-    }
-    return Result<ui_theme::UiFontBinding>::Ok(*std::get_if<ui_theme::UiFontBinding>(&source));
 }
 
 [[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context, const DuctSearchFieldDesc& desc)
@@ -182,7 +160,7 @@ struct ResolvedSearchStyle {
     }
     const SearchRecipe recipe = RecipeFor(desc.kind);
     DUCT_TRY(detail::ValidateIconRole(context, recipe.icon, "DuctSearchField"));
-    DUCT_TRY_ASSIGN(auto font, ResolveFont(context, desc.font));
+    DUCT_TRY_ASSIGN(auto font, ui_theme::TryFont(*context.Ui()->theme, desc.font));
     DUCT_TRY_ASSIGN(auto inset,
                     ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceInset));
     DUCT_TRY_ASSIGN(auto search,

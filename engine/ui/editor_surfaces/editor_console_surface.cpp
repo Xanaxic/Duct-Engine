@@ -381,7 +381,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                            .kind = editor_widgets::DuctSearchFieldKind::WorkTray,
                                            .placeholder = "Search console...",
                                            .value = &searchValue,
-                                           .font = desc.fonts.body,
+                                           .font = ui_theme::UiFontRole::Body,
                                            .scale = desc.uiScale}));
     if (desc.interactionEnabled && searchField.input.edited && searchValue != desc.model.search) {
         context.result.intents.emplace_back(

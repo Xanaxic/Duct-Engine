@@ -218,7 +218,7 @@ constexpr std::array kSeverityControls{
                                      .kind = editor_widgets::DuctSearchFieldKind::WorkTray,
                                      .placeholder = "Search logs...",
                                      .value = &search,
-                                     .font = context.desc.fonts.body,
+                                     .font = ui_theme::UiFontRole::Body,
                                      .scale = context.desc.uiScale}));
     if (context.desc.interactionEnabled && field.input.edited &&
         search != context.desc.model.search) {

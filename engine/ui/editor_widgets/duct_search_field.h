@@ -4,6 +4,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_id.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
 #include <string>
@@ -26,7 +27,7 @@ struct DuctSearchFieldDesc {
     std::string* value = nullptr;
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
-    dgui::DguiTextInputFontSource font = ui_theme::UiFontRole::Ui;
+    ui_theme::UiFontRole font = ui_theme::UiFontRole::Ui;
     float scale = 1.0F;
 };
 

@@ -254,7 +254,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
          .kind = editor_widgets::DuctSearchFieldKind::Hierarchy,
          .placeholder = kSearchHints[TabIndex(context.desc.model.activeTab)],
          .value = &filter,
-         .font = context.desc.fonts.body,
+         .font = ui_theme::UiFontRole::Body,
          .scale = context.scale});
     if (field.IsErr()) {
         return Result<void>::Err(std::move(field).TakeError());

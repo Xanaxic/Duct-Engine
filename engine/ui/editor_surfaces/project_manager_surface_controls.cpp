@@ -217,7 +217,7 @@ auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context, c
          .placeholder = hint == nullptr ? std::string_view{} : std::string_view{hint},
          .buffer = buffer,
          .bufferSize = bufferSize,
-         .font = context.fonts.ui,
+         .font = ui_theme::UiFontRole::Ui,
          .scale = context.uiScale});
     if (field.IsErr()) {
         return Result<void>::Err(std::move(field).TakeError());

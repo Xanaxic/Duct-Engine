@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
@@ -52,6 +53,8 @@ constexpr float kToolbarHeight = 29.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
 constexpr float kScrollbarWidth = 11.0F;
+constexpr std::string_view kAddMenuPopupId = "editor.asset_browser.add.popup";
+constexpr float kCommandMenuHorizontalBudget = 32.0F;
 
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::DguiVec2 {
     return {.x = rect.x, .y = rect.y};
@@ -337,13 +340,60 @@ constexpr float kScrollbarWidth = 11.0F;
                                      .kind = editor_widgets::DuctSearchFieldKind::AssetBrowser,
                                      .placeholder = "Search assets...",
                                      .value = &searchValue,
-                                     .font = context.desc.fonts.body,
+                                     .font = ui_theme::UiFontRole::Body,
                                      .scale = context.scale}));
     if (context.desc.interactionEnabled && field.input.edited &&
         searchValue != context.desc.model.search) {
         context.result.intents.emplace_back(
             EditorSetAssetBrowserSearchIntent{.search = std::move(searchValue)});
     }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawAddMenu(DrawContext& context, const Rect& trigger) -> Result<void> {
+    constexpr std::array<std::string_view, 3> kLabels{"New Folder", "New Material", "New Prefab"};
+    constexpr std::array<EditorAssetBrowserAction, 3> kActions{
+        EditorAssetBrowserAction::NewFolder,
+        EditorAssetBrowserAction::NewMaterial,
+        EditorAssetBrowserAction::NewPrefab,
+    };
+    const std::array enabled{context.desc.capabilities.createFolder,
+                             context.desc.capabilities.createMaterial,
+                             context.desc.capabilities.createPrefab};
+
+    float widestLabel = 0.0F;
+    for (const std::string_view label : kLabels) {
+        DUCT_TRY_ASSIGN(auto labelSize, dgui::MeasureText(context.dguiContext, label.data(),
+                                                          ui_theme::UiFontRole::PanelTitle));
+        widestLabel = std::max(widestLabel, labelSize.x);
+    }
+    const float menuWidth = std::ceil(widestLabel + kCommandMenuHorizontalBudget * context.scale);
+    DUCT_TRY(dgui::SetNextWindowPosition(context.dguiContext,
+                                         {.x = trigger.x, .y = trigger.y + trigger.height}));
+    DUCT_TRY(dgui::SetNextWindowSize(context.dguiContext, {.x = menuWidth, .y = 0.0F}));
+    DUCT_TRY_ASSIGN(auto popupStyle,
+                    dgui::DguiStyleScope::Begin(
+                        context.dguiContext, {.preset = dgui::DguiStylePreset::CommandMenuPopup}));
+    DUCT_TRY_ASSIGN(auto popup,
+                    dgui::DguiPopupScope::Begin(
+                        context.dguiContext,
+                        {.stableId = kAddMenuPopupId, .noMove = true, .autoResize = true}));
+    if (popup.IsVisible()) {
+        for (std::size_t index = 0; index < kLabels.size(); ++index) {
+            DUCT_TRY_ASSIGN(
+                auto item,
+                dgui::MenuItem(context.dguiContext,
+                               {.label = kLabels[index],
+                                .fontRole = ui_theme::UiFontRole::PanelTitle,
+                                .disabled = !enabled[index] || !context.desc.interactionEnabled}));
+            if (item.activated) {
+                context.result.intents.emplace_back(
+                    EditorRequestAssetBrowserActionIntent{.action = kActions[index]});
+            }
+        }
+        DUCT_TRY(popup.End());
+    }
+    DUCT_TRY(popupStyle.End());
     return Result<void>::Ok();
 }
 
@@ -364,26 +414,29 @@ constexpr float kScrollbarWidth = 11.0F;
     const float buttonHeight = Scaled(context, 24.0F);
     const float y = toolbar.y + Scaled(context, 3.0F);
     float x = toolbar.x + Scaled(context, 6.0F);
-    const bool addOpen = context.desc.uiState.openMenu == EditorAssetBrowserMenu::Add;
     const bool addEnabled = context.desc.capabilities.createFolder ||
                             context.desc.capabilities.createMaterial ||
                             context.desc.capabilities.createPrefab;
+    DUCT_TRY_ASSIGN(const bool addOpen, dgui::IsPopupOpen(context.dguiContext, kAddMenuPopupId));
+    const Rect addTrigger{x, y, Scaled(context, controls.compact ? 28.0F : 57.0F), buttonHeight};
     Result<bool> add = controls.compact
-                           ? DrawIconToggle(context, "editor.asset_browser.add",
-                                            {x, y, Scaled(context, 28.0F), buttonHeight},
+                           ? DrawIconToggle(context, "editor.asset_browser.add", addTrigger,
                                             ui_theme::EditorIconRole::EditorAssetAdd, addOpen,
                                             kUtilityAction, addEnabled)
-                           : DrawCommandButton(context, "editor.asset_browser.add",
-                                               {x, y, Scaled(context, 57.0F), buttonHeight},
+                           : DrawCommandButton(context, "editor.asset_browser.add", addTrigger,
                                                ui_theme::EditorIconRole::EditorAssetAdd, "Add",
                                                true, kUtilityAction, addEnabled);
     if (add.IsErr()) {
         return Result<void>::Err(std::move(add).TakeError());
     }
-    if (add.Unwrap()) {
-        context.result.intents.emplace_back(EditorSetAssetBrowserOpenMenuIntent{
-            .menu = addOpen ? EditorAssetBrowserMenu::None : EditorAssetBrowserMenu::Add});
+    if (add.Unwrap() && !addOpen) {
+        if (context.desc.uiState.openMenu != EditorAssetBrowserMenu::None) {
+            context.result.intents.emplace_back(
+                EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::None});
+        }
+        DUCT_TRY(dgui::OpenPopup(context.dguiContext, kAddMenuPopupId));
     }
+    DUCT_TRY(DrawAddMenu(context, addTrigger));
     x += Scaled(context, controls.compact ? 32.0F : 61.0F);
     Result<bool> import =
         controls.compact
@@ -924,45 +977,6 @@ constexpr float kScrollbarWidth = 11.0F;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawAddMenu(DrawContext& context, const Rect& surface) -> Result<void> {
-    constexpr std::array<std::string_view, 3> kLabels{"New Folder", "New Material", "New Prefab"};
-    constexpr std::array<EditorAssetBrowserAction, 3> kActions{
-        EditorAssetBrowserAction::NewFolder,
-        EditorAssetBrowserAction::NewMaterial,
-        EditorAssetBrowserAction::NewPrefab,
-    };
-    const std::array enabled{context.desc.capabilities.createFolder,
-                             context.desc.capabilities.createMaterial,
-                             context.desc.capabilities.createPrefab};
-    const Rect menu{surface.x + Scaled(context, 6.0F), surface.y + Scaled(context, 31.0F),
-                    Scaled(context, 154.0F), Scaled(context, 82.0F)};
-    DUCT_TRY(Fill(context, menu, context.desc.style.popup, Scaled(context, 2.0F)));
-    DUCT_TRY(Stroke(context, menu, context.desc.style.borderStrong, Scaled(context, 2.0F),
-                    context.scale));
-    for (std::size_t index = 0; index < kLabels.size(); ++index) {
-        const Rect item{menu.x + Scaled(context, 3.0F),
-                        menu.y + Scaled(context, 3.0F + static_cast<float>(index) * 25.0F),
-                        menu.width - Scaled(context, 6.0F), Scaled(context, 24.0F)};
-        const std::string id = "editor.asset_browser.add_menu." + std::to_string(index);
-        DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, item, !enabled[index]));
-        if (interaction.hovered && enabled[index]) {
-            DUCT_TRY(Fill(context, item, context.desc.style.raisedHover, context.scale));
-        }
-        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, item, kLabels[index],
-                                    enabled[index]
-                                        ? context.desc.style.textSecondary
-                                        : dgui::WithAlpha(context.desc.style.textMuted, 96),
-                                    8.0F, kFontBody));
-        if (interaction.clicked) {
-            context.result.intents.emplace_back(
-                EditorRequestAssetBrowserActionIntent{.action = kActions[index]});
-            context.result.intents.emplace_back(
-                EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::None});
-        }
-    }
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto DrawFilterMenu(DrawContext& context, const Rect& toolbar) -> Result<void> {
     DUCT_TRY_ASSIGN(auto controls,
                     ComputeEditorAssetBrowserToolbarLayout(ToDguiRect(toolbar), context.scale));
@@ -1003,13 +1017,10 @@ constexpr float kScrollbarWidth = 11.0F;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawMenus(DrawContext& context, const Rect& surface, const Rect& toolbar)
-    -> Result<void> {
+[[nodiscard]] auto DrawMenus(DrawContext& context, const Rect& toolbar) -> Result<void> {
     switch (context.desc.uiState.openMenu) {
     case EditorAssetBrowserMenu::None:
         return Result<void>::Ok();
-    case EditorAssetBrowserMenu::Add:
-        return DrawAddMenu(context, surface);
     case EditorAssetBrowserMenu::Filter:
         return DrawFilterMenu(context, toolbar);
     }
@@ -1103,7 +1114,7 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
     DUCT_TRY(editor_widgets::DrawDuctHeaderDropShadow(
         context.dguiContext, context.canvas,
         {.headerRect = ToDguiRect(toolbar), .scale = context.scale}));
-    DUCT_TRY(DrawMenus(context, surface, toolbar));
+    DUCT_TRY(DrawMenus(context, toolbar));
     return Result<EditorAssetBrowserResult>::Ok(std::move(context.result));
 }
 

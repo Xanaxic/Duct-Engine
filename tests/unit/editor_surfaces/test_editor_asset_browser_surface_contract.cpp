@@ -109,10 +109,12 @@ struct AssetBrowserFixture {
     }
 };
 
-[[nodiscard]] auto DrawAssetBrowser(
-    duct::dgui::DguiRuntime& runtime, AssetBrowserFixture& fixture,
-    duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 400.0F}},
-    float uiScale = 1.0F)
+[[nodiscard]] auto
+DrawAssetBrowser(duct::dgui::DguiRuntime& runtime, AssetBrowserFixture& fixture,
+                 duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F},
+                                              .max = {.x = 1000.0F, .y = 400.0F}},
+                 float uiScale = 1.0F, const duct::editor::EditorAssetBrowserUiState& uiState = {},
+                 const duct::editor::EditorAssetBrowserCapabilities& capabilities = {})
     -> duct::Result<duct::editor::EditorAssetBrowserResult> {
     duct::dgui::test::ImGuiWindowScope window{"asset-browser", 1024.0F, 420.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -132,41 +134,42 @@ struct AssetBrowserFixture {
         return duct::Result<duct::editor::EditorAssetBrowserResult>::Err(
             std::move(input).TakeError());
     }
-    auto result = duct::editor::DrawEditorAssetBrowser(
-        canvas, frame.Context(),
-        {.rect = rect,
-         .model = {.folders = kFolders,
-                   .assets = kAssets,
-                   .currentFolderId = "content",
-                   .selectedAssetId = "mesh.pipe"},
-         .fonts = fixture.fonts,
-         .style = {.canvas = 0xFF141414U,
-                   .browser = 0xFF181818U,
-                   .toolbar = 0xFF202020U,
-                   .raised = 0xFF222222U,
-                   .raisedHover = 0xFF2A2A2AU,
-                   .control = 0xFF101010U,
-                   .inset = 0xFF0C0C0CU,
-                   .thumbnail = 0xFF080808U,
-                   .popup = 0xFF242424U,
-                   .border = 0xFF303030U,
-                   .borderStrong = 0xFF484848U,
-                   .divider = 0xFF282828U,
-                   .text = 0xFFFFFFFFU,
-                   .textSecondary = 0xFFB0B0B0U,
-                   .textMuted = 0xFF707070U,
-                   .accent = 0xFF0080FFU,
-                   .accentHigh = 0xFF2090FFU,
-                   .surfaceSelected = 0xFF3F3833U,
-                   .folder = 0xFF49A4C9U,
-                   .meshStrip = 0xFFC08050U,
-                   .prefabStrip = 0xFFA0A050U,
-                   .materialBase = 0xFF181818U,
-                   .materialMid = 0xFF383838U,
-                   .materialHighlight = 0xFF707070U,
-                   .textureNeutral = 0xFF403830U},
-         .input = input.Unwrap(),
-         .uiScale = uiScale});
+    auto result = duct::editor::DrawEditorAssetBrowser(canvas, frame.Context(),
+                                                       {.rect = rect,
+                                                        .model = {.folders = kFolders,
+                                                                  .assets = kAssets,
+                                                                  .currentFolderId = "content",
+                                                                  .selectedAssetId = "mesh.pipe"},
+                                                        .uiState = uiState,
+                                                        .fonts = fixture.fonts,
+                                                        .style = {.canvas = 0xFF141414U,
+                                                                  .browser = 0xFF181818U,
+                                                                  .toolbar = 0xFF202020U,
+                                                                  .raised = 0xFF222222U,
+                                                                  .raisedHover = 0xFF2A2A2AU,
+                                                                  .control = 0xFF101010U,
+                                                                  .inset = 0xFF0C0C0CU,
+                                                                  .thumbnail = 0xFF080808U,
+                                                                  .popup = 0xFF242424U,
+                                                                  .border = 0xFF303030U,
+                                                                  .borderStrong = 0xFF484848U,
+                                                                  .divider = 0xFF282828U,
+                                                                  .text = 0xFFFFFFFFU,
+                                                                  .textSecondary = 0xFFB0B0B0U,
+                                                                  .textMuted = 0xFF707070U,
+                                                                  .accent = 0xFF0080FFU,
+                                                                  .accentHigh = 0xFF2090FFU,
+                                                                  .surfaceSelected = 0xFF3F3833U,
+                                                                  .folder = 0xFF49A4C9U,
+                                                                  .meshStrip = 0xFFC08050U,
+                                                                  .prefabStrip = 0xFFA0A050U,
+                                                                  .materialBase = 0xFF181818U,
+                                                                  .materialMid = 0xFF383838U,
+                                                                  .materialHighlight = 0xFF707070U,
+                                                                  .textureNeutral = 0xFF403830U},
+                                                        .capabilities = capabilities,
+                                                        .input = input.Unwrap(),
+                                                        .uiScale = uiScale});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -176,6 +179,37 @@ struct AssetBrowserFixture {
             std::move(ended).TakeError());
     }
     return result;
+}
+
+[[nodiscard]] auto FindOpenPopup() noexcept -> const ImGuiWindow* {
+    if (GImGui == nullptr) {
+        return nullptr;
+    }
+    for (const ImGuiWindow* window : GImGui->Windows) {
+        if ((window->Flags & ImGuiWindowFlags_Popup) != 0) {
+            return window;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto AddMenuPopupOpen() noexcept -> bool {
+    return GImGui != nullptr && GImGui->OpenPopupStack.Size > 0;
+}
+
+[[nodiscard]] auto OpenAddCommandMenu(duct::dgui::DguiRuntime& runtime,
+                                      AssetBrowserFixture& fixture) -> bool {
+    if (DrawAssetBrowser(runtime, fixture).IsErr()) {
+        return false;
+    }
+    duct::dgui::test::QueueMousePosition(44.0F, 25.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    if (!DrawAssetBrowser(runtime, fixture).IsOk()) {
+        return false;
+    }
+    duct::dgui::test::QueueMousePosition(44.0F, 25.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    return DrawAssetBrowser(runtime, fixture).IsOk();
 }
 
 } // namespace
@@ -189,7 +223,7 @@ TEST(EditorAssetBrowserSurfaceContract, StoresOwningTypedIntents) {
                 EditorNavigateAssetBrowserFolderIntent{.stableId = "meshes"},
                 EditorSetAssetBrowserSearchIntent{.search = "pipe"},
                 EditorSelectAssetBrowserAssetIntent{.stableId = "mesh.pipe"},
-                EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::Add},
+                EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::Filter},
             },
     };
 
@@ -247,6 +281,117 @@ TEST(EditorAssetBrowserSurfaceInteraction, ReturnsStableFolderNavigationIntent) 
         std::get_if<EditorNavigateAssetBrowserFolderIntent>(&released.Unwrap().intents.front());
     ASSERT_NE(folder, nullptr);
     EXPECT_EQ(folder->stableId, "content");
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerOpensCommandMenuPopupWithoutIntents) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+
+    ASSERT_TRUE(OpenAddCommandMenu(runtime, fixture));
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr) << "Add trigger should open the command menu popup";
+    EXPECT_GT(popup->DC.CursorMaxPos.y, popup->DC.CursorStartPos.y);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerToggleClosesOpenPopupWithoutReopening) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+
+    ASSERT_TRUE(OpenAddCommandMenu(runtime, fixture));
+    ASSERT_TRUE(AddMenuPopupOpen())
+        << "Add command menu popup should be open after the trigger click";
+
+    dgui::test::QueueMousePosition(44.0F, 25.0F);
+    dgui::test::QueuePrimaryMouseButton(true);
+    auto pressed = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+
+    dgui::test::QueueMousePosition(44.0F, 25.0F);
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto released = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+
+    EXPECT_FALSE(AddMenuPopupOpen()) << "trigger toggle must close the menu, not reopen it";
+    auto settled = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(settled.IsOk()) << settled.GetError().Message();
+    EXPECT_FALSE(AddMenuPopupOpen());
+    EXPECT_TRUE(settled.Unwrap().intents.empty());
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, AddMenuCommandCommitsTypedActionIntentOnce) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+
+    ASSERT_TRUE(OpenAddCommandMenu(runtime, fixture));
+    auto stabilized = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(stabilized.IsOk()) << stabilized.GetError().Message();
+    EXPECT_TRUE(stabilized.Unwrap().intents.empty());
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr) << "command menu popup must stay open after the opening frame";
+    const float firstRowX = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float firstRowY =
+        popup->DC.CursorStartPos.y + (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) / 6.0F;
+
+    dgui::test::QueueMousePosition(firstRowX, firstRowY);
+    dgui::test::QueuePrimaryMouseButton(true);
+    auto pressed = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+    EXPECT_TRUE(pressed.Unwrap().intents.empty()) << "press alone must not commit";
+
+    dgui::test::QueueMousePosition(firstRowX, firstRowY);
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto committed = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+    ASSERT_EQ(committed.Unwrap().intents.size(), 1U)
+        << "click=(" << firstRowX << ", " << firstRowY << "), popup work=[" << popup->WorkRect.Min.x
+        << ", " << popup->WorkRect.Min.y << "]-[" << popup->WorkRect.Max.x << ", "
+        << popup->WorkRect.Max.y << "], cursor y=[" << popup->DC.CursorStartPos.y << ", "
+        << popup->DC.CursorMaxPos.y << "]";
+    const auto* action =
+        std::get_if<EditorRequestAssetBrowserActionIntent>(&committed.Unwrap().intents.front());
+    ASSERT_NE(action, nullptr) << "Add menu must commit a typed action intent";
+    EXPECT_EQ(action->action, EditorAssetBrowserAction::NewFolder);
+
+    auto following = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(following.IsOk()) << following.GetError().Message();
+    EXPECT_TRUE(following.Unwrap().intents.empty()) << "commit must fire exactly once";
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerClosesFilterMenuBeforeOpeningPopup) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    EditorAssetBrowserUiState filterOpen;
+    filterOpen.openMenu = EditorAssetBrowserMenu::Filter;
+
+    ASSERT_TRUE(
+        DrawAssetBrowser(runtime, fixture,
+                         {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 400.0F}},
+                         1.0F, filterOpen)
+            .IsOk());
+    dgui::test::QueueMousePosition(44.0F, 25.0F);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(
+        DrawAssetBrowser(runtime, fixture,
+                         {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 400.0F}},
+                         1.0F, filterOpen)
+            .IsOk());
+    dgui::test::QueueMousePosition(44.0F, 25.0F);
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto released = DrawAssetBrowser(
+        runtime, fixture, {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 400.0F}},
+        1.0F, filterOpen);
+
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+    ASSERT_EQ(released.Unwrap().intents.size(), 1U);
+    const auto* menu =
+        std::get_if<EditorSetAssetBrowserOpenMenuIntent>(&released.Unwrap().intents.front());
+    ASSERT_NE(menu, nullptr);
+    EXPECT_EQ(menu->menu, EditorAssetBrowserMenu::None);
+    EXPECT_NE(FindOpenPopup(), nullptr) << "Add popup must be open on the same frame";
 }
 
 } // namespace duct::editor::test

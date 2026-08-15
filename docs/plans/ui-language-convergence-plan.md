@@ -130,7 +130,7 @@ UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 
 | PanelHeader | `DuctPanelHeader`（§2.1）；Inspector / Material / Animation / Profiler 已迁。Hierarchy 头、Console/Asset 顶栏、Work Tray strip 不是 PanelHeader | 底板 + 标题；Inspector 另有 more 图标 |
 | Toolbar | Asset 29px 条；Console/Output 工具条；Global / Context toolbar；`DuctToolbar` 生产调用 = 0 | 零 |
 | Search | `DuctSearchField`（§2.1）；Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。Console 命令行不是 SearchField。`dgui::SearchBox` 无产品消费者 | Hierarchy / Asset / PM / Work Tray 标准 search chrome |
-| Command Menu | Editor `Window` 已走目录 recipe；Asset Add 仍手绘 | 部分 |
+| Command Menu | Editor `Window` 已走目录 recipe；Asset Add 已迁入同一文法（2026-08-15） | 一份文法 |
 | Scrollbar | Console / Output Log / Inspector 各一份 `DrawScrollbar` | 零 |
 | Relief | `duct_raised_surface` 硬编码 delta；多份 `DrawInsetSurface`；Inspector section header 渐变；`duct_pane_surface` | 零 |
 
@@ -465,6 +465,12 @@ Canvas surface 里的局部 `struct Interaction` 留给 UL-10/11，不在本批�
 Surface-facing API 必须是合同 §2.1（`DuctSelect` 形状）。
 目录还没有完整视觉条目的家族：默认像素不变；要改外观先问。
 
+### 状态（2026-08-15）
+
+UL-4 全部提交结案：Select / SearchField / PanelHeader / Button（2026-08-14）、Toolbar（2026-08-14）、
+Command Menu（Asset Add 迁入，2026-08-15，见提交 5 状态节）。UL-4 关闭，下一批 UL-6（UL-5 已于
+2026-08-13/14 先行完成并锁定视觉）。
+
 ### 状态（2026-08-14）
 
 用户在 UL-3 视觉确认后先做了 UL-5，再回来做 UL-4。Select / SearchField / PanelHeader 已结案。本提交只做 Button。
@@ -610,6 +616,26 @@ Global / Context toolbar 里的标准工具项（Debug Configuration / Settings 
 
 Command Menu：Editor `Window` 已有目录 recipe。Asset Add 手绘菜单迁入同一文法。
 Asset Filter 仍是独立目录条目，不是 Command Menu，也不是 Select。
+
+### 状态（2026-08-15）
+
+Toolbar 已提交（2026-08-14，`40dc95ec`）。Command Menu 独立提交已结案（2026-08-15）：
+
+- Asset Add 菜单从 `editor_asset_browser_surface.cpp` 手绘 Fill/Stroke/Hit 行迁入 DGUI
+  命令菜单文法（`DguiStylePreset::CommandMenuPopup` + `DguiPopupScope` + `dgui::MenuItem`，
+  与 Editor `Window` 菜单同一目录视觉合同：PanelTitle 12px、行高 24、SurfaceChrome、
+  按最长命令紧凑求宽）；开合状态由 native popup 拥有，trigger selected 态读 `IsPopupOpen`。
+- `EditorAssetBrowserMenu` 枚举删除 `Add` 值：产品 `openMenu` 状态机只保留 Filter；
+  dispatcher 的 Add 菜单 capability 前置检查随之删除（菜单项 disabled 态与
+  `EditorRequestAssetBrowserActionIntent` 的 `ActionEnabled` 校验仍在）。
+- Asset Filter 未混入：仍是目录“命令型 Filter”独立条目，手绘 popup 保留；Add 打开时
+  显式提交 `SetOpenMenu{None}` 关闭 Filter，维持互斥。
+- 单测：Add trigger 打开 popup 无 intent、菜单命令恰好提交一次 typed action intent、
+  Add 打开时关闭 Filter 菜单。
+
+视觉抽查待用户执行（100/125/150%）：Add 菜单现为目录命令菜单视觉（紧凑求宽、
+SurfaceChrome 底、24 行高），不再是旧手绘 154px 宽 popup 色 shell——这是本批目标视觉，
+依据目录“Editor 命令菜单”既有裁定，非像素不变迁移。
 
 ### Done（每个提交）
 

@@ -3,7 +3,7 @@
 > Status: **approved**
 > Owner: user
 > Date: 2026-08-13
-> Amended: 2026-08-14（Select 展示字段裁定；SearchField / PanelHeader / Button 结案）
+> Amended: 2026-08-14（Select 展示字段裁定；SearchField / PanelHeader / Button 结案）；2026-08-15（Command Menu：Asset Add 迁入目录文法）
 > Baseline: `codex/editor-ui-preview@cdbd655b`
 > Visual rulings: [`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md)
 >
@@ -354,7 +354,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | 标准 Toolbar | `DuctToolbar` + `DuctToolbarItem` canvas recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项已迁。Debug Configuration / Settings / workspace Tab / Command Menu 不属于本族 |
 | Tab 视觉核心 | `editor_widgets::DuctTab`；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、`DuctWorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除。Dock tab 冻结 |
 | 普通 Row chrome | 一个 shared canvas row foundation | Hierarchy / Inspector / Console / DenseRow |
-| Command Menu | 目录已裁定的命令菜单 recipe | Editor `Window` 菜单已走目录；Asset Add 仍手绘 |
+| Command Menu | 目录已裁定的命令菜单 recipe | Editor `Window` 菜单与 Asset Add 均已走目录文法（2026-08-15） |
 | Scrollbar | 一个标准 recipe | Console / Output Log / Inspector 各一份。theme 已有 `Scrollbar*` role |
 | Raised / Inset relief | 批准的少量 recipe | `duct_raised_surface` / 多份 `DrawInsetSurface` / Inspector header / `duct_pane_surface` |
 | Chrome 基础 | 共享 button / title / inset，不是万能 Chrome | 4 个 chrome 文件 + `editor_product_surface` 手绘标题栏 |
@@ -406,7 +406,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 | Toolbar | `DuctToolbar` + `DuctToolbarItem` canvas recipe | §2.1 | 工具项几何、hover/selected、组内间距 | Asset / Console·Output / Global·Context 保持目录或既有像素 | 不是 PanelHeader，不是万能 Button；不收 Debug Configuration / Settings / workspace Tab / Command Menu | Asset/Console 工具条视觉已部分登记 |
 | Tab | `DuctTab`（`duct_tab.h`） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者。目录补齐前 Basic 保持现有区域像素（无 icon = Hierarchy，有 icon = Work Tray） | Mega Tab；Dock tab | Tab Group Drag 已裁定；Tab 本体待补 |
 | Row | `editor_widgets` row chrome | §2.1 | height、padding、hover/selected、icon/text、action、indent base | TreeRow / PropertyRow / DenseRow / LogRow 是语义包装 | UniversalRow；Inspector 业务行控件 | 待补 |
-| Command Menu | 目录已裁定的命令菜单 recipe | 已有 Editor `Window` 消费者 | popup shell、行高、hover、勾选槽、分隔线 | Asset Add 迁入同一文法；Filter 仍是独立目录条目 | 不得做成 Select | 已裁定 Editor 命令菜单 |
+| Command Menu | 目录已裁定的命令菜单 recipe | 已有 Editor `Window` 与 Asset Add 消费者 | popup shell、行高、hover、勾选槽、分隔线 | Asset Add 已迁入同一文法；Filter 仍是独立目录条目 | 不得做成 Select | 已裁定 Editor 命令菜单 |
 | Scrollbar | 一个 `editor_widgets` recipe | §2.1 | gutter、thumb、hover | 默认保持现有非 overlay 视觉 | 不得做通用 overlay scrollbar 框架 | 待补；theme 已有 `Scrollbar*` |
 | Relief | `duct_raised_surface` + 批准的 inset | recipe 内部常量 | 少量 inset/raised | Inspector section relief 专用 | Elevation 0–24、effect graph | 部分已在 CODEBASE_REALITY 写死 |
 
