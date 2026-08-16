@@ -65,6 +65,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   capture-sync 可额外携带 typed `--pm-visual-preview-target <id>`；route 从同帧 chrome hit-test
   provider 或 DGUI semantic probe 取得 logical rect，RenderPath 只在该 UI frame 成功 Present 后输出
   app-private target record。target 不兼容 scenario、缺 capture-sync 或 geometry kind 不匹配均显式失败。
+- Workspace Editor 的 `--editor-console-visual-review`、`--editor-scene-visual-review` 与
+  `--editor-asset-browser-visual-review` 是可组合的 app-private development fixtures；三者均要求
+  `--project`，Release 与 Project Manager preview 明确拒绝。Asset Browser fixture 在正式 Workspace
+  composition 中提供足量目录、资产与独立 UI state，使 source/content 两处真实 overflow；其 typed
+  intents 只提交给 fixture owner，Import/Create 等 IO capabilities 保持 fail-closed。未启用 fixture 时
+  Asset Browser 仍只消费真实项目 `Content` 扫描与正式 dispatcher。
 - 正式 Editor 的 `EditorProductUiHost` 实现 typed managed-window platform bridge；
   `EditorWindowHostRuntime` 为每个 Workspace/Tool host 独立配置 Duct custom chrome、提交 hit-test，并把
   Workspace close 映射为 return transaction、Tool close 映射为 hide transaction。状态迁移提交前 host 不得
@@ -200,7 +206,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
     chrome target 还必须通过
     `WM_NCHITTEST` 返回产品实际提交的 region（minimize/close 为 client-owned，maximize 为
     `HTMAXBUTTON`），禁止回退到 manifest 手写坐标。只在特定窗口状态真实存在的 DGUI target 必须由
-    manifest 显式限定 `windowStates`；不存在的 target 不得用固定坐标伪造覆盖。
+  manifest 显式限定 `windowStates`；不存在的 target 不得用固定坐标伪造覆盖。
 12. Project Manager scan worker 不得持有 product session、controller、`EngineContext` 或 frame-local
     borrow；取消只通过 worker-owned atomic flag 协作。关闭 route 时必须请求取消，JobSystem shutdown
     负责 drain 已接收的 worker，任何取消或过期 generation 都不得提交 ProjectIndex draft。

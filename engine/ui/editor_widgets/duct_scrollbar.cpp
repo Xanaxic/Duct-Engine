@@ -62,6 +62,7 @@ struct ScrollbarColors {
     case DuctScrollbarKind::WorkTray:
     case DuctScrollbarKind::Inspector:
     case DuctScrollbarKind::Hierarchy:
+    case DuctScrollbarKind::AssetBrowser:
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData, "DuctScrollbar kind is out of range",
@@ -85,7 +86,8 @@ struct ScrollbarColors {
     -> Result<ScrollbarColors> {
     ScrollbarColors colors{};
     switch (kind) {
-    case DuctScrollbarKind::WorkTray: {
+    case DuctScrollbarKind::WorkTray:
+    case DuctScrollbarKind::AssetBrowser: {
         DUCT_TRY_ASSIGN(colors.background,
                         ResolveColor(theme, ui_theme::UiColorRole::SurfaceInset));
         DUCT_TRY_ASSIGN(colors.divider, ResolveColor(theme, ui_theme::UiColorRole::Divider));
@@ -141,7 +143,7 @@ auto DuctScrollbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     DUCT_TRY_ASSIGN(const auto colors, ResolveColors(*context.Ui()->theme, desc.kind));
     dgui::DguiRect track = desc.rect;
     float minimumThumbHeight = Scale(desc, kGutterTrackMinimumThumbHeight);
-    if (desc.kind == DuctScrollbarKind::WorkTray) {
+    if (desc.kind == DuctScrollbarKind::WorkTray || desc.kind == DuctScrollbarKind::AssetBrowser) {
         DUCT_TRY(canvas.AddRectFilled(track.min, track.max, colors.background));
         DUCT_TRY(canvas.AddLine(track.min, {.x = track.min.x, .y = track.max.y},
                                 dgui::WithAlpha(colors.divider, kGutterTrackDividerAlpha),
@@ -184,9 +186,10 @@ auto DuctScrollbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                  std::max(minimumThumbHeight, trackHeight * viewportHeight / desc.contentHeight));
     const float travel = std::max(0.0F, trackHeight - thumbHeight);
     const float thumbOffset = travel * clampedOffset / maximumOffset;
-    const float horizontalInset = desc.kind == DuctScrollbarKind::WorkTray
-                                      ? Scale(desc, kGutterTrackThumbInset)
-                                      : 0.0F;
+    const float horizontalInset =
+        desc.kind == DuctScrollbarKind::WorkTray || desc.kind == DuctScrollbarKind::AssetBrowser
+            ? Scale(desc, kGutterTrackThumbInset)
+            : 0.0F;
     const dgui::DguiRect thumb{
         .min = {.x = track.min.x + horizontalInset, .y = track.min.y + thumbOffset},
         .max = {.x = track.max.x - horizontalInset, .y = track.min.y + thumbOffset + thumbHeight},

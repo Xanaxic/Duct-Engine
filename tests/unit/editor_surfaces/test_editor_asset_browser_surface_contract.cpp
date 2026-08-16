@@ -9,9 +9,12 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace {
 
@@ -114,7 +117,8 @@ DrawAssetBrowser(duct::dgui::DguiRuntime& runtime, AssetBrowserFixture& fixture,
                  duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F},
                                               .max = {.x = 1000.0F, .y = 400.0F}},
                  float uiScale = 1.0F, const duct::editor::EditorAssetBrowserUiState& uiState = {},
-                 const duct::editor::EditorAssetBrowserCapabilities& capabilities = {})
+                 const duct::editor::EditorAssetBrowserCapabilities& capabilities = {},
+                 const duct::editor::EditorAssetBrowserModel* modelOverride = nullptr)
     -> duct::Result<duct::editor::EditorAssetBrowserResult> {
     duct::dgui::test::ImGuiWindowScope window{"asset-browser", 1024.0F, 420.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -134,12 +138,18 @@ DrawAssetBrowser(duct::dgui::DguiRuntime& runtime, AssetBrowserFixture& fixture,
         return duct::Result<duct::editor::EditorAssetBrowserResult>::Err(
             std::move(input).TakeError());
     }
+    duct::editor::EditorAssetBrowserModel model{
+        .folders = kFolders,
+        .assets = kAssets,
+        .currentFolderId = "content",
+        .selectedAssetId = "mesh.pipe",
+    };
+    if (modelOverride != nullptr) {
+        model = *modelOverride;
+    }
     auto result = duct::editor::DrawEditorAssetBrowser(canvas, frame.Context(),
                                                        {.rect = rect,
-                                                        .model = {.folders = kFolders,
-                                                                  .assets = kAssets,
-                                                                  .currentFolderId = "content",
-                                                                  .selectedAssetId = "mesh.pipe"},
+                                                        .model = std::move(model),
                                                         .uiState = uiState,
                                                         .fonts = fixture.fonts,
                                                         .style = {.canvas = 0xFF141414U,
@@ -148,7 +158,6 @@ DrawAssetBrowser(duct::dgui::DguiRuntime& runtime, AssetBrowserFixture& fixture,
                                                                   .raised = 0xFF222222U,
                                                                   .raisedHover = 0xFF2A2A2AU,
                                                                   .control = 0xFF101010U,
-                                                                  .inset = 0xFF0C0C0CU,
                                                                   .thumbnail = 0xFF080808U,
                                                                   .popup = 0xFF242424U,
                                                                   .border = 0xFF303030U,
@@ -253,10 +262,9 @@ TEST(EditorAssetBrowserSurfaceContract, SkipsTransientEmptyContentViewportAtHigh
     AssetBrowserFixture fixture(1.5F);
     dgui::DguiRuntime runtime;
 
-    auto drawn = DrawAssetBrowser(runtime, fixture,
-                                   {.min = {.x = 10.0F, .y = 10.0F},
-                                    .max = {.x = 1000.0F, .y = 90.0F}},
-                                   1.5F);
+    auto drawn = DrawAssetBrowser(
+        runtime, fixture, {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 90.0F}},
+        1.5F);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().intents.empty());
@@ -281,6 +289,82 @@ TEST(EditorAssetBrowserSurfaceInteraction, ReturnsStableFolderNavigationIntent) 
         std::get_if<EditorNavigateAssetBrowserFolderIntent>(&released.Unwrap().intents.front());
     ASSERT_NE(folder, nullptr);
     EXPECT_EQ(folder->stableId, "content");
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, ThumbDragReturnsOwningTypedIntents) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+
+    std::vector<std::string> folderIds;
+    std::vector<std::string> folderLabels;
+    std::vector<duct::editor::EditorAssetBrowserFolderModel> folders;
+    folderIds.reserve(16);
+    folderLabels.reserve(16);
+    folders.reserve(16);
+    for (std::size_t index = 0; index < 16; ++index) {
+        folderIds.push_back("overflow.folder." + std::to_string(index));
+        folderLabels.push_back("Folder " + std::to_string(index));
+        folders.push_back({.stableId = folderIds.back(), .label = folderLabels.back()});
+    }
+
+    std::vector<std::string> assetIds;
+    std::vector<std::string> assetLabels;
+    std::vector<duct::editor::EditorAssetBrowserAssetModel> assets;
+    assetIds.reserve(12);
+    assetLabels.reserve(12);
+    assets.reserve(12);
+    for (std::size_t index = 0; index < 12; ++index) {
+        assetIds.push_back("overflow.asset." + std::to_string(index));
+        assetLabels.push_back("Asset " + std::to_string(index));
+        assets.push_back({.stableId = assetIds.back(),
+                          .label = assetLabels.back(),
+                          .type = "Static Mesh",
+                          .extension = ".mesh",
+                          .size = "1 MB",
+                          .modified = "Today"});
+    }
+    duct::editor::EditorAssetBrowserModel model{
+        .folders = folders,
+        .assets = assets,
+        .currentFolderId = folderIds.front(),
+        .viewMode = duct::editor::EditorAssetBrowserViewMode::List,
+    };
+    const duct::dgui::DguiRect rect{.min = {.x = 10.0F, .y = 10.0F},
+                                    .max = {.x = 1000.0F, .y = 230.0F}};
+
+    dgui::test::QueueMousePosition(235.0F, 70.0F);
+    ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, {}, &model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, {}, &model).IsOk());
+    dgui::test::QueueMousePosition(235.0F, 100.0F);
+    auto sourceDragged = DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, {}, &model);
+
+    ASSERT_TRUE(sourceDragged.IsOk()) << sourceDragged.GetError().Message();
+    ASSERT_EQ(sourceDragged.Unwrap().intents.size(), 1U);
+    const auto* sourceIntent = std::get_if<EditorSetAssetBrowserSourceScrollIntent>(
+        &sourceDragged.Unwrap().intents.front());
+    ASSERT_NE(sourceIntent, nullptr);
+    EXPECT_TRUE(std::isfinite(sourceIntent->offset));
+    EXPECT_GT(sourceIntent->offset, 0.0F);
+
+    dgui::test::QueuePrimaryMouseButton(false);
+    ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, {}, &model).IsOk());
+
+    dgui::test::QueueMousePosition(994.0F, 95.0F);
+    ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, {}, &model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, {}, &model).IsOk());
+    dgui::test::QueueMousePosition(994.0F, 125.0F);
+    auto contentDragged = DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, {}, &model);
+
+    ASSERT_TRUE(contentDragged.IsOk()) << contentDragged.GetError().Message();
+    ASSERT_EQ(contentDragged.Unwrap().intents.size(), 1U);
+    const auto* contentIntent = std::get_if<EditorSetAssetBrowserContentScrollIntent>(
+        &contentDragged.Unwrap().intents.front());
+    ASSERT_NE(contentIntent, nullptr);
+    EXPECT_TRUE(std::isfinite(contentIntent->offset));
+    EXPECT_GT(contentIntent->offset, 0.0F);
 }
 
 TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerOpensCommandMenuPopupWithoutIntents) {

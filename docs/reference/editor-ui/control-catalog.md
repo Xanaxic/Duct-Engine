@@ -205,9 +205,14 @@ scrollbar，也不改变原有内容宽度、滚轮方向或滚动范围。
   `4` logical px，宽 `6` logical px；最小 thumb 高度 `28` logical px，track 与 thumb 圆角均为
   `3` logical px。颜色使用 `ScrollbarBackground` / `ScrollbarGrab` / `ScrollbarGrabHovered`，并
   保留迁移前透明度。
-
-Asset Browser 与 Hierarchy 的自绘 scrollbar 尚未进入本条目的区域 recipe；它们留到对应 surface
-migration 批次，不得在 UL-7 中借机改皮或强行套用 Work Tray / Inspector kind。
+- **Hierarchy**：保留 `10` logical px gutter；内部 track 距 gutter 左侧 `2` logical px、上下各
+  `4` logical px，宽 `6` logical px；最小 thumb 高度 `28` logical px，track 与 thumb 圆角均为
+  `3` logical px。track 使用 `SurfaceInset` 并保留 alpha `150`；thumb 使用 `TextDisabled`，rest / hover
+  保留 alpha `180` / `220`。
+- **Asset Browser**：source tree 与 content 各自保留固定 gutter、整条 `SurfaceInset` 背景、左侧
+  `Divider` 分界线和内缩 `2` logical px 的中性 thumb；最小 thumb 高度 `24` logical px，圆角
+  `3` logical px，rest / hover 使用 `Border` / `BorderStrong`。它与 Work Tray 可以共享内部 gutter
+  recipe，但 public region kind 必须保持独立，不得借 Work Tray 名义消费。
 
 ### 所有权与交互合同
 

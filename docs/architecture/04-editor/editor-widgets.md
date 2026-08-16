@@ -67,3 +67,10 @@ layer；fixture 不拥有 palette，也不定义产品视觉。
 widget 只校验稳定 item id、计算确定几何、绘制当前帧并返回 intent。Inspector 的深层四向
 relief 不属于通用 widget 风格，继续限制在 Inspector section。`DuctScrollbar` 同样不拥有
 overflow、gutter reservation、wheel、逻辑单位换算或 typed intent；这些继续属于调用 surface。
+
+UL-10 已将 `DuctScrollbar` 接入 Hierarchy 与 Asset Browser 的真实 surface 路径，并保留 Console
+此前已成立的 Work Tray kind 消费。`Hierarchy` 与 `AssetBrowser` 是独立的 public region kind，
+即使 Asset Browser 与 Work Tray 共享同一 gutter recipe，也不借 Work Tray 名义消费。Output Log
+不属于 UL-10，仍保留在 Work Tray / UL-11 边界内。三个 surface 的 model、projection、scroll state、
+wheel、逻辑单位换算和 owning typed intents 仍由各自 surface 持有；本批自动化验证完成，人工视觉
+验收仍为 pending。

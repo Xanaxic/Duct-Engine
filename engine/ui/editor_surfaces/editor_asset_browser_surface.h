@@ -53,7 +53,6 @@ struct EditorAssetBrowserStyle {
     dgui::DguiColor raised = 0;
     dgui::DguiColor raisedHover = 0;
     dgui::DguiColor control = 0;
-    dgui::DguiColor inset = 0;
     dgui::DguiColor thumbnail = 0;
     dgui::DguiColor popup = 0;
     dgui::DguiColor border = 0;

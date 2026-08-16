@@ -8,6 +8,7 @@
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_scrollbar.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
@@ -33,12 +34,6 @@ struct Rect {
     float y = 0.0F;
     float width = 0.0F;
     float height = 0.0F;
-};
-
-struct Interaction {
-    bool hovered = false;
-    bool active = false;
-    bool clicked = false;
 };
 
 struct DrawContext {
@@ -133,14 +128,13 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
-                       bool disabled = false) -> Result<Interaction> {
+                       bool disabled = false) -> Result<dgui::DguiInteractionResult> {
     if (!context.desc.interactionEnabled || disabled) {
-        return Result<Interaction>::Ok({});
+        return Result<dgui::DguiInteractionResult>::Ok({});
     }
     DUCT_TRY_ASSIGN(auto hit,
                     context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)}));
-    return Result<Interaction>::Ok(
-        {.hovered = hit.hovered, .active = hit.active, .clicked = hit.pressed});
+    return Result<dgui::DguiInteractionResult>::Ok(hit);
 }
 
 [[nodiscard]] auto Icon(DrawContext& context, ui_theme::EditorIconRole role, const Rect& rect,
@@ -280,7 +274,7 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
     DUCT_TRY(context.canvas.AddCircleFilled(
         {.x = thumbX, .y = trackY}, Scaled(context, interaction.hovered ? 4.0F : 3.5F),
         interaction.active ? context.desc.style.accentHigh : context.desc.style.accent, 16));
-    if (interaction.clicked || interaction.active) {
+    if (interaction.pressed || interaction.active) {
         const float mouseFraction = std::clamp((context.desc.input.pointerPosition.x - trackX0) /
                                                    std::max(context.scale, trackX1 - trackX0),
                                                0.0F, 1.0F);
@@ -292,43 +286,6 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
         }
     }
     return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawVerticalScrollbar(DrawContext& context, std::string_view id,
-                                         const Rect& gutter, float viewportHeight,
-                                         float contentHeight, float currentOffset, bool source)
-    -> Result<void> {
-    DUCT_TRY(Fill(context, gutter, context.desc.style.inset));
-    DUCT_TRY(VerticalLine(context, gutter.x, gutter.y, gutter.y + gutter.height,
-                          dgui::WithAlpha(context.desc.style.divider, 150)));
-    const float maxScroll = std::max(0.0F, contentHeight - viewportHeight);
-    if (maxScroll <= 0.0F) {
-        return Result<void>::Ok();
-    }
-    const float offset = std::clamp(currentOffset, 0.0F, maxScroll);
-    const float thumbHeight =
-        std::max(Scaled(context, 24.0F),
-                 gutter.height * viewportHeight / std::max(contentHeight, context.scale));
-    const float travel = std::max(0.0F, gutter.height - thumbHeight);
-    const float thumbY = gutter.y + travel * (offset / maxScroll);
-    const Rect thumb{gutter.x + Scaled(context, 2.0F), thumbY, gutter.width - Scaled(context, 4.0F),
-                     thumbHeight};
-    const std::string thumbId = std::string(id) + ".thumb";
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, thumbId, thumb));
-    if (interaction.active && travel > 0.0F) {
-        const float next = std::clamp(
-            offset + context.desc.input.pointerDelta.y * maxScroll / travel, 0.0F, maxScroll);
-        if (source) {
-            context.result.intents.emplace_back(
-                EditorSetAssetBrowserSourceScrollIntent{.offset = next / context.scale});
-        } else {
-            context.result.intents.emplace_back(
-                EditorSetAssetBrowserContentScrollIntent{.offset = next / context.scale});
-        }
-    }
-    return Fill(context, thumb,
-                interaction.hovered ? context.desc.style.borderStrong : context.desc.style.border,
-                Scaled(context, 3.0F));
 }
 
 [[nodiscard]] auto DrawSearch(DrawContext& context, const Rect& search) -> Result<void> {
@@ -400,12 +357,12 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
 [[nodiscard]] auto DrawToolbar(DrawContext& context, const Rect& toolbar) -> Result<void> {
     constexpr editor_widgets::DuctActionSemantics kUtilityAction{
         .role = editor_widgets::DuctActionRole::Utility};
-    auto toolbarChrome = editor_widgets::DuctToolbar(
-        context.dguiContext, context.canvas,
-        {.id = {.value = "editor.asset_browser.toolbar"},
-         .rect = ToDguiRect(toolbar),
-         .kind = editor_widgets::DuctToolbarKind::AssetBrowser,
-         .scale = context.scale});
+    auto toolbarChrome =
+        editor_widgets::DuctToolbar(context.dguiContext, context.canvas,
+                                    {.id = {.value = "editor.asset_browser.toolbar"},
+                                     .rect = ToDguiRect(toolbar),
+                                     .kind = editor_widgets::DuctToolbarKind::AssetBrowser,
+                                     .scale = context.scale});
     if (toolbarChrome.IsErr()) {
         return Result<void>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -508,7 +465,7 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
             const std::string id = "editor.asset_browser.breadcrumb." +
                                    std::string(context.desc.model.folders[folder].stableId);
             DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, segment));
-            if (interaction.clicked) {
+            if (interaction.pressed) {
                 context.result.intents.emplace_back(EditorNavigateAssetBrowserFolderIntent{
                     .stableId = std::string(context.desc.model.folders[folder].stableId)});
             }
@@ -594,7 +551,7 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
     const Rect header{tree.x, tree.y, tree.width, Scaled(context, 25.0F)};
     DUCT_TRY_ASSIGN(auto headerInteraction,
                     Hit(context, "editor.asset_browser.sources.toggle", header));
-    if (headerInteraction.clicked) {
+    if (headerInteraction.pressed) {
         context.result.intents.emplace_back(EditorSetAssetBrowserSourcesOpenIntent{.open = false});
     }
     DUCT_TRY(Text(context, context.desc.fonts.annotation,
@@ -664,7 +621,7 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
             const std::string chevronId =
                 "editor.asset_browser.source.chevron." + std::string(folder.stableId);
             DUCT_TRY_ASSIGN(auto chevronInteraction, Hit(context, chevronId, chevron, popupOpen));
-            chevronClicked = chevronInteraction.clicked;
+            chevronClicked = chevronInteraction.pressed;
             if (chevronClicked) {
                 context.result.intents.emplace_back(EditorSetAssetBrowserFolderExpandedIntent{
                     .stableId = std::string(folder.stableId), .expanded = !folder.expanded});
@@ -674,7 +631,7 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
                                           : ui_theme::EditorIconRole::EditorChevronRight,
                           chevron, context.desc.style.textMuted));
         }
-        if (interaction.clicked && !chevronClicked) {
+        if (interaction.pressed && !chevronClicked) {
             context.result.intents.emplace_back(
                 EditorNavigateAssetBrowserFolderIntent{.stableId = std::string(folder.stableId)});
         }
@@ -689,11 +646,23 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
     }
     DUCT_TRY(clip.End());
     if (layout.scrollbarVisible) {
-        DUCT_TRY(
-            DrawVerticalScrollbar(context, "editor.asset_browser.source_scroll",
-                                  {tree.x + tree.width - Scaled(context, kScrollbarWidth + 1.0F),
-                                   viewport.y, Scaled(context, kScrollbarWidth), viewport.height},
-                                  viewport.height, layout.contentHeight, scroll, true));
+        const Rect scrollbarGutter{tree.x + tree.width - Scaled(context, kScrollbarWidth + 1.0F),
+                                   viewport.y, Scaled(context, kScrollbarWidth), viewport.height};
+        DUCT_TRY_ASSIGN(auto scrollbar,
+                        editor_widgets::DuctScrollbar(
+                            context.dguiContext, context.canvas,
+                            {.id = {.value = "editor.asset_browser.source_scroll.thumb"},
+                             .rect = ToDguiRect(scrollbarGutter),
+                             .kind = editor_widgets::DuctScrollbarKind::AssetBrowser,
+                             .contentHeight = layout.contentHeight,
+                             .offset = scroll,
+                             .dragDeltaY = context.desc.input.pointerDelta.y,
+                             .scale = context.scale,
+                             .interactionEnabled = context.desc.interactionEnabled}));
+        if (scrollbar.offsetChanged) {
+            context.result.intents.emplace_back(EditorSetAssetBrowserSourceScrollIntent{
+                .offset = scrollbar.offset / context.scale});
+        }
     }
     return Result<void>::Ok();
 }
@@ -762,10 +731,11 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
     const bool list = context.desc.model.viewMode == EditorAssetBrowserViewMode::List;
     const float headerHeight = Scaled(context, list ? 50.0F : 25.0F);
     const Rect header{content.x, content.y, content.width, headerHeight};
+    const Rect titleRow{header.x, header.y, header.width, Scaled(context, 25.0F)};
     DUCT_TRY(Fill(context, header, context.desc.style.browser));
     float countLabelOffset = 9.0F;
     if (!context.desc.uiState.sourcesOpen) {
-        const Rect expand{header.x + Scaled(context, 4.0F), header.y + Scaled(context, 3.0F),
+        const Rect expand{titleRow.x + Scaled(context, 4.0F), titleRow.y + Scaled(context, 3.0F),
                           Scaled(context, 19.0F), Scaled(context, 19.0F)};
         DUCT_TRY_ASSIGN(auto interaction,
                         Hit(context, "editor.asset_browser.sources.expand", expand));
@@ -776,20 +746,20 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
                       {expand.x + Scaled(context, 4.0F), expand.y + Scaled(context, 4.0F),
                        Scaled(context, 11.0F), Scaled(context, 11.0F)},
                       context.desc.style.textSecondary));
-        if (interaction.clicked) {
+        if (interaction.pressed) {
             context.result.intents.emplace_back(
                 EditorSetAssetBrowserSourcesOpenIntent{.open = true});
         }
-        DUCT_TRY(VerticalLine(context, header.x + Scaled(context, 28.0F),
-                              header.y + Scaled(context, 4.0F),
-                              header.y + header.height - Scaled(context, 4.0F),
+        DUCT_TRY(VerticalLine(context, titleRow.x + Scaled(context, 28.0F),
+                              titleRow.y + Scaled(context, 4.0F),
+                              titleRow.y + titleRow.height - Scaled(context, 4.0F),
                               dgui::WithAlpha(context.desc.style.divider, 128)));
         countLabelOffset = 36.0F;
     }
     DUCT_TRY_ASSIGN(auto currentFolder, CurrentFolderIndex(context.desc.model));
     const std::string countLabel = std::string(context.desc.model.folders[currentFolder].label) +
                                    " · " + std::to_string(assetCount) + " assets";
-    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, header, countLabel,
+    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, titleRow, countLabel,
                                 context.desc.style.textSecondary, countLabelOffset, kFontBody));
     if (!list) {
         const std::string_view rightLabel = context.desc.model.sort == EditorAssetBrowserSort::Name
@@ -797,11 +767,11 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
                                                 : "Sort: Type · Group: None";
         DUCT_TRY_ASSIGN(auto measured,
                         Measure(context, context.desc.fonts.body, rightLabel, kFontBody));
-        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, header, rightLabel,
-                                    context.desc.style.textMuted,
-                                    (header.width - measured.x) / context.scale - 9.0F, kFontBody));
+        DUCT_TRY(TextVerticalCenter(
+            context, context.desc.fonts.body, titleRow, rightLabel, context.desc.style.textMuted,
+            (titleRow.width - measured.x) / context.scale - 9.0F, kFontBody));
     } else {
-        const Rect columns{header.x, header.y + Scaled(context, 25.0F), header.width,
+        const Rect columns{titleRow.x, titleRow.y + titleRow.height, titleRow.width,
                            Scaled(context, 25.0F)};
         DUCT_TRY(HorizontalLine(context, columns.x, columns.x + columns.width, columns.y,
                                 dgui::WithAlpha(context.desc.style.divider, 96)));
@@ -880,7 +850,7 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
             const std::string cardId =
                 "editor.asset_browser.asset.card." + std::string(asset.stableId);
             DUCT_TRY_ASSIGN(auto interaction, Hit(context, cardId, card, popupOpen));
-            if (interaction.clicked) {
+            if (interaction.pressed) {
                 context.result.intents.emplace_back(
                     EditorSelectAssetBrowserAssetIntent{.stableId = std::string(asset.stableId)});
             }
@@ -926,7 +896,7 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
             const std::string rowId =
                 "editor.asset_browser.asset.row." + std::string(asset.stableId);
             DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen));
-            if (interaction.clicked) {
+            if (interaction.pressed) {
                 context.result.intents.emplace_back(
                     EditorSelectAssetBrowserAssetIntent{.stableId = std::string(asset.stableId)});
             }
@@ -969,10 +939,23 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
     if (layout.scrollbarVisible) {
         const float scrollbarWidth =
             std::max(context.scale, viewport.width - layout.contentWidth - context.scale);
-        DUCT_TRY(DrawVerticalScrollbar(
-            context, "editor.asset_browser.content_scroll",
-            {viewport.x + layout.contentWidth, viewport.y, scrollbarWidth, viewport.height},
-            viewport.height, layout.contentHeight, scroll, false));
+        const Rect scrollbarGutter{viewport.x + layout.contentWidth, viewport.y, scrollbarWidth,
+                                   viewport.height};
+        DUCT_TRY_ASSIGN(auto scrollbar,
+                        editor_widgets::DuctScrollbar(
+                            context.dguiContext, context.canvas,
+                            {.id = {.value = "editor.asset_browser.content_scroll.thumb"},
+                             .rect = ToDguiRect(scrollbarGutter),
+                             .kind = editor_widgets::DuctScrollbarKind::AssetBrowser,
+                             .contentHeight = layout.contentHeight,
+                             .offset = scroll,
+                             .dragDeltaY = context.desc.input.pointerDelta.y,
+                             .scale = context.scale,
+                             .interactionEnabled = context.desc.interactionEnabled}));
+        if (scrollbar.offsetChanged) {
+            context.result.intents.emplace_back(EditorSetAssetBrowserContentScrollIntent{
+                .offset = scrollbar.offset / context.scale});
+        }
     }
     return Result<void>::Ok();
 }
@@ -1007,7 +990,7 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
                                     selected ? context.desc.style.text
                                              : context.desc.style.textSecondary,
                                     7.0F, kFontBody));
-        if (interaction.clicked) {
+        if (interaction.pressed) {
             context.result.intents.emplace_back(EditorSetAssetBrowserFilterIntent{
                 .filter = static_cast<EditorAssetBrowserFilter>(index)});
             context.result.intents.emplace_back(

@@ -216,6 +216,23 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
             ErrorCode::InvalidData, "Scene visual review is unavailable in release editor builds",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.assetBrowserVisualReview && desc.pmVisualPreview) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "--editor-asset-browser-visual-review cannot be combined with --pm-visual-preview",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.assetBrowserVisualReview && !HasProjectPath(desc)) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData, "--editor-asset-browser-visual-review requires --project",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.assetBrowserVisualReview && desc.buildKind == EditorBuildKind::Release) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "Asset Browser visual review is unavailable in release editor builds",
+            duct::ErrorSubsystem::Editor);
+    }
     if (desc.pmVisualPreviewCaptureSync && !desc.pmVisualPreview) {
         return Result<EditorBootstrapPlan>::Err(
             ErrorCode::InvalidData, "--pm-visual-preview-capture-sync requires --pm-visual-preview",
@@ -479,6 +496,7 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 .startupTransaction = startupTransaction,
                 .consoleVisualReview = desc.consoleVisualReview,
                 .sceneVisualReview = desc.sceneVisualReview,
+                .assetBrowserVisualReview = desc.assetBrowserVisualReview,
             });
             LogStartupPresentationDiagnostics(startupSession);
             if (runResult.IsErr()) {

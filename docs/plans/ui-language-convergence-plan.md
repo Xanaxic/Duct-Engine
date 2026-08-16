@@ -2,7 +2,7 @@
 
 > Status: active macro plan；**UL-0 已批准（2026-08-13）**
 > 立项日期：2026-08-13
-> 修订：2026-08-14（UL-4 Select / SearchField / PanelHeader / Button 结案）
+> 修订：2026-08-16（UL-10 Surface Migration A 自动化完成；人工视觉 pending）
 > 事实基线：`codex/editor-ui-preview@cdbd655b`
 > Batch 前缀：`UL`（UI Language）
 > 语言：中文
@@ -131,7 +131,7 @@ UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 
 | Toolbar | Asset 29px 条；Console/Output 工具条；Global / Context toolbar；`DuctToolbar` 生产调用 = 0 | 零 |
 | Search | `DuctSearchField`（§2.1）；Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。Console 命令行不是 SearchField。`dgui::SearchBox` 无产品消费者 | Hierarchy / Asset / PM / Work Tray 标准 search chrome |
 | Command Menu | Editor `Window` 已走目录 recipe；Asset Add 已迁入同一文法（2026-08-15） | 一份文法 |
-| Scrollbar | `DuctScrollbar` 已收口 Console / Output Log / Inspector；Asset / Hierarchy 留到 UL-10 | 一个 canvas owner |
+| Scrollbar | `DuctScrollbar` 已收口 Console / Output Log / Inspector / Hierarchy / Asset Browser；区域 kind 保持独立 | 一个 canvas owner |
 | Relief | workspace inset / raised 已收口；Inspector section header 与 pane relief 是有意特化 | 批准的少量 recipe |
 
 分类以合同 §7.1 为准。Hierarchy 头不是 PanelHeader。Asset 29px 条不是 PanelHeader。
@@ -246,8 +246,8 @@ helper 收敛、metric 映射、API 改名，默认用户可见像素不变。
 | UL-6 | Row foundation（canvas-rect） | 是 | UL-4 |
 | UL-7 | Raised / Inset / Relief + Scrollbar | 是 | UL-2 |
 | UL-8 | Chrome foundation | 是 | UL-3, UL-4 |
-| UL-9 | 最小 Layout（仅当前面仍痛） | 可能跳过 | UL-4 之后评估 |
-| UL-10 | Surface A：Hierarchy / Console / Asset Browser | 是 | UL-4..UL-6，UL-9 若做了 |
+| UL-9 | 最小 Layout（仅当前面仍痛） | UL-10 后复评 | UL-4 之后评估 |
+| UL-10 | Surface A：Hierarchy / Console / Asset Browser | 是 | UL-4..UL-6；UL-9 后置复评 |
 | UL-11 | Surface B：其余 | 是 | UL-10 |
 | UL-12 | editor-app 组合层 | 是 | UL-8, UL-11 |
 | UL-13 | 删垃圾 + 门禁 | 是 | UL-12 |
@@ -256,7 +256,7 @@ UL-4 必须按上表箭头顺序提交，每个提交只含一个家族。
 **第一个家族提交是 Select**（唯一已闭环的族，用来证明方法），不是 Button，也不是把所有顶栏收进 Header。
 
 UL-9 默认后置。缺的不是 `column.Take()`，是同一套 Header / Search / Row 被画了十几遍。
-组件家族落地后，若手算 y 仍是主痛，再开 UL-9；否则跳过并在本文件记一笔。
+组件家族落地后，若手算 y 仍是主痛，再开 UL-9；当前记录为 deferred until post-UL-10 reassessment。
 
 ---
 
@@ -871,7 +871,8 @@ auto body   = column.Remaining();
 
 这只是 Rect 数学。无产品状态，无 ImGui 状态。
 
-若评估结论是“不痛”，在本计划记 `UL-9 skipped`，不要硬做。
+UL-9 deferred until post-UL-10 reassessment；本批不新增 Row / Column / Layout API，也不把该
+延期写成 skipped。
 
 ---
 
@@ -886,6 +887,18 @@ Asset Browser
 ```
 
 每个 surface 单独提交。
+
+### UL-10 当前状态（2026-08-16）
+
+三个 surface 的自动化迁移已完成，人工视觉验收为 **pending**：
+
+- Hierarchy：`EditorSceneWorkspaceComposer → DrawEditorSceneHierarchy → DuctScrollbarKind::Hierarchy → EditorSetSceneHierarchyScrollIntent`。Hierarchy 仍持有 overflow、gutter/reveal、wheel、physical offset 与 tree-domain 自绘。
+- Console：`EditorSceneWorkspaceComposer → DrawEditorConsole → DuctScrollbarKind::WorkTray → EditorSetConsoleScrollIntent`。toolbar、button、row、scrollbar 已由既有 owners 消费；command line 继续是领域 `DguiTextInput`，未改成 SearchField。
+- Asset Browser：`EditorSceneWorkspaceComposer → DrawEditorAssetBrowser → DuctScrollbarKind::AssetBrowser → EditorSetAssetBrowserSourceScrollIntent / EditorSetAssetBrowserContentScrollIntent`。source/content 两处保持各自 overflow、gutter、wheel、logical/physical offset 与 typed intent；AssetBrowser kind 与 WorkTray public kind 分开，即使共享 gutter recipe。人工验收使用显式 dev-only `--editor-asset-browser-visual-review` fixture 形成两处真实 overflow；普通项目路径仍只消费 `Content` 扫描结果。
+- Output Log 未纳入 UL-10，仍留在 Work Tray / UL-11 边界；本批不修改 `editor_output_log_surface.cpp`。
+
+自动化证据覆盖 widget kind contract、三条真实 surface intent/scroll 路径、build、CTest 与架构
+边界检查；在用户完成实际界面检查前，不记录人工通过。
 
 ### 绝对不重写业务
 
@@ -1046,7 +1059,7 @@ Architecture review 规则写入本计划和合同即可：
 | Theme | Foundation 唯一 authored 源 |
 | Spacing | 很少档位，经 `ResolveDguiStyle` |
 | Geometry helpers | 单一实现 |
-| Layout | 单一最小语言，或书面跳过 UL-9 |
+| Layout | 单一最小语言，或书面记录 UL-9 deferred until post-UL-10 reassessment |
 | Interaction | 单一 `DguiInteractionResult` |
 | Widget ID | 单一 `DguiId` |
 | Widget API | 家族内统一为 §2.1 形状，无 cursor/canvas 双轨 |

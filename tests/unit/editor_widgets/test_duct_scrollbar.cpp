@@ -191,6 +191,20 @@ TEST(DuctScrollbar, DrawsApprovedHierarchyKind) {
     EXPECT_TRUE(result.Unwrap().visible);
 }
 
+TEST(DuctScrollbar, DrawsApprovedAssetBrowserKind) {
+    duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
+    ScrollbarFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto assetBrowser = MakeDesc();
+    assetBrowser.id = {.value = "test.asset_browser.scrollbar.thumb"};
+    assetBrowser.kind = duct::editor_widgets::DuctScrollbarKind::AssetBrowser;
+
+    auto result = DrawScrollbar(runtime, fixture, assetBrowser);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(result.Unwrap().visible);
+}
+
 TEST(DuctScrollbar, ActiveThumbDragReturnsClampedPhysicalOffset) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
     ScrollbarFixture fixture;

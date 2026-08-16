@@ -355,7 +355,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | Tab 视觉核心 | `editor_widgets::DuctTab`；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、`DuctWorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除。Dock tab 冻结 |
 | 普通 Row chrome | `editor_widgets::DuctRow` canvas foundation | Hierarchy / Inspector / Console / Output Log 已迁。当前无 canvas `DenseRow` 产品消费者；`dgui::DenseRow` 仍是 cursor primitive |
 | Command Menu | 目录已裁定的命令菜单 recipe | Editor `Window` 菜单与 Asset Add 均已走目录文法（2026-08-15） |
-| Scrollbar | `editor_widgets::DuctScrollbar` canvas recipe | Console / Output Log / Inspector 已迁；Asset / Hierarchy 留到 UL-10 surface migration |
+| Scrollbar | `editor_widgets::DuctScrollbar` canvas recipe | Console / Output Log / Inspector / Hierarchy / Asset Browser 已迁；区域 public kind 保持独立 |
 | Raised / Inset relief | 批准的少量 recipe | workspace inset 已收口；Inspector header 与 pane relief 仍是有意特化 |
 | Chrome 基础 | 共享 button / title / inset，不是万能 Chrome | 4 个 chrome 文件 + `editor_product_surface` 手绘标题栏 |
 

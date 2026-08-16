@@ -103,6 +103,7 @@ struct EditorLaunchDesc {
     std::shared_ptr<app::StartupTransaction> startupTransaction;
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
+    bool assetBrowserVisualReview = false;
     EditorSettingsSession* settings = nullptr;
 };
 

@@ -31,6 +31,7 @@ class EditorSettingsSession;
 struct EditorRenderPathDesc {
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
+    bool assetBrowserVisualReview = false;
     EditorSettingsSession* settings = nullptr;
 };
 

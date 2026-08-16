@@ -873,12 +873,13 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath render-runtime startup completion");
     }
 
-    auto workbenchResult =
-        path->impl_->workbench->Initialize(context,
-                                           {.consoleVisualReview = desc.consoleVisualReview,
-                                            .sceneVisualReview = desc.sceneVisualReview,
-                                            .settings = desc.settings},
-                                           startupGates);
+    auto workbenchResult = path->impl_->workbench->Initialize(
+        context,
+        {.consoleVisualReview = desc.consoleVisualReview,
+         .sceneVisualReview = desc.sceneVisualReview,
+         .assetBrowserVisualReview = desc.assetBrowserVisualReview,
+         .settings = desc.settings},
+        startupGates);
     if (workbenchResult.IsErr()) {
         return duct::PropagateError(std::move(workbenchResult).TakeError(),
                                     "EditorRenderPath workbench");

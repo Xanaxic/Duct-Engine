@@ -3,6 +3,7 @@
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/composition/editor_product_main_menu.h"
 #include "editor-app/app/product/composition/editor_scene_workspace_composer.h"
+#include "editor-app/app/product/development/editor_asset_browser_visual_review.h"
 #include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
@@ -155,6 +156,7 @@ struct ProductUiState {
     EditorOutputLogUiState outputLog{};
     std::optional<EditorConsoleVisualReview> consoleVisualReview{};
     std::optional<EditorSceneVisualReview> sceneVisualReview{};
+    std::optional<EditorAssetBrowserVisualReview> assetBrowserVisualReview{};
 };
 
 struct PendingProductFrame {
@@ -364,7 +366,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
             .raised = palette.raised,
             .raisedHover = palette.raisedHover,
             .control = palette.control,
-            .inset = palette.inset,
             .thumbnail = palette.thumbnail,
             .popup = palette.popup,
             .border = palette.border,
@@ -816,7 +817,7 @@ struct EditorProductSurface::Impl {
                                                             .frame = desc.frame,
                                                             .uiState = &state.inspector}));
         next.inspector.emplace(std::move(inspector));
-        if (assetCatalog.has_value()) {
+        if (assetCatalog.has_value() && !state.assetBrowserVisualReview.has_value()) {
             DUCT_TRY_ASSIGN(auto asset, EditorAssetBrowserProjection::Project(*assetCatalog,
                                                                               state.assetBrowser));
             next.assetBrowser.emplace(std::move(asset));
@@ -843,25 +844,32 @@ auto EditorProductSurface::Create(const EditorProductSurfaceCreateDesc& desc)
                     ui_runtime::ResolveUiUserScaleMultiplier(desc.initialUiScale));
     static_cast<void>(initialScale);
     DUCT_TRY_ASSIGN(auto document, BuildDefaultEditorSceneWorkspaceDocument());
+    std::optional<EditorPaneKind> initialUtilityPane;
+    if (desc.assetBrowserVisualReview) {
+        initialUtilityPane = EditorPaneKind::AssetBrowser;
+    } else if (desc.consoleVisualReview) {
+        initialUtilityPane = EditorPaneKind::Console;
+    }
     DUCT_TRY_ASSIGN(auto docking,
-                    EditorSceneWorkspaceDocking::Create(std::move(document),
-                                                        desc.consoleVisualReview
-                                                            ? std::optional{EditorPaneKind::Console}
-                                                            : std::nullopt));
+                    EditorSceneWorkspaceDocking::Create(std::move(document), initialUtilityPane));
     std::optional<EditorProjectContentCatalog> assetCatalog;
     std::string assetReason;
-    if (desc.project == nullptr) {
-        assetReason = "Asset Browser requires an open project.";
-    } else {
-        auto scanned = EditorProjectContentCatalog::Scan(*desc.project);
-        if (scanned.IsErr()) {
-            assetReason = "Asset Browser scan failed: " + std::string(scanned.GetError().Message());
+    if (!desc.assetBrowserVisualReview) {
+        if (desc.project == nullptr) {
+            assetReason = "Asset Browser requires an open project.";
         } else {
-            assetCatalog.emplace(std::move(scanned).Unwrap());
+            auto scanned = EditorProjectContentCatalog::Scan(*desc.project);
+            if (scanned.IsErr()) {
+                assetReason =
+                    "Asset Browser scan failed: " + std::string(scanned.GetError().Message());
+            } else {
+                assetCatalog.emplace(std::move(scanned).Unwrap());
+            }
         }
     }
     DUCT_TRY_ASSIGN(auto services, EditorPaneServiceProjection::Project(
-                                       {.assetBrowserReady = assetCatalog.has_value(),
+                                       {.assetBrowserReady = desc.assetBrowserVisualReview ||
+                                                             assetCatalog.has_value(),
                                         .assetBrowserUnavailableReason = assetReason,
                                         .outputLogReady = true}));
     auto impl = std::make_unique<Impl>(std::move(docking), std::move(assetCatalog),
@@ -874,6 +882,10 @@ auto EditorProductSurface::Create(const EditorProductSurfaceCreateDesc& desc)
     if (desc.sceneVisualReview) {
         DUCT_TRY_ASSIGN(auto review, EditorSceneVisualReview::Create());
         impl->state.sceneVisualReview.emplace(std::move(review));
+    }
+    if (desc.assetBrowserVisualReview) {
+        DUCT_TRY_ASSIGN(auto review, EditorAssetBrowserVisualReview::Create());
+        impl->state.assetBrowserVisualReview.emplace(std::move(review));
     }
     return Result<EditorProductSurface>::Ok(EditorProductSurface{std::move(impl)});
 }
@@ -893,6 +905,14 @@ auto EditorProductSurface::PaneFrameInputs() const
             const auto& pane = paneRef.get();
             if (pane.kind == EditorPaneKind::Console &&
                 impl_->state.consoleVisualReview.has_value()) {
+                inputs.push_back({.uiKey = EditorUiKey{pane.id.Value()},
+                                  .pane = pane.id,
+                                  .kind = pane.kind,
+                                  .availability = EditorProductPaneAvailability::Ready});
+                continue;
+            }
+            if (pane.kind == EditorPaneKind::AssetBrowser &&
+                impl_->state.assetBrowserVisualReview.has_value()) {
                 inputs.push_back({.uiKey = EditorUiKey{pane.id.Value()},
                                   .pane = pane.id,
                                   .kind = pane.kind,
@@ -1063,6 +1083,9 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                  .sceneVisualReview = impl_->state.sceneVisualReview.has_value()
                                           ? &*impl_->state.sceneVisualReview
                                           : nullptr,
+                 .assetBrowserVisualReview = impl_->state.assetBrowserVisualReview.has_value()
+                                                 ? &*impl_->state.assetBrowserVisualReview
+                                                 : nullptr,
                  .assetBrowserState = &impl_->state.assetBrowser,
                  .controls = std::move(controls),
                  .style = BuildComposerStyle(palette),
@@ -1158,12 +1181,16 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                                                   .editContext = &desc.domain->EditContext()}));
         }
         if (!composition.assetBrowserIntents.empty()) {
-            if (!pending.assetBrowser.has_value()) {
-                return InvalidState<void>("Asset Browser intents lost their projection");
+            if (next.assetBrowserVisualReview.has_value()) {
+                DUCT_TRY(next.assetBrowserVisualReview->Apply(composition.assetBrowserIntents));
+            } else {
+                if (!pending.assetBrowser.has_value()) {
+                    return InvalidState<void>("Asset Browser intents lost their projection");
+                }
+                DUCT_TRY(DispatchEditorAssetBrowserIntents(next.assetBrowser, *pending.assetBrowser,
+                                                           composition.assetBrowserIntents,
+                                                           pending.assetBrowser->Capabilities()));
             }
-            DUCT_TRY(DispatchEditorAssetBrowserIntents(next.assetBrowser, *pending.assetBrowser,
-                                                       composition.assetBrowserIntents,
-                                                       pending.assetBrowser->Capabilities()));
         }
         if (!composition.outputLogIntents.empty()) {
             DUCT_TRY(DispatchEditorOutputLogIntents(next.outputLog, *pending.outputLog,

@@ -38,6 +38,7 @@ struct EditorProductSurfaceCreateDesc {
     const config::Project* project = nullptr;
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
+    bool assetBrowserVisualReview = false;
     ui_runtime::UiUserScale initialUiScale = ui_runtime::UiUserScale::Percent100;
 };
 

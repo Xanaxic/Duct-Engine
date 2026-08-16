@@ -52,6 +52,9 @@ struct EditorBootstrapDesc {
     // Dev-only hierarchy fixture for manual visual review. It is app-private and never enters the
     // normal SceneWorld, project, or persistence path.
     bool sceneVisualReview = false;
+    // Dev-only Asset Browser fixture for manual visual review. It is app-private and never enters
+    // the normal project-content scan or dispatcher path.
+    bool assetBrowserVisualReview = false;
     EditorBuildKind buildKind = DefaultEditorBuildKind();
 };
 

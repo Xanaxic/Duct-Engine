@@ -173,11 +173,10 @@ Project Manager palette 映射见
 | 定义 | dgui | [DguiChildScope](../../../engine/ui/dgui/dgui_controls.cpp#L1001) / [thumb observation](../../../engine/ui/dgui/dgui_controls.cpp#L1028) | ImGui native scrollbar；size/rounding 来自 DGUI native style | token | wheel、thumb drag | 可暴露 semantic target |
 | 调用 | Project Manager | [project list child](../../../engine/ui/editor_surfaces/project_manager_surface_projects.cpp#L67) / [template list child](../../../engine/ui/editor_surfaces/project_manager_surface_templates.cpp#L70) | 原生 child scrollbar，PM token track/grab | token | wheel、thumb drag | PM 主要长列表 |
 | 调用 | Project Manager modals | [settings child](../../../engine/ui/editor_surfaces/project_manager_surface_settings.cpp#L107) / [new project child](../../../engine/ui/editor_surfaces/project_manager_surface_new_project.cpp#L122) / [save template child](../../../engine/ui/editor_surfaces/project_manager_surface_save_template.cpp#L107) | modal body 原生 child scrollbar | token | wheel、thumb drag | feedback detail 也使用 child |
-| 定义 | editor_widgets | [DuctScrollbar](../../../engine/ui/editor_widgets/duct_scrollbar.cpp) | canvas-rect 非 overlay scrollbar；WorkTray / Inspector 两种已登记区域 recipe | token + recipe alpha | thumb hit 与 drag offset | surface 保留 overflow、gutter、wheel、单位换算与 typed intent |
-| 定义 | Asset Browser | [DrawVerticalScrollbar](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L335) | 自绘 track/thumb，固定 gutter | token + 内联透明度 | thumb hit 与 scroll intent | surface 局部 helper |
-| 调用 | Asset Browser | [source tree scrollbar](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L688) | source tree 右侧 track/thumb | token + 内联透明度 | thumb drag | 第一处调用 |
-| 调用 | Asset Browser | [content scrollbar](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L964) | asset content 右侧 track/thumb | token + 内联透明度 | thumb drag | 第二处调用 |
-| 调用 | Hierarchy | [custom scrollbar](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp#L548) | DrawRows 内联自绘 track/thumb | token + 内联透明度 | wheel、thumb drag intent | surface 自己持有 scroll offset；无独立 scrollbar helper |
+| 定义 | editor_widgets | [DuctScrollbar](../../../engine/ui/editor_widgets/duct_scrollbar.cpp) | canvas-rect 非 overlay scrollbar；WorkTray / Inspector / Hierarchy / AssetBrowser 四种已登记区域 recipe | token + recipe alpha | thumb hit 与 drag offset | surface 保留 overflow、gutter、wheel、单位换算与 typed intent；Hierarchy 与 AssetBrowser kind 独立，即使 AssetBrowser 与 WorkTray 共享 gutter recipe |
+| 调用 | Asset Browser | [source tree scrollbar](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L655) | `DuctScrollbarKind::AssetBrowser` source tree 右侧 track/thumb | token + recipe alpha | thumb drag | source overflow、gutter reservation、logical offset 与 SourceScroll intent 仍由 surface 持有 |
+| 调用 | Asset Browser | [content scrollbar](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L951) | `DuctScrollbarKind::AssetBrowser` asset content 右侧 track/thumb | token + recipe alpha | thumb drag | content overflow、gutter reservation、logical offset 与 ContentScroll intent 仍由 surface 持有 |
+| 调用 | Hierarchy | [DuctScrollbar call](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp#L460) | `DuctScrollbarKind::Hierarchy` DrawRows 右侧 gutter/track/thumb | token + recipe alpha | wheel、thumb drag intent | surface 自己持有 overflow、gutter reveal、scroll offset 与 typed intent |
 | 调用 | Inspector | [DuctScrollbar call](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp) | panel 右侧 Inspector gutter/track/thumb | token + recipe alpha | wheel、thumb drag | surface 持有 logical offset 与 wheel；chrome/drag 走共享 owner |
 | 调用 | Console | [DuctScrollbar call](../../../engine/ui/editor_surfaces/editor_console_surface.cpp) | transcript 右侧 WorkTray gutter/thumb | token + recipe alpha | wheel、thumb drag intent | chrome/drag 走共享 owner |
 | 调用 | Output Log | [DuctScrollbar call](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp) | log body 右侧 WorkTray gutter/thumb | token + recipe alpha | wheel、thumb drag intent | surface 保留 auto-scroll；chrome/drag 走共享 owner |
@@ -321,11 +320,11 @@ Project Manager palette 映射见
 | Popup menu | DGUI MenuItem / SelectOption | Global toolbar canvas row | Asset Browser canvas overlay | Workspace tab context MenuItem |
 | Modal | Dgui modal + DuctModalSurface（MessageModal） | Dgui modal + DuctStructuredModal（PM 五个结构化 modal） | — | — |
 | Window actions | DuctWindowChrome | DuctSecondaryWindowChrome | Editor ProductChrome 内联 | — |
-| Toolbar | DuctToolbar（仅定义） | DuctToolRail（多 workspace 调用） | Global/Context toolbar 内联 | PM 与 Asset Browser 各自内联 |
+| Toolbar | DuctToolbar（Asset / Console / Output 等） | DuctToolRail（多 workspace 调用） | Global/Context toolbar 内联 | PM 自有 toolbar composition |
 | Tab | DuctWorkspaceTabStrip | native dock tab | Global toolbar workspace tab | Hierarchy / Work Tray / PM navigation 内容 tab |
 | Input | DGUI TextInput | DuctSearchField（Hierarchy / Asset / PM / Work Tray） | Console 命令行 / PM 表单 field | Inspector canvas property field |
 | Toggle | DGUI BoolEdit | PM checkbox/toggle | Inspector checkbox/segmented | Deck/workspace 局部 switch/toggle |
-| Scrollbar | DGUI native child | `DuctScrollbar`（WorkTray / Inspector） | Asset Browser custom | Hierarchy custom（UL-10） |
+| Scrollbar | DGUI native child | `DuctScrollbar`（WorkTray / Inspector） | `DuctScrollbarKind::Hierarchy` | `DuctScrollbarKind::AssetBrowser` |
 | Status | DGUI StatusBadge | DuctBadge / DuctStatusPill | PM status bar | Editor status bar / Output severity count |
 | Action button | DGUI Button（底层 presentation 原语） | DuctButton 共享 role/effect 入口 | PM catalog 视觉族 presenter + 共享语义 | Asset / Console / Output / Workspace Empty catalog 视觉族 presenter + 共享语义 |
 | Selectable item | DGUI row/card/sidebar/tree | DuctProjectRow/Card | PM project row/template card | Hierarchy/Asset/workspace canvas item |
@@ -612,6 +611,13 @@ section 折叠和滚动；Inspector 属性编辑明确拒绝。它不写入 `Sce
 无参数和普通 `--project` 启动仍只投影真实 SceneWorld 数据。Release、无项目和 Project Manager preview
 组合均明确拒绝该参数。
 
+`--editor-asset-browser-visual-review --project <path>` 为 Asset Browser 提供独立的 app-private
+确定性目录、资产与 UI state，使 source tree 和 content 两处在正式 Workspace composition 中同时
+形成真实 overflow，供人工检查 wheel 与 thumb drag。fixture capabilities 对 Import/Create 等真实 IO
+动作保持 fail-closed，所有 Asset Browser typed intents 只回到 fixture owner，不进入真实项目 dispatcher。
+无该参数时，Asset Browser 仍只消费项目 `Content` 扫描结果；Release、无项目和 Project Manager
+preview 组合均明确拒绝该参数。
+
 ### 12.2 2026-08-10 自动验证证据
 
 - MSVC + Ninja 默认全目标图完成重链，随后增量复核为 no work，exit code 为 0。运行时 DLL 复制步骤仍报告
@@ -685,3 +691,13 @@ bdd7e390 fix(editor): scale minimum window with UI
 
 上述关闭的是错误与栅格清晰度实现问题；125% / 150% 的最终肉眼清晰度以及五个 PM modal、Unsaved
 Changes 三分支仍保留为用户人工验收，不以自动门冒充完成。
+
+## 13. UL-10 Surface Migration A（2026-08-16）
+
+UL-10 的自动化迁移已闭环，人工视觉验收仍为 **pending**，不能以测试替代：
+
+- Hierarchy：`EditorSceneWorkspaceComposer → DrawEditorSceneHierarchy → DuctScrollbarKind::Hierarchy → EditorSetSceneHierarchyScrollIntent`；surface 保留 overflow、gutter reveal、wheel、physical offset 与 tree-domain 自绘。
+- Console：`EditorSceneWorkspaceComposer → DrawEditorConsole → DuctScrollbarKind::WorkTray → EditorSetConsoleScrollIntent`；command line 仍是领域 `DguiTextInput`，不是 `DuctSearchField`。
+- Asset Browser：`EditorSceneWorkspaceComposer → DrawEditorAssetBrowser → DuctScrollbarKind::AssetBrowser → EditorSetAssetBrowserSourceScrollIntent / EditorSetAssetBrowserContentScrollIntent`；source/content 两处各自保留 logical offset、wheel 与 typed intent。
+- Output Log 明确未纳入 UL-10；其 Work Tray scrollbar 与 auto-scroll 行为留在既有路径，后续按 UL-11 边界复评。
+- UL-9 不在本批实现，记录为 `deferred until post-UL-10 reassessment`；本批未新增 Row/Column/Layout API。

@@ -55,6 +55,7 @@ enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
 struct EditorWorkbenchDesc {
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
+    bool assetBrowserVisualReview = false;
     EditorSettingsSession* settings = nullptr;
 };
 

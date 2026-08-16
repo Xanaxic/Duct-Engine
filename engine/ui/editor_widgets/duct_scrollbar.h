@@ -14,6 +14,7 @@ enum class DuctScrollbarKind : std::uint8_t {
     WorkTray,
     Inspector,
     Hierarchy,
+    AssetBrowser,
 };
 
 struct DuctScrollbarDesc {

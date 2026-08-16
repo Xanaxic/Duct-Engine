@@ -1,8 +1,10 @@
+#include "editor-app/app/product/development/editor_asset_browser_visual_review.h"
 #include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
+#include "editor-app/app/product/editor_product_surface.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
 #include "editor-app/app/product/projection/editor_pane_service_projector.h"
@@ -15,6 +17,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <ranges>
 #include <string>
 
 namespace duct::editor {
@@ -89,6 +92,67 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
                                                   meshProjection.Capabilities())
                     .IsErr());
     EXPECT_EQ(state.currentFolderId, before);
+}
+
+TEST(EditorUtilityPaneIntegration, AssetBrowserVisualReviewOwnsOverflowAndScrollState) {
+    auto created = EditorAssetBrowserVisualReview::Create();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto review = std::move(created).Unwrap();
+
+    const auto& model = review.Model();
+    auto validModel = ValidateEditorAssetBrowserModel(model);
+    ASSERT_TRUE(validModel.IsOk()) << validModel.GetError().Message();
+    EXPECT_GE(model.folders.size(), 33U);
+    EXPECT_GE(model.assets.size(), 64U);
+    auto sourceLayout = ComputeEditorAssetBrowserSourceLayout(232.0F, 200.0F, model.folders.size());
+    ASSERT_TRUE(sourceLayout.IsOk()) << sourceLayout.GetError().Message();
+    EXPECT_TRUE(sourceLayout.Unwrap().scrollbarVisible);
+    auto contentLayout = ComputeEditorAssetBrowserContentLayout(
+        500.0F, 200.0F, model.assets.size(), model.viewMode, model.thumbnailSize);
+    ASSERT_TRUE(contentLayout.IsOk()) << contentLayout.GetError().Message();
+    EXPECT_TRUE(contentLayout.Unwrap().scrollbarVisible);
+    EXPECT_FALSE(review.Capabilities().importAssets);
+    EXPECT_FALSE(review.Capabilities().createFolder);
+
+    const std::array<EditorAssetBrowserIntent, 2> scrolls{
+        EditorSetAssetBrowserSourceScrollIntent{.offset = 47.0F},
+        EditorSetAssetBrowserContentScrollIntent{.offset = 83.0F},
+    };
+    auto appliedScrolls = review.Apply(scrolls);
+    ASSERT_TRUE(appliedScrolls.IsOk()) << appliedScrolls.GetError().Message();
+    EXPECT_FLOAT_EQ(review.UiState().sourceScroll, 47.0F);
+    EXPECT_FLOAT_EQ(review.UiState().contentScroll, 83.0F);
+
+    const std::array<EditorAssetBrowserIntent, 1> ioAction{
+        EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Import}};
+    EXPECT_TRUE(review.Apply(ioAction).IsErr());
+    EXPECT_FLOAT_EQ(review.UiState().sourceScroll, 47.0F);
+    EXPECT_FLOAT_EQ(review.UiState().contentScroll, 83.0F);
+}
+
+TEST(EditorUtilityPaneIntegration, AssetBrowserVisualReviewDoesNotInjectIntoFormalPath) {
+    auto formal = EditorProductSurface::Create({.project = nullptr});
+    ASSERT_TRUE(formal.IsOk()) << formal.GetError().Message();
+    auto formalSurface = std::move(formal).Unwrap();
+    auto formalInputs = formalSurface.PaneFrameInputs();
+    ASSERT_TRUE(formalInputs.IsOk()) << formalInputs.GetError().Message();
+    const auto formalAsset = std::ranges::find_if(formalInputs.Unwrap(), [](const auto& input) {
+        return input.kind == EditorPaneKind::AssetBrowser;
+    });
+    ASSERT_NE(formalAsset, formalInputs.Unwrap().end());
+    EXPECT_EQ(formalAsset->availability, EditorProductPaneAvailability::Unavailable);
+
+    auto review =
+        EditorProductSurface::Create({.project = nullptr, .assetBrowserVisualReview = true});
+    ASSERT_TRUE(review.IsOk()) << review.GetError().Message();
+    auto reviewSurface = std::move(review).Unwrap();
+    auto reviewInputs = reviewSurface.PaneFrameInputs();
+    ASSERT_TRUE(reviewInputs.IsOk()) << reviewInputs.GetError().Message();
+    const auto reviewAsset = std::ranges::find_if(reviewInputs.Unwrap(), [](const auto& input) {
+        return input.kind == EditorPaneKind::AssetBrowser;
+    });
+    ASSERT_NE(reviewAsset, reviewInputs.Unwrap().end());
+    EXPECT_EQ(reviewAsset->availability, EditorProductPaneAvailability::Ready);
 }
 
 TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPauseClearState) {

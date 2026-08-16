@@ -69,6 +69,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     if (pane.kind == EditorPaneKind::Console && desc.console != nullptr) {
         availability = {.state = EditorSurfaceAvailabilityState::Ready};
     }
+    if (pane.kind == EditorPaneKind::AssetBrowser && desc.assetBrowserVisualReview != nullptr) {
+        availability = {.state = EditorSurfaceAvailabilityState::Ready};
+    }
     if (availability.state == EditorSurfaceAvailabilityState::Unavailable) {
         return DrawUnavailable(canvas, paneFrame.contentRect, availability.reason, desc);
     }
@@ -143,19 +146,28 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         return Result<void>::Ok();
     }
     case EditorPaneKind::AssetBrowser: {
-        if (desc.assetBrowser == nullptr) {
+        if (desc.assetBrowser == nullptr && desc.assetBrowserVisualReview == nullptr) {
             return InvalidState<void>("Ready Asset Browser has no product projection");
         }
+        const auto model = desc.assetBrowserVisualReview != nullptr
+                               ? desc.assetBrowserVisualReview->Model()
+                               : desc.assetBrowser->Model();
+        const auto uiState = desc.assetBrowserVisualReview != nullptr
+                                 ? desc.assetBrowserVisualReview->UiState()
+                                 : desc.assetBrowserState->surface;
+        const auto capabilities = desc.assetBrowserVisualReview != nullptr
+                                      ? desc.assetBrowserVisualReview->Capabilities()
+                                      : desc.assetBrowser->Capabilities();
         DUCT_TRY_ASSIGN(auto surface, DrawEditorAssetBrowser(
                                           canvas, desc.frame->Context(),
                                           {.rect = paneFrame.contentRect,
-                                           .model = desc.assetBrowser->Model(),
-                                           .uiState = desc.assetBrowserState->surface,
+                                           .model = model,
+                                           .uiState = uiState,
                                            .fonts = {.body = desc.typography->body,
                                                      .annotation = desc.typography->annotation},
                                            .style = desc.style.assetBrowser,
                                            .availability = availability,
-                                           .capabilities = desc.assetBrowser->Capabilities(),
+                                           .capabilities = capabilities,
                                            .input = desc.input,
                                            .uiScale = desc.uiScale,
                                            .interactionEnabled = desc.interactionEnabled}));
