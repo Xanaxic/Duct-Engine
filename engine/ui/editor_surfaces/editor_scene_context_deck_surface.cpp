@@ -4,6 +4,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
@@ -242,16 +243,6 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
            point.y < rect.y + rect.height;
 }
 
-[[nodiscard]] auto DrawInsetSurface(DrawContext& context, const Rect& rect, float rounding = 2.0F)
-    -> Result<void> {
-    auto fill = Fill(context, rect, context.desc.style.inset, Scaled(context, rounding));
-    if (fill.IsErr()) {
-        return fill;
-    }
-    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
-                  Scaled(context, rounding), Scaled(context, 1.0F));
-}
-
 [[nodiscard]] auto DrawFlatSurface(DrawContext& context, const Rect& rect, dgui::DguiColor color,
                                    float rounding = 1.5F) -> Result<void> {
     auto fill = Fill(context, rect, color, Scaled(context, rounding));
@@ -266,7 +257,11 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
                                         const Interaction& interaction, bool active,
                                         bool drawRestingBorder = false) -> Result<void> {
     if (interaction.pressed) {
-        auto inset = DrawInsetSurface(context, rect);
+        auto inset =
+            editor_widgets::DrawDuctInsetSurface(context.dguiContext, context.canvas,
+                                                 {.rect = {.min = Min(rect), .max = Max(rect)},
+                                                  .rounding = Scaled(context, 2.0F),
+                                                  .scale = context.scale});
         if (inset.IsErr()) {
             return inset;
         }
@@ -505,7 +500,11 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 
 [[nodiscard]] auto DrawField(DrawContext& context, const Rect& rect, std::string_view value)
     -> Result<void> {
-    auto surface = DrawInsetSurface(context, rect);
+    auto surface =
+        editor_widgets::DrawDuctInsetSurface(context.dguiContext, context.canvas,
+                                             {.rect = {.min = Min(rect), .max = Max(rect)},
+                                              .rounding = Scaled(context, 2.0F),
+                                              .scale = context.scale});
     if (surface.IsErr()) {
         return surface;
     }
@@ -555,7 +554,11 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     for (std::size_t index = 0; index < kAxes.size(); ++index) {
         const Rect field{x, context.y + Scaled(context, 2.0F), fieldWidth,
                          Scaled(context, kDeckControlHeight)};
-        auto surface = DrawInsetSurface(context, field);
+        auto surface =
+            editor_widgets::DrawDuctInsetSurface(context.dguiContext, context.canvas,
+                                                 {.rect = {.min = Min(field), .max = Max(field)},
+                                                  .rounding = Scaled(context, 2.0F),
+                                                  .scale = context.scale});
         if (surface.IsErr()) {
             return surface;
         }
@@ -648,7 +651,11 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
         const Rect marqueeGroup{
             context.deck.x + Scaled(context, 88.0F), context.y + Scaled(context, 2.0F),
             context.deck.width - Scaled(context, 98.0F), Scaled(context, 22.0F)};
-        auto marqueeSurface = DrawInsetSurface(context, marqueeGroup);
+        auto marqueeSurface = editor_widgets::DrawDuctInsetSurface(
+            context.dguiContext, context.canvas,
+            {.rect = {.min = Min(marqueeGroup), .max = Max(marqueeGroup)},
+             .rounding = Scaled(context, 2.0F),
+             .scale = context.scale});
         if (marqueeSurface.IsErr()) {
             return marqueeSurface;
         }

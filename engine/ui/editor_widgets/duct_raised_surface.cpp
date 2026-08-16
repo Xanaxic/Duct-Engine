@@ -1,7 +1,11 @@
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_widget_internal.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
 #include <array>
@@ -13,11 +17,24 @@ namespace duct::editor_widgets {
 
 namespace {
 
+constexpr std::uint8_t kInsetBorderAlpha = 96;
+constexpr float kInsetBorderThickness = 1.0F;
+
 [[nodiscard]] auto ValidateDesc(const DuctRaisedSurfaceDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.rounding) ||
         desc.rounding < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctRaisedSurface requires finite ordered geometry",
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateDesc(const DuctInsetSurfaceDesc& desc) -> Result<void> {
+    if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.rounding) ||
+        desc.rounding < 0.0F || !std::isfinite(desc.scale) || desc.scale <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctInsetSurface requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -104,6 +121,41 @@ auto DrawDuctRaisedSurface(dgui::DguiCanvas& canvas, const DuctRaisedSurfaceDesc
         }
     }
     return Result<void>::Ok();
+}
+
+auto DrawDuctInsetSurface(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                          const DuctInsetSurfaceDesc& desc) -> Result<void> {
+    auto valid = ValidateDesc(desc);
+    if (valid.IsErr()) {
+        return valid;
+    }
+    auto contextValid = detail::ValidateContext(context, "DuctInsetSurface");
+    if (contextValid.IsErr()) {
+        return contextValid;
+    }
+    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctInsetSurface requires an active theme",
+                                 ErrorSubsystem::Editor);
+    }
+
+    auto fillColor = ui_theme::TryColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceInset);
+    if (fillColor.IsErr()) {
+        return Result<void>::Err(std::move(fillColor).TakeError());
+    }
+    auto borderColor = ui_theme::TryColor(*context.Ui()->theme, ui_theme::UiColorRole::Border);
+    if (borderColor.IsErr()) {
+        return Result<void>::Err(std::move(borderColor).TakeError());
+    }
+    const auto fill = dgui::PackColor(fillColor.Unwrap());
+    const auto border = dgui::WithAlpha(dgui::PackColor(borderColor.Unwrap()), kInsetBorderAlpha);
+
+    auto background = canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, desc.rounding);
+    if (background.IsErr()) {
+        return background;
+    }
+    return canvas.AddRect(desc.rect.min, desc.rect.max, border, desc.rounding,
+                          kInsetBorderThickness * desc.scale);
 }
 
 } // namespace duct::editor_widgets
