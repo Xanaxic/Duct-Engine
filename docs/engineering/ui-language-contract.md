@@ -79,7 +79,7 @@ Phase 0 **确认**下列类型，不发明替代品。实现批次只强化、�
 | 标准搜索 | 产品 recipe `DuctSearchField`（`editor_widgets`，canvas chrome + `dgui::TextInput`）。`dgui::SearchBox` **不是** surface owner | `duct_search_field.h`；`dgui_widgets.h` 仅保留无产品消费者的 cursor `SearchBox` | Surface 手搓 Search；把 `SearchBox` 当 drop-in 塞进 canvas 页 |
 | 标准 Tab | 产品 recipe `DuctTab`（§2.1）。Workspace 拖拽/overflow 仍由 `DuctWorkspaceTabStrip` 特化 | `duct_tab.h` | Surface 手搓普通 Tab；`DuctTabBarItemId`；Mega Tab；Dock tab |
 | 标准面板头 | 产品 recipe `DuctPanelHeader`（§2.1；`duct_panel_shell.h`）。Inspector / Workspace kind 保持现有像素 | `duct_panel_shell.h` | Surface 手搓普通 PanelHeader；把 Hierarchy Tab / Asset Toolbar 收进 Header |
-| 标准密集行 | 产品 Row recipe 在 `editor_widgets`（canvas-rect）。`dgui::DenseRow` 是 primitive，不是 canvas surface owner | `dgui_widgets.h` | 再做一个 UniversalRow |
+| 标准密集行 | 产品 recipe `DuctRow`（§2.1，canvas-rect）当前承载 Tree / Property / Log。`dgui::DenseRow` 是 ImGui-layout primitive，不是 canvas surface owner | `duct_row.h` / `dgui_widgets.h` | 再做一个 UniversalRow；无产品消费者时先造 `Dense` kind |
 
 事实链只有这一条：
 
@@ -353,7 +353,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | 标准 PanelHeader | `DuctPanelHeader`（§2.1） | Inspector `DrawPanelChrome`；Material / Animation / Profiler 的 header 底板与标题。**不含** Hierarchy Tab、Console/Asset Toolbar、Work Tray strip |
 | 标准 Toolbar | `DuctToolbar` + `DuctToolbarItem` canvas recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项已迁。Debug Configuration / Settings / workspace Tab / Command Menu 不属于本族 |
 | Tab 视觉核心 | `editor_widgets::DuctTab`；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、`DuctWorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除。Dock tab 冻结 |
-| 普通 Row chrome | 一个 shared canvas row foundation | Hierarchy / Inspector / Console / DenseRow |
+| 普通 Row chrome | `editor_widgets::DuctRow` canvas foundation | Hierarchy / Inspector / Console / Output Log 已迁。当前无 canvas `DenseRow` 产品消费者；`dgui::DenseRow` 仍是 cursor primitive |
 | Command Menu | 目录已裁定的命令菜单 recipe | Editor `Window` 菜单与 Asset Add 均已走目录文法（2026-08-15） |
 | Scrollbar | 一个标准 recipe | Console / Output Log / Inspector 各一份。theme 已有 `Scrollbar*` role |
 | Raised / Inset relief | 批准的少量 recipe | `duct_raised_surface` / 多份 `DrawInsetSurface` / Inspector header / `duct_pane_surface` |
@@ -405,7 +405,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 | Button | `DuctButton`（`duct_button.h`） | §2.1 | 身份、本帧 interaction、disabled/selected、角色×后果映射 | **按目录已登记区域视觉族**，不是一种皮 | 不得把 PM 主按钮、modal footer、Asset toolbar、Console toolbar 画成同一皮肤；Global/Context chrome 与 ToolRail 不是本族 | 已裁定动作角色/后果与区域族 |
 | Toolbar | `DuctToolbar` + `DuctToolbarItem` canvas recipe | §2.1 | 工具项几何、hover/selected、组内间距 | Asset / Console·Output / Global·Context 保持目录或既有像素 | 不是 PanelHeader，不是万能 Button；不收 Debug Configuration / Settings / workspace Tab / Command Menu | Asset/Console 工具条视觉已部分登记 |
 | Tab | `DuctTab`（`duct_tab.h`） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者。目录补齐前 Basic 保持现有区域像素（无 icon = Hierarchy，有 icon = Work Tray） | Mega Tab；Dock tab | Tab Group Drag 已裁定；Tab 本体待补 |
-| Row | `editor_widgets` row chrome | §2.1 | height、padding、hover/selected、icon/text、action、indent base | TreeRow / PropertyRow / DenseRow / LogRow 是语义包装 | UniversalRow；Inspector 业务行控件 | 待补 |
+| Row | `DuctRow`（`duct_row.h`） | §2.1 | row rect、primary action rect、hover/selected、交替底色、indent/action 边界 | Tree / Property / Log 已有默认产品消费者；Dense 仅在出现真实 canvas consumer 后准入 | UniversalRow；Inspector 业务行控件；把 `dgui::DenseRow` 当 canvas drop-in | 待补；本批默认像素不变 |
 | Command Menu | 目录已裁定的命令菜单 recipe | 已有 Editor `Window` 与 Asset Add 消费者 | popup shell、行高、hover、勾选槽、分隔线 | Asset Add 已迁入同一文法；Filter 仍是独立目录条目 | 不得做成 Select | 已裁定 Editor 命令菜单 |
 | Scrollbar | 一个 `editor_widgets` recipe | §2.1 | gutter、thumb、hover | 默认保持现有非 overlay 视觉 | 不得做通用 overlay scrollbar 框架 | 待补；theme 已有 `Scrollbar*` |
 | Relief | `duct_raised_surface` + 批准的 inset | recipe 内部常量 | 少量 inset/raised | Inspector section relief 专用 | Elevation 0–24、effect graph | 部分已在 CODEBASE_REALITY 写死 |

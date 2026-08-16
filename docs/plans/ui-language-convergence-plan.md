@@ -719,6 +719,24 @@ Owner：`editor_widgets` 的 canvas-rect Row recipe（合同 §2.1）。
 `dgui::DenseRow` 是 primitive，**不是** Hierarchy / Inspector canvas 页的 drop-in owner。
 不要在 `editor_surfaces` 里长出 row 库。不要新增 `Dgui*EditDesc`。
 
+### 状态（2026-08-16）
+
+UL-6 默认产品路径已关闭：
+
+- `82a9e242` 新增 §2.1 `DuctRow(context, canvas, desc)` owner，并把 Hierarchy 普通树行迁为
+  `Tree` 语义；chevron、label、visibility / lock action 与产品 expansion / selection 状态仍由
+  Hierarchy surface 持有。
+- `ffb11c95` 增加 `Property` / `Log` 语义。Inspector 的 Bool / Integer / Float / Float3 只把
+  editable field hit area 交给 Row，业务字段 chrome 和 edit intent 状态机不变；Console 与
+  Output Log 的交替底色、hover、header hit / expanded detail 保持迁移前像素与行为。
+- 当前没有默认产品 canvas 路径消费 `DenseRow`。现存三处 `dgui::DenseRow` 仅位于无产品调用的
+  ImGui cursor-layout recipe；按 convergence admission rule 不新增无消费者的 `DuctRowKind::Dense`。
+  若未来出现真实 canvas consumer，再以单独批次准入；旧 cursor recipe 是否删除留到 UL-13。
+
+验证：`duct_editor` MSVC + Ninja 构建通过；`duct_test_editor_widgets` 69 / 69、
+`duct_test_editor_surfaces` 138 / 138；Hierarchy 与 Property / Log 迁移均于 2026-08-16 通过用户
+人工视觉验收。UL-6 关闭，下一执行单元为 UL-7。
+
 ---
 
 ## 11. UL-7 — Raised / Inset / Relief + Scrollbar
