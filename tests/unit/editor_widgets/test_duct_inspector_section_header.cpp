@@ -94,7 +94,8 @@ struct InspectorHeaderFixture {
     };
 }
 
-[[nodiscard]] auto DrawHeader(duct::dgui::DguiRuntime& runtime, InspectorHeaderFixture& fixture)
+[[nodiscard]] auto DrawHeader(duct::dgui::DguiRuntime& runtime, InspectorHeaderFixture& fixture,
+                              const duct::editor_widgets::DuctInspectorSectionHeaderDesc& desc)
     -> duct::Result<duct::editor_widgets::DuctInspectorSectionHeaderResult> {
     duct::dgui::test::ImGuiWindowScope window{"inspector header", 340.0F, 200.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -109,7 +110,7 @@ struct InspectorHeaderFixture {
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto result = duct::editor_widgets::DrawDuctInspectorSectionHeader(canvas, MakeDesc(fixture));
+    auto result = duct::editor_widgets::DrawDuctInspectorSectionHeader(canvas, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -154,14 +155,30 @@ TEST(DuctInspectorSectionHeader, ReturnsToggleIntentWithoutOwningExpandedState) 
     InspectorHeaderFixture fixture;
     duct::dgui::DguiRuntime runtime;
 
-    ASSERT_TRUE(DrawHeader(runtime, fixture).IsOk());
+    const auto desc = MakeDesc(fixture);
+    ASSERT_TRUE(DrawHeader(runtime, fixture, desc).IsOk());
     duct::dgui::test::QueueMousePosition(60.0F, 34.0F);
     duct::dgui::test::QueuePrimaryMouseButton(true);
-    ASSERT_TRUE(DrawHeader(runtime, fixture).IsOk());
+    ASSERT_TRUE(DrawHeader(runtime, fixture, desc).IsOk());
     duct::dgui::test::QueueMousePosition(60.0F, 34.0F);
     duct::dgui::test::QueuePrimaryMouseButton(false);
-    auto released = DrawHeader(runtime, fixture);
+    auto released = DrawHeader(runtime, fixture, desc);
 
     ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
     EXPECT_TRUE(released.Unwrap().toggleRequested);
+}
+
+TEST(DuctInspectorSectionHeader, TouchingInteractionClipDoesNotSubmitAnEmptyHitTarget) {
+    duct::dgui::test::ImGuiContextGuard guard(340.0F, 200.0F);
+    InspectorHeaderFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto desc = MakeDesc(fixture);
+    desc.interactionClip.min.y = desc.rect.max.y;
+
+    const auto result = DrawHeader(runtime, fixture, desc);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_FALSE(result.Unwrap().hovered);
+    EXPECT_FALSE(result.Unwrap().active);
+    EXPECT_FALSE(result.Unwrap().toggleRequested);
 }

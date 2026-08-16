@@ -82,8 +82,7 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
         .max = {.x = std::min(desc.rect.max.x, desc.interactionClip.max.x),
                 .y = std::min(desc.rect.max.y, desc.interactionClip.max.y)},
     };
-    if (desc.interactionEnabled && dgui::IsFiniteRect(hitRect) && hitRect.Width() >= 0.0F &&
-        hitRect.Height() >= 0.0F) {
+    if (desc.interactionEnabled && dgui::IsFiniteNonEmptyRect(hitRect)) {
         auto hit = canvas.HitTarget({.id = desc.id, .rect = hitRect});
         if (hit.IsErr()) {
             return Result<DuctInspectorSectionHeaderResult>::Err(std::move(hit).TakeError());
