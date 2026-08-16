@@ -62,6 +62,38 @@ auto AlignInRect(DguiRect outer, DguiVec2 size, DguiAlign horizontal, DguiAlign 
     };
 }
 
+auto Column(DguiRect rect) -> Result<DguiColumn> {
+    if (!IsFiniteRect(rect) || rect.max.x < rect.min.x || rect.max.y < rect.min.y) {
+        return Result<DguiColumn>::Err(ErrorCode::InvalidData,
+                                       "Column: rect must be finite and non-inverted",
+                                       duct::ErrorSubsystem::Editor);
+    }
+    return Result<DguiColumn>::Ok(DguiColumn(rect));
+}
+
+auto DguiColumn::Take(float height) -> Result<DguiRect> {
+    if (!std::isfinite(height) || height < 0.0F || height > remaining_.Height()) {
+        return Result<DguiRect>::Err(
+            ErrorCode::InvalidData,
+            "Column: height must be finite, non-negative, and within the remaining rect",
+            duct::ErrorSubsystem::Editor);
+    }
+
+    const float maxY = height == 0.0F ? remaining_.min.y : remaining_.min.y + height;
+    if (!std::isfinite(maxY) || maxY > remaining_.max.y) {
+        return Result<DguiRect>::Err(ErrorCode::InvalidData,
+                                     "Column: height produces an invalid remaining rect",
+                                     duct::ErrorSubsystem::Editor);
+    }
+
+    const DguiRect taken{
+        .min = remaining_.min,
+        .max = DguiVec2{.x = remaining_.max.x, .y = maxY},
+    };
+    remaining_.min.y = maxY;
+    return Result<DguiRect>::Ok(taken);
+}
+
 auto SnapToPixel(float value) noexcept -> float {
     return std::round(value);
 }

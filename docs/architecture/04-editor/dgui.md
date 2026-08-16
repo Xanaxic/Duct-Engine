@@ -89,7 +89,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   native draw list。
 - `WithAlpha` is the unique packed-alpha helper on canvas colors. `IsFiniteRect` /
   `IsFiniteNonEmptyRect` / `InsetRect` / `CenterInRect` / `AlignInRect` are the unique geometry
-  helpers in `dgui_layout`. Callers must not keep local copies.
+  helpers in `dgui_layout`. `DguiColumn` / `Column` is an ephemeral, pure-Rect vertical cursor:
+  `Column` accepts only finite, non-inverted input (zero extent is valid); `Take` accepts finite,
+  non-negative heights within the remaining height, returns the top slice, and advances only on
+  success; `Remaining()` returns the unsliced rect without pixel snapping. Callers must not keep
+  local copies or add a retained/product layout state around it.
 - `ResolveDguiStyle()` is the unique mapping from authored `UiMetricRole` into `DguiMetrics`.
   Callers that already have `DguiContext` must read `Style().metrics` instead of duplicating
   those formulas. Current mapping: `ItemSpacing` → `grid` / `padSm` / `gapSm`; `PanelPadding` →

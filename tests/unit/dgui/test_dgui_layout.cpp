@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <utility>
 
 TEST(DguiLayout, Split3ComputesSnappedColumns) {
     const duct::dgui::DguiSplit3Desc desc{
@@ -210,4 +211,106 @@ TEST(DguiLayout, AlignInRectHonorsStartAndEnd) {
     EXPECT_FLOAT_EQ(aligned.min.y, 4.0F);
     EXPECT_FLOAT_EQ(aligned.max.x, 12.0F);
     EXPECT_FLOAT_EQ(aligned.max.y, 9.0F);
+}
+
+TEST(DguiLayout, ColumnTakesSequentialTopSlicesAndLeavesRemainder) {
+    const duct::dgui::DguiRect rect{
+        .min = duct::dgui::DguiVec2{.x = 3.25F, .y = 7.5F},
+        .max = duct::dgui::DguiVec2{.x = 100.75F, .y = 80.0F},
+    };
+    auto columnResult = duct::dgui::Column(rect);
+    ASSERT_TRUE(columnResult.IsOk()) << columnResult.GetError().Message();
+    auto column = std::move(columnResult).Unwrap();
+
+    auto firstResult = column.Take(10.25F);
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetError().Message();
+    const auto first = std::move(firstResult).Unwrap();
+    EXPECT_FLOAT_EQ(first.min.x, 3.25F);
+    EXPECT_FLOAT_EQ(first.min.y, 7.5F);
+    EXPECT_FLOAT_EQ(first.max.x, 100.75F);
+    EXPECT_FLOAT_EQ(first.max.y, 17.75F);
+
+    auto secondResult = column.Take(20.5F);
+    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetError().Message();
+    const auto second = std::move(secondResult).Unwrap();
+    EXPECT_FLOAT_EQ(second.min.y, 17.75F);
+    EXPECT_FLOAT_EQ(second.max.y, 38.25F);
+
+    const auto remaining = column.Remaining();
+    EXPECT_FLOAT_EQ(remaining.min.x, 3.25F);
+    EXPECT_FLOAT_EQ(remaining.min.y, 38.25F);
+    EXPECT_FLOAT_EQ(remaining.max.x, 100.75F);
+    EXPECT_FLOAT_EQ(remaining.max.y, 80.0F);
+}
+
+TEST(DguiLayout, ColumnAllowsZeroHeightSlices) {
+    auto zeroHeightResult = duct::dgui::Column(duct::dgui::DguiRect{
+        .min = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
+        .max = duct::dgui::DguiVec2{.x = 20.0F, .y = 18.0F},
+    });
+    ASSERT_TRUE(zeroHeightResult.IsOk()) << zeroHeightResult.GetError().Message();
+    auto zeroHeight = std::move(zeroHeightResult).Unwrap();
+    auto zeroSliceResult = zeroHeight.Take(0.0F);
+    ASSERT_TRUE(zeroSliceResult.IsOk()) << zeroSliceResult.GetError().Message();
+    const auto zeroSlice = std::move(zeroSliceResult).Unwrap();
+    EXPECT_FLOAT_EQ(zeroSlice.min.y, 8.0F);
+    EXPECT_FLOAT_EQ(zeroSlice.max.y, 8.0F);
+    EXPECT_FLOAT_EQ(zeroHeight.Remaining().min.y, 8.0F);
+    EXPECT_FLOAT_EQ(zeroHeight.Remaining().max.y, 18.0F);
+}
+
+TEST(DguiLayout, ColumnAcceptsEmptyRects) {
+    auto emptyResult = duct::dgui::Column(duct::dgui::DguiRect{
+        .min = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
+        .max = duct::dgui::DguiVec2{.x = 4.0F, .y = 8.0F},
+    });
+    ASSERT_TRUE(emptyResult.IsOk()) << emptyResult.GetError().Message();
+    auto empty = std::move(emptyResult).Unwrap();
+    auto emptySliceResult = empty.Take(0.0F);
+    ASSERT_TRUE(emptySliceResult.IsOk()) << emptySliceResult.GetError().Message();
+    EXPECT_FLOAT_EQ(empty.Remaining().min.x, 4.0F);
+    EXPECT_FLOAT_EQ(empty.Remaining().max.x, 4.0F);
+}
+
+TEST(DguiLayout, ColumnRejectsNonFiniteOrInvertedInitialRects) {
+    const auto nonFinite = duct::dgui::Column(duct::dgui::DguiRect{
+        .min = duct::dgui::DguiVec2{.x = std::numeric_limits<float>::quiet_NaN(), .y = 0.0F},
+        .max = duct::dgui::DguiVec2{.x = 10.0F, .y = 10.0F},
+    });
+    EXPECT_TRUE(nonFinite.IsErr());
+
+    const auto inverted = duct::dgui::Column(duct::dgui::DguiRect{
+        .min = duct::dgui::DguiVec2{.x = 10.0F, .y = 10.0F},
+        .max = duct::dgui::DguiVec2{.x = 2.0F, .y = 3.0F},
+    });
+    EXPECT_TRUE(inverted.IsErr());
+}
+
+TEST(DguiLayout, ColumnRejectsInvalidTakeWithoutAdvancing) {
+    auto columnResult = duct::dgui::Column(duct::dgui::DguiRect{
+        .min = duct::dgui::DguiVec2{.x = 2.0F, .y = 5.0F},
+        .max = duct::dgui::DguiVec2{.x = 30.0F, .y = 15.0F},
+    });
+    ASSERT_TRUE(columnResult.IsOk()) << columnResult.GetError().Message();
+    auto column = std::move(columnResult).Unwrap();
+
+    const auto unchanged = [&column]() {
+        const auto remaining = column.Remaining();
+        EXPECT_FLOAT_EQ(remaining.min.x, 2.0F);
+        EXPECT_FLOAT_EQ(remaining.min.y, 5.0F);
+        EXPECT_FLOAT_EQ(remaining.max.x, 30.0F);
+        EXPECT_FLOAT_EQ(remaining.max.y, 15.0F);
+    };
+
+    auto nonFinite = column.Take(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_TRUE(nonFinite.IsErr());
+    unchanged();
+
+    auto negative = column.Take(-1.0F);
+    EXPECT_TRUE(negative.IsErr());
+    unchanged();
+
+    auto overrun = column.Take(10.1F);
+    EXPECT_TRUE(overrun.IsErr());
+    unchanged();
 }

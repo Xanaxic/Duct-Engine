@@ -22,6 +22,21 @@ enum class DguiAlign : std::uint8_t {
 [[nodiscard]] auto AlignInRect(DguiRect outer, DguiVec2 size, DguiAlign horizontal,
                                DguiAlign vertical) noexcept -> DguiRect;
 
+class DguiColumn final {
+  public:
+    [[nodiscard]] auto Take(float height) -> Result<DguiRect>;
+    [[nodiscard]] auto Remaining() const noexcept -> DguiRect { return remaining_; }
+
+  private:
+    explicit DguiColumn(DguiRect remaining) noexcept : remaining_(remaining) {}
+
+    DguiRect remaining_{};
+
+    friend auto Column(DguiRect rect) -> Result<DguiColumn>;
+};
+
+[[nodiscard]] auto Column(DguiRect rect) -> Result<DguiColumn>;
+
 struct DguiSplit3Desc {
     DguiRect rect{};
     float leftWidth = 0.0F;

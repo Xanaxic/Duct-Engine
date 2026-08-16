@@ -37,11 +37,25 @@ auto BuildEditorWorkspaceHostSurfaceLayout(const EditorWorkspaceHostSurfaceDesc&
             "Workspace host tab membership and active selection are inconsistent",
             ErrorSubsystem::Editor);
     }
+
+    auto columnResult = dgui::Column(desc.rect);
+    if (columnResult.IsErr()) {
+        return Result<EditorWorkspaceHostSurfaceLayout>::Err(
+            ErrorCode::InvalidData,
+            "Workspace host surface requires valid identity and fitting tab strip",
+            ErrorSubsystem::Editor);
+    }
+    auto column = std::move(columnResult).Unwrap();
+    auto tabStripResult = column.Take(stripHeight);
+    if (tabStripResult.IsErr()) {
+        return Result<EditorWorkspaceHostSurfaceLayout>::Err(
+            ErrorCode::InvalidData,
+            "Workspace host surface requires valid identity and fitting tab strip",
+            ErrorSubsystem::Editor);
+    }
     return Result<EditorWorkspaceHostSurfaceLayout>::Ok({
-        .tabStripRect = {.min = desc.rect.min,
-                         .max = {.x = desc.rect.max.x, .y = desc.rect.min.y + stripHeight}},
-        .contentRect = {.min = {.x = desc.rect.min.x, .y = desc.rect.min.y + stripHeight},
-                        .max = desc.rect.max},
+        .tabStripRect = std::move(tabStripResult).Unwrap(),
+        .contentRect = column.Remaining(),
         .empty = desc.tabStrip.tabs.empty(),
     });
 }

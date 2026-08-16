@@ -246,7 +246,7 @@ helper 收敛、metric 映射、API 改名，默认用户可见像素不变。
 | UL-6 | Row foundation（canvas-rect） | 是 | UL-4 |
 | UL-7 | Raised / Inset / Relief + Scrollbar | 是 | UL-2 |
 | UL-8 | Chrome foundation | 是 | UL-3, UL-4 |
-| UL-9 | 最小 Layout（仅当前面仍痛） | UL-10 后复评 | UL-4 之后评估 |
+| UL-9 | 最小 Layout（仅当前面仍痛） | post-UL-10 复评后窄版 Column 已落地 | UL-4 之后评估 |
 | UL-10 | Surface A：Hierarchy / Console / Asset Browser | 是 | UL-4..UL-6；UL-9 后置复评 |
 | UL-11 | Surface B：其余 | 是 | UL-10 |
 | UL-12 | editor-app 组合层 | 是 | UL-8, UL-11 |
@@ -256,7 +256,10 @@ UL-4 必须按上表箭头顺序提交，每个提交只含一个家族。
 **第一个家族提交是 Select**（唯一已闭环的族，用来证明方法），不是 Button，也不是把所有顶栏收进 Header。
 
 UL-9 默认后置。缺的不是 `column.Take()`，是同一套 Header / Search / Row 被画了十几遍。
-组件家族落地后，若手算 y 仍是主痛，再开 UL-9；当前记录为 deferred until post-UL-10 reassessment。
+组件家族落地并完成 UL-10 后复评，当前只准入窄版 `Column`：它由真实的
+`BuildEditorWorkspaceHostSurfaceLayout` 消费，用于 tab strip / content 的纯 Rect 纵向切片。
+Row、Split、Overlay、Grid、Wrap、Flex 等其他候选 API 没有当期消费者，不准入；本状态不表示
+全套 layout 完成。
 
 ---
 
@@ -871,8 +874,10 @@ auto body   = column.Remaining();
 
 这只是 Rect 数学。无产品状态，无 ImGui 状态。
 
-UL-9 deferred until post-UL-10 reassessment；本批不新增 Row / Column / Layout API，也不把该
-延期写成 skipped。
+UL-9 状态（2026-08-17）：post-UL-10 复评后以窄版 `Column` + workspace-host real consumer
+落地。`Column` 只保存剩余 `DguiRect`，不拥有产品或 ImGui 状态；其他候选 API 因无真实消费者
+不准入。该落地不是全套 layout 完成，也不解除 Grid / Wrap / Flex / constraint solver / layout
+tree / fluent engine 禁止项。
 
 ---
 
@@ -1059,7 +1064,7 @@ Architecture review 规则写入本计划和合同即可：
 | Theme | Foundation 唯一 authored 源 |
 | Spacing | 很少档位，经 `ResolveDguiStyle` |
 | Geometry helpers | 单一实现 |
-| Layout | 单一最小语言，或书面记录 UL-9 deferred until post-UL-10 reassessment |
+| Layout | 窄版 Column 仅服务 workspace-host；其他候选 API 未准入，未声称全套 layout 完成 |
 | Interaction | 单一 `DguiInteractionResult` |
 | Widget ID | 单一 `DguiId` |
 | Widget API | 家族内统一为 §2.1 形状，无 cursor/canvas 双轨 |
