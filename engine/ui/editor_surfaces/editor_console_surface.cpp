@@ -103,21 +103,6 @@ constexpr float kEntryHeight = 46.0F;
         {.x = rect.x + Scaled(context, leftInset), .y = rect.y + (rect.height - measured.y) * 0.5F},
         value, color, size);
 }
-[[nodiscard]] auto TextCentered(DrawContext& context, const Rect& rect, std::string_view value,
-                                dgui::DguiColor color) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto measured, Measure(context, context.desc.fonts.body, value, 11.0F));
-    return Text(context, context.desc.fonts.body,
-                {.x = rect.x + (rect.width - measured.x) * 0.5F,
-                 .y = rect.y + (rect.height - measured.y) * 0.5F},
-                value, color, 11.0F);
-}
-[[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect)
-    -> Result<dgui::DguiHitTargetResult> {
-    if (!context.desc.interactionEnabled) {
-        return Result<dgui::DguiHitTargetResult>::Ok({});
-    }
-    return context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)});
-}
 [[nodiscard]] auto DrawInset(DrawContext& context, const Rect& rect) -> Result<void> {
     DUCT_TRY(Fill(context, rect, context.desc.style.inset, Scaled(context, 2.0F)));
     return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
