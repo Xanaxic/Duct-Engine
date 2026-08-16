@@ -97,7 +97,7 @@ struct InspectorFixture {
         .text = 0xFFFFFFFFU,
         .textSecondary = 0xFFB0B0B0U,
         .textMuted = 0xFF707070U,
-        .axisColors = {0xFF6060BAU, 0xFF68A06CU, 0xFF6282BAU},
+        .axisColors = {0xFF0080FFU, 0xFF68A06CU, 0xFF6282BAU},
         .meshGradient = {0xFF717065U, 0xFF383730U, 0xFF1E1D19U, 0xFF47463EU},
         .materialBase = 0xFF35332FU,
         .materialMid = 0xFF5B574EU,
@@ -115,8 +115,7 @@ DrawInspector(duct::dgui::DguiRuntime& runtime, InspectorFixture& fixture,
               duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F},
                                            .max = {.x = 330.0F, .y = 240.0F}},
               std::optional<duct::dgui::DguiInputState> inputOverride = std::nullopt,
-              float uiScale = 1.0F)
-    -> duct::Result<duct::editor::EditorInspectorResult> {
+              float uiScale = 1.0F) -> duct::Result<duct::editor::EditorInspectorResult> {
     duct::dgui::test::ImGuiWindowScope window{"inspector", 360.0F, 280.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
@@ -255,9 +254,8 @@ TEST(EditorInspectorContract, SkipsTransientEmptySectionsViewportAtHighScale) {
     };
 
     auto drawn = DrawInspector(runtime, fixture, model,
-                                {.min = {.x = 10.0F, .y = 10.0F},
-                                 .max = {.x = 330.0F, .y = 100.0F}},
-                                std::nullopt, 1.5F);
+                               {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 100.0F}},
+                               std::nullopt, 1.5F);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().intents.empty());

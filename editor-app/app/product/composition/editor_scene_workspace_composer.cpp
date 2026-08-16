@@ -126,10 +126,13 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         return Result<void>::Ok();
     }
     case EditorPaneKind::Inspector: {
+        const auto model = desc.sceneVisualReview != nullptr
+                               ? desc.sceneVisualReview->InspectorModel()
+                               : desc.inspector->Model();
         DUCT_TRY_ASSIGN(auto surface,
                         DrawEditorInspector(canvas, desc.frame->Context(),
                                             {.rect = paneFrame.contentRect,
-                                             .model = desc.inspector->Model(),
+                                             .model = model,
                                              .fonts = {.body = desc.typography->body,
                                                        .panelTitle = desc.typography->panelTitle},
                                              .style = desc.style.inspector,

@@ -8,6 +8,7 @@
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
+#include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
@@ -271,35 +272,34 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 }
 
 [[nodiscard]] auto BuildToolboxStyle(const ProductPalette& palette) noexcept -> EditorToolboxStyle {
-    return {
-        .toolRail = {.surface = palette.toolbar,
-                     .selectedSurface = palette.surfaceSelected,
-                     .accent = palette.accent,
-                     .primaryText = palette.text,
-                     .secondaryText = palette.textSecondary,
-                     .mutedText = palette.textMuted,
-                     .tooltipSurface = dgui::WithAlpha(palette.popup, 248),
-                     .tooltipBorder = dgui::WithAlpha(palette.borderStrong, 210),
-                     .tooltipShortcut = palette.accentHigh},
-        .contextDeck = {.panel = palette.panel,
-                        .header = palette.toolbar,
-                        .headerShadow = palette.shadow,
-                        .raised = palette.raised,
-                        .raisedHover = palette.raisedHover,
-                        .surfaceSelected = palette.surfaceSelected,
-                        .control = palette.control,
-                        .controlHover = palette.controlHover,
-                        .inset = palette.inset,
-                        .border = palette.border,
-                        .borderStrong = palette.borderStrong,
-                        .accent = palette.accent,
-                        .accentHigh = palette.accentHigh,
-                        .accentBorder = palette.accentBorder,
-                        .axisText = {Srgb(186, 96, 96), Srgb(104, 160, 108), Srgb(98, 130, 186)},
-                        .text = palette.text,
-                        .textSecondary = palette.textSecondary,
-                        .textMuted = palette.textMuted,
-                        .textOnAccent = palette.textOnAccent}};
+    return {.toolRail = {.surface = palette.toolbar,
+                         .selectedSurface = palette.surfaceSelected,
+                         .accent = palette.accent,
+                         .primaryText = palette.text,
+                         .secondaryText = palette.textSecondary,
+                         .mutedText = palette.textMuted,
+                         .tooltipSurface = dgui::WithAlpha(palette.popup, 248),
+                         .tooltipBorder = dgui::WithAlpha(palette.borderStrong, 210),
+                         .tooltipShortcut = palette.accentHigh},
+            .contextDeck = {.panel = palette.panel,
+                            .header = palette.toolbar,
+                            .headerShadow = palette.shadow,
+                            .raised = palette.raised,
+                            .raisedHover = palette.raisedHover,
+                            .surfaceSelected = palette.surfaceSelected,
+                            .control = palette.control,
+                            .controlHover = palette.controlHover,
+                            .inset = palette.inset,
+                            .border = palette.border,
+                            .borderStrong = palette.borderStrong,
+                            .accent = palette.accent,
+                            .accentHigh = palette.accentHigh,
+                            .accentBorder = palette.accentBorder,
+                            .axisText = {palette.accent, Srgb(104, 160, 108), Srgb(98, 130, 186)},
+                            .text = palette.text,
+                            .textSecondary = palette.textSecondary,
+                            .textMuted = palette.textMuted,
+                            .textOnAccent = palette.textOnAccent}};
 }
 
 [[nodiscard]] auto BuildViewportStyle(const ProductPalette& palette) noexcept
@@ -349,7 +349,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         .text = palette.text,
         .textSecondary = palette.textSecondary,
         .textMuted = palette.textMuted,
-        .axisColors = {Srgb(186, 96, 96), Srgb(104, 160, 108), Srgb(98, 130, 186)},
+        .axisColors = {palette.accent, Srgb(104, 160, 108), Srgb(98, 130, 186)},
         .meshGradient = {Srgb(101, 112, 113), Srgb(48, 55, 56), Srgb(25, 29, 30), Srgb(62, 70, 71)},
         .materialBase = Srgb(53, 51, 47),
         .materialMid = Srgb(91, 87, 78),
@@ -1150,9 +1150,16 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             }
         }
         if (!composition.inspectorIntents.empty()) {
-            DUCT_TRY(impl_->inspectorDispatcher.Dispatch(
-                next.inspector, *pending.inspector, composition.inspectorIntents,
-                *desc.engine->sceneWorld, *desc.domain->Reflection(), desc.domain->EditContext()));
+            DUCT_TRY(RouteEditorInspectorIntents({.visualReview = next.sceneVisualReview.has_value()
+                                                                      ? &*next.sceneVisualReview
+                                                                      : nullptr,
+                                                  .dispatcher = &impl_->inspectorDispatcher,
+                                                  .state = &next.inspector,
+                                                  .projection = &*pending.inspector,
+                                                  .intents = composition.inspectorIntents,
+                                                  .sceneWorld = desc.engine->sceneWorld,
+                                                  .reflection = desc.domain->Reflection(),
+                                                  .editContext = &desc.domain->EditContext()}));
         }
         if (!composition.assetBrowserIntents.empty()) {
             if (!pending.assetBrowser.has_value()) {

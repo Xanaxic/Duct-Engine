@@ -28,6 +28,75 @@ constexpr std::size_t kMaximumFilterLength = 1024;
                              ErrorSubsystem::Editor);
 }
 
+[[nodiscard]] auto BuildInspectorSections() -> std::vector<EditorInspectorSectionModel> {
+    static constexpr std::array kEnumOptions{
+        EditorInspectorEnumOptionModel{.label = "Opaque", .rawValue = 0},
+        EditorInspectorEnumOptionModel{.label = "Masked", .rawValue = 1},
+        EditorInspectorEnumOptionModel{.label = "Translucent", .rawValue = 2},
+    };
+    static constexpr std::array<std::string_view, 3> kMobilityOptions{"Static", "Stationary",
+                                                                      "Movable"};
+    static constexpr std::array kTags{
+        EditorInspectorTagModel{.label = "Architecture", .width = 82.0F},
+        EditorInspectorTagModel{.label = "Review", .width = 52.0F},
+    };
+    static constexpr std::array<EditorInspectorRowModel, 3> kTransformRows{
+        EditorInspectorFloat3RowModel{.key = EditorUiKey{1000},
+                                      .label = "Position",
+                                      .value = {4.5F, 0.0F, -2.25F},
+                                      .access = EditorInspectorPropertyAccess::ReadOnly},
+        EditorInspectorFloat3RowModel{.key = EditorUiKey{1001},
+                                      .label = "Rotation",
+                                      .value = {0.0F, 45.0F, 0.0F},
+                                      .access = EditorInspectorPropertyAccess::ReadOnly},
+        EditorInspectorFloat3RowModel{.key = EditorUiKey{1002},
+                                      .label = "Scale",
+                                      .value = {1.0F, 1.0F, 1.0F},
+                                      .access = EditorInspectorPropertyAccess::ReadOnly},
+    };
+    static constexpr std::array<EditorInspectorRowModel, 5> kRenderingRows{
+        EditorInspectorBoolRowModel{.key = EditorUiKey{1010},
+                                    .label = "Visible",
+                                    .checked = true,
+                                    .access = EditorInspectorPropertyAccess::ReadOnly},
+        EditorInspectorIntegerRowModel{.key = EditorUiKey{1011},
+                                       .label = "Render Layer",
+                                       .value = 2,
+                                       .access = EditorInspectorPropertyAccess::ReadOnly},
+        EditorInspectorFloatRowModel{.key = EditorUiKey{1012},
+                                     .label = "Roughness",
+                                     .value = 0.42F,
+                                     .access = EditorInspectorPropertyAccess::ReadOnly},
+        EditorInspectorEnumRowModel{.key = EditorUiKey{1013},
+                                    .label = "Blend Mode",
+                                    .options = kEnumOptions,
+                                    .rawValue = 0,
+                                    .access = EditorInspectorPropertyAccess::ReadOnly},
+        EditorInspectorAssetRowModel{.label = "Material",
+                                     .value = "M_PaintedSteel_Worn",
+                                     .thumbnail = EditorInspectorThumbnailKind::Material},
+    };
+    static constexpr std::array<EditorInspectorRowModel, 2> kMetadataRows{
+        EditorInspectorSegmentedRowModel{
+            .label = "Mobility", .options = kMobilityOptions, .selectedIndex = 0},
+        EditorInspectorTagsRowModel{.label = "Tags", .tags = kTags},
+    };
+    return {
+        EditorInspectorSectionModel{.key = EditorUiKey{1100},
+                                    .title = "TRANSFORM",
+                                    .bodySurfaceHeight = 81.0F,
+                                    .rows = kTransformRows},
+        EditorInspectorSectionModel{.key = EditorUiKey{1101},
+                                    .title = "RENDERING",
+                                    .bodySurfaceHeight = 151.0F,
+                                    .rows = kRenderingRows},
+        EditorInspectorSectionModel{.key = EditorUiKey{1102},
+                                    .title = "METADATA",
+                                    .bodySurfaceHeight = 58.0F,
+                                    .rows = kMetadataRows},
+    };
+}
+
 } // namespace
 
 auto EditorSceneVisualReview::Create() -> Result<EditorSceneVisualReview> {
@@ -123,7 +192,9 @@ auto EditorSceneVisualReview::Create() -> Result<EditorSceneVisualReview> {
          .depth = 2,
          .kind = EditorSceneHierarchyRowKind::Object},
     };
+    review.inspectorSections_ = BuildInspectorSections();
     DUCT_TRY(ValidateEditorSceneHierarchyModel(review.Model()));
+    DUCT_TRY(ValidateEditorInspectorModel(review.InspectorModel()));
     return Result<EditorSceneVisualReview>::Ok(std::move(review));
 }
 
@@ -133,6 +204,58 @@ auto EditorSceneVisualReview::Model() const noexcept -> EditorSceneHierarchyMode
             .rows = rows_,
             .filter = filter_,
             .scrollOffset = scrollOffset_};
+}
+
+auto EditorSceneVisualReview::InspectorModel() const noexcept -> EditorInspectorModel {
+    const auto selected =
+        std::find_if(rows_.begin(), rows_.end(), [](const auto& row) { return row.selected; });
+    const std::string_view selectedName =
+        selected != rows_.end() ? selected->label : std::string_view{"Review Object"};
+    return {.identity = {.name = selectedName,
+                         .typeLabel = "Static Mesh Actor",
+                         .status = "Review",
+                         .icon = ui_theme::EditorIconRole::EditorGeometry},
+            .sections = inspectorSections_,
+            .scrollOffset = inspectorScrollOffset_};
+}
+
+auto EditorSceneVisualReview::ApplyInspector(std::span<const EditorInspectorIntent> intents)
+    -> Result<void> {
+    auto next = *this;
+    for (const auto& intent : intents) {
+        DUCT_TRY(next.ApplyInspectorOne(intent));
+    }
+    DUCT_TRY(ValidateEditorInspectorModel(next.InspectorModel()));
+    *this = std::move(next);
+    return Result<void>::Ok();
+}
+
+auto EditorSceneVisualReview::ApplyInspectorOne(const EditorInspectorIntent& intent)
+    -> Result<void> {
+    if (const auto* expanded = std::get_if<EditorSetInspectorSectionExpandedIntent>(&intent)) {
+        const auto found =
+            std::find_if(inspectorSections_.begin(), inspectorSections_.end(),
+                         [key = expanded->key](const auto& section) { return section.key == key; });
+        if (found == inspectorSections_.end()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Scene visual review received an unknown Inspector section",
+                                     ErrorSubsystem::Editor);
+        }
+        found->expanded = expanded->expanded;
+        return Result<void>::Ok();
+    }
+    if (const auto* scroll = std::get_if<EditorSetInspectorScrollIntent>(&intent)) {
+        if (!std::isfinite(scroll->offset) || scroll->offset < 0.0F) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Scene visual-review Inspector scroll is invalid",
+                                     ErrorSubsystem::Editor);
+        }
+        inspectorScrollOffset_ = scroll->offset;
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "Scene visual review does not support Inspector property edits",
+                             ErrorSubsystem::Editor);
 }
 
 auto EditorSceneVisualReview::Apply(std::span<const EditorSceneHierarchyIntent> intents)

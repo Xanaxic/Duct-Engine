@@ -1,6 +1,7 @@
 #include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
+#include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
@@ -221,15 +222,42 @@ TEST(EditorUtilityPaneIntegration, SceneVisualReviewOwnsFixtureInteractionsOnly)
     ASSERT_GT(initial.rows.size(), 12U);
     EXPECT_TRUE(initial.rows[6].selected);
     EXPECT_FALSE(initial.rows[8].visible);
+    const EditorUiKey selectedHierarchyKey = initial.rows[11].key;
+    const EditorUiKey expandedHierarchyKey = initial.rows[1].key;
+    const EditorUiKey visibleHierarchyKey = initial.rows[8].key;
+
+    const auto inspector = review.InspectorModel();
+    const auto inspectorValid = ValidateEditorInspectorModel(inspector);
+    ASSERT_TRUE(inspectorValid.IsOk()) << inspectorValid.GetError().Message();
+    EXPECT_EQ(inspector.identity.name, "Main Hall");
+    ASSERT_GE(inspector.sections.size(), 2U);
+    EXPECT_FALSE(inspector.sections.front().rows.empty());
+
+    const std::array<EditorInspectorIntent, 2> inspectorInteractions{
+        EditorSetInspectorSectionExpandedIntent{.key = inspector.sections.front().key,
+                                                .expanded = false},
+        EditorSetInspectorScrollIntent{.offset = 12.0F},
+    };
+    ASSERT_TRUE(review.ApplyInspector(inspectorInteractions).IsOk());
+    const auto updatedInspector = review.InspectorModel();
+    EXPECT_FALSE(updatedInspector.sections.front().expanded);
+    EXPECT_EQ(updatedInspector.scrollOffset, 12.0F);
+
+    const std::array<EditorInspectorIntent, 1> invalidInspectorInteraction{
+        EditorEditInspectorPropertyIntent{.key = EditorUiKey{1000},
+                                          .phase = EditorPropertyEditPhase::Begin},
+    };
+    EXPECT_TRUE(review.ApplyInspector(invalidInspectorInteraction).IsErr());
 
     const std::array<EditorSceneHierarchyIntent, 5> interactions{
-        EditorSelectSceneHierarchyRowIntent{.key = initial.rows[11].key},
-        EditorSetSceneHierarchyRowExpandedIntent{.key = initial.rows[1].key, .expanded = false},
-        EditorSetSceneHierarchyRowVisibleIntent{.key = initial.rows[8].key, .visible = true},
-        EditorSetSceneHierarchyRowLockedIntent{.key = initial.rows[11].key, .locked = true},
+        EditorSelectSceneHierarchyRowIntent{.key = selectedHierarchyKey},
+        EditorSetSceneHierarchyRowExpandedIntent{.key = expandedHierarchyKey, .expanded = false},
+        EditorSetSceneHierarchyRowVisibleIntent{.key = visibleHierarchyKey, .visible = true},
+        EditorSetSceneHierarchyRowLockedIntent{.key = selectedHierarchyKey, .locked = true},
         EditorSetSceneHierarchyFilterIntent{.filter = "camera"},
     };
-    ASSERT_TRUE(review.Apply(interactions).IsOk());
+    const auto hierarchyApplied = review.Apply(interactions);
+    ASSERT_TRUE(hierarchyApplied.IsOk()) << hierarchyApplied.GetError().Message();
 
     const auto updated = review.Model();
     ASSERT_TRUE(ValidateEditorSceneHierarchyModel(updated).IsOk());
@@ -245,6 +273,23 @@ TEST(EditorUtilityPaneIntegration, SceneVisualReviewOwnsFixtureInteractionsOnly)
     };
     EXPECT_TRUE(review.Apply(invalid).IsErr());
     EXPECT_TRUE(review.Model().rows[11].selected);
+}
+
+TEST(EditorUtilityPaneIntegration, SceneVisualReviewRoutesInspectorIntentsAwayFromProductState) {
+    auto created = EditorSceneVisualReview::Create();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto review = std::move(created).Unwrap();
+    const auto inspector = review.InspectorModel();
+    ASSERT_FALSE(inspector.sections.empty());
+    const std::array<EditorInspectorIntent, 1> collapse{
+        EditorSetInspectorSectionExpandedIntent{.key = inspector.sections.front().key,
+                                                .expanded = false},
+    };
+
+    const auto routed = RouteEditorInspectorIntents({.visualReview = &review, .intents = collapse});
+
+    ASSERT_TRUE(routed.IsOk()) << routed.GetError().Message();
+    EXPECT_FALSE(review.InspectorModel().sections.front().expanded);
 }
 
 } // namespace
