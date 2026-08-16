@@ -189,9 +189,6 @@ struct EditorInspectorStyle {
     dgui::DguiColor materialMid = 0;
     dgui::DguiColor materialHighlight = 0;
     dgui::DguiColor materialOutline = 0;
-    dgui::DguiColor scrollTrack = 0;
-    dgui::DguiColor scrollThumb = 0;
-    dgui::DguiColor scrollThumbHovered = 0;
 };
 
 struct EditorInspectorDesc {

@@ -103,9 +103,6 @@ struct InspectorFixture {
         .materialMid = 0xFF5B574EU,
         .materialHighlight = 0xFF918C7DU,
         .materialOutline = 0xFF767369U,
-        .scrollTrack = 0x960C0C0CU,
-        .scrollThumb = 0xC8464646U,
-        .scrollThumbHovered = 0xDC5C5C5CU,
     };
 }
 

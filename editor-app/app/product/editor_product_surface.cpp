@@ -354,10 +354,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
         .materialBase = Srgb(53, 51, 47),
         .materialMid = Srgb(91, 87, 78),
         .materialHighlight = Srgb(145, 140, 125),
-        .materialOutline = Srgb(118, 115, 105),
-        .scrollTrack = Srgb(12, 12, 12, 150),
-        .scrollThumb = Srgb(70, 70, 70, 200),
-        .scrollThumbHovered = Srgb(92, 92, 92, 220)};
+        .materialOutline = Srgb(118, 115, 105)};
 }
 
 [[nodiscard]] auto BuildAssetBrowserStyle(const ProductPalette& palette) noexcept

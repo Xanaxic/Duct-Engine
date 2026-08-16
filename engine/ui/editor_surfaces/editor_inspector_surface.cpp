@@ -9,6 +9,7 @@
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_row.h"
+#include "engine/ui/editor_widgets/duct_scrollbar.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
@@ -54,7 +55,6 @@ constexpr float kSectionHeaderHeight = 27.0F;
 constexpr float kLabelColumnWidth = 112.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kScrollbarGutterWidth = 11.0F;
-constexpr float kScrollbarWidth = 6.0F;
 
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::DguiVec2 {
     return {.x = rect.x, .y = rect.y};
@@ -923,43 +923,6 @@ template <typename Row>
         context.desc.style.textMuted);
 }
 
-[[nodiscard]] auto DrawScrollbar(DrawContext& context, const Rect& panel, const Rect& viewport,
-                                 float contentHeight, float& scrollOffset, float maxScroll)
-    -> Result<void> {
-    const Rect track{.x = panel.x + panel.width - Scaled(context, kScrollbarWidth + 2.0F),
-                     .y = viewport.y + Scaled(context, 4.0F),
-                     .width = Scaled(context, kScrollbarWidth),
-                     .height = std::max(0.0F, viewport.height - Scaled(context, 8.0F))};
-    const float thumbHeight =
-        std::max(Scaled(context, 28.0F), track.height * viewport.height / contentHeight);
-    const float thumbTravel = std::max(0.0F, track.height - thumbHeight);
-    const float thumbOffset = thumbTravel * (scrollOffset / maxScroll);
-    const Rect thumb{
-        .x = track.x, .y = track.y + thumbOffset, .width = track.width, .height = thumbHeight};
-    auto trackDrawn = Fill(context, track, context.desc.style.scrollTrack, Scaled(context, 3.0F));
-    if (trackDrawn.IsErr()) {
-        return trackDrawn;
-    }
-    dgui::DguiInteractionResult interaction{};
-    if (context.desc.interactionEnabled) {
-        auto hit = context.canvas.HitTarget(
-            {.id = {.value = "editor.inspector.scroll.thumb"}, .rect = ToDguiRect(thumb)});
-        if (hit.IsErr()) {
-            return Result<void>::Err(std::move(hit).TakeError());
-        }
-        interaction = hit.Unwrap();
-    }
-    if (interaction.active && thumbTravel > 0.0F) {
-        scrollOffset = std::clamp(scrollOffset + context.desc.input.pointerDelta.y / context.scale *
-                                                     maxScroll / (thumbTravel / context.scale),
-                                  0.0F, maxScroll);
-    }
-    return Fill(context, thumb,
-                interaction.hovered ? context.desc.style.scrollThumbHovered
-                                    : context.desc.style.scrollThumb,
-                Scaled(context, 3.0F));
-}
-
 [[nodiscard]] auto ValidateRow(const EditorInspectorRowModel& row) -> Result<void> {
     if (const auto* axis = std::get_if<EditorInspectorAxisRowModel>(&row)) {
         if (axis->label.empty() || !std::isfinite(axis->advance) || axis->advance <= 0.0F ||
@@ -1292,12 +1255,22 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     maxScroll = std::max(0.0F, logicalContentHeight - viewport.height / context.scale);
     scrollOffset = std::clamp(scrollOffset, 0.0F, maxScroll);
     if (maxScroll > 0.0F) {
-        auto scrollbar =
-            DrawScrollbar(context, panel, viewport, Scaled(context, logicalContentHeight),
-                          scrollOffset, maxScroll);
+        auto scrollbar = editor_widgets::DuctScrollbar(
+            context.dguiContext, context.canvas,
+            {.id = {.value = "editor.inspector.scroll.thumb"},
+             .rect =
+                 ToDguiRect({panel.x + panel.width - Scaled(context, kScrollbarGutterWidth),
+                             viewport.y, Scaled(context, kScrollbarGutterWidth), viewport.height}),
+             .kind = editor_widgets::DuctScrollbarKind::Inspector,
+             .contentHeight = Scaled(context, logicalContentHeight),
+             .offset = Scaled(context, scrollOffset),
+             .dragDeltaY = context.desc.input.pointerDelta.y,
+             .scale = context.scale,
+             .interactionEnabled = context.desc.interactionEnabled});
         if (scrollbar.IsErr()) {
             return Result<EditorInspectorResult>::Err(std::move(scrollbar).TakeError());
         }
+        scrollOffset = scrollbar.Unwrap().offset / context.scale;
     } else {
         scrollOffset = 0.0F;
     }

@@ -3,9 +3,9 @@
 本文档是 Duct Engine 所有 UI 视觉与交互语言裁定的唯一裁决源。
 
 当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
-Filter 入口、动作角色/操作后果与既有视觉族的映射，以及 Project Manager operation feedback
-模态关闭行为的用户裁定。其余控件类别仍未裁定，禁止从这些条目推导其他控件的视觉、区域映射
-或交互契约。
+Filter 入口、动作角色/操作后果与既有视觉族的映射、Scrollbar 既有区域视觉族，以及 Project Manager
+operation feedback 模态关闭行为的用户裁定。其余控件类别仍未裁定，禁止从这些条目推导其他控件的
+视觉、区域映射或交互契约。
 
 现有代码事实见[控件语义盘点报告](control-inventory.md)。
 
@@ -190,6 +190,34 @@ minimum。surface 不得另建局部 clamp 或维护第二份尺寸常量。
 
 字体和图标的物理像素吸附只消费当前 UI generation 的 `UiScaleEnvironment`；surface 不得再次从
 native UI 全局状态查询 framebuffer scale，也不得建立局部 DPI policy。
+
+## Scrollbar
+
+Scrollbar 只在内容真实溢出时出现，并占用 surface 已预留的固定 gutter；当前不批准 overlay
+scrollbar，也不改变原有内容宽度、滚轮方向或滚动范围。
+
+### 既有区域视觉族
+
+- **Work Tray**：Console 与 Output Log 保留整条 `SurfaceInset` gutter、左侧 `Divider` 分界线和
+  内缩 `2` logical px 的中性 thumb；最小 thumb 高度 `24` logical px，圆角 `3` logical px。
+  rest / hover 分别使用 `Border` / `BorderStrong`。
+- **Inspector**：保留 `11` logical px gutter；内部 track 距 gutter 左侧 `3` logical px、上下各
+  `4` logical px，宽 `6` logical px；最小 thumb 高度 `28` logical px，track 与 thumb 圆角均为
+  `3` logical px。颜色使用 `ScrollbarBackground` / `ScrollbarGrab` / `ScrollbarGrabHovered`，并
+  保留迁移前透明度。
+
+Asset Browser 与 Hierarchy 的自绘 scrollbar 尚未进入本条目的区域 recipe；它们留到对应 surface
+migration 批次，不得在 UL-7 中借机改皮或强行套用 Work Tray / Inspector kind。
+
+### 所有权与交互合同
+
+- 唯一 canvas owner 是 `editor_widgets::DuctScrollbar(context, canvas, desc)`；它绘制已登记区域的
+  gutter / track / thumb，完成 thumb hit 与拖动换算，并返回本帧 interaction 和物理 offset。
+- surface 继续拥有溢出判定、gutter 预留、wheel 解释、逻辑单位换算、typed intent、Console/Output
+  日志策略和 Output 自动滚到底；widget 不保存跨帧 offset，也不直接修改产品状态。
+- thumb drag 只返回本帧候选 offset；产品 owner 成功处理 typed intent 后，下一帧 model 才投影
+  新位置。interaction disabled 时不得产生拖动结果。
+- 所有几何随用户 UI Scale 等比缩放；不得再次查询 native/global framebuffer scale。
 
 ## 动作按钮
 

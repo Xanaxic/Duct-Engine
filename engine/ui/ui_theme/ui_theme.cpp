@@ -160,7 +160,7 @@ auto MakeEditorGraphiteSource() -> UiThemeSourceTokens {
     SourceColor(tokens, C::InfoHovered, 0x55, 0x9B, 0xDA);
     SourceColor(tokens, C::InfoActive, 0x2E, 0x69, 0xA1);
 
-    SourceColor(tokens, C::ScrollbarBackground, 0x0B, 0x0B, 0x0B);
+    SourceColor(tokens, C::ScrollbarBackground, 0x0C, 0x0C, 0x0C);
     SourceColor(tokens, C::ScrollbarTrack, 0x20, 0x20, 0x20);
     SourceColor(tokens, C::ScrollbarGrab, 0x46, 0x46, 0x46);
     SourceColor(tokens, C::ScrollbarGrabHovered, 0x5C, 0x5C, 0x5C);

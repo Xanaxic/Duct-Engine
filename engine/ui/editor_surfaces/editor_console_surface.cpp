@@ -6,6 +6,7 @@
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_row.h"
+#include "engine/ui/editor_widgets/duct_scrollbar.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
@@ -184,34 +185,6 @@ constexpr float kEntryHeight = 46.0F;
         {std::move(edited), input.Unwrap()});
 }
 
-[[nodiscard]] auto DrawScrollbar(DrawContext& context, const Rect& gutter, float viewportHeight,
-                                 float contentHeight, float offset) -> Result<void> {
-    DUCT_TRY(Fill(context, gutter, context.desc.style.inset));
-    DUCT_TRY(context.canvas.AddLine(
-        {.x = gutter.x, .y = gutter.y}, {.x = gutter.x, .y = gutter.y + gutter.height},
-        dgui::WithAlpha(context.desc.style.divider, 150), context.desc.uiScale));
-    const float maxScroll = std::max(0.0F, contentHeight - viewportHeight);
-    if (maxScroll <= 0.0F) {
-        return Result<void>::Ok();
-    }
-    const float clamped = std::clamp(offset, 0.0F, maxScroll);
-    const float thumbHeight =
-        std::max(Scaled(context, 24.0F), gutter.height * viewportHeight / contentHeight);
-    const float travel = std::max(0.0F, gutter.height - thumbHeight);
-    const Rect thumb{gutter.x + Scaled(context, 2.0F), gutter.y + travel * clamped / maxScroll,
-                     gutter.width - Scaled(context, 4.0F), thumbHeight};
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, "editor.console.scrollbar", thumb));
-    if (interaction.active && travel > 0.0F) {
-        const float next = std::clamp(
-            clamped + context.desc.input.pointerDelta.y * maxScroll / travel, 0.0F, maxScroll);
-        context.result.intents.emplace_back(
-            EditorSetConsoleScrollIntent{.offset = next / context.desc.uiScale});
-    }
-    return Fill(context, thumb,
-                interaction.hovered ? context.desc.style.borderStrong : context.desc.style.border,
-                Scaled(context, 3.0F));
-}
-
 [[nodiscard]] auto IsValidFont(const ui_theme::UiFontBinding& font) noexcept -> bool {
     return font.handle.IsValid() && std::isfinite(font.sizePx) && font.sizePx > 0.0F;
 }
@@ -305,12 +278,12 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                         surface.width, Scaled(context, kInputBarHeight)};
     const Rect transcript{surface.x, toolbar.y + toolbar.height, surface.width,
                           inputBar.y - (toolbar.y + toolbar.height)};
-    auto toolbarChrome = editor_widgets::DuctToolbar(
-        dguiContext, canvas,
-        {.id = {.value = "editor.console.toolbar"},
-         .rect = ToDguiRect(toolbar),
-         .kind = editor_widgets::DuctToolbarKind::Console,
-         .scale = desc.uiScale});
+    auto toolbarChrome =
+        editor_widgets::DuctToolbar(dguiContext, canvas,
+                                    {.id = {.value = "editor.console.toolbar"},
+                                     .rect = ToDguiRect(toolbar),
+                                     .kind = editor_widgets::DuctToolbarKind::Console,
+                                     .scale = desc.uiScale});
     if (toolbarChrome.IsErr()) {
         return Result<EditorConsoleResult>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -428,17 +401,16 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
         if (row.y + row.height >= transcript.y && row.y <= transcript.y + transcript.height) {
             const std::string rowId = "editor.console.transcript." + std::string(entry.stableId);
             DUCT_TRY_ASSIGN(auto rowChrome,
-                            editor_widgets::DuctRow(
-                                dguiContext, canvas,
-                                {.id = {.value = rowId},
-                                 .rect = ToDguiRect(row),
-                                 .primaryActionRect = ToDguiRect(row),
-                                 .kind = editor_widgets::DuctRowKind::Log,
-                                 .disabled = true,
-                                 .alternate = index % 2 == 1,
-                                 .alternateFillAlpha = 90,
-                                 .hoverFillAlpha = 0,
-                                 .scale = desc.uiScale}));
+                            editor_widgets::DuctRow(dguiContext, canvas,
+                                                    {.id = {.value = rowId},
+                                                     .rect = ToDguiRect(row),
+                                                     .primaryActionRect = ToDguiRect(row),
+                                                     .kind = editor_widgets::DuctRowKind::Log,
+                                                     .disabled = true,
+                                                     .alternate = index % 2 == 1,
+                                                     .alternateFillAlpha = 90,
+                                                     .hoverFillAlpha = 0,
+                                                     .scale = desc.uiScale}));
             static_cast<void>(rowChrome);
             DUCT_TRY(Text(context, desc.fonts.body,
                           {.x = row.x + Scaled(context, 8.0F), .y = row.y + Scaled(context, 5.0F)},
@@ -469,10 +441,22 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     }
     DUCT_TRY(clip.End());
     if (overflow) {
-        DUCT_TRY(DrawScrollbar(context,
-                               {transcript.x + transcript.width - gutterWidth, transcript.y,
-                                gutterWidth, transcript.height},
-                               transcript.height, contentHeight, scroll));
+        DUCT_TRY_ASSIGN(auto scrollbar,
+                        editor_widgets::DuctScrollbar(
+                            dguiContext, canvas,
+                            {.id = {.value = "editor.console.scrollbar"},
+                             .rect = ToDguiRect({transcript.x + transcript.width - gutterWidth,
+                                                 transcript.y, gutterWidth, transcript.height}),
+                             .kind = editor_widgets::DuctScrollbarKind::WorkTray,
+                             .contentHeight = contentHeight,
+                             .offset = scroll,
+                             .dragDeltaY = desc.input.pointerDelta.y,
+                             .scale = desc.uiScale,
+                             .interactionEnabled = desc.interactionEnabled}));
+        if (scrollbar.offsetChanged) {
+            context.result.intents.emplace_back(
+                EditorSetConsoleScrollIntent{.offset = scrollbar.offset / desc.uiScale});
+        }
     }
 
     const Rect command{inputBar.x + Scaled(context, 8.0F), inputBar.y + Scaled(context, 8.0F),

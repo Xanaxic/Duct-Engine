@@ -6,6 +6,7 @@
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_row.h"
+#include "engine/ui/editor_widgets/duct_scrollbar.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
@@ -228,30 +229,6 @@ constexpr std::array kSeverityControls{
     }
     return Result<void>::Ok();
 }
-[[nodiscard]] auto DrawScrollbar(DrawContext& context, const Rect& gutter, float viewportHeight,
-                                 float contentHeight, float offset) -> Result<void> {
-    DUCT_TRY(Fill(context, gutter, context.desc.style.inset));
-    DUCT_TRY(context.canvas.AddLine(
-        {.x = gutter.x, .y = gutter.y}, {.x = gutter.x, .y = gutter.y + gutter.height},
-        dgui::WithAlpha(context.desc.style.divider, 150), context.desc.uiScale));
-    const float maxScroll = contentHeight - viewportHeight;
-    const float clamped = std::clamp(offset, 0.0F, maxScroll);
-    const float thumbHeight =
-        std::max(Scaled(context, 24.0F), gutter.height * viewportHeight / contentHeight);
-    const float travel = std::max(0.0F, gutter.height - thumbHeight);
-    const Rect thumb{gutter.x + Scaled(context, 2.0F), gutter.y + travel * clamped / maxScroll,
-                     gutter.width - Scaled(context, 4.0F), thumbHeight};
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, "editor.output_log.scrollbar", thumb));
-    if (interaction.active && travel > 0.0F) {
-        const float next = std::clamp(
-            clamped + context.desc.input.pointerDelta.y * maxScroll / travel, 0.0F, maxScroll);
-        context.result.intents.emplace_back(
-            EditorSetOutputLogScrollIntent{.offset = next / context.desc.uiScale});
-    }
-    return Fill(context, thumb,
-                interaction.hovered ? context.desc.style.borderStrong : context.desc.style.border,
-                Scaled(context, 3.0F));
-}
 [[nodiscard]] auto IsValidAction(EditorOutputLogEntryAction action) noexcept -> bool {
     return action == EditorOutputLogEntryAction::None ||
            action == EditorOutputLogEntryAction::OpenSource ||
@@ -393,12 +370,12 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                       surface.width, Scaled(context, kStatusHeight)};
     const Rect body{surface.x, columns.y + columns.height, surface.width,
                     status.y - (columns.y + columns.height)};
-    auto toolbarChrome = editor_widgets::DuctToolbar(
-        dguiContext, canvas,
-        {.id = {.value = "editor.output_log.toolbar"},
-         .rect = ToDguiRect(toolbar),
-         .kind = editor_widgets::DuctToolbarKind::OutputLog,
-         .scale = desc.uiScale});
+    auto toolbarChrome =
+        editor_widgets::DuctToolbar(dguiContext, canvas,
+                                    {.id = {.value = "editor.output_log.toolbar"},
+                                     .rect = ToDguiRect(toolbar),
+                                     .kind = editor_widgets::DuctToolbarKind::OutputLog,
+                                     .scale = desc.uiScale});
     if (toolbarChrome.IsErr()) {
         return Result<EditorOutputLogResult>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -548,19 +525,18 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
         const Rect row{body.x, y, body.width - gutterWidth, rowHeight};
         const Rect rowHeader{row.x, row.y, row.width, Scaled(context, 27.0F)};
         if (row.y + row.height >= body.y && row.y <= body.y + body.height) {
-            DUCT_TRY_ASSIGN(
-                auto interaction,
-                editor_widgets::DuctRow(
-                    dguiContext, canvas,
-                    {.id = {.value = "editor.output_log.row." + std::string(entry.stableId)},
-                     .rect = ToDguiRect(row),
-                     .primaryActionRect = ToDguiRect(rowHeader),
-                     .kind = editor_widgets::DuctRowKind::Log,
-                     .interactionEnabled = desc.interactionEnabled,
-                     .alternate = index % 2 == 1,
-                     .alternateFillAlpha = 80,
-                     .hoverFillAlpha = 110,
-                     .scale = desc.uiScale}));
+            DUCT_TRY_ASSIGN(auto interaction,
+                            editor_widgets::DuctRow(dguiContext, canvas,
+                                                    {.id = {.value = "editor.output_log.row." +
+                                                                     std::string(entry.stableId)},
+                                                     .rect = ToDguiRect(row),
+                                                     .primaryActionRect = ToDguiRect(rowHeader),
+                                                     .kind = editor_widgets::DuctRowKind::Log,
+                                                     .interactionEnabled = desc.interactionEnabled,
+                                                     .alternate = index % 2 == 1,
+                                                     .alternateFillAlpha = 80,
+                                                     .hoverFillAlpha = 110,
+                                                     .scale = desc.uiScale}));
             if (interaction.interaction.pressed) {
                 if (!entry.detail.empty() &&
                     entry.action == EditorOutputLogEntryAction::OpenSource) {
@@ -631,9 +607,21 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     }
     DUCT_TRY(clip.End());
     if (overflow) {
-        DUCT_TRY(DrawScrollbar(
-            context, {body.x + body.width - gutterWidth, body.y, gutterWidth, body.height},
-            body.height, contentHeight, scroll));
+        DUCT_TRY_ASSIGN(auto scrollbar, editor_widgets::DuctScrollbar(
+                                            dguiContext, canvas,
+                                            {.id = {.value = "editor.output_log.scrollbar"},
+                                             .rect = ToDguiRect({body.x + body.width - gutterWidth,
+                                                                 body.y, gutterWidth, body.height}),
+                                             .kind = editor_widgets::DuctScrollbarKind::WorkTray,
+                                             .contentHeight = contentHeight,
+                                             .offset = scroll,
+                                             .dragDeltaY = desc.input.pointerDelta.y,
+                                             .scale = desc.uiScale,
+                                             .interactionEnabled = desc.interactionEnabled}));
+        if (scrollbar.offsetChanged) {
+            context.result.intents.emplace_back(
+                EditorSetOutputLogScrollIntent{.offset = scrollbar.offset / desc.uiScale});
+        }
     }
 
     DUCT_TRY(HorizontalLine(context, status.x, status.x + status.width, status.y,

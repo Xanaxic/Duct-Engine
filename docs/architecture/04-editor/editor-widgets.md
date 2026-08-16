@@ -20,7 +20,7 @@ standards:
 ## 职责
 
 `duct_editor_widgets` 是 editor-specific semantic widget layer。它把 DGUI primitives 组合成
-panel header、button/status/badge、toolbar、project card/row、feedback/modal、viewport/chrome
+panel header、button/status/badge、toolbar/scrollbar、project card/row、feedback/modal、viewport/chrome
 等可复用控件，并返回本帧 interaction result。它不拥有页面状态、command execution、Project
 Manager IO、document dirty state 或 native context。
 
@@ -48,6 +48,7 @@ Manager IO、document dirty state 或 native context。
 | `DuctSelect` / `DuctTab` / `DuctSearchField` / `DuctPanelHeader` / `DuctButton` | 标准 Select / 普通 Tab / 普通 SearchField / 普通 PanelHeader / 动作按钮的 canvas-rect recipe |
 | `DuctToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
 | `DuctWorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow、context menu；tab chrome 走 `DuctTab` |
+| `DuctScrollbar` | canvas-rect 非 overlay scrollbar；只拥有已登记区域的 chrome、thumb hit 与本帧 drag offset |
 | `DuctCompactDivider` | 仅用于短小工具组的 recessed 色带分隔，不承担 panel 边界 |
 | `DuctGizmo` / `DuctViewGizmo` | Duct-owned transform/result adapter；native gizmo 实现由 DGUI private seam 承担 |
 
@@ -63,4 +64,5 @@ layer；fixture 不拥有 palette，也不定义产品视觉。
 
 `DuctToolRail` 的 selected state、快捷键优先级和 Context Deck 开关都由产品 surface 拥有；
 widget 只校验稳定 item id、计算确定几何、绘制当前帧并返回 intent。Inspector 的深层四向
-relief 不属于通用 widget 风格，继续限制在 Inspector section。
+relief 不属于通用 widget 风格，继续限制在 Inspector section。`DuctScrollbar` 同样不拥有
+overflow、gutter reservation、wheel、逻辑单位换算或 typed intent；这些继续属于调用 surface。

@@ -131,8 +131,8 @@ UL-1 Done 是全仓局部定义 = 1，不是“只改 §1.2 点名的 engine/ui 
 | Toolbar | Asset 29px 条；Console/Output 工具条；Global / Context toolbar；`DuctToolbar` 生产调用 = 0 | 零 |
 | Search | `DuctSearchField`（§2.1）；Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。Console 命令行不是 SearchField。`dgui::SearchBox` 无产品消费者 | Hierarchy / Asset / PM / Work Tray 标准 search chrome |
 | Command Menu | Editor `Window` 已走目录 recipe；Asset Add 已迁入同一文法（2026-08-15） | 一份文法 |
-| Scrollbar | Console / Output Log / Inspector 各一份 `DrawScrollbar` | 零 |
-| Relief | `duct_raised_surface` 硬编码 delta；多份 `DrawInsetSurface`；Inspector section header 渐变；`duct_pane_surface` | 零 |
+| Scrollbar | `DuctScrollbar` 已收口 Console / Output Log / Inspector；Asset / Hierarchy 留到 UL-10 | 一个 canvas owner |
+| Relief | workspace inset / raised 已收口；Inspector section header 与 pane relief 是有意特化 | 批准的少量 recipe |
 
 分类以合同 §7.1 为准。Hierarchy 头不是 PanelHeader。Asset 29px 条不是 PanelHeader。
 
@@ -772,6 +772,20 @@ effect framework
 
 `duct_raised_surface.cpp` 里的 12 个 delta 若要保留，应收成该 recipe 的内部常量，
 不要提升为全局 Theme。
+
+### 状态（2026-08-16）
+
+- Relief 已由 `92c07139` 收口：批准的 workspace inset 与 raised recipe 继续单点拥有现有明暗算法，
+  Inspector section-header relief 保持专用，没有扩散成 elevation/effect framework。
+- Scrollbar 实现已新增 §2.1 `DuctScrollbar(context, canvas, desc)`，只登记 `WorkTray` 与
+  `Inspector` 两种既有非 overlay 区域 recipe。Console / Output Log / Inspector 的本地
+  `DrawScrollbar` 已删除；surface 继续拥有 overflow、gutter、wheel、单位换算、typed intent 与
+  Output auto-scroll。
+- Asset Browser / Hierarchy 的区域视觉没有在本批猜测，继续留给 UL-10 surface migration。
+- `duct_editor` 构建、UI architecture gate、`duct_test_ui_theme` 与 217 个定向
+  editor_widgets/editor_surfaces 测试通过。正式 Editor 的 Inspector、Console、Output Log
+  视觉与拖动/滚轮于 2026-08-16 通过用户人工验收；验收中发现的 Inspector section 边界空 hit
+  已由 `e3a8a15e` 独立修复并回归覆盖。UL-7 关闭，下一执行单元为 UL-8。
 
 ---
 

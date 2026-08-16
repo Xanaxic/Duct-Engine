@@ -72,6 +72,8 @@ TEST(UiTheme, EditorSourceUsesTheFormalSurfaceRamp) {
 TEST(UiTheme, EditorSourceKeepsSelectionAndScrollbarsNeutral) {
     const UiThemeSourceTokens source = MakeEditorGraphiteSource();
     const auto selected = source.colors[static_cast<std::size_t>(UiColorRole::SurfaceSelected)];
+    const auto scrollbarBackground =
+        source.colors[static_cast<std::size_t>(UiColorRole::ScrollbarBackground)];
     const auto scrollbar = source.colors[static_cast<std::size_t>(UiColorRole::ScrollbarGrab)];
     const auto scrollbarHovered =
         source.colors[static_cast<std::size_t>(UiColorRole::ScrollbarGrabHovered)];
@@ -79,6 +81,9 @@ TEST(UiTheme, EditorSourceKeepsSelectionAndScrollbarsNeutral) {
     EXPECT_EQ(selected.r, 0x33);
     EXPECT_EQ(selected.g, 0x38);
     EXPECT_EQ(selected.b, 0x3F);
+    EXPECT_EQ(scrollbarBackground.r, 0x0C);
+    EXPECT_EQ(scrollbarBackground.r, scrollbarBackground.g);
+    EXPECT_EQ(scrollbarBackground.g, scrollbarBackground.b);
     EXPECT_EQ(scrollbar.r, scrollbar.g);
     EXPECT_EQ(scrollbar.g, scrollbar.b);
     EXPECT_EQ(scrollbarHovered.r, scrollbarHovered.g);
