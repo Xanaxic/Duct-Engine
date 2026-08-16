@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -202,16 +203,6 @@ constexpr std::array kAnimationTools{
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
-[[nodiscard]] auto DrawInsetSurface(DrawContext& context, const Rect& rect, float rounding = 2.0F)
-    -> Result<void> {
-    auto fill = Fill(context, rect, context.desc.style.inset, Scaled(context, rounding));
-    if (fill.IsErr()) {
-        return fill;
-    }
-    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
-                  Scaled(context, rounding), Scaled(context, 1.0F));
-}
-
 [[nodiscard]] auto DrawPanelHeader(DrawContext& context, const Rect& rect, std::string_view id,
                                    std::string_view title = {}) -> Result<void> {
     auto drawn =
@@ -263,7 +254,9 @@ constexpr std::array kAnimationTools{
     const Rect box{rect.x + rect.width - Scaled(context, 14.0F),
                    rect.y + (rect.height - Scaled(context, 14.0F)) * 0.5F, Scaled(context, 14.0F),
                    Scaled(context, 14.0F)};
-    auto inset = DrawInsetSurface(context, box, 1.0F);
+    auto inset = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(box), .rounding = Scaled(context, 1.0F), .scale = context.scale});
     if (inset.IsErr() || !enabled) {
         return inset;
     }
@@ -281,7 +274,9 @@ constexpr std::array kAnimationTools{
 
 [[nodiscard]] auto DrawField(DrawContext& context, const Rect& rect, std::string_view value)
     -> Result<void> {
-    auto inset = DrawInsetSurface(context, rect);
+    auto inset = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(rect), .rounding = Scaled(context, 2.0F), .scale = context.scale});
     if (inset.IsErr()) {
         return inset;
     }
@@ -313,7 +308,9 @@ constexpr std::array kAnimationTools{
                                         const Interaction& interaction, bool active = false)
     -> Result<void> {
     if (interaction.pressed) {
-        auto inset = DrawInsetSurface(context, rect);
+        auto inset = editor_widgets::DrawDuctInsetSurface(
+            context.dguiContext, context.canvas,
+            {.rect = ToDguiRect(rect), .rounding = Scaled(context, 2.0F), .scale = context.scale});
         if (inset.IsErr() || !active) {
             return inset;
         }
@@ -366,7 +363,10 @@ constexpr std::array kAnimationTools{
     }
     const Rect identityIcon{deck.x + Scaled(context, 10.0F), y + Scaled(context, 9.0F),
                             Scaled(context, 38.0F), Scaled(context, 38.0F)};
-    auto iconSurface = DrawInsetSurface(context, identityIcon);
+    auto iconSurface = editor_widgets::DrawDuctInsetSurface(context.dguiContext, context.canvas,
+                                                            {.rect = ToDguiRect(identityIcon),
+                                                             .rounding = Scaled(context, 2.0F),
+                                                             .scale = context.scale});
     if (iconSurface.IsErr()) {
         return iconSurface;
     }
@@ -512,7 +512,9 @@ constexpr std::array kAnimationTools{
 
     const Rect hint{deck.x + Scaled(context, 9.0F), y, deck.width - Scaled(context, 18.0F),
                     Scaled(context, 47.0F)};
-    auto hintSurface = DrawInsetSurface(context, hint);
+    auto hintSurface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(hint), .rounding = Scaled(context, 2.0F), .scale = context.scale});
     if (hintSurface.IsErr()) {
         return hintSurface;
     }

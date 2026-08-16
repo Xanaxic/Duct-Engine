@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -200,16 +201,6 @@ constexpr std::array kProfilerTools{
                   Scaled(context, rounding), Scaled(context, 1.0F));
 }
 
-[[nodiscard]] auto DrawInsetSurface(DrawContext& context, const Rect& rect, float rounding = 2.0F)
-    -> Result<void> {
-    auto fill = Fill(context, rect, context.desc.style.inset, Scaled(context, rounding));
-    if (fill.IsErr()) {
-        return fill;
-    }
-    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96),
-                  Scaled(context, rounding), Scaled(context, 1.0F));
-}
-
 [[nodiscard]] auto DrawPanelHeader(DrawContext& context, const Rect& rect, std::string_view id,
                                    std::string_view title = {}) -> Result<void> {
     auto drawn =
@@ -258,7 +249,9 @@ constexpr std::array kProfilerTools{
 
 [[nodiscard]] auto DrawField(DrawContext& context, const Rect& rect, std::string_view value)
     -> Result<void> {
-    auto inset = DrawInsetSurface(context, rect);
+    auto inset = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(rect), .rounding = Scaled(context, 2.0F), .scale = context.scale});
     if (inset.IsErr()) {
         return inset;
     }
@@ -290,7 +283,9 @@ constexpr std::array kProfilerTools{
                                         const Interaction& interaction, bool active)
     -> Result<void> {
     if (interaction.pressed) {
-        auto inset = DrawInsetSurface(context, rect);
+        auto inset = editor_widgets::DrawDuctInsetSurface(
+            context.dguiContext, context.canvas,
+            {.rect = ToDguiRect(rect), .rounding = Scaled(context, 2.0F), .scale = context.scale});
         if (inset.IsErr() || !active) {
             return inset;
         }
@@ -367,7 +362,10 @@ constexpr std::array kProfilerTools{
     }
     const Rect identityIcon{deck.x + Scaled(context, 10.0F), y + Scaled(context, 9.0F),
                             Scaled(context, 38.0F), Scaled(context, 38.0F)};
-    auto iconSurface = DrawInsetSurface(context, identityIcon);
+    auto iconSurface = editor_widgets::DrawDuctInsetSurface(context.dguiContext, context.canvas,
+                                                            {.rect = ToDguiRect(identityIcon),
+                                                             .rounding = Scaled(context, 2.0F),
+                                                             .scale = context.scale});
     if (iconSurface.IsErr()) {
         return iconSurface;
     }
@@ -462,7 +460,9 @@ constexpr std::array kProfilerTools{
     y += Scaled(context, 28.0F);
     const Rect search{deck.x + Scaled(context, 9.0F), y, deck.width - Scaled(context, 18.0F),
                       Scaled(context, 23.0F)};
-    auto searchSurface = DrawInsetSurface(context, search);
+    auto searchSurface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(search), .rounding = Scaled(context, 2.0F), .scale = context.scale});
     if (searchSurface.IsErr()) {
         return searchSurface;
     }
@@ -503,7 +503,9 @@ constexpr std::array kProfilerTools{
 }
 
 [[nodiscard]] auto DrawFrameGraphContent(DrawContext& context, const Rect& graph) -> Result<void> {
-    auto graphSurface = DrawInsetSurface(context, graph);
+    auto graphSurface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(graph), .rounding = Scaled(context, 2.0F), .scale = context.scale});
     if (graphSurface.IsErr()) {
         return graphSurface;
     }
@@ -602,7 +604,9 @@ constexpr std::array kProfilerTools{
 
 [[nodiscard]] auto DrawThreadTimelineContent(DrawContext& context, const Rect& lanes)
     -> Result<void> {
-    auto lanesSurface = DrawInsetSurface(context, lanes);
+    auto lanesSurface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(lanes), .rounding = Scaled(context, 2.0F), .scale = context.scale});
     if (lanesSurface.IsErr()) {
         return lanesSurface;
     }
