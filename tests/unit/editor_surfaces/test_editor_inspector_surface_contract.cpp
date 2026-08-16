@@ -86,7 +86,6 @@ struct InspectorFixture {
     return {
         .panel = 0xFF181818U,
         .toolbar = 0xFF202020U,
-        .inset = 0xFF101010U,
         .border = 0xFF303030U,
         .borderStrong = 0xFF404040U,
         .surfaceActive = 0xFF202020U,

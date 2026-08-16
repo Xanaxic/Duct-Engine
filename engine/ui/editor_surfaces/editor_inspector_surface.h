@@ -172,7 +172,6 @@ struct EditorInspectorFonts {
 struct EditorInspectorStyle {
     dgui::DguiColor panel = 0;
     dgui::DguiColor toolbar = 0;
-    dgui::DguiColor inset = 0;
     dgui::DguiColor border = 0;
     dgui::DguiColor borderStrong = 0;
     dgui::DguiColor surfaceActive = 0;

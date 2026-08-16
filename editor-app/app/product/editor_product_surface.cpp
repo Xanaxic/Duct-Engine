@@ -338,7 +338,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return {
         .panel = palette.panel,
         .toolbar = palette.toolbar,
-        .inset = palette.inset,
         .border = palette.border,
         .borderStrong = palette.borderStrong,
         .surfaceActive = palette.surfaceActive,

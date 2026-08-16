@@ -7,6 +7,7 @@
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_row.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
@@ -97,13 +98,12 @@ constexpr float kScrollbarWidth = 6.0F;
     if (!context.desc.interactionEnabled || !enabled) {
         return Result<PropertyInteraction>::Ok({});
     }
-    auto hit = editor_widgets::DuctRow(
-        context.dguiContext, context.canvas,
-        {.id = {.value = id},
-         .rect = ToDguiRect(row),
-         .primaryActionRect = ToDguiRect(action),
-         .kind = editor_widgets::DuctRowKind::Property,
-         .scale = context.scale});
+    auto hit = editor_widgets::DuctRow(context.dguiContext, context.canvas,
+                                       {.id = {.value = id},
+                                        .rect = ToDguiRect(row),
+                                        .primaryActionRect = ToDguiRect(action),
+                                        .kind = editor_widgets::DuctRowKind::Property,
+                                        .scale = context.scale});
     if (hit.IsErr()) {
         return Result<PropertyInteraction>::Err(std::move(hit).TakeError());
     }
@@ -211,19 +211,18 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
                 value, color, logicalSize);
 }
 
-[[nodiscard]] auto DrawInsetSurface(DrawContext& context, const Rect& rect,
-                                    float logicalRounding = 2.0F) -> Result<void> {
-    auto background =
-        Fill(context, rect, context.desc.style.inset, Scaled(context, logicalRounding));
-    if (background.IsErr()) {
-        return background;
-    }
-    return Stroke(context, rect, dgui::WithAlpha(context.desc.style.border, 96), logicalRounding);
+[[nodiscard]] auto ToDuctInsetSurfaceDesc(const DrawContext& context, const Rect& rect,
+                                          float logicalRounding)
+    -> editor_widgets::DuctInsetSurfaceDesc {
+    return {.rect = {.min = Min(rect), .max = Max(rect)},
+            .rounding = Scaled(context, logicalRounding),
+            .scale = context.scale};
 }
 
 [[nodiscard]] auto DrawField(DrawContext& context, const Rect& rect, std::string_view value)
     -> Result<void> {
-    auto surface = DrawInsetSurface(context, rect);
+    auto surface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -254,7 +253,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
 
 [[nodiscard]] auto DrawCheckbox(DrawContext& context, const Rect& rect, bool checked,
                                 bool indeterminate) -> Result<void> {
-    auto surface = DrawInsetSurface(context, rect);
+    auto surface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -284,7 +284,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
 
 [[nodiscard]] auto DrawUtilityButton(DrawContext& context, const Rect& rect, std::string_view glyph)
     -> Result<void> {
-    auto surface = DrawInsetSurface(context, rect);
+    auto surface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -297,7 +298,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
                       .y = y + Scaled(context, 4.0F),
                       .width = Scaled(context, 19.0F),
                       .height = Scaled(context, 19.0F)};
-    auto surface = DrawInsetSurface(context, button);
+    auto surface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, button, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -309,7 +311,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
 }
 
 [[nodiscard]] auto DrawMeshThumbnail(DrawContext& context, const Rect& rect) -> Result<void> {
-    auto surface = DrawInsetSurface(context, rect);
+    auto surface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -340,7 +343,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
 }
 
 [[nodiscard]] auto DrawMaterialThumbnail(DrawContext& context, const Rect& rect) -> Result<void> {
-    auto surface = DrawInsetSurface(context, rect);
+    auto surface = editor_widgets::DrawDuctInsetSurface(
+        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
@@ -392,7 +396,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
                          .y = y + Scaled(context, 2.0F),
                          .width = fieldWidth,
                          .height = Scaled(context, 23.0F)};
-        auto inset = DrawInsetSurface(context, field);
+        auto inset = editor_widgets::DrawDuctInsetSurface(
+            context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, field, 2.0F));
         if (inset.IsErr()) {
             return inset;
         }
@@ -485,7 +490,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
                            .y = y + Scaled(context, 2.0F),
                            .width = segmentWidth,
                            .height = Scaled(context, 21.0F)};
-        auto surface = DrawInsetSurface(context, segment);
+        auto surface = editor_widgets::DrawDuctInsetSurface(
+            context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, segment, 2.0F));
         if (surface.IsErr()) {
             return surface;
         }
@@ -526,10 +532,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
         return drawn;
     }
     const std::string id = PropertyId("editor.inspector.bool.", row.key);
-    const Rect propertyRow{.x = section.x,
-                           .y = y,
-                           .width = section.width,
-                           .height = Scaled(context, 23.0F)};
+    const Rect propertyRow{
+        .x = section.x, .y = y, .width = section.width, .height = Scaled(context, 23.0F)};
     auto interaction = HitProperty(context, id, propertyRow, checkbox, true);
     if (interaction.IsErr()) {
         return Result<void>::Err(std::move(interaction).TakeError());
@@ -575,10 +579,8 @@ template <typename Row>
         return fieldDrawn;
     }
     const std::string id = PropertyId(idPrefix, row.key);
-    const Rect propertyRow{.x = section.x,
-                           .y = y,
-                           .width = section.width,
-                           .height = Scaled(context, 23.0F)};
+    const Rect propertyRow{
+        .x = section.x, .y = y, .width = section.width, .height = Scaled(context, 23.0F)};
     auto interaction = HitProperty(context, id, propertyRow, field, true);
     if (interaction.IsErr()) {
         return Result<void>::Err(std::move(interaction).TakeError());
@@ -623,7 +625,8 @@ template <typename Row>
                          .y = y + Scaled(context, 2.0F),
                          .width = fieldWidth,
                          .height = Scaled(context, 23.0F)};
-        auto inset = DrawInsetSurface(context, field);
+        auto inset = editor_widgets::DrawDuctInsetSurface(
+            context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, field, 2.0F));
         if (inset.IsErr()) {
             return inset;
         }
@@ -646,10 +649,8 @@ template <typename Row>
             continue;
         }
         const std::string id = PropertyId("editor.inspector.float3.", row.key, axis);
-        const Rect propertyRow{.x = section.x,
-                               .y = y,
-                               .width = section.width,
-                               .height = Scaled(context, 23.0F)};
+        const Rect propertyRow{
+            .x = section.x, .y = y, .width = section.width, .height = Scaled(context, 23.0F)};
         auto interaction = HitProperty(context, id, propertyRow, field, true);
         if (interaction.IsErr()) {
             return Result<void>::Err(std::move(interaction).TakeError());
@@ -751,7 +752,8 @@ template <typename Row>
                         .y = chipY,
                         .width = Scaled(context, tag.width),
                         .height = Scaled(context, 24.0F)};
-        auto surface = DrawInsetSurface(context, chip);
+        auto surface = editor_widgets::DrawDuctInsetSurface(
+            context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, chip, 2.0F));
         if (surface.IsErr()) {
             return surface;
         }
@@ -764,7 +766,8 @@ template <typename Row>
     }
     const Rect add{
         .x = x, .y = chipY, .width = Scaled(context, 24.0F), .height = Scaled(context, 24.0F)};
-    auto surface = DrawInsetSurface(context, add);
+    auto surface = editor_widgets::DrawDuctInsetSurface(context.dguiContext, context.canvas,
+                                                        ToDuctInsetSurfaceDesc(context, add, 2.0F));
     if (surface.IsErr()) {
         return surface;
     }
