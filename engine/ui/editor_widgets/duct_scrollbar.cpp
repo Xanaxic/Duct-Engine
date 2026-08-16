@@ -15,17 +15,24 @@ namespace duct::editor_widgets {
 
 namespace {
 
-constexpr float kWorkTrayThumbInset = 2.0F;
-constexpr float kWorkTrayMinimumThumbHeight = 24.0F;
+constexpr float kGutterTrackThumbInset = 2.0F;
+constexpr float kGutterTrackMinimumThumbHeight = 24.0F;
 constexpr float kInspectorTrackHorizontalInset = 3.0F;
 constexpr float kInspectorTrackVerticalInset = 4.0F;
 constexpr float kInspectorTrackWidth = 6.0F;
 constexpr float kInspectorMinimumThumbHeight = 28.0F;
+constexpr float kHierarchyTrackHorizontalInset = 2.0F;
+constexpr float kHierarchyTrackVerticalInset = 4.0F;
+constexpr float kHierarchyTrackWidth = 6.0F;
+constexpr float kHierarchyMinimumThumbHeight = 28.0F;
 constexpr float kScrollbarRounding = 3.0F;
-constexpr std::uint8_t kWorkTrayDividerAlpha = 150;
+constexpr std::uint8_t kGutterTrackDividerAlpha = 150;
 constexpr std::uint8_t kInspectorTrackAlpha = 150;
 constexpr std::uint8_t kInspectorGrabAlpha = 200;
 constexpr std::uint8_t kInspectorGrabHoveredAlpha = 220;
+constexpr std::uint8_t kHierarchyTrackAlpha = 150;
+constexpr std::uint8_t kHierarchyGrabAlpha = 180;
+constexpr std::uint8_t kHierarchyGrabHoveredAlpha = 220;
 
 struct ScrollbarColors {
     dgui::DguiColor background = 0;
@@ -51,7 +58,12 @@ struct ScrollbarColors {
                                  "DuctScrollbar requires a finite non-negative scroll domain",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != DuctScrollbarKind::WorkTray && desc.kind != DuctScrollbarKind::Inspector) {
+    switch (desc.kind) {
+    case DuctScrollbarKind::WorkTray:
+    case DuctScrollbarKind::Inspector:
+    case DuctScrollbarKind::Hierarchy:
+        break;
+    default:
         return Result<void>::Err(ErrorCode::InvalidData, "DuctScrollbar kind is out of range",
                                  ErrorSubsystem::Editor);
     }
@@ -72,7 +84,8 @@ struct ScrollbarColors {
 [[nodiscard]] auto ResolveColors(const ui_theme::UiThemeRuntimeStore& theme, DuctScrollbarKind kind)
     -> Result<ScrollbarColors> {
     ScrollbarColors colors{};
-    if (kind == DuctScrollbarKind::WorkTray) {
+    switch (kind) {
+    case DuctScrollbarKind::WorkTray: {
         DUCT_TRY_ASSIGN(colors.background,
                         ResolveColor(theme, ui_theme::UiColorRole::SurfaceInset));
         DUCT_TRY_ASSIGN(colors.divider, ResolveColor(theme, ui_theme::UiColorRole::Divider));
@@ -81,12 +94,24 @@ struct ScrollbarColors {
                         ResolveColor(theme, ui_theme::UiColorRole::BorderStrong));
         return Result<ScrollbarColors>::Ok(colors);
     }
-    DUCT_TRY_ASSIGN(colors.background,
-                    ResolveColor(theme, ui_theme::UiColorRole::ScrollbarBackground));
-    DUCT_TRY_ASSIGN(colors.grab, ResolveColor(theme, ui_theme::UiColorRole::ScrollbarGrab));
-    DUCT_TRY_ASSIGN(colors.grabHovered,
-                    ResolveColor(theme, ui_theme::UiColorRole::ScrollbarGrabHovered));
-    return Result<ScrollbarColors>::Ok(colors);
+    case DuctScrollbarKind::Inspector: {
+        DUCT_TRY_ASSIGN(colors.background,
+                        ResolveColor(theme, ui_theme::UiColorRole::ScrollbarBackground));
+        DUCT_TRY_ASSIGN(colors.grab, ResolveColor(theme, ui_theme::UiColorRole::ScrollbarGrab));
+        DUCT_TRY_ASSIGN(colors.grabHovered,
+                        ResolveColor(theme, ui_theme::UiColorRole::ScrollbarGrabHovered));
+        return Result<ScrollbarColors>::Ok(colors);
+    }
+    case DuctScrollbarKind::Hierarchy: {
+        DUCT_TRY_ASSIGN(colors.background,
+                        ResolveColor(theme, ui_theme::UiColorRole::SurfaceInset));
+        DUCT_TRY_ASSIGN(colors.grab, ResolveColor(theme, ui_theme::UiColorRole::TextDisabled));
+        colors.grabHovered = colors.grab;
+        return Result<ScrollbarColors>::Ok(colors);
+    }
+    }
+    return Result<ScrollbarColors>::Err(
+        ErrorCode::InvalidData, "DuctScrollbar kind is out of range", ErrorSubsystem::Editor);
 }
 
 } // namespace
@@ -115,13 +140,13 @@ auto DuctScrollbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
 
     DUCT_TRY_ASSIGN(const auto colors, ResolveColors(*context.Ui()->theme, desc.kind));
     dgui::DguiRect track = desc.rect;
-    float minimumThumbHeight = Scale(desc, kWorkTrayMinimumThumbHeight);
+    float minimumThumbHeight = Scale(desc, kGutterTrackMinimumThumbHeight);
     if (desc.kind == DuctScrollbarKind::WorkTray) {
         DUCT_TRY(canvas.AddRectFilled(track.min, track.max, colors.background));
         DUCT_TRY(canvas.AddLine(track.min, {.x = track.min.x, .y = track.max.y},
-                                dgui::WithAlpha(colors.divider, kWorkTrayDividerAlpha),
+                                dgui::WithAlpha(colors.divider, kGutterTrackDividerAlpha),
                                 desc.scale));
-    } else {
+    } else if (desc.kind == DuctScrollbarKind::Inspector) {
         track = {
             .min = {.x = desc.rect.min.x + Scale(desc, kInspectorTrackHorizontalInset),
                     .y = desc.rect.min.y + Scale(desc, kInspectorTrackVerticalInset)},
@@ -136,6 +161,21 @@ auto DuctScrollbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
         DUCT_TRY(canvas.AddRectFilled(track.min, track.max,
                                       dgui::WithAlpha(colors.background, kInspectorTrackAlpha),
                                       Scale(desc, kScrollbarRounding)));
+    } else {
+        track = {
+            .min = {.x = desc.rect.min.x + Scale(desc, kHierarchyTrackHorizontalInset),
+                    .y = desc.rect.min.y + Scale(desc, kHierarchyTrackVerticalInset)},
+            .max = {.x = desc.rect.min.x +
+                         Scale(desc, kHierarchyTrackHorizontalInset + kHierarchyTrackWidth),
+                    .y = desc.rect.max.y - Scale(desc, kHierarchyTrackVerticalInset)},
+        };
+        minimumThumbHeight = Scale(desc, kHierarchyMinimumThumbHeight);
+        if (!dgui::IsFiniteNonEmptyRect(track)) {
+            return Result<DuctScrollbarResult>::Ok({.offset = clampedOffset});
+        }
+        DUCT_TRY(canvas.AddRectFilled(track.min, track.max,
+                                      dgui::WithAlpha(colors.background, kHierarchyTrackAlpha),
+                                      Scale(desc, kScrollbarRounding)));
     }
 
     const float trackHeight = track.Height();
@@ -144,8 +184,9 @@ auto DuctScrollbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                  std::max(minimumThumbHeight, trackHeight * viewportHeight / desc.contentHeight));
     const float travel = std::max(0.0F, trackHeight - thumbHeight);
     const float thumbOffset = travel * clampedOffset / maximumOffset;
-    const float horizontalInset =
-        desc.kind == DuctScrollbarKind::WorkTray ? Scale(desc, kWorkTrayThumbInset) : 0.0F;
+    const float horizontalInset = desc.kind == DuctScrollbarKind::WorkTray
+                                      ? Scale(desc, kGutterTrackThumbInset)
+                                      : 0.0F;
     const dgui::DguiRect thumb{
         .min = {.x = track.min.x + horizontalInset, .y = track.min.y + thumbOffset},
         .max = {.x = track.max.x - horizontalInset, .y = track.min.y + thumbOffset + thumbHeight},
@@ -167,6 +208,9 @@ auto DuctScrollbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     if (desc.kind == DuctScrollbarKind::Inspector) {
         grab = dgui::WithAlpha(grab, interaction.hovered ? kInspectorGrabHoveredAlpha
                                                          : kInspectorGrabAlpha);
+    } else if (desc.kind == DuctScrollbarKind::Hierarchy) {
+        grab = dgui::WithAlpha(grab, interaction.hovered ? kHierarchyGrabHoveredAlpha
+                                                         : kHierarchyGrabAlpha);
     }
     DUCT_TRY(canvas.AddRectFilled(thumb.min, thumb.max, grab, Scale(desc, kScrollbarRounding)));
     return Result<DuctScrollbarResult>::Ok({

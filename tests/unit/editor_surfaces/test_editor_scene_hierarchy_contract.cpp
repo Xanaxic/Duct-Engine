@@ -146,7 +146,6 @@ struct HierarchyFixture {
          .style = {.panel = 0xFF181818U,
                    .header = 0xFF202020U,
                    .headerShadow = 0xFF000000U,
-                   .inset = 0xFF101010U,
                    .border = 0xFF303030U,
                    .raisedHover = 0xFF282828U,
                    .tabSelected = 0xFF202020U,

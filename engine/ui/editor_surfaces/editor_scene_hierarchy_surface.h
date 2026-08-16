@@ -66,7 +66,6 @@ struct EditorSceneHierarchyStyle {
     dgui::DguiColor panel = 0;
     dgui::DguiColor header = 0;
     dgui::DguiColor headerShadow = 0;
-    dgui::DguiColor inset = 0;
     dgui::DguiColor border = 0;
     dgui::DguiColor raisedHover = 0;
     dgui::DguiColor tabSelected = 0;

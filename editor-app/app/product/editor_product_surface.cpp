@@ -322,7 +322,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return {.panel = palette.browser,
             .header = palette.toolbar,
             .headerShadow = palette.shadow,
-            .inset = palette.inset,
             .border = palette.border,
             .raisedHover = palette.raisedHover,
             .tabSelected = palette.surfaceActive,

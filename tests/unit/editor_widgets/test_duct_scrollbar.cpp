@@ -177,6 +177,20 @@ TEST(DuctScrollbar, DrawsApprovedWorkTrayAndInspectorKinds) {
     EXPECT_TRUE(inspectorResult.Unwrap().visible);
 }
 
+TEST(DuctScrollbar, DrawsApprovedHierarchyKind) {
+    duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
+    ScrollbarFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto hierarchy = MakeDesc();
+    hierarchy.id = {.value = "test.hierarchy.scrollbar"};
+    hierarchy.kind = duct::editor_widgets::DuctScrollbarKind::Hierarchy;
+
+    auto result = DrawScrollbar(runtime, fixture, hierarchy);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(result.Unwrap().visible);
+}
+
 TEST(DuctScrollbar, ActiveThumbDragReturnsClampedPhysicalOffset) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
     ScrollbarFixture fixture;

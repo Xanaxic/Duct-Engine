@@ -13,6 +13,7 @@ namespace duct::editor_widgets {
 enum class DuctScrollbarKind : std::uint8_t {
     WorkTray,
     Inspector,
+    Hierarchy,
 };
 
 struct DuctScrollbarDesc {
@@ -33,8 +34,8 @@ struct DuctScrollbarResult {
     bool offsetChanged = false;
 };
 
-/// Draws the approved non-overlay scrollbar chrome for Work Tray and Inspector regions. Geometry
-/// and offsets use physical canvas pixels; rect height is the visible content height. The caller
+/// Draws the approved non-overlay scrollbar chrome for registered editor regions. Geometry and
+/// offsets use physical canvas pixels; rect height is the visible content height. The caller
 /// retains visibility, gutter reservation, wheel behavior, logical-unit conversion, auto-scroll
 /// policy, and typed product intents.
 [[nodiscard]] auto DuctScrollbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,

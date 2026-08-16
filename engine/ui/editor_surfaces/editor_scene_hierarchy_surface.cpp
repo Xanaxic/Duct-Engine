@@ -6,6 +6,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_row.h"
+#include "engine/ui/editor_widgets/duct_scrollbar.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_tab.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -31,13 +32,6 @@ struct Rect {
     float height = 0.0F;
 };
 
-struct Interaction {
-    bool hovered = false;
-    bool active = false;
-    bool clicked = false;
-    bool doubleClicked = false;
-};
-
 struct DrawContext {
     dgui::DguiCanvas& canvas;
     const dgui::DguiContext& dguiContext;
@@ -56,7 +50,6 @@ constexpr float kRowsTop = 59.0F;
 constexpr float kRowHeight = 23.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kScrollbarReserve = 10.0F;
-constexpr float kScrollbarWidth = 6.0F;
 
 constexpr std::array<std::string_view, 3> kTabLabels{"Scene", "Layers", "Sets"};
 constexpr std::array<std::string_view, 3> kSearchHints{"Filter scene...", "Filter layers...",
@@ -183,19 +176,15 @@ constexpr std::array<std::string_view, 3> kTabIds{
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
-                       bool enabled = true) -> Result<Interaction> {
+                       bool enabled = true) -> Result<dgui::DguiInteractionResult> {
     if (!context.desc.interactionEnabled || !enabled) {
-        return Result<Interaction>::Ok({});
+        return Result<dgui::DguiInteractionResult>::Ok({});
     }
     auto hit = context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)});
     if (hit.IsErr()) {
-        return Result<Interaction>::Err(std::move(hit).TakeError());
+        return Result<dgui::DguiInteractionResult>::Err(std::move(hit).TakeError());
     }
-    const auto interaction = hit.Unwrap();
-    return Result<Interaction>::Ok({.hovered = interaction.hovered,
-                                    .active = interaction.active,
-                                    .clicked = interaction.pressed,
-                                    .doubleClicked = interaction.doublePressed});
+    return Result<dgui::DguiInteractionResult>::Ok(hit.Unwrap());
 }
 
 [[nodiscard]] auto DrawHeader(DrawContext& context, const Rect& panel) -> Result<void> {
@@ -326,13 +315,13 @@ constexpr std::array<std::string_view, 3> kTabIds{
             .key = row.key,
         });
     }
-    if (eyeInteraction.Unwrap().clicked) {
+    if (eyeInteraction.Unwrap().pressed) {
         context.result.intents.emplace_back(EditorSetSceneHierarchyRowVisibleIntent{
             .key = row.key,
             .visible = !row.visible,
         });
     }
-    if (lockInteraction.Unwrap().clicked) {
+    if (lockInteraction.Unwrap().pressed) {
         context.result.intents.emplace_back(EditorSetSceneHierarchyRowLockedIntent{
             .key = row.key,
             .locked = !row.locked,
@@ -454,37 +443,25 @@ constexpr std::array<std::string_view, 3> kTabIds{
     if (!hasScrollbar) {
         return Result<void>::Ok();
     }
-    const Rect track{panel.x + panel.width - Scaled(context, 8.0F), rowsTop + Scaled(context, 4.0F),
-                     Scaled(context, kScrollbarWidth),
-                     std::max(0.0F, viewportHeight - Scaled(context, 8.0F))};
-    const float thumbHeight =
-        std::max(Scaled(context, 28.0F), track.height * viewportHeight / contentHeight);
-    const float thumbTravel = std::max(0.0F, track.height - thumbHeight);
-    const float thumbOffset = maxScroll > 0.0F ? thumbTravel * scrollOffset / maxScroll : 0.0F;
-    const Rect thumb{track.x, track.y + thumbOffset, track.width, thumbHeight};
-    auto trackDrawn =
-        Fill(context, track, dgui::WithAlpha(context.desc.style.inset, 150), Scaled(context, 3.0F));
-    if (trackDrawn.IsErr()) {
-        return trackDrawn;
+    const Rect scrollbarGutter{panel.x + panel.width - reserve, rowsTop, reserve, viewportHeight};
+    if (scrollbarGutter.width <= 0.0F || scrollbarGutter.height <= 0.0F) {
+        return Result<void>::Ok();
     }
-    auto thumbInteraction = Hit(context, "editor.scene.hierarchy.scroll.thumb", thumb);
-    if (thumbInteraction.IsErr()) {
-        return Result<void>::Err(std::move(thumbInteraction).TakeError());
+    DUCT_TRY_ASSIGN(auto scrollbar, editor_widgets::DuctScrollbar(
+                                        context.dguiContext, context.canvas,
+                                        {.id = {.value = "editor.scene.hierarchy.scrollbar"},
+                                         .rect = ToDguiRect(scrollbarGutter),
+                                         .kind = editor_widgets::DuctScrollbarKind::Hierarchy,
+                                         .contentHeight = contentHeight,
+                                         .offset = scrollOffset,
+                                         .dragDeltaY = context.desc.input.pointerDelta.y,
+                                         .scale = context.scale,
+                                         .interactionEnabled = context.desc.interactionEnabled}));
+    if (scrollbar.offsetChanged) {
+        context.result.intents.emplace_back(
+            EditorSetSceneHierarchyScrollIntent{.offset = scrollbar.offset});
     }
-    if (thumbInteraction.Unwrap().active && thumbTravel > 0.0F) {
-        const float dragged =
-            std::clamp(scrollOffset + context.desc.input.pointerDelta.y * maxScroll / thumbTravel,
-                       0.0F, maxScroll);
-        if (std::fabs(dragged - scrollOffset) > 0.01F) {
-            context.result.intents.emplace_back(
-                EditorSetSceneHierarchyScrollIntent{.offset = dragged});
-        }
-    }
-    return Fill(context, thumb,
-                thumbInteraction.Unwrap().hovered
-                    ? dgui::WithAlpha(context.desc.style.textMuted, 220)
-                    : dgui::WithAlpha(context.desc.style.textMuted, 180),
-                Scaled(context, 3.0F));
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto IsFinitePoint(dgui::DguiVec2 point) noexcept -> bool {
