@@ -3,6 +3,8 @@
 #include "engine/ui/editor_surfaces/project_list_projection_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -63,32 +65,42 @@ auto DrawProjectManagerChrome(dgui::DguiFrame& frame, const ProjectManagerSurfac
     const float maximizeX = closeX - buttonWidth;
     const float minimizeX = maximizeX - buttonWidth;
 
-    ProjectManagerChromeResult result{};
-    auto minimize = DrawChromeButton(
-        context, "pm.chrome.minimize", ui_theme::EditorIconRole::ChromeMinimize,
-        dgui::DguiVec2{minimizeX, buttonY}, desc.height, context.colors.controlHover);
-    if (minimize.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(minimize).TakeError());
-    }
-    result.minimize = minimize.Unwrap();
+    const auto drawButton = [&](const char* stableId,
+                                editor_widgets::DuctWindowChromeButtonRole role,
+                                float x) -> Result<bool> {
+        DUCT_TRY_ASSIGN(auto button,
+                        editor_widgets::DuctWindowChromeButton(
+                            *context.dgui, context.canvas,
+                            editor_widgets::DuctWindowChromeButtonDesc{
+                                .id = dgui::DguiId{.value = stableId},
+                                .rect =
+                                    dgui::DguiRect{
+                                        .min = {.x = x, .y = buttonY},
+                                        .max = {.x = x + buttonWidth, .y = buttonY + desc.height},
+                                    },
+                                .kind = editor_widgets::DuctWindowChromeButtonKind::ProjectManager,
+                                .role = role,
+                                .maximized = desc.maximized,
+                                .scale = context.uiScale,
+                            }));
+        return Result<bool>::Ok(button.pressed);
+    };
 
-    auto maximize = DrawChromeButton(context, "pm.chrome.maximize",
-                                     desc.maximized ? ui_theme::EditorIconRole::ChromeUnmaximize
-                                                    : ui_theme::EditorIconRole::ChromeMaximize,
-                                     dgui::DguiVec2{maximizeX, buttonY}, desc.height,
-                                     context.colors.controlHover);
-    if (maximize.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(maximize).TakeError());
-    }
-    result.maximizeOrRestore = maximize.Unwrap();
-
-    auto close =
-        DrawChromeButton(context, "pm.chrome.close", ui_theme::EditorIconRole::ChromeClose,
-                         dgui::DguiVec2{closeX, buttonY}, desc.height, context.colors.dangerHover);
-    if (close.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(close).TakeError());
-    }
-    result.close = close.Unwrap();
+    DUCT_TRY_ASSIGN(const bool minimize,
+                    drawButton("pm.chrome.minimize",
+                               editor_widgets::DuctWindowChromeButtonRole::Minimize, minimizeX));
+    DUCT_TRY_ASSIGN(const bool maximize,
+                    drawButton("pm.chrome.maximize",
+                               editor_widgets::DuctWindowChromeButtonRole::MaximizeOrRestore,
+                               maximizeX));
+    DUCT_TRY_ASSIGN(
+        const bool close,
+        drawButton("pm.chrome.close", editor_widgets::DuctWindowChromeButtonRole::Close, closeX));
+    const ProjectManagerChromeResult result{
+        .minimize = minimize,
+        .maximizeOrRestore = maximize,
+        .close = close,
+    };
     return Result<ProjectManagerChromeResult>::Ok(result);
 }
 

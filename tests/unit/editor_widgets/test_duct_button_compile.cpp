@@ -166,14 +166,25 @@ struct ProjectRowDrawResults {
 
 [[nodiscard]] auto DrawWindowChrome(duct::dgui::DguiFrame& frame)
     -> duct::Result<duct::editor_widgets::DuctWindowChromeResult> {
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    if (canvasResult.IsErr()) {
+        return duct::Result<duct::editor_widgets::DuctWindowChromeResult>::Err(
+            std::move(canvasResult).TakeError());
+    }
+    auto canvas = std::move(canvasResult).Unwrap();
+    const auto origin = canvas.WindowPosition();
     return duct::editor_widgets::DuctWindowChrome(
-        frame, duct::editor_widgets::DuctWindowChromeDesc{
-                   .id = duct::dgui::DguiId{.value = "test.window_chrome"},
-                   .strip = duct::editor_widgets::DuctWindowChromeButtonStripDesc{
-                       .logicalWidth = 320,
-                       .titleBarHeight = 32,
-                       .buttonWidth = 46,
-                   }});
+        frame.Context(), canvas,
+        duct::editor_widgets::DuctWindowChromeDesc{
+            .id = duct::dgui::DguiId{.value = "test.window_chrome"},
+            .rect = duct::dgui::DguiRect{.min = origin,
+                                         .max = duct::dgui::DguiVec2{.x = origin.x + 320.0F,
+                                                                     .y = origin.y + 32.0F}},
+            .strip = duct::editor_widgets::DuctWindowChromeButtonStripDesc{
+                .logicalWidth = 320,
+                .titleBarHeight = 32,
+                .buttonWidth = 46,
+            }});
 }
 
 [[nodiscard]] auto DrawWindowChromeInDguiWindow(duct::dgui::DguiRuntime& runtime,
@@ -337,6 +348,39 @@ TEST(DuctWindowChrome, ProducesTypedActionsForEveryButton) {
               duct::editor_widgets::DuctWindowChromeAction::MaximizeOrRestore);
     EXPECT_EQ(ClickWindowChromeButton(geometry.Unwrap().closeButtonRect),
               duct::editor_widgets::DuctWindowChromeAction::Close);
+}
+
+TEST(DuctWindowChromeButton, RejectsInvalidCanvasContractBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+    duct::editor_widgets::DuctWindowChromeButtonDesc desc{
+        .id = {.value = "test.window_control"},
+        .rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 56.0F, .y = 42.0F}},
+        .kind = duct::editor_widgets::DuctWindowChromeButtonKind::ProjectManager,
+        .role = duct::editor_widgets::DuctWindowChromeButtonRole::Minimize,
+    };
+
+    auto missingId = desc;
+    missingId.id = {};
+    auto missingIdResult =
+        duct::editor_widgets::DuctWindowChromeButton(inactiveContext, inactiveCanvas, missingId);
+    ASSERT_TRUE(missingIdResult.IsErr());
+    EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto emptyRect = desc;
+    emptyRect.rect.max = emptyRect.rect.min;
+    auto emptyRectResult =
+        duct::editor_widgets::DuctWindowChromeButton(inactiveContext, inactiveCanvas, emptyRect);
+    ASSERT_TRUE(emptyRectResult.IsErr());
+    EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto returnAllInProjectManager = desc;
+    returnAllInProjectManager.role = duct::editor_widgets::DuctWindowChromeButtonRole::ReturnAll;
+    auto returnAllResult = duct::editor_widgets::DuctWindowChromeButton(
+        inactiveContext, inactiveCanvas, returnAllInProjectManager);
+    ASSERT_TRUE(returnAllResult.IsErr());
+    EXPECT_EQ(returnAllResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 [[nodiscard]] auto MakeDialogButtonDesc() -> duct::editor_widgets::DuctButtonDesc {

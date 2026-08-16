@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
@@ -52,6 +52,7 @@ struct DuctSecondaryWindowChromeVisualRoles {
 
 struct DuctSecondaryWindowChromeDesc {
     dgui::DguiId id;
+    dgui::DguiRect rect{};
     DuctSecondaryWindowChromeLayoutDesc layout;
     std::string_view title;
     std::string_view context;
@@ -71,7 +72,8 @@ BuildDuctSecondaryWindowChromeLayout(const DuctSecondaryWindowChromeLayoutDesc& 
 [[nodiscard]] auto ResolveDuctSecondaryWindowChromeVisualRoles(bool active) noexcept
     -> DuctSecondaryWindowChromeVisualRoles;
 
-[[nodiscard]] auto DuctSecondaryWindowChrome(dgui::DguiFrame& frame,
+[[nodiscard]] auto DuctSecondaryWindowChrome(const dgui::DguiContext& context,
+                                             dgui::DguiCanvas& canvas,
                                              const DuctSecondaryWindowChromeDesc& desc)
     -> Result<DuctSecondaryWindowChromeResult>;
 

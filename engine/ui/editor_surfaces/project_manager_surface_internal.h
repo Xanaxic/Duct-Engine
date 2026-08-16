@@ -38,7 +38,6 @@ inline constexpr float kProjectManagerChromeWordmarkWidth = 112.0F;
 inline constexpr float kProjectManagerChromeWordmarkHeight = 20.0F;
 inline constexpr float kProjectManagerChromeBrandInset = 6.0F;
 inline constexpr float kProjectManagerChromeButtonWidth = 46.0F;
-inline constexpr float kProjectManagerChromeIconSize = 20.0F;
 
 struct DrawContext {
     const dgui::DguiContext* dgui = nullptr;
@@ -195,9 +194,6 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result);
 [[nodiscard]] auto Icon(const DrawContext& context, ui_theme::EditorIconRole role,
                         const dgui::DguiVec2& min, const dgui::DguiVec2& max, dgui::DguiColor tint)
     -> Result<void>;
-[[nodiscard]] auto DrawChromeButton(const DrawContext& context, const char* stableId,
-                                    ui_theme::EditorIconRole icon, const dgui::DguiVec2& min,
-                                    float height, dgui::DguiColor hoverColor) -> Result<bool>;
 [[nodiscard]] auto
 DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
                          std::string_view title, const dgui::DguiVec2& min,

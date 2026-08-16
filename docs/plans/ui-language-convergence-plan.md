@@ -815,6 +815,21 @@ window behavior
 
 `editor_product_surface.cpp` 的标题栏手绘放到 UL-12，不要在本批顺手重写产品壳。
 
+### UL-8 当前实现状态（2026-08-16）
+
+- 已落地窄的 §2.1 `DuctWindowChromeButton(context, canvas, desc)`，`Desc` 持有稳定
+  `DguiId`、显式 `DguiRect` 与封闭的 `ProjectManager` / `MainWindow` / `SecondaryWindow`
+  region kind。
+- PM、主 `DuctWindowChrome` 和 `DuctSecondaryWindowChrome` 已删除各自私有的
+  `DrawChromeButton`，主/Secondary drawing API 均改为 `DguiContext + DguiCanvas + Desc`；几何
+  仍由 PM route、`DuctWindowChromeButtonStrip` 与 `BuildDuctSecondaryWindowChromeLayout` 持有。
+- 未触碰 `editor_product_surface.cpp`、Dock/native tabs、structured modal close 或
+  shell/viewport chrome。Secondary runtime 当前在仓库中可证实的生产消费是 layout/action 与
+  hit-test 路由；没有凭空新增一条未存在的绘制组合路径。
+- 自动化编译/定向测试已通过；正式 Project Manager 的窗口控制区静止、hover、最大化/
+  还原与关闭语义已于 2026-08-16 通过用户人工像素验收。Secondary window chrome 当前没有
+  可供人工验收的生产绘制组合路径，因此不虚构该项视觉证据。
+
 ---
 
 ## 13. UL-9 — 最小 Layout（可选）

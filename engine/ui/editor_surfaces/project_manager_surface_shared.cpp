@@ -174,34 +174,6 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result) {
     return context.canvas.AddIcon(role, min, max, tint);
 }
 
-[[nodiscard]] auto DrawChromeButton(const DrawContext& context, const char* stableId,
-                                    ui_theme::EditorIconRole icon, const dgui::DguiVec2& min,
-                                    float height, dgui::DguiColor hoverColor) -> Result<bool> {
-    const float buttonWidth = Scaled(context, kProjectManagerChromeButtonWidth);
-    const float iconSize = Scaled(context, kProjectManagerChromeIconSize);
-    const dgui::DguiVec2 max{min.x + buttonWidth, min.y + height};
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = stableId},
-        .rect = dgui::DguiRect{.min = min, .max = max},
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(std::move(hit).TakeError());
-    }
-    const auto hitResult = hit.Unwrap();
-    if (hitResult.hovered) {
-        context.canvas.AddRectFilled(min, max, hoverColor).Unwrap();
-    }
-    const dgui::DguiVec2 iconMin{min.x + (buttonWidth - iconSize) * 0.5F,
-                                 min.y + (height - iconSize) * 0.5F};
-    auto drawn =
-        Icon(context, icon, iconMin, dgui::DguiVec2{iconMin.x + iconSize, iconMin.y + iconSize},
-             hitResult.hovered ? context.colors.text : context.colors.secondary);
-    if (drawn.IsErr()) {
-        return Result<bool>::Err(std::move(drawn).TakeError());
-    }
-    return Result<bool>::Ok(hitResult.pressed);
-}
-
 [[nodiscard]] auto
 DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
                          std::string_view title, const dgui::DguiVec2& min,

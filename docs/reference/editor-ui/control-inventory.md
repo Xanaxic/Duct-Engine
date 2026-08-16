@@ -93,9 +93,9 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | editor_widgets | [DuctWindowChrome](../../../engine/ui/editor_widgets/duct_window_chrome.cpp#L90) / [按钮条](../../../engine/ui/editor_widgets/duct_window_chrome.cpp#L51) | 主窗口 minimize / maximize / close 图标区；close hover 使用 danger | token | 返回窗口 action | Project Manager 调用按钮条 |
+| 定义 | editor_widgets | [DuctWindowChromeButton](../../../engine/ui/editor_widgets/duct_window_chrome.cpp#L157) / [DuctWindowChrome](../../../engine/ui/editor_widgets/duct_window_chrome.cpp#L231) / [按钮条](../../../engine/ui/editor_widgets/duct_window_chrome.cpp#L118) | 窄 canvas control recipe；按 ProjectManager / MainWindow / SecondaryWindow 保留各自 rest、hover、divider、icon/text 语义；主窗口 minimize / maximize / close | token | 返回窗口 action | §2.1 显式 `DguiRect`；PM / 主 Chrome 消费；产品 title/drag/behavior 不下沉 |
 | 调用 | Project Manager | [主窗口按钮条](../../../editor-app/app/manager/project_manager_surface_route.cpp#L465) | 复用 DuctWindowChromeButtonStrip | token | 路由到平台窗口动作 | PM 自身 logo/title 仍由 surface 绘制 |
-| 定义 | editor_widgets | [DuctSecondaryWindowChrome](../../../engine/ui/editor_widgets/duct_secondary_window_chrome.cpp#L140) | 辅助 workspace/tool window 标题、Return All、min/max/close | token | 返回辅助窗口 action | workspace 与 tool 两种 kind |
+| 定义 | editor_widgets | [DuctSecondaryWindowChrome](../../../engine/ui/editor_widgets/duct_secondary_window_chrome.cpp#L106) | 辅助 workspace/tool window 标题、Return All、min/max/close；绘制 API 使用 `DguiContext + DguiCanvas + Desc` | token | 返回辅助窗口 action | workspace 与 tool 两种 kind；布局 owner 仍是 `BuildDuctSecondaryWindowChromeLayout` |
 | 调用 | Editor | [辅助窗口动作路由](../../../editor-app/app/workspace/editor_window_host_runtime.cpp#L183) | 消费 secondary chrome hit rect/action | 不绘色 | 最小化、最大化、返回、关闭 | 产品窗口 runtime |
 | 定义 | Editor 主 chrome | [DrawProductChrome](../../../editor-app/app/product/editor_product_surface.cpp#L952) | 产品 surface 内联绘制 min/max/close | token + 内联透明度/白 tint | 返回 ProductWindowAction | 与 DuctWindowChrome 并行 |
 | 调用 | Editor 产品 | [ProductChrome call](../../../editor-app/app/product/editor_product_surface.cpp#L1695) | 主窗口顶部 chrome | token + 内联透明度/白 tint | 消费 ProductWindowAction | 产品 draw path |

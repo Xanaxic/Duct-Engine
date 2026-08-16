@@ -1,6 +1,9 @@
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/platform/window.h"
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
@@ -405,15 +408,24 @@ auto EditorChromeController::SubmitCustomChromeFrame(dgui::DguiFrame& frame,
     }
     auto overlay = std::move(chromeWindow).Unwrap();
     if (overlay.IsVisible()) {
+        DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(frame));
+        const auto origin = canvas.WindowPosition();
         auto chrome = editor_widgets::DuctWindowChrome(
-            frame, editor_widgets::DuctWindowChromeDesc{
-                       .id = dgui::DguiId{.value = "duct.editor.chrome"},
-                       .strip = editor_widgets::DuctWindowChromeButtonStripDesc{
-                           .logicalWidth = width,
-                           .titleBarHeight = layoutTokens_.titleBarHeight,
-                           .buttonWidth = layoutTokens_.buttonWidth,
-                           .isMaximized = maximized.Unwrap(),
-                       }});
+            frame.Context(), canvas,
+            editor_widgets::DuctWindowChromeDesc{
+                .id = dgui::DguiId{.value = "duct.editor.chrome"},
+                .rect =
+                    dgui::DguiRect{
+                        .min = origin,
+                        .max = dgui::DguiVec2{.x = origin.x + static_cast<float>(width),
+                                              .y = origin.y + static_cast<float>(
+                                                                  layoutTokens_.titleBarHeight)}},
+                .strip = editor_widgets::DuctWindowChromeButtonStripDesc{
+                    .logicalWidth = width,
+                    .titleBarHeight = layoutTokens_.titleBarHeight,
+                    .buttonWidth = layoutTokens_.buttonWidth,
+                    .isMaximized = maximized.Unwrap(),
+                }});
         if (chrome.IsErr()) {
             return duct::PropagateError(std::move(chrome).TakeError(),
                                         "EditorChromeController chrome draw");

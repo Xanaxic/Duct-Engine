@@ -1,5 +1,7 @@
 #include "engine/ui/editor_widgets/duct_secondary_window_chrome.h"
 
+#include "engine/ui/dgui/dgui_frame.h"
+
 #include <gtest/gtest.h>
 
 namespace {
@@ -51,6 +53,29 @@ TEST(DuctSecondaryWindowChrome, RejectsChromeThatCannotFitItsControls) {
         .titleBarHeight = 32,
         .buttonWidth = 46,
     });
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DuctSecondaryWindowChrome, CanvasContractCarriesExplicitChromeRect) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto result = DuctSecondaryWindowChrome(
+        inactiveFrame.Context(), inactiveCanvas,
+        DuctSecondaryWindowChromeDesc{
+            .id = {.value = "test.secondary.chrome"},
+            .rect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = 960.0F, .y = 32.0F}},
+            .layout =
+                DuctSecondaryWindowChromeLayoutDesc{
+                    .kind = DuctSecondaryWindowChromeKind::Workspace,
+                    .logicalWidth = 960,
+                    .titleBarHeight = 32,
+                    .buttonWidth = 46,
+                },
+            .title = "Workspace",
+            .context = "Scene",
+        });
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
