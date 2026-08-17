@@ -119,9 +119,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   private native style stack；window/frame padding、popup rounding 与 border 走 `DguiMetrics`
   （`padXs` / `padSm` / `radiusXs` / `border`）。产品 composition 不得直接 Push/Pop native style
   或依赖当前 native font。
-- `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
-  `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。产品 Search 走
-  `editor_widgets::DuctSearchField`（canvas chrome + `TextInput`）；`SearchBox` 无产品消费者。
+- `dgui::Button` / `IconButton` 是仍有正式 ImGui-layout recipe 消费的 semantic primitives；
+  返回 `Result` 和本帧交互结果。零消费者的 `StatusBadge` / `DenseRow` / `Card` /
+  `SidebarItem` / `SearchBox` 已在 UL-13 删除，不保留“将来用”的 cursor API。
 - `DguiInteractionResult` is the unique per-frame hit/hover/pressed/focused fact.
   `ResolveDguiButtonInteractionState()` is the unique visual interpretation
   (Disabled > forcedState > Pressed > Hovered > Selected > Idle). Callers must not keep a

@@ -185,14 +185,9 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | dgui | [StatusBadge](../../../engine/ui/dgui/dgui_widgets.cpp#L481) | 紧凑 outlined badge；Neutral/Success/Warning/Error | token | 纯显示 | 基础状态原语 |
-| 定义 | editor_widgets | [DuctBadge](../../../engine/ui/editor_widgets/duct_badge.cpp#L60) | Tech/Info/Warning/Error/Neutral badge | token | 纯显示 | 复用 DGUI role |
-| 定义 | editor_widgets | [DuctStatusPill](../../../engine/ui/editor_widgets/duct_status_pill.cpp#L12) | pill 状态文本 | token | 纯显示 | 生产范围无调用点 |
-| 调用 | Feedback | [banner badge](../../../engine/ui/editor_widgets/duct_feedback.cpp#L234) / [toast rows](../../../engine/ui/editor_widgets/duct_feedback.cpp#L269) | severity badge + message | token | banner 可有 action，toast 纯显示 | widget 内部 |
 | 调用 | Project Manager | [status bar](../../../engine/ui/editor_surfaces/project_manager_surface_controls_shell.cpp#L122) | 底部版本/项目数/更新状态 | token | 可产生 update action | PM 独立 status bar |
 | 调用 | Editor | [status bar](../../../engine/ui/editor_surfaces/editor_status_bar_surface.cpp#L179) | 底部左右分组 segment、状态点 | token + 内联透明度 | segment 可点击 | 产品底栏 |
 | 调用 | Output Log | [severity counts](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L416) | Error/Warning/Info 文本计数与颜色 | token | 点击过滤 severity | 同时是 toggle |
-| 调用 | Project rows/cards | [DuctProjectRow status](../../../engine/ui/editor_widgets/duct_project_widgets.cpp#L43) / [DuctProjectCard status](../../../engine/ui/editor_widgets/duct_project_card.cpp#L30) | Missing/Corrupt badge 与卡片 tag | token | 行/卡片本体可选择 | widgets 定义；PM 产品另有自绘 row/card |
 
 ### 2.11 普通动作按钮
 
@@ -214,11 +209,10 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | dgui | [DenseRow](../../../engine/ui/dgui/dgui_widgets.cpp#L516) / [Card](../../../engine/ui/dgui/dgui_widgets.cpp#L571) / [SidebarItem](../../../engine/ui/dgui/dgui_widgets.cpp#L598) | ImGui cursor-layout row/card/sidebar shell；selected/disabled 状态 | token | pressed/hovered/active | 基础 primitive；`DenseRow` 不是 canvas surface owner，当前无默认产品调用 |
 | 定义 | dgui | [TreeNode](../../../engine/ui/dgui/dgui_controls.cpp#L1672) | 原生 tree node，selected/defaultOpen | token / native mapping | 展开/选择 | 生产 surface 没有调用 |
-| 定义 | editor_widgets | [DuctRow](../../../engine/ui/editor_widgets/duct_row.cpp#L61) | §2.1 canvas-rect Row；Tree selected/hover/accent，Property field hit，Log alternating/hover | theme role + 保留的既有区域 alpha | 返回 `DguiInteractionResult`，不拥有产品状态 | 当前只准入 Tree / Property / Log；无真实消费者时不造 Dense kind |
-| 定义 | editor_widgets | [DuctProjectRow](../../../engine/ui/editor_widgets/duct_project_widgets.cpp#L43) / [DuctProjectCard](../../../engine/ui/editor_widgets/duct_project_card.cpp#L30) | DGUI row/card + project metadata/tag/action | token | 选择、favorite、action | 生产 PM 没有调用这两个 widgets |
-| 调用 | Project Manager | [自绘 project row](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L19) / [template card](../../../engine/ui/editor_surfaces/project_manager_surface_controls_templates.cpp#L19) | PM 独立 row/card，selected border、thumbnail、metadata | token | 选择、favorite、open | 与 Duct project widgets 并行 |
+| 定义 | editor_widgets | [DuctRow](../../../engine/ui/editor_widgets/duct_row.cpp) | §2.1 canvas-rect Row；Tree selected/hover/accent，Property field hit，Log alternating/hover，PM Project 保留 raised card chrome | theme role + 保留的既有区域 alpha/几何 | 返回 `DguiInteractionResult`，不拥有产品状态 | 当前准入 Tree / Property / Log / ProjectManagerProject；无真实消费者时不造 Dense kind |
+| 定义 | editor_widgets | [DuctCard](../../../engine/ui/editor_widgets/duct_card.cpp) | §2.1 canvas-rect Card；当前只拥有 PM Template 的整块 hit、hover 与 selected chrome | theme role + PM 既有 5px/1px/1.5px 几何 | 返回 `DguiInteractionResult`，不拥有产品状态 | 不做万能 Card，不持有内容/layout |
+| 调用 | Project Manager | [project row](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L19) / [template card](../../../engine/ui/editor_surfaces/project_manager_surface_controls_templates.cpp#L19) | 分别消费 `DuctRow::ProjectManagerProject` / `DuctCard::ProjectManagerTemplate`；surface 保留 thumbnail、favorite、文字、metadata、tag/status | token | 选择、favorite、open | surface 不再重复绘制标准 hit/chrome |
 | 调用 | Hierarchy | [Tree Row](../../../engine/ui/editor_surfaces/editor_scene_hierarchy_surface.cpp#L293) | `DuctRow::Tree` 提供 selection / hover / accent；surface 保留缩进、chevron、label、visibility / lock | token + 既有 dimmed alpha | 选择、双击展开、chevron 展开、眼睛、锁 | hidden 时整行内容降 alpha；2026-08-16 人工通过 |
 | 调用 | Inspector | [Property Row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L100) | `DuctRow::Property` 只拥有 editable field hit area；Bool / Integer / Float / Float3 继续使用各自业务字段 chrome | 既有 Inspector style | begin / update / commit property edit intent | Transform / Vector / Asset / Enum 业务行不被通用 Row 吞并；2026-08-16 人工通过 |
 | 调用 | Console / Output Log | [Console Log Row](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L431) / [Output Log Row](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L553) | `DuctRow::Log` 保留 Console 90-alpha、Output 80-alpha alternating 与 110-alpha hover；文字、severity rail、expanded detail 仍属 surface | theme raised roles + 既有 alpha | Console 行只展示；Output header 切换展开或提交 entry action | 迁移不改像素与行为；2026-08-16 人工通过 |
@@ -274,7 +268,7 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | editor_widgets | [DuctFeedbackBanner](../../../engine/ui/editor_widgets/duct_feedback.cpp) / [DuctToastStack](../../../engine/ui/editor_widgets/duct_feedback.cpp) | Banner 是 §2.1 canvas-rect 的 UI 帧恢复诊断 recipe；toast stack 保留 cursor card stack | token | Banner 纯显示；toast 纯显示 | Banner 不扩展 badge/action/dismiss 或通用通知生命周期 |
+| 定义 | editor_widgets | [DuctFeedbackBanner](../../../engine/ui/editor_widgets/duct_feedback.cpp) | §2.1 canvas-rect 的 UI 帧恢复诊断 recipe | token | 纯显示 | 不扩展 badge/action/dismiss 或通用通知生命周期；零消费者 toast stack 已删除 |
 | 调用 | Editor render path | [UI frame recovered banner](../../../editor-app/app/render/editor_render_path.cpp) | 全窗口恢复背景内组合 `DuctFeedbackBanner` | token | 纯显示，成功 present 后清除 | render path 决定显示时机、rect 与诊断，不再手绘 Banner 内部视觉 |
 | 调用 | Project Manager | [feedback modal](../../../engine/ui/editor_surfaces/project_manager_surface_feedback.cpp#L19) | 错误/不可用 modal | token | Dismiss | 反馈通过 modal，不是 banner/toast |
 
@@ -282,7 +276,7 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | editor_widgets | [DuctEmptyState](../../../engine/ui/editor_widgets/duct_panel_shell.cpp#L253) / [DuctDockEmptyState](../../../engine/ui/editor_widgets/duct_dock_empty_state.cpp#L155) | panel 空态；dock 中央空态含 action | token | 可选 action | 两种 empty state |
+| 定义 | editor_widgets | [DuctDockEmptyState](../../../engine/ui/editor_widgets/duct_dock_empty_state.cpp) | dock 中央空态含 action | token | action | Dock 冻结 owner；零消费者 cursor panel empty state 已删除 |
 | 定义 | Editor surfaces | [DrawEditorUnavailableSurface](../../../engine/ui/editor_surfaces/editor_surface_availability.cpp#L77) | pane 内标题、reason、边框/背景 | token | 纯显示 | 公共 unavailable surface |
 | 调用 | Editor 产品 | [DrawUnavailable wrapper](../../../editor-app/app/product/editor_product_surface.cpp#L1060) | 各 unavailable pane/page content rect | token | 纯显示 | wrapper 调用公共 unavailable surface |
 | 调用 | Inspector | [empty selection](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L1090) | panel body 内空状态文字 | token | 纯显示 | 无选中对象 |
@@ -305,7 +299,6 @@ Project Manager palette 映射见
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
 | 定义 | dgui dock | [BeginHost](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L857) / [BeginPane](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L967) | ImGui native dock splitters 与 dock target | token / native mapping | splitter drag、dock/undock、tab reorder | semantic topology 提供约束 |
-| 定义 | editor_widgets | [DuctSplitter layout](../../../engine/ui/editor_widgets/duct_pane_surface.cpp#L80) | 只计算 splitter rect；pane surface 绘背景/border | token | 本组件本身不提交 drag interaction | 几何构件 |
 | 定义 | Workspace tabs | [drag layout](../../../engine/ui/editor_widgets/duct_workspace_tab_strip.cpp#L204) / [DuctWorkspaceTabStrip](../../../engine/ui/editor_widgets/duct_workspace_tab_strip.cpp#L268) | held tab、插入位置、overflow target | token | tab 拖动、跨 host move intent | 复合控件实现 |
 | 调用 | Editor workspace host | [workspace tab strip call](../../../engine/ui/editor_surfaces/editor_workspace_host_surface.cpp#L85) | host 顶部 workspace tabs | token | 激活、拖动、context menu | 产品 workspace host 调用 |
 | 调用 | dgui dock | [tab well accessory](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L1138) | dock tab well 末端附加 hit rect | token / native mapping | work tray collapse/expand accessory | 非 splitter |
@@ -325,17 +318,17 @@ Project Manager palette 映射见
 | Input | DGUI TextInput | DuctSearchField（Hierarchy / Asset / PM / Work Tray） | Console 命令行 / PM 表单 field | Inspector canvas property field |
 | Toggle | DGUI BoolEdit | PM checkbox/toggle | Inspector checkbox/segmented | Deck/workspace 局部 switch/toggle |
 | Scrollbar | DGUI native child | `DuctScrollbar`（WorkTray / Inspector） | `DuctScrollbarKind::Hierarchy` | `DuctScrollbarKind::AssetBrowser` |
-| Status | DGUI StatusBadge | DuctBadge / DuctStatusPill | PM status bar | Editor status bar / Output severity count |
+| Status | PM status bar | Editor status bar | Output severity count | — |
 | Action button | DGUI Button（底层 presentation 原语） | DuctButton 共享 role/effect 入口 | PM catalog 视觉族 presenter + 共享语义 | Asset / Console / Output / Workspace Empty catalog 视觉族 presenter + 共享语义 |
-| Selectable item | DGUI row/card/sidebar/tree | DuctProjectRow/Card | PM project row/template card | Hierarchy/Asset/workspace canvas item |
+| Selectable item | DGUI tree | DuctRow / DuctCard | PM project row/template card 已分别归族 | Hierarchy/Asset/workspace canvas item |
 | Section header | DuctInspectorSectionHeader | Context Deck header | workspace uppercase section | Hierarchy/Asset tree chevron |
 | Property editor | DGUI numeric/bool edits | Inspector custom property rows | PM form fields | Deck/workspace display fields |
 | Slider | Asset Browser thumbnail slider | — | — | — |
 | Breadcrumb | Asset Browser breadcrumb | Asset source tree navigation | PM top navigation（同时归类为 tab） | — |
-| Feedback | Duct banner/toast | Editor recovery banner | PM feedback modal | — |
-| Empty/unavailable/loading | Duct empty states | Editor unavailable surface | PM empty states | Editor startup gate presentation |
+| Feedback | Duct recovery banner | PM feedback modal | — | — |
+| Empty/unavailable/loading | Duct dock empty state | Editor unavailable surface | PM empty states | Editor startup gate presentation |
 | Tooltip | DuctToolRail custom foreground tooltip | — | — | — |
-| Resize/drag | native dock splitter | workspace tab drag | DuctSplitter geometry-only | OS auxiliary window resize |
+| Resize/drag | native dock splitter | workspace tab drag | OS auxiliary window resize | — |
 
 ## 4. 生产调用层级与状态矩阵
 
@@ -452,9 +445,7 @@ Project Manager palette 映射见
 
 | 构件 | 类型 | 层级 | 位置 | 当前实现事实 | 颜色来源 |
 |---|---|---|---|---|---|
-| Panel shell | 定义 | editor_widgets | [DuctPanelHeader](../../../engine/ui/editor_widgets/duct_panel_shell.cpp) | §2.1 canvas-rect；Inspector / Workspace kind；EmptyState 仍在同文件 | token |
-| Shell bar | 定义 | editor_widgets | [DuctShellBar](../../../engine/ui/editor_widgets/duct_shell_chrome.cpp#L88) | Primary/Secondary/Tertiary 三种 shell bar kind，提交背景矩形和内容槽 | token；生产锁定范围内无调用点 |
-| Pane surface | 定义 | editor_widgets | [DrawDuctPaneSurface](../../../engine/ui/editor_widgets/duct_pane_surface.cpp#L114) | pane 背景、border 与 content rect 几何 | token；生产锁定范围内无调用点 |
+| Panel shell | 定义 | editor_widgets | [DuctPanelHeader](../../../engine/ui/editor_widgets/duct_panel_shell.cpp) | §2.1 canvas-rect；Inspector / Workspace kind | token |
 | Panel shell | 调用 | editor_surfaces | [Inspector](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp)、[Material](../../../engine/ui/editor_surfaces/editor_material_workspace_surface.cpp)、[Animation](../../../engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp)、[Profiler](../../../engine/ui/editor_surfaces/editor_profiler_workspace_surface.cpp) | 标准 PanelHeader；Deck collapse / viewport 多段正文仍在 surface | token |
 | Popup shell | 定义 | dgui | [DguiPopupScope](../../../engine/ui/dgui/dgui_controls.cpp#L819) | native popup window shell | token |
 | Popup shell | 并行实现 | editor_surfaces | [Asset Browser Filter menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L980) | pane 内 canvas popup-like surface（仅 Filter；Add 命令菜单已迁 DguiPopupScope 文法） | token + 内联透明度 |
@@ -493,7 +484,6 @@ Project Manager palette 映射见
 |---|---|---|
 | 主菜单 trigger 语义 | [ProductChrome File…Help](../../../editor-app/app/product/editor_product_surface.cpp#L993) | 视觉上是菜单栏文字，但没有对应 HitTarget/MenuBar 调用；既不是已工作的 popup menu，也不是普通动作按钮 |
 | Viewport gizmo | [EditorViewGizmo](../../../engine/ui/editor_widgets/editor_view_gizmo.cpp#L1) / [EditorGizmo](../../../engine/ui/editor_widgets/editor_gizmo.cpp#L1) | 具有轴/面命中、hover/active 与 3D orientation 语义；不属于锁定的 20 个编号 UI 控件类别 |
-| Viewport overlay chrome | [DuctViewportOverlay](../../../engine/ui/editor_widgets/duct_viewport_chrome.cpp#L12) | overlay label/action 组合，介于 toolbar、status 与 viewport-specific chrome 之间 |
 | Native menu bar abstraction | [DguiMenuBarScope](../../../engine/ui/dgui/dgui_controls.cpp#L1112) | DGUI 有定义，生产范围没有调用；Editor 主菜单没有走该 abstraction |
 
 ## 10. 验证记录

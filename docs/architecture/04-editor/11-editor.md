@@ -70,11 +70,9 @@ their typed intents through app-private dispatchers.
   readiness tone、font/style/layout，并通过 `DuctCompactDivider` 仅绘制短小 segment 分隔。它不伪造
   Command Palette 点击语义，app-private adapter 只负责按 workspace 状态组装同步借用的 view model。
   Workspace Shell 负责 workspace 底色、Scene 右侧 stack 底板和长结构边界；结构边界的 profile
-  私有于 shell，不冒充短小 component divider。开发 fixture 共用的 `EditorWorkspaceSurface` 以 typed
-  variant 表达唯一活动页面，单点解析一份绝对 workspace layout，并按 shell background、活动页面、
-  Work Tray、shell divider、Status Bar 的固定顺序组合确定性场景。它只是 pane/docking 迁移前的开发
-  bridge，不拥有视觉真值，也不是正式产品最终 composition root。Preview typography bridge 只解析并传递 opaque
-  `UiFontBinding`，不再反查 native font atlas。
+  私有于 shell，不冒充短小 component divider。旧绝对布局 root 与 Work Tray wrapper 已删除；正式
+  composition 只从 `EditorProductSurface` 进入 pane-local surfaces。Typography 只传递 opaque
+  `UiFontBinding`，不反查 native font atlas。
   这些 surface 接收
   model/style/fonts/input 并返回 typed intents；Scene Viewport 使用稳定 cell ID、Single / Quad layout、
   typed transport state 和 Work Tray occlusion layout，只返回 owning layout / selection / transport intents；
@@ -91,17 +89,13 @@ their typed intents through app-private dispatchers.
   `DeleteEntityCommand` 与真实 Hierarchy consumer 同批交付。
 - 旧 writable `InspectorPanel` 已随退役 panel library 删除；正式 Context Inspector 仍须通过当前
   surface/projector/dispatcher 路径接入反射写回 owner，本批不宣称真实 property edit workflow 已完成。
-- Asset Browser、Materials、Animation、Profiler 与 Work Tray 已分别成为完整无状态 shared surface：
+- Asset Browser、Materials、Animation、Profiler、Console 与 Output Log 已分别成为无状态 shared surface：
   Asset Browser 接收稳定 folder/asset identity 与目录投影，Materials 接收稳定 node/parameter graph，
   Animation 接收稳定 track/keyframe timeline，Profiler 接收稳定 frame/sample/lane/metric snapshot；
-  Work Tray 单点计算 drawer/viewport occlusion，`EditorWorkTrayRegionSurface` 同时借用三个稳定 Tab
-  model，组合 shell 与本帧活动的 Asset Browser / Console / Output Log，并聚合各子 surface 的 owning
-  intents；Console 接收 context/transcript/draft/history 状态，Output Log 接收
+  Console 接收 context/transcript/draft/history 状态，Output Log 接收
   channel/severity/entry/status 状态；各
   surface 通过 DGUI 单点绘制其 toolbar、deck、主内容和附属面板，只返回 owning typed intents。
-  app-private Preview adapter 仅拥有确定性 fixture/catalog、borrowed backing storage、Session 投影和跨
-  页面/Work Tray 原子 intent 应用；Preview 每帧只调用一次正式 root surface，旧 workspace renderer 和
-  Preview-only root composition 已删除。正式 Asset Database、Material Graph、Animation
+  app-private dev-only visual-review fixture 仅提供显式人工审查数据，不进入正式产品路径。正式 Asset Database、Material Graph、Animation
   document/command 与 Profiler
   sample-query/capture owner、Console backend 与 Output diagnostic source 均尚未接通，本阶段不把
   Preview fixture 伪装为产品数据服务。Console / Output 的 scrollbar 仅在溢出时预留真实 gutter，
@@ -120,9 +114,9 @@ finalized intent commit`。
 - Primary/Workspace/Tool 三类 Window Host 的 chrome、close、DPI、focus、supplemental presentation 与
   retirement 由产品 host runtime 协调；
 - domain、product UI、DGUI native dock 和 platform/GPU state 各有唯一 owner；
-- 当前 `EditorWorkspaceSurface`、`EditorSceneWorkspaceSurface`、`EditorWorkspaceLayout`、
-  `EditorWorkTrayRegionSurface` 在 pane fixture 迁移完成后删除；pane 内 typed surface 继续复用，视觉
-  只读 `EditorGraphite`，禁止按旧 Editor/preview 截图重画；
+- 旧 `EditorWorkspaceSurface`、`EditorSceneWorkspaceSurface`、`EditorWorkspaceLayout`、
+  `EditorWorkTrayRegionSurface` 及其 orphan shell 已删除；pane 内 typed surface 继续复用，视觉只读
+  `EditorGraphite`，禁止按旧 Editor/preview 截图重画；
 - 正式路径缺少 real service 时显式 disabled/error，不接 Preview fixture。
 
 详细合同见 `editor-workspace-runtime.md` 与 `editor-window-hosts.md`。首批 primary Scene workspace 已走

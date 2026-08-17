@@ -4,7 +4,7 @@
 
 当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
 Filter 入口、动作角色/操作后果与既有视觉族的映射、Scrollbar 既有区域视觉族，以及 Project Manager
-operation feedback 模态关闭行为的用户裁定。其余控件类别仍未裁定，禁止从这些条目推导其他控件的
+operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属的用户裁定。其余控件类别仍未裁定，禁止从这些条目推导其他控件的
 视觉、区域映射或交互契约。
 
 现有代码事实见[控件语义盘点报告](control-inventory.md)。
@@ -321,3 +321,20 @@ Project Manager 的主内容工作区使用一整面连续的 `SurfaceToolbar` �
 背景保持一致。项目列表、列表外的响应式留白和窗口内容边缘不得露出更黑的 application canvas；
 项目卡片、详情面板、顶部导航与 status bar 继续使用各自既有语义角色，本条目不改变这些构件的
 颜色。
+
+## Project Manager 项目 Row 与模板 Card
+
+Project Manager 的两个 selectable item 必须进入标准家族，同时保持当前已经验收的区域像素：
+
+- Projects 页的项目条目属于 **Row** 家族，使用 `DuctRow` 的
+  `ProjectManagerProject` 区域 recipe；
+- Templates 页的模板条目属于 **Card** 家族，使用 `DuctCard` 的
+  `ProjectManagerTemplate` 区域 recipe；
+- 家族 owner 只拥有稳定 `DguiId`、整块 hit、hover、selected 背景与边框；Project Manager
+  surface 继续拥有缩略图、收藏标记、名称、路径、描述、metadata、tag/status 与选择状态；
+- 迁移必须保留原有 `SurfaceRaised` / `SurfaceRaisedHover`、普通 Border、selected Accent、
+  5px 圆角以及 1px / selected 1.5px 边框，不授权统一成 Tree/Property/Log 的皮；
+- Card 当前只准入 Project Manager template 这个真实产品消费者，不得扩张成万能 Card、容器
+  layout 或业务内容 owner。
+
+本条由用户于 2026-08-17 明确批准。

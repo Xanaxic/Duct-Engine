@@ -256,8 +256,10 @@ UL-4 必须按上表箭头顺序提交，每个提交只含一个家族。
 **第一个家族提交是 Select**（唯一已闭环的族，用来证明方法），不是 Button，也不是把所有顶栏收进 Header。
 
 UL-9 默认后置。缺的不是 `column.Take()`，是同一套 Header / Search / Row 被画了十几遍。
-组件家族落地并完成 UL-10 后复评，当前只准入窄版 `Column`：它由真实的
+组件家族落地并完成 UL-10 后复评，当前只准入窄版 `Column`：它由尚未接入正式产品入口的
 `BuildEditorWorkspaceHostSurfaceLayout` 消费，用于 tab strip / content 的纯 Rect 纵向切片。
+该 Host/Column cluster 是 planned/test-only foundation，不得再称 real product consumer；保留或删除
+需要单独产品裁决。
 Row、Split、Overlay、Grid、Wrap、Flex 等其他候选 API 没有当期消费者，不准入；本状态不表示
 全套 layout 完成。
 
@@ -1000,7 +1002,7 @@ Viewport supporting UI
 | Inspector | `DrawEditorInspector` 直接消费 `DuctRowKind::Property`（业务 property editor 只借 row 的 hit/chrome）、`DuctSelect`（Enum）、Inspector kind `DuctPanelHeader`、Inspector kind `DuctScrollbar`。 | Transform / Vector / Asset / Enum 业务 editor、section-header 四向 relief、row field chrome、identity status 展示字段继续由 Inspector surface/model 拥有；`DrawDropdownField` 是无命中展示字段，不是 Select。 | `EditorProductSurface::Draw` → `ComposeEditorSceneWorkspace` → `DrawPaneContent(EditorPaneKind::Inspector)` → `DrawEditorInspector`；真实 Inspector model 来自 product projection（scene visual review 仅是显式审查入口）。 | 关闭；无代码 patch。 |
 | Work Tray shell | Tab strip 直接消费 `DuctTab`；header 底板是合同允许的可选 PanelHeader/Tab 组合，不另造普通 Header；Work Tray 内容由各 child surface 消费其已登记 widget。 | `DrawHeaderSurface` 的 tray shell 底板/分界线、折叠 chevron、resize handle/cursor、background-task 状态属于 Work Tray domain；目录未登记为 Button，不强迁。Dock tab/accessory 不在本批范围。 | `DrawEditorWorkTrayRegion` 只由 `DrawEditorWorkspaceSurface` 调用，而该 shared/legacy surface 在仓库中没有正式产品 caller；正式 `EditorSceneWorkspaceComposer` 不绘制 Work Tray shell，而是按 pane 直接绘制 child surface。 | 无正式产品 caller；无代码 patch，保留现状，不把未调用 helper 当产品闭环。 |
 | Output Log | `DuctToolbar(OutputLog)`、`DuctButton(ConsoleToolbar)`、`DuctSearchField(WorkTray)`、`DuctSelect`（Channel）、`DuctRow(Log)`、`DuctScrollbar(WorkTray)` 均位于真实 draw path。 | 列头、severity marker、expanded detail/source action、auto-scroll/status summary 是 Output Log domain；Console 命令行仍是 TextField primitive，未误收为 SearchField。 | 正式 Scene Workspace composer 的 `DrawPaneContent(EditorPaneKind::OutputLog)` 直接调用 `DrawEditorOutputLog`，由 `EditorProductSurface::Draw` → `ComposeEditorSceneWorkspace` 进入；`DrawEditorWorkTrayRegion` 仅是未被正式产品调用的 shared/legacy 包装。 | 关闭；无代码 patch。 |
-| Project Manager | 普通 action 通过 PM 区域 kind `DuctButton`，普通 search 通过 `DuctSearchField(ProjectManager)`，sort/settings 选择通过 `DuctSelect`；structured modal shell/close 已由既有 PM owner 承担。 | project/template card、project row、drawer、path/text field、checkbox/toggle、navigation、status bar、PM 主内容/模板 toolbar 是 PM domain 或目录未覆盖的区域 recipe；drawer close 不等于 `StructuredModal` `ModalClose`，禁止借现有 kind 强套。 | `ProjectManagerSurfaceRoute` → `DrawProjectManagerSurface` → PM product session；真实 ProjectIndex/Create/Open/Import/Scan/Browse/Reveal/Remove/reset 由 finalized intents 执行，preview mock 仅 dev-only route。 | 关闭；无代码 patch。 |
+| Project Manager | 普通 action 通过 PM 区域 kind `DuctButton`，普通 search 通过 `DuctSearchField(ProjectManager)`，sort/settings 选择通过 `DuctSelect`；Projects 条目消费 `DuctRow(ProjectManagerProject)`，Templates 条目消费 `DuctCard(ProjectManagerTemplate)`；structured modal shell/close 已由既有 PM owner 承担。 | row/card 的 thumbnail、favorite、文字、metadata、tag/status，以及 drawer、path/text field、checkbox/toggle、navigation、status bar、PM 主内容/模板 toolbar 仍由 PM domain 持有；drawer close 不等于 `StructuredModal` `ModalClose`。 | `ProjectManagerSurfaceRoute` → `DrawProjectManagerSurface` → PM product session；真实 ProjectIndex/Create/Open/Import/Scan/Browse/Reveal/Remove/reset 由 finalized intents 执行，preview mock 仅 dev-only route。 | 用户于 2026-08-17 补充裁决 Row/Card 家族归属；按既有像素迁移。 |
 | Material | Workspace kind `DuctPanelHeader` 已由 deck、viewport toolbar、parameters、node inspector 的现有 `DrawPanelHeader` 调用消费；tool rail 已由 `editor_widgets::DuctToolRail` 消费。 | graph/node/preview、section header、toggle、parameter field 与 graph overlays 属 domain Canvas；`DrawDropDownField` 只绘制无命中展示字段，已按目录裁定不迁 Select。不得为 Unavailable 产品路径注入 mock/fixture。 | `DrawEditorMaterialWorkspace` 仅从没有正式产品 caller 的 `DrawEditorWorkspaceSurface` shared/legacy surface 可达；正式 `EditorProductSurface::Draw` 在 Materials page 走 `DrawUnavailable`，原因是 “Material document and graph services are not implemented on the product path”。 | 保持 Unavailable；无代码 patch。 |
 | Animation | Workspace kind `DuctPanelHeader` 已由 deck、viewport toolbar、track list、key inspector 的现有调用消费；tool rail 已由 `editor_widgets::DuctToolRail` 消费。 | rig/track/timeline/curve、section header、selection/key overlays 属 domain Canvas；`DrawDropDownField` 是展示字段，不迁 Select。`DrawTransport` 是带命中与 intent 的 button-like placeholder，但正式路径没有 caller、目录也没有对应 Button region：本批不准入、不迁；未来接入产品前须先目录裁定并迁为 Button。不得为 Unavailable 产品路径注入 mock/fixture。 | `DrawEditorAnimationWorkspace` 仅从没有正式产品 caller 的 `DrawEditorWorkspaceSurface` shared/legacy surface 可达；正式 `EditorProductSurface::Draw` 在 Animation page 走 `DrawUnavailable`，原因是 “Animation clip and timeline services are not implemented on the product path”。 | 保持 Unavailable；无代码 patch。 |
 | Profiler | Workspace kind `DuctPanelHeader` 已由 capture deck、viewport toolbar、hotspots、frame inspector 的现有调用消费；tool rail 已由 `editor_widgets::DuctToolRail` 消费。 | frame graph/thread lanes/hotspots graph、timeline ticks、domain overlays 属 domain Canvas；`DrawDropDownField` 只展示 target/window。`DrawTextButton` capture 是带命中与 intent 的 button-like placeholder，但正式路径没有 caller、目录也没有对应 Button region：本批不准入、不迁；未来接入产品前须先目录裁定并迁为 Button。不得为 Unavailable 产品路径注入 mock/fixture。 | `DrawEditorProfilerWorkspace` 仅从没有正式产品 caller 的 `DrawEditorWorkspaceSurface` shared/legacy surface 可达；正式 `EditorProductSurface::Draw` 在 Profiler page 走 `DrawUnavailable`，原因是 “Profiler capture and sample-query services are not implemented on the product path”。 | 保持 Unavailable；无代码 patch。 |
@@ -1094,6 +1096,19 @@ Architecture review 规则写入本计划和合同即可：
 已有 `DuctSearchField` 时，新 Surface 再手画标准 Search，review 必须拒绝。
 不要为每种控件写脆弱的正则警察。
 
+执行结果（2026-08-17）：
+
+- 删除零消费者的旧 editor_widgets cursor API、`dgui::SearchBox` 与 cursor shell primitives；
+- 删除正式产品路径已绕开的绝对布局 bridge，保留 Console / Output 真实消费的 Work Tray
+  scroll metrics 与 style types；
+- 合并 Asset recessed divider 到唯一 `DuctCompactDivider`，删除重复 rect helper 与确认未读字段；
+- checker 新增 widget integer identity 与 duplicate-helper 硬失败规则；numeric/style/control-like
+  changed-lines audit 使用独立 `AuditFinding`，只报告、不因 finding 返回失败；CI 运行 checker 自测、
+  hard gate 与 PR-base audit。
+- 用户补充裁决 PM Projects / Templates 分别归入 Row / Card；正式 surface 已消费
+  `DuctRow(ProjectManagerProject)` / `DuctCard(ProjectManagerTemplate)`，删除两处重复 hit/chrome，
+  领域内容与产品选择状态仍由 PM surface 持有。
+
 ---
 
 ## 18. 最终验收表
@@ -1115,6 +1130,7 @@ Architecture review 规则写入本计划和合同即可：
 | Command Menu | 一个目录文法；Asset Add 不再手绘一份 |
 | Tab | 一个 shared core；`DuctTabBarItemId` 已删除 |
 | Row | 一个 shared canvas foundation，无 UniversalRow |
+| Card | 一个 §2.1 canvas recipe；当前只准入 PM Template，不做万能容器 |
 | Scrollbar | 一个标准 recipe |
 | Chrome | 共享 foundation，无万能组件 |
 | Surface | 不重复实现标准控件 |

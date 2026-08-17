@@ -20,8 +20,8 @@ standards:
 ## 职责
 
 `duct_editor_widgets` 是 editor-specific semantic widget layer。它把 DGUI primitives 组合成
-panel header、button/status/badge、toolbar/scrollbar、project card/row、feedback/modal、viewport/chrome
-等可复用控件，并返回本帧 interaction result。它不拥有页面状态、command execution、Project
+panel header、button、row/card、toolbar/scrollbar、feedback/modal、window chrome
+等有正式消费者的控件，并返回本帧 interaction result。它不拥有页面状态、command execution、Project
 Manager IO、document dirty state 或 native context。
 
 ## Public boundary
@@ -41,11 +41,11 @@ Manager IO、document dirty state 或 native context。
 | 语义 | 责任 |
 | --- | --- |
 | `DuctButton` | canvas-rect action button；按目录区域 kind 分皮 |
+| `DuctRow` / `DuctCard` | canvas-rect selectable chrome；PM Project/Template 使用目录登记的区域 recipe，surface 保留领域内容与选择状态 |
 | `DuctFeedbackBanner` | §2.1 canvas-rect 的 Editor UI 帧恢复诊断 recipe；只拥有纯显示 Banner 内部视觉 |
-| `DuctPanelHeader` / `DuctModalSurface` | canvas PanelHeader recipe；EmptyState / Modal 仍是 grouped surface |
-| `DuctProjectRow` / `DuctProjectCard` | project data 的视觉布局，不读 index/IO |
-| `DuctToolbar` / `DuctShellBar` / `DuctStatusPill` | editor chrome composition |
-| `DuctViewportChrome` / `DuctWindowChromeButtonStrip` / `DuctWindowChromeButton` | viewport/chrome geometry 与本帧交互；Window Chrome control 按 ProjectManager / MainWindow / SecondaryWindow 分区复用 canvas recipe，并显式接收产品级 interaction enabled 状态 |
+| `DuctPanelHeader` / `DuctModalSurface` | canvas PanelHeader 与 grouped modal recipe |
+| `DuctToolbar` | editor toolbar composition |
+| `DuctWindowChromeButtonStrip` / `DuctWindowChromeButton` | window chrome geometry 与本帧交互；按 ProjectManager / MainWindow / SecondaryWindow 分区复用 canvas recipe，并显式接收产品级 interaction enabled 状态 |
 | `DuctWindowChrome` / `DuctSecondaryWindowChrome` | 以显式 canvas rect 组合标题条和窗口控制；不拥有拖拽区、产品标题、菜单或窗口行为 |
 | `DuctSelect` / `DuctTab` / `DuctSearchField` / `DuctPanelHeader` / `DuctButton` | 标准 Select / 普通 Tab / 普通 SearchField / 普通 PanelHeader / 动作按钮的 canvas-rect recipe |
 | `DuctToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
