@@ -4,6 +4,7 @@
 #include "editor_scene_document_source.h"
 
 #include "engine/core/error/result.h"
+#include "engine/scene/scene_serializer.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -39,6 +40,8 @@ enum class OpenSceneDirtyPolicy : std::uint8_t {
 struct OpenSceneDocumentResult {
     OpenSceneDocumentStatus status = OpenSceneDocumentStatus::Cancelled;
     EditorSceneDocumentSource source{};
+    // Typed load report of the opened scene; default-empty otherwise.
+    scene::SceneLoadReport report{};
 };
 
 struct EditorSceneDocumentControllerDesc {

@@ -14,7 +14,7 @@ namespace duct::editor_framework {
 ///
 /// This is the single long-lived owner created once at editor startup — NOT a
 /// global/static singleton, and never rebuilt per frame. Construction registers
-/// the components the preview scene actually uses (Transform, CameraComponent).
+/// the persistable scene set plus CameraComponent (Forbidden on Save).
 /// Panels borrow the registries by reference; component instance views fetched
 /// through them are frame-local and must not be stored across frames.
 ///

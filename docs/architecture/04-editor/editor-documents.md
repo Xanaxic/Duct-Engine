@@ -58,11 +58,11 @@ standards:
 - `SetTransformCommand`：同样以 `SceneEntityId` 寻址，通过 `SceneWorld::SetTransform`
   写回并进入统一 transform dirty queue。
 
-当前没有 `DeleteEntityCommand`。现有 `SceneSerializer` 只支持向空 World 加载整场景固定组件
-集合，ECS 也没有 fail-closed 的任意组件枚举/快照/恢复合同，不能安全实现递归子树删除的
-完整 undo。Delete 不是可独立提前合并的前置地基：只在 Editor 重写进入可编辑 Hierarchy
-时激活，并要求 ECS 快照、Scene 事务恢复、`DeleteEntityCommand` 与默认产品 Delete
-consumer 同批闭合。禁止在 documents 层维护固定组件白名单或复制 SceneSerializer 格式。
+当前没有 `DeleteEntityCommand`。现有 `SceneSerializer` v6 使用自描述 component record 流并支持未知组件
+无损直通（`SceneLoadReport` + `SceneWorld` unknown store），但 ECS 仍然没有 fail-closed 的任意组件
+枚举/快照/恢复合同，不能安全实现递归子树删除的完整 undo。Delete 不是可独立提前合并的前置地基：
+只在 Editor 重写进入可编辑 Hierarchy 时激活，并要求 ECS 快照、Scene 事务恢复、`DeleteEntityCommand`
+与默认产品 Delete consumer 同批闭合。禁止在 documents 层维护固定组件白名单或复制 SceneSerializer 格式。
 
 ## 设计决策
 

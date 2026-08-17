@@ -89,6 +89,22 @@ constexpr log::Category kLogCategory{"EditorDomainSession"};
     return manager.Activate("select");
 }
 
+// Load diagnostics must never be dropped: every entry that receives a
+// SceneLoadReport surfaces it at least once.
+void LogSceneLoadReport(const scene::SceneLoadReport& report) {
+    if (!report.HasUnknownComponents()) {
+        return;
+    }
+    for (const auto& unknown : report.unknownComponents) {
+        DUCT_LOG_WARN(kLogCategory,
+                      "Loaded scene has %u unknown component record(s) preserved verbatim: "
+                      "typeHash=%llu schemaVersion=%u count=%u",
+                      static_cast<unsigned>(unknown.count),
+                      static_cast<unsigned long long>(unknown.typeHash), unknown.schemaVersion,
+                      unknown.count);
+    }
+}
+
 } // namespace
 
 struct EditorDomainSession::Impl {
@@ -155,7 +171,9 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     DUCT_TRY(CompleteStartupGate(startupGates));
 
     DUCT_TRY(BeginStartupGate(startupGates, EditorOpenStartupSceneGate()));
-    DUCT_TRY(OpenEditorStartupScene(engine, *next->sceneSerializer, next->binding));
+    DUCT_TRY_ASSIGN(auto startupReport,
+                    OpenEditorStartupScene(engine, *next->sceneSerializer, next->binding));
+    LogSceneLoadReport(startupReport);
     if (startupGates != nullptr && engine.project != nullptr && next->binding.requiresInitialSave) {
         const Error diagnostic(ErrorCode::FileNotFound,
                                "Configured startup scene is missing; created an unsaved scene",

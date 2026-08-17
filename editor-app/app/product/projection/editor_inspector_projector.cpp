@@ -167,7 +167,9 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
         projection.identityName_ = "Entity " + guid.substr(0, 8);
     }
     projection.identityType_ = "Scene Entity";
-    projection.identityStatus_ = "Editable";
+    // Minimal marker: only the identity status string is reused.
+    projection.identityStatus_ =
+        input.sceneWorld->HasUnknownComponents(selectedId) ? "Has unknown components" : "Editable";
 
     std::vector<const core::ComponentTypeDesc*> componentTypes;
     input.reflection->Types().ForEachComponent(

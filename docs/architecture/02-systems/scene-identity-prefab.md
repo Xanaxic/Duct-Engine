@@ -37,11 +37,13 @@ Implemented (v0 — scene entity identity foundation):
 - `SceneWorld` owns a bidirectional `SceneEntityId <-> EntityHandle` remap
   (`FindBySceneId` / `GetSceneId`) rebuilt by `RebuildIndices` and invalidated on
   `Clear`/unload. This is the Runtime Remap Contract below.
-- `SceneSerializer` writes current scene format **v5**: a `SceneEntityId` table
+- `SceneSerializer` writes current scene format **v6**: a `SceneEntityId` table
   owns persistent entity identity, parent links are stored by `SceneEntityId`
-  rather than record index, and scene-rendering input components include
-  `MeshRenderer`, `DirectionalLight`, and `EnvironmentComponent`. The id table
-  is validated (no null, no duplicate) before the world is touched.
+  rather than record index, and persistable scene-rendering components
+  (`Transform`, `MeshRenderer`, `DirectionalLight`, `EnvironmentComponent`)
+  are self-describing records. Unknown / schema-mismatch records pass through
+  opaquely. The id table is validated (no null, no duplicate) before the world
+  is touched. There is no v5 reader.
 - Current schema is the only runtime scene serializer contract. The repository
   has no historical record-order scene asset set, so runtime code should not add
   compatibility branches for obsolete layouts.
@@ -118,7 +120,7 @@ Rules:
 ## Versioning
 
 Scene identity and prefab formats must remain versioned independently from the
-scene serializer's current v5 file layout. Future migration paths must handle:
+scene serializer's current v6 file layout. Future migration paths must handle:
 
 - any future imported historical scene data by generating persistent IDs in an
   explicit editor/import migration step, not by treating record order as stable.

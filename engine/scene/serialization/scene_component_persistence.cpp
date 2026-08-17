@@ -1,0 +1,203 @@
+#include "engine/scene/serialization/scene_component_persistence.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/ecs/world.h"
+#include "engine/scene/components/environment.h"
+#include "engine/scene/components/light.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/transform.h"
+#include "engine/serialization/binary_reader.h"
+#include "engine/serialization/binary_writer.h"
+#include "engine/serialization/reflection_registry.h"
+
+#include <unordered_map>
+#include <utility>
+
+namespace duct::scene {
+
+namespace {
+
+using EntryTable = std::unordered_map<std::uint64_t, SceneComponentPersistenceEntry>;
+
+auto EntryTableInstance() -> EntryTable& {
+    static EntryTable table;
+    return table;
+}
+
+template <typename T>
+auto HasComponentImpl(const duct::ecs::World& world, duct::ecs::EntityHandle entity) -> bool {
+    return world.HasComponent<T>(entity);
+}
+
+template <typename T>
+auto WritePayloadImpl(const duct::ecs::World& world, duct::ecs::EntityHandle entity,
+                      duct::core::TypeRegistry& registry, std::vector<std::byte>& outPayload)
+    -> duct::Result<void> {
+    auto* component = world.TryGetComponent<T>(entity);
+    if (component == nullptr) {
+        return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
+                                       "Scene persistable component missing during save",
+                                       duct::ErrorSubsystem::Serialization);
+    }
+
+    serial::BinaryWriter writer(registry);
+    writer.BeginDocument();
+    if (auto written = writer.WriteObject(component, T::StaticTypeHash()); written.IsErr()) {
+        return duct::Result<void>::Err(std::move(written).TakeError());
+    }
+    auto bytes = writer.EndDocument();
+    if (bytes.IsErr()) {
+        return duct::Result<void>::Err(std::move(bytes).TakeError());
+    }
+    outPayload = std::move(bytes).Unwrap();
+    return duct::Result<void>::Ok();
+}
+
+template <typename T>
+auto ReadPayloadImpl(duct::ecs::World& world, duct::ecs::EntityHandle entity,
+                     duct::core::TypeRegistry& registry, std::span<const std::byte> payload)
+    -> duct::Result<void> {
+    serial::BinaryReader reader(registry);
+    if (auto begun = reader.BeginDocument(payload); begun.IsErr()) {
+        return duct::Result<void>::Err(std::move(begun).TakeError());
+    }
+    if (auto checksum = reader.ValidateChecksum(); checksum.IsErr()) {
+        return duct::Result<void>::Err(std::move(checksum).TakeError());
+    }
+    if (reader.GetObjectCount() != 1) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Scene component payload must contain exactly one object",
+                                       duct::ErrorSubsystem::Serialization);
+    }
+
+    T component{};
+    if (auto read = reader.ReadObject(&component, T::StaticTypeHash()); read.IsErr()) {
+        return duct::Result<void>::Err(std::move(read).TakeError());
+    }
+    if (!reader.HasReadAllObjects()) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Scene component payload contains unread data",
+                                       duct::ErrorSubsystem::Serialization);
+    }
+
+    // Transform already exists on scene entities; overwrite it in place.
+    // Optional persistables are added.
+    if (auto* existing = world.TryGetComponent<T>(entity); existing != nullptr) {
+        *existing = std::move(component);
+        return duct::Result<void>::Ok();
+    }
+    if (auto added = world.AddComponent<T>(entity, std::move(component)); added.IsErr()) {
+        return duct::Result<void>::Err(std::move(added).TakeError());
+    }
+    return duct::Result<void>::Ok();
+}
+
+template <typename T> auto MakeEntry() -> SceneComponentPersistenceEntry {
+    return SceneComponentPersistenceEntry{
+        .typeHash = T::StaticTypeHash(),
+        .schemaVersion = 0,
+        .persistence = SceneComponentPersistence::Persistable,
+        .has = &HasComponentImpl<T>,
+        .writePayload = &WritePayloadImpl<T>,
+        .readPayload = &ReadPayloadImpl<T>,
+    };
+}
+
+} // namespace
+
+auto RegisterSceneComponentPersistence(SceneComponentPersistenceEntry entry,
+                                       duct::core::TypeRegistry& registry) -> duct::Result<void> {
+    if (entry.typeHash == 0) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Scene persistence entry requires a non-zero type hash",
+                                       duct::ErrorSubsystem::Serialization);
+    }
+    if (entry.has == nullptr) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Scene persistence entry requires a presence predicate",
+                                       duct::ErrorSubsystem::Serialization);
+    }
+    if (entry.persistence == SceneComponentPersistence::Persistable &&
+        (entry.writePayload == nullptr || entry.readPayload == nullptr)) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "Persistable scene persistence entry requires payload codecs",
+            duct::ErrorSubsystem::Serialization);
+    }
+
+    auto typeResult = registry.GetComponentType(entry.typeHash);
+    if (typeResult.IsErr()) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::ComponentTypeNotFound,
+            "Scene persistence entry type is not registered in TypeRegistry",
+            duct::ErrorSubsystem::Serialization);
+    }
+    const auto& desc = typeResult.Unwrap().get();
+    if (entry.schemaVersion == 0) {
+        entry.schemaVersion = desc.schemaVersion;
+    } else if (entry.schemaVersion != desc.schemaVersion) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "Scene persistence entry schema version does not match TypeRegistry",
+            duct::ErrorSubsystem::Serialization);
+    }
+
+    auto& table = EntryTableInstance();
+    auto existing = table.find(entry.typeHash);
+    if (existing != table.end()) {
+        const auto& current = existing->second;
+        if (current.persistence != entry.persistence ||
+            current.schemaVersion != entry.schemaVersion || current.has != entry.has ||
+            current.writePayload != entry.writePayload ||
+            current.readPayload != entry.readPayload) {
+            return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                           "Scene persistence entry re-registration differs",
+                                           duct::ErrorSubsystem::Serialization);
+        }
+        return duct::Result<void>::Ok();
+    }
+
+    table.emplace(entry.typeHash, std::move(entry));
+    return duct::Result<void>::Ok();
+}
+
+auto RegisterScenePersistenceDefaults(duct::core::TypeRegistry& registry) -> duct::Result<void> {
+    serial::ReflectionRegistry refReg(registry);
+    DUCT_TRY(Transform::RegisterReflection(refReg));
+    DUCT_TRY(MeshRenderer::RegisterReflection(refReg));
+    DUCT_TRY(DirectionalLight::RegisterReflection(refReg));
+    DUCT_TRY(EnvironmentComponent::RegisterReflection(refReg));
+
+    DUCT_TRY(RegisterSceneComponentPersistence(MakeEntry<Transform>(), registry));
+    DUCT_TRY(RegisterSceneComponentPersistence(MakeEntry<MeshRenderer>(), registry));
+    DUCT_TRY(RegisterSceneComponentPersistence(MakeEntry<DirectionalLight>(), registry));
+    DUCT_TRY(RegisterSceneComponentPersistence(MakeEntry<EnvironmentComponent>(), registry));
+    return duct::Result<void>::Ok();
+}
+
+auto FindSceneComponentPersistence(std::uint64_t typeHash)
+    -> std::optional<const SceneComponentPersistenceEntry*> {
+    auto& table = EntryTableInstance();
+    auto found = table.find(typeHash);
+    if (found == table.end()) {
+        return std::nullopt;
+    }
+    return &found->second;
+}
+
+void ForEachSceneComponentPersistence(
+    const std::function<void(const SceneComponentPersistenceEntry&)>& callback) {
+    if (callback == nullptr) {
+        DUCT_ASSERT(false, "ForEachSceneComponentPersistence callback must not be null");
+        return;
+    }
+    auto& table = EntryTableInstance();
+    for (const auto& [typeHash, entry] : table) {
+        (void)typeHash;
+        callback(entry);
+    }
+}
+
+} // namespace duct::scene

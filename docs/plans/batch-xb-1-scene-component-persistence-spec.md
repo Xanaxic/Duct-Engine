@@ -4,7 +4,7 @@
 
 > 文档性质：可分发给次级模型执行的任务计划（execution spec）。
 > 创建日期：2026-08-17
-> Status: **active executable spec**（宏观计划已批准拆本批次；本文件把 §3.1.3 七条合同写死。未实现。）
+> Status: **complete**（文件唯一性按 Decision A 收口为 `(entity, typeHash)`，schemaVersion 不参与唯一性；§12 已按 §10 过滤测试勾选。）
 > 上游：[extension-boundary-convergence-plan.md](extension-boundary-convergence-plan.md) §3.1 / §3.1.3 / §7.1 裁决 C
 > 事实基线：`codex/editor-ui-preview@b226d3af`
 > 语言：中文
@@ -201,7 +201,7 @@ public:
 
 - `SceneDocument::Save` 与 `SaveSceneDocument` 继续只调用 `serializer.Save(*sceneWorld)`。禁止在 documents / editor-app 再读一遍组件表。
 - 未知记录按 `typeHash + schemaVersion + 原始 payload` 原样写出。禁止重解释、禁止丢 trailing 字节、禁止按当前 schema“升级”。
-- `(SceneEntityId, typeHash)` 在一份文件里最多一次。store 与 persistable 不得对同一对重复写。
+- `(SceneEntityId, typeHash)` 在一份文件里最多一次。`schemaVersion` **不是**唯一性的一部分。同一 typeHash、不同 schemaVersion 是 Load `Err`，不是“当前实例 + 旧 schema 双写”。store 与 persistable 不得对同一对重复写；当前 typed 实例与同 typeHash 的 unknown 并存时 Save `Err`。
 - store 里若出现当前 World 已不存在的 `SceneEntityId` → `Save` `Err`（索引/销毁协议破了）。
 - 两条文档路径必须在测试里共用同一 serializer 合同，而不是各写各的。
 
@@ -317,8 +317,8 @@ u8   payload[payloadSize]   # 见 4.3
 约束：
 
 - `entity` 必须能在 identity table 查到。
-- 同一 `(entity, typeHash)` 不得出现两次。
-- 每个 identity 实体必须恰好有一条 `Transform` 记录。缺或多 → `Err`。
+- 同一 `(entity, typeHash)` 不得出现两次（与 schemaVersion 无关）。
+- 每个 identity 实体必须恰好有一条 `Transform` 记录（按 typeHash 计，含 schema-mismatch）。缺或多 → `Err`。仅有一条 mismatch Transform 时 Load 可成功（记录进 store，`CreateEntityWithId` 仍安装当前 Transform）；随后 Save 必须 `Err`，因为会同时写出当前 Transform 与 unknown Transform。
 - 可选 persistable 类型：有实例才有记录。禁止再为“没有该组件的实体”写默认占位。
 - `payloadCrc` 失败 → `Err`。未知记录也走这条门：C 的“CRC 覆盖 opaque”就是它。
 - `recordCount` 过大导致剩余字节不够 → `Err`，且不得先对 World 做不可回滚的半成品。现有“先校验再碰 World”的纪律保留。
@@ -331,10 +331,11 @@ Persistable 类型的 payload 是一份 **单对象** `BinaryWriter` 文档（`k
 
 已知 typeHash 但 `schemaVersion` 与当前 `ComponentTypeDesc.schemaVersion` 不同：
 
-- **按未知直通**（进 store，进 report，不 `AddComponent`）。
+- 该实体上**没有**同 typeHash 的第二条记录时：**按未知直通**（进 store，进 report，不 `AddComponent`）。
+- 该实体上已有同 typeHash 的另一条记录（例如当前 schema 的 Transform + 旧 schema 的 Transform）：Load `Err`。这不是 C 的无损直通，而是双权威。
 - 禁止字段级 migration，禁止部分读取。
 
-这样“旧 build 打开新 schema 的已知类型”与“完全不认识的类型”走同一条 C 路径。
+可选 persistable（MeshRenderer / Light / Environment）在文件里只有 mismatch 记录、没有当前 schema 记录时，与“完全不认识的类型”走同一条 C 路径。Transform 例外见 §4.2：mismatch-only Transform Load 后 Save 必须失败。
 
 ### 4.4 加类型不再加版本
 
@@ -489,7 +490,11 @@ struct SceneComponentPersistenceEntry {
 | 缺 `SceneId` Save | `Err` |
 | 失败 Load 不留实体、不留 store | 与现 `FailedLoadLeavesWorldEmpty` 同强度 |
 | 未知 typeHash 记录 | `Load` Ok；report 含 hash/version/count/id；World 无该类型组件；`Save` 字节级写回该 payload（含 trailing） |
-| 已知类型但 schemaVersion 不同 | 同上，走 unknown |
+| 已知可选 persistable 但 schemaVersion 不同、且无同 typeHash 第二条记录 | 走 unknown，Save 原样写回 |
+| 同一 `(entity, typeHash)` 两条记录（含不同 schemaVersion） | Load `Err` |
+| 仅有一条 mismatch Transform | Load Ok（unknown + 默认 Transform）；随后 Save `Err` |
+| store 含不在 live save set 的 SceneEntityId | Save `Err` |
+| 记录写出序 | identity table 序，再按 typeHash 升序 |
 | payloadCrc 损坏 | `Err` |
 | Transform 缺失记录 | `Err` |
 | TypeRegistry 有 Camera 但未登记分类 | Save `Err` |
@@ -550,18 +555,29 @@ Windows / PowerShell。优先 MSVC + Ninja。
 
 ## 12. 完成定义
 
-- [ ] `Load` 为 `Result<SceneLoadReport>`；含未知组件的合法文件成功返回。
-- [ ] 未知袋的逻辑 owner 是 `SceneWorld`，物理存储是 `World` 单例；OpenScene 的 World-assign 不丢袋。
-- [ ] `SceneDocument` 与 `EditorSceneDocument` 只通过 `Save(*SceneWorld)` 写回同一袋。
-- [ ] Inspector 仅改 identity `status` 文案；无新控件。
-- [ ] `kSceneFormatVersion == 6`；无 v5 reader；旧文件 `SchemaVersionMismatch`。
-- [ ] Camera 在产品 TypeRegistry 上有 Forbidden 分类；带 Camera 的实体 Save 为 `Err`；无分类则 Save 为 `Err`。
-- [ ] `Velocity` 仍不落盘且不报错。
-- [ ] 无新 engine `add_library`；documents 无组件白名单。
-- [ ] `DestroyEntity` 清除子树 unknown 记录。
-- [ ] §9 测试全绿；§10 命令已跑。
-- [ ] 架构文档的“当前事实”已改为 v6。
-- [ ] 生产代码无 `V3` / `Legacy` / `Compat` / `NewXxx` 迁移名。
+- [x] `Load` 为 `Result<SceneLoadReport>`；含未知组件的合法文件成功返回。
+  证明：`UnknownComponentLoadsAndSavesBackVerbatim`、`OpenSceneCarriesUnknownComponentLoadReport`。
+- [x] 未知袋的逻辑 owner 是 `SceneWorld`，物理存储是 `World` 单例；OpenScene 的 World-assign 不丢袋。
+  证明：`InstalledBySceneWorldConstruction`、`OpenSceneSwitchDoesNotLeakPreviousUnknownStore`、`OpenSceneFailureKeepsPreviousUnknownStore`。
+- [x] `SceneDocument` 与 `EditorSceneDocument` 只通过 `Save(*SceneWorld)` 写回同一袋。
+  证明：`SceneDocumentTest.SaveWritesUnknownComponentsBack`、`EditorSceneDocument.SaveWritesUnknownComponentsBack`。
+- [x] Inspector 仅改 identity `status` 文案；无新控件。
+  证明：`InspectorMarksUnknownComponentsInIdentityStatus`、`InspectorProjectsAfterSerializerLoadAndSave`。
+- [x] `kSceneFormatVersion == 6`；无 v5 reader；旧文件 `SchemaVersionMismatch`。
+  证明：`NonCurrentVersionReturnsSchemaMismatch`、`EditorProjectTemplate.DefaultSceneRoundTripsAsZeroEntities`。
+- [x] Camera 在产品 TypeRegistry 上有 Forbidden 分类；带 Camera 的实体 Save 为 `Err`；无分类则 Save 为 `Err`。
+  证明：`ForbiddenCameraComponentFailsSave`、`UnclassifiedReflectedTypeFailsSave`。
+- [x] `Velocity` 仍不落盘且不报错。
+  证明：`RuntimeOnlyVelocityIsIgnored`。
+- [x] 无新 engine `add_library`；documents 无组件白名单。
+  证明：`engine/scene` 仍只暴露既有 `duct_scene`；两条 Save 路径均为 `serializer.Save(*world)`。
+- [x] `DestroyEntity` 清除子树 unknown 记录。
+  证明：`DestroyEntityClearsSubtreeUnknownRecords`、`DestroyEntityRemovesUnknownRecordsFromSave`。
+- [x] §9 测试全绿；§10 命令已跑。
+  证明：`debug-msvc-ninja-no-benchmark` 过滤 `SceneSerializer|SceneDocument|EditorSceneBinding|EditorSceneDocument|EditorInspector|SceneUnknown|EditorScenePanel` = 101/101；另跑 `EditorProjectTemplate.DefaultSceneRoundTripsAsZeroEntities`。
+- [x] 架构文档的“当前事实”已改为 v6。
+  证明：`05-scene-world.md`、`CODEBASE_REALITY.md`、`editor-documents.md`、`25-save-system.md`、`identity-handles.md`、`scene-identity-prefab.md`。
+- [x] 生产代码无 `V3` / `Legacy` / `Compat` / `NewXxx` 迁移名。
 
 ---
 

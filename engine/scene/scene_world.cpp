@@ -26,6 +26,14 @@ auto EnsureTransformDirtyQueue(duct::ecs::World& world) -> TransformDirtyQueue& 
     return world.SetSingleton<TransformDirtyQueue>();
 }
 
+auto EnsureUnknownComponentStore(duct::ecs::World& world) -> SceneUnknownComponentStore& {
+    auto storeResult = world.GetSingleton<SceneUnknownComponentStore>();
+    if (storeResult.IsOk()) {
+        return storeResult.Unwrap().get();
+    }
+    return world.SetSingleton<SceneUnknownComponentStore>();
+}
+
 auto RequireTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity)
     -> duct::Result<void> {
     if (world.TryGetComponent<TransformDirty>(entity) == nullptr) {
@@ -86,6 +94,7 @@ auto IsAncestor(duct::ecs::World& world, duct::ecs::EntityHandle entity,
 
 SceneWorld::SceneWorld(duct::ecs::World& world) : world_(&world) {
     (void)EnsureTransformDirtyQueue(world);
+    (void)EnsureUnknownComponentStore(world);
 }
 
 auto SceneWorld::GetWorld() noexcept -> duct::ecs::World& {
@@ -258,6 +267,16 @@ auto SceneWorld::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<v
     std::unordered_set<duct::ecs::EntityHandle, duct::ecs::EntityHandle::Hash> visited;
     CollectSubtree(*world_, entity, subtree, visited);
 
+    // Records die with their entity, otherwise Save would write ghost
+    // records. A missing store is a mis-wire, never silently replaced.
+    auto storeResult = world_->GetSingleton<SceneUnknownComponentStore>();
+    if (storeResult.IsErr()) {
+        return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
+                                       "SceneUnknownComponentStore singleton required",
+                                       duct::ErrorSubsystem::Application);
+    }
+    auto& unknownStore = storeResult.Unwrap().get();
+
     // Remove all tags and persistent ids from indices for entities being destroyed
     for (auto e : subtree) {
         auto* tag = world_->TryGetComponent<Tag>(e);
@@ -267,6 +286,7 @@ auto SceneWorld::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<v
         auto* sceneId = world_->TryGetComponent<SceneId>(e);
         if (sceneId != nullptr && !sceneId->value.IsNull()) {
             idToEntity_.erase(sceneId->value);
+            unknownStore.byEntity.erase(sceneId->value);
         }
     }
 
@@ -644,6 +664,31 @@ auto SceneWorld::GetSceneEntityCount() const -> std::size_t {
     world_->ForEachEntityWith<const Transform>(
         [&count](duct::ecs::EntityHandle /*entity*/, const Transform& /*t*/) { ++count; });
     return count;
+}
+
+auto SceneWorld::HasUnknownComponents(duct::core::SceneEntityId id) const -> bool {
+    auto storeResult = world_->GetSingleton<SceneUnknownComponentStore>();
+    if (storeResult.IsErr()) {
+        DUCT_ASSERT(false, "SceneUnknownComponentStore singleton required");
+        return false;
+    }
+    const auto& byEntity = storeResult.Unwrap().get().byEntity;
+    return byEntity.find(id) != byEntity.end();
+}
+
+auto SceneWorld::GetUnknownComponents(duct::core::SceneEntityId id) const
+    -> std::vector<UnknownComponentRecord> {
+    auto storeResult = world_->GetSingleton<SceneUnknownComponentStore>();
+    if (storeResult.IsErr()) {
+        DUCT_ASSERT(false, "SceneUnknownComponentStore singleton required");
+        return {};
+    }
+    const auto& byEntity = storeResult.Unwrap().get().byEntity;
+    auto found = byEntity.find(id);
+    if (found == byEntity.end()) {
+        return {};
+    }
+    return found->second;
 }
 
 } // namespace duct::scene

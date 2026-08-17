@@ -48,4 +48,10 @@ RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
                          duct::ecs::ComponentInspectorRegistry& inspectorRegistry,
                          duct::ecs::ComponentEditorRegistry& editorRegistry) -> duct::Result<void>;
 
+/// Classifies CameraComponent as Forbidden for scene persistence: an entity
+/// carrying it makes SceneSerializer::Save Err. Call next to the reflection
+/// registration so the TypeRegistry never holds an unclassified type.
+[[nodiscard]] auto RegisterCameraScenePersistence(duct::core::TypeRegistry& typeRegistry)
+    -> duct::Result<void>;
+
 } // namespace duct::camera

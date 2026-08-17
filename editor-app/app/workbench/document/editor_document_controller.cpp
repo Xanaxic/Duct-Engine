@@ -4,7 +4,9 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
 #include "engine/platform/native_dialog.h"
+#include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_document.h"
@@ -17,6 +19,24 @@
 namespace duct::editor {
 
 namespace {
+
+constexpr log::Category kLogCategory{"EditorDocumentController"};
+
+// Load diagnostics must never be dropped: every entry that receives an
+// OpenSceneDocumentResult surfaces its report here at least once.
+void LogSceneLoadReport(const scene::SceneLoadReport& report) {
+    if (!report.HasUnknownComponents()) {
+        return;
+    }
+    for (const auto& unknown : report.unknownComponents) {
+        DUCT_LOG_WARN(kLogCategory,
+                      "Opened scene has %u unknown component record(s) preserved verbatim: "
+                      "typeHash=%llu schemaVersion=%u count=%u",
+                      static_cast<unsigned>(unknown.count),
+                      static_cast<unsigned long long>(unknown.typeHash), unknown.schemaVersion,
+                      unknown.count);
+    }
+}
 
 [[nodiscard]] auto SceneFileFilter() -> platform::NativeDialogFilter {
     return platform::NativeDialogFilter{
@@ -610,6 +630,7 @@ auto EditorDocumentController::AdvancePendingNativeDialog(app::EngineContext& en
             return Result<void>::Err(std::move(opened).TakeError().Code(), message,
                                      duct::ErrorSubsystem::Editor);
         }
+        LogSceneLoadReport(opened.Unwrap().report);
         pendingDocumentAction_.reset();
     }
     return processDeferredClose();

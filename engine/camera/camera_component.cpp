@@ -3,6 +3,8 @@
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/component_editor_registry.h"
 #include "engine/ecs/component_inspector_registry.h"
+#include "engine/ecs/world.h"
+#include "engine/scene/serialization/scene_component_persistence.h"
 #include "engine/serialization/reflection_registry.h"
 
 namespace duct::camera {
@@ -43,7 +45,8 @@ auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
     //    AlreadyExists as success so a second startup call is harmless.
     auto accessorResult =
         inspectorRegistry.RegisterComponent<CameraComponent>(CameraComponent::StaticTypeHash());
-    if (accessorResult.IsErr() && accessorResult.GetError().Code() != duct::ErrorCode::AlreadyExists) {
+    if (accessorResult.IsErr() &&
+        accessorResult.GetError().Code() != duct::ErrorCode::AlreadyExists) {
         return accessorResult;
     }
 
@@ -56,6 +59,21 @@ auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
     }
 
     return duct::Result<void>::Ok();
+}
+
+auto RegisterCameraScenePersistence(duct::core::TypeRegistry& typeRegistry) -> duct::Result<void> {
+    return scene::RegisterSceneComponentPersistence(
+        scene::SceneComponentPersistenceEntry{
+            .typeHash = CameraComponent::StaticTypeHash(),
+            .schemaVersion = 0,
+            .persistence = scene::SceneComponentPersistence::Forbidden,
+            .has = [](const duct::ecs::World& world, duct::ecs::EntityHandle entity) -> bool {
+                return world.HasComponent<CameraComponent>(entity);
+            },
+            .writePayload = nullptr,
+            .readPayload = nullptr,
+        },
+        typeRegistry);
 }
 
 } // namespace duct::camera

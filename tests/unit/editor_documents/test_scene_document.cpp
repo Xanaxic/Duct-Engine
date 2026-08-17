@@ -4,6 +4,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
@@ -16,8 +17,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <vector>
 
 namespace {
 
@@ -155,6 +159,50 @@ TEST_F(SceneDocumentTest, SaveWithPathSucceedsAndClearsDirty) {
 
     // Cleanup
     std::filesystem::remove(savePath);
+}
+
+TEST_F(SceneDocumentTest, SaveWritesUnknownComponentsBack) {
+    auto entity = SceneWorld().CreateEntity().Unwrap();
+    const auto id = SceneWorld().GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto storeResult = World().GetSingleton<duct::scene::SceneUnknownComponentStore>();
+    ASSERT_TRUE(storeResult.IsOk());
+    const std::vector<std::byte> payload{std::byte{0x01}, std::byte{0x02}, std::byte{0xFF}};
+    storeResult.Unwrap().get().byEntity[id.value()].push_back(duct::scene::UnknownComponentRecord{
+        .typeHash = 0xDEADBEEFU,
+        .schemaVersion = 3U,
+        .payload = payload,
+    });
+
+    const auto tmpDir = std::filesystem::temp_directory_path();
+    const auto savePath = tmpDir / "duct_test_scene_document_unknown.ductscene";
+    auto doc = SceneDocument::Create("Scenes/Main.ductscene", savePath, SceneWorld(), Serializer(),
+                                     CommandStack(), /*requiresInitialSave=*/true)
+                   .Unwrap();
+    ASSERT_TRUE(doc->Save().IsOk()) << "SceneDocument must write the unknown store via Save";
+
+    std::ifstream file(savePath, std::ios::binary | std::ios::ate);
+    ASSERT_TRUE(file.is_open());
+    const auto size = file.tellg();
+    ASSERT_GT(size, std::streampos{0});
+    file.seekg(0, std::ios::beg);
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    file.read(reinterpret_cast<char*>(bytes.data()), size);
+    ASSERT_TRUE(file.good());
+    file.close();
+    std::filesystem::remove(savePath);
+
+    duct::ecs::World loadedWorld;
+    duct::scene::SceneWorld loadedScene(loadedWorld);
+    auto loaded = Serializer().Load(loadedScene, bytes);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    ASSERT_TRUE(loaded.Unwrap().HasUnknownComponents());
+    auto records = loadedScene.GetUnknownComponents(id.value());
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].typeHash, 0xDEADBEEFU);
+    EXPECT_EQ(records[0].schemaVersion, 3u);
+    EXPECT_EQ(records[0].payload, payload);
 }
 
 // ---------------------------------------------------------------------------

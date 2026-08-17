@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/transform.h"
 
 #include <cstddef>
@@ -77,6 +78,14 @@ class SceneWorld {
 
     [[nodiscard]] auto RebuildIndices() -> duct::Result<void>;
     [[nodiscard]] auto GetSceneEntityCount() const -> std::size_t;
+
+    // ── Unknown component records ──
+    // Query the World singleton store; the only public surface for opaque
+    // unknown-component payloads loaded from a scene file. A missing store is
+    // a scene runtime mis-wire: debug/development assert, then treat as empty.
+    [[nodiscard]] auto HasUnknownComponents(duct::core::SceneEntityId id) const -> bool;
+    [[nodiscard]] auto GetUnknownComponents(duct::core::SceneEntityId id) const
+        -> std::vector<UnknownComponentRecord>;
 
   private:
     [[nodiscard]] auto SetParentInternal(duct::ecs::EntityHandle child,

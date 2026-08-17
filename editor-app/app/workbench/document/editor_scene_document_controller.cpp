@@ -231,6 +231,7 @@ auto EditorSceneDocumentController::OpenScene(
     if (loaded.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(std::move(loaded).TakeError());
     }
+    auto loadReport = std::move(loaded).Unwrap();
     auto loadedIndices = loadedSceneWorld.RebuildIndices();
     if (loadedIndices.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(std::move(loadedIndices).TakeError());
@@ -280,6 +281,7 @@ auto EditorSceneDocumentController::OpenScene(
     return Result<OpenSceneDocumentResult>::Ok(OpenSceneDocumentResult{
         .status = OpenSceneDocumentStatus::Opened,
         .source = std::move(sourceValue),
+        .report = std::move(loadReport),
     });
 }
 

@@ -1,3 +1,5 @@
+#include "engine/camera/camera_component.h"
+#include "engine/core/hash/crc32.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/epsilon.h"
@@ -7,22 +9,52 @@
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/scene_id.h"
+#include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/components/velocity.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/serialization/scene_component_persistence.h"
 #include "engine/serialization/binary_writer.h"
+#include "engine/serialization/reflection_macros.h"
+#include "engine/serialization/reflection_registry.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <initializer_list>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace duct;
 
+struct UnclassifiedDummyComponent {
+    std::int32_t value = 0;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(UnclassifiedDummyComponent, "duct::test::UnclassifiedDummyComponent")
+DUCT_PROPERTY(value, "Value")
+DUCT_REFLECT_END()
+
 namespace {
 
-constexpr std::uint32_t kCurrentSceneVersion = 5;
+constexpr std::uint32_t kSceneMagic = 0x304E4353U;
+
+struct SceneHeader {
+    std::uint32_t magic = 0;
+    std::uint32_t version = 0;
+    std::uint32_t entityCount = 0;
+};
+
+struct SceneRecordView {
+    core::SceneEntityId entity{};
+    std::uint64_t typeHash = 0;
+    std::uint32_t schemaVersion = 0;
+    std::vector<std::byte> payload{};
+};
 
 auto FloatEq(float a, float b) -> bool {
     return duct::math::NearlyEqual(a, b, 0.0001F, 0.0001F);
@@ -35,6 +67,17 @@ void AppendU32Le(std::vector<std::byte>& data, std::uint32_t value) {
     data.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
 }
 
+void AppendU64Le(std::vector<std::byte>& data, std::uint64_t value) {
+    for (int shift = 0; shift < 64; shift += 8) {
+        data.push_back(static_cast<std::byte>((value >> shift) & 0xFFULL));
+    }
+}
+
+void AppendSceneEntityIdLe(std::vector<std::byte>& data, core::SceneEntityId id) {
+    AppendU64Le(data, id.hi);
+    AppendU64Le(data, id.lo);
+}
+
 auto MakeBytes(std::initializer_list<unsigned char> vals) -> std::vector<std::byte> {
     std::vector<std::byte> result;
     for (auto v : vals) {
@@ -43,32 +86,127 @@ auto MakeBytes(std::initializer_list<unsigned char> vals) -> std::vector<std::by
     return result;
 }
 
-auto MakeSceneHeader(std::uint32_t version, std::uint32_t entityCount,
-                     std::uint32_t transformSectionSize) -> std::vector<std::byte> {
-    std::vector<std::byte> data;
-    AppendU32Le(data, 0x304E4353U);
-    AppendU32Le(data, version);
-    AppendU32Le(data, entityCount);
-    AppendU32Le(data, transformSectionSize);
-    return data;
-}
-
 auto ReadU32Le(const std::vector<std::byte>& data, std::size_t at) -> std::uint32_t {
     return static_cast<std::uint32_t>(data[at]) | (static_cast<std::uint32_t>(data[at + 1]) << 8) |
            (static_cast<std::uint32_t>(data[at + 2]) << 16) |
            (static_cast<std::uint32_t>(data[at + 3]) << 24);
 }
 
-auto FindMetadataOffset(const std::vector<std::byte>& data) -> std::size_t {
-    const auto entityCount = static_cast<std::size_t>(ReadU32Le(data, 8));
-    const auto transformSectionSize = static_cast<std::size_t>(ReadU32Le(data, 12));
-
-    std::size_t offset = 16 + entityCount * 16 + transformSectionSize;
-    for (int section = 0; section < 3; ++section) {
-        const auto sectionSize = static_cast<std::size_t>(ReadU32Le(data, offset));
-        offset += sizeof(std::uint32_t) + sectionSize;
+auto ReadU64Le(const std::vector<std::byte>& data, std::size_t at) -> std::uint64_t {
+    std::uint64_t value = 0;
+    for (std::size_t i = 0; i < 8; ++i) {
+        value |= static_cast<std::uint64_t>(data[at + i]) << (i * 8);
     }
-    return offset;
+    return value;
+}
+
+auto ReadSceneEntityIdLe(const std::vector<std::byte>& data, std::size_t at)
+    -> core::SceneEntityId {
+    return core::SceneEntityId{ReadU64Le(data, at), ReadU64Le(data, at + 8)};
+}
+
+auto ParseHeader(const std::vector<std::byte>& data) -> SceneHeader {
+    return SceneHeader{
+        .magic = ReadU32Le(data, 0),
+        .version = ReadU32Le(data, 4),
+        .entityCount = ReadU32Le(data, 8),
+    };
+}
+
+auto ParseIdentityTable(const std::vector<std::byte>& data) -> std::vector<core::SceneEntityId> {
+    const auto header = ParseHeader(data);
+    std::vector<core::SceneEntityId> ids;
+    ids.reserve(header.entityCount);
+    std::size_t offset = 12;
+    for (std::uint32_t i = 0; i < header.entityCount; ++i) {
+        ids.push_back(ReadSceneEntityIdLe(data, offset));
+        offset += 16;
+    }
+    return ids;
+}
+
+// Walks the v6 layout: 12-byte header, id table, metadata envelope, records.
+auto ParseRecords(const std::vector<std::byte>& data) -> std::vector<SceneRecordView> {
+    const auto header = ParseHeader(data);
+    std::size_t offset = 12 + static_cast<std::size_t>(header.entityCount) * 16;
+    const auto metadataSize = ReadU32Le(data, offset);
+    offset += 4 + metadataSize;
+    const auto recordCount = ReadU32Le(data, offset);
+    offset += 4;
+
+    std::vector<SceneRecordView> records;
+    records.reserve(recordCount);
+    for (std::uint32_t i = 0; i < recordCount; ++i) {
+        SceneRecordView record;
+        record.entity = ReadSceneEntityIdLe(data, offset);
+        offset += 16;
+        record.typeHash = ReadU64Le(data, offset);
+        offset += 8;
+        record.schemaVersion = ReadU32Le(data, offset);
+        offset += 4;
+        const auto payloadSize = ReadU32Le(data, offset);
+        offset += 4;
+        offset += 4; // payloadCrc
+        record.payload.assign(data.begin() + static_cast<std::ptrdiff_t>(offset),
+                              data.begin() + static_cast<std::ptrdiff_t>(offset) +
+                                  static_cast<std::ptrdiff_t>(payloadSize));
+        offset += payloadSize;
+        records.push_back(std::move(record));
+    }
+    return records;
+}
+
+// Appends one component record (unknown or known) to a serialized v6 file,
+// computing the payload CRC. Preserves every existing byte.
+auto AppendRecord(std::vector<std::byte> data, core::SceneEntityId entity, std::uint64_t typeHash,
+                  std::uint32_t schemaVersion, std::vector<std::byte> payload)
+    -> std::vector<std::byte> {
+    const auto header = ParseHeader(data);
+    std::size_t offset = 12 + static_cast<std::size_t>(header.entityCount) * 16;
+    const auto metadataSize = ReadU32Le(data, offset);
+    const std::size_t recordCountPos = offset + 4 + metadataSize;
+
+    std::vector<std::byte> result;
+    result.insert(result.end(), data.begin(),
+                  data.begin() + static_cast<std::ptrdiff_t>(recordCountPos));
+    AppendU32Le(result, ReadU32Le(data, recordCountPos) + 1U);
+    result.insert(result.end(), data.begin() + static_cast<std::ptrdiff_t>(recordCountPos + 4),
+                  data.end());
+
+    AppendSceneEntityIdLe(result, entity);
+    AppendU64Le(result, typeHash);
+    AppendU32Le(result, schemaVersion);
+    AppendU32Le(result, static_cast<std::uint32_t>(payload.size()));
+    AppendU32Le(result, duct::core::Crc32(std::span<const std::byte>{payload}));
+    result.insert(result.end(), payload.begin(), payload.end());
+    return result;
+}
+
+auto MakeEntityBytes(const core::SceneEntityId& id) -> std::vector<std::byte> {
+    std::vector<std::byte> data;
+    AppendU32Le(data, kSceneMagic);
+    AppendU32Le(data, scene::kSceneFormatVersion);
+    AppendU32Le(data, 1);
+    AppendSceneEntityIdLe(data, id);
+    AppendU32Le(data, 1); // metadataSize: one flags byte per entity
+    data.push_back(static_cast<std::byte>(0));
+    AppendU32Le(data, 0); // recordCount
+    return data;
+}
+
+auto SaveSingleEntityScene(scene::SceneSerializer& serializer) -> std::vector<std::byte> {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    (void)sceneWorld.CreateEntity().Unwrap();
+    auto saveResult = serializer.Save(sceneWorld);
+    EXPECT_TRUE(saveResult.IsOk()) << saveResult.GetError().Message();
+    return saveResult.Unwrap();
+}
+
+auto StoreOf(ecs::World& world) -> scene::SceneUnknownComponentStore& {
+    auto storeResult = world.GetSingleton<scene::SceneUnknownComponentStore>();
+    EXPECT_TRUE(storeResult.IsOk());
+    return storeResult.Unwrap().get();
 }
 
 } // namespace
@@ -83,11 +221,12 @@ TEST(SceneSerializer, SaveLoadEmptyScene) {
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
-    // Load into fresh world
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
     auto loadResult = serializer.Load(sceneWorld2, data);
     ASSERT_TRUE(loadResult.IsOk());
+    EXPECT_EQ(loadResult.Unwrap().entityCount, 0u);
+    EXPECT_FALSE(loadResult.Unwrap().HasUnknownComponents());
 }
 
 TEST(SceneSerializer, SaveLoadOneEntity) {
@@ -116,7 +255,7 @@ TEST(SceneSerializer, SaveLoadOneEntity) {
             ASSERT_TRUE(FloatEq(loaded.position.y, 2.0F));
             ASSERT_TRUE(FloatEq(loaded.position.z, 3.0F));
         });
-    ASSERT_TRUE(found == 1);
+    ASSERT_EQ(found, 1u);
 }
 
 TEST(SceneSerializer, SaveLoadNamedEntity) {
@@ -137,7 +276,7 @@ TEST(SceneSerializer, SaveLoadNamedEntity) {
     ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     auto names = sceneWorld2.FindByName("TestEntity");
-    ASSERT_TRUE(names.size() == 1);
+    ASSERT_EQ(names.size(), 1u);
 }
 
 TEST(SceneSerializer, SaveLoadParentChild) {
@@ -160,22 +299,14 @@ TEST(SceneSerializer, SaveLoadParentChild) {
     scene::SceneWorld sceneWorld2(world2);
     ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
-    // Verify parent-child relationship survives save/load
     auto loadedParents = sceneWorld2.FindByName("Parent");
-    ASSERT_TRUE(loadedParents.size() == 1);
+    ASSERT_EQ(loadedParents.size(), 1u);
     auto loadedChildren = sceneWorld2.FindByName("Child");
-    ASSERT_TRUE(loadedChildren.size() == 1);
+    ASSERT_EQ(loadedChildren.size(), 1u);
 
-    auto loadedParent = loadedParents[0];
-    auto loadedChild = loadedChildren[0];
-
-    auto gotParent = sceneWorld2.GetParent(loadedChild);
+    auto gotParent = sceneWorld2.GetParent(loadedChildren[0]);
     ASSERT_TRUE(gotParent.has_value());
-    ASSERT_TRUE(gotParent.value() == loadedParent);
-
-    auto children = sceneWorld2.GetChildren(loadedParent);
-    ASSERT_TRUE(children.size() == 1);
-    ASSERT_TRUE(children[0] == loadedChild);
+    ASSERT_TRUE(gotParent.value() == loadedParents[0]);
 }
 
 TEST(SceneSerializer, SaveLoadTag) {
@@ -199,108 +330,28 @@ TEST(SceneSerializer, SaveLoadTag) {
     ASSERT_TRUE(found.has_value());
 }
 
-TEST(SceneSerializer, BadMagicReturnsError) {
+TEST(SceneSerializer, NoPlaceholderRowsForAbsentComponents) {
+    // N transform-only entities must produce exactly N records — records exist
+    // only when the component exists.
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto data = MakeBytes({0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                           0x00, 0x00, 0x00, 0x00});
+    constexpr std::uint32_t kEntityCount = 32;
+    for (std::uint32_t i = 0; i < kEntityCount; ++i) {
+        (void)sceneWorld.CreateEntity().Unwrap();
+    }
 
-    auto result = serializer.Load(sceneWorld, data);
-    ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
-}
-
-TEST(SceneSerializer, NonCurrentVersionReturnsSchemaMismatch) {
-    core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    scene::SceneSerializer serializer(typeRegistry);
-
-    auto data = MakeSceneHeader(kCurrentSceneVersion + 1U, 0, 0);
-
-    auto result = serializer.Load(sceneWorld, data);
-    ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError().Code() == ErrorCode::SchemaVersionMismatch);
-}
-
-TEST(SceneSerializer, TruncatedHeaderReturnsError) {
-    core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    scene::SceneSerializer serializer(typeRegistry);
-
-    auto data = MakeBytes({0x53, 0x43}); // Only 2 bytes
-    auto result = serializer.Load(sceneWorld, data);
-    ASSERT_TRUE(result.IsErr());
-}
-
-TEST(SceneSerializer, TruncatedSceneIdTableReturnsError) {
-    core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    scene::SceneSerializer serializer(typeRegistry);
-
-    auto data = MakeSceneHeader(kCurrentSceneVersion, 0xFFFFFFFFU, 0);
-
-    auto result = serializer.Load(sceneWorld, data);
-    ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
-    ASSERT_TRUE(world.GetEntityCount() == 0);
-}
-
-TEST(SceneSerializer, LoadIntoNonEmptyWorldReturnsError) {
-    core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    scene::SceneSerializer serializer(typeRegistry);
-
-    // Add an entity first
-    (void)sceneWorld.CreateEntity().Unwrap();
-
-    auto data = MakeSceneHeader(kCurrentSceneVersion, 0, 0);
-    auto result = serializer.Load(sceneWorld, data);
-    ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
-    ASSERT_TRUE(std::string(result.GetError().Message()).find("requires an empty world") !=
-                std::string::npos);
-}
-
-TEST(SceneSerializer, SaveRejectsRawTransformWithoutSceneId) {
-    core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    scene::SceneSerializer serializer(typeRegistry);
-
-    auto rawEntity = world.CreateEntity();
-    ASSERT_TRUE(world.AddComponent<scene::Transform>(rawEntity).IsOk());
-
-    auto saveResult = serializer.Save(sceneWorld);
-    ASSERT_TRUE(saveResult.IsErr());
-    ASSERT_TRUE(saveResult.GetError().Code() == ErrorCode::InvalidData);
-    ASSERT_TRUE(std::string(saveResult.GetError().Message()).find("missing SceneId") != std::string::npos);
-}
-
-TEST(SceneSerializer, FailedLoadLeavesWorldEmpty) {
-    core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    scene::SceneSerializer serializer(typeRegistry);
-
-    (void)sceneWorld.CreateEntity().Unwrap();
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
-    data.pop_back(); // Remove metadata flags after a valid transform section.
 
-    ecs::World loadWorld;
-    scene::SceneWorld loadSceneWorld(loadWorld);
-    auto result = serializer.Load(loadSceneWorld, data);
-    ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(loadWorld.GetEntityCount() == 0);
-    ASSERT_TRUE(loadSceneWorld.GetSceneEntityCount() == 0);
+    auto records = ParseRecords(data);
+    ASSERT_EQ(records.size(), kEntityCount);
+    for (const auto& record : records) {
+        EXPECT_EQ(record.typeHash, scene::Transform::StaticTypeHash());
+    }
 }
 
 TEST(SceneSerializer, SaveLoadMeshRendererRoundtrip) {
@@ -334,7 +385,7 @@ TEST(SceneSerializer, SaveLoadMeshRendererRoundtrip) {
             ASSERT_TRUE(loaded.visible == false);
             ASSERT_TRUE(loaded.meshRef.GetCachedHandle().IsNull());
         });
-    ASSERT_TRUE(found == 1);
+    ASSERT_EQ(found, 1u);
 }
 
 TEST(SceneSerializer, SaveLoadMixedMeshRendererPresence) {
@@ -351,26 +402,34 @@ TEST(SceneSerializer, SaveLoadMixedMeshRendererPresence) {
 
     auto e2 = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetName(e2, "WithoutMR").IsOk());
-    // No MeshRenderer
 
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
+
+    // The entity without MeshRenderer must have no MeshRenderer record.
+    auto records = ParseRecords(data);
+    std::size_t meshRecords = 0;
+    for (const auto& record : records) {
+        if (record.typeHash == scene::MeshRenderer::StaticTypeHash()) {
+            ++meshRecords;
+        }
+    }
+    ASSERT_EQ(meshRecords, 1u);
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
     ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     auto with = sceneWorld2.FindByName("WithMR");
-    ASSERT_TRUE(with.size() == 1);
+    ASSERT_EQ(with.size(), 1u);
     auto* mr = world2.TryGetComponent<scene::MeshRenderer>(with[0]);
     ASSERT_TRUE(mr != nullptr);
     ASSERT_TRUE((mr->meshRef.assetId == core::AssetId{7, 7}));
 
     auto without = sceneWorld2.FindByName("WithoutMR");
-    ASSERT_TRUE(without.size() == 1);
-    auto* noMR = world2.TryGetComponent<scene::MeshRenderer>(without[0]);
-    ASSERT_TRUE(noMR == nullptr);
+    ASSERT_EQ(without.size(), 1u);
+    ASSERT_TRUE(world2.TryGetComponent<scene::MeshRenderer>(without[0]) == nullptr);
 }
 
 TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
@@ -406,42 +465,7 @@ TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
             ASSERT_TRUE(FloatEq(loaded.intensity, light.intensity));
             ASSERT_TRUE(FloatEq(loaded.ambientStrength, light.ambientStrength));
         });
-    ASSERT_TRUE(found == 1);
-}
-
-TEST(SceneSerializer, SaveLoadMixedDirectionalLightPresence) {
-    core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    scene::SceneSerializer serializer(typeRegistry);
-
-    auto e1 = sceneWorld.CreateEntity().Unwrap();
-    ASSERT_TRUE(sceneWorld.SetName(e1, "WithLight").IsOk());
-    auto addResult = world.AddComponent<scene::DirectionalLight>(e1);
-    ASSERT_TRUE(addResult.IsOk());
-    addResult.Unwrap().get().intensity = 4.0F;
-
-    auto e2 = sceneWorld.CreateEntity().Unwrap();
-    ASSERT_TRUE(sceneWorld.SetName(e2, "WithoutLight").IsOk());
-
-    auto saveResult = serializer.Save(sceneWorld);
-    ASSERT_TRUE(saveResult.IsOk());
-    auto data = saveResult.Unwrap();
-
-    ecs::World world2;
-    scene::SceneWorld sceneWorld2(world2);
-    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
-
-    auto with = sceneWorld2.FindByName("WithLight");
-    ASSERT_TRUE(with.size() == 1);
-    auto* loadedLight = world2.TryGetComponent<scene::DirectionalLight>(with[0]);
-    ASSERT_TRUE(loadedLight != nullptr);
-    ASSERT_TRUE(FloatEq(loadedLight->intensity, 4.0F));
-
-    auto without = sceneWorld2.FindByName("WithoutLight");
-    ASSERT_TRUE(without.size() == 1);
-    auto* noLight = world2.TryGetComponent<scene::DirectionalLight>(without[0]);
-    ASSERT_TRUE(noLight == nullptr);
+    ASSERT_EQ(found, 1u);
 }
 
 TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
@@ -474,55 +498,643 @@ TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
             ASSERT_TRUE(loaded.environment.GetCachedHandle().IsNull());
             ASSERT_TRUE(!loaded.isActive);
         });
-    ASSERT_TRUE(found == 1);
+    ASSERT_EQ(found, 1u);
 }
 
-TEST(SceneSerializer, CorruptedMeshSectionCleansUp) {
+TEST(SceneSerializer, BadMagicReturnsError) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity().Unwrap();
-    auto addResult = world.AddComponent<scene::MeshRenderer>(e);
-    ASSERT_TRUE(addResult.IsOk());
+    auto data = MakeBytes({0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                           0x00, 0x00, 0x00, 0x00});
 
-    auto saveResult = serializer.Save(sceneWorld);
-    ASSERT_TRUE(saveResult.IsOk());
-    auto data = saveResult.Unwrap();
-
-    // Truncate the data so the mesh section is incomplete
-    data.resize(data.size() - 10); // remove some bytes from the end
-
-    ecs::World loadWorld;
-    scene::SceneWorld loadSceneWorld(loadWorld);
-    auto result = serializer.Load(loadSceneWorld, data);
+    auto result = serializer.Load(sceneWorld, data);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(loadWorld.GetEntityCount() == 0); // cleanup worked
-    ASSERT_TRUE(loadSceneWorld.GetSceneEntityCount() == 0);
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
-TEST(SceneSerializer, CorruptedDirectionalLightSectionReturnsError) {
+TEST(SceneSerializer, NonCurrentVersionReturnsSchemaMismatch) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity().Unwrap();
-    auto addResult = world.AddComponent<scene::DirectionalLight>(e);
-    ASSERT_TRUE(addResult.IsOk());
+    for (const std::uint32_t version :
+         {scene::kSceneFormatVersion - 1U, scene::kSceneFormatVersion + 1U}) {
+        std::vector<std::byte> data;
+        AppendU32Le(data, kSceneMagic);
+        AppendU32Le(data, version);
+        AppendU32Le(data, 0);
+        AppendU32Le(data, 0);
 
+        auto result = serializer.Load(sceneWorld, data);
+        ASSERT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.GetError().Code() == ErrorCode::SchemaVersionMismatch);
+        ASSERT_EQ(world.GetEntityCount(), 0u);
+    }
+}
+
+TEST(SceneSerializer, TruncatedHeaderReturnsError) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto data = MakeBytes({0x53, 0x43}); // Only 2 bytes
+    auto result = serializer.Load(sceneWorld, data);
+    ASSERT_TRUE(result.IsErr());
+}
+
+TEST(SceneSerializer, TruncatedSceneIdTableReturnsError) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    std::vector<std::byte> data;
+    AppendU32Le(data, kSceneMagic);
+    AppendU32Le(data, scene::kSceneFormatVersion);
+    AppendU32Le(data, 0xFFFFFFFFU);
+    AppendU32Le(data, 0);
+
+    auto result = serializer.Load(sceneWorld, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
+    ASSERT_EQ(world.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, TruncatedMetadataReturnsError) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    std::vector<std::byte> data;
+    AppendU32Le(data, kSceneMagic);
+    AppendU32Le(data, scene::kSceneFormatVersion);
+    AppendU32Le(data, 1);
+    AppendSceneEntityIdLe(data, core::SceneEntityId{1, 2});
+    AppendU32Le(data, 0xFFFFFFFFU); // metadataSize far beyond the file
+
+    auto result = serializer.Load(sceneWorld, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
+    ASSERT_EQ(world.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, TruncatedRecordStreamReturnsError) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    std::vector<std::byte> data;
+    AppendU32Le(data, kSceneMagic);
+    AppendU32Le(data, scene::kSceneFormatVersion);
+    AppendU32Le(data, 0);
+    AppendU32Le(data, 0); // metadataSize
+    AppendU32Le(data, 1); // recordCount, but no records follow
+
+    auto result = serializer.Load(sceneWorld, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
+    ASSERT_EQ(world.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, LoadIntoNonEmptyWorldReturnsError) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    (void)sceneWorld.CreateEntity().Unwrap();
+
+    std::vector<std::byte> data;
+    AppendU32Le(data, kSceneMagic);
+    AppendU32Le(data, scene::kSceneFormatVersion);
+    AppendU32Le(data, 0);
+    AppendU32Le(data, 0);
+
+    auto result = serializer.Load(sceneWorld, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
+    ASSERT_TRUE(std::string(result.GetError().Message()).find("requires an empty world") !=
+                std::string::npos);
+}
+
+TEST(SceneSerializer, SaveRejectsRawTransformWithoutSceneId) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto rawEntity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::Transform>(rawEntity).IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsErr());
+    ASSERT_TRUE(saveResult.GetError().Code() == ErrorCode::InvalidData);
+    ASSERT_TRUE(std::string(saveResult.GetError().Message()).find("missing SceneId") !=
+                std::string::npos);
+}
+
+TEST(SceneSerializer, FailedLoadLeavesWorldEmpty) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    (void)sceneWorld.CreateEntity().Unwrap();
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
-    data.resize(data.size() - 8);
+    data.pop_back(); // Truncate the last record payload.
 
     ecs::World loadWorld;
     scene::SceneWorld loadSceneWorld(loadWorld);
     auto result = serializer.Load(loadSceneWorld, data);
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(loadWorld.GetEntityCount() == 0);
-    ASSERT_TRUE(loadSceneWorld.GetSceneEntityCount() == 0);
+    ASSERT_EQ(loadWorld.GetEntityCount(), 0u);
+    ASSERT_EQ(loadSceneWorld.GetSceneEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, FailedLoadAfterMutationLeavesWorldAndStoreEmpty) {
+    // Two entities with the same tag fail the second SetTag after entity
+    // creation; rollback must leave the world and store empty.
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto first = sceneWorld.CreateEntity().Unwrap();
+    auto second = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetTag(first, "AAA").IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(second, "BBB").IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    // Overwrite the second entity's tag bytes with the first entity's tag.
+    // Layout: header(12) + 2 ids(32) + metadataSize(4) => metadata at 48.
+    // Entity 0: flags(1) + len(4) + "AAA"(3); entity 1: flags(1) + len(4) + "BBB"(3).
+    const std::size_t secondTagAt = 48 + 1 + 4 + 3 + 1 + 4;
+    ASSERT_TRUE(data.size() >= secondTagAt + 3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        data[secondTagAt + i] = data[48 + 1 + 4 + i];
+    }
+
+    ecs::World loadWorld;
+    scene::SceneWorld loadSceneWorld(loadWorld);
+    auto result = serializer.Load(loadSceneWorld, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_EQ(loadWorld.GetEntityCount(), 0u);
+    ASSERT_EQ(loadSceneWorld.GetSceneEntityCount(), 0u);
+    ASSERT_TRUE(StoreOf(loadWorld).byEntity.empty());
+}
+
+TEST(SceneSerializer, UnknownComponentLoadsAndSavesBackVerbatim) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk());
+    const std::vector<std::byte> unknownPayload{std::byte{0x01}, std::byte{0x02}, std::byte{0x03},
+                                                std::byte{0xFF}};
+    auto data =
+        AppendRecord(std::move(saved).Unwrap(), id.value(), 0xDEADBEEFU, 3U, unknownPayload);
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto loadResult = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
+    const auto& report = loadResult.Unwrap();
+    ASSERT_TRUE(report.HasUnknownComponents());
+    ASSERT_EQ(report.unknownComponents.size(), 1u);
+    EXPECT_EQ(report.unknownComponents[0].typeHash, 0xDEADBEEFU);
+    EXPECT_EQ(report.unknownComponents[0].schemaVersion, 3u);
+    EXPECT_EQ(report.unknownComponents[0].count, 1u);
+    ASSERT_EQ(report.unknownComponents[0].entities.size(), 1u);
+    EXPECT_EQ(report.unknownComponents[0].entities[0], id.value());
+
+    // The opaque payload lands in the store byte-for-byte; no ECS component
+    // is created for it.
+    auto records = sceneWorld2.GetUnknownComponents(id.value());
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].typeHash, 0xDEADBEEFU);
+    EXPECT_EQ(records[0].schemaVersion, 3u);
+    EXPECT_EQ(records[0].payload, unknownPayload);
+
+    // Save writes the unknown record back verbatim, including trailing bytes.
+    auto reSaved = serializer.Save(sceneWorld2);
+    ASSERT_TRUE(reSaved.IsOk());
+    const auto writtenRecords = ParseRecords(reSaved.Unwrap());
+    const auto unknown =
+        std::find_if(writtenRecords.begin(), writtenRecords.end(),
+                     [](const SceneRecordView& record) { return record.typeHash == 0xDEADBEEFU; });
+    ASSERT_TRUE(unknown != writtenRecords.end());
+    EXPECT_EQ(unknown->entity, id.value());
+    EXPECT_EQ(unknown->schemaVersion, 3u);
+    EXPECT_EQ(unknown->payload, unknownPayload);
+}
+
+TEST(SceneSerializer, SameTypeHashDifferentSchemaIsLoadError) {
+    // Uniqueness is (entity, typeHash). A current Transform plus a
+    // schema-mismatch Transform is dual authority, not opaque passthrough.
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk());
+    auto data = AppendRecord(std::move(saved).Unwrap(), id.value(),
+                             scene::Transform::StaticTypeHash(), 999U, {std::byte{0xAB}});
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto loadResult = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(loadResult.IsErr());
+    EXPECT_NE(std::string(loadResult.GetError().Message()).find("Duplicate component record"),
+              std::string::npos);
+    EXPECT_EQ(world2.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, OptionalPersistableSchemaMismatchPassesThroughAsUnknown) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk());
+    const std::vector<std::byte> payload{std::byte{0xAB}};
+    auto data = AppendRecord(std::move(saved).Unwrap(), id.value(),
+                             scene::MeshRenderer::StaticTypeHash(), 999U, payload);
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto loadResult = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
+    const auto& report = loadResult.Unwrap();
+    ASSERT_TRUE(report.HasUnknownComponents());
+    ASSERT_EQ(report.unknownComponents.size(), 1u);
+    EXPECT_EQ(report.unknownComponents[0].typeHash, scene::MeshRenderer::StaticTypeHash());
+    EXPECT_EQ(report.unknownComponents[0].schemaVersion, 999u);
+    EXPECT_TRUE(world2.TryGetComponent<scene::MeshRenderer>(
+                    sceneWorld2.FindBySceneId(id.value()).value()) == nullptr);
+
+    auto records = sceneWorld2.GetUnknownComponents(id.value());
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].payload, payload);
+
+    auto reSaved = serializer.Save(sceneWorld2);
+    ASSERT_TRUE(reSaved.IsOk()) << reSaved.GetError().Message();
+}
+
+TEST(SceneSerializer, MismatchOnlyTransformLoadsThenSaveFails) {
+    // One Transform record of a foreign schema satisfies "exactly one
+    // Transform record". CreateEntityWithId still installs a current
+    // Transform, so Save cannot emit both authorities.
+    core::TypeRegistry typeRegistry;
+    scene::SceneSerializer serializer(typeRegistry);
+    const auto id = core::SceneEntityId{0x11, 0x22};
+    auto data =
+        AppendRecord(MakeEntityBytes(id), id, scene::Transform::StaticTypeHash(), 999U,
+                     {std::byte{0xAB}});
+
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto loadResult = serializer.Load(sceneWorld, data);
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
+    ASSERT_TRUE(loadResult.Unwrap().HasUnknownComponents());
+    EXPECT_TRUE(world.TryGetComponent<scene::Transform>(
+                    sceneWorld.FindBySceneId(id).value()) != nullptr);
+    ASSERT_EQ(sceneWorld.GetUnknownComponents(id).size(), 1u);
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsErr());
+    EXPECT_NE(std::string(saveResult.GetError().Message()).find("Duplicate component record"),
+              std::string::npos);
+}
+
+TEST(SceneSerializer, PersistableAndUnknownSameTypeHashFailsSave) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+    StoreOf(world).byEntity[id.value()].push_back(scene::UnknownComponentRecord{
+        .typeHash = scene::Transform::StaticTypeHash(),
+        .schemaVersion = 999U,
+        .payload = {std::byte{0xAB}},
+    });
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsErr());
+    EXPECT_NE(std::string(saveResult.GetError().Message()).find("Duplicate component record"),
+              std::string::npos);
+}
+
+TEST(SceneSerializer, OrphanUnknownStoreFailsSave) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+    (void)sceneWorld.CreateEntity().Unwrap();
+
+    StoreOf(world).byEntity[core::SceneEntityId{0xFE, 0xED}].push_back(
+        scene::UnknownComponentRecord{
+            .typeHash = 0xDEADBEEFU,
+            .schemaVersion = 1U,
+            .payload = {std::byte{0x01}},
+        });
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsErr());
+    EXPECT_NE(std::string(saveResult.GetError().Message()).find("not present in the save set"),
+              std::string::npos);
+}
+
+TEST(SceneSerializer, RecordOrderIsIdentityTableThenTypeHash) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto first = sceneWorld.CreateEntity().Unwrap();
+    auto second = sceneWorld.CreateEntity().Unwrap();
+    const auto firstId = sceneWorld.GetSceneId(first);
+    const auto secondId = sceneWorld.GetSceneId(second);
+    ASSERT_TRUE(firstId.has_value());
+    ASSERT_TRUE(secondId.has_value());
+    ASSERT_TRUE(world.AddComponent<scene::MeshRenderer>(first).IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(second).IsOk());
+    StoreOf(world).byEntity[firstId.value()].push_back(scene::UnknownComponentRecord{
+        .typeHash = 0x1U,
+        .schemaVersion = 1U,
+        .payload = {std::byte{0x01}},
+    });
+    StoreOf(world).byEntity[secondId.value()].push_back(scene::UnknownComponentRecord{
+        .typeHash = 0xFFFFFFFFFFFFFFFFULL,
+        .schemaVersion = 1U,
+        .payload = {std::byte{0x02}},
+    });
+
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    const auto data = saved.Unwrap();
+    const auto identity = ParseIdentityTable(data);
+    const auto records = ParseRecords(data);
+    ASSERT_EQ(identity.size(), 2u);
+    ASSERT_EQ(records.size(), 6u);
+
+    std::unordered_map<core::SceneEntityId, std::size_t, core::SceneEntityIdHash> tableIndex;
+    for (std::size_t i = 0; i < identity.size(); ++i) {
+        tableIndex.emplace(identity[i], i);
+    }
+    std::size_t previousEntityIndex = 0;
+    std::uint64_t previousTypeHash = 0;
+    core::SceneEntityId previousEntity{};
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        const auto found = tableIndex.find(records[i].entity);
+        ASSERT_TRUE(found != tableIndex.end());
+        if (i == 0 || records[i].entity != previousEntity) {
+            EXPECT_GE(found->second, previousEntityIndex);
+            previousEntityIndex = found->second;
+            previousEntity = records[i].entity;
+            previousTypeHash = records[i].typeHash;
+            continue;
+        }
+        EXPECT_LT(previousTypeHash, records[i].typeHash);
+        previousTypeHash = records[i].typeHash;
+    }
+}
+
+TEST(SceneSerializer, UnknownRecordWithUnknownEntityRejected) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk());
+    auto data = AppendRecord(std::move(saved).Unwrap(), core::SceneEntityId{0xFE, 0xED},
+                             0xDEADBEEFU, 1U, {std::byte{0x01}});
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto result = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_EQ(world2.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, DuplicateEntityTypeHashRejected) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk());
+    auto data =
+        AppendRecord(std::move(saved).Unwrap(), id.value(), 0xDEADBEEFU, 1U, {std::byte{0x01}});
+    data = AppendRecord(std::move(data), id.value(), 0xDEADBEEFU, 1U, {std::byte{0x02}});
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto result = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(std::string(result.GetError().Message()).find("Duplicate component record") !=
+                std::string::npos);
+    ASSERT_EQ(world2.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, MissingTransformRecordRejected) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    // One identity entity but a record stream without any Transform record.
+    auto data = MakeEntityBytes(core::SceneEntityId{0x11, 0x22});
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto result = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(std::string(result.GetError().Message()).find("exactly one Transform record") !=
+                std::string::npos);
+    ASSERT_EQ(world2.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, CorruptedRecordPayloadCrcRejected) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk());
+    auto data = AppendRecord(std::move(saved).Unwrap(), id.value(), 0xDEADBEEFU, 1U,
+                             {std::byte{0x01}, std::byte{0x02}, std::byte{0x03}});
+    data.back() ^= std::byte{0xFF}; // corrupt the last payload byte
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto result = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(std::string(result.GetError().Message()).find("CRC") != std::string::npos);
+    ASSERT_EQ(world2.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, UnknownMetadataFlagRejected) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    // entityCount 1 with a one-byte metadata envelope whose flags are unknown.
+    std::vector<std::byte> data;
+    AppendU32Le(data, kSceneMagic);
+    AppendU32Le(data, scene::kSceneFormatVersion);
+    AppendU32Le(data, 1);
+    AppendSceneEntityIdLe(data, core::SceneEntityId{0x11, 0x22});
+    AppendU32Le(data, 1); // metadataSize
+    data.push_back(static_cast<std::byte>(0x80));
+    AppendU32Le(data, 0); // recordCount
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto result = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
+    ASSERT_EQ(world2.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, UnclassifiedReflectedTypeFailsSave) {
+    // Classification is process-global by typeHash. Camera may already be
+    // Forbidden from an earlier test, so this uses a unique dummy type that
+    // is reflected but never classified.
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry reflection(typeRegistry);
+    ASSERT_TRUE(UnclassifiedDummyComponent::RegisterReflection(reflection).IsOk());
+
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+    (void)sceneWorld.CreateEntity().Unwrap();
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsErr());
+    ASSERT_TRUE(std::string(saveResult.GetError().Message()).find("unclassified") !=
+                std::string::npos);
+    ASSERT_TRUE(std::string(saveResult.GetError().Message())
+                    .find("duct::test::UnclassifiedDummyComponent") != std::string::npos);
+}
+
+TEST(SceneSerializer, ForbiddenCameraComponentFailsSave) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry reflection(typeRegistry);
+    ASSERT_TRUE(camera::CameraComponent::RegisterReflection(reflection).IsOk());
+    ASSERT_TRUE(camera::RegisterCameraScenePersistence(typeRegistry).IsOk());
+
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+    ASSERT_TRUE(world.AddComponent<camera::CameraComponent>(entity).IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsErr());
+    ASSERT_TRUE(std::string(saveResult.GetError().Message()).find("forbidden") !=
+                std::string::npos);
+    ASSERT_TRUE(
+        std::string(saveResult.GetError().Message()).find(duct::core::FormatGuid(id.value())) !=
+        std::string::npos);
+}
+
+TEST(SceneSerializer, RuntimeOnlyVelocityIsIgnored) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::Velocity>(entity, scene::Velocity{}).IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    auto records = ParseRecords(data);
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].typeHash, scene::Transform::StaticTypeHash());
+}
+
+TEST(SceneSerializer, DestroyEntityRemovesUnknownRecordsFromSave) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk());
+    auto data =
+        AppendRecord(std::move(saved).Unwrap(), id.value(), 0xDEADBEEFU, 1U, {std::byte{0x01}});
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(sceneWorld2.HasUnknownComponents(id.value()));
+
+    ASSERT_TRUE(sceneWorld2.DestroyEntity(sceneWorld2.FindBySceneId(id.value()).value()).IsOk());
+    ASSERT_FALSE(sceneWorld2.HasUnknownComponents(id.value()));
+
+    auto reSaved = serializer.Save(sceneWorld2);
+    ASSERT_TRUE(reSaved.IsOk());
+    const auto writtenRecords = ParseRecords(reSaved.Unwrap());
+    const auto unknown =
+        std::find_if(writtenRecords.begin(), writtenRecords.end(),
+                     [](const SceneRecordView& record) { return record.typeHash == 0xDEADBEEFU; });
+    ASSERT_TRUE(unknown == writtenRecords.end());
 }
 
 TEST(SceneSerializer, SceneEntityIdStableAcrossSaveLoad) {
@@ -547,7 +1159,6 @@ TEST(SceneSerializer, SceneEntityIdStableAcrossSaveLoad) {
     scene::SceneWorld sceneWorld2(world2);
     ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
-    // The persistent ids survive the round trip and resolve to live entities.
     auto found1 = sceneWorld2.FindBySceneId(id1.value());
     auto found2 = sceneWorld2.FindBySceneId(id2.value());
     ASSERT_TRUE(found1.has_value());
@@ -576,8 +1187,6 @@ TEST(SceneSerializer, ParentLinkResolvesBySceneId) {
     scene::SceneWorld sceneWorld2(world2);
     ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
-    // The child's resolved parent has the parent's persistent id, regardless of
-    // record/creation order.
     auto loadedChild = sceneWorld2.FindBySceneId(childId);
     ASSERT_TRUE(loadedChild.has_value());
     auto gotParent = sceneWorld2.GetParent(loadedChild.value());
@@ -596,9 +1205,9 @@ TEST(SceneSerializer, NullSceneIdRejected) {
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
-    // The id table starts right after the 16-byte header. Zero the first id.
-    ASSERT_TRUE(data.size() >= 32);
-    for (std::size_t i = 16; i < 32; ++i) {
+    // The id table starts right after the 12-byte header. Zero the first id.
+    ASSERT_TRUE(data.size() >= 28);
+    for (std::size_t i = 12; i < 28; ++i) {
         data[i] = static_cast<std::byte>(0);
     }
 
@@ -607,7 +1216,7 @@ TEST(SceneSerializer, NullSceneIdRejected) {
     auto result = serializer.Load(sceneWorld2, data);
     ASSERT_TRUE(result.IsErr());
     ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
-    ASSERT_TRUE(world2.GetEntityCount() == 0);
+    ASSERT_EQ(world2.GetEntityCount(), 0u);
 }
 
 TEST(SceneSerializer, DuplicateSceneIdRejected) {
@@ -622,11 +1231,11 @@ TEST(SceneSerializer, DuplicateSceneIdRejected) {
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
-    // Two entities => two 16-byte ids after the header. Copy the first id over
-    // the second to force a duplicate.
-    ASSERT_TRUE(data.size() >= 48);
+    // Two entities => two 16-byte ids after the 12-byte header. Copy the first
+    // id over the second to force a duplicate.
+    ASSERT_TRUE(data.size() >= 44);
     for (std::size_t i = 0; i < 16; ++i) {
-        data[32 + i] = data[16 + i];
+        data[28 + i] = data[12 + i];
     }
 
     ecs::World world2;
@@ -634,7 +1243,7 @@ TEST(SceneSerializer, DuplicateSceneIdRejected) {
     auto result = serializer.Load(sceneWorld2, data);
     ASSERT_TRUE(result.IsErr());
     ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
-    ASSERT_TRUE(world2.GetEntityCount() == 0);
+    ASSERT_EQ(world2.GetEntityCount(), 0u);
 }
 
 TEST(SceneSerializer, SaveRejectsDuplicateSceneIds) {
@@ -671,7 +1280,7 @@ TEST(SceneSerializer, LoadRebuildsStaleIndicesAfterDirectWorldClear) {
     auto data = saveResult.Unwrap();
 
     world.Clear();
-    ASSERT_TRUE(world.GetEntityCount() == 0);
+    ASSERT_EQ(world.GetEntityCount(), 0u);
     ASSERT_TRUE(!sceneWorld.FindBySceneId(id.value()).has_value());
 
     auto loadResult = serializer.Load(sceneWorld, data);
@@ -682,40 +1291,14 @@ TEST(SceneSerializer, LoadRebuildsStaleIndicesAfterDirectWorldClear) {
     ASSERT_TRUE(world.IsEntityValid(loaded.value()));
 }
 
-TEST(SceneSerializer, UnknownMetadataFlagRejected) {
-    core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    scene::SceneSerializer serializer(typeRegistry);
-
-    (void)sceneWorld.CreateEntity().Unwrap();
-    auto saveResult = serializer.Save(sceneWorld);
-    ASSERT_TRUE(saveResult.IsOk());
-    auto data = saveResult.Unwrap();
-
-    auto metadataOffset = FindMetadataOffset(data);
-    ASSERT_TRUE(metadataOffset < data.size());
-    data[metadataOffset] = static_cast<std::byte>(0x80);
-
-    ecs::World world2;
-    scene::SceneWorld sceneWorld2(world2);
-    auto result = serializer.Load(sceneWorld2, data);
-    ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
-    ASSERT_TRUE(world2.GetEntityCount() == 0);
-    ASSERT_TRUE(sceneWorld2.GetSceneEntityCount() == 0);
-}
-
 TEST(SceneSerializer, GoldenCurrentLayoutRoundtrip) {
     core::TypeRegistry typeRegistry;
     scene::SceneSerializer serializer(typeRegistry);
 
     // A fixed SceneEntityId so the on-disk layout is fully deterministic. This
-    // golden locks the current header + id-table layout against silent drift.
+    // golden locks the v6 header + id-table + record layout against drift.
     const core::SceneEntityId kFixedId{0x0011223344556677ULL, 0x8899AABBCCDDEEFFULL};
 
-    // Build a 1-entity buffer, then overwrite the random id table with the
-    // fixed id (id table is the 16 bytes right after the 16-byte header).
     std::vector<std::byte> seed;
     {
         ecs::World world;
@@ -725,45 +1308,52 @@ TEST(SceneSerializer, GoldenCurrentLayoutRoundtrip) {
         ASSERT_TRUE(saveResult.IsOk());
         seed = saveResult.Unwrap();
     }
-    ASSERT_TRUE(seed.size() >= 32);
+    ASSERT_TRUE(seed.size() >= 28);
     auto writeU64 = [&](std::size_t at, std::uint64_t v) {
         for (int i = 0; i < 8; ++i) {
             seed[at + static_cast<std::size_t>(i)] =
                 static_cast<std::byte>((v >> (i * 8)) & 0xFFULL);
         }
     };
-    writeU64(16, kFixedId.hi);
-    writeU64(24, kFixedId.lo);
+    // Patch the identity table (12..28) AND the component record's entity
+    // reference (37..53: after metadataSize at 28, one flags byte at 32,
+    // recordCount at 33, and the 36-byte record header's entity field).
+    writeU64(12, kFixedId.hi);
+    writeU64(20, kFixedId.lo);
+    writeU64(37, kFixedId.hi);
+    writeU64(45, kFixedId.lo);
 
-    // Load the fixed-id scene, then re-save: the round trip must preserve the id.
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    ASSERT_TRUE(serializer.Load(sceneWorld2, seed).IsOk());
+    auto loadResult = serializer.Load(sceneWorld2, seed);
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     ASSERT_TRUE(sceneWorld2.FindBySceneId(kFixedId).has_value());
 
     auto reSaveResult = serializer.Save(sceneWorld2);
     ASSERT_TRUE(reSaveResult.IsOk());
     auto golden = reSaveResult.Unwrap();
-    ASSERT_TRUE(golden.size() >= 32);
 
-    auto byteAt = [&](std::size_t at) { return static_cast<unsigned char>(golden[at]); };
-    auto readU32 = [&](std::size_t at) -> std::uint32_t {
-        return static_cast<std::uint32_t>(byteAt(at)) |
-               (static_cast<std::uint32_t>(byteAt(at + 1)) << 8) |
-               (static_cast<std::uint32_t>(byteAt(at + 2)) << 16) |
-               (static_cast<std::uint32_t>(byteAt(at + 3)) << 24);
-    };
+    // Header layout: magic "SCN0", current version 6, entityCount 1.
+    EXPECT_EQ(ReadU32Le(golden, 0), kSceneMagic);
+    EXPECT_EQ(ReadU32Le(golden, 4), scene::kSceneFormatVersion);
+    EXPECT_EQ(ReadU32Le(golden, 8), 1u);
 
-    // Header layout: magic "SCN0", current version, entityCount 1.
-    ASSERT_TRUE(readU32(0) == 0x304E4353U);
-    ASSERT_TRUE(readU32(4) == kCurrentSceneVersion);
-    ASSERT_TRUE(readU32(8) == 1U);
+    // Id table: the fixed id, little-endian hi then lo, at offset 12.
+    EXPECT_EQ(ReadU64Le(golden, 12), kFixedId.hi);
+    EXPECT_EQ(ReadU64Le(golden, 20), kFixedId.lo);
 
-    // Id table: the fixed id, little-endian hi then lo, at offset 16.
-    for (int i = 0; i < 8; ++i) {
-        ASSERT_TRUE(byteAt(16 + static_cast<std::size_t>(i)) ==
-                    static_cast<unsigned char>((kFixedId.hi >> (i * 8)) & 0xFFULL));
-        ASSERT_TRUE(byteAt(24 + static_cast<std::size_t>(i)) ==
-                    static_cast<unsigned char>((kFixedId.lo >> (i * 8)) & 0xFFULL));
-    }
+    // Metadata envelope: entityCount 1, one zero flags byte.
+    EXPECT_EQ(ReadU32Le(golden, 28), 1u);
+    EXPECT_EQ(static_cast<unsigned char>(golden[32]), 0u);
+
+    // Record stream: exactly one Transform record for the fixed id.
+    auto records = ParseRecords(golden);
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].entity, kFixedId);
+    EXPECT_EQ(records[0].typeHash, scene::Transform::StaticTypeHash());
+    EXPECT_EQ(records[0].schemaVersion,
+              typeRegistry.GetComponentType(scene::Transform::StaticTypeHash())
+                  .Unwrap()
+                  .get()
+                  .schemaVersion);
 }

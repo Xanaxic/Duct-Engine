@@ -7,7 +7,10 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
@@ -207,6 +210,77 @@ TEST(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCa
             .IsOk());
     EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
               math::float3{});
+}
+
+TEST(EditorScenePanelIntegration, InspectorMarksUnknownComponentsInIdentityStatus) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto entity = sceneWorld.CreateEntity();
+    ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
+    const core::SceneEntityId id = *sceneWorld.GetSceneId(entity.Unwrap());
+    auto reflection = editor_framework::EditorReflectionContext::Create();
+    ASSERT_TRUE(reflection.IsOk()) << reflection.GetError().Message();
+
+    const std::array selected{id};
+    EditorInspectorUiState state;
+
+    // Plain entity keeps "Editable"; the status switches only when unknown
+    // records are present.
+    auto cleanProjected = EditorInspectorProjection::Project({.sceneWorld = &sceneWorld,
+                                                              .reflection = &reflection.Unwrap(),
+                                                              .frame = MakeFrame(selected, id),
+                                                              .uiState = &state});
+    ASSERT_TRUE(cleanProjected.IsOk()) << cleanProjected.GetError().Message();
+    EXPECT_EQ(cleanProjected.Unwrap().Model().identity.status, "Editable");
+
+    auto storeResult = world.GetSingleton<scene::SceneUnknownComponentStore>();
+    ASSERT_TRUE(storeResult.IsOk());
+    storeResult.Unwrap().get().byEntity[id].push_back(scene::UnknownComponentRecord{
+        .typeHash = 0xDEADBEEFU,
+        .schemaVersion = 1,
+        .payload = {std::byte{0x01}},
+    });
+
+    auto unknownProjected = EditorInspectorProjection::Project({.sceneWorld = &sceneWorld,
+                                                                .reflection = &reflection.Unwrap(),
+                                                                .frame = MakeFrame(selected, id),
+                                                                .uiState = &state});
+    ASSERT_TRUE(unknownProjected.IsOk()) << unknownProjected.GetError().Message();
+    EXPECT_EQ(unknownProjected.Unwrap().Model().identity.status, "Has unknown components");
+    // The entity stays unlocked; this is not a whole-document lock.
+    EXPECT_FALSE(unknownProjected.Unwrap().Model().identity.locked);
+}
+
+TEST(EditorScenePanelIntegration, InspectorProjectsAfterSerializerLoadAndSave) {
+    auto reflection = editor_framework::EditorReflectionContext::Create();
+    ASSERT_TRUE(reflection.IsOk()) << reflection.GetError().Message();
+    scene::SceneSerializer serializer(reflection.Unwrap().Types());
+
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto entity = sceneWorld.CreateEntity();
+    ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
+    ASSERT_TRUE(world.AddComponent<scene::MeshRenderer>(entity.Unwrap()).IsOk());
+    const core::SceneEntityId id = *sceneWorld.GetSceneId(entity.Unwrap());
+
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+
+    ecs::World loadedWorld;
+    scene::SceneWorld loadedScene(loadedWorld);
+    auto loaded = serializer.Load(loadedScene, saved.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_FALSE(loaded.Unwrap().HasUnknownComponents());
+
+    const std::array selected{id};
+    EditorInspectorUiState state;
+    auto projected = EditorInspectorProjection::Project({.sceneWorld = &loadedScene,
+                                                         .reflection = &reflection.Unwrap(),
+                                                         .frame = MakeFrame(selected, id),
+                                                         .uiState = &state});
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    EXPECT_EQ(projected.Unwrap().Model().identity.status, "Editable");
+    EXPECT_FALSE(projected.Unwrap().Model().identity.locked);
 }
 
 TEST(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCapabilities) {
