@@ -1,6 +1,6 @@
 # 项目级代码准则覆盖（Template）
 
-更新时间：2026-08-13
+更新时间：2026-08-17
 适用范围：仅覆盖 `docs/engineering/agent-coding-guidelines.md` 中不适合本项目的差异项。
 
 ## 使用原则
@@ -110,6 +110,24 @@
 - Reason: 当前 UI 的病灶是同一视觉多种绘制、没有家族合同，而不是缺少另一套框架。开放式“重构 UI”会让 agent 再造 token、layout engine、兼容层，或把 Tab/Toolbar 收进万能 Header。
 - Risk: 未批准的视觉决策和跨家族大改会被挡住；这是有意取舍。
 - Verification: Review 时核对该 PR 是否只覆盖一个 UL 主题、owner 是否符合合同（含死 API 必须改形状或删除）、冻结清单是否迁完并删除旧实现、surface-facing API 是否为 §2.1 形状、lookalike 是否分类正确、是否出现迁移命名或新 utils 头。合同未批准却改表达层实现，直接拒绝。
+
+### OVR-009: 中央扩展清单冻结加宽
+
+- Base Rule: `AGENTS.md` Non-Negotiable Rules 第 1、4、5、6、10 条；Base 第 5 章 架构与设计约束
+- Override: 下列中央清单在收敛期内**禁止加宽**：`resource::ManifestAssetKind` / `ManifestDependencyUsage`、`resource::MaterialModelId` / `MaterialTextureSlot`、`editor_framework::EditorDocumentType`、`editor_framework::EditorInputContext`、`shader::PipelineLayoutGroupRole`、`EditorSettings` 顶层字段、`editor::EditorPaneKind`、`editor::EditorWorkspaceKind`。同时禁止向 `application::EngineContext` 添加 feature-level 指针（physics / animation / audio / navigation / ocean / terrain / vfx / network 等系统），它只允许暴露 foundation-level execution context。已有的 `camera::CameraSystem*` 与 `scene::ComputeWorldTransforms*` 是祖父条款，允许保留，不得当作继续添加系统指针的样板。需要新增条目时，该需求本身即为"触发点到达"的证据：必须停止加项，改为提交独立 batch 把该清单换成 stable-ID 注册表（照 `render_runtime::RenderRuntimePipelineRegistry` 形状），并在该 batch 内指出当期真实消费者。pane 换 identity 还必须带 Draw/Availability provider，并单独批准布局 schema 与 Dock 冻结例外；禁止只把封闭 enum 换成字符串。禁止引入 `services.Get<T>()` 式全局 ServiceLocator 作为替代。禁止为唯一的 loopback transport 单独抽取 `ITransport`；该抽象并进第一条真实 socket / session batch。
+- Scope: `engine/resource/**`、`engine/ui/editor_framework/**`、`engine/rendering/shader_system/**`、`engine/application/engine_context.h`、`engine/networking/**`、`engine/replication/**`、`editor-app/**` 中引用上述类型的改动，以及对应架构文档
+- Reason: 这些清单每加一项都要改中心表，是"加一个能力必须回头改引擎中间层"的病根。但它们当前多数只有一个实现（一个 importer、一个 shading model、一个 renderer、一个真实 document type、一套 built-in pane、一个 loopback transport），此时建注册表只会得到一张只有一个注册者的表，焊点从 enum 搬到注册函数、一寸未动。正确做法是冻结加宽、把成本留到第二个实现出现时一次付清；扩展点的正确形状只能由第二个实现验证。
+- Risk: 需要新条目的功能批次会被迫先做注册表改造，短期吞吐下降；这是有意取舍，避免继续加深中央耦合。
+- Verification: Review 时检查 diff 是否向上述任一 enum / struct / `EngineContext` 添加成员，或新增无第二个实现者的 pane/`ITransport` 注册表。出现加项时拒绝合入，并要求改为注册表 batch。`extension-boundary-convergence-plan.md` §4 是本条的事实依据与触发点清单。
+
+### OVR-010: runtime 渲染路径禁止动态加载
+
+- Base Rule: `AGENTS.md` Non-Negotiable Rules 第 4、5 条；Base 第 5 章；OVR-002
+- Override: 动态加载（DLL / so host、稳定 C ABI、第三方热重载、untrusted sandbox）永久只允许工具链 / 离线 cook。禁止进入 runtime 渲染路径、`gpu_runtime` / `render_residency` / FrameGraph / RHI 产品帧、以及依赖 `Result<T>` / `std::unique_ptr` / generation-checked handle 的 runtime owner。RF-17 即使将来开工，第一批也必须是树内静态链接；不得把动态加载写成该 spec 的实现目标。
+- Scope: `engine/rendering/**`、`engine/application/**`、`runtime-app/**`、`editor-app/**`、未来任何 `engine/plugin/**`，以及对应计划和架构文档
+- Reason: `Result<T>`、`std::unique_ptr` owner、`std::string` 不能安全跨 DLL 边界。跨边界只能退化成错误码 + opaque handle，而当前最值钱的 GPU owner / transactional physicalization 会是第一批被拆掉的东西。收益只是省一次重启。
+- Risk: 第三方 runtime 渲染扩展必须静态链进树内或走 cook；这是有意取舍。
+- Verification: Review 出现 `LoadLibrary`、`dlopen`、plugin ABI、hot-reload host、C API sandbox 时，确认其不在 runtime 渲染路径。工具链 / cook 例外必须在 PR 中显式声明。事实依据见 `extension-boundary-convergence-plan.md` §2 / §7.5。
 
 ## 典型示例（按需删除）
 
