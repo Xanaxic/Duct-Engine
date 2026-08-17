@@ -36,7 +36,7 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
         return AssignColor(target, theme, role);
     };
 
-    std::array<Result<void>, 61> colorResults = {
+    std::array<Result<void>, 60> colorResults = {
         assign(colors.chrome, ui_theme::UiColorRole::SurfaceChrome),
         // The content workspace continues the toolbar's neutral backdrop. Card/detail panels stay
         // on SurfacePanel and therefore remain visually distinct from the surrounding workspace.
@@ -45,7 +45,6 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
         assign(colors.toolbar, ui_theme::UiColorRole::SurfaceToolbar),
         assign(colors.panel, ui_theme::UiColorRole::SurfacePanel),
         assign(colors.inset, ui_theme::UiColorRole::SurfaceInset),
-        assign(colors.card, ui_theme::UiColorRole::SurfaceRaised),
         assign(colors.cardHover, ui_theme::UiColorRole::SurfaceRaisedHover),
         // Project Manager's registered visual family uses a raised neutral rest surface for form
         // controls, Secondary actions, and disabled Primary actions. SurfaceControl currently

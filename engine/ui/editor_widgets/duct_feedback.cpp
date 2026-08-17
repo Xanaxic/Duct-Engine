@@ -18,18 +18,6 @@ namespace duct::editor_widgets {
 
 namespace {
 
-[[nodiscard]] auto ValidateFeedbackKind(DuctFeedbackKind kind) -> Result<void> {
-    switch (kind) {
-    case DuctFeedbackKind::Info:
-    case DuctFeedbackKind::Warning:
-    case DuctFeedbackKind::Error:
-    case DuctFeedbackKind::Success:
-        return Result<void>::Ok();
-    }
-    return Result<void>::Err(ErrorCode::InvalidData, "DuctFeedback kind is invalid",
-                             duct::ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto
 DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc* primary,
                     const DuctWidgetActionDesc* secondary, const DuctWidgetActionDesc* tertiary,
@@ -149,43 +137,6 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canv
         body, {contentLeft, desc.rect.min.y + 55.0F}, dgui::PackColor(secondary), desc.diagnostic,
         {contentLeft, desc.rect.min.y + 45.0F}, {contentRight, desc.rect.max.y - 16.0F}));
     return scope.End();
-}
-
-auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& desc)
-    -> Result<void> {
-    auto size = detail::ValidateNonNegativeSize(desc.width, "DuctToastStack");
-    if (size.IsErr()) {
-        return size;
-    }
-    auto validContext = detail::ValidateContext(context, "DuctToastStack");
-    if (validContext.IsErr()) {
-        return validContext;
-    }
-    for (const DuctToastDesc& toast : desc.toasts) {
-        if (!toast.id.IsValid()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "DuctToastStack toast requires a stable DGUI id",
-                                     duct::ErrorSubsystem::Editor);
-        }
-        auto kind = ValidateFeedbackKind(toast.kind);
-        if (kind.IsErr()) {
-            return kind;
-        }
-        auto message = detail::ValidateStableLabel(toast.message, "DuctToastStack");
-        if (message.IsErr()) {
-            return message;
-        }
-        auto card = dgui::Card(context, dgui::DguiCardDesc{
-                                            .id = toast.id,
-                                            .label = toast.message,
-                                            .selected = toast.kind == DuctFeedbackKind::Error,
-                                            .width = desc.width,
-                                        });
-        if (card.IsErr()) {
-            return Result<void>::Err(std::move(card).TakeError());
-        }
-    }
-    return Result<void>::Ok();
 }
 
 auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDesc& desc)

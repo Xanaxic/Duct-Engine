@@ -3,9 +3,6 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_id.h"
-#include "engine/ui/editor_widgets/duct_widget_action.h"
-#include "engine/ui/ui_theme/ui_theme_tokens.h"
-
 #include <cstdint>
 #include <string_view>
 
@@ -32,7 +29,8 @@ struct DuctHeaderDropShadowDesc {
 };
 
 /// Draws the shared downward-fading edge shadow used below top chrome. This is a visual recipe
-/// shared by separate Header, Tab, and Toolbar families; it does not make those controls one family.
+/// shared by separate Header, Tab, and Toolbar families; it does not make those controls one
+/// family.
 [[nodiscard]] auto DrawDuctHeaderDropShadow(const dgui::DguiContext& context,
                                             dgui::DguiCanvas& canvas,
                                             const DuctHeaderDropShadowDesc& desc) -> Result<void>;
@@ -43,23 +41,5 @@ struct DuctHeaderDropShadowDesc {
 [[nodiscard]] auto DuctPanelHeader(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                    const DuctPanelHeaderDesc& desc)
     -> Result<DuctPanelHeaderResult>;
-
-struct DuctEmptyStateDesc {
-    dgui::DguiId id{};
-    ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
-    bool hasIcon = false;
-    const char* title = nullptr;
-    const char* detail = nullptr;
-    const DuctWidgetActionDesc* primaryAction = nullptr;
-    const DuctWidgetActionDesc* secondaryAction = nullptr;
-    float width = 0.0F;
-};
-
-struct DuctEmptyStateResult {
-    DuctWidgetActionId clickedActionId{};
-};
-
-[[nodiscard]] auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& desc)
-    -> Result<DuctEmptyStateResult>;
 
 } // namespace duct::editor_widgets

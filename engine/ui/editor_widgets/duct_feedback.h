@@ -6,20 +6,10 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
-#include "engine/ui/ui_theme/ui_theme_tokens.h"
-
 #include <cstdint>
-#include <span>
 #include <string_view>
 
 namespace duct::editor_widgets {
-
-enum class DuctFeedbackKind {
-    Info,
-    Warning,
-    Error,
-    Success,
-};
 
 struct DuctFeedbackBannerDesc {
     dgui::DguiId id{};
@@ -29,20 +19,6 @@ struct DuctFeedbackBannerDesc {
 
 [[nodiscard]] auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                       const DuctFeedbackBannerDesc& desc) -> Result<void>;
-
-struct DuctToastDesc {
-    dgui::DguiId id{};
-    DuctFeedbackKind kind = DuctFeedbackKind::Info;
-    const char* message = nullptr;
-};
-
-struct DuctToastStackDesc {
-    std::span<const DuctToastDesc> toasts{};
-    float width = 0.0F;
-};
-
-[[nodiscard]] auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& desc)
-    -> Result<void>;
 
 enum class DuctModalSurfaceActionSlot : std::uint8_t {
     None,

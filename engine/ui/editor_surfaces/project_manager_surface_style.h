@@ -16,7 +16,6 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor toolbar = 0;
     ProjectManagerColor panel = 0;
     ProjectManagerColor inset = 0;
-    ProjectManagerColor card = 0;
     ProjectManagerColor cardHover = 0;
     ProjectManagerColor control = 0;
     ProjectManagerColor controlHover = 0;

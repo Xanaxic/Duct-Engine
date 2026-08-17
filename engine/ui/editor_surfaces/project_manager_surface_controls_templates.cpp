@@ -4,6 +4,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
+#include "engine/ui/editor_widgets/duct_card.h"
 
 #include <algorithm>
 #include <array>
@@ -19,25 +20,19 @@ using namespace detail::controls;
 auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
                                     const ProjectManagerTemplateCardDesc& desc)
     -> Result<ProjectManagerTemplateCardResult> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = desc.stableId},
-        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
-    });
-    if (hit.IsErr()) {
-        return Result<ProjectManagerTemplateCardResult>::Err(std::move(hit).TakeError());
+    auto card =
+        editor_widgets::DuctCard(*context.dgui, context.canvas,
+                                 editor_widgets::DuctCardDesc{
+                                     .id = dgui::DguiId{.value = desc.stableId},
+                                     .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
+                                     .kind = editor_widgets::DuctCardKind::ProjectManagerTemplate,
+                                     .selected = desc.selected,
+                                     .scale = context.uiScale,
+                                 });
+    if (card.IsErr()) {
+        return Result<ProjectManagerTemplateCardResult>::Err(std::move(card).TakeError());
     }
-    const bool clicked = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-
-    context.canvas
-        .AddRectFilled(desc.min, desc.max, hovered ? context.colors.cardHover : context.colors.card,
-                       Scaled(context, 5.0F))
-        .Unwrap();
-    context.canvas
-        .AddRect(desc.min, desc.max, desc.selected ? context.colors.accent : context.colors.border,
-                 Scaled(context, 5.0F),
-                 desc.selected ? Scaled(context, 1.5F) : Scaled(context, 1.0F))
-        .Unwrap();
+    const bool clicked = card.Unwrap().interaction.pressed;
 
     const dgui::DguiVec2 previewMin{desc.min.x + Scaled(context, 10.0F),
                                     desc.min.y + Scaled(context, 10.0F)};

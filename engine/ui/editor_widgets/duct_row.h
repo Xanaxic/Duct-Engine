@@ -13,6 +13,7 @@ enum class DuctRowKind : std::uint8_t {
     Tree,
     Property,
     Log,
+    ProjectManagerProject,
 };
 
 struct DuctRowDesc {
@@ -35,8 +36,9 @@ struct DuctRowResult {
     dgui::DguiButtonInteractionState interactionState = dgui::DguiButtonInteractionState::Idle;
 };
 
-/// Draws ordinary TreeRow, PropertyRow, or LogRow chrome. The caller retains its domain content
-/// and actions; primaryActionRect excludes trailing actions from the primary row interaction.
+/// Draws ordinary TreeRow, PropertyRow, LogRow, or Project Manager project-row chrome. The caller
+/// retains its domain content and actions; primaryActionRect excludes trailing actions from the
+/// primary row interaction.
 /// Property rows preserve the Inspector's existing business chrome while owning the editable
 /// field hit area. Log rows preserve their existing alternating and hover fill alpha while their
 /// surfaces retain severity rails, text, and expanded details. Catalog Row is pending, so this

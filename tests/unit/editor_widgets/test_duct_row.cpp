@@ -116,7 +116,8 @@ TEST(DuctRow, RejectsInvalidStaticContractsBeforeDrawing) {
     auto emptyRect = missingId;
     emptyRect.id = {.value = "test.tree.row"};
     emptyRect.rect.max = emptyRect.rect.min;
-    auto emptyRectResult = duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, emptyRect);
+    auto emptyRectResult =
+        duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, emptyRect);
     ASSERT_TRUE(emptyRectResult.IsErr());
     EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -129,12 +130,28 @@ TEST(DuctRow, AcceptsLogSemanticKindBeforeDrawing) {
     const duct::editor_widgets::DuctRowDesc logRow{
         .id = {.value = "test.log.row"},
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
-        .primaryActionRect = {.min = {.x = 20.0F, .y = 40.0F},
-                              .max = {.x = 240.0F, .y = 67.0F}},
+        .primaryActionRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
         .kind = duct::editor_widgets::DuctRowKind::Log,
     };
 
     const auto result = duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, logRow);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(result.GetError().Message().find("active DGUI context"), std::string::npos);
+}
+
+TEST(DuctRow, AcceptsProjectManagerProjectKindBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+
+    const duct::editor_widgets::DuctRowDesc projectRow{
+        .id = {.value = "test.project-manager.project-row"},
+        .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 160.0F}},
+        .primaryActionRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 160.0F}},
+        .kind = duct::editor_widgets::DuctRowKind::ProjectManagerProject,
+    };
+
+    const auto result = duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, projectRow);
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("active DGUI context"), std::string::npos);
 }
@@ -146,8 +163,7 @@ TEST(DuctRow, PropertyHitReportsPressedWithoutOwningPropertyState) {
     const duct::editor_widgets::DuctRowDesc propertyRow{
         .id = {.value = "test.property.row"},
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
-        .primaryActionRect = {.min = {.x = 120.0F, .y = 40.0F},
-                              .max = {.x = 240.0F, .y = 67.0F}},
+        .primaryActionRect = {.min = {.x = 120.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
         .kind = duct::editor_widgets::DuctRowKind::Property,
     };
 

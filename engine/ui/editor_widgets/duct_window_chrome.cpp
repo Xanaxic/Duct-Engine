@@ -99,13 +99,6 @@ namespace {
     return ui_theme::EditorIconRole::ChromeClose;
 }
 
-[[nodiscard]] auto CenteredRect(const dgui::DguiRect& outer, float size) noexcept
-    -> dgui::DguiRect {
-    const float x = outer.min.x + (outer.Width() - size) * 0.5F;
-    const float y = outer.min.y + (outer.Height() - size) * 0.5F;
-    return dgui::DguiRect{.min = {.x = x, .y = y}, .max = {.x = x + size, .y = y + size}};
-}
-
 [[nodiscard]] auto ResolveThemeColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
     -> Result<dgui::DguiColor> {
     DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(*context.Ui()->theme, role));
@@ -188,7 +181,8 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
             DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hoverColor));
         }
         DUCT_TRY(dgui::DrawIcon(
-            context, IconForRole(desc), CenteredRect(desc.rect, 20.0F * desc.scale),
+            context, IconForRole(desc),
+            dgui::CenterInRect(desc.rect, {.x = 20.0F * desc.scale, .y = 20.0F * desc.scale}),
             interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
     } else if (desc.kind == DuctWindowChromeButtonKind::MainWindow) {
         if (interaction.hovered) {
@@ -199,7 +193,8 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
             DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hoverColor));
         }
         DUCT_TRY(dgui::DrawIcon(
-            context, IconForRole(desc), CenteredRect(desc.rect, 20.0F * desc.scale),
+            context, IconForRole(desc),
+            dgui::CenterInRect(desc.rect, {.x = 20.0F * desc.scale, .y = 20.0F * desc.scale}),
             interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
     } else if (desc.role == DuctWindowChromeButtonRole::ReturnAll) {
         DUCT_TRY(dgui::DrawThemeSurface(context, desc.rect,
@@ -218,7 +213,8 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
                                                      : ui_theme::UiColorRole::SurfaceRaisedHover)
                                             : ui_theme::UiColorRole::SurfaceChrome,
                                         ui_theme::UiColorRole::Divider, 0.0F));
-        DUCT_TRY(dgui::DrawIcon(context, IconForRole(desc), CenteredRect(desc.rect, 14.0F),
+        DUCT_TRY(dgui::DrawIcon(context, IconForRole(desc),
+                                dgui::CenterInRect(desc.rect, {.x = 14.0F, .y = 14.0F}),
                                 dgui::DguiTextRole::Primary));
     }
     return Result<DuctWindowChromeButtonResult>::Ok({

@@ -3,8 +3,6 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_feedback.h"
-#include "engine/ui/editor_widgets/duct_project_widgets.h"
-#include "engine/ui/editor_widgets/duct_status_pill.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -97,72 +95,6 @@ struct WidgetFixture {
 [[nodiscard]] auto BeginFrame(duct::dgui::DguiRuntime& runtime, WidgetFixture& fixture)
     -> duct::Result<duct::dgui::DguiFrame> {
     return duct::dgui::test::BeginFrame(runtime, fixture.ui);
-}
-
-struct ProjectRowDrawResults {
-    duct::editor_widgets::DuctProjectRowResult first{};
-    duct::editor_widgets::DuctProjectRowResult second{};
-    duct::dgui::DguiRect firstActionRect{};
-    duct::dgui::DguiRect secondActionRect{};
-    std::uint32_t firstActionNativeId = 0;
-    std::uint32_t secondActionNativeId = 0;
-};
-
-[[nodiscard]] auto DrawRowsWithTheSamePinActionId(const duct::dgui::DguiContext& context)
-    -> duct::Result<ProjectRowDrawResults> {
-    constexpr duct::editor_widgets::DuctWidgetActionId kPinActionId{.value = 1};
-    auto firstPosition =
-        duct::dgui::SetCursorScreenPosition(context, duct::dgui::DguiVec2{20.0F, 40.0F});
-    if (firstPosition.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(firstPosition).TakeError());
-    }
-    auto first = duct::editor_widgets::DuctProjectRow(
-        context, duct::editor_widgets::DuctProjectRowDesc{
-                     .id = duct::dgui::DguiId{.value = "test.project_row.first"},
-                     .displayName = "Project",
-                     .path = "D:/projects/first",
-                     .favoriteActionId = kPinActionId,
-                     .width = 120.0F,
-                 });
-    if (first.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(first).TakeError());
-    }
-    auto firstActionRect = duct::dgui::LastItemRect(context);
-    if (firstActionRect.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(firstActionRect).TakeError());
-    }
-    const std::uint32_t firstActionNativeId = duct::dgui::ItemId(context);
-
-    auto secondPosition =
-        duct::dgui::SetCursorScreenPosition(context, duct::dgui::DguiVec2{20.0F, 100.0F});
-    if (secondPosition.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(secondPosition).TakeError());
-    }
-    auto second = duct::editor_widgets::DuctProjectRow(
-        context, duct::editor_widgets::DuctProjectRowDesc{
-                     .id = duct::dgui::DguiId{.value = "test.project_row.second"},
-                     .displayName = "Project",
-                     .path = "D:/projects/second",
-                     .favoriteActionId = kPinActionId,
-                     .width = 120.0F,
-                 });
-    if (second.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(second).TakeError());
-    }
-    auto secondActionRect = duct::dgui::LastItemRect(context);
-    if (secondActionRect.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(secondActionRect).TakeError());
-    }
-    const std::uint32_t secondActionNativeId = duct::dgui::ItemId(context);
-
-    return duct::Result<ProjectRowDrawResults>::Ok(ProjectRowDrawResults{
-        .first = first.Unwrap(),
-        .second = second.Unwrap(),
-        .firstActionRect = firstActionRect.Unwrap(),
-        .secondActionRect = secondActionRect.Unwrap(),
-        .firstActionNativeId = firstActionNativeId,
-        .secondActionNativeId = secondActionNativeId,
-    });
 }
 
 [[nodiscard]] auto DrawWindowChrome(duct::dgui::DguiFrame& frame)
@@ -271,68 +203,6 @@ struct ProjectRowDrawResults {
 }
 
 } // namespace
-
-TEST(DuctProjectRow, DuplicatePinActionsStayScopedToTheirRows) {
-    duct::dgui::test::ImGuiContextGuard guard;
-    WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-
-    duct::dgui::DguiRect secondActionRect{};
-    {
-        duct::dgui::test::ImGuiWindowScope window{"project row identity", 320.0F, 180.0F};
-        auto frameResult = BeginFrame(runtime, fixture);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-        auto frame = std::move(frameResult).Unwrap();
-        auto rows = DrawRowsWithTheSamePinActionId(frame.Context());
-        auto ended = frame.End();
-
-        ASSERT_TRUE(rows.IsOk()) << rows.GetError().Message();
-        secondActionRect = rows.Unwrap().secondActionRect;
-        EXPECT_NE(rows.Unwrap().firstActionNativeId, rows.Unwrap().secondActionNativeId);
-        EXPECT_LT(rows.Unwrap().firstActionRect.max.y, rows.Unwrap().secondActionRect.min.y)
-            << "first=[" << rows.Unwrap().firstActionRect.min.x << ", "
-            << rows.Unwrap().firstActionRect.min.y << "]-[" << rows.Unwrap().firstActionRect.max.x
-            << ", " << rows.Unwrap().firstActionRect.max.y << "], second=["
-            << rows.Unwrap().secondActionRect.min.x << ", " << rows.Unwrap().secondActionRect.min.y
-            << "]-[" << rows.Unwrap().secondActionRect.max.x << ", "
-            << rows.Unwrap().secondActionRect.max.y << "]";
-        EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    }
-
-    const float clickX = (secondActionRect.min.x + secondActionRect.max.x) * 0.5F;
-    const float clickY = (secondActionRect.min.y + secondActionRect.max.y) * 0.5F;
-    duct::dgui::test::QueueMousePosition(clickX, clickY);
-    duct::dgui::test::QueuePrimaryMouseButton(true);
-    {
-        duct::dgui::test::ImGuiWindowScope window{"project row identity", 320.0F, 180.0F};
-        auto frameResult = BeginFrame(runtime, fixture);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-        auto frame = std::move(frameResult).Unwrap();
-        auto rows = DrawRowsWithTheSamePinActionId(frame.Context());
-        auto ended = frame.End();
-
-        ASSERT_TRUE(rows.IsOk()) << rows.GetError().Message();
-        EXPECT_FALSE(duct::editor_widgets::IsValid(rows.Unwrap().first.clickedActionId));
-        EXPECT_FALSE(duct::editor_widgets::IsValid(rows.Unwrap().second.clickedActionId));
-        EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    }
-
-    duct::dgui::test::QueueMousePosition(clickX, clickY);
-    duct::dgui::test::QueuePrimaryMouseButton(false);
-    {
-        duct::dgui::test::ImGuiWindowScope window{"project row identity", 320.0F, 180.0F};
-        auto frameResult = BeginFrame(runtime, fixture);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-        auto frame = std::move(frameResult).Unwrap();
-        auto rows = DrawRowsWithTheSamePinActionId(frame.Context());
-        auto ended = frame.End();
-
-        ASSERT_TRUE(rows.IsOk()) << rows.GetError().Message();
-        EXPECT_FALSE(duct::editor_widgets::IsValid(rows.Unwrap().first.clickedActionId));
-        EXPECT_EQ(rows.Unwrap().second.clickedActionId.value, 1U);
-        EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    }
-}
 
 TEST(DuctWindowChrome, ProducesTypedActionsForEveryButton) {
     const auto geometry = duct::editor_widgets::DuctWindowChromeButtonStrip(
@@ -533,15 +403,4 @@ TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetError().Message().find("icon role"), std::string_view::npos);
     EXPECT_EQ(result.GetError().Message().find("live ImGui context"), std::string_view::npos);
-}
-
-TEST(DuctStatusPill, RequiresActiveDguiContext) {
-    const auto result = duct::editor_widgets::DuctStatusPill(
-        duct::dgui::DguiFrame{}.Context(), duct::editor_widgets::DuctStatusPillDesc{
-                                               .label = "Workspace",
-                                           });
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("active DGUI"), std::string_view::npos);
 }

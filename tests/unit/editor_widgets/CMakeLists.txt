@@ -1,6 +1,7 @@
 duct_add_gtest(duct_test_editor_widgets
     SOURCES
         test_duct_button_compile.cpp
+        test_duct_card.cpp
     test_duct_dialog_button_row.cpp
     test_duct_structured_modal.cpp
         test_duct_select.cpp
@@ -14,7 +15,7 @@ duct_add_gtest(duct_test_editor_widgets
         test_duct_workspace_tab_strip.cpp
         test_duct_inspector_section_header.cpp
         test_duct_raised_surface.cpp
-        test_duct_pane_surface.cpp
+        test_duct_dock_empty_state.cpp
         test_duct_tool_rail.cpp
         test_duct_toolbar_state.cpp
     LIBS

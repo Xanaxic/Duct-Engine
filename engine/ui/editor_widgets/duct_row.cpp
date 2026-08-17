@@ -39,7 +39,7 @@ constexpr std::uint8_t kDimmedAccentAlpha = 128;
                                  ErrorSubsystem::Editor);
     }
     if (desc.kind != DuctRowKind::Tree && desc.kind != DuctRowKind::Property &&
-        desc.kind != DuctRowKind::Log) {
+        desc.kind != DuctRowKind::Log && desc.kind != DuctRowKind::ProjectManagerProject) {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctRow kind is out of range",
                                  ErrorSubsystem::Editor);
     }
@@ -102,6 +102,14 @@ auto DuctRow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
             .interactionState = interactionState,
         });
     }
+    if (desc.kind == DuctRowKind::ProjectManagerProject) {
+        DUCT_TRY(detail::DrawProjectManagerSelectableChrome(context, canvas, desc.rect, interaction,
+                                                            desc.selected, desc.scale));
+        return Result<DuctRowResult>::Ok({
+            .interaction = interaction,
+            .interactionState = interactionState,
+        });
+    }
 
     DUCT_TRY_ASSIGN(const auto selectedFill,
                     ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceSelected));
@@ -112,9 +120,9 @@ auto DuctRow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     if (desc.selected || interactionState == dgui::DguiButtonInteractionState::Hovered ||
         interactionState == dgui::DguiButtonInteractionState::Pressed) {
         const auto fill = desc.selected ? selectedFill : hoverFill;
-        DUCT_TRY(canvas.AddRectFilled(
-            desc.rect.min, desc.rect.max,
-            desc.dimmed ? dgui::WithAlpha(fill, kDimmedBackgroundAlpha) : fill));
+        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max,
+                                      desc.dimmed ? dgui::WithAlpha(fill, kDimmedBackgroundAlpha)
+                                                  : fill));
     }
     if (desc.selected) {
         const float accentWidth = Scale(desc, kSelectedAccentWidth);

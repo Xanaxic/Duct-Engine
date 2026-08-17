@@ -2,10 +2,10 @@ add_library(duct_editor_widgets STATIC
     editor_widgets.h
     editor_widgets.cpp
     duct_action.h
-    duct_badge.h
-    duct_badge.cpp
     duct_button.h
     duct_button.cpp
+    duct_card.h
+    duct_card.cpp
     duct_dialog_button_row.h
     duct_dialog_button_row.cpp
     duct_structured_modal.h
@@ -21,10 +21,6 @@ add_library(duct_editor_widgets STATIC
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
-    duct_status_pill.h
-    duct_status_pill.cpp
-    duct_shell_chrome.h
-    duct_shell_chrome.cpp
     duct_window_chrome.h
     duct_window_chrome.cpp
     duct_secondary_window_chrome.h
@@ -33,8 +29,6 @@ add_library(duct_editor_widgets STATIC
     duct_workspace_tab_strip.cpp
     duct_compact_divider.h
     duct_compact_divider.cpp
-    duct_pane_surface.h
-    duct_pane_surface.cpp
     duct_dock_tab_style.h
     duct_dock_tab_style.cpp
     duct_dock_empty_state.h
@@ -53,12 +47,6 @@ add_library(duct_editor_widgets STATIC
     duct_panel_shell.cpp
     duct_feedback.h
     duct_feedback.cpp
-    duct_project_card.h
-    duct_project_card.cpp
-    duct_project_widgets.h
-    duct_project_widgets.cpp
-    duct_viewport_chrome.h
-    duct_viewport_chrome.cpp
     editor_viewport_rect.h
     editor_gizmo.h
     editor_gizmo.cpp
@@ -86,10 +74,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_widgets.h
     editor_widgets.cpp
     duct_action.h
-    duct_badge.h
-    duct_badge.cpp
     duct_button.h
     duct_button.cpp
+    duct_card.h
+    duct_card.cpp
     duct_dialog_button_row.h
     duct_dialog_button_row.cpp
     duct_structured_modal.h
@@ -105,10 +93,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
-    duct_status_pill.h
-    duct_status_pill.cpp
-    duct_shell_chrome.h
-    duct_shell_chrome.cpp
     duct_window_chrome.h
     duct_window_chrome.cpp
     duct_secondary_window_chrome.h
@@ -117,8 +101,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_workspace_tab_strip.cpp
     duct_compact_divider.h
     duct_compact_divider.cpp
-    duct_pane_surface.h
-    duct_pane_surface.cpp
     duct_dock_tab_style.h
     duct_dock_tab_style.cpp
     duct_dock_empty_state.h
@@ -137,12 +119,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_panel_shell.cpp
     duct_feedback.h
     duct_feedback.cpp
-    duct_project_card.h
-    duct_project_card.cpp
-    duct_project_widgets.h
-    duct_project_widgets.cpp
-    duct_viewport_chrome.h
-    duct_viewport_chrome.cpp
     editor_viewport_rect.h
     editor_gizmo.h
     editor_gizmo.cpp

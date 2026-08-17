@@ -6,14 +6,11 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_layout.h"
-#include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cmath>
 #include <cstdint>
-#include <string>
-#include <utility>
 
 namespace duct::editor_widgets {
 
@@ -124,34 +121,6 @@ struct ResolvedHeaderStyle {
                           style.muted);
 }
 
-[[nodiscard]] auto DrawLeadingIcon(const dgui::DguiContext& context, ui_theme::EditorIconRole role,
-                                   const char* owner) -> Result<void> {
-    const float size = context.Style().metrics.rowHeight;
-    auto cursor = dgui::CursorScreenPosition(context);
-    if (cursor.IsErr()) {
-        return duct::PropagateError(std::move(cursor).TakeError(),
-                                    std::string(owner) + " cursor query failed");
-    }
-    const dgui::DguiRect rect{
-        .min = cursor.Unwrap(),
-        .max = dgui::DguiVec2{.x = cursor.Unwrap().x + size, .y = cursor.Unwrap().y + size},
-    };
-    auto icon = dgui::DrawIcon(context, role, rect, dgui::DguiTextRole::Secondary);
-    if (icon.IsErr()) {
-        return duct::PropagateError(std::move(icon).TakeError(),
-                                    std::string(owner) + " icon draw failed");
-    }
-    auto dummy = dgui::Dummy(context, dgui::DguiVec2{.x = size, .y = size});
-    if (dummy.IsErr()) {
-        return dummy;
-    }
-    auto sameLine = dgui::NextInlineItem(context);
-    if (sameLine.IsErr()) {
-        return sameLine;
-    }
-    return Result<void>::Ok();
-}
-
 } // namespace
 
 auto DrawDuctHeaderDropShadow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
@@ -189,104 +158,9 @@ auto DuctPanelHeader(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     if (desc.kind == DuctPanelHeaderKind::Inspector) {
         DUCT_TRY(DrawMore(canvas, desc, style));
     }
-    DUCT_TRY(DrawDuctHeaderDropShadow(context, canvas,
-                                     {.headerRect = desc.rect, .scale = desc.scale}));
+    DUCT_TRY(
+        DrawDuctHeaderDropShadow(context, canvas, {.headerRect = desc.rect, .scale = desc.scale}));
     return Result<DuctPanelHeaderResult>::Ok({});
-}
-
-auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& desc)
-    -> Result<DuctEmptyStateResult> {
-    if (!desc.id.IsValid()) {
-        return Result<DuctEmptyStateResult>::Err(ErrorCode::InvalidData,
-                                                 "DuctEmptyState requires a stable DGUI id",
-                                                 duct::ErrorSubsystem::Editor);
-    }
-    auto title = detail::ValidateStableLabel(desc.title, "DuctEmptyState");
-    if (title.IsErr()) {
-        return Result<DuctEmptyStateResult>::Err(std::move(title).TakeError());
-    }
-    auto size = detail::ValidateNonNegativeSize(desc.width, "DuctEmptyState");
-    if (size.IsErr()) {
-        return Result<DuctEmptyStateResult>::Err(std::move(size).TakeError());
-    }
-    if (desc.hasIcon) {
-        auto icon = detail::ValidateIconRole(context, desc.iconRole, "DuctEmptyState");
-        if (icon.IsErr()) {
-            return Result<DuctEmptyStateResult>::Err(std::move(icon).TakeError());
-        }
-    }
-    if (desc.primaryAction != nullptr) {
-        auto valid = detail::ValidateAction(context, *desc.primaryAction, "DuctEmptyState");
-        if (valid.IsErr()) {
-            return Result<DuctEmptyStateResult>::Err(std::move(valid).TakeError());
-        }
-    }
-    if (desc.secondaryAction != nullptr) {
-        auto valid = detail::ValidateAction(context, *desc.secondaryAction, "DuctEmptyState");
-        if (valid.IsErr()) {
-            return Result<DuctEmptyStateResult>::Err(std::move(valid).TakeError());
-        }
-    }
-
-    auto validContext = detail::ValidateContext(context, "DuctEmptyState");
-    if (validContext.IsErr()) {
-        return Result<DuctEmptyStateResult>::Err(std::move(validContext).TakeError());
-    }
-    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
-    if (idScope.IsErr()) {
-        return Result<DuctEmptyStateResult>::Err(std::move(idScope).TakeError());
-    }
-    auto scope = std::move(idScope).Unwrap();
-
-    if (desc.hasIcon) {
-        auto drawnIcon = DrawLeadingIcon(context, desc.iconRole, "DuctEmptyState");
-        if (drawnIcon.IsErr()) {
-            return Result<DuctEmptyStateResult>::Err(std::move(drawnIcon).TakeError());
-        }
-    }
-
-    auto card = dgui::Card(context, dgui::DguiCardDesc{
-                                        .id = dgui::DguiId{.value = "card"},
-                                        .label = desc.title,
-                                        .detail = desc.detail,
-                                        .width = desc.width,
-                                        .height = context.Style().metrics.rowHeight * 2.4F,
-                                    });
-    if (card.IsErr()) {
-        return Result<DuctEmptyStateResult>::Err(std::move(card).TakeError());
-    }
-
-    DuctWidgetActionId clicked{};
-    if (desc.primaryAction != nullptr) {
-        auto primary = detail::DrawActionButton(context, *desc.primaryAction, "DuctEmptyState");
-        if (primary.IsErr()) {
-            return Result<DuctEmptyStateResult>::Err(std::move(primary).TakeError());
-        }
-        if (primary.Unwrap()) {
-            clicked = desc.primaryAction->actionId;
-        }
-    }
-    if (desc.secondaryAction != nullptr) {
-        if (desc.primaryAction != nullptr) {
-            auto sameLine = dgui::NextInlineItem(context);
-            if (sameLine.IsErr()) {
-                return Result<DuctEmptyStateResult>::Err(std::move(sameLine).TakeError());
-            }
-        }
-        auto secondary = detail::DrawActionButton(context, *desc.secondaryAction, "DuctEmptyState");
-        if (secondary.IsErr()) {
-            return Result<DuctEmptyStateResult>::Err(std::move(secondary).TakeError());
-        }
-        if (secondary.Unwrap()) {
-            clicked = desc.secondaryAction->actionId;
-        }
-    }
-
-    auto endScope = scope.End();
-    if (endScope.IsErr()) {
-        return Result<DuctEmptyStateResult>::Err(std::move(endScope).TakeError());
-    }
-    return Result<DuctEmptyStateResult>::Ok(DuctEmptyStateResult{.clickedActionId = clicked});
 }
 
 } // namespace duct::editor_widgets

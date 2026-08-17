@@ -1,6 +1,8 @@
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/dgui/dgui_widgets.h"
@@ -11,6 +13,20 @@
 #include <string>
 
 namespace duct::editor_widgets::detail {
+
+namespace {
+
+constexpr float kProjectManagerSelectableRounding = 5.0F;
+constexpr float kProjectManagerSelectableStrokeWidth = 1.0F;
+constexpr float kProjectManagerSelectableSelectedStrokeWidth = 1.5F;
+
+[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
+                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
+    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
+    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+}
+
+} // namespace
 
 auto ValidateStableLabel(const char* label, const char* owner) -> Result<void> {
     if (label == nullptr || label[0] == '\0') {
@@ -103,18 +119,6 @@ auto MeasureActionButtonWidth(const dgui::DguiContext& context, const DuctWidget
     return Result<float>::Ok(textWidth + iconWidth + contentGap + pad * 2.0F);
 }
 
-auto MeasureStatusBadgeWidth(const dgui::DguiContext& context, const char* label) -> Result<float> {
-    float textWidth = 0.0F;
-    if (label != nullptr) {
-        auto textSize = dgui::MeasureText(context, label, ui_theme::UiFontRole::Small);
-        if (textSize.IsErr()) {
-            return Result<float>::Err(std::move(textSize).TakeError());
-        }
-        textWidth = textSize.Unwrap().x;
-    }
-    return Result<float>::Ok(textWidth + context.Style().metrics.padSm * 2.0F);
-}
-
 [[nodiscard]] auto ToDguiVariant(DuctActionSemantics semantics) noexcept
     -> dgui::DguiButtonVariant {
     switch (semantics.effect) {
@@ -162,6 +166,27 @@ auto DrawActionButton(const dgui::DguiContext& context, const DuctWidgetActionDe
                                     std::string(owner) + " action draw failed");
     }
     return Result<bool>::Ok(!action.disabled && result.Unwrap().interaction.pressed);
+}
+
+auto DrawProjectManagerSelectableChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                                        const dgui::DguiRect& rect,
+                                        const dgui::DguiInteractionResult& interaction,
+                                        bool selected, float scale) -> Result<void> {
+    DUCT_TRY_ASSIGN(const auto raised,
+                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaised));
+    DUCT_TRY_ASSIGN(const auto raisedHover,
+                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(const auto border,
+                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(const auto accent,
+                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
+    DUCT_TRY(canvas.AddRectFilled(rect.min, rect.max, interaction.hovered ? raisedHover : raised,
+                                  kProjectManagerSelectableRounding * scale));
+    return canvas.AddRect(rect.min, rect.max, selected ? accent : border,
+                          kProjectManagerSelectableRounding * scale,
+                          (selected ? kProjectManagerSelectableSelectedStrokeWidth
+                                    : kProjectManagerSelectableStrokeWidth) *
+                              scale);
 }
 
 } // namespace duct::editor_widgets::detail
