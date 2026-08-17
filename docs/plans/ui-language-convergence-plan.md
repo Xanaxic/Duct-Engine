@@ -2,7 +2,7 @@
 
 > Status: active macro plan；**UL-0 已批准（2026-08-13）**
 > 立项日期：2026-08-13
-> 修订：2026-08-16（UL-10 Surface Migration A 自动化完成；人工视觉 pending）
+> 修订：2026-08-17（UL-11 Surface Migration B source-level evidence 完成；无新增代码迁移）
 > 事实基线：`codex/editor-ui-preview@cdbd655b`
 > Batch 前缀：`UL`（UI Language）
 > 语言：中文
@@ -987,6 +987,29 @@ Viewport supporting UI
 ```
 
 仍然一个 surface 一个提交。拿不准是标准还是领域：停下问。
+
+### UL-11 当前状态（2026-08-17）
+
+本批先沿正式入口完成 source-level owner / caller 复核。UL-4..UL-10 已经在真实路径
+完成的标准控件不造空改动；目录未覆盖的 lookalike 保留其业务或领域 owner。下表中的
+“关闭”表示该 surface 的 UL-11 标准控件残留已经由既有实现收口，或经合同判定无需迁移；
+不替代此前批次尚未完成的人工视觉门。
+
+| Surface | 已登记标准控件与唯一 owner | 保留的领域 Canvas / lookalike 及排除理由 | 真实产品路径 / availability | UL-11 结论 |
+|---|---|---|---|---|
+| Inspector | `DrawEditorInspector` 直接消费 `DuctRowKind::Property`（业务 property editor 只借 row 的 hit/chrome）、`DuctSelect`（Enum）、Inspector kind `DuctPanelHeader`、Inspector kind `DuctScrollbar`。 | Transform / Vector / Asset / Enum 业务 editor、section-header 四向 relief、row field chrome、identity status 展示字段继续由 Inspector surface/model 拥有；`DrawDropdownField` 是无命中展示字段，不是 Select。 | `EditorProductSurface::Draw` → `ComposeEditorSceneWorkspace` → `DrawPaneContent(EditorPaneKind::Inspector)` → `DrawEditorInspector`；真实 Inspector model 来自 product projection（scene visual review 仅是显式审查入口）。 | 关闭；无代码 patch。 |
+| Work Tray shell | Tab strip 直接消费 `DuctTab`；header 底板是合同允许的可选 PanelHeader/Tab 组合，不另造普通 Header；Work Tray 内容由各 child surface 消费其已登记 widget。 | `DrawHeaderSurface` 的 tray shell 底板/分界线、折叠 chevron、resize handle/cursor、background-task 状态属于 Work Tray domain；目录未登记为 Button，不强迁。Dock tab/accessory 不在本批范围。 | `DrawEditorWorkTrayRegion` 只由 `DrawEditorWorkspaceSurface` 调用，而该 shared/legacy surface 在仓库中没有正式产品 caller；正式 `EditorSceneWorkspaceComposer` 不绘制 Work Tray shell，而是按 pane 直接绘制 child surface。 | 无正式产品 caller；无代码 patch，保留现状，不把未调用 helper 当产品闭环。 |
+| Output Log | `DuctToolbar(OutputLog)`、`DuctButton(ConsoleToolbar)`、`DuctSearchField(WorkTray)`、`DuctSelect`（Channel）、`DuctRow(Log)`、`DuctScrollbar(WorkTray)` 均位于真实 draw path。 | 列头、severity marker、expanded detail/source action、auto-scroll/status summary 是 Output Log domain；Console 命令行仍是 TextField primitive，未误收为 SearchField。 | 正式 Scene Workspace composer 的 `DrawPaneContent(EditorPaneKind::OutputLog)` 直接调用 `DrawEditorOutputLog`，由 `EditorProductSurface::Draw` → `ComposeEditorSceneWorkspace` 进入；`DrawEditorWorkTrayRegion` 仅是未被正式产品调用的 shared/legacy 包装。 | 关闭；无代码 patch。 |
+| Project Manager | 普通 action 通过 PM 区域 kind `DuctButton`，普通 search 通过 `DuctSearchField(ProjectManager)`，sort/settings 选择通过 `DuctSelect`；structured modal shell/close 已由既有 PM owner 承担。 | project/template card、project row、drawer、path/text field、checkbox/toggle、navigation、status bar、PM 主内容/模板 toolbar 是 PM domain 或目录未覆盖的区域 recipe；drawer close 不等于 `StructuredModal` `ModalClose`，禁止借现有 kind 强套。 | `ProjectManagerSurfaceRoute` → `DrawProjectManagerSurface` → PM product session；真实 ProjectIndex/Create/Open/Import/Scan/Browse/Reveal/Remove/reset 由 finalized intents 执行，preview mock 仅 dev-only route。 | 关闭；无代码 patch。 |
+| Material | Workspace kind `DuctPanelHeader` 已由 deck、viewport toolbar、parameters、node inspector 的现有 `DrawPanelHeader` 调用消费；tool rail 已由 `editor_widgets::DuctToolRail` 消费。 | graph/node/preview、section header、toggle、parameter field 与 graph overlays 属 domain Canvas；`DrawDropDownField` 只绘制无命中展示字段，已按目录裁定不迁 Select。不得为 Unavailable 产品路径注入 mock/fixture。 | `DrawEditorMaterialWorkspace` 仅从没有正式产品 caller 的 `DrawEditorWorkspaceSurface` shared/legacy surface 可达；正式 `EditorProductSurface::Draw` 在 Materials page 走 `DrawUnavailable`，原因是 “Material document and graph services are not implemented on the product path”。 | 保持 Unavailable；无代码 patch。 |
+| Animation | Workspace kind `DuctPanelHeader` 已由 deck、viewport toolbar、track list、key inspector 的现有调用消费；tool rail 已由 `editor_widgets::DuctToolRail` 消费。 | rig/track/timeline/curve、section header、selection/key overlays 属 domain Canvas；`DrawDropDownField` 是展示字段，不迁 Select。`DrawTransport` 是带命中与 intent 的 button-like placeholder，但正式路径没有 caller、目录也没有对应 Button region：本批不准入、不迁；未来接入产品前须先目录裁定并迁为 Button。不得为 Unavailable 产品路径注入 mock/fixture。 | `DrawEditorAnimationWorkspace` 仅从没有正式产品 caller 的 `DrawEditorWorkspaceSurface` shared/legacy surface 可达；正式 `EditorProductSurface::Draw` 在 Animation page 走 `DrawUnavailable`，原因是 “Animation clip and timeline services are not implemented on the product path”。 | 保持 Unavailable；无代码 patch。 |
+| Profiler | Workspace kind `DuctPanelHeader` 已由 capture deck、viewport toolbar、hotspots、frame inspector 的现有调用消费；tool rail 已由 `editor_widgets::DuctToolRail` 消费。 | frame graph/thread lanes/hotspots graph、timeline ticks、domain overlays 属 domain Canvas；`DrawDropDownField` 只展示 target/window。`DrawTextButton` capture 是带命中与 intent 的 button-like placeholder，但正式路径没有 caller、目录也没有对应 Button region：本批不准入、不迁；未来接入产品前须先目录裁定并迁为 Button。不得为 Unavailable 产品路径注入 mock/fixture。 | `DrawEditorProfilerWorkspace` 仅从没有正式产品 caller 的 `DrawEditorWorkspaceSurface` shared/legacy surface 可达；正式 `EditorProductSurface::Draw` 在 Profiler page 走 `DrawUnavailable`，原因是 “Profiler capture and sample-query services are not implemented on the product path”。 | 保持 Unavailable；无代码 patch。 |
+| Viewport supporting UI | Scene Context Deck 的已登记 choices 继续消费 `DuctSelect`；其余 viewport supporting UI 没有目录标准控件证据。 | grid/gizmo/selection overlay/viewport image、navigation tools、transport/HUD、scene context section/segment controls 是 viewport/domain Canvas；`DrawEditorSceneViewportPane` 只投影 texture 或 typed unavailable reason，不把图像当标准 widget。 | `EditorSceneWorkspaceComposer` → `DrawEditorSceneViewportPane`；同一 composer 的 `DrawEditorToolbox` → `DrawEditorSceneContextDeck`。正式 Scene page 由 product scene/domain owner 提供 model，缺能力沿显式 unavailable/error 路径。 | 关闭；无代码 patch。 |
+
+本批未修改 Console（UL-10 已关闭，除 Work Tray 联动外不属于 UL-11）、Dock 或 UL-12
+点名文件；未新增 widget kind、颜色角色、layout API、helper header、fixture、dev flag 或
+兼容 API。`docs/reference/editor-ui/control-inventory.md` 中对应事实仍与源码一致，无客观
+stale claim 需要同步。
 
 ---
 
