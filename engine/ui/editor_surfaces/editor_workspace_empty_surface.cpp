@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -22,11 +23,6 @@ namespace {
     return std::isfinite(value.x) && std::isfinite(value.y);
 }
 
-[[nodiscard]] auto IsValidRect(dgui::DguiRect rect) noexcept -> bool {
-    return IsFinite(rect.min) && IsFinite(rect.max) && rect.Width() >= 0.0F &&
-           rect.Height() >= 0.0F;
-}
-
 [[nodiscard]] auto Contains(dgui::DguiRect rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.min.x && point.y >= rect.min.y && point.x < rect.max.x &&
            point.y < rect.max.y;
@@ -43,7 +39,8 @@ namespace {
 }
 
 [[nodiscard]] auto Validate(const EditorWorkspaceEmptySurfaceDesc& desc) -> Result<void> {
-    if (!desc.id.IsValid() || !IsValidRect(desc.rect) || !IsFinite(desc.input.pointerPosition) ||
+    if (!desc.id.IsValid() || !dgui::IsFiniteRect(desc.rect) || desc.rect.max.x < desc.rect.min.x ||
+        desc.rect.max.y < desc.rect.min.y || !IsFinite(desc.input.pointerPosition) ||
         !std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Empty workspace surface requires valid identity and geometry",

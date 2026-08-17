@@ -42,11 +42,7 @@ namespace {
 
     const auto& tokens = *desc.theme->Current();
     EditorProductResolvedStyle style{
-        .disabledAlpha = tokens.disabledAlpha,
-        .modalDimOpacity = tokens.modalDimOpacity,
         .scale = desc.scale,
-        .themeRevision = desc.theme->Revision(),
-        .dpiGeneration = desc.dpiGeneration,
         .styleGeneration = styleGeneration,
     };
     for (std::size_t index = 0; index < tokens.colors.size(); ++index) {

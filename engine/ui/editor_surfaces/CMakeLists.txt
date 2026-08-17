@@ -18,10 +18,7 @@ add_library(duct_editor_surfaces STATIC
     editor_asset_browser_surface.cpp
     editor_work_tray_layout.h
     editor_work_tray_layout.cpp
-    editor_work_tray_surface.h
-    editor_work_tray_surface.cpp
-    editor_work_tray_region_surface.h
-    editor_work_tray_region_surface.cpp
+    editor_work_tray_style.h
     editor_console_surface.h
     editor_console_surface.cpp
     editor_output_log_surface.h
@@ -39,16 +36,8 @@ add_library(duct_editor_surfaces STATIC
     editor_scene_viewport_surface.cpp
     editor_scene_viewport_pane_surface.h
     editor_scene_viewport_pane_surface.cpp
-    editor_scene_workspace_surface.h
-    editor_scene_workspace_surface.cpp
     editor_status_bar_surface.h
     editor_status_bar_surface.cpp
-    editor_workspace_layout.h
-    editor_workspace_layout.cpp
-    editor_workspace_shell_surface.h
-    editor_workspace_shell_surface.cpp
-    editor_workspace_surface.h
-    editor_workspace_surface.cpp
     editor_workspace_host_surface.h
     editor_workspace_host_surface.cpp
     editor_workspace_empty_surface.h

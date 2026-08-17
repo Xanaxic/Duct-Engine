@@ -4,7 +4,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
-#include "engine/ui/editor_surfaces/editor_work_tray_surface.h"
+#include "engine/ui/editor_surfaces/editor_work_tray_style.h"
 
 #include <span>
 #include <string>

@@ -7,6 +7,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_scrollbar.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
@@ -161,19 +162,6 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
     }
     return Result<std::size_t>::Ok(
         static_cast<std::size_t>(std::distance(model.folders.begin(), found)));
-}
-
-[[nodiscard]] auto DrawRecessedDivider(DrawContext& context, float x, float y0, float y1)
-    -> Result<void> {
-    constexpr std::array kSrgbProfile{-2, -8, 6, 2};
-    for (std::size_t index = 0; index < kSrgbProfile.size(); ++index) {
-        const float bandX = std::floor(x) + static_cast<float>(index) - 1.0F;
-        const auto tone =
-            dgui::MakeSrgbDeltaOverlay(context.desc.style.raised, kSrgbProfile[index]);
-        DUCT_TRY(
-            Fill(context, {bandX, std::floor(y0), 1.0F, std::ceil(y1) - std::floor(y0)}, tone));
-    }
-    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto ValidateUtilityAction(editor_widgets::DuctActionSemantics semantics,
@@ -415,8 +403,12 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
             EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::None});
     }
     x += Scaled(context, controls.compact ? 36.0F : 77.0F);
-    DUCT_TRY(DrawRecessedDivider(context, x, y + Scaled(context, 3.0F),
-                                 y + buttonHeight - Scaled(context, 3.0F)));
+    DUCT_TRY(editor_widgets::DrawDuctCompactDivider(
+        context.canvas, {.orientation = editor_widgets::DuctCompactDividerOrientation::Vertical,
+                         .position = x,
+                         .start = y + Scaled(context, 3.0F),
+                         .end = y + buttonHeight - Scaled(context, 3.0F),
+                         .baseColor = context.desc.style.raised}));
     x += Scaled(context, 8.0F);
 
     DUCT_TRY_ASSIGN(auto back,

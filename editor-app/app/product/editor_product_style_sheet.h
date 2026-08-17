@@ -24,11 +24,7 @@ struct EditorProductResolvedStyle {
     std::array<dgui::DguiColor, ui_theme::kUiColorRoleCount> colors{};
     std::array<float, ui_theme::kUiMetricRoleCount> metrics{};
     EditorProductTypography typography{};
-    float disabledAlpha = 0.5F;
-    float modalDimOpacity = 0.68F;
     ui_runtime::UiScaleEnvironment scale{};
-    std::uint64_t themeRevision = 0;
-    std::uint64_t dpiGeneration = 0;
     std::uint64_t styleGeneration = 0;
 
     [[nodiscard]] auto Color(ui_theme::UiColorRole role) const -> Result<dgui::DguiColor>;

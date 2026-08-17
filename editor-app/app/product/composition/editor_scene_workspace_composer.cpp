@@ -5,6 +5,7 @@
 #include "engine/platform/window.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
 
 #include <algorithm>
@@ -20,10 +21,6 @@ namespace {
 
 template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
-[[nodiscard]] auto HasArea(const dgui::DguiRect& rect) noexcept -> bool {
-    return rect.Width() > 0.0F && rect.Height() > 0.0F;
 }
 
 [[nodiscard]] constexpr auto OwnsPaneContentScrolling(EditorPaneKind kind) noexcept -> bool {
@@ -255,7 +252,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 [[nodiscard]] auto ComposeRegion(EditorDockRegion region, const dgui::DguiRect& rect,
                                  const EditorSceneWorkspaceCompositionDesc& desc,
                                  EditorSceneWorkspaceCompositionResult& result) -> Result<void> {
-    if (!HasArea(rect)) {
+    if (!dgui::IsFiniteNonEmptyRect(rect)) {
         return Result<void>::Ok();
     }
     DUCT_TRY_ASSIGN(const auto hostId, desc.docking->Host(region));
@@ -494,7 +491,7 @@ auto ComposeEditorSceneWorkspace(const EditorSceneWorkspaceCompositionDesc& desc
         DUCT_TRY(drawUtilitySplitter(desc.style.splitterActive, 2.0F * desc.uiScale));
         break;
     }
-    if (HasArea(layout.toolRail)) {
+    if (dgui::IsFiniteNonEmptyRect(layout.toolRail)) {
         DUCT_TRY_ASSIGN(auto foreground,
                         dgui::DguiCanvas::Create(*desc.frame, dgui::DguiCanvasLayer::Foreground));
         DUCT_TRY_ASSIGN(

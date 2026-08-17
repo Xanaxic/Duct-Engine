@@ -3,7 +3,6 @@
 #include "engine/ui/editor_surfaces/editor_console_surface.h"
 #include "engine/ui/editor_surfaces/editor_output_log_surface.h"
 #include "engine/ui/editor_surfaces/editor_work_tray_layout.h"
-#include "engine/ui/editor_surfaces/editor_work_tray_surface.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
@@ -13,7 +12,6 @@
 
 #include <array>
 #include <cstddef>
-#include <limits>
 #include <utility>
 #include <variant>
 
@@ -197,56 +195,6 @@ struct OutputLogFixture {
     return nullptr;
 }
 
-TEST(EditorWorkTrayLayout, ComputesOneDrawerGeometryForShellAndViewportOcclusion) {
-    auto layout = ComputeEditorWorkTrayLayout({
-        .viewport = {.min = {.x = 300.0F, .y = 100.0F}, .max = {.x = 2100.0F, .y = 900.0F}},
-        .strip = {.min = {.x = 300.0F, .y = 904.0F}, .max = {.x = 2100.0F, .y = 933.0F}},
-        .preferredDrawerHeight = 300.0F,
-    });
-
-    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
-    EXPECT_TRUE(layout.Unwrap().open);
-    EXPECT_FLOAT_EQ(layout.Unwrap().drawerHeight, 300.0F);
-    EXPECT_FLOAT_EQ(layout.Unwrap().drawer.min.y, 633.0F);
-    EXPECT_FLOAT_EQ(layout.Unwrap().header.max.y, 662.0F);
-    EXPECT_FLOAT_EQ(layout.Unwrap().content.min.y, 662.0F);
-    EXPECT_FLOAT_EQ(layout.Unwrap().content.max.y, 933.0F);
-    EXPECT_FLOAT_EQ(layout.Unwrap().resizeHandle.min.y, 630.0F);
-}
-
-TEST(EditorWorkTrayLayout, ClampsDrawerAndKeepsClosedStripIndependent) {
-    constexpr duct::dgui::DguiRect kViewport{.min = {.x = 10.0F, .y = 20.0F},
-                                             .max = {.x = 1010.0F, .y = 620.0F}};
-    constexpr duct::dgui::DguiRect kStrip{.min = {.x = 10.0F, .y = 624.0F},
-                                          .max = {.x = 1010.0F, .y = 653.0F}};
-    auto minimum = ComputeEditorWorkTrayLayout(
-        {.viewport = kViewport, .strip = kStrip, .preferredDrawerHeight = 1.0F});
-    auto maximum = ComputeEditorWorkTrayLayout(
-        {.viewport = kViewport, .strip = kStrip, .preferredDrawerHeight = 900.0F});
-    auto closed = ComputeEditorWorkTrayLayout(
-        {.viewport = kViewport, .strip = kStrip, .preferredDrawerHeight = 300.0F, .open = false});
-
-    ASSERT_TRUE(minimum.IsOk());
-    ASSERT_TRUE(maximum.IsOk());
-    ASSERT_TRUE(closed.IsOk());
-    EXPECT_FLOAT_EQ(minimum.Unwrap().drawerHeight, 220.0F);
-    EXPECT_FLOAT_EQ(maximum.Unwrap().drawerHeight, 504.0F);
-    EXPECT_FALSE(closed.Unwrap().open);
-    EXPECT_FLOAT_EQ(closed.Unwrap().drawerHeight, 0.0F);
-    EXPECT_FLOAT_EQ(closed.Unwrap().strip.Width(), kStrip.Width());
-}
-
-TEST(EditorWorkTrayLayout, RejectsAStripThatOverlapsTheViewport) {
-    EXPECT_TRUE(
-        ComputeEditorWorkTrayLayout(
-            {
-                .viewport = {.min = {.x = 10.0F, .y = 20.0F}, .max = {.x = 1010.0F, .y = 620.0F}},
-                .strip = {.min = {.x = 10.0F, .y = 619.0F}, .max = {.x = 1010.0F, .y = 648.0F}},
-                .preferredDrawerHeight = 300.0F,
-            })
-            .IsErr());
-}
-
 TEST(EditorWorkTrayLayout, ReservesANonOverlayGutterOnlyForOverflow) {
     auto fitting = ComputeEditorWorkTrayScrollMetrics(180.0F, 180.0F, 1.25F);
     auto overflowing = ComputeEditorWorkTrayScrollMetrics(180.0F, 224.0F, 1.25F);
@@ -259,15 +207,6 @@ TEST(EditorWorkTrayLayout, ReservesANonOverlayGutterOnlyForOverflow) {
     EXPECT_FLOAT_EQ(overflowing.Unwrap().gutterWidth, 13.75F);
     EXPECT_FLOAT_EQ(overflowing.Unwrap().maximumOffset, 44.0F);
     EXPECT_TRUE(ComputeEditorWorkTrayScrollMetrics(0.0F, 10.0F, 1.0F).IsErr());
-}
-
-TEST(EditorWorkTrayContract, RejectsInvalidTabAndDrawerHeight) {
-    EXPECT_TRUE(ValidateEditorWorkTrayModel({}).IsOk());
-    EXPECT_TRUE(
-        ValidateEditorWorkTrayModel({.activeTab = static_cast<EditorWorkTrayTab>(255)}).IsErr());
-    EXPECT_TRUE(ValidateEditorWorkTrayModel(
-                    {.preferredDrawerHeight = std::numeric_limits<float>::quiet_NaN()})
-                    .IsErr());
 }
 
 TEST(EditorConsoleContract, RequiresStableUniqueContextsAndTranscriptEntries) {

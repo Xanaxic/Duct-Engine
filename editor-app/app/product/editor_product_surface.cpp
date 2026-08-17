@@ -36,6 +36,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_services.h"
@@ -179,10 +180,6 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
                         std::uint8_t alpha = 255) noexcept -> dgui::DguiColor {
     return dgui::PackColor(
         ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
-}
-
-[[nodiscard]] auto HasArea(const dgui::DguiRect& rect) noexcept -> bool {
-    return rect.Width() > 0.0F && rect.Height() > 0.0F;
 }
 
 [[nodiscard]] auto BuildProductPalette(const EditorProductResolvedStyle& style)
@@ -473,7 +470,7 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 
 void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHitTestRegion region,
                   const dgui::DguiRect& rect) {
-    if (HasArea(rect)) {
+    if (dgui::IsFiniteNonEmptyRect(rect)) {
         provider.regions.push_back({.region = region, .rect = ToChromeRect(rect)});
     }
 }
@@ -648,7 +645,7 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
                                    std::string_view reason,
                                    const EditorProductTypography& typography,
                                    const ProductPalette& palette, float uiScale) -> Result<void> {
-    if (!HasArea(rect)) {
+    if (!dgui::IsFiniteNonEmptyRect(rect)) {
         return Result<void>::Ok();
     }
     return DrawEditorUnavailableSurface(
@@ -686,7 +683,7 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
                                  EditorWorkspacePage activePage,
                                  const EditorProductTypography& typography,
                                  const ProductPalette& palette, float uiScale) -> Result<void> {
-    if (!HasArea(rect)) {
+    if (!dgui::IsFiniteNonEmptyRect(rect)) {
         return Result<void>::Ok();
     }
     const std::string selected =
@@ -999,7 +996,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
     next.mainMenuIntents = std::move(mainMenu.intents);
     next.mainMenuPage = impl_->state.activePage;
 
-    if (HasArea(layout.globalToolbar)) {
+    if (dgui::IsFiniteNonEmptyRect(layout.globalToolbar)) {
         DUCT_TRY_ASSIGN(
             auto global,
             DrawEditorGlobalToolbar(
@@ -1029,13 +1026,13 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                  .interactionEnabled = desc.interactionEnabled}));
         next.globalIntents = std::move(global.intents);
     }
-    if (HasArea(layout.workspaceBackground)) {
+    if (dgui::IsFiniteNonEmptyRect(layout.workspaceBackground)) {
         DUCT_TRY(canvas.AddRectFilled(layout.workspaceBackground.min,
                                       layout.workspaceBackground.max, palette.canvas));
     }
 
     if (impl_->state.activePage == EditorWorkspacePage::Scene) {
-        if (HasArea(layout.contextToolbar)) {
+        if (dgui::IsFiniteNonEmptyRect(layout.contextToolbar)) {
             DUCT_TRY_ASSIGN(auto context,
                             DrawEditorSceneContextToolbar(
                                 canvas, desc.dguiFrame->Context(),

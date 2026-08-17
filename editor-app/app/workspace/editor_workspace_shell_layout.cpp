@@ -36,10 +36,6 @@ namespace {
     return {.min = point, .max = point};
 }
 
-[[nodiscard]] auto HasArea(const dgui::DguiRect& rect) noexcept -> bool {
-    return rect.Width() > 0.0F && rect.Height() > 0.0F;
-}
-
 [[nodiscard]] auto Contains(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.min.x && point.x <= rect.max.x && point.y >= rect.min.y &&
            point.y <= rect.max.y;
@@ -151,19 +147,21 @@ auto ResolveEditorWorkspaceShellSplitterPresentation(
         return EditorWorkspaceShellSplitterPresentation::None;
     }
     if (interaction.activeSplitter == EditorWorkspaceShellSplitter::Panels) {
-        return HasArea(layout.panelSplitter)
+        return dgui::IsFiniteNonEmptyRect(layout.panelSplitter)
                    ? EditorWorkspaceShellSplitterPresentation::PanelsActive
                    : EditorWorkspaceShellSplitterPresentation::None;
     }
     if (interaction.activeSplitter == EditorWorkspaceShellSplitter::Utilities) {
-        return HasArea(layout.utilitySplitter)
+        return dgui::IsFiniteNonEmptyRect(layout.utilitySplitter)
                    ? EditorWorkspaceShellSplitterPresentation::UtilitiesActive
                    : EditorWorkspaceShellSplitterPresentation::None;
     }
-    if (HasArea(layout.panelSplitter) && Contains(layout.panelSplitter, pointerPosition)) {
+    if (dgui::IsFiniteNonEmptyRect(layout.panelSplitter) &&
+        Contains(layout.panelSplitter, pointerPosition)) {
         return EditorWorkspaceShellSplitterPresentation::PanelsHovered;
     }
-    if (HasArea(layout.utilitySplitter) && Contains(layout.utilitySplitter, pointerPosition)) {
+    if (dgui::IsFiniteNonEmptyRect(layout.utilitySplitter) &&
+        Contains(layout.utilitySplitter, pointerPosition)) {
         return EditorWorkspaceShellSplitterPresentation::UtilitiesHovered;
     }
     return EditorWorkspaceShellSplitterPresentation::None;
