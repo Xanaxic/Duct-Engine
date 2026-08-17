@@ -35,6 +35,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/editor_widgets/duct_feedback.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
@@ -359,16 +360,6 @@ struct EditorRenderPath::Impl {
         const auto& theme = uiHost->UiRuntime().ThemeStore();
         DUCT_TRY_ASSIGN(auto canvasColor,
                         ui_theme::TryColor(theme, ui_theme::UiColorRole::SurfaceCanvas));
-        DUCT_TRY_ASSIGN(auto bannerColor,
-                        ui_theme::TryColor(theme, ui_theme::UiColorRole::SurfacePopup));
-        DUCT_TRY_ASSIGN(auto errorColor, ui_theme::TryColor(theme, ui_theme::UiColorRole::Error));
-        DUCT_TRY_ASSIGN(auto textColor,
-                        ui_theme::TryColor(theme, ui_theme::UiColorRole::TextPrimary));
-        DUCT_TRY_ASSIGN(auto secondaryColor,
-                        ui_theme::TryColor(theme, ui_theme::UiColorRole::TextSecondary));
-        DUCT_TRY_ASSIGN(auto heading, ui_theme::TryFont(theme, ui_theme::UiFontRole::Heading));
-        DUCT_TRY_ASSIGN(auto body, ui_theme::TryFont(theme, ui_theme::UiFontRole::Ui));
-
         DUCT_TRY_ASSIGN(auto root,
                         dgui::DguiWindowScope::Begin(
                             frame, {.stableId = "duct.editor.ui_frame_error",
@@ -397,19 +388,11 @@ struct EditorRenderPath::Impl {
             .max = {std::max(margin, width - margin),
                     std::max(top, std::min(height - margin, top + 190.0F))},
         };
-        DUCT_TRY(canvas.AddRectFilled(banner.min, banner.max, dgui::PackColor(bannerColor), 6.0F));
-        DUCT_TRY(canvas.AddRect(banner.min, banner.max, dgui::PackColor(errorColor), 6.0F, 1.0F));
-        DUCT_TRY(canvas.AddRectFilled(banner.min, {banner.min.x + 4.0F, banner.max.y},
-                                      dgui::PackColor(errorColor), 6.0F));
-        const float contentLeft = banner.min.x + 20.0F;
-        const float contentRight = std::max(contentLeft, banner.max.x - 20.0F);
-        DUCT_TRY(canvas.AddTextClipped(heading, {contentLeft, banner.min.y + 18.0F},
-                                       dgui::PackColor(textColor), "Editor UI frame recovered",
-                                       {contentLeft, banner.min.y}, {contentRight, banner.max.y}));
-        DUCT_TRY(canvas.AddTextClipped(body, {contentLeft, banner.min.y + 55.0F},
-                                       dgui::PackColor(secondaryColor), *pendingUiFrameErrorBanner,
-                                       {contentLeft, banner.min.y + 45.0F},
-                                       {contentRight, banner.max.y - 16.0F}));
+        DUCT_TRY(
+            editor_widgets::DuctFeedbackBanner(frame.Context(), canvas,
+                                               {.id = {.value = "editor.ui_frame_error.banner"},
+                                                .rect = banner,
+                                                .diagnostic = *pendingUiFrameErrorBanner}));
         return root.End();
     }
 

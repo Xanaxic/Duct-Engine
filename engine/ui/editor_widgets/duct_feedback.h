@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_id.h"
 
@@ -9,6 +10,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace duct::editor_widgets {
 
@@ -21,22 +23,12 @@ enum class DuctFeedbackKind {
 
 struct DuctFeedbackBannerDesc {
     dgui::DguiId id{};
-    DuctFeedbackKind kind = DuctFeedbackKind::Info;
-    const char* message = nullptr;
-    // Optional short badge text; defaults to the severity name instead of duplicating message.
-    const char* severityLabel = nullptr;
-    const DuctWidgetActionDesc* action = nullptr;
-    // Total grouped width, including the message row, severity badge, and optional action rail.
-    float width = 0.0F;
+    dgui::DguiRect rect{};
+    std::string_view diagnostic{};
 };
 
-struct DuctFeedbackBannerResult {
-    DuctWidgetActionId clickedActionId{};
-};
-
-[[nodiscard]] auto DuctFeedbackBanner(const dgui::DguiContext& context,
-                                      const DuctFeedbackBannerDesc& desc)
-    -> Result<DuctFeedbackBannerResult>;
+[[nodiscard]] auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                                      const DuctFeedbackBannerDesc& desc) -> Result<void>;
 
 struct DuctToastDesc {
     dgui::DguiId id{};

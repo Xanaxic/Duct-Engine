@@ -2,7 +2,7 @@
 
 > Status: active macro plan；**UL-0 已批准（2026-08-13）**
 > 立项日期：2026-08-13
-> 修订：2026-08-17（UL-11 Surface Migration B source-level evidence 完成；无新增代码迁移）
+> 修订：2026-08-17（UL-12 editor-app composition 收敛完成；自动化与人工验收通过）
 > 事实基线：`codex/editor-ui-preview@cdbd655b`
 > Batch 前缀：`UL`（UI Language）
 > 语言：中文
@@ -1043,6 +1043,22 @@ editor-app/app/render/editor_render_path.cpp
 ```
 
 领域 overlay / 诊断若没有标准 Banner recipe，先问要不要立条目，不要先发明。
+
+### UL-12 当前状态（2026-08-17，关闭）
+
+- 正式 `EditorProductSurface` 的 minimize / maximize-or-restore / close 已迁入既有
+  `DuctWindowChromeButton(MainWindow)` owner；产品层只保留 brand、菜单、document/project title、
+  native drag/hit-test 与窗口 action 映射。MainWindow recipe 保留迁移前的 20px 图标、静止透明底、
+  中性 hover 与 close danger hover，并显式接收产品级 interaction enabled 状态。
+- `EditorSceneWorkspaceComposer` 的 tab-group leading accessory 已由 dock runtime owner 绘制；Utilities
+  末端 chevron 是已盘点的 dock accessory / workspace collapse domain control，不是已有标准 Button、
+  Chrome 或 Banner 的重复实现，本批不强迁。
+- 用户已批准登记 Editor UI 帧恢复诊断 Banner。`DuctFeedbackBanner` 已改为 §2.1 canvas-rect owner，
+  保留原有 `SurfacePopup`、Error border/rail、固定标题与裁剪诊断正文；
+  `EditorRenderPath::DrawUiFrameErrorPresentation` 只保留恢复背景、显示时机、rect 与清除生命周期。
+- `duct_editor` 与 `duct_test_editor_widgets` 构建通过；editor_widgets/editor_surfaces 定向 223 tests
+  通过，UI architecture gate 通过。正式 Editor 主窗口 Chrome 的静止、hover、关闭 danger hover、
+  最大化/还原图标与窗口动作已于 2026-08-17 通过用户人工像素验收；UL-12 关闭。
 
 ---
 

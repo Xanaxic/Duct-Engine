@@ -2,6 +2,7 @@
 
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_feedback.h"
 #include "engine/ui/editor_widgets/duct_project_widgets.h"
 #include "engine/ui/editor_widgets/duct_status_pill.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
@@ -381,6 +382,38 @@ TEST(DuctWindowChromeButton, RejectsInvalidCanvasContractBeforeDrawing) {
         inactiveContext, inactiveCanvas, returnAllInProjectManager);
     ASSERT_TRUE(returnAllResult.IsErr());
     EXPECT_EQ(returnAllResult.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DuctFeedbackBanner, RejectsInvalidCanvasContractBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+    duct::editor_widgets::DuctFeedbackBannerDesc desc{
+        .id = {.value = "test.feedback_banner"},
+        .rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 310.0F, .y = 200.0F}},
+        .diagnostic = "test diagnostic",
+    };
+
+    auto missingId = desc;
+    missingId.id = {};
+    auto missingIdResult =
+        duct::editor_widgets::DuctFeedbackBanner(inactiveContext, inactiveCanvas, missingId);
+    ASSERT_TRUE(missingIdResult.IsErr());
+    EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto emptyRect = desc;
+    emptyRect.rect.max = emptyRect.rect.min;
+    auto emptyRectResult =
+        duct::editor_widgets::DuctFeedbackBanner(inactiveContext, inactiveCanvas, emptyRect);
+    ASSERT_TRUE(emptyRectResult.IsErr());
+    EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto missingDiagnostic = desc;
+    missingDiagnostic.diagnostic = {};
+    auto missingDiagnosticResult = duct::editor_widgets::DuctFeedbackBanner(
+        inactiveContext, inactiveCanvas, missingDiagnostic);
+    ASSERT_TRUE(missingDiagnosticResult.IsErr());
+    EXPECT_EQ(missingDiagnosticResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 [[nodiscard]] auto MakeDialogButtonDesc() -> duct::editor_widgets::DuctButtonDesc {

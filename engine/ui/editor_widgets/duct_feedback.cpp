@@ -1,10 +1,13 @@
 #include "engine/ui/editor_widgets/duct_feedback.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_dialog_button_row.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
 #include <array>
@@ -25,64 +28,6 @@ namespace {
     }
     return Result<void>::Err(ErrorCode::InvalidData, "DuctFeedback kind is invalid",
                              duct::ErrorSubsystem::Editor);
-}
-
-[[nodiscard]] auto ToStatusKind(DuctFeedbackKind kind) noexcept -> dgui::DguiStatusKind {
-    switch (kind) {
-    case DuctFeedbackKind::Warning:
-        return dgui::DguiStatusKind::Warning;
-    case DuctFeedbackKind::Error:
-        return dgui::DguiStatusKind::Error;
-    case DuctFeedbackKind::Success:
-        return dgui::DguiStatusKind::Success;
-    case DuctFeedbackKind::Info:
-        break;
-    }
-    return dgui::DguiStatusKind::Neutral;
-}
-
-[[nodiscard]] auto DefaultSeverityLabel(DuctFeedbackKind kind) noexcept -> const char* {
-    switch (kind) {
-    case DuctFeedbackKind::Warning:
-        return "Warning";
-    case DuctFeedbackKind::Error:
-        return "Error";
-    case DuctFeedbackKind::Success:
-        return "Success";
-    case DuctFeedbackKind::Info:
-        break;
-    }
-    return "Info";
-}
-
-[[nodiscard]] auto FeedbackRailWidth(const dgui::DguiContext& context, const char* severityLabel,
-                                     const DuctWidgetActionDesc* action) -> Result<float> {
-    const float sameLineSpacing = context.Style().metrics.gapSm;
-    float width = 0.0F;
-    std::size_t itemCount = 0;
-
-    auto addItem = [&](float itemWidth) {
-        if (itemCount > 0) {
-            width += sameLineSpacing;
-        }
-        width += itemWidth;
-        ++itemCount;
-    };
-
-    auto badgeWidth = detail::MeasureStatusBadgeWidth(context, severityLabel);
-    if (badgeWidth.IsErr()) {
-        return Result<float>::Err(std::move(badgeWidth).TakeError());
-    }
-    addItem(badgeWidth.Unwrap());
-    if (action != nullptr) {
-        auto actionWidth = detail::MeasureActionButtonWidth(context, *action);
-        if (actionWidth.IsErr()) {
-            return Result<float>::Err(std::move(actionWidth).TakeError());
-        }
-        addItem(actionWidth.Unwrap());
-    }
-
-    return Result<float>::Ok(itemCount > 0 ? width + sameLineSpacing : 0.0F);
 }
 
 [[nodiscard]] auto
@@ -149,109 +94,61 @@ DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc
 
 } // namespace
 
-auto DuctFeedbackBanner(const dgui::DguiContext& context, const DuctFeedbackBannerDesc& desc)
-    -> Result<DuctFeedbackBannerResult> {
+auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                        const DuctFeedbackBannerDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<DuctFeedbackBannerResult>::Err(ErrorCode::InvalidData,
-                                                     "DuctFeedbackBanner requires a stable DGUI id",
-                                                     duct::ErrorSubsystem::Editor);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctFeedbackBanner requires a stable DGUI id",
+                                 duct::ErrorSubsystem::Editor);
     }
-    auto kind = ValidateFeedbackKind(desc.kind);
-    if (kind.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(kind).TakeError());
+    if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctFeedbackBanner requires finite non-empty geometry",
+                                 duct::ErrorSubsystem::Editor);
     }
-    auto message = detail::ValidateStableLabel(desc.message, "DuctFeedbackBanner");
-    if (message.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(message).TakeError());
+    if (desc.diagnostic.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctFeedbackBanner requires a diagnostic",
+                                 duct::ErrorSubsystem::Editor);
     }
-    const char* severityLabel =
-        desc.severityLabel != nullptr ? desc.severityLabel : DefaultSeverityLabel(desc.kind);
-    auto severity = detail::ValidateStableLabel(severityLabel, "DuctFeedbackBanner severity");
-    if (severity.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(severity).TakeError());
+    DUCT_TRY(detail::ValidateContext(context, "DuctFeedbackBanner"));
+    if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DuctFeedbackBanner canvas belongs to another frame",
+                                 duct::ErrorSubsystem::Editor);
     }
-    auto size = detail::ValidateNonNegativeSize(desc.width, "DuctFeedbackBanner");
-    if (size.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(size).TakeError());
-    }
-    if (desc.action != nullptr) {
-        auto action = detail::ValidateAction(context, *desc.action, "DuctFeedbackBanner");
-        if (action.IsErr()) {
-            return Result<DuctFeedbackBannerResult>::Err(std::move(action).TakeError());
-        }
+    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctFeedbackBanner requires an active theme",
+                                 duct::ErrorSubsystem::Editor);
     }
 
-    auto validContext = detail::ValidateContext(context, "DuctFeedbackBanner");
-    if (validContext.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(validContext).TakeError());
-    }
-    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
-    if (idScope.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(idScope).TakeError());
-    }
-    auto scope = std::move(idScope).Unwrap();
-    auto content = dgui::ContentRegionAvailable(context);
-    if (content.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(content).TakeError());
-    }
-    const float baseWidth = desc.width > 0.0F ? desc.width : std::max(1.0F, content.Unwrap().x);
-    auto railWidth = FeedbackRailWidth(context, severityLabel, desc.action);
-    if (railWidth.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(railWidth).TakeError());
-    }
-    const float rowWidth = std::max(1.0F, baseWidth - railWidth.Unwrap());
+    const auto& theme = *context.Ui()->theme;
+    DUCT_TRY_ASSIGN(auto background,
+                    ui_theme::TryColor(theme, ui_theme::UiColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto error, ui_theme::TryColor(theme, ui_theme::UiColorRole::Error));
+    DUCT_TRY_ASSIGN(auto primary, ui_theme::TryColor(theme, ui_theme::UiColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto secondary,
+                    ui_theme::TryColor(theme, ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto heading, ui_theme::TryFont(theme, ui_theme::UiFontRole::Heading));
+    DUCT_TRY_ASSIGN(auto body, ui_theme::TryFont(theme, ui_theme::UiFontRole::Ui));
+    DUCT_TRY_ASSIGN(auto scope, dgui::DguiIdScope::Begin(context, desc.id));
 
-    auto groupResult = dgui::DguiGroupScope::Begin(context);
-    if (groupResult.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(groupResult).TakeError());
-    }
-    auto group = std::move(groupResult).Unwrap();
-    auto row = dgui::DenseRow(context, dgui::DguiDenseRowDesc{
-                                           .id = dgui::DguiId{.value = "row"},
-                                           .label = desc.message,
-                                           .status = " ",
-                                           .width = rowWidth,
-                                       });
-    if (row.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(row).TakeError());
-    }
-    auto sameLine = dgui::NextInlineItem(context);
-    if (sameLine.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(sameLine).TakeError());
-    }
-    auto badge = dgui::StatusBadge(context, dgui::DguiStatusBadgeDesc{
-                                                .label = severityLabel,
-                                                .kind = ToStatusKind(desc.kind),
-                                            });
-    if (badge.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(badge).TakeError());
-    }
-
-    DuctWidgetActionId clicked{};
-    if (desc.action != nullptr) {
-        auto actionSameLine = dgui::NextInlineItem(context);
-        if (actionSameLine.IsErr()) {
-            return Result<DuctFeedbackBannerResult>::Err(std::move(actionSameLine).TakeError());
-        }
-        auto action = detail::DrawActionButton(context, *desc.action, "DuctFeedbackBanner");
-        if (action.IsErr()) {
-            return Result<DuctFeedbackBannerResult>::Err(std::move(action).TakeError());
-        }
-        if (action.Unwrap()) {
-            clicked = desc.action->actionId;
-        }
-    }
-
-    auto endGroup = group.End();
-    if (endGroup.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(endGroup).TakeError());
-    }
-    auto endScope = scope.End();
-    if (endScope.IsErr()) {
-        return Result<DuctFeedbackBannerResult>::Err(std::move(endScope).TakeError());
-    }
-    return Result<DuctFeedbackBannerResult>::Ok(
-        DuctFeedbackBannerResult{.clickedActionId = clicked});
+    constexpr float kRadius = 6.0F;
+    DUCT_TRY(
+        canvas.AddRectFilled(desc.rect.min, desc.rect.max, dgui::PackColor(background), kRadius));
+    DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, dgui::PackColor(error), kRadius, 1.0F));
+    DUCT_TRY(canvas.AddRectFilled(desc.rect.min, {desc.rect.min.x + 4.0F, desc.rect.max.y},
+                                  dgui::PackColor(error), kRadius));
+    const float contentLeft = desc.rect.min.x + 20.0F;
+    const float contentRight = std::max(contentLeft, desc.rect.max.x - 20.0F);
+    DUCT_TRY(canvas.AddTextClipped(heading, {contentLeft, desc.rect.min.y + 18.0F},
+                                   dgui::PackColor(primary), "Editor UI frame recovered",
+                                   {contentLeft, desc.rect.min.y},
+                                   {contentRight, desc.rect.max.y}));
+    DUCT_TRY(canvas.AddTextClipped(
+        body, {contentLeft, desc.rect.min.y + 55.0F}, dgui::PackColor(secondary), desc.diagnostic,
+        {contentLeft, desc.rect.min.y + 45.0F}, {contentRight, desc.rect.max.y - 16.0F}));
+    return scope.End();
 }
 
 auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& desc)

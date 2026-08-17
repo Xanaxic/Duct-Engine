@@ -302,6 +302,19 @@ Project Manager operation feedback 模态保留现有视觉，本条目只裁定
 - 带 `Reset Recent List` recovery 的 feedback 在进入确认流程时也必须先结束当前 feedback 模态，
   不能让 feedback 在下一帧覆盖确认模态。
 
+## Editor UI 帧恢复诊断 Banner
+
+当正式 Editor 的一帧 UI 语义绘制失败、render transaction 已恢复并准备显示诊断时，使用唯一的
+`DuctFeedbackBanner` canvas recipe：
+
+- 产品层决定 Banner 何时显示、占据哪个显式矩形、诊断正文是什么，以及成功 present 后何时清除；
+- Banner 使用 `SurfacePopup` 底、`Error` 1px 边框、左侧 4px error rail 和 6px 圆角；
+- 标题固定为 `Editor UI frame recovered`，使用 Heading 字体与 Primary 文字；诊断正文使用 UI
+  字体与 Secondary 文字，并裁剪在显式内容区域内；
+- 本条目是纯显示的恢复诊断，不提供 badge、action、dismiss、toast stack 或通用通知生命周期；
+- 全窗口恢复背景仍由 `EditorRenderPath` 组合。产品层不得重复绘制 Banner 内部底板、边框、rail、
+  标题或正文。
+
 ## Project Manager 主内容工作区底板
 
 Project Manager 的主内容工作区使用一整面连续的 `SurfaceToolbar` 中性底板，与项目工具栏的

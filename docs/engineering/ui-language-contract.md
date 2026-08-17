@@ -139,7 +139,7 @@ canvas + rect；ImGui-layout 调用方先得到明确 rect 再调，不另开第
 | `DuctButton` | canvas-rect §2.1；按目录区域 kind 分皮。生产消费者：PM / Asset / Console·Output / Workspace Empty / modal close | 已改形状并接上消费者。cursor `DuctTextButton` / `DuctIconButton` / `DuctToolButton` 已删除。`dgui::Button` 只服务 ImGui-layout recipe |
 | `dgui::SearchBox` | `ImGui::InputTextWithHint`；产品 Search 走 `DuctSearchField`。生产调用 = 0（仅 dgui 单测） | 不是 `DuctSearchField` owner。UL-13 删除 |
 | `DuctToolbar` / `DuctToolbarItem` | canvas-rect §2.1；生产消费者：Asset、Console/Output、Global/Context | Toolbar chrome、标准工具项和 Context segmented group 已迁；Debug Configuration / Settings / workspace Tab / Command Menu 保持各自家族 |
-| `DuctFeedbackBanner` | 生产调用 = 0 | 本计划不提前强化。需要 Banner 家族时再立卡；否则 UL-13 删除 |
+| `DuctFeedbackBanner` | canvas-rect §2.1；正式 `EditorRenderPath` 消费 | UL-12 经用户批准登记为 Editor UI 帧恢复诊断 Banner；只拥有纯显示的恢复诊断内部视觉，不扩展为通用通知系统 |
 | `DuctTabBarItemId`（`uint32_t`） | 已删除 | UL-5 已迁到 `DguiId` 并删除；禁止再引入 |
 
 “合同点名了这个类型” ≠ “当前函数签名可以直接拿去迁 Hierarchy”。

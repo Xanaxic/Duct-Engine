@@ -93,12 +93,12 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | editor_widgets | [DuctWindowChromeButton](../../../engine/ui/editor_widgets/duct_window_chrome.cpp#L157) / [DuctWindowChrome](../../../engine/ui/editor_widgets/duct_window_chrome.cpp#L231) / [按钮条](../../../engine/ui/editor_widgets/duct_window_chrome.cpp#L118) | 窄 canvas control recipe；按 ProjectManager / MainWindow / SecondaryWindow 保留各自 rest、hover、divider、icon/text 语义；主窗口 minimize / maximize / close | token | 返回窗口 action | §2.1 显式 `DguiRect`；PM / 主 Chrome 消费；产品 title/drag/behavior 不下沉 |
+| 定义 | editor_widgets | [DuctWindowChromeButton](../../../engine/ui/editor_widgets/duct_window_chrome.cpp) / [DuctWindowChrome](../../../engine/ui/editor_widgets/duct_window_chrome.cpp) / [按钮条](../../../engine/ui/editor_widgets/duct_window_chrome.cpp) | 窄 canvas control recipe；按 ProjectManager / MainWindow / SecondaryWindow 保留各自 rest、hover、divider、icon/text 语义；主窗口 minimize / maximize / close | token | 返回窗口 action；支持产品级 interaction disabled | §2.1 显式 `DguiRect`；PM / 主 Chrome 消费；产品 title/drag/behavior 不下沉 |
 | 调用 | Project Manager | [主窗口按钮条](../../../editor-app/app/manager/project_manager_surface_route.cpp#L465) | 复用 DuctWindowChromeButtonStrip | token | 路由到平台窗口动作 | PM 自身 logo/title 仍由 surface 绘制 |
 | 定义 | editor_widgets | [DuctSecondaryWindowChrome](../../../engine/ui/editor_widgets/duct_secondary_window_chrome.cpp#L106) | 辅助 workspace/tool window 标题、Return All、min/max/close；绘制 API 使用 `DguiContext + DguiCanvas + Desc` | token | 返回辅助窗口 action | workspace 与 tool 两种 kind；布局 owner 仍是 `BuildDuctSecondaryWindowChromeLayout` |
 | 调用 | Editor | [辅助窗口动作路由](../../../editor-app/app/workspace/editor_window_host_runtime.cpp#L183) | 消费 secondary chrome hit rect/action | 不绘色 | 最小化、最大化、返回、关闭 | 产品窗口 runtime |
-| 定义 | Editor 主 chrome | [DrawProductChrome](../../../editor-app/app/product/editor_product_surface.cpp#L952) | 产品 surface 内联绘制 min/max/close | token + 内联透明度/白 tint | 返回 ProductWindowAction | 与 DuctWindowChrome 并行 |
-| 调用 | Editor 产品 | [ProductChrome call](../../../editor-app/app/product/editor_product_surface.cpp#L1695) | 主窗口顶部 chrome | token + 内联透明度/白 tint | 消费 ProductWindowAction | 产品 draw path |
+| 调用 | Editor 主 chrome | [DrawProductChrome](../../../editor-app/app/product/editor_product_surface.cpp) | 产品 surface 组合 brand/menu/document/project，并调用 `DuctWindowChromeButton(MainWindow)` 绘制 min/max/close | token | shared button 返回 pressed，产品映射为 `ProductWindowAction` | 产品继续拥有 title/drag/window behavior，不再并行实现窗口按钮 |
+| 调用 | Editor 产品 | [ProductChrome call](../../../editor-app/app/product/editor_product_surface.cpp) | 主窗口顶部 chrome | token | 消费 ProductWindowAction | 产品 draw path |
 | 定义/调用 | editor_widgets / Project Manager modal | [DuctStructuredModal header close](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L173) | 小型安静 X 图标，静止无常驻皮肤，hover 中性提亮 | token | Utility + Normal；返回关闭 intent，由 PM 五个 modal 处理关闭事务 | 不属于窗口 chrome |
 | 定义 | dgui dock | [native dock tab close geometry](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L119) | 读取 ImGui dock tab 原生 close/button 几何 | native mapping | 提供 tab chrome 几何 | runtime 局部 helper |
 | 调用 | dgui dock | [BeginPane](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L967) | ImGui dock tab 原生 close/button 区，附加自绘 tab icon | token / native mapping | 关闭 pane、tab press | 产品 BeginPane 调用另见 [1333](../../../editor-app/app/product/editor_product_surface.cpp#L1333) |
@@ -274,8 +274,8 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | editor_widgets | [DuctFeedbackBanner](../../../engine/ui/editor_widgets/duct_feedback.cpp#L164) / [DuctToastStack](../../../engine/ui/editor_widgets/duct_feedback.cpp#L269) | severity rail/badge/message/action；toast stack | token | banner 可操作；toast 纯显示 | 生产范围无直接 product 调用 |
-| 调用 | Editor render path | [UI frame recovered banner](../../../editor-app/app/render/editor_render_path.cpp#L343) | 全宽错误横幅、红色 rail、标题和错误文本 | token | 纯显示，下一帧保留 | UI 帧错误恢复反馈 |
+| 定义 | editor_widgets | [DuctFeedbackBanner](../../../engine/ui/editor_widgets/duct_feedback.cpp) / [DuctToastStack](../../../engine/ui/editor_widgets/duct_feedback.cpp) | Banner 是 §2.1 canvas-rect 的 UI 帧恢复诊断 recipe；toast stack 保留 cursor card stack | token | Banner 纯显示；toast 纯显示 | Banner 不扩展 badge/action/dismiss 或通用通知生命周期 |
+| 调用 | Editor render path | [UI frame recovered banner](../../../editor-app/app/render/editor_render_path.cpp) | 全窗口恢复背景内组合 `DuctFeedbackBanner` | token | 纯显示，成功 present 后清除 | render path 决定显示时机、rect 与诊断，不再手绘 Banner 内部视觉 |
 | 调用 | Project Manager | [feedback modal](../../../engine/ui/editor_surfaces/project_manager_surface_feedback.cpp#L19) | 错误/不可用 modal | token | Dismiss | 反馈通过 modal，不是 banner/toast |
 
 ### 2.18 空状态 / 不可用 / 加载（unavailable / empty / loading）

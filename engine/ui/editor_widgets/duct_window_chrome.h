@@ -49,6 +49,7 @@ struct DuctWindowChromeButtonDesc {
     DuctWindowChromeButtonKind kind = DuctWindowChromeButtonKind::ProjectManager;
     DuctWindowChromeButtonRole role = DuctWindowChromeButtonRole::Minimize;
     bool maximized = false;
+    bool interactionEnabled = true;
     float scale = 1.0F;
 };
 

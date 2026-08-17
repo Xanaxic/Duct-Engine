@@ -44,6 +44,7 @@
 #include "engine/ui/editor_surfaces/editor_status_bar_surface.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
+#include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -137,9 +138,6 @@ struct ProductChromeGeometry {
 
 struct ProductChromeInteractions {
     dgui::DguiHitTargetResult project{};
-    dgui::DguiHitTargetResult minimize{};
-    dgui::DguiHitTargetResult maximize{};
-    dgui::DguiHitTargetResult close{};
     dgui::DguiHitTargetResult windowMenu{};
     dgui::DguiRect windowMenuRect{};
 };
@@ -535,22 +533,9 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
                                              float uiScale, bool interactionEnabled)
     -> Result<ProductChromeInteractions> {
     ProductChromeInteractions result{};
-    struct Target {
-        std::string_view id;
-        const dgui::DguiRect* rect = nullptr;
-        dgui::DguiHitTargetResult* output = nullptr;
-    };
-    const std::array targets{
-        Target{"editor.chrome.project", &geometry.project, &result.project},
-        Target{"editor.chrome.minimize", &geometry.minimize, &result.minimize},
-        Target{"editor.chrome.maximize", &geometry.maximize, &result.maximize},
-        Target{"editor.chrome.close", &geometry.close, &result.close},
-    };
-    for (const auto& target : targets) {
-        DUCT_TRY_ASSIGN(*target.output, canvas.HitTarget({.id = {.value = target.id},
-                                                          .rect = *target.rect,
-                                                          .disabled = !interactionEnabled}));
-    }
+    DUCT_TRY_ASSIGN(result.project, canvas.HitTarget({.id = {.value = "editor.chrome.project"},
+                                                      .rect = geometry.project,
+                                                      .disabled = !interactionEnabled}));
 
     constexpr std::string_view kMenuPrefix =
         "File   Edit   Create   Scene   Build   Debug   Tools   ";
@@ -571,11 +556,13 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
     return Result<ProductChromeInteractions>::Ok(result);
 }
 
-[[nodiscard]] auto
-DrawProductChrome(dgui::DguiCanvas& canvas, const ProductChromeGeometry& geometry,
-                  const ProductChromeInteractions& interaction, const ProductPalette& palette,
-                  const EditorProductTypography& typography, std::string_view documentLabel,
-                  std::string_view projectLabel, bool maximized, float uiScale)
+[[nodiscard]] auto DrawProductChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                                     const ProductChromeGeometry& geometry,
+                                     const ProductChromeInteractions& interaction,
+                                     const ProductPalette& palette,
+                                     const EditorProductTypography& typography,
+                                     std::string_view documentLabel, std::string_view projectLabel,
+                                     bool maximized, float uiScale, bool interactionEnabled)
     -> Result<ProductWindowAction> {
     DUCT_TRY(canvas.AddRectFilled({0.0F, 0.0F}, {geometry.close.max.x, kTitleBarHeight * uiScale},
                                   palette.chrome));
@@ -588,18 +575,6 @@ DrawProductChrome(dgui::DguiCanvas& canvas, const ProductChromeGeometry& geometr
     }
     DUCT_TRY(canvas.AddRect(geometry.project.min, geometry.project.max,
                             dgui::WithAlpha(palette.border, 170), 1.5F * uiScale));
-
-    if (interaction.minimize.hovered) {
-        DUCT_TRY(canvas.AddRectFilled(geometry.minimize.min, geometry.minimize.max,
-                                      palette.controlHover));
-    }
-    if (interaction.maximize.hovered) {
-        DUCT_TRY(canvas.AddRectFilled(geometry.maximize.min, geometry.maximize.max,
-                                      palette.controlHover));
-    }
-    if (interaction.close.hovered) {
-        DUCT_TRY(canvas.AddRectFilled(geometry.close.min, geometry.close.max, palette.dangerHover));
-    }
 
     DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::DuctLogo, {7.0F * uiScale, 10.0F * uiScale},
                             {31.0F * uiScale, 34.0F * uiScale}, 0xFFFFFFFFU));
@@ -631,29 +606,39 @@ DrawProductChrome(dgui::DguiCanvas& canvas, const ProductChromeGeometry& geometr
         {geometry.project.max.x - 8.0F * uiScale, geometry.project.min.y + 22.0F * uiScale},
         interaction.project.hovered ? palette.text : palette.textSecondary));
 
-    const auto drawWindowIcon = [&](ui_theme::EditorIconRole role, const dgui::DguiRect& rect,
-                                    bool hovered) -> Result<void> {
-        const float size = 20.0F * uiScale;
-        const dgui::DguiVec2 min{.x = rect.min.x + (rect.Width() - size) * 0.5F,
-                                 .y = rect.min.y + (rect.Height() - size) * 0.5F};
-        return canvas.AddIcon(role, min, {.x = min.x + size, .y = min.y + size},
-                              hovered ? palette.text : palette.textSecondary);
+    const auto drawWindowButton =
+        [&](std::string_view id, const dgui::DguiRect& rect,
+            editor_widgets::DuctWindowChromeButtonRole role) -> Result<bool> {
+        DUCT_TRY_ASSIGN(auto button,
+                        editor_widgets::DuctWindowChromeButton(
+                            context, canvas,
+                            {.id = {.value = id},
+                             .rect = rect,
+                             .kind = editor_widgets::DuctWindowChromeButtonKind::MainWindow,
+                             .role = role,
+                             .maximized = maximized,
+                             .interactionEnabled = interactionEnabled,
+                             .scale = uiScale}));
+        return Result<bool>::Ok(button.pressed);
     };
-    DUCT_TRY(drawWindowIcon(ui_theme::EditorIconRole::ChromeMinimize, geometry.minimize,
-                            interaction.minimize.hovered));
-    DUCT_TRY(drawWindowIcon(maximized ? ui_theme::EditorIconRole::ChromeUnmaximize
-                                      : ui_theme::EditorIconRole::ChromeMaximize,
-                            geometry.maximize, interaction.maximize.hovered));
-    DUCT_TRY(drawWindowIcon(ui_theme::EditorIconRole::ChromeClose, geometry.close,
-                            interaction.close.hovered));
+    DUCT_TRY_ASSIGN(const bool minimize,
+                    drawWindowButton("editor.chrome.minimize", geometry.minimize,
+                                     editor_widgets::DuctWindowChromeButtonRole::Minimize));
+    DUCT_TRY_ASSIGN(
+        const bool maximize,
+        drawWindowButton("editor.chrome.maximize", geometry.maximize,
+                         editor_widgets::DuctWindowChromeButtonRole::MaximizeOrRestore));
+    DUCT_TRY_ASSIGN(const bool close,
+                    drawWindowButton("editor.chrome.close", geometry.close,
+                                     editor_widgets::DuctWindowChromeButtonRole::Close));
 
-    if (interaction.minimize.pressed) {
+    if (minimize) {
         return Result<ProductWindowAction>::Ok(ProductWindowAction::Minimize);
     }
-    if (interaction.maximize.pressed) {
+    if (maximize) {
         return Result<ProductWindowAction>::Ok(ProductWindowAction::MaximizeOrRestore);
     }
-    if (interaction.close.pressed) {
+    if (close) {
         return Result<ProductWindowAction>::Ok(ProductWindowAction::Close);
     }
     return Result<ProductWindowAction>::Ok(ProductWindowAction::None);
@@ -997,9 +982,10 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                     ResolveChromeInteractions(canvas, chromeGeometry, desc.style->typography,
                                               uiScale, desc.interactionEnabled));
     DUCT_TRY_ASSIGN(next.windowAction,
-                    DrawProductChrome(canvas, chromeGeometry, chromeInteractions, palette,
-                                      desc.style->typography, documentLabel, projectLabel,
-                                      maximized, uiScale));
+                    DrawProductChrome(desc.dguiFrame->Context(), canvas, chromeGeometry,
+                                      chromeInteractions, palette, desc.style->typography,
+                                      documentLabel, projectLabel, maximized, uiScale,
+                                      desc.interactionEnabled));
     const auto activeMenuWorkspace = impl_->state.activePage == EditorWorkspacePage::Scene
                                          ? std::optional{std::cref(impl_->docking)}
                                          : std::nullopt;

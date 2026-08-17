@@ -41,10 +41,11 @@ Manager IO、document dirty state 或 native context。
 | 语义 | 责任 |
 | --- | --- |
 | `DuctButton` | canvas-rect action button；按目录区域 kind 分皮 |
-| `DuctPanelHeader` / `DuctFeedbackBanner` / `DuctModalSurface` | canvas PanelHeader recipe；EmptyState / Banner / Modal 仍是 grouped surface |
+| `DuctFeedbackBanner` | §2.1 canvas-rect 的 Editor UI 帧恢复诊断 recipe；只拥有纯显示 Banner 内部视觉 |
+| `DuctPanelHeader` / `DuctModalSurface` | canvas PanelHeader recipe；EmptyState / Modal 仍是 grouped surface |
 | `DuctProjectRow` / `DuctProjectCard` | project data 的视觉布局，不读 index/IO |
 | `DuctToolbar` / `DuctShellBar` / `DuctStatusPill` | editor chrome composition |
-| `DuctViewportChrome` / `DuctWindowChromeButtonStrip` / `DuctWindowChromeButton` | viewport/chrome geometry 与本帧交互；Window Chrome control 按 ProjectManager / MainWindow / SecondaryWindow 分区复用 canvas recipe |
+| `DuctViewportChrome` / `DuctWindowChromeButtonStrip` / `DuctWindowChromeButton` | viewport/chrome geometry 与本帧交互；Window Chrome control 按 ProjectManager / MainWindow / SecondaryWindow 分区复用 canvas recipe，并显式接收产品级 interaction enabled 状态 |
 | `DuctWindowChrome` / `DuctSecondaryWindowChrome` | 以显式 canvas rect 组合标题条和窗口控制；不拥有拖拽区、产品标题、菜单或窗口行为 |
 | `DuctSelect` / `DuctTab` / `DuctSearchField` / `DuctPanelHeader` / `DuctButton` | 标准 Select / 普通 Tab / 普通 SearchField / 普通 PanelHeader / 动作按钮的 canvas-rect recipe |
 | `DuctToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |

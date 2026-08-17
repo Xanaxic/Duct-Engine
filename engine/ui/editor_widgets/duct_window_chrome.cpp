@@ -169,13 +169,15 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
             ErrorSubsystem::Editor);
     }
 
-    const bool iconButton = desc.kind != DuctWindowChromeButtonKind::MainWindow &&
-                            desc.role != DuctWindowChromeButtonRole::ReturnAll;
+    const bool iconButton = desc.role != DuctWindowChromeButtonRole::ReturnAll;
     if (iconButton) {
         DUCT_TRY(detail::ValidateIconRole(context, IconForRole(desc), "DuctWindowChromeButton"));
     }
-    DUCT_TRY_ASSIGN(auto interaction,
-                    canvas.HitTarget(dgui::DguiHitTargetDesc{.id = desc.id, .rect = desc.rect}));
+    DUCT_TRY_ASSIGN(auto interaction, canvas.HitTarget(dgui::DguiHitTargetDesc{
+                                          .id = desc.id,
+                                          .rect = desc.rect,
+                                          .disabled = !desc.interactionEnabled,
+                                      }));
 
     if (desc.kind == DuctWindowChromeButtonKind::ProjectManager) {
         if (interaction.hovered) {
@@ -189,18 +191,16 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
             context, IconForRole(desc), CenteredRect(desc.rect, 20.0F * desc.scale),
             interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
     } else if (desc.kind == DuctWindowChromeButtonKind::MainWindow) {
-        DUCT_TRY(dgui::DrawSurface(
-            context,
-            dgui::DguiSurfaceDesc{.rect = desc.rect,
-                                  .surface = interaction.hovered ? dgui::DguiSurfaceRole::CardHover
-                                                                 : dgui::DguiSurfaceRole::Panel,
-                                  .stroke = dgui::DguiStrokeRole::Subtle,
-                                  .radius = 0.0F}));
-        const char* label = desc.role == DuctWindowChromeButtonRole::Minimize
-                                ? "-"
-                                : (desc.role == DuctWindowChromeButtonRole::Close ? "x" : "[]");
-        DUCT_TRY(dgui::DrawTextClipped(context, desc.rect, dgui::DguiTextRole::Primary, label,
-                                       dgui::DguiTextAlign::Center));
+        if (interaction.hovered) {
+            const auto hoverRole = desc.role == DuctWindowChromeButtonRole::Close
+                                       ? ui_theme::UiColorRole::DangerHovered
+                                       : ui_theme::UiColorRole::SurfaceControlHover;
+            DUCT_TRY_ASSIGN(auto hoverColor, ResolveThemeColor(context, hoverRole));
+            DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hoverColor));
+        }
+        DUCT_TRY(dgui::DrawIcon(
+            context, IconForRole(desc), CenteredRect(desc.rect, 20.0F * desc.scale),
+            interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
     } else if (desc.role == DuctWindowChromeButtonRole::ReturnAll) {
         DUCT_TRY(dgui::DrawThemeSurface(context, desc.rect,
                                         interaction.hovered
