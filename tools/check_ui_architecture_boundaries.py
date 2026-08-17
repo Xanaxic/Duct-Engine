@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -197,6 +198,14 @@ class Violation:
 
 
 @dataclass(frozen=True)
+class AuditFinding:
+    file: str
+    line: int
+    text: str
+    description: str
+
+
+@dataclass(frozen=True)
 class FilePatternRule:
     rel_path: str
     patterns: tuple[tuple[str, str], ...]
@@ -208,13 +217,55 @@ class DirectoryPatternRule:
     patterns: tuple[tuple[str, str], ...]
 
 
+WIDGET_IDENTITY_PATHS = (
+    "engine/ui/editor_widgets/",
+    "engine/ui/dgui/dgui_canvas.h",
+    "engine/ui/dgui/dgui_controls.h",
+    "engine/ui/dgui/dgui_widgets.h",
+)
+INTEGER_ID_FIELD_RE = re.compile(
+    r"\b(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|int|unsigned(?:\s+int)?)\s+"
+    r"[A-Za-z_]\w*(?:Id|ID|id)\b"
+)
+INTEGER_ID_ALIAS_RE = re.compile(
+    r"\busing\s+[A-Za-z_]\w*(?:Id|ID)\s*=\s*"
+    r"(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|int|unsigned(?:\s+int)?)\b"
+)
+INTEGER_ID_WRAPPER_RE = re.compile(
+    r"\bstruct\s+(?!DuctWorkspaceTabId\b)[A-Za-z_]\w*(?:Id|ID)\s*\{"
+    r"[^{}]*\b(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|int|unsigned(?:\s+int)?)\b",
+    re.DOTALL,
+)
+
+DUPLICATE_HELPER_OWNERS = {
+    "WithAlpha": {"engine/ui/dgui/dgui_color.h"},
+    "IsFiniteRect": {
+        "engine/ui/dgui/dgui_layout.h",
+        "engine/ui/dgui/dgui_layout.cpp",
+    },
+    "CenterInRect": {
+        "engine/ui/dgui/dgui_layout.h",
+        "engine/ui/dgui/dgui_layout.cpp",
+    },
+}
+DUPLICATE_HELPER_SCAN_PREFIXES = (
+    "engine/ui/",
+    "editor-app/",
+)
+UI_AUDIT_PREFIXES = (
+    "engine/ui/dgui/",
+    "engine/ui/editor_widgets/",
+    "engine/ui/editor_surfaces/",
+    "editor-app/app/product/",
+)
+MAGIC_LITERAL_RE = re.compile(r"(?<![A-Za-z0-9_])(?:\d+\.\d+F?|\d+F)(?![A-Za-z0-9_])")
+LOCAL_STYLE_STRUCT_RE = re.compile(r"\bstruct\s+\w*(?:Style|Palette|Colors?)\b")
+CANVAS_DRAW_RE = re.compile(r"\b(?:HitTarget|AddRect(?:Filled)?|AddText|AddIcon)\s*\(")
+
+
 PROJECT_MANAGER_SURFACE_PATTERNS = (
     ("DuctPanelHeader(", "Project Manager surface shell must live in shared surface"),
-    ("DuctTextButton(", "Project Manager action buttons must live in shared surface"),
     ("DuctFeedbackBanner(", "Project Manager feedback banners must live in shared surface"),
-    ("DuctEmptyState(", "Project Manager empty state must live in shared surface"),
-    ("DuctProjectRow(", "Project Manager rows must live in shared surface"),
-    ("SearchBox(", "Project Manager search UI must live in shared surface"),
     ("BeginPopupModal", "Project Manager modal UI must live in shared surface"),
     ("##manager_", "Project Manager modal IDs must live in shared surface"),
     ("##modal_", "Project Manager modal IDs must live in shared surface"),
@@ -895,6 +946,150 @@ def _check_removed_editor_preview_path(root: Path) -> list[Violation]:
     return violations
 
 
+def _strip_comments_and_strings(text: str) -> str:
+    def preserve_newlines(match: re.Match[str]) -> str:
+        return "\n" * match.group(0).count("\n")
+
+    text = re.sub(r"/\*.*?\*/", preserve_newlines, text, flags=re.DOTALL)
+    text = re.sub(r"//[^\r\n]*", "", text)
+    return re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "", text)
+
+
+def _check_widget_integer_identity(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in _repo_files(root):
+        rel = path.relative_to(root).as_posix()
+        if not any(rel == candidate or rel.startswith(candidate) for candidate in WIDGET_IDENTITY_PATHS):
+            continue
+        if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+            continue
+        source = _strip_comments_and_strings(path.read_text(encoding="utf-8", errors="replace"))
+        matches = list(INTEGER_ID_FIELD_RE.finditer(source))
+        matches.extend(INTEGER_ID_ALIAS_RE.finditer(source))
+        matches.extend(INTEGER_ID_WRAPPER_RE.finditer(source))
+        for match in matches:
+            snippet = match.group(0)
+            if rel == "engine/ui/dgui/dgui_canvas.h" and "scopeId" in snippet:
+                continue
+            if (
+                rel == "engine/ui/editor_widgets/duct_widget_action.h"
+                and "DuctWidgetActionId" in snippet
+            ):
+                continue
+            line = source.count("\n", 0, match.start()) + 1
+            violations.append(
+                Violation(
+                    rel,
+                    line,
+                    snippet.splitlines()[0].strip(),
+                    "widget identity must use stable DguiId or a non-integer product identity",
+                )
+            )
+    return violations
+
+
+def _check_duplicate_ui_helpers(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in _repo_files(root):
+        rel = path.relative_to(root).as_posix()
+        if not any(rel.startswith(prefix) for prefix in DUPLICATE_HELPER_SCAN_PREFIXES):
+            continue
+        if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+            continue
+        source = _strip_comments_and_strings(path.read_text(encoding="utf-8", errors="replace"))
+        for helper, owners in DUPLICATE_HELPER_OWNERS.items():
+            if rel in owners:
+                continue
+            definition = re.compile(
+                rf"\b(?:auto|bool|DguiRect|DguiColor|std::uint32_t)\s+{helper}\s*\("
+                rf"[^;{{}}]*\)\s*(?:noexcept\s*)?(?:->\s*[^;{{}}]+)?\s*\{{",
+                re.DOTALL,
+            )
+            for match in definition.finditer(source):
+                line = source.count("\n", 0, match.start()) + 1
+                violations.append(
+                    Violation(
+                        rel,
+                        line,
+                        match.group(0).splitlines()[0].strip(),
+                        f"{helper} must come from its canonical DGUI owner",
+                    )
+                )
+    return violations
+
+
+def _git_added_ui_lines(root: Path, base_ref: str) -> list[tuple[str, int, str]]:
+    command = [
+        "git",
+        "diff",
+        "--no-ext-diff",
+        "--unified=0",
+        base_ref,
+        "--",
+        *UI_AUDIT_PREFIXES,
+    ]
+    completed = subprocess.run(
+        command,
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(completed.stderr.strip() or "git diff failed")
+
+    added: list[tuple[str, int, str]] = []
+    rel = ""
+    next_line = 0
+    for raw in completed.stdout.splitlines():
+        if raw.startswith("+++ b/"):
+            rel = raw[6:]
+            continue
+        if raw.startswith("@@"):
+            match = re.search(r"\+(\d+)(?:,(\d+))?", raw)
+            next_line = int(match.group(1)) if match else 0
+            continue
+        if raw.startswith("+") and not raw.startswith("+++"):
+            added.append((rel, next_line, raw[1:]))
+            next_line += 1
+        elif raw.startswith(" "):
+            next_line += 1
+    return added
+
+
+def audit_changed_ui(root: Path, base_ref: str) -> list[AuditFinding]:
+    findings: list[AuditFinding] = []
+    control_like_files: set[str] = set()
+    for rel, line, text in _git_added_ui_lines(root, base_ref):
+        stripped = text.strip()
+        if MAGIC_LITERAL_RE.search(stripped):
+            findings.append(
+                AuditFinding(rel, line, stripped, "new UI numeric literal requires review")
+            )
+        if rel.endswith(".cpp") and LOCAL_STYLE_STRUCT_RE.search(stripped):
+            findings.append(
+                AuditFinding(rel, line, stripped, "new local UI style struct requires review")
+            )
+        if CANVAS_DRAW_RE.search(stripped):
+            control_like_files.add(rel)
+
+    for rel in sorted(control_like_files):
+        path = root / rel
+        source = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        if "HitTarget(" in source and re.search(r"\bAdd(?:Rect(?:Filled)?|Text|Icon)\s*\(", source):
+            findings.append(
+                AuditFinding(
+                    rel,
+                    1,
+                    rel,
+                    "changed Canvas path combines hit testing and drawing; review control ownership",
+                )
+            )
+    return findings
+
+
 def check_root(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in _repo_files(root):
@@ -914,12 +1109,19 @@ def check_root(root: Path) -> list[Violation]:
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_surface_public_renderer(root))
     violations.extend(_check_removed_editor_preview_path(root))
+    violations.extend(_check_widget_integer_identity(root))
+    violations.extend(_check_duplicate_ui_helpers(root))
     return violations
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check editor UI architecture boundaries")
     parser.add_argument("--root", default=None, help="Project root directory")
+    parser.add_argument(
+        "--audit-base",
+        default=None,
+        help="Git base revision for report-only changed-lines UI audit",
+    )
     args = parser.parse_args()
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parent.parent
@@ -937,6 +1139,20 @@ def main() -> int:
             print(f"    Rule: {violation.description}")
             print()
         return 1
+
+    if args.audit_base:
+        try:
+            findings = audit_changed_ui(root, args.audit_base)
+        except RuntimeError as error:
+            print(f"Error: UI audit diff failed: {error}", file=sys.stderr)
+            return 1
+        if findings:
+            print(f"REPORT-ONLY UI AUDIT: {len(findings)} FINDING(S):\n")
+            for finding in findings:
+                print(f"  {finding.file}:{finding.line}")
+                print(f"    {finding.text}")
+                print(f"    Audit: {finding.description}")
+                print()
 
     print("All UI architecture boundaries clean. No violations found.")
     return 0

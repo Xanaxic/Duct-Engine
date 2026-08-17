@@ -66,6 +66,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install dependencies (Linux)
         run: |
@@ -90,6 +92,16 @@ jobs:
 
       - name: Check dependency boundaries
         run: python3 tools/check_include_boundaries.py --root .
+
+      - name: Check UI architecture boundaries
+        env:
+          UI_AUDIT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 -m pytest tools/tests/test_check_ui_architecture_boundaries.py -q
+          python3 tools/check_ui_architecture_boundaries.py --root .
+          if [ -n "$UI_AUDIT_BASE" ]; then
+            python3 tools/check_ui_architecture_boundaries.py --root . --audit-base "$UI_AUDIT_BASE"
+          fi
 
       - name: Check build graph boundaries
         run: python3 tools/build_test/audit_build_graph.py --root .

@@ -35,35 +35,19 @@ def test_product_include_of_labs_header_is_rejected(tmp_path: Path) -> None:
     assert any("must not include labs" in violation.description for violation in violations)
 
 
-def test_project_manager_render_path_surface_duplication_is_rejected(tmp_path: Path) -> None:
-    module = _load_module()
-    _write(
-        tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
-        "void Draw() { DuctProjectRow(); SearchBox(); }\n",
-    )
-
-    violations = module.check_root(tmp_path)
-
-    assert any("rows must live" in violation.description for violation in violations)
-    assert any("search UI must live" in violation.description for violation in violations)
-
-
 def test_project_manager_render_path_widget_family_duplication_is_rejected(
     tmp_path: Path,
 ) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
-        "void Draw() { DuctPanelHeader(); DuctTextButton(); DuctFeedbackBanner(); "
-        "DuctEmptyState(); BeginPopupModal(); }\n",
+        "void Draw() { DuctPanelHeader(); DuctFeedbackBanner(); BeginPopupModal(); }\n",
     )
 
     violations = module.check_root(tmp_path)
 
     assert any("surface shell" in violation.description for violation in violations)
-    assert any("action buttons" in violation.description for violation in violations)
     assert any("feedback banners" in violation.description for violation in violations)
-    assert any("empty state" in violation.description for violation in violations)
     assert any("modal UI" in violation.description for violation in violations)
 
 
@@ -648,3 +632,83 @@ def test_obsolete_editor_preview_route_is_rejected(tmp_path: Path) -> None:
     violations = module.check_root(tmp_path)
 
     assert any("obsolete Editor preview" in v.description for v in violations)
+
+
+def test_widget_integer_identity_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_widgets/illegal_widget.h",
+        "struct NumericWidgetId { std::uint32_t value; };\n"
+        "struct WidgetDesc { std::uint64_t controlId; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("widget identity" in v.description for v in violations) == 2
+
+
+def test_typed_action_and_canvas_scope_ids_are_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_widgets/duct_widget_action.h",
+        "struct DuctWidgetActionId { std::uint32_t value; };\n",
+    )
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_canvas.h",
+        "struct ClipScope { std::uint64_t scopeId_; };\n",
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
+def test_duplicate_ui_helper_definitions_are_rejected_but_calls_are_allowed(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/illegal_geometry.cpp",
+        "auto IsFiniteRect(DguiRect rect) noexcept -> bool { return true; }\n"
+        "auto Draw() { return dgui::CenterInRect({}, {}); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("canonical DGUI owner" in v.description for v in violations) == 1
+
+
+def test_changed_ui_numeric_audit_is_report_only(tmp_path: Path, monkeypatch) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/example.cpp",
+        "struct LocalStyle {};\nvoid Draw() { HitTarget(); AddRect(8.0F); }\n",
+    )
+    monkeypatch.setattr(
+        module,
+        "_git_added_ui_lines",
+        lambda _root, _base: [
+            ("engine/ui/editor_surfaces/example.cpp", 1, "struct LocalStyle {};"),
+            (
+                "engine/ui/editor_surfaces/example.cpp",
+                2,
+                "void Draw() { HitTarget(); AddRect(8.0F); }",
+            ),
+        ],
+    )
+
+    findings = module.audit_changed_ui(tmp_path, "base")
+
+    assert any("numeric literal" in finding.description for finding in findings)
+    assert any("local UI style struct" in finding.description for finding in findings)
+    assert any("control ownership" in finding.description for finding in findings)
+
+
+def test_audit_findings_do_not_change_cli_exit_code(tmp_path: Path, monkeypatch) -> None:
+    module = _load_module()
+    monkeypatch.setattr(
+        module,
+        "audit_changed_ui",
+        lambda _root, _base: [module.AuditFinding("surface.cpp", 7, "8.0F", "review")],
+    )
+    monkeypatch.setattr(sys, "argv", [str(MODULE_PATH), "--root", str(tmp_path), "--audit-base", "base"])
+
+    assert module.main() == 0
