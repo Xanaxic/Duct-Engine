@@ -132,7 +132,8 @@ auto Run(Application& app) -> Result<void> {
                     const auto decision = routed.Unwrap();
                     if (decision.handleEventErrored) {
                         DUCT_LOG_WARN(kLogCategory,
-                                      "Pre-ready lifecycle HandleEvent failed; continuing");
+                                      "Pre-ready lifecycle HandleEvent failed; continuing: %s",
+                                      decision.handleEventError.c_str());
                     }
                 }
                 continue;
@@ -146,7 +147,8 @@ auto Run(Application& app) -> Result<void> {
             }
             const auto decision = routed.Unwrap();
             if (decision.handleEventErrored) {
-                DUCT_LOG_WARN(kLogCategory, "HandleEvent failed — treating as PassThrough");
+                DUCT_LOG_WARN(kLogCategory, "HandleEvent failed; treating as PassThrough: %s",
+                              decision.handleEventError.c_str());
             }
             if (decision.closeRequestErrored) {
                 DUCT_LOG_WARN(kLogCategory,

@@ -32,6 +32,7 @@
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
+#include <deque>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -102,6 +103,7 @@ struct EditorWorkbench::Impl {
     EditorProductStyleSheet styleSheet{};
     const EditorProductResolvedStyle* frameStyle = nullptr;
     std::optional<EditorDirtyDecisionAction> pendingDirtyDecisionAction{};
+    std::deque<std::string> pendingCommands{};
 
     [[nodiscard]] auto CaptureEditorSettings(platform::Window* window) -> Result<void> {
         if (settings == nullptr) {
@@ -285,14 +287,22 @@ struct EditorWorkbench::Impl {
         }
     }
 
-    [[nodiscard]] auto ExecuteCommandByName(std::string_view stableName, app::EngineContext& engine)
-        -> Result<void> {
-        auto servicesResult = BuildServices(engine.window);
-        if (servicesResult.IsErr()) {
-            return Result<void>::Err(std::move(servicesResult).TakeError());
+    void QueueCommandByName(std::string_view stableName) {
+        pendingCommands.emplace_back(stableName);
+    }
+
+    [[nodiscard]] auto ExecutePendingCommands() -> Result<void> {
+        if (!frameServices.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Pending editor commands require active frame services",
+                                     ErrorSubsystem::Editor);
         }
-        auto services = servicesResult.Unwrap();
-        return domainSession.CommandRouter().ExecuteByName(stableName, services);
+        while (!pendingCommands.empty()) {
+            std::string stableName = std::move(pendingCommands.front());
+            pendingCommands.pop_front();
+            DUCT_TRY(domainSession.CommandRouter().ExecuteByName(stableName, *frameServices));
+        }
+        return Result<void>::Ok();
     }
 };
 
@@ -521,6 +531,15 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         }
         return duct::PropagateError(std::move(domainFrame).TakeError(),
                                     "EditorWorkbench domain frame");
+    }
+    auto pendingCommands = impl_->ExecutePendingCommands();
+    if (pendingCommands.IsErr()) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return duct::PropagateError(std::move(pendingCommands).TakeError(),
+                                    "EditorWorkbench pending command execution");
     }
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
     if (!impl_->productSurface.has_value()) {
@@ -780,28 +799,16 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
                     impl_->CanDeleteSceneSelection());
                 shortcut.action) {
         case EditorShortcutAction::Save:
-            if (auto saved = impl_->ExecuteCommandByName("duct.command.file.save", engine);
-                saved.IsErr()) {
-                return Result<ER>::Err(std::move(saved).TakeError());
-            }
+            impl_->QueueCommandByName("duct.command.file.save");
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Undo:
-            if (auto undone = impl_->ExecuteCommandByName("duct.command.edit.undo", engine);
-                undone.IsErr()) {
-                return Result<ER>::Err(std::move(undone).TakeError());
-            }
+            impl_->QueueCommandByName("duct.command.edit.undo");
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Redo:
-            if (auto redone = impl_->ExecuteCommandByName("duct.command.edit.redo", engine);
-                redone.IsErr()) {
-                return Result<ER>::Err(std::move(redone).TakeError());
-            }
+            impl_->QueueCommandByName("duct.command.edit.redo");
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Delete:
-            if (auto deleted = impl_->ExecuteCommandByName("duct.command.edit.delete", engine);
-                deleted.IsErr()) {
-                return Result<ER>::Err(std::move(deleted).TakeError());
-            }
+            impl_->QueueCommandByName("duct.command.edit.delete");
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::None:
             return Result<ER>::Ok(shortcut.route);
