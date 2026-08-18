@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/error/result.h"
 #include "engine/core/math/constants.h"
 #include "engine/serialization/reflection_macros.h"
 
@@ -13,6 +14,10 @@ namespace duct::ecs {
 class ComponentEditorRegistry;
 class ComponentInspectorRegistry;
 } // namespace duct::ecs
+
+namespace duct::scene {
+class SceneWorld;
+} // namespace duct::scene
 
 namespace duct::camera {
 
@@ -52,6 +57,12 @@ RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
 /// carrying it makes SceneSerializer::Save Err. Call next to the reflection
 /// registration so the TypeRegistry never holds an unclassified type.
 [[nodiscard]] auto RegisterCameraScenePersistence(duct::core::TypeRegistry& typeRegistry)
+    -> duct::Result<void>;
+
+/// Registers CameraComponent's session-only subtree snapshot codec. Camera
+/// remains Forbidden for SceneSerializer persistence; this codec exists only
+/// for editor delete/restore transactions. Idempotent for the owning type.
+[[nodiscard]] auto RegisterCameraSceneSnapshot(duct::scene::SceneWorld& sceneWorld)
     -> duct::Result<void>;
 
 } // namespace duct::camera

@@ -33,6 +33,14 @@ duct_add_gtest(duct_test_scene_world
     LABELS unit
 )
 
+duct_add_gtest(duct_test_scene_subtree_snapshot
+    SOURCES test_scene_subtree_snapshot.cpp
+    LIBS
+    duct_scene
+    duct_camera
+    LABELS "unit;ecs;persistence"
+)
+
 duct_add_gtest(duct_test_scene_unknown_component_store
     SOURCES test_scene_unknown_component_store.cpp
     LIBS

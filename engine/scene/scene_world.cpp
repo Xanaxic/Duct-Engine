@@ -8,9 +8,8 @@
 #include "engine/scene/transform_dirty.h"
 
 #include <algorithm>
-#include <functional>
+#include <cstddef>
 #include <string>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -47,24 +46,6 @@ auto RequireTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle enti
 void RemoveChildReference(Children& children, duct::ecs::EntityHandle child) {
     children.entities.erase(std::remove(children.entities.begin(), children.entities.end(), child),
                             children.entities.end());
-}
-
-auto CollectSubtree(
-    duct::ecs::World& world, duct::ecs::EntityHandle root,
-    std::vector<duct::ecs::EntityHandle>& out,
-    std::unordered_set<duct::ecs::EntityHandle, duct::ecs::EntityHandle::Hash>& visited) -> void {
-    if (!world.IsEntityValid(root))
-        return;
-    if (!visited.insert(root).second)
-        return;
-
-    auto* children = world.TryGetComponent<Children>(root);
-    if (children != nullptr) {
-        for (auto child : children->entities) {
-            CollectSubtree(world, child, out, visited);
-        }
-    }
-    out.push_back(root);
 }
 
 auto IsAncestor(duct::ecs::World& world, duct::ecs::EntityHandle entity,
@@ -253,58 +234,6 @@ auto SceneWorld::FindBySceneId(duct::core::SceneEntityId id) const
         return std::nullopt;
     }
     return it->second;
-}
-
-auto SceneWorld::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void> {
-    if (!world_->IsEntityValid(entity)) {
-        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
-                                       "Entity not found or invalid",
-                                       duct::ErrorSubsystem::Application);
-    }
-
-    // Collect all descendants (deepest first) with cycle guard
-    std::vector<duct::ecs::EntityHandle> subtree;
-    std::unordered_set<duct::ecs::EntityHandle, duct::ecs::EntityHandle::Hash> visited;
-    CollectSubtree(*world_, entity, subtree, visited);
-
-    // Records die with their entity, otherwise Save would write ghost
-    // records. A missing store is a mis-wire, never silently replaced.
-    auto storeResult = world_->GetSingleton<SceneUnknownComponentStore>();
-    if (storeResult.IsErr()) {
-        return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
-                                       "SceneUnknownComponentStore singleton required",
-                                       duct::ErrorSubsystem::Application);
-    }
-    auto& unknownStore = storeResult.Unwrap().get();
-
-    // Remove all tags and persistent ids from indices for entities being destroyed
-    for (auto e : subtree) {
-        auto* tag = world_->TryGetComponent<Tag>(e);
-        if (tag != nullptr && !tag->value.empty()) {
-            tagIndex_.erase(tag->value);
-        }
-        auto* sceneId = world_->TryGetComponent<SceneId>(e);
-        if (sceneId != nullptr && !sceneId->value.IsNull()) {
-            idToEntity_.erase(sceneId->value);
-            unknownStore.byEntity.erase(sceneId->value);
-        }
-    }
-
-    // Remove from parent's children list
-    auto* parentComp = world_->TryGetComponent<Parent>(entity);
-    if (parentComp != nullptr && !parentComp->entity.IsNull()) {
-        auto* parentChildren = world_->TryGetComponent<Children>(parentComp->entity);
-        if (parentChildren != nullptr) {
-            RemoveChildReference(*parentChildren, entity);
-        }
-    }
-
-    // Destroy entities (deepest first)
-    for (auto e : subtree) {
-        (void)world_->DestroyEntity(e);
-    }
-
-    return duct::Result<void>::Ok();
 }
 
 auto SceneWorld::SetParent(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent)

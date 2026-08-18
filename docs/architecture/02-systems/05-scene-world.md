@@ -65,6 +65,25 @@ typeHash 第二条记录的已知类型时，payload 按原样进入 ECS World �
 `SceneWorld::DestroyEntity` 在销毁子树时同步清除对应 unknown 记录。store 含不在 live
 save set 的 `SceneEntityId` 时 Save `Err`。
 
+### CV-6 会话快照与删除原语
+
+`SceneWorld::InitializeSnapshotCodecs()` 是显式、可失败且幂等的会话初始化步骤；它只登记
+Scene-owned 默认 codec。Camera codec 由 `duct_camera` 的
+`RegisterCameraSceneSnapshot(SceneWorld&)` 从上层会话调用，`duct_scene` 不反向依赖 camera。
+codec registry 使用现有 `ComponentTypeIdOf<T>()` 身份域，并提供只读 diagnostic name 查询；不同
+diagnostic name 的同类型冲突会显式失败；同名但不同实现无法通过当前诊断身份区分，这是当前限制。
+
+`CaptureSubtree` / `RestoreSubtree` 是会话内 undo 原语，不是 Scene v6 文件格式：Capture
+fail-closed 校验完整 hierarchy，保存已登记组件、unknown payload、persistent ID、Name/Tag、
+parent 与 sibling order；Restore 先做无 mutation preflight，再提交并在意外失败时恢复
+entity count、SceneId/Tag index、unknown store、hierarchy 与 dirty queue。ResourceRef 只保留
+assetId，cached handle 清空；renderer-owned `RenderVisibility` 和 SceneCameraView/
+SceneViewport singleton 不进入实体快照。
+
+`DestroyEntity` 在修改前拒绝 invalid child、duplicate/cycle、SceneId/index
+不一致及 Parent/Children 不一致；成功路径通过 ECS 批量销毁并同步清理 Scene index、tag、
+unknown store 与 dirty queue，禁止半删状态。
+
 ## 核心设计原则
 
 | 原则 | 说明 |

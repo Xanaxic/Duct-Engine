@@ -4,8 +4,12 @@
 #include "engine/ecs/component_editor_registry.h"
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/scene_world.h"
 #include "engine/scene/serialization/scene_component_persistence.h"
 #include "engine/serialization/reflection_registry.h"
+
+#include <string>
+#include <string_view>
 
 namespace duct::camera {
 
@@ -59,6 +63,41 @@ auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
     }
 
     return duct::Result<void>::Ok();
+}
+
+auto RegisterCameraSceneSnapshot(duct::scene::SceneWorld& sceneWorld) -> duct::Result<void> {
+    constexpr std::string_view kDiagnosticName = "duct::camera::CameraComponent";
+    const auto type = duct::ecs::ComponentTypeIdOf<CameraComponent>();
+    const auto registeredName = sceneWorld.GetSnapshotCodecDiagnosticName(type);
+    if (registeredName.has_value()) {
+        if (*registeredName != kDiagnosticName) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::AlreadyExists,
+                "Camera snapshot codec identity conflict: registered diagnostic name is '" +
+                    std::string(*registeredName) + "', expected '" + std::string(kDiagnosticName) +
+                    "'",
+                duct::ErrorSubsystem::Application);
+        }
+        return duct::Result<void>::Ok();
+    }
+    return sceneWorld.RegisterSnapshotCodec<CameraComponent, CameraComponent>(
+        kDiagnosticName,
+        [](const CameraComponent& value) -> duct::Result<CameraComponent> {
+            return duct::Result<CameraComponent>::Ok(value);
+        },
+        [](duct::ecs::World& world, duct::ecs::EntityHandle entity,
+           const CameraComponent& value) -> duct::Result<void> {
+            if (auto* existing = world.TryGetComponent<CameraComponent>(entity);
+                existing != nullptr) {
+                *existing = value;
+                return duct::Result<void>::Ok();
+            }
+            auto added = world.AddComponent<CameraComponent>(entity, value);
+            if (added.IsErr()) {
+                return duct::Result<void>::Err(std::move(added).TakeError());
+            }
+            return duct::Result<void>::Ok();
+        });
 }
 
 auto RegisterCameraScenePersistence(duct::core::TypeRegistry& typeRegistry) -> duct::Result<void> {
