@@ -5,8 +5,8 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/unit/dgui/dgui_test_frame.h"
 
-#include <imgui.h>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -191,8 +191,8 @@ TEST(DuctHeaderDropShadow, DrawsOneDownwardFadeWithoutAnOpaqueSeparatorLine) {
     auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
-    const int vertexCountBefore = drawList->VtxBuffer.Size;
+    const auto vertexCountBefore = duct::dgui::test::WindowDrawListVertexCount("header shadow");
+    ASSERT_TRUE(vertexCountBefore.has_value());
 
     auto shadow = duct::editor_widgets::DrawDuctHeaderDropShadow(
         frame.Context(), canvas,
@@ -200,15 +200,23 @@ TEST(DuctHeaderDropShadow, DrawsOneDownwardFadeWithoutAnOpaqueSeparatorLine) {
          .scale = 1.0F});
 
     ASSERT_TRUE(shadow.IsOk()) << shadow.GetError().Message();
-    ASSERT_EQ(drawList->VtxBuffer.Size, vertexCountBefore + 4);
-    const ImDrawVert* vertices = drawList->VtxBuffer.Data + vertexCountBefore;
-    EXPECT_FLOAT_EQ(vertices[0].pos.y, 67.0F);
-    EXPECT_FLOAT_EQ(vertices[1].pos.y, 67.0F);
-    EXPECT_FLOAT_EQ(vertices[2].pos.y, 71.0F);
-    EXPECT_FLOAT_EQ(vertices[3].pos.y, 71.0F);
-    EXPECT_EQ((vertices[0].col >> 24U) & 0xFFU, 64U);
-    EXPECT_EQ((vertices[1].col >> 24U) & 0xFFU, 64U);
-    EXPECT_EQ((vertices[2].col >> 24U) & 0xFFU, 0U);
-    EXPECT_EQ((vertices[3].col >> 24U) & 0xFFU, 0U);
+    const auto vertexCountAfter = duct::dgui::test::WindowDrawListVertexCount("header shadow");
+    ASSERT_TRUE(vertexCountAfter.has_value());
+    ASSERT_EQ(*vertexCountAfter, *vertexCountBefore + 4U);
+
+    const auto quad = duct::dgui::test::WindowDrawListQuadAt("header shadow", *vertexCountBefore);
+    ASSERT_TRUE(quad.has_value());
+    EXPECT_FLOAT_EQ(quad->topLeft.x, 20.0F);
+    EXPECT_FLOAT_EQ(quad->topLeft.y, 67.0F);
+    EXPECT_FLOAT_EQ(quad->topRight.x, 280.0F);
+    EXPECT_FLOAT_EQ(quad->topRight.y, 67.0F);
+    EXPECT_FLOAT_EQ(quad->bottomRight.x, 280.0F);
+    EXPECT_FLOAT_EQ(quad->bottomRight.y, 71.0F);
+    EXPECT_FLOAT_EQ(quad->bottomLeft.x, 20.0F);
+    EXPECT_FLOAT_EQ(quad->bottomLeft.y, 71.0F);
+    EXPECT_EQ(quad->topLeftAlpha, 64U);
+    EXPECT_EQ(quad->topRightAlpha, 64U);
+    EXPECT_EQ(quad->bottomRightAlpha, 0U);
+    EXPECT_EQ(quad->bottomLeftAlpha, 0U);
     EXPECT_TRUE(frame.End().IsOk());
 }
