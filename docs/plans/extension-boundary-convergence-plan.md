@@ -321,8 +321,8 @@ Extension Registries           →  能力接入口（pane / pipeline / codec / 
 | — | RHI provider（§5.1） | 已划掉；语义 C 与 §3.1.3 已由 XB-1 spec 落地（`2ff45cfb`） | — |
 | — | RF-17（§5.2） | 推迟，保留方向锚 | — |
 
-XB-1 已完成并归档。当前后续产品路径是 CV-6 Hierarchy Delete；它不是 XB-2，也不解除 pane、
-transport 与 RF-17 的冻结。它们回到各自触发点后再单独立项。
+XB-1 与后续 CV-6 Hierarchy Delete 均已完成并归档。CV-6 不是 XB-2，也不解除 pane、transport
+与 RF-17 的冻结。它们回到各自触发点后再单独立项；本计划当前不批准新的 XB batch。
 
 ---
 
@@ -393,8 +393,9 @@ runtime 渲染路径永久不做 DLL/so host。工具链 / 离线 cook 不在禁
 ---
 
 ## 8. 本计划的自我约束
-`XB-1` 的执行面已按归档 spec 完成（§3.1 + §7.1 + §3.1.3）。后续 CV-6 只补产品侧
-Hierarchy Delete 的会话快照与命令闭环，不把本账本重新解释为 XB-2。
+`XB-1` 的执行面已按归档 spec 完成（§3.1 + §7.1 + §3.1.3）；CV-6 随后独立完成产品侧
+Hierarchy Delete 的会话快照与命令闭环。本账本不把 CV-6 重新解释为 XB-2，也没有待执行的
+后续 XB 编号。
 
 - **一次只开一个 XB batch。**
 - 本计划不批准任何新 engine 静态库。
