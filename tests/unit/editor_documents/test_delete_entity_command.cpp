@@ -1,6 +1,7 @@
 #include "engine/camera/camera_component.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/scene_serializer.h"
@@ -125,6 +126,49 @@ TEST_F(DeleteEntityCommandTest, UndoRestoresOriginalSiblingIndexAmongSurvivingSi
     EXPECT_EQ(sceneWorld.GetSceneId(children[0]).value(), firstId);
     EXPECT_EQ(sceneWorld.GetSceneId(children[1]).value(), deletedId);
     EXPECT_EQ(sceneWorld.GetSceneId(children[2]).value(), lastId);
+}
+
+TEST_F(DeleteEntityCommandTest, NestedDeletesSupportRepeatedUndoRedoCycle) {
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+    const auto parentId = sceneWorld.GetSceneId(parent).value();
+    const auto childId = sceneWorld.GetSceneId(child).value();
+    duct::editor_documents::SceneCommandContext context(sceneWorld);
+
+    auto deleteChild = duct::editor_documents::DeleteEntityCommand::Create(sceneWorld, childId);
+    ASSERT_TRUE(deleteChild.IsOk()) << deleteChild.GetError().Message();
+    ASSERT_TRUE(commandStack.Execute(std::move(deleteChild).Unwrap(), context).IsOk());
+    auto deleteParent = duct::editor_documents::DeleteEntityCommand::Create(sceneWorld, parentId);
+    ASSERT_TRUE(deleteParent.IsOk()) << deleteParent.GetError().Message();
+    ASSERT_TRUE(commandStack.Execute(std::move(deleteParent).Unwrap(), context).IsOk());
+
+    const auto verifyRestoredHierarchy = [&]() {
+        const auto restoredParent = sceneWorld.FindBySceneId(parentId);
+        const auto restoredChild = sceneWorld.FindBySceneId(childId);
+        ASSERT_TRUE(restoredParent.has_value());
+        ASSERT_TRUE(restoredChild.has_value());
+        const auto children = sceneWorld.GetChildren(*restoredParent);
+        ASSERT_EQ(children.size(), 1U);
+        EXPECT_EQ(sceneWorld.GetSceneId(children.front()).value(), childId);
+        EXPECT_EQ(sceneWorld.GetParent(*restoredChild), restoredParent);
+    };
+
+    ASSERT_TRUE(commandStack.Undo(context).IsOk());
+    const auto restoredParent = sceneWorld.FindBySceneId(parentId);
+    ASSERT_TRUE(restoredParent.has_value());
+    EXPECT_FALSE(world.HasComponent<duct::scene::Children>(*restoredParent));
+    ASSERT_TRUE(commandStack.Undo(context).IsOk());
+    verifyRestoredHierarchy();
+
+    ASSERT_TRUE(commandStack.Redo(context).IsOk());
+    ASSERT_TRUE(commandStack.Redo(context).IsOk());
+    EXPECT_FALSE(sceneWorld.FindBySceneId(parentId).has_value());
+    EXPECT_FALSE(sceneWorld.FindBySceneId(childId).has_value());
+
+    ASSERT_TRUE(commandStack.Undo(context).IsOk());
+    ASSERT_TRUE(commandStack.Undo(context).IsOk());
+    verifyRestoredHierarchy();
 }
 
 TEST_F(DeleteEntityCommandTest, CameraComponentRestoredButSaveStillForbidden) {

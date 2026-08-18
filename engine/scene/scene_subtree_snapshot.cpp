@@ -748,13 +748,9 @@ auto SceneSnapshotOperations::ValidateSnapshotParentGroups(const SceneWorld& sce
         const auto currentParent = scene.FindBySceneId(parentId);
         if (currentParent.has_value()) {
             const auto* children = scene.world_->TryGetComponent<Children>(*currentParent);
-            if (children == nullptr) {
-                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "External snapshot parent has no Children component",
-                                               duct::ErrorSubsystem::Application);
-            }
+            const std::size_t childCount = children != nullptr ? children->entities.size() : 0U;
             for (const auto childIndex : childIndices) {
-                if (*snapshot.entities[childIndex].siblingIndex > children->entities.size()) {
+                if (*snapshot.entities[childIndex].siblingIndex > childCount) {
                     return duct::Result<void>::Err(
                         duct::ErrorCode::InvalidData,
                         "Snapshot sibling index exceeds the external parent child list",
@@ -1070,8 +1066,8 @@ auto SceneSnapshotOperations::ValidateExternalParents(
                 duct::ErrorSubsystem::Application);
         }
         const auto* children = scene.world_->TryGetComponent<Children>(*externalParent);
-        if (children == nullptr || !entity.siblingIndex.has_value() ||
-            *entity.siblingIndex > children->entities.size()) {
+        const std::size_t childCount = children != nullptr ? children->entities.size() : 0U;
+        if (!entity.siblingIndex.has_value() || *entity.siblingIndex > childCount) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
                 "Restore external parent cannot accept the snapshot sibling index",
