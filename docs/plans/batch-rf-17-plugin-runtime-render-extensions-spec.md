@@ -6,7 +6,7 @@
 > 契约与十一态生命周期，只会得到一套单用户状态机。裁决与理由见
 > [`extension-boundary-convergence-plan.md`](extension-boundary-convergence-plan.md) §5.2。
 > 先按该计划 §6 只收口 scene component persistence（XB-1，见
-> [`batch-xb-1-scene-component-persistence-spec.md`](batch-xb-1-scene-component-persistence-spec.md)），
+> XB-1 Scene Component Persistence（`2ff45cfb`；已完成并归档），
 > 不新建 `engine/plugin/**`，也不提前给 pane / transport 建单注册者表。动态加载按
 > OVR-010 永久排除在 runtime 渲染路径之外，不是本 spec 的后续阶段。
 > Depends on: RF-16

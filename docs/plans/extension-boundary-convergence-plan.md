@@ -6,7 +6,8 @@
 > Batch 前缀：`XB`（eXtension Boundary）
 > 语言：中文
 > 相关：[`batch-rf-17-plugin-runtime-render-extensions-spec.md`](batch-rf-17-plugin-runtime-render-extensions-spec.md)（direction anchor，实现已推迟）
-> 可执行 spec：[`batch-xb-1-scene-component-persistence-spec.md`](batch-xb-1-scene-component-persistence-spec.md)（§3.1.3 七条已写死；未实现）
+> 已完成前置：XB-1 Scene Component Persistence（`2ff45cfb`；已归档，活跃计划不反向链接 archive）
+> 后续产品路径 CV-6 Hierarchy Delete（**不是** XB-2）已完成并归档；活跃计划不反向链接 archive。
 > 约束：`AGENTS.md` Non-Negotiable Rules；`docs/engineering/project-coding-overrides.md` OVR-002 / OVR-005 / OVR-009 / OVR-010
 >
 > 本文件是**问题账本 + 裁决记录**，不是执行 spec。它的产出是"哪些是硬伤、哪些只是形状不好、
@@ -179,7 +180,7 @@ generation-checked handle、transactional physicalization——正好是第一�
   Hierarchy Delete**，不是等 RigidBody 才痛。
 
 §7.1 的 C 是这条入口上的验收语义，不是格式内部的小行为。§3.1.3 已写进
-[`batch-xb-1-scene-component-persistence-spec.md`](batch-xb-1-scene-component-persistence-spec.md)；
+XB-1 Scene Component Persistence spec（已完成并归档）；
 改代码以该 spec 为准。
 
 #### 3.1.2 可反射集合 ⊃ 可持久化白名单
@@ -202,7 +203,7 @@ generation-checked handle、transactional physicalization——正好是第一�
 必须写死的合同（已落入 spec）
 
 完整可执行合同见
-[`batch-xb-1-scene-component-persistence-spec.md`](batch-xb-1-scene-component-persistence-spec.md)。
+XB-1 Scene Component Persistence spec（已完成并归档）。
 本账本只保留七条标题，避免和 spec 双源：
 
 1. `Load` → `Result<SceneLoadReport>`；未知组件必须成功加载。
@@ -317,10 +318,11 @@ Extension Registries           →  能力接入口（pane / pipeline / codec / 
 |---|----|--------------|---------|
 | **XB-1** | **Scene component persistence**（§3.1） | 唯一会随扩展恶化的硬伤；也挡住 Hierarchy Delete。§7.1 已裁决语义 C，但入口/owner 必须写进 spec 才算可执行 | 中（自描述组件段 + 一次性格式版本跃迁 + Load 合同 + opaque owner + Inspector 诊断） |
 | — | §4 全部（含 pane identity、workspace kind、`ITransport`） | 冻结加宽，等触发点 | 零（只是规则） |
-| — | RHI provider（§5.1） | 已划掉 | — |语义 C 与 §3.1.3 已写入 [XB-1 spec](batch-xb-1-scene-component-persistence-spec.md)
+| — | RHI provider（§5.1） | 已划掉；语义 C 与 §3.1.3 已由 XB-1 spec 落地（`2ff45cfb`） | — |
 | — | RF-17（§5.2） | 推迟，保留方向锚 | — |
 
-当前**只批准 XB-1**。可执行 spec 已拆出；不批准 XB-2/XB-3 编号占位。pane 与 transport 回到触发点后再单独立项。
+XB-1 已完成并归档。当前后续产品路径是 CV-6 Hierarchy Delete；它不是 XB-2，也不解除 pane、
+transport 与 RF-17 的冻结。它们回到各自触发点后再单独立项。
 
 ---
 
@@ -357,8 +359,9 @@ fallback。"读到未知组件就打不开项目"会让任何版本回退、任�
 > 这正是 §3.1 要做的事。C 不是额外成本，是 §3.1 的验收条件之一。
 >
 > C 的可执行验收已写入
-> [`batch-xb-1-scene-component-persistence-spec.md`](batch-xb-1-scene-component-persistence-spec.md)。
-> 现代码仍是 `Result<void>` Load、无 opaque 袋；实现以该 spec 为准，不得只改 serializer 文件。
+> XB-1 Scene Component Persistence spec（已完成并归档）。
+> 当前代码已由 `2ff45cfb` 落地 `SceneLoadReport` 与 opaque unknown-component owner；CV-6 只消费
+> 这条既有边界，不重开文件格式设计。
 
 ### 7.2 "冻结加宽"→ **已批准，落为 OVR-009**
 
@@ -381,7 +384,7 @@ fallback。"读到未知组件就打不开项目"会让任何版本回退、任�
 - **`ITransport` 不再单独开 XB。** 计入 §4，并进第一条真实 socket / session batch。
 - **动态加载禁令**从建议句升为 OVR-010。
 - **C 保持有效**，但补上入口、owner、无 migration、persistable set 四条闭合条件。
-- 同日拆出 [XB-1 可执行 spec](batch-xb-1-scene-component-persistence-spec.md)，把 §3.1.3 七条写成验收合同。
+- 同日拆出 XB-1 可执行 spec，把 §3.1.3 七条写成验收合同；该 spec 已完成并归档。
 
 ### 7.5 动态加载 → **已批准，落为 OVR-010**
 
@@ -390,9 +393,9 @@ runtime 渲染路径永久不做 DLL/so host。工具链 / 离线 cook 不在禁
 ---
 
 ## 8. 本计划的自我约束
-`XB-1` 的执行面在
-  [`batch-xb-1-scene-component-persistence-spec.md`](batch-xb-1-scene-component-persistence-spec.md)可执行步骤。当前只批准拆 `XB-1` spec
-  （§3.1 + §7.1 + §3.1.3）。
+`XB-1` 的执行面已按归档 spec 完成（§3.1 + §7.1 + §3.1.3）。后续 CV-6 只补产品侧
+Hierarchy Delete 的会话快照与命令闭环，不把本账本重新解释为 XB-2。
+
 - **一次只开一个 XB batch。**
 - 本计划不批准任何新 engine 静态库。
 - 生产代码禁止出现 `V3` / `Legacy` / `Compat` / `NewXxx`（沿用 UI Language Contract 约束）。

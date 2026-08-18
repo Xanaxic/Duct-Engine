@@ -583,9 +583,10 @@ Windows / PowerShell。优先 MSVC + Ninja。
 
 ## 13. 明确不在本批次交付的后续
 
-- Hierarchy Delete / `DeleteEntityCommand`：仍缺任意组件快照。本批次只拿走“固定白名单整场景 dump”这块挡板中的格式部分。
+- Hierarchy Delete / `DeleteEntityCommand`：后续已由 CV-6 独立完成并归档。本批次只拿走
+  “固定白名单整场景 dump”这块挡板中的格式部分；fail-closed 实体组件枚举由 CV-6 交付。
 - `CameraComponent` 成为 persistable 场景相机。
-- 通用 ECS type-erased 枚举。
+- 通用、未登记类型的任意克隆（CV-6 只覆盖已登记 snapshot codec + accounted 集合）。
 - pane / transport / plugin runtime。
 
 ---
