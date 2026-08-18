@@ -33,6 +33,7 @@ class EditorCommandRouter {
 
   private:
     [[nodiscard]] auto Validate() const -> Result<void>;
+    [[nodiscard]] auto DeleteSceneEdit() -> Result<void>;
     [[nodiscard]] auto UndoSceneEdit() -> Result<void>;
     [[nodiscard]] auto RedoSceneEdit() -> Result<void>;
 

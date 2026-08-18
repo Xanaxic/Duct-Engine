@@ -170,6 +170,7 @@ target_link_libraries(duct_editor_app
             duct_render_overlays
     PRIVATE duct_core
             duct_jobs
+            duct_camera
             duct_editor_framework
             duct_editor_tools
             duct_editor_project

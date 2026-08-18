@@ -11,6 +11,7 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/application/startup_transaction.h"
+#include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
@@ -169,6 +170,9 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     next->reflection.emplace(std::move(reflection));
     next->sceneSerializer.emplace(next->reflection->Types());
     DUCT_TRY(CompleteStartupGate(startupGates));
+
+    DUCT_TRY(next->sceneWorld->InitializeSnapshotCodecs());
+    DUCT_TRY(camera::RegisterCameraSceneSnapshot(*next->sceneWorld));
 
     DUCT_TRY(BeginStartupGate(startupGates, EditorOpenStartupSceneGate()));
     DUCT_TRY_ASSIGN(auto startupReport,

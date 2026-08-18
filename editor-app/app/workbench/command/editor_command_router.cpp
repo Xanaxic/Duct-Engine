@@ -4,6 +4,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/delete_entity_command.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
@@ -77,6 +79,46 @@ auto EditorCommandRouter::UndoSceneEdit() -> Result<void> {
     }
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
     return desc_.editContext->commandStack.Undo(cmdCtx);
+}
+
+auto EditorCommandRouter::DeleteSceneEdit() -> Result<void> {
+    if (desc_.editContext == nullptr || desc_.editContext->sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DeleteSceneEdit: scene unavailable",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (desc_.tools == nullptr || desc_.editContext->commandStack.IsMergeGestureActive() ||
+        desc_.tools->Transaction().IsActive()) {
+        return Result<void>::Ok();
+    }
+
+    auto& selection = desc_.editContext->selection;
+    if (!selection.primary.has_value()) {
+        return Result<void>::Ok();
+    }
+    auto rootId = desc_.editContext->sceneWorld->GetSceneId(*selection.primary);
+    if (!rootId.has_value() || !desc_.editContext->sceneWorld->FindBySceneId(*rootId).has_value()) {
+        return Result<void>::Ok();
+    }
+
+    auto command =
+        editor_documents::DeleteEntityCommand::Create(*desc_.editContext->sceneWorld, *rootId);
+    if (command.IsErr()) {
+        return Result<void>::Err(std::move(command).TakeError());
+    }
+    editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
+    auto executed = desc_.editContext->commandStack.Execute(std::move(command).Unwrap(), cmdCtx);
+    if (executed.IsErr()) {
+        return executed;
+    }
+
+    const auto selectedBeforePrune = selection.selected;
+    for (const auto entity : selectedBeforePrune) {
+        if (!desc_.editContext->sceneWorld->GetWorld().IsEntityValid(entity) ||
+            !desc_.editContext->sceneWorld->GetSceneId(entity).has_value()) {
+            selection.Remove(entity);
+        }
+    }
+    return Result<void>::Ok();
 }
 
 auto EditorCommandRouter::RedoSceneEdit() -> Result<void> {
@@ -157,6 +199,13 @@ auto EditorCommandRouter::RegisterBuiltinCommands() -> Result<void> {
                                             .defaultActionName = "duct.action.redo"},
         std::make_unique<LambdaCommandHandler>(
             [this](editor_framework::EditorCommandInvokeContext&) { return RedoSceneEdit(); })));
+
+    DUCT_TRY(registerCommand(
+        editor_framework::EditorCommandDesc{.stableName = "duct.command.edit.delete",
+                                            .displayName = "Delete",
+                                            .defaultActionName = ""},
+        std::make_unique<LambdaCommandHandler>(
+            [this](editor_framework::EditorCommandInvokeContext&) { return DeleteSceneEdit(); })));
 
     const auto registerToolCommand = [&](std::string_view stableName, std::string_view displayName,
                                          std::string_view actionName,

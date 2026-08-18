@@ -219,6 +219,18 @@ struct EditorWorkbench::Impl {
         return domainSession.DocumentController().CanSaveSceneNow();
     }
 
+    [[nodiscard]] auto CanDeleteSceneSelection() noexcept -> bool {
+        const auto& editContext = domainSession.EditContext();
+        if (editContext.sceneWorld == nullptr || !editContext.selection.primary.has_value() ||
+            editContext.commandStack.IsMergeGestureActive() ||
+            domainSession.Tools().Transaction().IsActive()) {
+            return false;
+        }
+        const auto primary = *editContext.selection.primary;
+        return editContext.sceneWorld->GetWorld().IsEntityValid(primary) &&
+               editContext.sceneWorld->GetSceneId(primary).has_value();
+    }
+
     [[nodiscard]] auto HasPendingDirtyDecision() const noexcept -> bool {
         return domainSession.DocumentController().PendingClose().has_value() ||
                domainSession.DocumentController().PendingDocumentAction().has_value();
@@ -764,7 +776,8 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
         switch (const auto shortcut = ResolveEditorShortcut(
                     event, impl_->inputCapture.wantCaptureKeyboard, impl_->CanSaveSceneNow(),
                     impl_->domainSession.EditContext().commandStack.CanUndo(),
-                    impl_->domainSession.EditContext().commandStack.CanRedo());
+                    impl_->domainSession.EditContext().commandStack.CanRedo(),
+                    impl_->CanDeleteSceneSelection());
                 shortcut.action) {
         case EditorShortcutAction::Save:
             if (auto saved = impl_->ExecuteCommandByName("duct.command.file.save", engine);
@@ -782,6 +795,12 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
             if (auto redone = impl_->ExecuteCommandByName("duct.command.edit.redo", engine);
                 redone.IsErr()) {
                 return Result<ER>::Err(std::move(redone).TakeError());
+            }
+            return Result<ER>::Ok(ER::Consumed);
+        case EditorShortcutAction::Delete:
+            if (auto deleted = impl_->ExecuteCommandByName("duct.command.edit.delete", engine);
+                deleted.IsErr()) {
+                return Result<ER>::Err(std::move(deleted).TakeError());
             }
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::None:
