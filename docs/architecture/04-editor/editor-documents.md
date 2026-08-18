@@ -57,12 +57,13 @@ standards:
   (`Bool`/`Int32`/`Float32`/`Float3`/`Enum`)；非平凡或引用型属性返回显式错误。
 - `SetTransformCommand`：同样以 `SceneEntityId` 寻址，通过 `SceneWorld::SetTransform`
   写回并进入统一 transform dirty queue。
+- `DeleteEntityCommand`：只保存 root `SceneEntityId` 与 move-only
+  `SceneSubtreeSnapshot`。`Create` 在同一 SceneWorld 上完成捕获，`Apply` 销毁，`Revert` 恢复，
+  `Redo` 通过持久 ID 再次销毁；未登记组件或任一 SceneWorld 预检失败时不产生命令或不增加历史。
 
-当前没有 `DeleteEntityCommand`。现有 `SceneSerializer` v6 使用自描述 component record 流并支持未知组件
-无损直通（`SceneLoadReport` + `SceneWorld` unknown store），但 ECS 仍然没有 fail-closed 的任意组件
-枚举/快照/恢复合同，不能安全实现递归子树删除的完整 undo。Delete 不是可独立提前合并的前置地基：
-只在 Editor 重写进入可编辑 Hierarchy 时激活，并要求 ECS 快照、Scene 事务恢复、`DeleteEntityCommand`
-与默认产品 Delete consumer 同批闭合。禁止在 documents 层维护固定组件白名单或复制 SceneSerializer 格式。
+递归删除的组件枚举、快照、恢复和层级事务由 ECS/SceneWorld 所有，documents 不维护固定组件
+白名单，也不复制 `SceneSerializer` 文件格式。`SceneSerializer` 仍只负责 scene 文件的
+load/save；`DeleteEntityCommand` 的 undo/redo 不经过 serializer。
 
 ## 设计决策
 
