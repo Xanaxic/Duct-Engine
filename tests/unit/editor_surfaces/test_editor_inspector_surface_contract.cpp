@@ -216,6 +216,30 @@ TEST(EditorInspectorContract, AcceptsTypedEditableReadOnlyAndUnsupportedRows) {
     EXPECT_TRUE(valid.IsOk()) << valid.GetError().Message();
 }
 
+TEST(EditorInspectorContract, DrawsEditableFloat3WithinItsPropertyRow) {
+    dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
+    InspectorFixture fixture;
+    dgui::DguiRuntime runtime;
+    constexpr std::array rows{
+        EditorInspectorRowModel{EditorInspectorFloat3RowModel{
+            .key = EditorUiKey{24}, .label = "Position", .value = {1.0F, 2.0F, 3.0F}}},
+    };
+    const std::array sections{EditorInspectorSectionModel{
+        .key = EditorUiKey{20},
+        .title = "TRANSFORM",
+        .bodySurfaceHeight = 23.0F,
+        .rows = rows,
+    }};
+    const EditorInspectorModel model{
+        .identity = {.name = "Delete Root", .typeLabel = "Scene Entity", .status = "Editable"},
+        .sections = sections,
+    };
+
+    auto drawn = DrawInspector(runtime, fixture, model);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+}
+
 TEST(EditorInspectorContract, StoresExplicitPropertyEditPhases) {
     const EditorUiKey key{31};
     EditorInspectorResult result{

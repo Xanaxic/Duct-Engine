@@ -624,7 +624,7 @@ template <typename Row>
                               static_cast<float>(axis) * (fieldWidth + Scaled(context, 3.0F)),
                          .y = y + Scaled(context, 2.0F),
                          .width = fieldWidth,
-                         .height = Scaled(context, 23.0F)};
+                         .height = Scaled(context, 21.0F)};
         auto inset = editor_widgets::DrawDuctInsetSurface(
             context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, field, 2.0F));
         if (inset.IsErr()) {
