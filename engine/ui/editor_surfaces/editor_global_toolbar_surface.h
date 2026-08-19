@@ -48,6 +48,7 @@ struct EditorGlobalToolbarFonts {
 
 struct EditorGlobalToolbarStyle {
     dgui::DguiColor background = 0;
+    dgui::DguiColor raised = 0;
     dgui::DguiColor raisedHover = 0;
     dgui::DguiColor inset = 0;
     dgui::DguiColor border = 0;

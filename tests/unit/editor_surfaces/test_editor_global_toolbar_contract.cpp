@@ -40,6 +40,20 @@ TEST(EditorGlobalToolbarContract, StoresCallerOwnedShellAnchors) {
     EXPECT_FLOAT_EQ(anchors.primaryContentX, 204.0F);
 }
 
+TEST(EditorGlobalToolbarContract, StoresThemeOwnedWorkspaceTabColors) {
+    const EditorGlobalToolbarStyle style{
+        .raised = 0x01020304U,
+        .text = 0x11121314U,
+        .secondary = 0x21222324U,
+        .accent = 0x31323334U,
+    };
+
+    EXPECT_EQ(style.raised, 0x01020304U);
+    EXPECT_EQ(style.text, 0x11121314U);
+    EXPECT_EQ(style.secondary, 0x21222324U);
+    EXPECT_EQ(style.accent, 0x31323334U);
+}
+
 TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
     const EditorGlobalToolbarResult result{
         .intents =

@@ -53,12 +53,6 @@ constexpr float kCommandButtonRounding = 1.5F;
     return {.min = ToMin(rect), .max = ToMax(rect)};
 }
 
-[[nodiscard]] auto PackSrgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue,
-                            std::uint8_t alpha = 255) noexcept -> dgui::DguiColor {
-    return dgui::PackColor(
-        ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
-}
-
 [[nodiscard]] auto MeasureText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                                std::string_view text, float fontSize, float uiScale)
     -> Result<dgui::DguiVec2> {
@@ -296,8 +290,8 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                                                  : editor_widgets::DuctRaisedSurfaceState::Rest);
         auto raised = editor_widgets::DrawDuctRaisedSurface(
             canvas, {.rect = ToDguiRect(tabRect),
-                     .baseColor = active ? PackSrgb(35, 25, 18) : PackSrgb(42, 42, 41),
-                     .tintColor = active ? PackSrgb(244, 112, 24, 14) : 0,
+                     .baseColor = desc.style.raised,
+                     .tintColor = active ? dgui::WithAlpha(desc.style.accent, 14) : 0,
                      .rounding = workspaceTabRounding,
                      .state = surfaceState});
         if (raised.IsErr()) {
@@ -316,9 +310,8 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
         const Rect iconRect{contentX,
                             tabRect.y + (tabRect.height - iconSize) * 0.5F + pressedOffset,
                             iconSize, iconSize};
-        auto icon =
-            DrawAtlasIcon(canvas, context, tab.iconRole, iconRect,
-                          (active || hovered) ? PackSrgb(242, 242, 238) : PackSrgb(206, 206, 202));
+        auto icon = DrawAtlasIcon(canvas, context, tab.iconRole, iconRect,
+                                  (active || hovered) ? desc.style.text : desc.style.secondary);
         if (icon.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(icon).TakeError());
         }

@@ -1018,6 +1018,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                  .fonts = {.label = desc.style->typography.panelTitle,
                            .body = desc.style->typography.body},
                  .style = {.background = palette.panel,
+                           .raised = palette.raised,
                            .raisedHover = palette.raisedHover,
                            .inset = palette.inset,
                            .border = palette.border,
