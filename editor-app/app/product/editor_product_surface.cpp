@@ -128,6 +128,8 @@ struct ProductPalette {
 };
 
 struct ProductChromeGeometry {
+    float primaryDividerX = 0.0F;
+    float primaryContentX = 0.0F;
     dgui::DguiRect brand{};
     dgui::DguiRect menus{};
     dgui::DguiRect document{};
@@ -439,6 +441,8 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 
 [[nodiscard]] auto BuildChromeGeometry(float width, float uiScale) noexcept
     -> ProductChromeGeometry {
+    const float primaryDividerX = kPrimaryDividerX * uiScale;
+    const float primaryContentX = kPrimaryContentX * uiScale;
     const float buttonWidth = 46.0F * uiScale;
     const float closeX = width - buttonWidth;
     const float maximizeX = closeX - buttonWidth;
@@ -447,10 +451,11 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     const float documentWidth = 360.0F * uiScale;
     const float documentX = (width - documentWidth) * 0.5F;
     return {
-        .brand = {.min = {0.0F, 0.0F},
-                  .max = {kPrimaryDividerX * uiScale, kTitleBarHeight * uiScale}},
-        .menus = {.min = {kPrimaryDividerX * uiScale, 0.0F},
-                  .max = {(kPrimaryDividerX + 324.0F) * uiScale, kTitleBarHeight * uiScale}},
+        .primaryDividerX = primaryDividerX,
+        .primaryContentX = primaryContentX,
+        .brand = {.min = {0.0F, 0.0F}, .max = {primaryDividerX, kTitleBarHeight * uiScale}},
+        .menus = {.min = {primaryDividerX, 0.0F},
+                  .max = {primaryDividerX + 324.0F * uiScale, kTitleBarHeight * uiScale}},
         .document = {.min = {documentX, 0.0F},
                      .max = {documentX + documentWidth, kTitleBarHeight * uiScale}},
         .project = {.min = {projectX, 6.0F * uiScale},
@@ -524,10 +529,9 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
         {.x = rect.min.x + inset, .y = rect.min.y + (rect.Height() - size.y) * 0.5F}, color, text);
 }
 
-[[nodiscard]] auto ResolveChromeInteractions(dgui::DguiCanvas& canvas,
-                                             const ProductChromeGeometry& geometry,
-                                             const EditorProductTypography& typography,
-                                             float uiScale, bool interactionEnabled)
+[[nodiscard]] auto
+ResolveChromeInteractions(dgui::DguiCanvas& canvas, const ProductChromeGeometry& geometry,
+                          const EditorProductTypography& typography, bool interactionEnabled)
     -> Result<ProductChromeInteractions> {
     ProductChromeInteractions result{};
     DUCT_TRY_ASSIGN(result.project, canvas.HitTarget({.id = {.value = "editor.chrome.project"},
@@ -541,7 +545,7 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
                                                         typography.panelTitle.sizePx, kMenuPrefix));
     DUCT_TRY_ASSIGN(auto labelSize, canvas.MeasureText(typography.panelTitle,
                                                        typography.panelTitle.sizePx, kWindowLabel));
-    const float menuStart = kPrimaryContentX * uiScale;
+    const float menuStart = geometry.primaryContentX;
     result.windowMenuRect = {
         .min = {.x = menuStart + prefixSize.x, .y = geometry.menus.min.y},
         .max = {.x = menuStart + prefixSize.x + labelSize.x, .y = geometry.menus.max.y},
@@ -580,14 +584,13 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
                             0xFFFFFFFFU));
     DUCT_TRY(editor_widgets::DrawDuctCompactDivider(
         canvas, {.orientation = editor_widgets::DuctCompactDividerOrientation::Vertical,
-                 .position = kPrimaryDividerX * uiScale,
+                 .position = geometry.primaryDividerX,
                  .start = 0.0F,
                  .end = kTitleBarHeight * uiScale,
                  .baseColor = palette.chrome}));
     DUCT_TRY(DrawLeftText(canvas, typography.panelTitle, geometry.menus,
                           "File   Edit   Create   Scene   Build   Debug   Tools   Window   Help",
-                          palette.textSecondary,
-                          kPrimaryContentX * uiScale - geometry.menus.min.x));
+                          palette.textSecondary, geometry.primaryContentX - geometry.menus.min.x));
     DUCT_TRY(DrawCenteredText(canvas, typography.chromeTitle, geometry.document, documentLabel,
                               palette.textSecondary));
     DUCT_TRY(canvas.AddIcon(
@@ -977,7 +980,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             : std::string_view{"No Project"};
     DUCT_TRY_ASSIGN(auto chromeInteractions,
                     ResolveChromeInteractions(canvas, chromeGeometry, desc.style->typography,
-                                              uiScale, desc.interactionEnabled));
+                                              desc.interactionEnabled));
     DUCT_TRY_ASSIGN(next.windowAction,
                     DrawProductChrome(desc.dguiFrame->Context(), canvas, chromeGeometry,
                                       chromeInteractions, palette, desc.style->typography,
@@ -1002,6 +1005,8 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             DrawEditorGlobalToolbar(
                 *desc.dguiFrame, canvas,
                 {.rect = layout.globalToolbar,
+                 .shellAnchors = {.primaryDividerX = chromeGeometry.primaryDividerX,
+                                  .primaryContentX = chromeGeometry.primaryContentX},
                  .model = {.activePage = impl_->state.activePage,
                            .buildConfiguration = impl_->state.buildConfiguration,
                            .uiScale = impl_->state.uiScale,

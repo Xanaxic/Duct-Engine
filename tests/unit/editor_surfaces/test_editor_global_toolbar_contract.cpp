@@ -30,6 +30,16 @@ TEST(EditorGlobalToolbarContract, StoresProjectedCommandAvailability) {
     EXPECT_FALSE(model.redoAvailable);
 }
 
+TEST(EditorGlobalToolbarContract, StoresCallerOwnedShellAnchors) {
+    const EditorGlobalToolbarShellAnchors anchors{
+        .primaryDividerX = 190.0F,
+        .primaryContentX = 204.0F,
+    };
+
+    EXPECT_FLOAT_EQ(anchors.primaryDividerX, 190.0F);
+    EXPECT_FLOAT_EQ(anchors.primaryContentX, 204.0F);
+}
+
 TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
     const EditorGlobalToolbarResult result{
         .intents =

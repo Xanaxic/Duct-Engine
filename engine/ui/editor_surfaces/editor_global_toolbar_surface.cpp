@@ -30,8 +30,6 @@ struct Rect {
     float height = 0.0F;
 };
 
-constexpr float kPrimaryDividerX = 167.0F;
-constexpr float kPrimaryContentX = 177.0F;
 constexpr float kFontLabel = 12.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kCommandButtonRounding = 1.5F;
@@ -144,7 +142,12 @@ constexpr float kCommandButtonRounding = 1.5F;
         static_cast<std::uint8_t>(desc.model.buildConfiguration) >
             static_cast<std::uint8_t>(EditorBuildConfiguration::Release) ||
         static_cast<std::uint8_t>(desc.model.uiScale) >
-            static_cast<std::uint8_t>(ui_runtime::UiUserScale::Percent150)) {
+            static_cast<std::uint8_t>(ui_runtime::UiUserScale::Percent150) ||
+        !std::isfinite(desc.shellAnchors.primaryDividerX) ||
+        !std::isfinite(desc.shellAnchors.primaryContentX) ||
+        desc.shellAnchors.primaryDividerX < desc.rect.min.x ||
+        desc.shellAnchors.primaryContentX < desc.shellAnchors.primaryDividerX ||
+        desc.shellAnchors.primaryContentX > desc.rect.max.x) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor global toolbar requires valid geometry, scale, and fonts",
                                  ErrorSubsystem::Editor);
@@ -166,12 +169,12 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     EditorGlobalToolbarModel model = desc.model;
     const auto& context = frame.Context();
     const Rect toolbar = ToRect(desc.rect);
-    auto toolbarChrome = editor_widgets::DuctToolbar(
-        context, canvas,
-        {.id = {.value = "editor.global_toolbar.chrome"},
-         .rect = desc.rect,
-         .kind = editor_widgets::DuctToolbarKind::Global,
-         .scale = desc.uiScale});
+    auto toolbarChrome =
+        editor_widgets::DuctToolbar(context, canvas,
+                                    {.id = {.value = "editor.global_toolbar.chrome"},
+                                     .rect = desc.rect,
+                                     .kind = editor_widgets::DuctToolbarKind::Global,
+                                     .scale = desc.uiScale});
     if (toolbarChrome.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -242,8 +245,8 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
         leftX += buttonSize + buttonGap;
     }
     leftX = (leftX - buttonGap) + groupGap;
-    auto shellSeparator =
-        DrawToolbarSeparator(canvas, scaled(kPrimaryDividerX), toolbar, desc.style.background);
+    auto shellSeparator = DrawToolbarSeparator(canvas, desc.shellAnchors.primaryDividerX, toolbar,
+                                               desc.style.background);
     if (shellSeparator.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(shellSeparator).TakeError());
     }
@@ -267,7 +270,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     const float tabGap = scaled(4.0F);
     const float workspaceTabWidth = scaled(108.0F);
     const float workspaceTabRounding = scaled(1.5F);
-    float tabX = scaled(kPrimaryContentX);
+    float tabX = desc.shellAnchors.primaryContentX;
     const float tabY = toolbar.y + scaled(3.0F);
     const float tabHeight = scaled(28.0F);
     for (std::size_t index = 0; index < workspaceTabs.size(); ++index) {

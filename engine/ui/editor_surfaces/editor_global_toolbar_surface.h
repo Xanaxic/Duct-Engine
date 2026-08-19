@@ -59,8 +59,14 @@ struct EditorGlobalToolbarStyle {
     dgui::DguiColor error = 0;
 };
 
+struct EditorGlobalToolbarShellAnchors {
+    float primaryDividerX = 0.0F;
+    float primaryContentX = 0.0F;
+};
+
 struct EditorGlobalToolbarDesc {
     dgui::DguiRect rect{};
+    EditorGlobalToolbarShellAnchors shellAnchors{};
     EditorGlobalToolbarModel model{};
     EditorGlobalToolbarFonts fonts{};
     EditorGlobalToolbarStyle style{};
