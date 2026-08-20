@@ -67,7 +67,7 @@ EditorRenderPath -> EditorWorkbench -> EditorProductSurface::Draw
 
 | 当前事实 | 已批准的目标差异 |
 |---|---|
-| 已提交路径仍以 `Documents/Panels/Utilities` 三个固定 Region 组织 DGUI Dock；该结构是待删除旧实现，不是兼容合同 | 首个 Layout Owner 批次直接切为一棵产品树和一个主窗口 Dock 投影根，不保留 Region membership 产品语义 |
+| 已提交路径仍以 `Documents/Panels/Utilities` 三个固定 Region 组织 DGUI Dock；该结构是待删除旧实现，不是兼容合同 | 首个 Layout Owner 批次直接切为一棵产品树；geometry solver 按最终矩形岛生成 1..N 个 disposable DGUI projection host，不保留 Region membership 产品语义 |
 | `Commit()` 接收 native topology，并在过程中直接执行多项 mutation | Owner cutover 后只允许 typed product candidate 单向物化 |
 | `AbortFrame()` 只清除 Surface pending frame | 它不能撤销此前 Dock mutation；不能冒充 rollback |
 | persistence 同时保存旧产品记录和 DGUI blob | Owner cutover 同批替换为唯一产品 schema；旧版本拒绝加载，不双读、不迁移 |
@@ -362,7 +362,7 @@ atlas generation 仍属 ui-runtime/backend。mixed-DPI 多 Host 的 atlas/rebuil
 
 - **M0**：冻结入口/mutation/snapshot；逐阶段 fault injection 和完整 snapshot 对比；不改布局。
 - **M1a**：启动期 Pane Registry 已完成；Registry 只声明身份、能力和默认位置，不声明永久物理 Region。
-- **M1b**：一次性切换产品 model/policy/normalize/owner、主窗口单向 DGUI materialization 和新 product
+- **M1b**：一次性切换产品 model/policy/normalize/owner、主窗口 projection-host materialization 和新 product
   topology schema；同批删除三 Region 产品 authority、旧 preset、native capture/blob 路径，不提交双轨中间态。
 - **M1c**：正式 Show/Hide/Reset/MoveToDefault 和 recoverable outcomes、dirty/rollback。
 - **M2**：按批准 PRD 接主窗口 leaf/MainWorkArea/Workspace 的 Dock/Tab/Split 与 exact preview。

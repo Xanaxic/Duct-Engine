@@ -27,7 +27,7 @@
 
 3. model、helper、测试或 lab 存在，不代表产品闭合；必须证明正式入口构造并消费唯一 Owner。
 4. 不为 Git 回滚建立运行时兼容层。批次失败由版本控制整体回退，不在产品里保留旧 Owner、旧 schema、
-   旧 blob、旧 Region 或 shadow path。
+   旧 blob、固定 Region 或 shadow path。
 5. 不支持的布局版本返回 schema mismatch，保留原文件，记录 warning，并使用确定性默认布局。这是明确的
    版本拒绝，不是双读、迁移或兼容恢复。
 6. 有用户可见变化的批次必须启动正式 `duct_editor` 由用户人工验收；自动测试不能代替产品 Gate。
@@ -49,7 +49,7 @@ typed command / typed drag proposal
   -> one EditorWorkspaceLayoutOwner
   -> validate / normalize / solve / stage
   -> atomic accepted revision or unchanged old revision
-  -> one-way DGUI/ImGui materialization
+  -> one-way DGUI/ImGui projection-host materialization
   -> Application-owned native presentation
 ```
 
@@ -73,7 +73,7 @@ typed command / typed drag proposal
 |---|---|
 | EW-02A 已提交启动期 Pane Registry、真实 provider 和 Freeze | 保留；这是正确扩展边界 |
 | Registry descriptor 当前仍含固定 Region/native semantic placement | EW-02B 改成产品默认位置；不表达永久物理区域 |
-| 正式代码仍有 `Documents/Panels/Utilities` 三个固定 Region/Host | EW-02B 同批删除其产品 authority；不得保留为兼容 shell |
+| 正式代码仍有 `Documents/Panels/Utilities` 三个固定 Region/Host | EW-02B 同批删除固定 identity/membership；默认几何仍可生成三个临时 projection island，但它们不是产品 Region |
 | 当前 persistence 仍有 v4/native blob | EW-02B 同批替换新 product schema，并删除 blob 类型、writer、reader |
 | 当前 native observation 可以反推 topology | EW-02B 后只允许 typed product command 改树；native 只报告输入/焦点/几何/readiness |
 | 当前工作树已有 Layout model/Owner 草稿 | 只复用符合本文合同的代码；固定 Region、反向 observation 和二轨逻辑必须重写或删除 |
@@ -160,7 +160,10 @@ accepted R
 
 ### 3.5 DGUI 只是编译目标
 
-- 主窗口普通 Pane topology 投影到一个 primary Dock host/root；不按 Pane category 切三个产品 Host；
+- 一棵主窗口产品树经 geometry solve 后，按 Tool Station/MainWorkArea/Bottom 等语义 barrier 切成
+  1..N 个矩形 projection island；每个 island 生成 disposable DGUI host/root；
+- projection host 的数量、root 和 Pane membership 由当前 accepted tree 与 solved geometry 生成，不按
+  Pane category 固定为 Documents/Panels/Utilities，也不进入 persistence；
 - N 叉 product Split 在 materializer 内确定性编译为 DGUI/ImGui 二叉节点；二叉限制不得泄漏回产品模型；
 - DGUI 可以拥有 runtime mapping、hit-test、Tab/Splitter 绘制和 native interaction fact；
 - DGUI 不保存 accepted product topology，不反写 Pane membership，不参与产品 schema；
@@ -211,7 +214,8 @@ EW-02B  Single-owner product cutover
    validator、normalizer 和集中 Dock Policy。
 3. `EditorWorkspaceLayoutOwner` 进入正式 `EditorSceneWorkspaceDocking` 路径，独占 accepted revision。
 4. 默认 Scene tree 从 Frozen Pane Registry 构造；默认形状与批准 PRD 一致。
-5. DGUI 从完整产品树单向生成一个主窗口 materialization；N 叉 Split 确定性降为二叉 runtime nodes。
+5. geometry solver 从完整产品树生成矩形 projection islands；DGUI 为每个 island 单向生成临时 Host；
+   N 叉 Split 确定性降为二叉 runtime nodes。
 6. 删除正式路径的 native observation -> accepted topology 反向更新；保留的 observation 只能是 input/focus/
    geometry/readiness fact。
 7. 新 product topology schema 同批接入正式加载/保存；删除旧 Region/blob 类型、writer、reader 和测试 fixture。
@@ -239,7 +243,8 @@ EW-02B  Single-owner product cutover
 - invalid/duplicate/cycle/unreachable/empty/single-child/same-axis/depth/weight；
 - category compatibility、default placement 不限制合法移动范围；
 - Utility 左/右/下和 Panel 左/右 Policy matrix；顶部永不产生 target；
-- N 叉 product Split -> binary DGUI projection round-trip semantic equivalence；
+- N 叉 product Split -> 1..N projection islands -> binary DGUI trees 的 semantic coverage；
+- projection host membership 由产品节点和几何决定，不由 Pane category/旧 Region 决定；
 - 4096 deterministic generated layouts；
 - invalid candidate、materialization fault、schema write fault 后 accepted snapshot/revision 不变；
 - 新 schema round-trip 且输出中没有 Region/native ID/blob；旧 schema 明确拒绝；
@@ -358,7 +363,7 @@ generate/check；只改正文不手改生成文件。
 
 只有同时满足以下条件才完成：
 
-- 一棵产品 Split/PaneGroup tree、一份 Dock Policy、一个 Layout Owner；
+- 一棵产品 Split/PaneGroup tree、一份 Dock Policy、一个 Layout Owner；DGUI projection host 只是可丢弃矩形切片；
 - Pane Registry 只声明身份/能力/默认位置，不固定物理 Region；
 - DGUI/ImGui/Application 只物化或呈现，不拥有产品布局；
 - 正式入口完成 Tab/Split/Dock/Bottom/Tool Station/Hide/逐个恢复/Floating；
