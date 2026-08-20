@@ -7,135 +7,399 @@ group: tools
 cmake_targets: []
 depends_on: [core, platform, application, imgui-backend, dgui, ui-runtime]
 standards:
-  layer-discipline: implements
-  result-error-handling: implements
-  stable-guid-identity: implements
-  versioned-persistent-format: implements
+  layer-discipline: n/a
+  result-error-handling: n/a
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
   components-pure-data: n/a
 ---
 
 # L12: Editor Window Hosts
 
-## 职责
+> **状态说明：** 产品合同已于 2026-08-20 批准；本文仍是 planned 目标边界，不是现行实现说明。
+> 正式 Editor 当前仍禁用 Multi-Viewport；下文的 hidden prepare、`PresentedHiddenReady` 和 native show 都是 M4 前置能力，
+> 不是现有 API。
 
-Editor Window Host runtime 是正式 Editor 对 native 主窗口和辅助窗口的产品级 owner。它把稳定
-`EditorWindowHostId` 映射到 typed platform viewport/window identity，选择 host kind，提交 Duct chrome
-hit-test，执行 close/return/hide transaction，并协调 supplemental presentation target 的创建、resize、
-present、fault 和 retirement。
+## 结论
 
-它不拥有 pane 内容、业务文档、dock node native ID 或 DGUI native payload；DGUI 只借用 host scope 并
-返回 typed topology/geometry facts。
+Editor Window Host 不是第二个 native window owner。它是 Editor 产品 Host 与现有
+Application/ImGui backend supplemental presentation contract 之间的 app-private adapter。
+
+~~~text
+Workspace Layout Owner
+  FloatingHostId + accepted topology + X/hide intent
+        |
+        v
+Editor Window Host Adapter
+  product host <-> typed backend host mapping
+  prepare / stage / arm-reveal / native-show / retire coordination
+  outer chrome composition
+        |
+        v
+Application + ImGui backend
+  platform::Window
+  event routing
+  surface / presentation target
+  DPI / focus
+  GPU-safe retirement
+~~~
+
+产品层拥有“这个浮窗是什么、里面有哪些 Pane、X 做什么”；Application/backend 拥有“OS 窗口和 GPU
+呈现资源如何创建、路由、提交和安全销毁”。两层不能交换所有权。
 
 ## 当前源码基线
 
-当前正式 Editor 仍只有 Primary Editor Host 产品路径，但辅助 host 基础已经闭合：Application 使用
-`CrossWindowDrag` + `MultiViewportPolicy::Required`，`DguiAuxiliaryHostWindowScope` 强制独立、无系统装饰的
-typed viewport，`EditorWindowHostRuntime` 管理 per-window chrome/close transaction，Product UI Host 只用
-typed viewport identity 提交 custom chrome、hit-test 与 window action。`EditorRenderPath` 继续拥有 Application
-supplemental presentation contract。Workspace/Tool reducer 尚未消费这套 runtime，因此 detach/redock、正式
-辅助窗口可见路径和持久化仍是后续任务，不能把基础单测写成产品完成。
+当前正式 Editor：
+
+- 只有 Primary Editor Host 产品路径；
+- editor-app/app/render/editor_product_ui_host.cpp 明确设置
+  MultiViewportPolicy::Disabled；
+- EditorRenderPath 已实现 ISupplementalPresentationPath，Application 已有 supplemental target 收集、
+  结果回报、事件归属和 retirement 安全点；
+- ImGui backend 在 Required policy 下具备 supplemental window/presentation 基础；
+- editor-app/app/workspace/editor_window_host_runtime.* 存在并有单元测试，但没有接入正式
+  EditorProductSurface/EditorWorkbench 路径。
+
+因此：
+
+- backend/lab 能力不等于正式 Editor 浮窗完成；
+- 现有 EditorWindowHostRuntime 可以重用代码，但其边界必须以本文为准；
+- 在 editor-workspace-runtime.md 的 M4 之前，正式 Editor 保持 Disabled。
+
+## 职责
+
+Editor Window Host Adapter 负责：
+
+1. 把稳定 FloatingHostId 映射到 typed DGUI/backend host identity；
+2. 通过 app-private control seam 协调 hidden prepare、materialization stage 和 arm-reveal；
+3. 等 backend 报告目标 `PresentedHiddenReady` 后，让 Layout Owner 做 no-fail revision swap，再发布
+   已 armed 的 native Host；
+4. 把 platform close/move/resize/focus 转成 typed observation，不直接改产品布局；
+5. 为每个 Host 组合唯一 outer Window Chrome；
+6. 请求 backend retirement，并等待 Application/backend 的安全完成事实后释放映射；
+7. 将 Host-local create/present/DPI/focus/fault 事实回报 Layout Owner。
+
+它不负责：
+
+- Pane 内容、Scene、Selection 或 Pane UI state；
+- Dock target、category、Split depth、size solver 或 recovery policy；
+- 保存第二份 topology/native blob；
+- 直接 new/delete platform::Window；
+- 直接持有 swapchain、PresentationTargetHandle 或 GPU retirement token；
+- 定义未来 Workspace tab/host 行为。
 
 ## Host kinds
 
-```text
+~~~text
 PrimaryEditor
-  Primary Duct Chrome
-  Global commands + Workspace Tab Strip
-  Active Workspace bar/backdrop/dock tree
-  Global status
+  primary outer chrome
+  global Editor commands/navigation
+  current Scene Workspace
+  global status
 
-Workspace
-  Compact Duct Workspace Chrome
-  Workspace Tab Strip
-  Active Workspace bar/backdrop/dock tree
-  Optional workspace-local status
+FloatingPane
+  one outer chrome
+  one product Pane root
+    single Pane
+    or Tab Group
+    or recursive Split
 
-Tool
-  Compact Duct Tool Chrome
-  Workspace Backdrop
-  Pane Dock Tree
-```
+FloatingToolStation
+  one outer chrome
+  Tool Rail + Context Deck
+  no Tab
+  no Split
+~~~
 
-Primary host 永远存在。即使全部 Workspace 被移出，Primary 仍显示 workspace drop target 和
-`Restore Scene` / `Restore All`。Workspace Host 可容纳一个或多个 workspace tabs；Tool Host 可容纳
-一个 pane 或 pane tab/split group。单个 workspace/pane tab 也保持可见，确保始终存在 drag-back handle。
+PrimaryEditor 始终存在。当前不允许把 Scene Workspace 本身拖成辅助窗口，也不定义跨 Workspace Host。
+旧 EditorWindowHostKind::Workspace 或同等“整个 Workspace 浮动”概念不是目标产品合同。
 
-## 三种 drag handle
+## 身份与所有权
 
-| 起点 | 唯一语义 |
+| 身份 | 生命周期 | owner | 是否持久化 |
+|---|---|---|---|
+| FloatingHostId | 产品布局生命周期 | Workspace Layout Owner | 是 |
+| Pane/Group/Node identity | 产品 topology 生命周期 | Workspace Layout Owner | 是 |
+| typed DGUI/backend host id | materialization 生命周期 | Window Host Adapter/backend | 否 |
+| platform::WindowId | native window 生命周期 | Application/platform/backend | 否 |
+| PresentationTargetHandle | GPU presentation 生命周期 | RHI/Application/backend | 否 |
+
+产品文档绝不保存 runtime/native identity。重启、DPI rebuild、backend reset 后，可以为同一个
+FloatingHostId 创建全新的 runtime mapping，而不改变用户布局。
+
+## Drag handle 与 payload
+
+| 起点 | 语义 |
 |---|---|
-| Workspace tab | 移动整个 Workspace instance，或创建/合并 Workspace Host |
-| Pane tab | 在 dock tree/host 间移动一个 Pane instance，或创建 Tool Host |
-| Window chrome caption | 只移动 native platform Window |
+| Docked Pane Tab | 移动一个 Pane instance |
+| Tab Group drag 入口 | 移动完整同类 Group，保留 Tab 顺序和 active Pane |
+| Floating leaf Pane Header | 从 Split 浮窗中移动该 Pane |
+| FloatingPane outer Window Chrome caption | 移动完整 Floating Host；Dock Drag 时 payload 是整个 Host，不抽出内部 Pane |
+| FloatingToolStation outer Window Chrome caption | 只移动 native window；重新 Dock 必须使用 Tool Station Grip |
+| Tool Station Grip | 移动完整 Tool Station |
 
-Viewport canvas、gizmo、Inspector body、Hierarchy row、scrollbar、splitter、toolbar 和普通空白不是 window
-drag handle。Workspace payload 不能被 pane dock target 接受，pane payload 也不能修改 workspace tab order。
+Viewport canvas、gizmo、Inspector body、Hierarchy row、scrollbar、splitter、toolbar 按钮和普通内容空白
+不是 native window drag handle。Chrome caption 与 Tool Station Grip 的语义不能混用。
 
-## 创建、显示与销毁
+## Host lifecycle
 
-辅助 host 创建必须是显式可失败 transaction：先验证 product target 和 budget，再创建 host/platform
-viewport/presentation resources，完成 Duct chrome 与 dock root 初始化后才允许 source 提交 removal。
-任一步失败都销毁未发布资源并保留 source state。
+~~~text
+Absent
+  -> PreparingHidden
+  -> StagedHidden
+  -> ArmedHidden
+  -> PresentedHiddenReady
+  -> Visible
+  -> HideCommitted
+  -> Retiring
+  -> Absent
 
-Host close 语义：
+PreparingHidden / StagedHidden / ArmedHidden
+  -> Failed
+  -> Retiring
+  -> Absent
+~~~
 
-- Workspace Host：将所有 Workspace 按稳定顺序返回 Primary，提交成功后销毁空 host；
-- Tool Host：隐藏 hosted panes、保存 return anchors/UI state，提交成功后销毁空 host；
-- Primary Host：走正式 application close workflow，不能由空 topology 自动销毁。
+### Prepare
 
-平台 Window 和 GPU target 的 retirement 由 Application/backend lifecycle 证明完成；产品 reducer 不把
-“已从 tab 列表移除”当成 GPU/native 资源已经安全释放。
+Layout Owner 已经产生并验证 DockProposal 后，Adapter 才请求 backend：
 
-## Duct chrome
+- 创建 typed auxiliary viewport/window；
+- 建立 supplemental surface/presentation；
+- 解析初始 DPI 和 work area；
+- 初始化 outer chrome 与空 materialization root；
+- 保持 Host hidden。
 
-所有可见 host chrome 都由 Duct 绘制，稳定产品状态不允许出现默认 Dear ImGui title bar 或可见系统装饰。
-辅助窗口使用 `CustomEditorChrome` native mode，同时保留平台 hit-test 能力：caption drag、resize edges/corners、
-double-click maximize、Windows Snap Layout（可用时）、system menu、focus、Z-order、DPI 和 native shadow。
+Prepare 失败只返回 Host-local fact；source Pane/Group 仍在 accepted topology 中。
 
-Primary chrome 保留品牌、主菜单、document/project 信息和 min/max/close。Workspace chrome 提供紧凑
-workspace identity 与 min/max/close。Tool chrome 提供 context、Return All、max/close，不提供默认
-minimize action。
+### Stage 与 Reveal
 
-Chrome 属于 Window Host，不属于 pane。一个包含 Hierarchy 与 Inspector 的 Tool Host 只有一套平台
-chrome 和两个 pane regions。
+目标时序只有一套：
 
-## DPI、focus 与呈现
+~~~text
+PrepareHidden
+  -> StageHostMaterialization
+  -> ArmReveal
+  -> PresentedHiddenReady
+  -> product no-fail commit
+  -> NativeShow
+~~~
 
-每个 host 必须通过 typed `DguiPlatformViewportId` / `platform::WindowId` facts 提供 logical extent、DPI、
-active/focused 和 primary/auxiliary 分类；public editor header 不暴露 `ImGuiViewport`、`ImGuiID`、HWND 或
-SDL native handle。
+当前 backend 没有 `PresentedHiddenReady`，以上是 M4 的明确前置能力，不得写成现状。只有以下条件
+同时成立才允许进入 no-fail commit：
 
-Pane surface 使用当前 host 的 resolved DPI/style snapshot。跨 100%/150% monitor 后，失效 generation
-必须重建 font/icon/texture binding，禁止复用旧 binding 或静默按主窗口 DPI 绘制。
+- product proposal 仍基于当前 accepted revision；
+- DGUI 已成功 stage Host 内 topology；
+- backend 报告 hidden Host 首帧已经可发布，即 `PresentedHiddenReady`；
+- proposal 仍处于可提交状态，且后续 product revision swap 已经没有可失败工作。
 
-辅助 target 的 create/resize/acquire/present fault 是 host-local typed fact。可恢复 fault 不得令 Primary
-不可用；budget exhaustion 和不可恢复 fault必须显式报告，不允许降级成无呈现但仍显示“成功 detached”。
+Adapter 在 hidden 状态完成首帧可呈现证明；owner 随后做 no-fail accepted revision swap；
+`NativeShow` 只发布已 armed 的窗口，不得再分配资源、验证布局或执行可失败准备。若平台/backend
+不能提供这个 no-fail publish seam，M4 不得启用。Prepare/stage/arm 失败时 source 不变，prepared Host
+安全退休。不能显示空白窗口后再搬 Pane，也不能先删 source 再创建 target。
 
-## 与 DGUI 的边界
+### Close
 
-DGUI 管理每个 host 内的 pane dock tree、pane window scope、semantic node/topology event 和 scoped opaque
-layout blob。Window Host runtime 管理 host identity、平台窗口策略、Duct chrome、close semantics 和产品
-transaction。
+收到 native close/X 时：
 
-DGUI 不能创建 Workspace instance、决定 Workspace tab order、执行 host close workflow或持久化产品
-document。产品层不能读取 native dock node、伪造 viewport identity、合成 ini payload 或在 surface 中直接
-调用 platform API。
+1. backend 只上报 close intent，不立即销毁 Host；
+2. Layout Owner 按产品合同原子隐藏 hosted Pane 或 Tool Station；
+3. 保存 recovery relation 和 saved user geometry；
+4. accepted revision 提交后，Adapter 请求 retire；
+5. Application/backend 在安全点完成 event/presentation/GPU retirement；
+6. Adapter 释放 runtime mapping。
 
-## 持久化与恢复
+X 从不执行 Return、Dock、Move to Default 或 Reset：
 
-versioned product layout 保存 host kind、stable identity、window placement/monitor intent、workspace/pane
-membership 和 return policy；DGUI 为每个 Workspace/Tool dock root提供独立 opaque scoped blob。
+- FloatingPane X 隐藏该 Host 当前所有可见 Pane；
+- FloatingToolStation X 隐藏完整 Tool Station；
+- PrimaryEditor X 走正式 Application close workflow。
 
-恢复时先创建产品 host 和 instance，再尝试 scoped dock restore。无效 monitor/DPI/window placement按
-明确 recovery policy 夹取到可用 work area；无效 native blob回到对应确定性 preset并产生 diagnostic。
-不得把旧 raw native payload 解释为产品 topology，也不得保留半恢复辅助窗口。
+多 Pane FloatingPane 被隐藏后，Window 菜单一次只恢复用户点选的一个 Pane。完全隐藏时只有 dormant
+record 拥有 canonical graph；首次恢复原子消费该 record，visible Host 只拥有投影后的 visible root，
+其余 Pane 只保留不可物化的 sparse recovery anchors。不得让 visible 与 dormant root 并存同步。
+
+## Outer Window Chrome
+
+一个 Floating Host 在产品上只能有一个 outer chrome 和一个 X。内部 Split 不创建更多系统标题栏。
+
+产品语言：
+
+- 单 Pane FloatingPane：chrome 标题是 Pane 名，内容无重复 Tab/Header；
+- 多 Tab FloatingPane：chrome 标题是 active Pane，内容顶部有 Tab Strip；
+- Split FloatingPane：每个单 Pane leaf 有 flat Pane Header，多 Pane leaf 有 Tab Strip；
+- 内部 Header/Tab 均无 X；
+- FloatingToolStation：chrome 标题是 Tool Station 名，内部无 Tab/Split。
+
+CustomEditorChrome 或 NativeDecorated 是平台 chrome policy，不是 layout state。Windows 当前 Primary
+使用 CustomEditorChrome；辅助窗口只有在 caption hit-test、resize、double-click maximize、system menu、
+Snap、focus、DPI 和 shadow 都有正式产品证据后才能采用相同策略。其他平台可按平台 policy 使用 native
+decoration，但仍须满足“一套逻辑 outer chrome / 一套 X 语义”，不能出现 Duct X 与系统 X 双关闭入口。
+
+Pane surface 不拥有 platform buttons，也不能自行调用 minimize/maximize/close。
+
+## Event、focus、DPI 与 presentation
+
+### Event routing
+
+Application 的 fail-closed routing 保持权威：
+
+- primary window event 走 primary path；
+- supplemental event 必须被唯一 ISupplementalPresentationPath owner 声明；
+- 未被声明的非 primary event 是错误，不能广播给所有 Pane；
+- Adapter 只接收 backend 已 typed 的 Host-local observation。
+
+### Focus
+
+native focus、active tab 和 Pane focus 是三种事实：
+
+- backend/window 报告 native host focus；
+- DGUI 报告 leaf/tab focus；
+- Layout Owner 验证后提交 active Pane。
+
+不能因为窗口创建成功就伪造 Pane focus，也不能用 primary Host focus 替代 auxiliary Host focus。
+
+### DPI
+
+每个 Host 使用自己的 logical extent、framebuffer extent、DPI fact 和 geometry adaptation：
+
+- 跨显示器时使旧 Host-local geometry/DPI fact 失效；
+- icon/texture binding 按既有 UI runtime contract 重建；
+- 不静默沿用 Primary DPI；
+- 环境适配 geometry 只回报 Workspace Layout Owner，不自动覆盖 saved user geometry。
+
+Host-local DPI/geometry fact 与全局 font atlas generation 是两件事。mixed-DPI 多 Host 的 font atlas
+共享/重建策略尚未确定，必须作为 M4 `needs evidence` gate；本文不宣称它已经闭合。
+
+### Presentation
+
+create/resize/acquire/present fault 是 Host-local typed fact。Adapter 不吞掉 fault，也不把“窗口对象存在”
+报告成“浮窗成功”。
+
+- Prepare/stage/arm/hidden-present 失败：proposal Recovered，Host hidden 并 retire；
+- 已显示 auxiliary target 可恢复 fault：保留 product topology，backend 按既有 policy 恢复或隐藏 runtime
+  presentation，不能拖垮 Primary；
+- device lost/application lifecycle fault：离开 layout fault domain，走产品级错误边界；
+- resource budget exhausted：不创建 Host，source layout 不变。
+
+## 与 Workspace Layout Owner / DGUI 的边界
+
+`ISupplementalPresentationPath` 只负责 Application frame/event/presentation/retirement ownership：判断
+supplemental window 归属、收集 targets、接收 frame result，并在 safe point 服务 retirement。它不提供
+prepare/reveal/close API。
+
+app-private Host control adapter 才提供 typed prepare/stage/arm-reveal/native-show/retire request，但不
+拥有 native resource。Application/backend 仍是 Window、surface、presentation 和 retirement 的唯一 owner。
+
+~~~text
+Workspace Layout Owner
+  owns product Host + topology + geometry facts
+  emits MaterializationPlan / HostPrepareRequest
+  consumes typed close/move/resize/focus outcome
+
+DGUI Materializer
+  owns Tab/Split/Pane Header/drag visuals and runtime mapping
+  may draw chrome primitives requested by the Adapter, but does not own chrome semantics
+  does not own product topology or persistence
+
+Window Host Adapter
+  coordinates product Host with backend lifecycle
+  does not own native resources
+
+Application / ImGui backend
+  owns OS window, presentation, routing and retirement
+~~~
+
+禁止的反向依赖：
+
+- DGUI 不能创建 Workspace instance 或决定 X 语义；
+- Adapter 不能解析 Utility/Panel/Bottom/Tool Station 规则；
+- Layout Owner 不能读取 ImGuiViewport、ImGuiID、HWND 或 swapchain；
+- Pane surface 不能直接调用 platform/window backend；
+- Application 不能读取 Pane category 或 product Dock tree。
+
+## 持久化
+
+Window Host 不单独保存文件，也不保存第二份布局。Workspace Layout Owner 的 project-scoped product
+document 使用互斥 variant：visible Host 保存 canonical visible root；dormant Host 保存 canonical dormant
+root。集合归属表达 visibility，一个 Host ID 不得同时出现在两处。其余保存：
+
+- FloatingHostId 和 kind；
+- 对应集合唯一拥有的 product root；
+- saved user monitor intent、position 和 size；
+- 逐个恢复所需、不可物化的 sparse recovery anchors。
+
+不保存：
+
+- runtime/backend/native identities；
+- presentation resource；
+- runtimeAdaptedGeometry；
+- DGUI/ImGui blob。
+
+恢复时先校验产品 Host/root，再 prepare hidden native Host，stage/arm 并取得
+`PresentedHiddenReady`，随后 no-fail product commit 和 `NativeShow`。显示器缺失、
+off-screen 或 DPI 变化只产生 runtime adapted geometry；用户主动 move/resize 后才更新 saved geometry。
+
+## 错误边界
+
+Host create、materialize、reveal、close coordination 和 retire request 的可恢复错误，必须回到 Workspace
+Layout Owner 的 LayoutActionOutcome::Recovered；不得直接穿透 Editor frame 令产品退出。
+
+但 Adapter 不能把 renderer/device/application 级故障伪装成 Dock rollback。分类以
+editor-workspace-runtime.md 的 fault domain 为准。
+
+所有 Host diagnostic 至少包含：
+
+- FloatingHostId；
+- runtime host/window identity（只进日志）；
+- lifecycle state；
+- product revision；
+- operation/stage；
+- ErrorCode；
+- requested/resolved monitor/DPI；
+- recovery/retirement action。
 
 ## 验证
 
-- reducer tests：workspace detach/redock/host close、tool close、empty-primary、失败回滚与顺序保持；
-- DGUI/backend tests：typed viewport identity、supplemental target lifecycle、close/redock retirement、budget
-  和 fault isolation；
-- chrome tests/manual gate：active/inactive、caption exclusion、resize、maximize、Snap Layout、mixed DPI；
-- visual matrix：`secondary-window-active`、`secondary-window-inactive`、`secondary-window-dpi150`、
-  `workspace-host-closed`、`tool-host-closed` 等 scenario 从 `planned` 变为 implemented 前必须具有真实产品
-  路径证据和用户批准 baseline。
+### Unit / integration
+
+- prepare 失败不移除 source；
+- `PresentedHiddenReady` 必须发生在 product commit 前，`NativeShow` 只能发生在 commit 后；
+- 当前 backend 缺少该 seam 时正式 Floating 保持禁用；
+- native close 等待 hide commit；
+- retire 完成前 runtime mapping 不释放；
+- stale close/move/resize observation 不改 accepted revision；
+- single Pane / Tab / Split / Tool Station Host kind 映射；
+- supplemental event 只到唯一 owner；
+- target-local presentation fault 不影响 Primary；
+- off-screen/DPI adaptation 不覆盖 saved geometry。
+
+### 正式产品人工门
+
+- active/inactive outer chrome；
+- caption exclusion 与 resize edges/corners；
+- maximize/restore/system menu/Snap（平台支持时）；
+- 单 Pane、多 Tab、Split 和 Tool Station 的 Header/Tab/X 语言；
+- 100/125/150/200% DPI 跨屏；
+- 多显示器、拔屏、任务栏 work area 变化；
+- X hide、逐个恢复、redock、退出重进；
+- create/present/retire fault 不闪退、不留空窗。
+
+这些必须在正式 Editor 路径完成。测试类能构造 EditorWindowHostRuntime、backend 能创建 supplemental
+window 或 lab 能 present，都不能单独把本模块状态从 planned 改为 implemented。
+
+## Evidence
+
+- docs/plans/editor-workspace-product-logic-plan.md
+- docs/architecture/04-editor/editor-workspace-runtime.md
+- docs/architecture/04-editor/dgui.md
+- docs/architecture/04-editor/imgui-backend.md
+- docs/architecture/05-infrastructure/12-application.md
+- editor-app/app/workspace/editor_window_host_runtime.h/.cpp
+- editor-app/app/render/editor_product_ui_host.cpp
+- editor-app/app/render/editor_render_path.h/.cpp
+- engine/application/supplemental_presentation_path.h
+- engine/application/render_frame_transaction.cpp
+- engine/application/event_routing.cpp
+- engine/ui/imgui_backend/imgui_backend.h/.cpp
+- engine/ui/imgui_backend/imgui_viewport_owner_internal.h/.cpp

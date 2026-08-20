@@ -160,8 +160,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `Disabled`；
   backend 不提供 BestEffort 或 silent fallback。当前批不修改 Preview panel/layout/theme，也尚未声明自定义
   Workspace/Tool Host chrome 与持久化已实现。
-- `EditorRenderPath` 仍要求每帧已 acquire 的 primary target，不支持 aux-only active batch。Required backend
-  激活与 supplemental bridge 只证明底层产品路径闭合；不得把 lab detach/redock 或该桥接写成正式 Editor
+- `EditorRenderPath` 仍要求每帧已 acquire 的 primary target，不支持 aux-only active batch。底层 backend
+  的 Required 模式能力与 supplemental bridge 只证明 substrate 可用；正式 Editor 当前没有启用 Required。
+  不得把 lab detach/redock 或该桥接写成正式 Editor
   Workspace/Tool Host、custom chrome 或持久化能力。
 - `EditorInteractiveResizeController` 是 Product UI Host 的 resize state/presentation owner，状态机固定为
   `Idle -> InteractiveResize -> AwaitingFinalPresent -> Idle`。它从 platform capability 读取 presentation
@@ -267,7 +268,8 @@ install/package asset staging 仍未完成，当前只宣称 repo-run Windows �
 typed-unavailable/headless。
 
 Multi-window 的底层真实交互证据仍由 opt-in `multi_window_lab` 单独产生；它只依赖 engine libraries。
-正式 Editor 已启用 Required backend、Application supplemental transaction 和 managed auxiliary-host
-chrome/close substrate，但 lab 的 detach/redock 或双 backend 通过不能写成产品 Workspace/Tool Host 验收。
+正式 Editor 当前明确使用 `MultiViewportPolicy::Disabled`。Application supplemental transaction、backend
+Required 模式和 managed auxiliary-host chrome/close substrate 虽然存在，但尚未接入正式产品 Floating
+Host；lab 的 detach/redock 或双 backend 通过不能写成产品 Workspace/Tool Host 验收。
 后续任务仍须核实正式可见交互、错误 UX、布局持久化、managed host close/redock 和人工验收；不得把 lab
 证据直接当作这些产品能力的验收。

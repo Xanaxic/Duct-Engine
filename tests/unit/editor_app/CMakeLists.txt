@@ -209,12 +209,20 @@ duct_add_gtest(duct_test_editor_product_ui_host
     LABELS "unit;editor_app"
 )
 
+set(DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES)
+if(UNIX AND NOT APPLE)
+    list(APPEND DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+    )
+endif()
+
 duct_add_gtest(duct_test_editor_product_projection
     SOURCES test_editor_product_projection.cpp
     LIBS
         duct_editor_app
         duct_core
     LABELS "unit;editor_app"
+    PROPERTIES ${DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES}
 )
 
 duct_add_gtest(duct_test_editor_product_style_sheet

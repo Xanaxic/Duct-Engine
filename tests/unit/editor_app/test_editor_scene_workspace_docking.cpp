@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <ranges>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -17,6 +19,28 @@ using namespace duct::editor;
 constexpr EditorWindowHostId kWindow{1};
 constexpr EditorWorkspaceHostId kWorkspaceHost{2};
 constexpr EditorWorkspaceInstanceId kWorkspace{3};
+
+constexpr std::array kAcceptedRegions{EditorDockRegion::Documents, EditorDockRegion::Panels,
+                                      EditorDockRegion::Utilities};
+
+struct AcceptedRegionSnapshot {
+    EditorDockRegion region = EditorDockRegion::Documents;
+    duct::dgui::DguiDockTopologySnapshot topology{};
+    std::uint64_t revision = 0;
+    bool nativeBlobPresent = false;
+};
+
+// AcceptedWorkspaceSnapshot is deliberately test-only. Its field list freezes the accepted
+// workspace boundary: product document, Pane runtime state, all three Region topology/revision
+// pairs, shell state, active Pane, per-Region native blob presence, and a serialized v3 bundle.
+struct AcceptedWorkspaceSnapshot {
+    EditorWorkspaceLayoutDocument document{};
+    EditorPaneRuntimeState paneState{};
+    std::array<AcceptedRegionSnapshot, kAcceptedRegions.size()> regions{};
+    EditorWorkspaceShellState shell{};
+    std::optional<EditorPaneInstanceId> activePane{};
+    std::string serializedLayout{};
+};
 
 constexpr auto DockHost(EditorDockRegion region) -> duct::dgui::DguiDockHostId {
     return duct::dgui::DguiDockHostId{101U + static_cast<std::uint64_t>(region)};
@@ -85,6 +109,67 @@ auto MakeDocking() -> EditorSceneWorkspaceDocking {
     return result;
 }
 
+auto CaptureAcceptedWorkspaceSnapshot(const EditorSceneWorkspaceDocking& docking)
+    -> duct::Result<AcceptedWorkspaceSnapshot> {
+    auto captured = docking.CaptureLayout();
+    if (captured.IsErr()) {
+        return duct::Result<AcceptedWorkspaceSnapshot>::Err(std::move(captured).TakeError());
+    }
+
+    AcceptedWorkspaceSnapshot snapshot{
+        .document = captured.Unwrap().product,
+        .paneState = docking.PaneState(),
+        .shell = docking.ShellState(),
+        .activePane = docking.Document().activePane,
+    };
+    for (std::size_t index = 0; index < kAcceptedRegions.size(); ++index) {
+        const auto region = kAcceptedRegions[index];
+        auto topology = docking.Topology(region);
+        if (topology.IsErr()) {
+            return duct::Result<AcceptedWorkspaceSnapshot>::Err(std::move(topology).TakeError());
+        }
+        auto revision = docking.TopologyRevision(region);
+        if (revision.IsErr()) {
+            return duct::Result<AcceptedWorkspaceSnapshot>::Err(std::move(revision).TakeError());
+        }
+        auto host = docking.Host(region);
+        if (host.IsErr()) {
+            return duct::Result<AcceptedWorkspaceSnapshot>::Err(std::move(host).TakeError());
+        }
+        const auto persistedHost = std::ranges::find(captured.Unwrap().dockHosts, host.Unwrap(),
+                                                     &EditorDockHostLayoutRecord::dockHost);
+        if (persistedHost == captured.Unwrap().dockHosts.end()) {
+            return duct::Result<AcceptedWorkspaceSnapshot>::Err(
+                duct::ErrorCode::InvalidState, "Accepted workspace snapshot omitted a dock host",
+                duct::ErrorSubsystem::Editor);
+        }
+        snapshot.regions[index] = {
+            .region = region,
+            .topology = topology.Unwrap().get(),
+            .revision = revision.Unwrap(),
+            .nativeBlobPresent = persistedHost->blob.has_value(),
+        };
+    }
+
+    auto serialized = SerializeEditorWorkspaceLayout(captured.Unwrap());
+    if (serialized.IsErr()) {
+        return duct::Result<AcceptedWorkspaceSnapshot>::Err(std::move(serialized).TakeError());
+    }
+    snapshot.serializedLayout = std::move(serialized).Unwrap();
+    return duct::Result<AcceptedWorkspaceSnapshot>::Ok(std::move(snapshot));
+}
+
+auto AcceptedRegion(const AcceptedWorkspaceSnapshot& snapshot, EditorDockRegion region)
+    -> duct::Result<std::reference_wrapper<const AcceptedRegionSnapshot>> {
+    const auto found = std::ranges::find(snapshot.regions, region, &AcceptedRegionSnapshot::region);
+    if (found == snapshot.regions.end()) {
+        return duct::Result<std::reference_wrapper<const AcceptedRegionSnapshot>>::Err(
+            duct::ErrorCode::InvalidState, "Accepted workspace snapshot omitted a Region",
+            duct::ErrorSubsystem::Editor);
+    }
+    return duct::Result<std::reference_wrapper<const AcceptedRegionSnapshot>>::Ok(*found);
+}
+
 auto Close(EditorSceneWorkspaceDocking& docking, EditorPaneKind kind) {
     auto pane = docking.Pane(kind);
     EXPECT_TRUE(pane.IsOk()) << pane.GetError().Message();
@@ -149,6 +234,81 @@ TEST(EditorSceneWorkspaceDefaults, BuildInitializesTheCanonicalSceneWorkspace) {
                                     [](const auto& pane) { return pane.state.open; }));
 }
 
+TEST(EditorSceneWorkspaceDocking, DefaultAcceptedSnapshotOwnsTheCompleteWorkspaceBoundary) {
+    auto docking = MakeDocking();
+
+    auto captured = CaptureAcceptedWorkspaceSnapshot(docking);
+
+    ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
+    const auto& snapshot = captured.Unwrap();
+    EXPECT_EQ(snapshot.document.schemaVersion, EditorWorkspaceLayoutDocument::kSchemaVersion);
+    EXPECT_EQ(snapshot.document.panes.size(), 6U);
+    EXPECT_EQ(snapshot.paneState.panes.size(), 6U);
+    EXPECT_EQ(snapshot.activePane, snapshot.document.activePane);
+    ASSERT_TRUE(snapshot.activePane.has_value());
+    EXPECT_EQ(snapshot.shell.contextDeckOpen, EditorWorkspaceShellState{}.contextDeckOpen);
+    EXPECT_EQ(snapshot.shell.utilitiesOpen, EditorWorkspaceShellState{}.utilitiesOpen);
+    EXPECT_FLOAT_EQ(snapshot.shell.panelWidthLogical,
+                    EditorWorkspaceShellState{}.panelWidthLogical);
+    EXPECT_FLOAT_EQ(snapshot.shell.utilityHeightLogical,
+                    EditorWorkspaceShellState{}.utilityHeightLogical);
+    for (std::size_t index = 0; index < snapshot.regions.size(); ++index) {
+        EXPECT_EQ(snapshot.regions[index].region, kAcceptedRegions[index]);
+        EXPECT_TRUE(snapshot.regions[index].topology.host.IsValid());
+        EXPECT_GT(snapshot.regions[index].revision, 0U);
+        EXPECT_FALSE(snapshot.regions[index].nativeBlobPresent);
+    }
+    EXPECT_TRUE(snapshot.serializedLayout.starts_with("DUCT_EDITOR_WORKSPACE_LAYOUT 3\n"));
+}
+
+TEST(EditorSceneWorkspaceDocking, AcceptedSnapshotTracksHideShowAndResetAsOneState) {
+    auto docking = MakeDocking();
+    auto baseline = CaptureAcceptedWorkspaceSnapshot(docking);
+    ASSERT_TRUE(baseline.IsOk()) << baseline.GetError().Message();
+    auto output = docking.Pane(EditorPaneKind::OutputLog);
+    ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
+    const auto outputId = output.Unwrap().get().id;
+
+    ASSERT_TRUE(docking.HidePane(outputId).IsOk());
+    auto hidden = CaptureAcceptedWorkspaceSnapshot(docking);
+    ASSERT_TRUE(hidden.IsOk()) << hidden.GetError().Message();
+    auto hiddenUtilities = AcceptedRegion(hidden.Unwrap(), EditorDockRegion::Utilities);
+    ASSERT_TRUE(hiddenUtilities.IsOk()) << hiddenUtilities.GetError().Message();
+    const auto hiddenPane =
+        std::ranges::find(hidden.Unwrap().paneState.panes, outputId, &EditorPaneInstanceState::id);
+    ASSERT_NE(hiddenPane, hidden.Unwrap().paneState.panes.end());
+    EXPECT_FALSE(hiddenPane->open);
+    auto baselineUtilities = AcceptedRegion(baseline.Unwrap(), EditorDockRegion::Utilities);
+    ASSERT_TRUE(baselineUtilities.IsOk()) << baselineUtilities.GetError().Message();
+    EXPECT_EQ(hiddenUtilities.Unwrap().get().revision,
+              baselineUtilities.Unwrap().get().revision + 1U);
+    EXPECT_NE(hidden.Unwrap().serializedLayout, baseline.Unwrap().serializedLayout);
+
+    auto shown = docking.ShowPane(outputId);
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    auto shownSnapshot = CaptureAcceptedWorkspaceSnapshot(docking);
+    ASSERT_TRUE(shownSnapshot.IsOk()) << shownSnapshot.GetError().Message();
+    auto shownUtilities = AcceptedRegion(shownSnapshot.Unwrap(), EditorDockRegion::Utilities);
+    ASSERT_TRUE(shownUtilities.IsOk()) << shownUtilities.GetError().Message();
+    const auto shownPane = std::ranges::find(shownSnapshot.Unwrap().paneState.panes, outputId,
+                                             &EditorPaneInstanceState::id);
+    ASSERT_NE(shownPane, shownSnapshot.Unwrap().paneState.panes.end());
+    EXPECT_TRUE(shownPane->open);
+    EXPECT_EQ(shownSnapshot.Unwrap().activePane, outputId);
+    EXPECT_GT(shownUtilities.Unwrap().get().revision, hiddenUtilities.Unwrap().get().revision);
+
+    ASSERT_TRUE(docking.ResetWorkspaceLayout().IsOk());
+    auto reset = CaptureAcceptedWorkspaceSnapshot(docking);
+    ASSERT_TRUE(reset.IsOk()) << reset.GetError().Message();
+    auto resetUtilities = AcceptedRegion(reset.Unwrap(), EditorDockRegion::Utilities);
+    ASSERT_TRUE(resetUtilities.IsOk()) << resetUtilities.GetError().Message();
+    EXPECT_EQ(reset.Unwrap().serializedLayout, baseline.Unwrap().serializedLayout);
+    EXPECT_GT(resetUtilities.Unwrap().get().revision, shownUtilities.Unwrap().get().revision);
+    EXPECT_EQ(reset.Unwrap().activePane, baseline.Unwrap().activePane);
+    EXPECT_TRUE(std::ranges::all_of(reset.Unwrap().paneState.panes,
+                                    [](const auto& pane) { return pane.open; }));
+}
+
 TEST(EditorSceneWorkspaceDocking, HidePaneUsesStableInstanceAndIsIdempotent) {
     auto docking = MakeDocking();
     auto output = docking.Pane(EditorPaneKind::OutputLog);
@@ -193,6 +353,8 @@ TEST(EditorSceneWorkspaceDocking, RequiredViewportCannotEnterHideVisibilityContr
 
 TEST(EditorSceneWorkspaceDocking, DockedTopologyObservationCommitsStablePaneState) {
     auto docking = MakeDocking();
+    auto before = CaptureAcceptedWorkspaceSnapshot(docking);
+    ASSERT_TRUE(before.IsOk()) << before.GetError().Message();
     const auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
     const auto inspector = docking.Pane(EditorPaneKind::Inspector);
     ASSERT_TRUE(hierarchy.IsOk() && inspector.IsOk());
@@ -226,6 +388,12 @@ TEST(EditorSceneWorkspaceDocking, DockedTopologyObservationCommitsStablePaneStat
 
     auto observed = docking.ObserveTopology(EditorDockRegion::Panels, merged);
     ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
+    auto after = CaptureAcceptedWorkspaceSnapshot(docking);
+    ASSERT_TRUE(after.IsOk()) << after.GetError().Message();
+    auto beforePanels = AcceptedRegion(before.Unwrap(), EditorDockRegion::Panels);
+    auto afterPanels = AcceptedRegion(after.Unwrap(), EditorDockRegion::Panels);
+    ASSERT_TRUE(beforePanels.IsOk()) << beforePanels.GetError().Message();
+    ASSERT_TRUE(afterPanels.IsOk()) << afterPanels.GetError().Message();
 
     const auto committed = docking.Topology(EditorDockRegion::Panels);
     ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
@@ -235,6 +403,10 @@ TEST(EditorSceneWorkspaceDocking, DockedTopologyObservationCommitsStablePaneStat
     ASSERT_NE(leaf, nullptr);
     EXPECT_EQ(leaf->tabs, (std::vector{inspectorDockPane, hierarchyDockPane}));
     EXPECT_EQ(leaf->activeTab, hierarchyDockPane);
+    EXPECT_EQ(afterPanels.Unwrap().get().revision, beforePanels.Unwrap().get().revision);
+    EXPECT_EQ(afterPanels.Unwrap().get().topology.nodes.size(), 1U);
+    EXPECT_EQ(after.Unwrap().document.panes.size(), before.Unwrap().document.panes.size());
+    EXPECT_FALSE(afterPanels.Unwrap().get().nativeBlobPresent);
 }
 
 TEST(EditorSceneWorkspaceDocking, ShowOpenPaneActivatesAndIsOtherwiseIdempotent) {

@@ -2,215 +2,395 @@
 id: editor-workspace-runtime
 layer: 12
 title: Editor Workspace Runtime
-status: v0
+status: planned
 group: tools
 cmake_targets: []
 depends_on: [core, editor-framework, editor-widgets, dgui, ui-runtime, editor-window-hosts]
 standards:
-  layer-discipline: implements
-  result-error-handling: implements
-  stable-guid-identity: implements
-  versioned-persistent-format: implements
+  layer-discipline: n/a
+  result-error-handling: n/a
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
   components-pure-data: n/a
 ---
 
 # L12: Editor Workspace Runtime
 
-## 职责
+## 文档状态与结论
 
-Editor Workspace Runtime 是正式 Editor 的产品级 UI composition owner。它拥有 Workspace、Pane、
-Window Host 的产品状态，构造每帧 owning snapshot，驱动 DGUI dock host/pane scopes，并在 UI frame
-成功 finalization 后提交 typed intents。它不直接调用 native UI，不拥有业务文档数据，也不把 Preview
-fixture 接到正式产品路径。
+本文是 **planned target architecture**，不是当前实现说明。产品权威
+`docs/plans/editor-workspace-product-logic-plan.md` 已由用户于 2026-08-20 批准；实现获准按
+`docs/plans/editor-workspace-implementation-plan.md` 的稳定批次顺序推进。批准不改变本文的 planned
+状态，也不允许把目标概念写成当前 API。
 
-最终产品路径固定为：
+本模块没有实施 target，front matter 不声明任何实现完成的标准；全部保持 `n/a`，待真实实施批次再
+按证据更新。本文出现的
+`EditorWorkspaceLayoutOwner`、`StageMaterializationPlan`、`PresentedHiddenReady` 和
+`EditorFloatingHostControlAdapter` 都是目标概念，不是现有 API。
 
-```text
-EditorRenderPath
-  -> EditorProductController
-  -> EditorDomainSession + EditorProductUiState
-  -> EditorProductFrameSnapshot
-  -> EditorWindowHostRuntime
-  -> Workspace Host / active Workspace
-  -> DGUI pane dock tree
-  -> pane-local editor surfaces
-  -> finalized intent commit
-```
-
-## 当前源码基线
-
-首批 primary Scene workspace product runtime 已实现。当前真实路径为：
+目标架构采用一个深的产品布局 owner。产品 topology 是 Pane 位置、Tab/Split、Bottom、Tool Station、
+浮动 Host 和恢复关系的唯一真值；DGUI、Dear ImGui DockNode、ini/blob、backend viewport 与 native
+window 只能物化或呈现它，不能反向定义产品布局。
 
 ```text
-EditorRenderPath
-  -> EditorWorkbench (domain frame + owning snapshot + style)
-  -> EditorProductSurface::Draw
-  -> DguiDockRuntime host/pane scopes
-  -> pane-local editor surfaces
-  -> UI finalization
-  -> EditorProductSurface::Commit / AbortFrame
+typed product command / drag intent
+                |
+                v
+EditorWorkspaceLayoutOwner
+ candidate -> validate -> normalize -> solve -> stage -> atomic commit/rollback
+ accepted topology / recovery / persistence dirty
+                |
+                +---- immutable materialization plan ----> DGUI
+                +---- typed host intent -----------------> app-private host adapter
+                                                            |
+                                                            v
+                                                  Application + backend
+                                                  native lifecycle owner
 ```
 
-当前实现覆盖 primary Scene workspace、按 Documents/Panels/Utilities 分区的 pane catalog/topology、
-固定 Tool Rail/Context Deck shell、versioned layout bundle、deterministic region preset、真实
-hierarchy/inspector/viewport projection/dispatch、`Window` pane 恢复菜单，以及显式 Draw/Commit/Abort
-状态机。`EditorProductUiBackend` 明确使用 `MultiViewportPolicy::Disabled`；辅助
-Workspace/Tool window 的原子 move、supplemental presentation、per-monitor DPI 与恢复合同仍是后续 rollout。
+不建设万能 Registry、Service/EventBus、Dock DSL、动态插件 ABI、可替换 solver 或未来多 Workspace。
+纯函数可以拆文件，但上层只能面对一个 owner，不能自行拼接调用顺序。
 
-旧的 Editor preview runtime、命令行入口、绝对布局 surface 和截图 harness 已删除。正式 Editor 的
-`EditorWorkbench -> EditorProductSurface` 是唯一 Editor UI 产品入口；开发验证必须启动这条真实路径，
-不得再创建第二个 top-level Editor surface。
+## 1. 范围与当前事实
 
-必须保留的现有资产是 pane 内部的 typed model/intent、DGUI primitive、主题角色、图标角色和经当前
-产品验收确认的实现；必须淘汰的是绝对页面布局、Preview fixture 作为顶层产品状态，以及历史截图作为
-视觉真值的做法。
+本文负责单一 Scene Workspace 的布局模型、Dock target/preview/事务、Bottom、Tool Station、Floating
+Host、按用户按项目持久化，以及 DGUI/Application 边界。不负责 Pane 业务数据、未来 Workspace、动态
+插件 ABI、renderer/device 故障恢复或视觉 token。
 
-## 所有权划分
+当前真实路径：
 
-| 状态 | 唯一 owner | 禁止事项 |
+```text
+EditorRenderPath -> EditorWorkbench -> EditorProductSurface::Draw
+ -> ComposeEditorSceneWorkspace -> EditorSceneWorkspaceDocking / DguiDockRuntime
+ -> EditorProductSurface::Commit 或 AbortFrame
+```
+
+| 当前事实 | 已批准的目标差异 |
+|---|---|
+| Docking 同时持有产品文档、多个 runtime、三个固定 Region 与 DGUI topology | 一个产品 topology owner；旧结构只作迁移壳 |
+| `Commit()` 接收 native topology，并在过程中直接执行多项 mutation | M1b 后只允许产品 candidate 单向物化 |
+| `AbortFrame()` 只清除 Surface pending frame | 它不能撤销此前 Dock mutation；不能冒充 rollback |
+| persistence 同时保存产品记录和 DGUI blob | M1d cutover 后只写产品 schema |
+| 正式 Editor 为 `MultiViewportPolicy::Disabled` | supplemental substrate 不等于产品浮窗已启用 |
+| `ISupplementalPresentationPath` 只做 target/result/safe retirement | 它没有 prepare/reveal/close API |
+| `EditorWindowHostRuntime` 有代码和测试 | 未接正式 Editor，不能算产品完成 |
+
+真实缺口不是“任何 layout `Result` 必然让 Editor 退出”。多数产品帧错误已有恢复外壳；问题是 Dock
+mutation 目前不是完整原子事务，而 `AbortFrame()` 无法撤销已发生的 mutation。
+
+## 2. Design It Twice
+
+| 方案 | 做法 | 结论 |
 |---|---|---|
-| 文档、场景、选择、命令、工具、viewport camera | `EditorDomainSession` | UI state 复制业务真值 |
-| Window Host、Workspace tab 顺序、Pane instance/open state、return anchor | Editor product runtime | DGUI/native payload成为产品真值 |
-| dock node、pane window、split geometry、host-scoped native layout blob | DGUI dock runtime | product 解释或合成 native ID/payload |
-| platform Window、presentation target、DPI/focus/retirement facts | Application + imgui backend | pane/surface 直接管理 native Window |
-| 每帧 borrowed strings/spans 的 backing storage | `EditorProductFrameSnapshot` | surface 保存跨帧 view |
-| 文件系统、native dialog、host create/destroy 等副作用 | finalized action queue/controller | draw 阶段直接执行副作用 |
+| A 保守演进 | 保留三 Region、native capture/blob 和多个 runtime，逐项补分支 | 拒绝：同一位置继续多 owner |
+| B 重划边界 | 一个产品 owner，产品 topology SSOT，DGUI/Host 单向 adapter | **采用**：复杂性集中且调用面窄 |
+| C 深度通用化 | 动态 registry、Dock DSL、插件 ABI、多 Workspace、通用 solver | 拒绝：没有真实消费者，先制造维护成本 |
 
-`EditorProductUiState` 只保存 UI 状态：host/workspace/pane topology、active tab、scroll、fold、search、
-splitter preference、modal 和 focus。document dirty、selection、transform、tool、asset metadata、play state
-仍由 domain owner 提供。
+方案 B 不自研 native Dock。Dear ImGui/DGUI 继续负责绘制、命中、runtime mapping 和 native
+interaction；Duct 只拥有必须长期稳定的产品 topology、能力和事务。
 
-## Workspace 与 Pane 模型
+## 3. Owner 与最小接口
 
-顶层内建 Workspace 是 Scene、Materials、Animation、Profiler。Workspace tab 是产品管理的有序实例，
-不是普通 dock pane；每个 Workspace 独立拥有一个 pane dock tree 和 workspace-local UI state。
-
-Pane 是 region dock tree 的叶内容。Scene catalog 包含 required Scene Viewport、Hierarchy、Inspector、
-Asset Browser、Console、Output Log。Scene Viewport 属于 Documents，Hierarchy/Inspector 属于 Panels，
-Asset Browser/Console/Output Log 属于 Utilities；每个 definition 只属于一个 region，built-in pane 当前
-全部 `canFloat=false`。这里的 `canFloat=false` 是产品 topology 提交策略，不是 native tab extraction
-禁令。Materials、Animation、Profiler 的现有单页 surface
-在迁移时拆成 pane-local surface；视觉只从 `EditorGraphite` 语义 token 和当前 surface contract 产生，
-不得照历史截图重写。
-
-Scene Context Bar、Tool Rail 与 Context Deck 是 Workspace Shell 固定区域，不是 Pane，不进入 dock
-topology 或 `Window` 菜单；Viewport toolbar/HUD 属于 Viewport Pane。`EditorPaneKind::Toolbox` 不存在。
-Primary Scene Viewport 是 required document pane，`canClose=false`；当前没有 multi-viewport instance
-factory，因此 document lifecycle 不借用 singleton Tool/Utility 的恢复菜单。
-
-## Frame 与事务状态机
-
-每帧 action queue 只有以下合法状态：
+`EditorWorkspaceLayoutOwner` 独占 accepted `SceneWorkspaceLayout`、Pane/Group/Host/Bottom/Tool
+Station/recovery、proposal、持久化 dirty 和 layout diagnostic。上层概念接口保持少量：
 
 ```text
-Idle -> Collecting -> Finalized -> Committed
-                         \-----> Aborted
+SnapshotForFrame()
+BeginDrag(payload, pointer)
+UpdateDrag(pointer, hostFacts) -> DragPresentation
+CommitDrag(proposalToken) -> LayoutActionOutcome
+CancelDrag()
+Apply(WorkspaceCommand) -> LayoutActionOutcome
+Load(projectIdentity) / SaveIfDirty()
 ```
 
-硬不变量：
+validator、normalizer、solver、codec 可为 owner 内部纯函数，但不得各自保存 lifecycle state或让调用方
+知道调用顺序。
 
-1. snapshot 的 backing storage 活到全部 host/pane draw 完成；surface 只借用 view。
-2. workspace/pane move 在 transaction copy 上验证；目标 host 接受之前不得提交 source removal。
-3. UI-state intent 可为同帧一致性先归约到 transaction copy；domain/external intent 只能在 frame
-   finalization 成功后提交。
-4. 任一 draw、host creation、dock normalization 或 intent validation 失败，整批进入 `Aborted`，不得留下
-   丢失/重复 instance、永久 placeholder 或半折叠 topology。
-5. viewport image extent 来自当前帧已解析的 pane content rect，并在 frame-graph build 前进入 scene
-   render runtime；禁止恢复上一帧 panel-size cache 作为最终合同。
+| 状态 | 唯一 owner |
+|---|---|
+| Pane 业务数据 | Pane/Editor domain owner |
+| Pane、Host、Tab/Split、active tab、比例、visibility | Workspace Layout Owner |
+| built-in capability/size/default | 启动时闭集 catalog |
+| candidate、target、exact preview | Workspace Layout Owner |
+| Tab/Splitter/Ghost/Preview 绘制和 runtime mapping | DGUI |
+| FloatingHostId、recovery、saved user geometry | Workspace Layout Owner |
+| native Window/event/presentation/DPI fact/retirement | Application/backend |
+| outer chrome 与 X intent | Editor host composition |
 
-## 默认 Scene topology 与折叠规则
+## 4. 最小产品模型
 
-Scene 当前默认构图使用 Documents、Panels、Utilities 三个 typed host；Documents 保留 persistent document
-leaf，Panels preset 为 Hierarchy/Inspector 上下 stack，Utilities preset 为 Asset Browser/Console/Output Log
-tab well。当前产品构图不给这些 host 开放用户 split 或 tab extraction；host 只负责投影默认 topology、活动
-tab 与 pane 内容。关闭 region 内最后一个 pane 后 region 外部尺寸归零，shell 保留 remembered extent。
+### 4.1 首批 Pane 定义是闭集
 
-outer layout 由 `ResolveEditorWorkspaceShellLayout` 以 total geometry 求解，不读取 pane minimum/maximum：
+M1a–M1d 继续使用内建闭集和显式稳定迁移键：
 
-- 外层先水平切分 `Left Work Area | Panels`，Panels 覆盖完整 workspace 高度；
-- `Left Work Area` 再垂直切分 `Main | Utilities`，Utilities 位于 Tool Rail 与 Documents 下方，绝不延伸到 Panels 下方；
-- `Main` 最后水平切分 `Tool Rail | Documents`；Utilities 收起后，Tool Rail 与 Documents 向下补满；
-- Tool Rail 宽度为固定 shell metric，Context Deck 只改变固定 shell state；
-- Panels 默认 remembered width 为 `334` logical px，由 product splitter 修改；
-- 用户拖动 Panels 外层 splitter 时实时停在 `120` logical px；100/125/150% 只改变物理像素下限。该值是
-  drag interaction floor，不是 layout hard minimum：编辑器窗口被动缩小时仍允许 Panels 欠尺寸；
-- Utilities 默认 remembered height 为 `420` logical px，由 product splitter 修改；
-- 没有 open pane 时对应 region extent 为零；重新显示第一个 pane 时恢复 remembered extent；
-- 任意有限非负 host extent 和合法 UI Scale 都必须返回有限、非负、互不重叠的区域。
+```text
+BuiltInPaneDefinition
+  EditorPaneKind
+  stableMigrationKey
+  category                  Utility | Panel
+  multiplicity              当前均 SingleInstance
+  dockCapabilities
+  sizeContract              ideal / usableMinimum / emergencyMinimum
+  defaultPlacement
+```
 
-Pane close/show 在 `EditorSceneWorkspaceDocking` 的候选 runtime/topology 上完成并验证后原子替换 live
-state。Close 保留 instance ID、dock pane ID，并以同 region 的稳定 sibling pane instance、Tab/Before/After、
-split axis/ratio 和 tab index 记录 return anchor；临时 semantic parent node 不进入该持久化合同。Show 对 open
-pane 只激活/聚焦，对 closed pane先解析 sibling 当前所在 leaf，再在 transaction copy 上恢复 Tab 或相对
-Split；sibling 不存在或恢复结构不合法时才应用 deterministic region preset并返回可观察 diagnostic。
-`Window > Panels/Utilities` 只投影当前 active workspace 的 singleton pane；勾选只反映 `open`，命令语义是
-ShowPane，不是 TogglePane。
-Materials、Animation、Profiler 当前没有正式 Workspace owner；这些 unavailable 页面上的 `Window`
-popup 只显示 disabled 的 `Workspace Unavailable`，不得借用 Scene menu model，也不得产生 pane 或 reset
-intent。同一 finalized transaction 内如果 active page 已改变，上一页面绘制阶段产生的 menu intent 作废。
+`availability` 和 draw provider 不进入该定义。首批仍由现有 product composition 显式决定内建 Pane
+是否可用、由哪个 surface 绘制；Layout Owner 只消费可用闭集。只有第一个真实新 Pane 批获批时，才按
+OVR-009 设计稳定 `PaneTypeId`、availability/provider 配对和 schema migration。当前不得宣称 typed
+GUID/provider/plugin-ready identity 已完成，也不得持久化 enum ordinal、显示名或 hash。
 
-`Reset Workspace Layout` 使用与首次启动相同的默认 Scene workspace document 作为唯一默认事实源，但复用
-当前稳定 pane instance ID 与 dock pane ID。Reset 在候选 pane runtime 上恢复默认 visibility/host ownership、
-清空 return anchor、生成并验证三棵 region topology；全部成功后才清除 native dock runtime，并原子提交默认
-shell state、active Viewport 和 pending focus。Reset 后 region 再次 settled 前只能 ProductOnly capture，旧
-native blob 不得重新进入持久化。
+Viewport 是 required structural leaf，不是普通 Pane；不可隐藏、Tab 或浮动。
 
-ShowPane 产生的 focus 请求保持 pending，直到 finalized composition 观察到对应 native pane 已 focused，
-或 settled native topology 已把它确认为 active tab；仅仅向 DGUI 提交 `requestFocus` 不能算成功确认。
-未物化、切换中的 region 不会伪造确认，下一帧继续重试同一稳定 pane instance。
+### 4.2 Topology 与 Bottom barrier
 
-## 视觉合同
+```text
+WorkspaceNode
+  = PaneGroup { category, panes[1..N], activePane }
+  | Split { axis, children[2..N], weights }
+  | MainWorkArea { content }
+  | BottomRegion { content, visibility, lastExpandedExtent }
 
-Workspace Host 在 chrome/workspace bar 下先绘制连续 backdrop；DGUI 只计算真实 dock geometry，
-pane-local surface 在各自 content rect 内绘制。backdrop 必须在 pane 外缘、4 px pane gap、splitter gap、
-空 Documents drop target 和 detached host 周围可见。
+FloatingPaneRoot = PaneGroup | Split
+```
 
-视觉数据的唯一真值是 `MakeEditorGraphiteSource()` 与 `ui-theme.md` 的语义映射；Dock runtime 只替换
-geometry/host ownership，不得依据旧 Editor 或 preview 截图重画 pane。当前 Object 选中等视觉状态必须由
-theme role、widget/surface 和几何代码产生，并在正式产品路径上人工验收。截图只能记录本次运行证据，
-不能成为下一次实现的输入。
+`MainWorkArea` 与 `BottomRegion` 是 semantic wrapper，不是普通 Split。Bottom 的完整范围由
+`BottomRegion.content` 直接拥有，不通过 node range、路径猜测或 normalize 后 remap 重建。
 
-## 持久化与恢复
+Bottom 硬不变量：
 
-持久化分两层：
+- Primary root 最多一个 BottomRegion；只含允许进入底部的 Utility；
+- collapsed 只改变呈现，不复制、移走或重建 content；
+- 同轴 flatten 绝不穿过 BottomRegion/MainWorkArea；
+- move in/out、collapse/expand、remove/restore 同一事务更新 wrapper 与 content；
+- wrapper 即使只剩一个 child 仍保留；禁止凭几何猜语义范围。
 
-1. schema v3 product document 保存 host/workspace/pane identity、顺序、open state、window placement、
-   same-region return anchor、region preset、shell remembered extents 和 active identity；
-2. host-scoped opaque DGUI blob 保存对应 dock subtree 的 native payload。产品层只保存，不读取或合成。
+### 4.3 Tool Station
 
-native blob 是可选加速层，不是 product state 的替代品。只有当前帧确实 materialize、产品 owner 接受了
-同一 topology revision、且 native observation 已 settled 的 region 才允许抓取 blob；zero-area、未物化、
-drag/release settlement 或本帧刚发生 topology mutation 的 region 显式按 ProductOnly 保存 `nullopt`。
-若 owner 声明 NativeSnapshot，DGUI capture 的失败仍是硬错误，不得吞掉并伪装成 ProductOnly。
+Tool Rail + Context Deck 是绑定 product unit，不进入普通 Pane Tab/Split。
 
-恢复顺序固定为：校验 product schema -> 重建产品实例 -> 尝试 scoped native restore -> 失败则应用
-确定性 Duct preset -> 保留可恢复产品状态并上报 diagnostic。禁止 silent fallback 和 partially restored
-topology。ProductOnly 的 `blob=nullopt` 是显式保存结果，不是 native restore 失败，因此使用 preset 时不产生
-warning diagnostic；只有 blob 存在但损坏或与 host 不兼容时才报告 warning。return anchor 的稳定 sibling
-暂时关闭属于正常 preset 恢复并记录 Info；anchor 数据或恢复 topology 真正不合法时才记录 Warning。
+```text
+ToolStationState
+  visibility                Visible | Hidden
+  lastVisiblePlacement      DockLeft | DockRight | Floating
+  savedFloatingGeometry
+  deckState
+```
 
-当前产品只读写 schema v3，不保留早期 workspace layout 迁移器。任何非 v3 文件都显式返回
-`SchemaVersionMismatch`；`EditorWorkbench` 记录诊断后使用确定性 Scene preset，不尝试部分解码或
-隐式迁移旧 topology。
+位置与 visibility 分开。`ShowToolStation` 恢复恰好一个实例到 `lastVisiblePlacement`；Floating 使用
+saved geometry 做环境适配。Hide 不修改 last placement，也不丢几何。
 
-## 迁移边界
+### 4.4 Floating Host 的 visible/dormant 单真值
 
-下列旧绝对布局合同已经从产品构建和源码中删除，不得恢复为兼容 bridge：
+同一 `FloatingHostId` 在任一 accepted revision 只能属于一个集合：
 
-- `EditorWorkspaceSurface`；
-- `EditorSceneWorkspaceSurface`；
-- `EditorWorkspaceLayout`；
-- `EditorWorkTrayRegionSurface`；
-- preview-only session/runtime route 与 Editor preview capture harness。
+```text
+VisibleFloatingHost { id, canonicalVisibleRoot, savedUserGeometry, runtimeAdaptedGeometry? }
+DormantFloatingHost { id, canonicalDormantRoot, savedUserGeometry }
+```
 
-默认 Editor 走 `EditorWorkbench -> EditorProductSurface`；旧 shell、panel registry 和 layout manager
-已从产品源码与构建图删除。Project Manager 自己的受控 visual fixture 只验证 Project Manager 正式
-surface，不是 Editor preview，也不能托管 Editor workspace。
+visible host 只在 visible 集合拥有 root；dormant host 只在 dormant 集合拥有 dormant graph/root 和
+saved geometry；集合归属就是 visibility，不再另存 bool，也不允许一个 ID 同时出现。
 
-## 验证
+浮窗 X 隐藏完整 Host 时，事务把 visible root **移动**到 dormant record 并删除 visible record。逐个恢复：
 
-- `unit/ui_theme` 锁定 `EditorGraphite` source 值和 selection/scrollbar 语义；DGUI/widget tests 锁定
-  role 映射、geometry 与 interaction contract。
-- 正式 Editor 路径可用于复现交互和捕获当次证据，但没有 checked-in exact-pixel/PNG-hash gate。
-- reducer、dock topology、host lifecycle、persistence、current-frame viewport geometry 和真实 product
-  entry path 分别需要 unit/integration/manual evidence，单独 surface build 不证明架构闭合。
+1. 首次点击从 dormant canonical graph 投影出只含所选 Pane 的 visible root；
+2. 同一事务消费 dormant record，为其余 Pane 生成稀疏 `RecoveryAnchor`（父关系、Tab 顺序、split
+   side/weight）；
+3. anchor 不是 tree、不能 materialize、不能拥有 root；
+4. 后续恢复消费 anchor，插入当前 visible canonical root；
+5. 绝不让 visible root 与完整 dormant graph 并存并同步。
+
+再次完整隐藏时，从当前 accepted visible root 生成唯一 dormant root；旧 anchors 同事务合并或清除。
+局部损坏只丢相关 anchor，并恢复该 Pane 到产品默认位置。
+
+## 5. Invariants 与 Normalize
+
+每个 candidate 必须满足：单实例 Pane 最多一处、Viewport 恰好一次；Group 非空且 category 一致；Split
+至少两个 child，weights 有限正值；无循环、自嵌套、重复 node；无相邻同轴 Split且深度受限；Utility/
+Panel 不混组；Panel 外层只左右，Utility 外层左右/Bottom，普通 Pane 无顶部外层；semantic wrapper
+唯一；visible/dormant Host 互斥；Tool Station 不进普通 tree。
+
+Normalize 固定顺序：
+
+1. 删除失效 Pane 引用与重复单实例；
+2. 删除空 Group；
+3. 折叠普通 Split 的空 child 与单 child；
+4. 不跨 wrapper 地拉平相邻同轴 Split；
+5. 归一化 weights 并验证深度、类别、尺寸；
+6. 单独验证 MainWorkArea、Bottom、Host sets 和 Tool Station；
+7. 生成 canonical candidate，或整体拒绝。
+
+Normalize 必须幂等，不能从屏幕矩形猜 Bottom、默认位置或恢复关系。
+
+## 6. Target、Preview 与 typed commands
+
+拖动 target scope 只有：当前叶子、Main Work Area、Workspace、Floating Host。普通 Pane 无顶部外层
+target；类别和区域限制以产品 PRD 为准。
+
+```text
+DockProposal
+  baseRevision
+  payload
+  targetScope / targetNode / operation
+  candidateTopologyHash
+  solvedFinalRectangles / previewGeometry
+  requiredHostOperations
+  token
+```
+
+Preview 与 Commit 消费同一个 solved proposal。不合法 target 不显示；revision、payload、Host geometry/
+DPI generation 或 target 改变后 token 失效，放手只返回 Cancelled，不能现场重算到别处。
+
+目标命令至少包括 `ShowPane`、`HidePane`、`ResetWorkspaceLayout`、`MovePaneToDefault`、
+`MoveGroupToDefault`、Tool Station show/hide、Bottom expand/collapse 和 `CommitDockProposal`。
+
+`MovePaneToDefault` / `MoveGroupToDefault` 必须在一个 candidate 中：移除 source、normalize source、
+解析默认 target、插入 Pane 或保留 Tab 顺序/active Pane 的完整 Group、更新 recovery、处理空浮窗、
+validate/solve/stage、commit 后标 persistence dirty。失败保留完整旧 snapshot；不能实现成 Hide+Show 两次
+提交，也不能只移动 active Tab 冒充 Group。
+
+## 7. 原子事务与错误边界
+
+```text
+Accepted R
+ -> clone candidate -> apply -> validate -> normalize -> solve exact geometry
+ -> build immutable StageMaterializationPlan
+ -> stage DGUI / hidden host resources
+ -> all fallible work complete
+ -> no-fail product commit R+1
+ -> publish already-armed presentation
+ -> retire obsolete runtime projection
+```
+
+`StageMaterializationPlan` 是未来 seam。source/target、Bottom/Tool、recovery、Host membership 和 dirty
+必须同属 candidate。
+
+`LayoutActionOutcome` 为 closed result：`Applied(revision)`、`Cancelled(reason)`、
+`Recovered(stage, diagnosticId)`。Recoverable layout/Host/materialization fault 在 owner 内记录并消费，
+不弹错误、不退出 Editor；device lost/Application lifecycle fault 仍走既有 fatal contract。
+
+M0 必须对 apply、validate、normalize、solve、DGUI stage/replay/discard、Host prepare/arm、persistence
+encode/write、retire request 逐阶段 fault injection。每处失败后逐字段比较 Pane membership、roots、Bottom、
+Tool Station、Host sets、anchors、active Pane、ratios、saved geometry、dirty/revision；除 diagnostic 外必须与
+旧 accepted snapshot 完全一致。写盘失败不回滚成功内存布局，但保持 dirty 并重试。
+
+## 8. DGUI 单向物化
+
+M1b 后：
+
+```text
+accepted product topology
+ -> immutable materialization plan
+ -> DGUI stage into disposable runtime mapping
+ -> replay/verify
+ -> publish mapping or discard
+```
+
+DGUI 可返回 pointer、native drag payload、focus、content geometry 和 readiness observation；不能把 settled
+native tree 反写为 accepted product topology。DockNode、ImGuiID、ini/blob 不进 product schema。
+
+当前 DGUI 仍以 native tree/window membership capture semantic topology，并有 host-scoped blob；M1b 前
+保留。M1b 必须先增加单向 stage/replay/discard seam，再切正式 Workspace。不得先删现行恢复能力，也
+不得把未来 seam 写成当前 API。
+
+## 9. Floating Host 与 Application
+
+`ISupplementalPresentationPath` 继续只承担 Application 的 supplemental window ownership 判断、target
+收集、frame result 和 safe-point retirement；它没有 prepare/stage/reveal/show/close API，也不应扩张成
+Dock window service。
+
+未来 app-private `EditorFloatingHostControlAdapter` 可提供 typed `PrepareHidden`、
+`StageHostMaterialization`、`ArmReveal`、`NativeShow`、`RequestRetire`，但只协调映射；Window、surface、
+presentation target 和 retirement token 仍由 Application/backend 唯一拥有。
+
+当前 backend 没有 `PresentedHiddenReady`。M4 前必须补并验证唯一 reveal 时序：
+
+```text
+PrepareHidden -> StageHostMaterialization -> ArmReveal
+ -> PresentedHiddenReady        // 新前置能力；窗口仍隐藏，首帧可发布
+ -> product no-fail commit
+ -> NativeShow                  // 只发布已 armed 窗口，不再分配或验证
+```
+
+所有可失败工作在 commit 前结束。若平台/backend 不能把 `NativeShow` 收敛为 no-fail publish，M4 不启用。
+Prepare/stage/arm 失败保留旧 revision并安全 retire hidden resources。成功 show 后的 target-local loss 是
+下一轮 Host fault。X 只在 floating outer chrome；Docked 无 X；X 只 Hide，不 Return/Default/Reset。
+
+## 10. 持久化、恢复与 DPI
+
+产品布局按用户、按项目保存。新 schema 保存 product topology、Tab/order/ratios、Bottom、Tool Station
+placement/visibility/geometry、互斥 visible/dormant Host、saved user geometry、sparse anchors、schema
+version 和稳定 migration keys。不保存 DGUI/native IDs、DockNode、blob、runtime adapted geometry、
+presentation resource 或 font atlas generation。
+
+恢复顺序：read -> identify schema -> migrate candidate -> resolve closed catalog/missing Pane -> repair local
+corruption/singletons -> validate/normalize -> adapt Host geometry -> accept in memory -> one-way materialize。
+缺失 Pane 不留空 node；只有根不可读、版本未知或 normalize 后无有效根才恢复整个默认布局。
+
+M1d 是唯一 schema cutover：cutover 前旧 reader/writer/blob 原样保留；同一批进入新 writer 与 v3
+**read-only migrator**；成功后只写新 schema，不再写 v3/blob。Migrator 不改原文件；首次新 schema
+atomic write 成功后才成为当前用户状态。失败保留旧文件和 accepted memory，保持 dirty/diagnostic。
+
+布局 owner 只处理 host-local logical geometry、monitor/work area、DPI 与 runtime adaptation。全局 font
+atlas generation 仍属 ui-runtime/backend。mixed-DPI 多 Host 的 atlas/rebuild 策略未定，是 M4
+`needs evidence` gate；不得承诺已闭合。环境适配不覆盖 saved geometry，只有用户完成 move/resize 才更新。
+
+## 11. 产品一致性
+
+- 普通 Pane 无顶部外层 Dock；Utility/Panel 局部不混；Panel 外层只左右，Utility 外层左右下；
+- Docked 无 X；X 只在 floating outer chrome；
+- single floating 无重复 Tab/Header；多 Tab 有 Tab Strip；Split leaf 使用 single Header 或 Tab Strip；
+- Bottom 只有一个区域可收起，且不复制 topology；
+- Tool Station 是绑定单元，只 DockLeft/DockRight/Floating/Hidden；
+- 其余 Dock 范围、Group Drag、exact preview、尺寸和逐个恢复均以产品 PRD 为准。
+
+这些是架构一致性约束；具体实施授权和单批边界以总执行手册为准。
+
+## 12. 已批准的实施顺序
+
+- **M0**：冻结入口/mutation/snapshot；逐阶段 fault injection 和完整 snapshot 对比；不改布局。
+- **M1a**：纯内存 model/default/validate/normalize、Bottom barrier、Host/Tool state、property tests。
+- **M1b**：DGUI one-way materialization/replay/discard；正式视觉不变；旧 persistence/blob 暂留。
+- **M1c**：正式 Show/Hide/Reset/MoveToDefault 和 recoverable outcomes、dirty/rollback。
+- **M1d**：新 schema writer + v3 read-only migrator 同批 cutover；成功后停写 blob。
+- **M2**：按批准 PRD 接主窗口 leaf/MainWorkArea/Workspace 的 Dock/Tab/Split 与 exact preview。
+- **M3**：逐个恢复、局部损坏、stale/depth/size 和 fault recovery 硬化。
+- **M4**：先补 PresentedHidden seam/app-private adapter，再做 Floating；mixed-DPI/font 有证据后才改变
+  正式 Editor 的 Disabled policy。
+
+每批可验证、可回退。旧 persistence/blob 只在 M1d cutover 成功后删除。
+
+## 13. 验证合同
+
+- Normalize 幂等；无空 Group、单 child Split、同轴套娃、循环、自嵌套和深度失控；
+- Bottom barrier 经任意 normalize 保留完整 content；visible/dormant Host 互斥；逐个恢复无第二棵 tree；
+- Tool Station Show 恢复 lastVisiblePlacement/saved geometry；
+- 每个 fault point 后完整 accepted snapshot 不变；Preview/Commit 共用 proposal；
+- MovePane/GroupToDefault 原子、更新 anchors、标 dirty；Bottom collapse 不改变 content；
+- DGUI replay 或 Host prepare/arm 失败只 discard staging；NativeShow 前无可失败产品工作；
+- v3 migrator/new writer 同批，cutover 后断言不再写 blob；
+- missing Pane、局部损坏、singleton conflict、off-screen/DPI 不覆盖 saved geometry；
+- 正式人工门覆盖 exact preview、Header/Tab/X、hide/逐个恢复/default/reset、重启、多 DPI/多屏和 fault。
+
+## 14. 仍需用户决定
+
+- 产品草案何时批准并授权实施；
+- 第一个真实新 Pane/插件 Pane 的 identity、availability/provider 与扩展合同；
+- mixed-DPI 多 Host 的 font atlas 策略；
+- 未来多 Workspace、跨 Workspace Pane/浮窗和独立 layout profile。
+
+## Evidence Reviewed
+
+设计参考 Unreal Slate `FTabManager/FLayout`、Unity Editor layouts、O3DE/Qt docking、Visual Studio tool
+windows 与 Dear ImGui Docking/Multi-Viewport 的官方边界；只借所有权、恢复和生命周期经验，不照搬全部
+自由度或视觉。
+
+仓库证据：`editor_product_surface.cpp`、`editor_scene_workspace_docking.*`、
+`editor_workspace_persistence.*`、`dgui_dock_runtime.*`、`supplemental_presentation_path.h`、
+`editor_window_host_runtime.*`、`editor_product_ui_host.cpp`。
+
+## Next Step
+
+产品合同与 EW-00 已批准完成。下一步从总执行手册 `EW-01A` 开始，随后严格按稳定编号逐批实施、
+验证、人工验收和提交；不得跨批提前实现 M1/M2/M4 能力。

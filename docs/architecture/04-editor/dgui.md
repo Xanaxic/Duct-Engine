@@ -150,7 +150,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   interaction 只有 `internal/dgui_native_interaction.cpp` 可以读取。该所有权由
   `tools/check_ui_architecture_boundaries.py` 执法。
 
-## Typed Dock Runtime 合同
+## 当前 v0 Typed Dock Runtime 合同
+
+本节描述 **当前已实现** 的 Dock 合同，不代表批准后的 Workspace 产品 SSOT。当前 runtime 确实从
+native tree/window membership capture semantic topology，并支持 host-scoped opaque layout blob；正式
+Workspace 也仍会消费这些 observation。这个事实在目标迁移完成前不能被文档抹掉。
 
 正式 Workspace 通过 typed host/pane runtime 使用 Dear ImGui docking：
 
@@ -209,6 +213,28 @@ canonicalize，并以产品 semantic preset 的 persistent 声明为准，不能
 extraction/regroup 后目标 leaf identity、same-host split、canonical rematerialization、redock、
 cross-host reject 与 100/125/150% logical splitter floor；测试不得用直接改 semantic snapshot 代替用户操作。
 
+## 已批准的目标迁移合同
+
+本节是 `editor-workspace-runtime.md` 的 M1b 前置目标，不是当前公共 API：
+
+```text
+accepted Duct product topology
+  -> immutable materialization plan
+  -> DGUI stage into disposable native/runtime mapping
+  -> replay/verify
+  -> publish mapping or discard
+```
+
+- 产品 topology 是唯一真值；DGUI 不再把 settled native tree 反写为 accepted Workspace topology；
+- DGUI 仍可返回 pointer、drag payload、focus、content geometry 和 readiness 等 typed observation；
+- future stage/replay/discard seam 必须先落地并验证，正式 Workspace 才能切换到 one-way materialization；
+- 切换前保留当前 capture/restore/blob，不能先删恢复能力；M1d schema cutover 成功后才停止写 blob；
+- Dear ImGui DockNode、ImGuiID、ini/blob 始终是可丢弃 runtime 投影，不进入新产品 schema；
+- `StageMaterializationPlan` 等名称只是目标概念，当前 DGUI 没有这些 API。
+
+因此，“当前 native capture 是事实源”与“目标产品 topology 是 SSOT”是明确的迁移前后关系，不是两套
+合同同时生效。
+
 ## Native host 依赖账
 
 Dear ImGui 在本模块中是 host，不是产品 widget 真相源。当前 `engine/ui/dgui/**` 的 51 个
@@ -241,8 +267,9 @@ implementation 依赖仍是未来可收紧项，但不是 public 泄漏，也不
 
 - 不拥有 backend context、RHI device、window、swapchain、font atlas 或 GPU texture lifetime。
 - 不拥有 multi-viewport activation、aux close/redock、target failure 或 mixed-DPI font rebuild 产品策略；
-  Project Manager 保持 backend Disabled，正式 Editor 的 Required opt-in 与辅助 host transaction 由产品
-  Window Host runtime 负责，不能通过改变 DGUI 默认值暗中启用。
+  Project Manager 与正式 Editor 当前均为 `MultiViewportPolicy::Disabled`。底层 supplemental substrate
+  存在不等于产品启用；未来是否切换及辅助 Host transaction 由批准后的产品/Editor App 路径负责，
+  不能通过改变 DGUI 默认值暗中启用。
 - 不拥有 Project Manager、Content Browser、Inspector、Console、settings workflow 或持久化。
 - 不提供旧 gallery、theme gallery、visual-budget/effect compatibility surface；UI0 已移除旧
   DGUI Lab、tool-shell reference、旧 effects/visual-budget API。
