@@ -14,6 +14,7 @@
 #include "editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
 #include "editor-app/app/product/editor_domain_session.h"
+#include "editor-app/app/product/panes/editor_pane_context.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_hierarchy_projector.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
@@ -23,6 +24,8 @@
 #include "editor-app/app/product/projection/editor_scene_projector.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
+#include "editor-app/app/workspace/editor_pane_identity.h"
+#include "editor-app/app/workspace/editor_pane_provider.h"
 #include "editor-app/app/workspace/editor_scene_workspace_defaults.h"
 #include "editor-app/app/workspace/editor_scene_workspace_docking.h"
 
@@ -755,6 +758,7 @@ ResolveChromeInteractions(dgui::DguiCanvas& canvas, const ProductChromeGeometry&
 
 struct EditorProductSurface::Impl {
     ProductUiState state{};
+    std::unique_ptr<FrozenEditorPaneRegistry> paneRegistry{};
     EditorSceneWorkspaceDocking docking;
     EditorWorkspaceShellInteractionState shellInteraction{};
     std::optional<EditorProjectContentCatalog> assetCatalog{};
@@ -763,10 +767,12 @@ struct EditorProductSurface::Impl {
     EditorInspectorIntentDispatcher inspectorDispatcher{};
     std::optional<PendingProductFrame> pending{};
 
-    Impl(EditorSceneWorkspaceDocking dockingValue,
+    Impl(std::unique_ptr<FrozenEditorPaneRegistry> paneRegistryValue,
+         EditorSceneWorkspaceDocking dockingValue,
          std::optional<EditorProjectContentCatalog> assetCatalogValue,
          std::string assetUnavailableReasonValue, EditorPaneServiceProjection paneServicesValue)
-        : docking(std::move(dockingValue)), assetCatalog(std::move(assetCatalogValue)),
+        : paneRegistry(std::move(paneRegistryValue)), docking(std::move(dockingValue)),
+          assetCatalog(std::move(assetCatalogValue)),
           assetUnavailableReason(std::move(assetUnavailableReasonValue)),
           paneServices(std::move(paneServicesValue)) {}
 
@@ -823,20 +829,38 @@ EditorProductSurface::EditorProductSurface(EditorProductSurface&&) noexcept = de
 auto EditorProductSurface::operator=(EditorProductSurface&&) noexcept
     -> EditorProductSurface& = default;
 
-auto EditorProductSurface::Create(const EditorProductSurfaceCreateDesc& desc)
+namespace {
+
+[[nodiscard]] auto RequireFormalPaneRegistry(const FrozenEditorPaneRegistry& registry)
+    -> Result<void> {
+    constexpr std::array kRequired{kEditorAssetBrowserStableKey, kEditorConsoleStableKey,
+                                   kEditorOutputLogStableKey, kEditorHierarchyStableKey,
+                                   kEditorInspectorStableKey};
+    for (const auto key : kRequired) {
+        DUCT_TRY_ASSIGN(auto resolved, registry.Resolve(MakeEditorPaneStableKey(key)));
+        static_cast<void>(resolved);
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+auto EditorProductSurface::Create(EditorProductSurfaceCreateDesc desc)
     -> Result<EditorProductSurface> {
     DUCT_TRY_ASSIGN(const float initialScale,
                     ui_runtime::ResolveUiUserScaleMultiplier(desc.initialUiScale));
     static_cast<void>(initialScale);
-    DUCT_TRY_ASSIGN(auto document, BuildDefaultEditorSceneWorkspaceDocument());
-    std::optional<EditorPaneKind> initialUtilityPane;
+    DUCT_TRY(RequireFormalPaneRegistry(desc.paneRegistry));
+    auto paneRegistry = std::make_unique<FrozenEditorPaneRegistry>(std::move(desc.paneRegistry));
+    DUCT_TRY_ASSIGN(auto document, BuildDefaultEditorSceneWorkspaceDocument(*paneRegistry));
+    std::optional<EditorPaneStableKey> initialUtilityPane;
     if (desc.assetBrowserVisualReview) {
-        initialUtilityPane = EditorPaneKind::AssetBrowser;
+        initialUtilityPane = MakeEditorPaneStableKey(kEditorAssetBrowserStableKey);
     } else if (desc.consoleVisualReview) {
-        initialUtilityPane = EditorPaneKind::Console;
+        initialUtilityPane = MakeEditorPaneStableKey(kEditorConsoleStableKey);
     }
-    DUCT_TRY_ASSIGN(auto docking,
-                    EditorSceneWorkspaceDocking::Create(std::move(document), initialUtilityPane));
+    DUCT_TRY_ASSIGN(auto docking, EditorSceneWorkspaceDocking::Create(
+                                      std::move(document), *paneRegistry, initialUtilityPane));
     std::optional<EditorProjectContentCatalog> assetCatalog;
     std::string assetReason;
     if (!desc.assetBrowserVisualReview) {
@@ -857,8 +881,9 @@ auto EditorProductSurface::Create(const EditorProductSurfaceCreateDesc& desc)
                                                              assetCatalog.has_value(),
                                         .assetBrowserUnavailableReason = assetReason,
                                         .outputLogReady = true}));
-    auto impl = std::make_unique<Impl>(std::move(docking), std::move(assetCatalog),
-                                       std::move(assetReason), std::move(services));
+    auto impl =
+        std::make_unique<Impl>(std::move(paneRegistry), std::move(docking), std::move(assetCatalog),
+                               std::move(assetReason), std::move(services));
     impl->state.uiScale = desc.initialUiScale;
     if (desc.consoleVisualReview) {
         DUCT_TRY_ASSIGN(auto review, EditorConsoleVisualReview::Create());
@@ -883,31 +908,37 @@ auto EditorProductSurface::PaneFrameInputs() const
             ErrorSubsystem::Editor);
     }
     std::vector<EditorProductPaneFrameInput> inputs;
+    const EditorPaneAvailabilityContext availabilityContext{
+        .assetBrowserReady = impl_->paneServices.AssetBrowserReady(),
+        .assetBrowserUnavailableReason = impl_->paneServices.AssetBrowserUnavailableReason(),
+        .outputLogReady = impl_->paneServices.OutputLogReady(),
+        .outputLogUnavailableReason = impl_->paneServices.OutputLogUnavailableReason(),
+        .consoleVisualReviewActive = impl_->state.consoleVisualReview.has_value(),
+        .assetBrowserVisualReviewActive = impl_->state.assetBrowserVisualReview.has_value(),
+    };
     for (const auto region :
          {EditorDockRegion::Documents, EditorDockRegion::Panels, EditorDockRegion::Utilities}) {
         DUCT_TRY_ASSIGN(auto panes, impl_->docking.Panes(region));
         for (const auto paneRef : panes) {
             const auto& pane = paneRef.get();
-            if (pane.kind == EditorPaneKind::Console &&
-                impl_->state.consoleVisualReview.has_value()) {
+            if (IsEditorSceneViewportStableKey(pane.stableKey)) {
                 inputs.push_back({.uiKey = EditorUiKey{pane.id.Value()},
                                   .pane = pane.id,
-                                  .kind = pane.kind,
+                                  .stableKey = pane.stableKey,
                                   .availability = EditorProductPaneAvailability::Ready});
                 continue;
             }
-            if (pane.kind == EditorPaneKind::AssetBrowser &&
-                impl_->state.assetBrowserVisualReview.has_value()) {
-                inputs.push_back({.uiKey = EditorUiKey{pane.id.Value()},
-                                  .pane = pane.id,
-                                  .kind = pane.kind,
-                                  .availability = EditorProductPaneAvailability::Ready});
-                continue;
-            }
-            DUCT_TRY_ASSIGN(auto input,
-                            impl_->paneServices.FrameInput(EditorUiKey{pane.id.Value()}, pane.id,
-                                                           EditorWorkspaceKind::Scene, pane.kind));
-            inputs.push_back(std::move(input));
+            DUCT_TRY_ASSIGN(auto resolved, impl_->paneRegistry->Resolve(pane.stableKey));
+            DUCT_TRY_ASSIGN(auto availability,
+                            resolved.provider->Availability(availabilityContext));
+            inputs.push_back(
+                {.uiKey = EditorUiKey{pane.id.Value()},
+                 .pane = pane.id,
+                 .stableKey = pane.stableKey,
+                 .availability = availability.state == EditorSurfaceAvailabilityState::Ready
+                                     ? EditorProductPaneAvailability::Ready
+                                     : EditorProductPaneAvailability::Unavailable,
+                 .unavailableReason = availability.reason});
         }
     }
     return Result<std::vector<EditorProductPaneFrameInput>>::Ok(std::move(inputs));
@@ -1057,9 +1088,10 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                 {.engine = desc.engine,
                  .domain = desc.domain,
                  .frame = desc.dguiFrame,
+                 .productFrame = desc.frame,
                  .resolvedStyle = desc.style,
                  .typography = &desc.style->typography,
-                 .services = &impl_->paneServices,
+                 .paneRegistry = impl_->paneRegistry.get(),
                  .docking = &impl_->docking,
                  .scene = &*next.scene,
                  .hierarchy = next.hierarchy.has_value() ? &*next.hierarchy : nullptr,
@@ -1199,8 +1231,9 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             if (pane == impl_->docking.PaneState().panes.end()) {
                 return InvalidState<void>("Pane close request lost its pane owner");
             }
-            DUCT_TRY_ASSIGN(auto definition, impl_->docking.Catalog().Definition(pane->kind));
-            closeRegion = definition.get().region;
+            DUCT_TRY_ASSIGN(auto contract, ResolveEditorPaneLayoutContract(
+                                               impl_->docking.PaneRegistry(), pane->stableKey));
+            closeRegion = contract.region;
         }
         for (auto& observed : composition.observedTopologies) {
             if (closeRegion != observed.region) {
@@ -1307,7 +1340,8 @@ auto EditorProductSurface::RestoreLayout(const EditorWorkspaceLayoutBundle& bund
         return InvalidState<void>("Editor product layout restore requires an idle surface");
     }
     DUCT_TRY_ASSIGN(auto plan, PrepareEditorWorkspaceLayoutRestore(bundle));
-    DUCT_TRY_ASSIGN(auto nextDocking, EditorSceneWorkspaceDocking::Create(plan.product));
+    DUCT_TRY_ASSIGN(auto nextDocking, EditorSceneWorkspaceDocking::Create(std::move(plan.product),
+                                                                          *impl_->paneRegistry));
     DUCT_TRY(nextDocking.RestoreNativeLayout(plan));
     impl_->docking = std::move(nextDocking);
     impl_->shellInteraction = {};
@@ -1324,6 +1358,10 @@ auto EditorProductSurface::SaveLayout(const std::filesystem::path& path) const -
     }
     DUCT_TRY_ASSIGN(auto bundle, CaptureLayout());
     return SaveEditorWorkspaceLayoutAtomic(bundle, path);
+}
+
+auto EditorProductSurface::PaneRegistry() const -> const FrozenEditorPaneRegistry& {
+    return *impl_->paneRegistry;
 }
 
 } // namespace duct::editor

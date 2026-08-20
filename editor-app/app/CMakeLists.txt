@@ -113,8 +113,15 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_window_host_runtime.cpp
     workspace/editor_workspace_runtime.h
     workspace/editor_workspace_runtime.cpp
-    workspace/editor_pane_catalog.h
-    workspace/editor_pane_catalog.cpp
+    workspace/editor_workspace_kind.h
+    workspace/editor_pane_identity.h
+    workspace/editor_pane_identity.cpp
+    workspace/editor_pane_provider.h
+    workspace/editor_pane_registry.h
+    workspace/editor_pane_registry.cpp
+    product/panes/editor_pane_context.h
+    product/panes/editor_scene_pane_providers.h
+    product/panes/editor_scene_pane_providers.cpp
     workspace/editor_pane_runtime.h
     workspace/editor_pane_runtime.cpp
     workspace/editor_workspace_presets.h

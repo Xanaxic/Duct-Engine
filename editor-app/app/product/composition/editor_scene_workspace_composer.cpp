@@ -1,5 +1,9 @@
 #include "editor_scene_workspace_composer.h"
 
+#include "editor-app/app/product/panes/editor_pane_context.h"
+#include "editor-app/app/workspace/editor_pane_identity.h"
+#include "editor-app/app/workspace/editor_pane_provider.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/platform/window.h"
@@ -21,12 +25,6 @@ namespace {
 
 template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
-[[nodiscard]] constexpr auto OwnsPaneContentScrolling(EditorPaneKind kind) noexcept -> bool {
-    return kind == EditorPaneKind::SceneViewport || kind == EditorPaneKind::Hierarchy ||
-           kind == EditorPaneKind::Inspector || kind == EditorPaneKind::AssetBrowser ||
-           kind == EditorPaneKind::Console || kind == EditorPaneKind::OutputLog;
 }
 
 [[nodiscard]] auto CollapsedUtilityHeight(const EditorProductResolvedStyle& style,
@@ -56,158 +54,92 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
          .uiScale = desc.uiScale});
 }
 
+[[nodiscard]] auto DrawViewportPane(dgui::DguiCanvas& canvas, const EditorPaneInstanceState& pane,
+                                    const dgui::DguiDockPaneResult& paneFrame,
+                                    dgui::DguiDockHostId host,
+                                    const EditorSceneWorkspaceCompositionDesc& desc,
+                                    EditorSceneWorkspaceCompositionResult& result) -> Result<void> {
+    const auto view = desc.scene->View();
+    DUCT_TRY_ASSIGN(
+        auto surface,
+        DrawEditorSceneViewportPane(
+            canvas, {.contentRect = paneFrame.contentRect,
+                     .mode = EditorSceneViewportPaneMode::Product,
+                     .host = EditorSceneViewportPaneHostContext{.dockHost = host,
+                                                                .dockPane = pane.dockPane,
+                                                                .platformViewport =
+                                                                    paneFrame.platformViewport,
+                                                                .dpiScale = paneFrame.dpiScale,
+                                                                .visible = paneFrame.visible,
+                                                                .focused = paneFrame.focused,
+                                                                .hovered = paneFrame.hovered},
+                     .metrics = {.quadCellGap = 2.0F},
+                     .model = view.viewport,
+                     .fonts = {.body = desc.typography->body},
+                     .style = desc.style.viewport,
+                     .texture = view.texture,
+                     .uiScale = desc.uiScale,
+                     .interactionEnabled = desc.interactionEnabled}));
+    result.viewportIntents = std::move(surface.intents);
+    if (desc.engine->window != nullptr && surface.geometry.visible &&
+        surface.geometry.imageRect.Width() > 0.0F && surface.geometry.imageRect.Height() > 0.0F) {
+        DUCT_TRY(desc.domain->Viewport().ObserveViewportPane(pane.id, desc.engine->window->Id(),
+                                                             surface.geometry));
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto DrawPaneContent(dgui::DguiCanvas& canvas, const EditorPaneInstanceState& pane,
                                    const dgui::DguiDockPaneResult& paneFrame,
                                    dgui::DguiDockHostId host,
                                    const EditorSceneWorkspaceCompositionDesc& desc,
                                    EditorSceneWorkspaceCompositionResult& result) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto availability,
-                    desc.services->SurfaceAvailability(EditorWorkspaceKind::Scene, pane.kind));
-    if (pane.kind == EditorPaneKind::Console && desc.console != nullptr) {
-        availability = {.state = EditorSurfaceAvailabilityState::Ready};
+    if (IsEditorSceneViewportStableKey(pane.stableKey)) {
+        return DrawViewportPane(canvas, pane, paneFrame, host, desc, result);
     }
-    if (pane.kind == EditorPaneKind::AssetBrowser && desc.assetBrowserVisualReview != nullptr) {
-        availability = {.state = EditorSurfaceAvailabilityState::Ready};
+    if (desc.paneRegistry == nullptr) {
+        return InvalidState<void>("Scene workspace composer requires the frozen pane registry");
     }
+    DUCT_TRY_ASSIGN(auto resolved, desc.paneRegistry->Resolve(pane.stableKey));
+    const auto framePane =
+        std::ranges::find(desc.productFrame.panes, pane.id, &EditorProductPaneFrameView::pane);
+    if (framePane == desc.productFrame.panes.end() || framePane->stableKey != pane.stableKey) {
+        return InvalidState<void>("Pane frame snapshot does not match the workspace pane");
+    }
+    const EditorSurfaceAvailability availability{
+        .state = framePane->availability == EditorProductPaneAvailability::Ready
+                     ? EditorSurfaceAvailabilityState::Ready
+                     : EditorSurfaceAvailabilityState::Unavailable,
+        .reason = framePane->unavailableReason,
+    };
     if (availability.state == EditorSurfaceAvailabilityState::Unavailable) {
         return DrawUnavailable(canvas, paneFrame.contentRect, availability.reason, desc);
     }
-
-    switch (pane.kind) {
-    case EditorPaneKind::SceneViewport: {
-        const auto view = desc.scene->View();
-        DUCT_TRY_ASSIGN(
-            auto surface,
-            DrawEditorSceneViewportPane(
-                canvas, {.contentRect = paneFrame.contentRect,
-                         .mode = EditorSceneViewportPaneMode::Product,
-                         .host = EditorSceneViewportPaneHostContext{.dockHost = host,
-                                                                    .dockPane = pane.dockPane,
-                                                                    .platformViewport =
-                                                                        paneFrame.platformViewport,
-                                                                    .dpiScale = paneFrame.dpiScale,
-                                                                    .visible = paneFrame.visible,
-                                                                    .focused = paneFrame.focused,
-                                                                    .hovered = paneFrame.hovered},
-                         .metrics = {.quadCellGap = 2.0F},
-                         .model = view.viewport,
-                         .fonts = {.body = desc.typography->body},
-                         .style = desc.style.viewport,
-                         .texture = view.texture,
-                         .uiScale = desc.uiScale,
-                         .interactionEnabled = desc.interactionEnabled}));
-        result.viewportIntents = std::move(surface.intents);
-        if (desc.engine->window != nullptr && surface.geometry.visible &&
-            surface.geometry.imageRect.Width() > 0.0F &&
-            surface.geometry.imageRect.Height() > 0.0F) {
-            DUCT_TRY(desc.domain->Viewport().ObserveViewportPane(pane.id, desc.engine->window->Id(),
-                                                                 surface.geometry));
-        }
-        return Result<void>::Ok();
-    }
-    case EditorPaneKind::Hierarchy: {
-        if (desc.sceneVisualReview == nullptr && desc.hierarchy == nullptr) {
-            return InvalidState<void>(
-                "Hierarchy surface requires a product projection or review fixture");
-        }
-        const auto model = desc.sceneVisualReview != nullptr ? desc.sceneVisualReview->Model()
-                                                             : desc.hierarchy->Model();
-        DUCT_TRY_ASSIGN(auto surface, DrawEditorSceneHierarchy(
-                                          canvas, desc.frame->Context(),
-                                          {.rect = paneFrame.contentRect,
-                                           .model = model,
-                                           .fonts = {.body = desc.typography->body,
-                                                     .annotation = desc.typography->annotation},
-                                           .style = desc.style.hierarchy,
-                                           .input = desc.input,
-                                           .uiScale = desc.uiScale,
-                                           .interactionEnabled = desc.interactionEnabled}));
-        result.hierarchyIntents = std::move(surface.intents);
-        return Result<void>::Ok();
-    }
-    case EditorPaneKind::Inspector: {
-        const auto model = desc.sceneVisualReview != nullptr
-                               ? desc.sceneVisualReview->InspectorModel()
-                               : desc.inspector->Model();
-        DUCT_TRY_ASSIGN(auto surface,
-                        DrawEditorInspector(canvas, desc.frame->Context(),
-                                            {.rect = paneFrame.contentRect,
-                                             .model = model,
-                                             .fonts = {.body = desc.typography->body,
-                                                       .panelTitle = desc.typography->panelTitle},
-                                             .style = desc.style.inspector,
-                                             .input = desc.input,
-                                             .uiScale = desc.uiScale,
-                                             .interactionEnabled = desc.interactionEnabled}));
-        result.inspectorIntents = std::move(surface.intents);
-        return Result<void>::Ok();
-    }
-    case EditorPaneKind::AssetBrowser: {
-        if (desc.assetBrowser == nullptr && desc.assetBrowserVisualReview == nullptr) {
-            return InvalidState<void>("Ready Asset Browser has no product projection");
-        }
-        const auto model = desc.assetBrowserVisualReview != nullptr
-                               ? desc.assetBrowserVisualReview->Model()
-                               : desc.assetBrowser->Model();
-        const auto uiState = desc.assetBrowserVisualReview != nullptr
-                                 ? desc.assetBrowserVisualReview->UiState()
-                                 : desc.assetBrowserState->surface;
-        const auto capabilities = desc.assetBrowserVisualReview != nullptr
-                                      ? desc.assetBrowserVisualReview->Capabilities()
-                                      : desc.assetBrowser->Capabilities();
-        DUCT_TRY_ASSIGN(auto surface, DrawEditorAssetBrowser(
-                                          canvas, desc.frame->Context(),
-                                          {.rect = paneFrame.contentRect,
-                                           .model = model,
-                                           .uiState = uiState,
-                                           .fonts = {.body = desc.typography->body,
-                                                     .annotation = desc.typography->annotation},
-                                           .style = desc.style.assetBrowser,
-                                           .availability = availability,
-                                           .capabilities = capabilities,
-                                           .input = desc.input,
-                                           .uiScale = desc.uiScale,
-                                           .interactionEnabled = desc.interactionEnabled}));
-        result.assetBrowserIntents = std::move(surface.intents);
-        return Result<void>::Ok();
-    }
-    case EditorPaneKind::OutputLog: {
-        DUCT_TRY_ASSIGN(auto surface,
-                        DrawEditorOutputLog(canvas, desc.frame->Context(),
-                                            {.rect = paneFrame.contentRect,
-                                             .model = desc.outputLog->Model(),
-                                             .fonts = {.body = desc.typography->body,
-                                                       .annotation = desc.typography->annotation},
-                                             .style = desc.style.workTray,
-                                             .availability = availability,
-                                             .input = desc.input,
-                                             .uiScale = desc.uiScale,
-                                             .interactionEnabled = desc.interactionEnabled}));
-        result.outputLogIntents = std::move(surface.intents);
-        return Result<void>::Ok();
-    }
-    case EditorPaneKind::Console: {
-        if (desc.console == nullptr) {
-            return InvalidState<void>("Ready Console has no visual-review state");
-        }
-        auto transcript = desc.console->BuildTranscriptModel();
-        DUCT_TRY_ASSIGN(auto surface,
-                        DrawEditorConsole(canvas, desc.frame->Context(),
-                                          {.rect = paneFrame.contentRect,
-                                           .model = desc.console->Model(transcript),
-                                           .fonts = {.body = desc.typography->body,
-                                                     .annotation = desc.typography->annotation},
-                                           .style = desc.style.workTray,
-                                           .availability = availability,
-                                           .input = desc.input,
-                                           .uiScale = desc.uiScale,
-                                           .interactionEnabled = desc.interactionEnabled}));
-        result.consoleIntents = std::move(surface.intents);
-        return Result<void>::Ok();
-    }
-    default:
-        return InvalidState<void>("Scene dock region received a pane from another workspace");
-    }
+    EditorPaneDrawContext drawContext{
+        .canvas = &canvas,
+        .contentRect = &paneFrame.contentRect,
+        .frame = desc.frame,
+        .typography = desc.typography,
+        .style = &desc.style,
+        .input = &desc.input,
+        .availability = availability,
+        .uiScale = desc.uiScale,
+        .interactionEnabled = desc.interactionEnabled,
+        .hierarchy = desc.hierarchy,
+        .inspector = desc.inspector,
+        .assetBrowser = desc.assetBrowser,
+        .outputLog = desc.outputLog,
+        .console = desc.console,
+        .sceneVisualReview = desc.sceneVisualReview,
+        .assetBrowserVisualReview = desc.assetBrowserVisualReview,
+        .assetBrowserState = desc.assetBrowserState,
+        .hierarchyIntents = &result.hierarchyIntents,
+        .inspectorIntents = &result.inspectorIntents,
+        .assetBrowserIntents = &result.assetBrowserIntents,
+        .outputLogIntents = &result.outputLogIntents,
+        .consoleIntents = &result.consoleIntents,
+    };
+    return resolved.provider->Draw(drawContext);
 }
 
 [[nodiscard]] auto DrawUtilityAccessory(const EditorSceneWorkspaceCompositionDesc& desc,
@@ -282,24 +214,24 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     for (const auto paneRef : panes) {
         const auto& pane = paneRef.get();
         const bool requestFocus = desc.docking->PendingPaneFocus() == pane.id;
-        DUCT_TRY_ASSIGN(auto definitionRef, desc.docking->Catalog().Definition(pane.kind));
-        const auto& definition = definitionRef.get();
+        DUCT_TRY_ASSIGN(auto contract, ResolveEditorPaneLayoutContract(desc.docking->PaneRegistry(),
+                                                                       pane.stableKey));
         const auto topologyPane =
             std::ranges::find(topology.get().panes, pane.dockPane, &dgui::DguiDockPaneTopology::id);
         const std::optional<dgui::DguiDockSemanticNodeId> semanticNode =
             topologyPane == topology.get().panes.end() ? std::nullopt : topologyPane->semanticNode;
         const std::string stableWindowId =
-            definition.stableName + "." + std::to_string(pane.dockPane.Value());
+            contract.stableKey.Value() + "." + std::to_string(pane.dockPane.Value());
         DUCT_TRY_ASSIGN(auto paneScope,
                         desc.docking->Runtime().BeginPane(
                             desc.frame->Context(),
                             {.host = hostId,
                              .id = pane.dockPane,
                              .semanticNode = semanticNode,
-                             .title = definition.title,
+                             .title = contract.title,
                              .stableWindowId = stableWindowId,
-                             .iconRole = definition.icon,
-                             .scrollOwner = OwnsPaneContentScrolling(pane.kind)
+                             .iconRole = contract.icon,
+                             .scrollOwner = contract.ownsContentScrolling
                                                 ? dgui::DguiDockPaneScrollOwner::PaneContent
                                                 : dgui::DguiDockPaneScrollOwner::NativeWindow,
                              .floatingCloseButton = false,
@@ -394,9 +326,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 auto ComposeEditorSceneWorkspace(const EditorSceneWorkspaceCompositionDesc& desc)
     -> Result<EditorSceneWorkspaceCompositionResult> {
     if (desc.engine == nullptr || desc.domain == nullptr || desc.frame == nullptr ||
-        desc.resolvedStyle == nullptr || desc.typography == nullptr || desc.services == nullptr ||
-        desc.docking == nullptr || desc.scene == nullptr ||
-        (desc.hierarchy == nullptr && desc.sceneVisualReview == nullptr) ||
+        desc.productFrame.frameSerial == 0 || desc.resolvedStyle == nullptr ||
+        desc.typography == nullptr || desc.paneRegistry == nullptr || desc.docking == nullptr ||
+        desc.scene == nullptr || (desc.hierarchy == nullptr && desc.sceneVisualReview == nullptr) ||
         desc.inspector == nullptr || desc.outputLog == nullptr ||
         desc.assetBrowserState == nullptr || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
         return Result<EditorSceneWorkspaceCompositionResult>::Err(

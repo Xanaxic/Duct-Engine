@@ -6,12 +6,14 @@
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
 #include "editor-app/app/product/editor_product_surface.h"
+#include "editor-app/app/product/panes/editor_scene_pane_providers.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/command/editor_shortcuts.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_pending_close_surface.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
+#include "editor-app/app/workspace/editor_pane_registry.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 
 #include "engine/application/engine_context.h"
@@ -333,9 +335,13 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
                                     "EditorWorkbench domain session");
     }
 
+    EditorPaneRegistry paneRegistry;
+    DUCT_TRY(RegisterFormalScenePanes(paneRegistry));
+    DUCT_TRY_ASSIGN(auto frozenPanes, paneRegistry.Freeze());
     DUCT_TRY_ASSIGN(
         auto productSurface,
-        EditorProductSurface::Create({.project = engine.project,
+        EditorProductSurface::Create({.paneRegistry = std::move(frozenPanes),
+                                      .project = engine.project,
                                       .consoleVisualReview = desc.consoleVisualReview,
                                       .sceneVisualReview = desc.sceneVisualReview,
                                       .assetBrowserVisualReview = desc.assetBrowserVisualReview,

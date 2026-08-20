@@ -84,7 +84,7 @@ mutation 目前不是完整原子事务，而 `AbortFrame()` 无法撤销已发�
 |---|---|---|
 | A 保守演进 | 保留三 Region、native capture/blob 和多个 runtime，逐项补分支 | 拒绝：同一位置继续多 owner |
 | B 重划边界 | 一个产品 owner，产品 topology SSOT，DGUI/Host 单向 adapter | **采用**：复杂性集中且调用面窄 |
-| C 深度通用化 | 动态 registry、Dock DSL、插件 ABI、多 Workspace、通用 solver | 拒绝：没有真实消费者，先制造维护成本 |
+| C 深度通用化 | 运行期动态 registry、Dock DSL、插件 ABI、多 Workspace、通用 solver | 拒绝：没有真实消费者，先制造维护成本。启动期 Freeze Registry 不是本方案 |
 
 方案 B 不自研 native Dock。Dear ImGui/DGUI 继续负责绘制、命中、runtime mapping 和 native
 interaction；Duct 只拥有必须长期稳定的产品 topology、能力和事务。
@@ -111,7 +111,7 @@ validator、normalizer、solver、codec 可为 owner 内部纯函数，但不得
 |---|---|
 | Pane 业务数据 | Pane/Editor domain owner |
 | Pane、Host、Tab/Split、active tab、比例、visibility | Workspace Layout Owner |
-| built-in capability/size/default | 启动时闭集 catalog |
+| ordinary Pane identity/capability/size/default 与 Draw/Availability | 启动期 EditorPaneRegistry Freeze 后的 immutable snapshot |
 | candidate、target、exact preview | Workspace Layout Owner |
 | Tab/Splitter/Ghost/Preview 绘制和 runtime mapping | DGUI |
 | FloatingHostId、recovery、saved user geometry | Workspace Layout Owner |
@@ -120,27 +120,37 @@ validator、normalizer、solver、codec 可为 owner 内部纯函数，但不得
 
 ## 4. 最小产品模型
 
-### 4.1 首批 Pane 定义是闭集
+### 4.1 启动期 Pane Registry Freeze
 
-M1a–M1d 继续使用内建闭集和显式稳定迁移键：
+普通 Pane 的产品身份不使用封闭 enum catalog。`EditorWorkbench::Initialize` 创建唯一 mutable
+`EditorPaneRegistry`，当前五个真实普通 Pane（Asset Browser、Console、Output Log、Hierarchy、
+Inspector）通过各自 owned provider 注册；随后 `Freeze()` 恰好一次，得到 move-only immutable
+`FrozenEditorPaneRegistry`。mutation capability 不进入 frame/runtime。ProductSurface 持有该 snapshot；
+Docking/runtime/composer 只借用同一 snapshot。
 
 ```text
-BuiltInPaneDefinition
-  EditorPaneKind
-  stableMigrationKey
-  category                  Utility | Panel
-  multiplicity              当前均 SingleInstance
+EditorPaneRegistration
+  EditorPaneStableKey          非空、唯一、可持久化/迁移
+  EditorPaneTypeId             Freeze 时分配的 process-local handle，不落盘
+  title / icon
+  category                     Utility | Panel
+  multiplicity                 当前均 SingleInstance
   dockCapabilities
-  sizeContract              ideal / usableMinimum / emergencyMinimum
+  sizeContract                 ideal / usableMinimum / emergencyMinimum
   defaultPlacement
+  unique_ptr<IEditorPaneProvider>   同时提供 Availability(typed context) 与 Draw(typed context)
 ```
 
-`availability` 和 draw provider 不进入该定义。首批仍由现有 product composition 显式决定内建 Pane
-是否可用、由哪个 surface 绘制；Layout Owner 只消费可用闭集。只有第一个真实新 Pane 批获批时，才按
-OVR-009 设计稳定 `PaneTypeId`、availability/provider 配对和 schema migration。当前不得宣称 typed
-GUID/provider/plugin-ready identity 已完成，也不得持久化 enum ordinal、显示名或 hash。
+provider 每次调用通过 typed context 借用 domain service，禁止捕获 `EngineContext` service bag
+或全局 locator。注册顺序不决定默认位置或产品结果；TypeId 数值即使随注册顺序变化也不得影响产品
+结果。Viewport 是 required structural leaf，不注册；Tool Station 不注册；没有真实 provider 的
+Materials/Animation/Profiler Pane 不注册。不得持久化 enum ordinal、显示名或 hash。
 
-Viewport 是 required structural leaf，不是普通 Pane；不可隐藏、Tab 或浮动。
+当前 workspace layout schema v4 直接保存 Pane stable key，不保存 enum ordinal。旧 v3 不保留
+adapter 或 migrator；读取时返回 schema mismatch，Workbench 记录 warning 后使用确定性默认布局。
+accepted model、runtime provider dispatch 和 composer 均只使用 stable key。当前 visual topology
+仍由旧 Docking 提供，直到后续批次反转 authority。真正的 `EditorWorkspaceLayoutOwner` 只在有 accepted
+topology 可拥有时建立，不提前放置仅保存 registry 指针的空壳。
 
 ### 4.2 Topology 与 Bottom barrier
 
@@ -328,9 +338,9 @@ presentation resource 或 font atlas generation。
 corruption/singletons -> validate/normalize -> adapt Host geometry -> accept in memory -> one-way materialize。
 缺失 Pane 不留空 node；只有根不可读、版本未知或 normalize 后无有效根才恢复整个默认布局。
 
-M1d 是唯一 schema cutover：cutover 前旧 reader/writer/blob 原样保留；同一批进入新 writer 与 v3
-**read-only migrator**；成功后只写新 schema，不再写 v3/blob。Migrator 不改原文件；首次新 schema
-atomic write 成功后才成为当前用户状态。失败保留旧文件和 accepted memory，保持 dirty/diagnostic。
+当前 v4 仍是旧布局形状和 native blob 结构，但 Pane identity 已直接使用 stable key。M1d 负责切到
+真正的 product topology schema，并停止写 native blob；不承担 v3/v4 布局迁移。旧版本读取失败时保留
+原文件，Workbench 使用确定性默认布局；新 schema atomic write 成功后才成为当前用户状态。
 
 布局 owner 只处理 host-local logical geometry、monitor/work area、DPI 与 runtime adaptation。全局 font
 atlas generation 仍属 ui-runtime/backend。mixed-DPI 多 Host 的 atlas/rebuild 策略未定，是 M4
@@ -353,7 +363,7 @@ atlas generation 仍属 ui-runtime/backend。mixed-DPI 多 Host 的 atlas/rebuil
 - **M1a**：纯内存 model/default/validate/normalize、Bottom barrier、Host/Tool state、property tests。
 - **M1b**：DGUI one-way materialization/replay/discard；正式视觉不变；旧 persistence/blob 暂留。
 - **M1c**：正式 Show/Hide/Reset/MoveToDefault 和 recoverable outcomes、dirty/rollback。
-- **M1d**：新 schema writer + v3 read-only migrator 同批 cutover；成功后停写 blob。
+- **M1d**：新 product topology schema writer 同批 cutover；成功后停写 blob，不增加旧布局 migrator。
 - **M2**：按批准 PRD 接主窗口 leaf/MainWorkArea/Workspace 的 Dock/Tab/Split 与 exact preview。
 - **M3**：逐个恢复、局部损坏、stale/depth/size 和 fault recovery 硬化。
 - **M4**：先补 PresentedHidden seam/app-private adapter，再做 Floating；mixed-DPI/font 有证据后才改变
@@ -369,7 +379,7 @@ atlas generation 仍属 ui-runtime/backend。mixed-DPI 多 Host 的 atlas/rebuil
 - 每个 fault point 后完整 accepted snapshot 不变；Preview/Commit 共用 proposal；
 - MovePane/GroupToDefault 原子、更新 anchors、标 dirty；Bottom collapse 不改变 content；
 - DGUI replay 或 Host prepare/arm 失败只 discard staging；NativeShow 前无可失败产品工作；
-- v3 migrator/new writer 同批，cutover 后断言不再写 blob；
+- 新 topology writer cutover 后断言不再写 blob；旧布局版本显式拒绝并恢复默认；
 - missing Pane、局部损坏、singleton conflict、off-screen/DPI 不覆盖 saved geometry；
 - 正式人工门覆盖 exact preview、Header/Tab/X、hide/逐个恢复/default/reset、重启、多 DPI/多屏和 fault。
 

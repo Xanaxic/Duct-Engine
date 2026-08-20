@@ -4,7 +4,8 @@
 
 namespace duct::editor {
 
-[[nodiscard]] auto BuildDefaultEditorSceneWorkspaceDocument()
+[[nodiscard]] auto
+BuildDefaultEditorSceneWorkspaceDocument(const FrozenEditorPaneRegistry& registry)
     -> Result<EditorWorkspaceLayoutDocument>;
 
 } // namespace duct::editor

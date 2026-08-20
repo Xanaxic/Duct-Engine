@@ -3,7 +3,7 @@
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "editor-app/app/workspace/editor_ids.h"
-#include "editor-app/app/workspace/editor_pane_catalog.h"
+#include "editor-app/app/workspace/editor_pane_identity.h"
 
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
@@ -30,7 +30,7 @@ enum class EditorProductPaneAvailability : std::uint8_t {
 struct EditorProductPaneFrameInput {
     EditorUiKey uiKey;
     EditorPaneInstanceId pane;
-    EditorPaneKind kind = EditorPaneKind::SceneViewport;
+    EditorPaneStableKey stableKey{};
     EditorProductPaneAvailability availability = EditorProductPaneAvailability::Ready;
     std::string_view unavailableReason{};
 };
@@ -55,7 +55,7 @@ struct EditorProductFrameInput {
 struct EditorProductPaneFrameView {
     EditorUiKey uiKey;
     EditorPaneInstanceId pane;
-    EditorPaneKind kind = EditorPaneKind::SceneViewport;
+    EditorPaneStableKey stableKey{};
     EditorProductPaneAvailability availability = EditorProductPaneAvailability::Ready;
     std::string_view unavailableReason{};
 };
@@ -95,7 +95,7 @@ class EditorProductFrameSnapshot final {
     struct PaneStorage {
         EditorUiKey uiKey;
         EditorPaneInstanceId pane;
-        EditorPaneKind kind = EditorPaneKind::SceneViewport;
+        EditorPaneStableKey stableKey{};
         EditorProductPaneAvailability availability = EditorProductPaneAvailability::Ready;
         std::string unavailableReason;
     };

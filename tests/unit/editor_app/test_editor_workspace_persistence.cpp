@@ -1,3 +1,4 @@
+#include "editor-app/app/workspace/editor_pane_identity.h"
 #include "editor-app/app/workspace/editor_workspace_persistence.h"
 
 #include "tests/shared/temp_dir.h"
@@ -100,7 +101,7 @@ auto MakeDocument() -> EditorWorkspaceLayoutDocument {
     document.panes = {
         {.stableId = "duct.editor.pane.scene.viewport",
          .state = {.id = Pane(1),
-                   .kind = EditorPaneKind::SceneViewport,
+                   .stableKey = MakeEditorPaneStableKey(kEditorSceneViewportStableKey),
                    .workspaceKind = EditorWorkspaceKind::Scene,
                    .workspace = Workspace(101),
                    .dockPane = DockPane(3001),
@@ -109,7 +110,7 @@ auto MakeDocument() -> EditorWorkspaceLayoutDocument {
                    .open = true}},
         {.stableId = "duct.editor.pane.scene.inspector",
          .state = {.id = Pane(2),
-                   .kind = EditorPaneKind::Inspector,
+                   .stableKey = MakeEditorPaneStableKey(kEditorInspectorStableKey),
                    .workspaceKind = EditorWorkspaceKind::Scene,
                    .workspace = Workspace(101),
                    .dockPane = DockPane(3002),
@@ -126,7 +127,7 @@ auto MakeDocument() -> EditorWorkspaceLayoutDocument {
                    .open = true}},
         {.stableId = "duct.editor.pane.scene.console",
          .state = {.id = Pane(3),
-                   .kind = EditorPaneKind::Console,
+                   .stableKey = MakeEditorPaneStableKey(kEditorConsoleStableKey),
                    .workspaceKind = EditorWorkspaceKind::Scene,
                    .workspace = Workspace(101),
                    .dockPane = DockPane(3003),
@@ -135,7 +136,7 @@ auto MakeDocument() -> EditorWorkspaceLayoutDocument {
                    .open = true}},
         {.stableId = "duct.editor.pane.scene.hierarchy",
          .state = {.id = Pane(4),
-                   .kind = EditorPaneKind::Hierarchy,
+                   .stableKey = MakeEditorPaneStableKey(kEditorHierarchyStableKey),
                    .workspaceKind = EditorWorkspaceKind::Scene,
                    .workspace = Workspace(101),
                    .dockPane = DockPane(3004),
@@ -161,7 +162,7 @@ auto MakeBundle() -> EditorWorkspaceLayoutBundle {
     };
 }
 
-TEST(EditorWorkspacePersistence, V3RoundTripsProductStateAndHostScopedDockBlobs) {
+TEST(EditorWorkspacePersistence, V4RoundTripsProductStateAndHostScopedDockBlobs) {
     auto bundle = MakeBundle();
     ASSERT_TRUE(ValidateEditorWorkspaceLayoutDocument(bundle.product).IsOk());
 
@@ -171,12 +172,13 @@ TEST(EditorWorkspacePersistence, V3RoundTripsProductStateAndHostScopedDockBlobs)
 
     ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     const auto& restored = loaded.Unwrap();
-    EXPECT_EQ(restored.product.schemaVersion, 3U);
+    EXPECT_EQ(restored.product.schemaVersion, 4U);
     ASSERT_EQ(restored.product.workspaces.size(), 1U);
     EXPECT_FALSE(restored.product.workspaces[0].shellState.contextDeckOpen);
     EXPECT_FLOAT_EQ(restored.product.workspaces[0].shellState.panelWidthLogical, 360.0F);
     ASSERT_EQ(restored.product.workspaces[0].dockRegions.size(), 3U);
     ASSERT_EQ(restored.product.panes.size(), 4U);
+    EXPECT_EQ(restored.product.panes[1].state.stableKey.View(), kEditorInspectorStableKey);
     ASSERT_TRUE(restored.product.panes[1].state.returnAnchor.has_value());
     EXPECT_EQ(restored.product.panes[1].state.returnAnchor->region, EditorDockRegion::Panels);
     EXPECT_EQ(restored.product.activePane, Pane(1));
@@ -186,7 +188,7 @@ TEST(EditorWorkspacePersistence, V3RoundTripsProductStateAndHostScopedDockBlobs)
     EXPECT_FALSE(restored.dockHosts[1].blob.has_value());
 }
 
-TEST(EditorWorkspacePersistence, V3RoundTripsClosedPaneIdentityAndReturnAnchor) {
+TEST(EditorWorkspacePersistence, V4RoundTripsClosedPaneIdentityAndReturnAnchor) {
     auto bundle = MakeBundle();
     auto& pane = bundle.product.panes[1].state;
     const auto instance = pane.id;
@@ -212,13 +214,25 @@ TEST(EditorWorkspacePersistence, V3RoundTripsClosedPaneIdentityAndReturnAnchor) 
 }
 
 TEST(EditorWorkspacePersistence, RejectsUnsupportedSchemaWithoutParsingLegacyPayload) {
-    for (const std::uint32_t schema : {1U, 2U, 4U}) {
+    for (const std::uint32_t schema : {1U, 2U, 3U, 5U}) {
         const auto loaded = DeserializeEditorWorkspaceLayout(
             "DUCT_EDITOR_WORKSPACE_LAYOUT " + std::to_string(schema) + "\nlegacy payload\n");
 
         ASSERT_TRUE(loaded.IsErr());
         EXPECT_EQ(loaded.GetError().Code(), duct::ErrorCode::SchemaVersionMismatch);
     }
+}
+
+TEST(EditorWorkspacePersistence, V4PersistsStablePaneKeysWithoutAClosedEnum) {
+    auto bundle = MakeBundle();
+    bundle.product.panes[1].state.stableKey = MakeEditorPaneStableKey("plugin.example.inspector");
+
+    auto serialized = SerializeEditorWorkspaceLayout(bundle);
+    ASSERT_TRUE(serialized.IsOk()) << serialized.GetError().Message();
+    auto loaded = DeserializeEditorWorkspaceLayout(serialized.Unwrap());
+
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(loaded.Unwrap().product.panes[1].state.stableKey.View(), "plugin.example.inspector");
 }
 
 TEST(EditorWorkspacePersistence, ValidatorRejectsMissingAndDuplicateRegions) {
@@ -275,15 +289,7 @@ TEST(EditorWorkspacePersistence, ProductOnlyRestoreUsesPresetWithoutDiagnostic) 
     }));
 }
 
-TEST(EditorWorkspacePersistence, ValidatorRejectsPaneAndAnchorRegionMismatch) {
-    auto wrongHost = MakeDocument();
-    wrongHost.panes[1].state.dockHost = DockHost(403);
-    EXPECT_TRUE(ValidateEditorWorkspaceLayoutDocument(wrongHost).IsErr());
-
-    auto wrongAnchor = MakeDocument();
-    wrongAnchor.panes[1].state.returnAnchor->region = EditorDockRegion::Utilities;
-    EXPECT_TRUE(ValidateEditorWorkspaceLayoutDocument(wrongAnchor).IsErr());
-
+TEST(EditorWorkspacePersistence, ValidatorRejectsInvalidReturnAnchorShape) {
     auto splitWithoutSibling = MakeDocument();
     auto& anchor = *splitWithoutSibling.panes[1].state.returnAnchor;
     anchor.sibling.reset();
@@ -310,7 +316,7 @@ TEST(EditorWorkspacePersistence, CorruptNativeBlobOnlyFallsBackItsOwnHost) {
     EXPECT_EQ(recovery.Unwrap().diagnostics.size(), 1U);
 }
 
-TEST(EditorWorkspacePersistence, AtomicallySavesAndLoadsV3Bundle) {
+TEST(EditorWorkspacePersistence, AtomicallySavesAndLoadsV4Bundle) {
     auto temp = duct::tests::TempDir::Create("editor_workspace_persistence").Unwrap();
     const auto path = temp.Path() / "workspace_layout.duct";
     const auto bundle = MakeBundle();

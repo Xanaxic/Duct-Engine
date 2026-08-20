@@ -22,9 +22,8 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto IsValidPaneKind(EditorPaneKind kind) noexcept -> bool {
-    return static_cast<std::uint8_t>(kind) <=
-           static_cast<std::uint8_t>(EditorPaneKind::FrameInspector);
+[[nodiscard]] auto IsValidPaneKey(const EditorPaneStableKey& key) noexcept -> bool {
+    return !key.Empty();
 }
 
 [[nodiscard]] auto IsValidDocumentType(editor_framework::EditorDocumentType type) noexcept -> bool {
@@ -111,7 +110,7 @@ namespace {
     for (const auto& pane : input.panes) {
         const bool ready = pane.availability == EditorProductPaneAvailability::Ready;
         const bool unavailable = pane.availability == EditorProductPaneAvailability::Unavailable;
-        if (!pane.uiKey.IsValid() || !pane.pane.IsValid() || !IsValidPaneKind(pane.kind) ||
+        if (!pane.uiKey.IsValid() || !pane.pane.IsValid() || !IsValidPaneKey(pane.stableKey) ||
             !uiKeys.insert(pane.uiKey).second || !paneIds.insert(pane.pane).second ||
             (!ready && !unavailable) || (ready && !pane.unavailableReason.empty()) ||
             (unavailable && pane.unavailableReason.empty())) {
@@ -146,7 +145,7 @@ auto EditorProductFrameSnapshot::Capture(const EditorProductFrameInput& input)
         snapshot.paneStorage_.push_back(PaneStorage{
             .uiKey = pane.uiKey,
             .pane = pane.pane,
-            .kind = pane.kind,
+            .stableKey = pane.stableKey,
             .availability = pane.availability,
             .unavailableReason = std::string(pane.unavailableReason),
         });
@@ -162,7 +161,7 @@ void EditorProductFrameSnapshot::RebuildPaneViews() {
         paneViews_.push_back(EditorProductPaneFrameView{
             .uiKey = pane.uiKey,
             .pane = pane.pane,
-            .kind = pane.kind,
+            .stableKey = pane.stableKey,
             .availability = pane.availability,
             .unavailableReason = pane.unavailableReason,
         });

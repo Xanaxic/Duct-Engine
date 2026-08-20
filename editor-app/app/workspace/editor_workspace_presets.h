@@ -15,7 +15,7 @@ struct EditorWorkspaceRegionPresetRequest {
 };
 
 [[nodiscard]] auto
-BuildEditorWorkspaceRegionPreset(const EditorPaneCatalog& catalog,
+BuildEditorWorkspaceRegionPreset(const FrozenEditorPaneRegistry& registry,
                                  const EditorWorkspaceRegionPresetRequest& request)
     -> Result<dgui::DguiDockTopologySnapshot>;
 

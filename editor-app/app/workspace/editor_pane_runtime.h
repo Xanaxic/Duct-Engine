@@ -1,6 +1,7 @@
 #pragma once
 
-#include "editor_pane_catalog.h"
+#include "editor_pane_identity.h"
+#include "editor_pane_registry.h"
 #include "editor_workspace_model.h"
 #include "engine/core/error/result.h"
 
@@ -40,7 +41,7 @@ struct EditorDockReturnAnchor {
 
 struct EditorPaneInstanceState {
     EditorPaneInstanceId id;
-    EditorPaneKind kind = EditorPaneKind::SceneViewport;
+    EditorPaneStableKey stableKey{};
     EditorWorkspaceKind workspaceKind = EditorWorkspaceKind::Scene;
     EditorWorkspaceInstanceId workspace;
     dgui::DguiDockPaneId dockPane;
@@ -107,7 +108,8 @@ enum class EditorRawFloatingNormalizationState : std::uint8_t {
 
 class EditorPaneRuntime final {
   public:
-    [[nodiscard]] static auto Create(EditorPaneCatalog catalog, EditorPaneRuntimeState initialState)
+    [[nodiscard]] static auto Create(const FrozenEditorPaneRegistry& registry,
+                                     EditorPaneRuntimeState initialState)
         -> Result<EditorPaneRuntime>;
 
     EditorPaneRuntime(const EditorPaneRuntime&) = delete;
@@ -116,7 +118,9 @@ class EditorPaneRuntime final {
     auto operator=(EditorPaneRuntime&&) noexcept -> EditorPaneRuntime& = default;
 
     [[nodiscard]] auto State() const noexcept -> const EditorPaneRuntimeState& { return state_; }
-    [[nodiscard]] auto Catalog() const noexcept -> const EditorPaneCatalog& { return catalog_; }
+    [[nodiscard]] auto PaneRegistry() const noexcept -> const FrozenEditorPaneRegistry& {
+        return *registry_;
+    }
     [[nodiscard]] auto RawFloatingState() const noexcept -> EditorRawFloatingNormalizationState {
         return normalizationState_;
     }
@@ -143,12 +147,12 @@ class EditorPaneRuntime final {
         -> Result<EditorPaneRuntimeMutation>;
 
   private:
-    EditorPaneRuntime(EditorPaneCatalog catalog, EditorPaneRuntimeState state)
-        : catalog_(std::move(catalog)), state_(std::move(state)) {}
+    EditorPaneRuntime(const FrozenEditorPaneRegistry* registry, EditorPaneRuntimeState state)
+        : registry_(registry), state_(std::move(state)) {}
 
     void ResetNormalization() noexcept;
 
-    EditorPaneCatalog catalog_;
+    const FrozenEditorPaneRegistry* registry_ = nullptr;
     EditorPaneRuntimeState state_;
     EditorRawFloatingNormalizationState normalizationState_ =
         EditorRawFloatingNormalizationState::Idle;

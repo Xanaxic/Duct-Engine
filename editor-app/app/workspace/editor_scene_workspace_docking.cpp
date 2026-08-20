@@ -76,11 +76,12 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return Result<bool>::Ok(changed);
 }
 
-[[nodiscard]] auto
-InsertPaneAtReturnAnchor(dgui::DguiDockTopologySnapshot topology, const EditorPaneCatalog& catalog,
-                         EditorWorkspaceKind workspaceKind,
-                         std::span<const EditorPaneInstanceState> panes, EditorPaneInstanceId pane,
-                         const EditorDockReturnAnchor& anchor)
+[[nodiscard]] auto InsertPaneAtReturnAnchor(dgui::DguiDockTopologySnapshot topology,
+                                            const FrozenEditorPaneRegistry& registry,
+                                            EditorWorkspaceKind workspaceKind,
+                                            std::span<const EditorPaneInstanceState> panes,
+                                            EditorPaneInstanceId pane,
+                                            const EditorDockReturnAnchor& anchor)
     -> Result<dgui::DguiDockTopologySnapshot> {
     const auto returning = std::ranges::find(panes, pane, &EditorPaneInstanceState::id);
     if (returning == panes.end() || !anchor.sibling.has_value() ||
@@ -97,12 +98,14 @@ InsertPaneAtReturnAnchor(dgui::DguiDockTopologySnapshot topology, const EditorPa
     dgui::DguiDockPaneInsertionPlacement placement =
         dgui::DguiDockTabInsertion{.tabIndex = anchor.tabIndex};
     if (anchor.placement != EditorDockPlacementRelative::Tab) {
-        DUCT_TRY_ASSIGN(auto panePlacement, catalog.Placement(returning->kind, workspaceKind));
+        DUCT_TRY_ASSIGN(auto contract,
+                        ResolveEditorPaneLayoutContract(registry, returning->stableKey));
+        const auto& panePlacement = contract.defaultPlacement;
         DUCT_TRY_ASSIGN(auto preset,
-                        BuildEditorWorkspaceRegionPreset(catalog, {.workspaceKind = workspaceKind,
-                                                                   .region = anchor.region,
-                                                                   .dockHost = topology.host,
-                                                                   .panes = panes}));
+                        BuildEditorWorkspaceRegionPreset(registry, {.workspaceKind = workspaceKind,
+                                                                    .region = anchor.region,
+                                                                    .dockHost = topology.host,
+                                                                    .panes = panes}));
         if (!preset.root.has_value()) {
             return InvalidState<dgui::DguiDockTopologySnapshot>(
                 "Pane return split requires a deterministic region root");
@@ -127,7 +130,7 @@ InsertPaneAtReturnAnchor(dgui::DguiDockTopologySnapshot topology, const EditorPa
 }
 
 [[nodiscard]] auto ClonePaneRuntime(const EditorPaneRuntime& source) -> Result<EditorPaneRuntime> {
-    return EditorPaneRuntime::Create(source.Catalog(), source.State());
+    return EditorPaneRuntime::Create(source.PaneRegistry(), source.State());
 }
 
 [[nodiscard]] auto ValidateObservedRegionMembership(const EditorPaneRuntime& paneRuntime,
@@ -142,8 +145,9 @@ InsertPaneAtReturnAnchor(dgui::DguiDockTopologySnapshot topology, const EditorPa
 
     std::size_t expectedPaneCount = 0;
     for (const auto& pane : paneRuntime.State().panes) {
-        DUCT_TRY_ASSIGN(auto definition, paneRuntime.Catalog().Definition(pane.kind));
-        if (!pane.open || pane.workspace != workspace || definition.get().region != region) {
+        DUCT_TRY_ASSIGN(auto contract, ResolveEditorPaneLayoutContract(paneRuntime.PaneRegistry(),
+                                                                       pane.stableKey));
+        if (!pane.open || pane.workspace != workspace || contract.region != region) {
             continue;
         }
         ++expectedPaneCount;
@@ -160,18 +164,17 @@ InsertPaneAtReturnAnchor(dgui::DguiDockTopologySnapshot topology, const EditorPa
 
 } // namespace
 
-auto EditorSceneWorkspaceDocking::Create(EditorWorkspaceLayoutDocument document,
-                                         std::optional<EditorPaneKind> preferredInitialUtilityPane)
+auto EditorSceneWorkspaceDocking::Create(
+    EditorWorkspaceLayoutDocument document, const FrozenEditorPaneRegistry& paneRegistry,
+    std::optional<EditorPaneStableKey> preferredInitialUtilityPane)
     -> Result<EditorSceneWorkspaceDocking> {
     DUCT_TRY(ValidateSceneProductDocument(document));
-    DUCT_TRY_ASSIGN(auto catalog, EditorPaneCatalog::CreateBuiltIn());
     EditorPaneRuntimeState paneState;
     paneState.panes.reserve(document.panes.size());
     for (const auto& pane : document.panes) {
         paneState.panes.push_back(pane.state);
     }
-    DUCT_TRY_ASSIGN(auto panes,
-                    EditorPaneRuntime::Create(std::move(catalog), std::move(paneState)));
+    DUCT_TRY_ASSIGN(auto panes, EditorPaneRuntime::Create(paneRegistry, std::move(paneState)));
     DUCT_TRY_ASSIGN(auto workspaces, EditorWorkspaceRuntime::Create(document.workspaceRuntime));
 
     std::array<RegionState, 3> regions{};
@@ -191,8 +194,9 @@ auto EditorSceneWorkspaceDocking::Create(EditorWorkspaceLayoutDocument document,
             "Scene workspace does not own all three dock regions");
     }
     if (preferredInitialUtilityPane.has_value()) {
-        DUCT_TRY_ASSIGN(auto definition, panes.Catalog().Definition(*preferredInitialUtilityPane));
-        if (definition.get().region != EditorDockRegion::Utilities) {
+        DUCT_TRY_ASSIGN(auto contract, ResolveEditorPaneLayoutContract(
+                                           panes.PaneRegistry(), *preferredInitialUtilityPane));
+        if (contract.region != EditorDockRegion::Utilities) {
             return InvalidState<EditorSceneWorkspaceDocking>(
                 "Preferred initial utility pane is outside the Utilities region");
         }
@@ -250,7 +254,7 @@ auto EditorSceneWorkspaceDocking::Document() const -> EditorWorkspaceLayoutDocum
             : document.panes.end();
     if (active == document.panes.end()) {
         const auto viewport = std::ranges::find_if(document.panes, [](const auto& pane) {
-            return pane.state.kind == EditorPaneKind::SceneViewport && pane.state.open;
+            return IsEditorSceneViewportStableKey(pane.state.stableKey) && pane.state.open;
         });
         const auto firstOpen =
             std::ranges::find_if(document.panes, [](const auto& pane) { return pane.state.open; });
@@ -266,10 +270,10 @@ auto EditorSceneWorkspaceDocking::PaneState() const noexcept -> const EditorPane
     return paneRuntime_.State();
 }
 
-auto EditorSceneWorkspaceDocking::Pane(EditorPaneKind kind) const
+auto EditorSceneWorkspaceDocking::Pane(const EditorPaneStableKey& stableKey) const
     -> Result<std::reference_wrapper<const EditorPaneInstanceState>> {
     const auto found = std::ranges::find_if(paneRuntime_.State().panes, [&](const auto& pane) {
-        return pane.workspace == Workspace().id && pane.kind == kind;
+        return pane.workspace == Workspace().id && pane.stableKey == stableKey;
     });
     if (found == paneRuntime_.State().panes.end()) {
         return InvalidState<std::reference_wrapper<const EditorPaneInstanceState>>(
@@ -284,8 +288,9 @@ auto EditorSceneWorkspaceDocking::Panes(EditorDockRegion region) const
     static_cast<void>(validRegion);
     std::vector<std::reference_wrapper<const EditorPaneInstanceState>> result;
     for (const auto& pane : paneRuntime_.State().panes) {
-        DUCT_TRY_ASSIGN(auto definition, paneRuntime_.Catalog().Definition(pane.kind));
-        if (pane.workspace == Workspace().id && pane.open && definition.get().region == region) {
+        DUCT_TRY_ASSIGN(auto contract, ResolveEditorPaneLayoutContract(paneRuntime_.PaneRegistry(),
+                                                                       pane.stableKey));
+        if (pane.workspace == Workspace().id && pane.open && contract.region == region) {
             result.emplace_back(std::cref(pane));
         }
     }
@@ -298,12 +303,12 @@ auto EditorSceneWorkspaceDocking::EnsurePresets() -> Result<void> {
         if (!region.presetDirty && region.topology.has_value()) {
             continue;
         }
-        DUCT_TRY_ASSIGN(region.topology,
-                        BuildEditorWorkspaceRegionPreset(
-                            paneRuntime_.Catalog(), {.workspaceKind = EditorWorkspaceKind::Scene,
-                                                     .region = region.region,
-                                                     .dockHost = region.host,
-                                                     .panes = paneRuntime_.State().panes}));
+        DUCT_TRY_ASSIGN(region.topology, BuildEditorWorkspaceRegionPreset(
+                                             paneRuntime_.PaneRegistry(),
+                                             {.workspaceKind = EditorWorkspaceKind::Scene,
+                                              .region = region.region,
+                                              .dockHost = region.host,
+                                              .panes = paneRuntime_.State().panes}));
         if (region.region == EditorDockRegion::Utilities &&
             preferredInitialUtilityPane_.has_value()) {
             DUCT_TRY_ASSIGN(auto preferred, Pane(*preferredInitialUtilityPane_));
@@ -371,8 +376,9 @@ auto EditorSceneWorkspaceDocking::ObserveTopology(EditorDockRegion region,
     }
     DUCT_TRY_ASSIGN(auto candidate, ClonePaneRuntime(paneRuntime_));
     for (const auto& pane : candidate.State().panes) {
-        DUCT_TRY_ASSIGN(auto definition, candidate.Catalog().Definition(pane.kind));
-        if (!pane.open || definition.get().region != region) {
+        DUCT_TRY_ASSIGN(auto contract,
+                        ResolveEditorPaneLayoutContract(candidate.PaneRegistry(), pane.stableKey));
+        if (!pane.open || contract.region != region) {
             continue;
         }
         const auto native =
@@ -395,8 +401,9 @@ auto EditorSceneWorkspaceDocking::ClosePane(EditorPaneInstanceId pane,
     if (found == paneRuntime_.State().panes.end()) {
         return InvalidState<void>("Pane close requested an unknown pane");
     }
-    DUCT_TRY_ASSIGN(auto definition, paneRuntime_.Catalog().Definition(found->kind));
-    DUCT_TRY_ASSIGN(auto region, Region(definition.get().region));
+    DUCT_TRY_ASSIGN(auto contract,
+                    ResolveEditorPaneLayoutContract(paneRuntime_.PaneRegistry(), found->stableKey));
+    DUCT_TRY_ASSIGN(auto region, Region(contract.region));
     if (topology.host != region.get().host) {
         return InvalidState<void>("Pane close topology belongs to another dock region");
     }
@@ -427,16 +434,16 @@ auto EditorSceneWorkspaceDocking::HidePane(EditorPaneInstanceId pane) -> Result<
     if (found == paneRuntime_.State().panes.end() || found->workspace != Workspace().id) {
         return InvalidState<void>("Pane hide requested an unknown active-workspace pane");
     }
-    DUCT_TRY_ASSIGN(auto definition, paneRuntime_.Catalog().Definition(found->kind));
-    if (definition.get().region == EditorDockRegion::Documents ||
-        definition.get().multiplicity != EditorPaneMultiplicity::SinglePerWorkspace ||
-        !definition.get().canClose) {
+    DUCT_TRY_ASSIGN(auto contract,
+                    ResolveEditorPaneLayoutContract(paneRuntime_.PaneRegistry(), found->stableKey));
+    if (contract.region == EditorDockRegion::Documents ||
+        contract.multiplicity != EditorPaneMultiplicity::SinglePerWorkspace || !contract.canClose) {
         return InvalidState<void>("Window menu can only hide singleton Tool or Utility panes");
     }
     if (!found->open) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(auto topology, Topology(definition.get().region));
+    DUCT_TRY_ASSIGN(auto topology, Topology(contract.region));
     return ClosePane(pane, topology.get());
 }
 
@@ -448,10 +455,11 @@ auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
         return InvalidState<EditorShowPaneResult>(
             "Pane show requested an unknown active-workspace pane");
     }
-    DUCT_TRY_ASSIGN(auto definition, paneRuntime_.Catalog().Definition(found->kind));
-    const auto paneRegion = definition.get().region;
+    DUCT_TRY_ASSIGN(auto contract,
+                    ResolveEditorPaneLayoutContract(paneRuntime_.PaneRegistry(), found->stableKey));
+    const auto paneRegion = contract.region;
     if (paneRegion == EditorDockRegion::Documents ||
-        definition.get().multiplicity != EditorPaneMultiplicity::SinglePerWorkspace) {
+        contract.multiplicity != EditorPaneMultiplicity::SinglePerWorkspace) {
         return InvalidState<EditorShowPaneResult>(
             "Window menu can only show singleton Tool or Utility panes");
     }
@@ -482,9 +490,9 @@ auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
 
         bool usePreset = resolution.usedPreset;
         if (!usePreset) {
-            auto inserted = InsertPaneAtReturnAnchor(std::move(nextTopology), candidate.Catalog(),
-                                                     Workspace().kind, candidate.State().panes,
-                                                     pane, resolution.anchor);
+            auto inserted = InsertPaneAtReturnAnchor(
+                std::move(nextTopology), candidate.PaneRegistry(), Workspace().kind,
+                candidate.State().panes, pane, resolution.anchor);
             if (inserted.IsOk()) {
                 auto candidateTopology = std::move(inserted).Unwrap();
                 auto productValid = ValidateObservedRegionMembership(
@@ -502,7 +510,7 @@ auto EditorSceneWorkspaceDocking::ShowPane(EditorPaneInstanceId pane)
         }
         if (usePreset) {
             DUCT_TRY_ASSIGN(nextTopology,
-                            BuildEditorWorkspaceRegionPreset(candidate.Catalog(),
+                            BuildEditorWorkspaceRegionPreset(candidate.PaneRegistry(),
                                                              {.workspaceKind = Workspace().kind,
                                                               .region = paneRegion,
                                                               .dockHost = region.get().host,
@@ -570,7 +578,8 @@ auto EditorSceneWorkspaceDocking::FinalizeFrameMaterialization(
 }
 
 auto EditorSceneWorkspaceDocking::ResetWorkspaceLayout() -> Result<void> {
-    DUCT_TRY_ASSIGN(auto defaults, BuildDefaultEditorSceneWorkspaceDocument());
+    DUCT_TRY_ASSIGN(auto defaults,
+                    BuildDefaultEditorSceneWorkspaceDocument(paneRuntime_.PaneRegistry()));
     auto paneState = paneRuntime_.State();
     for (auto& pane : paneState.panes) {
         if (pane.workspace == Workspace().id) {
@@ -588,19 +597,20 @@ auto EditorSceneWorkspaceDocking::ResetWorkspaceLayout() -> Result<void> {
         } else {
             const auto matchesDefaultRole = [&](const auto& candidate) {
                 return candidate.workspace == Workspace().id &&
-                       candidate.kind == defaultPane.state.kind;
+                       candidate.stableKey == defaultPane.state.stableKey;
             };
             if (std::ranges::count_if(paneState.panes, matchesDefaultRole) == 1) {
                 pane = std::ranges::find_if(paneState.panes, matchesDefaultRole);
             }
         }
         if (pane == paneState.panes.end() || pane->workspace != Workspace().id ||
-            pane->kind != defaultPane.state.kind) {
+            pane->stableKey != defaultPane.state.stableKey) {
             return InvalidState<void>(
                 "Scene workspace reset cannot resolve a stable default pane instance");
         }
-        DUCT_TRY_ASSIGN(auto definition, paneRuntime_.Catalog().Definition(pane->kind));
-        DUCT_TRY_ASSIGN(auto region, Region(definition.get().region));
+        DUCT_TRY_ASSIGN(auto contract, ResolveEditorPaneLayoutContract(paneRuntime_.PaneRegistry(),
+                                                                       pane->stableKey));
+        DUCT_TRY_ASSIGN(auto region, Region(contract.region));
         pane->open = defaultPane.state.open;
         pane->windowHost =
             defaultPane.state.open ? std::optional{document_.hosts.front().id} : std::nullopt;
@@ -616,13 +626,13 @@ auto EditorSceneWorkspaceDocking::ResetWorkspaceLayout() -> Result<void> {
         return InvalidState<void>("Scene workspace reset requires a required document pane");
     }
     DUCT_TRY_ASSIGN(auto candidate,
-                    EditorPaneRuntime::Create(paneRuntime_.Catalog(), std::move(paneState)));
+                    EditorPaneRuntime::Create(paneRuntime_.PaneRegistry(), std::move(paneState)));
 
     std::array<dgui::DguiDockTopologySnapshot, 3> topologies{};
     for (std::size_t index = 0; index < regions_.size(); ++index) {
         const auto& region = regions_[index];
         DUCT_TRY_ASSIGN(topologies[index],
-                        BuildEditorWorkspaceRegionPreset(candidate.Catalog(),
+                        BuildEditorWorkspaceRegionPreset(candidate.PaneRegistry(),
                                                          {.workspaceKind = Workspace().kind,
                                                           .region = region.region,
                                                           .dockHost = region.host,

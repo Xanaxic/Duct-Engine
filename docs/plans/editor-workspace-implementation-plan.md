@@ -1,10 +1,10 @@
 # Editor Workspace 总执行手册
 
-> 状态：**Approved / Ready for EW-01A**。
+> 状态：**Approved / EW-02A implemented / Ready for EW-02B after commit**。
 >
 > 产品权威 `docs/plans/editor-workspace-product-logic-plan.md` 已由用户于 2026-08-20 明确批准。
 > 批准内容 SHA-256：`7e842021e5bc548dd1d587e5e1cafb219c5a835fcecaf6c7d20172ebba2f43c9`。
-> `EW-00` 已完成；后续从 `EW-01A` 开始，一次只执行一个批次。
+> `EW-00`、`EW-01A`、`EW-01B`、`EW-02A` 已完成；下一批是 `EW-02B`。
 > 2026-08-20 追加架构裁决：普通 Pane 改为“启动期注册、初始化完成后 Freeze、运行期只读”的
 > Pane Registry；本裁决不授权 DLL/plugin ABI、hot unload 或运行中增删注册项。
 >
@@ -28,7 +28,7 @@
 
 ### 1.1 Goal
 
-把当前固定三 Region、native topology observation 和 schema v3/blob 路线，渐进迁移为：
+把当前固定三 Region、native topology observation 和 schema v4/blob 路线，渐进迁移为：
 
 ```text
 composition root -> RegisterPane(real built-in providers) -> Freeze
@@ -94,15 +94,15 @@ EditorRenderPath
 |---|---|---|
 | 三个固定 Region | `EditorDockRegion::{Documents,Panels,Utilities}`；composer 调三次 `ComposeRegion` | M1/M2 期间作为兼容 shell，不能提前删除 |
 | DGUI capture native topology | `DguiDockRuntime`、`ObserveTopology()` | M1b 正式切换前继续是当前合同 |
-| schema v3 + native blob | `EditorWorkspaceLayoutDocument::kSchemaVersion = 3`、`EditorWorkspaceLayoutBundle::dockHosts` | M1d 前继续读写；cutover 同批引入新 writer 与 v3 read-only migrator |
+| schema v4 + native blob | v4 已直接保存 Pane stable key，`EditorWorkspaceLayoutBundle::dockHosts` 仍在 | M1d 前继续读写；cutover 同批进入新 topology writer并停止写blob |
 | Abort 非事务回滚 | `EditorProductSurface::AbortFrame()` 只 reset pending | M0 必须先 characterization，M1c 才能收口 transaction |
 | 正式 MultiViewport Disabled | `editor_product_ui_host.cpp` | M4 最后 Gate 前不得改变 |
 | supplemental 接口窄 | `ISupplementalPresentationPath` 只有 owns/collect/result/safe retirement | app-private adapter 不扩张该接口 |
 | 无 PresentedHiddenReady | 当前 backend 没有该状态 | EW-08B 前 Floating No-Go |
 | Host runtime 未接正式路径 | `EditorWindowHostRuntime` 主要有独立 unit test | M4 必须接入正式 owner，不能以现有类存在为完成 |
-| Pane 身份与定义仍是封闭中心表 | `EditorPaneKind` 有20项，`EditorPaneCatalog::CreateBuiltIn()` 一次性装入；其中大部分 Materials/Animation/Profiler Pane 仍无正式 provider | EW-02A 以启动期 Registry 替换；只注册真实 provider，Freeze 后运行期只读 |
+| Pane Registry 已接正式入口 | EW-02A 已删除封闭 catalog/enum identity，只注册五个真实 built-in provider并 Freeze | 后续扩展只增加合法注册来源，不恢复第二张表 |
 | OVR-009 默认禁止提前建设 Pane Registry | `project-coding-overrides.md` 要求触发点、stable identity、Draw/Availability provider、schema 与 Dock 例外 | 本计划的 2026-08-20 用户裁决只对 Pane 项提供显式准入；EW-02A 必须完整满足该准入，不能只改名 |
-| Workspace runtime 架构文档仍写启动闭集 | `editor-workspace-runtime.md` §2/§4.1 仍拒绝 Registry并把Draw/Availability留在composition | 这是本次裁决后的已知文档漂移；当前任务只改总计划，EW-02A 必须同提交更新该架构文档，不能让两份目标合同长期并存 |
+| Workspace runtime 架构文档 | 已同步 Registry、v4 stable key 和无旧布局 migrator 的裁决 | 后续每批继续随真实 owner/schema 进展更新 |
 
 ### 2.3 当前测试与 CMake
 
@@ -125,15 +125,15 @@ planned 新测试文件应加入以上最贴近的现有 target；只有链接�
 
 采用一个深 owner，不做平行 manager 集群：
 
-- `EditorWorkbench::Initialize` 作为 composition root，在 ProductSurface/Workspace Layout Owner 创建前
+- `EditorWorkbench::Initialize` 作为 composition root，在 ProductSurface 创建前
   构造 `EditorPaneRegistry`，由当前真实内建
   Pane provider 通过 typed `RegisterPane`（或项目等价名称）逐项注册；随后一次性 `Freeze()`，销毁或
   封闭 mutation capability，只向正式路径交付 immutable snapshot；
-- 每个注册项同时提供稳定 migration key、产品 descriptor，以及由Registry拥有、同时暴露Draw与
+- 每个注册项同时提供稳定 key、产品 descriptor，以及由Registry拥有、同时暴露Draw与
   Availability的typed provider；
-  不能继续由 Registry 存 metadata、composer 用另一份 `switch(EditorPaneKind)` 决定绘制/可用性；
-- `EditorWorkspaceLayoutOwner` 只消费 frozen snapshot，不持有 mutable Registry，也不能在运行期注册、
-  注销或刷新条目；Product composition 使用同一 snapshot 解析 provider，禁止第二张 Pane 表；
+  不能继续由 Registry 存 metadata、composer 用另一份封闭 enum switch决定绘制/可用性；
+- 当前 Docking/runtime 与 product composition 使用同一 frozen snapshot 解析合同和 provider，禁止第二张
+  Pane 表；真正的 `EditorWorkspaceLayoutOwner` 在 EW-02B 有 accepted topology 可拥有时再建立，不放空壳；
 - `EditorWorkspaceLayoutOwner`（planned）持有 accepted product topology、proposal、recovery、dirty 和
   layout diagnostics；
 - model/validator/normalizer/geometry solver 是 owner 内部纯函数，无独立生命周期；
@@ -141,10 +141,9 @@ planned 新测试文件应加入以上最贴近的现有 target；只有链接�
 - app-private Host adapter 只协调 typed request，不拥有 native resource；
 - Application/backend 继续唯一拥有 Window、event、presentation 和 retirement。
 
-Registry 的稳定字符串 key 是持久化/迁移合同，process-local typed handle 只用于本次运行且不持久化。
-`EditorPaneKind` 只允许暂留在 previous-schema codec/migration adapter；EW-02A 后不能再作为 accepted
-topology、provider dispatch 或新 schema 的 Pane type identity。未知 key、缺失 provider 和 temporarily
-unavailable Pane 均进入局部恢复记录，不在可见树留下占位。
+Registry 的稳定字符串 key 是持久化合同，process-local typed handle 只用于本次运行且不持久化。
+workspace layout schema v4 直接保存 stable key，不保留 enum adapter 或旧布局 migrator。未知 key、缺失
+provider 和 temporarily unavailable Pane 均进入局部恢复记录，不在可见树留下占位。
 
 这不是 shortcut：它把现有五个真实普通 Pane 的 metadata、Draw 与 Availability 收进同一个启动期
 扩展边界，让当前正式路径立即消费；同时用 Freeze 保住确定性，不提前建设 DLL 插件平台、多 Workspace
@@ -156,17 +155,16 @@ OVR-009 的默认判断是“第二个真实 provider 未出现前不建 Registr
 Pane 项触发点提前，并显式批准 stable Pane identity/provider Registry、EW-05A 新 schema 改存 stable
 key，以及完成该接线所需的最窄 Dock freeze 例外；本文把 EW-02A 定义为该项的独立 admission batch，
 不修改或掩盖 override 文档，也不要求执行前重复申请同一准入。
-准入范围只覆盖 `EditorPaneKind`/`EditorPaneCatalog` 到 Pane Registry 的迁移，以及为完成该迁移必须触及
-的 Dock freeze 文件和未来 schema migration。它不解冻 OVR-009 中其他中央清单。
+准入范围只覆盖封闭 Pane catalog 到 Pane Registry 的迁移，以及为完成该迁移必须触及的 Dock freeze
+文件和 stable-key persistence。它不解冻 OVR-009 中其他中央清单。
 
 EW-02A 只有同时满足以下条件才算获得准入收益：
 
 1. 当前 Asset Browser、Console、Output、Hierarchy、Inspector 的正式 composition 各有真实 provider
    注册并被默认产品路径消费；没有业务 owner 的 planned Pane 不注册；
 2. stable key + process-local typed identity、同时承担Draw/Availability的provider同批进入；
-3. Layout Owner 与 composer 消费同一 frozen snapshot，原 `EditorPaneKind` dispatch 不再形成第二真值；
-4. previous schema 到 stable key 的迁移边界和 EW-05A schema cutover 获得明确计划，不把 enum ordinal
-   延续进新 schema；
+3. Docking/runtime/composer 消费同一 frozen snapshot，原 enum dispatch 不再形成第二真值；
+4. schema v4 直接保存 stable key，旧布局版本显式拒绝并恢复默认，不延续 enum ordinal；
 5. Dock/UI freeze 例外只允许完成上述接线，不夹带新视觉或额外交互。
 
 若实现只能得到“`CreateBuiltIn()` 改名为 `RegisterBuiltIns()`，其余 switch 不动”，触发 Stop/No-Go。
@@ -182,7 +180,7 @@ EW-02A 只有同时满足以下条件才算获得准入收益：
 | 新 schema 不保存 native/runtime ID/blob | 保证重启、backend rebuild、DPI/显示器变化后的可迁移性和局部恢复 |
 | Tool Station 不注册为普通 Pane | 已批准产品合同要求 Rail+Deck 绑定、专用 grip、无 Tab/Split；塞进普通 Pane 会丢失语义 |
 | M4 Gate 前保持 MultiViewport Disabled | hidden-ready、no-fail reveal、retirement、DPI 未闭合前启用会把白窗/闪退暴露给用户 |
-| EW-05A 前继续写 previous schema | 保持增量迁移可回退；EW-02A–EW-05A 只允许codec边界的显式key/ordinal adapter，cutover后删除writer侧adapter，不形成长期双身份 |
+| 旧 workspace layout 不兼容迁移 | v4 直接保存 stable key；旧版本加载失败后使用确定性默认布局，避免为未发布布局长期维护双身份 |
 | lab/unit/backend capability 不作产品验收 | 防止“底层能跑”冒充正式 Editor 入口、持久化和恢复已经闭合 |
 | 不混修 `editor-app` camera ArchMap 卫生问题 | 与 Pane/Dock 无因果关系，混入只扩大 diff 和回归面，不减少未来重做 |
 
@@ -217,8 +215,8 @@ EW-00 Product Approval
 | M0 | 当前 accepted snapshot 与每个 mutation/fault 点被 characterization | 无新 Dock UX、无新 SSOT |
 | M1a | 正式路径注册真实 Pane provider、Freeze Registry，并 shadow-validate 纯产品模型 | native 仍是实际 materializer authority |
 | M1b | 正式路径只从 accepted product plan 单向物化 | 用户命令和新 schema 尚未完整切换 |
-| M1c | Show/Hide/Reset/MoveDefault 原子走新 owner | 仍写 schema v3/blob |
-| M1d | 新 writer + v3 read-only migration 同批 cutover，停止写 blob | 自由 Dock 尚未全部开放 |
+| M1c | Show/Hide/Reset/MoveDefault 原子走新 owner | 仍写 schema v4/blob |
+| M1d | 新 topology writer 同批 cutover，停止写 blob | 自由 Dock 尚未全部开放 |
 | M2 | 主窗口批准的 Dock/Tab/Split/Bottom/Tool Station Dock UX 完成 | 无正式 Floating |
 | M3 | hide/逐个恢复和损坏/环境恢复闭合 | MultiViewport 仍 Disabled |
 | M4 | 正式 Floating、chrome、presentation、retirement、DPI Gate 完成 | 旧路径尚待 deletion Gate |
@@ -264,13 +262,13 @@ Strip；hide 后逐个恢复，恢复顺序不得改变最终关系。三个 Uti
 
 | 组件 | 现在 | 改造窗口 | 删除/最终处置 Gate |
 |---|---|---|---|
-| `EditorSceneWorkspaceDocking` | 正式 facade，必须保留 | EW-02A 起内部委托新 owner；EW-03B 后不接受 native authority | EW-09B：调用方全部只见新 owner 后删除或缩成同名薄 composition facade |
+| `EditorSceneWorkspaceDocking` | 正式 facade，必须保留 | EW-02B 起内部委托真实 topology owner；EW-03B 后不接受 native authority | EW-09B：调用方全部只见新 owner 后删除或缩成同名薄 composition facade |
 | `EditorWorkspaceRuntime` / host reducer / drag transaction | 表达“整个 Workspace 在 Host 间移动” | M0 characterization；只复用可证明符合新 owner 的纯逻辑 | EW-09B：产品不支持 Workspace floating，删除无消费者旧泛化 |
 | `EditorWindowHostRuntime` | 未接正式产品，保留代码/测试 | EW-08A 按 app-private adapter 边界重用或替换 | EW-09B：只保留正式路径消费的 Host control/runtime；删除旧 Workspace Host 语义 |
 | `DguiDockRuntime` | 当前 native capture/materializer | EW-03A 增 stage/replay/discard；EW-03B 反转 authority | 永不删除 DGUI；EW-09B 删除仅为反向 authority 服务的 capture glue |
-| native blob | schema v3 恢复事实之一 | EW-05A 前完整保留；EW-05A 只读迁移旧文件 | EW-05A cutover 后停止写；EW-09B 在全恢复 Gate 后删除 runtime兼容读取入口 |
+| native blob | schema v4 仍保存的旧布局物化事实 | EW-05A 前完整保留 | EW-05A 新 topology schema cutover 后停止写；EW-09B 在全恢复 Gate 后删除读取入口 |
 | 三 Region shell | 正式 composer geometry | M1 兼容投影；M2 每开放一类 target 就缩小一块 authority | EW-09B：新 topology覆盖全部正式布局且人工 Gate 通过后删除固定 Region authority |
-| `EditorPaneCatalog` / `EditorPaneKind` | 20项封闭 enum + 一次性 built-in 中心表；planned Pane 与真实 Pane 混装 | EW-02A 替换为启动期 Registry、真实 provider 与 frozen snapshot；previous schema codec 暂保 enum adapter | EW-05A 后新 schema只写stable key；EW-09B 删除无消费者 catalog/enum dispatch及迁移窗口外 adapter |
+| 封闭 Pane catalog / enum identity | EW-02A 已删除，schema v4 直接写 stable key | 后续只扩展启动注册来源，不恢复第二张表 | 保持删除状态；static search 禁止重新引入 enum dispatch |
 
 ## 8. 验证命令目录
 
@@ -280,8 +278,8 @@ Strip；hide 后逐个恢复，恢复顺序不得改变最终关系。三个 Uti
 
 | 短语 | 精确文件 |
 |---|---|
-| owner files | `editor-app/app/workspace/editor_workspace_layout_owner.h/.cpp`（planned） |
-| registry files | `editor-app/app/workspace/editor_pane_registry.h/.cpp`（planned；EW-02A 替换现有 `editor_pane_catalog.h/.cpp`，不得并存两套定义表） |
+| owner files | `editor-app/app/workspace/editor_workspace_layout_owner.h/.cpp`（EW-02B planned；必须拥有真实 topology，禁止空壳） |
+| registry files | `editor-app/app/workspace/editor_pane_registry.h/.cpp`（EW-02A implemented；不得并存第二套定义表） |
 | model files | `editor-app/app/workspace/editor_workspace_layout_model.h/.cpp`（planned） |
 | geometry files | `editor-app/app/workspace/editor_workspace_geometry.h/.cpp`（planned） |
 | formal composer | `editor-app/app/product/composition/editor_scene_workspace_composer.cpp` |
@@ -375,7 +373,7 @@ retirement 的批次才运行已有 multi-window GPU/integration gate；lab 结�
 - **不变量：** characterization 不改变任何 mutation 顺序、默认布局、schema 或 MultiViewport policy。
 - **错误/回退：** 测试 helper 序列化失败即测试失败；不在产品中吞错。
 - **自动测试矩阵：** 默认启动、Show/Hide/Reset、native observation、Commit 成功、Abort 前无 mutation、
-  capture ProductOnly/NativeSnapshot、重新加载 v3。
+  capture ProductOnly/NativeSnapshot、重新加载 v4。
 - **人工 Gate：** 无；视觉必须保持不变。
 - **验证命令：** V01、V02、V03。
 - **完成证据：** 当前正式调用链每段至少一条测试；snapshot 字段清单入测试注释；所有基线绿。
@@ -408,21 +406,19 @@ retirement 的批次才运行已有 multi-window GPU/integration gate；lab 结�
 
 ## 11. M1a — 纯产品 Model、Default、Validate、Normalize
 
-### EW-02A — Deep Owner Skeleton 与 Startup Pane Registry Freeze
+### EW-02A — Startup Pane Registry Freeze
 
 - **为什么现在做/前置：** EW-01B；以本节作为 OVR-009 Pane 项的独立 admission batch，先把真实
-  provider、稳定身份与唯一 owner 一起接上，但不改变视觉和 native authority。
+  provider与稳定身份接上，但不改变视觉和 native authority。
 - **用户结果：** 无视觉变化；正式 Editor 启动时注册当前真实普通 Pane，初始化完成后 Freeze，运行期
   布局只读同一份 Registry snapshot。
 - **Entry/Owner：** `EditorWorkbench::Initialize` 创建唯一 mutable `EditorPaneRegistry`；
   Asset Browser、Console、Output、Hierarchy、Inspector 的 product provider 逐项调用 typed
   `RegisterPane`；注册完成后 `Freeze()` 产出 move-only immutable `FrozenEditorPaneRegistry`，并移交
   `EditorProductSurface::Create` 持有。Registry mutation capability 不进入 frame/runtime service。
-  ProductSurface先拥有frozen Registry再构造Layout Owner；`EditorWorkspaceLayoutOwner`与composer借用
-  同一snapshot，前者拥有布局，后者通过注册provider绘制/查询可用性。
+  Docking/runtime/composer 借用 ProductSurface 持有的同一 snapshot；composer 通过注册 provider
+  绘制并查询可用性。Layout Owner 留到 EW-02B，与真实 topology 同批进入。
 - **File targets：**
-  - `editor-app/app/workspace/editor_workspace_layout_owner.h/.cpp`（planned）
-  - `editor-app/app/workspace/editor_workspace_layout_model.h/.cpp`（planned）
   - registry files
   - `editor-app/app/workspace/editor_pane_catalog.h/.cpp`（迁移并删除，不保留 parallel catalog）
   - `editor-app/app/workspace/editor_pane_runtime.h/.cpp`
@@ -432,7 +428,6 @@ retirement 的批次才运行已有 multi-window GPU/integration gate；lab 结�
   - `editor-app/app/workbench/editor_workbench.h/.cpp`
   - `editor-app/app/CMakeLists.txt`
   - `tests/unit/editor_app/test_editor_workspace_runtime.cpp`
-  - `tests/unit/editor_app/test_editor_workspace_layout_model.cpp`（planned，加入 runtime target）
   - `tests/unit/editor_app/test_editor_pane_registry.cpp`（planned，加入 runtime target）
   - `docs/architecture/04-editor/editor-workspace-runtime.md`
 - **状态/API：** target concepts：
@@ -443,19 +438,16 @@ retirement 的批次才运行已有 multi-window GPU/integration gate；lab 结�
     `Availability(typed context)`与`Draw(typed frame context)`，形状参考现有
     `RenderRuntimePipelineRegistry`的owned provider边界，不复制其rendering语义；
   - `EditorPaneRegistry::RegisterPane(...)`、`Freeze()`、`FrozenEditorPaneRegistry::Resolve(...)`；具体名称可
-    按项目惯例调整，但 Register -> Freeze -> read-only 生命周期不可改变；
-  - `EditorWorkspaceLayoutOwner::Create(frozenRegistry, ...)`、`SnapshotForFrame()`。
+    按项目惯例调整，但 Register -> Freeze -> read-only 生命周期不可改变。
   provider 生命周期由ProductSurface持有的frozen Registry明确拥有；provider通过每次调用传入的typed context
   借用 domain service，禁止捕获 `EngineContext` service bag或调用全局 locator。
 - **不变量：** stable key唯一且非空；TypeId不跨进程/不落盘；每个可注册普通 Pane必须有非空owned
   provider且同时实现Draw/Availability；注册顺序不决定默认位置/Tab顺序，TypeId数值即使随注册顺序
   改变也不得影响任何产品结果；Freeze恰好一次；Freeze后无可达mutation API；
-  Layout Owner/composer共享同一snapshot；Viewport是结构叶而非注册Pane；Tool Station不注册；没有真实
+  Docking/runtime/composer共享同一snapshot；Viewport是结构叶而非注册Pane；Tool Station不注册；没有真实
   provider的Materials/Animation/Profiler Pane不注册；不持久化enum ordinal/hash/display name。
-- **previous schema边界：** `EditorPaneKind` 只允许留在previous-schema codec中。EW-02A–EW-05A期间，
-  reader把旧ordinal显式映射为stable key，旧writer只在codec边界把stable key显式映射回旧ordinal；
-  accepted model、runtime provider dispatch和新schema不得继续使用。该最窄双向adapter保留到EW-05A
-  cutover/支持窗口Gate，不得扩散成第二 identity；cutover后writer侧映射立即删除。
+- **持久化边界：** schema v4 直接读写 stable key，不保留旧 ordinal adapter。旧布局版本返回
+  `SchemaVersionMismatch`，Workbench 记录 warning 后使用确定性默认布局；不改写或删除旧文件。
 - **错误/回退：** duplicate key、空key、缺provider、非法descriptor、formal bootstrap注册了无真实产品
   owner的Pane、double freeze
   或 required Scene Pane缺失均使正式初始化显式失败；unknown/unavailable persisted key进入局部恢复，
@@ -464,15 +456,14 @@ retirement 的批次才运行已有 multi-window GPU/integration gate；lab 结�
   provider Availability/Draw返回typed Err、illegal capability/category/size/default、Viewport/Tool Station
   rejection；formal frozen snapshot精确包含五个真实普通Pane且不含Materials/Animation/Profiler key；Freeze
   后lookup/iteration确定性、unknown lookup、TypeId不序列化、registration order permutation；provider
-  availability与draw各从formal composition调用一次；formal path只有一个snapshot identity；旧ordinal到
-  stable key双向全映射且未知ordinal/不可编码key显式失败。
+  availability与draw各从formal composition调用一次；formal path只有一个snapshot identity；v4 stable
+  key round-trip；旧版本显式拒绝；额外合法注册项不被 ProductSurface 的 built-in 检查挡住。
 - **人工 Gate：** 无，视觉必须完全一致；对比当前正式Editor默认截图。
 - **验证命令：** V00（新增/删除CMake file）、V01、V02、V03、V07、V08。
 - **完成证据：** CodeGraph证明正式启动路径逐项Register并Freeze；五个真实普通Pane经provider绘制；
-  `EditorPaneCatalog::CreateBuiltIn()`和composer/owner中的`EditorPaneKind` dispatch不再是产品路径；
-  Registry snapshot有唯一owner/consumer链；当前截图无差异。
+  旧 catalog/enum dispatch 已删除；Registry snapshot有唯一owner/consumer链；当前截图无差异。
 - **Stop/No-Go：** 实现范围超出本节3.1已批准的OVR-009准入、仍需第二份switch/catalog、provider依赖全局service
-  locator、Freeze后仍能增删条目、需要DLL/plugin ABI/hot unload、或EW-05A无法把stable key写入新schema
+  locator、Freeze后仍能增删条目、需要DLL/plugin ABI/hot unload
   时停下；不得退回closed enum或只做重命名。
 - **Commit：** `refactor(editor): freeze startup pane registry`
 
@@ -594,13 +585,13 @@ retirement 的批次才运行已有 multi-window GPU/integration gate；lab 结�
   - `tests/unit/editor_app/test_editor_product_projection.cpp`
   - `tests/unit/dgui/test_dgui_dock_runtime_native_interaction.cpp`
 - **状态/API：** target `BuildMaterializationPlan()`、`AcceptMaterialization()`、`DiscardMaterialization()`；
-  native observation缩为 input/focus/geometry事实。schema v3 writer/blob仍保留兼容，不能反夺 authority。
+  native observation缩为 input/focus/geometry事实。schema v4 writer/blob仍暂时保留，不能反夺 authority。
 - **不变量：** 同一 accepted revision只产生一个 plan；Draw不改产品 state；Abort discard staged mapping；
   native tree不能反写 product root。
 - **错误/回退：** stage/replay失败返回 owner `Recovered` diagnostic并保留旧 accepted snapshot/mapping；
   renderer/device error不伪装 layout recovery。
 - **自动测试矩阵：** native tree drift、active drag transient、stage failure、Commit success、Abort、下一帧 replay、
-  v3/blob capture兼容。
+  v4/blob capture。
 - **人工 Gate：** 无新增 UX，但必须启动正式 Editor核对默认布局、Show/Hide/Reset与旧版一致。
 - **验证命令：** V01、V02、V03、V04、V07。
 - **完成证据：** 删除正式路径对 `ObserveTopology` authority的调用；CodeGraph证明新 owner在真实链路。
@@ -686,10 +677,10 @@ retirement 的批次才运行已有 multi-window GPU/integration gate；lab 结�
 
 ## 14. M1d — Schema Cutover
 
-### EW-05A — New Product Schema + v3 Read-only Migrator
+### EW-05A — Product Topology Schema Cutover
 
 - **为什么现在做/前置：** EW-04C；新owner和正式命令稳定后一次切断blob writer。
-- **用户结果：** 重启后布局按项目恢复；旧v3用户文件首次读取可迁移；不要求用户Reset。
+- **用户结果：** 重启后新布局按项目恢复；旧布局版本使用确定性默认布局，不维护迁移兼容层。
 - **Entry/Owner：** Workbench `LoadLayoutIfNeeded`/shutdown capture -> Layout Owner codec；仍走当前用户项目路径。
 - **File targets：**
   - `editor_workspace_persistence.h/.cpp`
@@ -697,22 +688,21 @@ retirement 的批次才运行已有 multi-window GPU/integration gate；lab 结�
   - `editor_workbench.cpp`
   - `tests/unit/editor_app/test_editor_workspace_persistence.cpp`
   - `tests/fixtures/editor_workspace_layout/`（planned，仅确定性文本fixtures）
-- **状态/API：** 新schema version在实现时明确递增；production标识使用
-  `ReadPreviousWorkspaceLayout`/`MigrateWorkspaceLayout`，禁止`V3`/`Legacy`/`Compat`命名；新document只含
-  product topology、Bottom、Tool、visible/dormant Host、saved geometry、anchors、Pane stable keys。
-- **不变量：** 同批进入新writer和v3 read-only migrator；cutover前旧writer/blob不删；cutover后不写
-  blob/native IDs；migrator不修改源文件；首次new atomic save成功后才替代。
-- **错误/回退：** migrate/validate/write失败保留旧文件和accepted memory，保持dirty并记录diagnostic；
+- **状态/API：** 新schema version在实现时明确递增；新document只含 product topology、Bottom、Tool、
+  visible/dormant Host、saved geometry、anchors、Pane stable keys。
+- **不变量：** cutover前v4 writer/blob不删；cutover后不写blob/native IDs；首次new atomic save成功后
+  才替代。
+- **错误/回退：** read/validate/write失败保留旧文件和accepted memory，保持dirty并记录diagnostic；
   不覆盖损坏文件，不退出Editor。
-- **自动测试矩阵：** previous schema有/无blob、损坏blob、每个旧`EditorPaneKind` ordinal到stable key、
-  valid new round-trip、unknown version、unknown/unregistered key、provider unavailable、truncated/local
+- **自动测试矩阵：** v4有/无blob、损坏blob、valid new round-trip、unknown version、
+  unknown/unregistered key、provider unavailable、truncated/local
   corruption、atomic temp/rename failure、missing Pane、duplicate singleton、断言输出无enum ordinal、
   runtime TypeId或`dock_host blob`。
-- **人工 Gate：** 用真实v3项目启动、修改布局、退出、重进；确认新文件和布局，无错误弹窗。
+- **人工 Gate：** 用真实项目启动、修改布局、退出、重进；确认新文件和布局，无错误弹窗。
 - **验证命令：** V01、V02、V03；里程碑追加V06；V08只记录已有camera ArchMap blocker，不混修。
-- **完成证据：** writer字节检查无blob/native ID/runtime TypeId/enum ordinal；previous schema fixture只读
-  迁移到Pane stable key；正式重启证据。
-- **Stop/No-Go：** 新writer或migrator不能在同一提交完成，禁止cutover；不得先停写旧格式。
+- **完成证据：** writer字节检查无blob/native ID/runtime TypeId/enum ordinal；旧版本显式拒绝并恢复默认；
+  正式重启证据。
+- **Stop/No-Go：** 新writer不能完整表达已批准 topology 时禁止cutover；不得先停写旧格式。
 - **Commit：** `feat(editor): cut over workspace product layout schema`
 
 ## 15. M2 — 渐进开放主窗口 Dock 能力
@@ -1163,22 +1153,19 @@ M2 每批只增加一种用户能力。所有批次继续使用正式主窗口�
   - `editor_scene_workspace_docking.*`（删除旧authority或缩为composition facade）
   - `editor_workspace_runtime.*`、host reducer、drag transaction（删除无消费者Workspace-floating泛化）
   - `editor_workspace_persistence.*`（删除blob compatibility读取/类型）
-  - `editor_pane_catalog.*`、`EditorPaneKind`调用点（删除旧catalog/中心dispatch；previous-schema adapter按
-    支持窗口单独裁决）
+  - static search 防止旧 Pane catalog/enum identity 回流
   - `editor_dock_region.h`、shell/composer（删除固定三Region authority；保留必要视觉projection）
   - `dgui_scoped_dock_layout.*`仅删除无其他消费者的Workspace blob seam；不得伤及DGUI合法消费者
   - CMake与对应旧测试；测试删除必须由新测试覆盖映射证明
 - **状态/API：** 删除`EditorWorkspaceLayoutBundle::dockHosts`、旧native restore decision、反向
-  `ObserveTopology` authority、`EditorPaneCatalog::CreateBuiltIn()`和accepted/runtime中的`EditorPaneKind`
-  dispatch；具体删除前逐符号CodeGraph影响分析。
+  `ObserveTopology` authority；具体删除前逐符号CodeGraph影响分析。
 - **不变量：** 新owner/schema/materializer/Host路径不变；不能为减少diff保留dead compatibility wrapper。
 - **错误/回退：** 一个独立提交；任何回归可整提交revert；不与新功能混合。
 - **自动测试矩阵：** 全量原EW矩阵；static search断言产品schema无blob/native ID；include/CMake无dead files。
 - **人工 Gate：** 重跑核心Dock、重启恢复、Floating/X；视觉不变。
 - **验证命令：** V00、V01–V08；ArchMap既有camera blocker仍单独报告。
 - **完成证据：** CodeGraph/`rg`证明旧authority/blob writer无正式消费者；全量和人工Gate通过。
-- **Stop/No-Go：** v3迁移仍在支持窗口且删除会使未迁移用户无法读时，保留最窄read-only migrator；不能删除
-  migrator来追求“干净”。
+- **Stop/No-Go：** 删除 blob 读取会破坏同版本已保存布局时停下；不新增旧版本迁移层。
 - **Commit：** `refactor(editor): remove legacy workspace layout authority`
 
 ### EW-09C — Architecture Closure 与状态更新
@@ -1208,7 +1195,7 @@ M2 每批只增加一种用户能力。所有批次继续使用正式主窗口�
 - [ ] 正式entry path确实消费新能力；
 - [ ] 当前与目标API没有混写；planned名称没有伪装成已存在；
 - [ ] 涉及Pane定义时，只有启动期Register -> Freeze -> runtime read-only一条路径；没有第二catalog、
-  `EditorPaneKind` provider switch或运行期mutation入口；
+  封闭 Pane enum provider switch或运行期mutation入口；
 - [ ] 不变量有自动测试；错误和rollback有fault test；
 - [ ] 未删除后续迁移仍依赖的旧component/blob/schema；
 - [ ] 自动命令通过，或原样记录独立既有阻断；
@@ -1227,7 +1214,7 @@ M2 每批只增加一种用户能力。所有批次继续使用正式主窗口�
 4. Preview与Commit使用不同geometry/target计算；
 5. rollback需要Reset全Workspace、重启Editor或静默吃掉错误；
 6. 新schema需要native/runtime ID/blob；
-7. M1d前必须停写v3，或new writer/migrator不能同批进入；
+7. M1d前错误地提前停写v4，或new writer不能完整表达accepted topology；
 8. M4前必须启用Required才能测试普通Dock；
 9. `ISupplementalPresentationPath`被要求承担prepare/reveal/close控制；
 10. `NativeShow`前仍有未完成的可失败工作；

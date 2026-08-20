@@ -1,19 +1,23 @@
 #include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
 #include "editor-app/app/product/projection/editor_scene_projector.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
+#include "editor-app/app/workspace/editor_pane_identity.h"
 #include "editor-app/app/workspace/editor_workspace_presets.h"
+#include "editor_formal_pane_registry_test_support.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <string_view>
 #include <variant>
 #include <vector>
 
 namespace {
 
 using namespace duct::editor;
+using duct::editor::test_support::SharedFormalFrozenEditorPaneRegistry;
 
 constexpr auto Pane(std::uint64_t value) -> EditorPaneInstanceId {
     return EditorPaneInstanceId{value};
@@ -66,17 +70,17 @@ auto Frame() -> EditorProductFrameView {
     };
 }
 
-auto ScenePane(std::uint64_t value, EditorPaneKind kind) -> EditorPaneInstanceState {
+auto ScenePane(std::uint64_t value, std::string_view key) -> EditorPaneInstanceState {
     EditorDockRegion region = EditorDockRegion::Documents;
-    if (kind == EditorPaneKind::Hierarchy || kind == EditorPaneKind::Inspector) {
+    if (key == kEditorHierarchyStableKey || key == kEditorInspectorStableKey) {
         region = EditorDockRegion::Panels;
-    } else if (kind == EditorPaneKind::AssetBrowser || kind == EditorPaneKind::Console ||
-               kind == EditorPaneKind::OutputLog) {
+    } else if (key == kEditorAssetBrowserStableKey || key == kEditorConsoleStableKey ||
+               key == kEditorOutputLogStableKey) {
         region = EditorDockRegion::Utilities;
     }
     return {
         .id = Pane(value),
-        .kind = kind,
+        .stableKey = MakeEditorPaneStableKey(key),
         .workspaceKind = EditorWorkspaceKind::Scene,
         .workspace = Workspace(1),
         .dockPane = DockPane(100 + value),
@@ -88,9 +92,9 @@ auto ScenePane(std::uint64_t value, EditorPaneKind kind) -> EditorPaneInstanceSt
 
 auto ScenePanes() -> std::vector<EditorPaneInstanceState> {
     return {
-        ScenePane(1, EditorPaneKind::SceneViewport), ScenePane(2, EditorPaneKind::Hierarchy),
-        ScenePane(3, EditorPaneKind::Inspector),     ScenePane(4, EditorPaneKind::AssetBrowser),
-        ScenePane(5, EditorPaneKind::Console),       ScenePane(6, EditorPaneKind::OutputLog),
+        ScenePane(1, kEditorSceneViewportStableKey), ScenePane(2, kEditorHierarchyStableKey),
+        ScenePane(3, kEditorInspectorStableKey),     ScenePane(4, kEditorAssetBrowserStableKey),
+        ScenePane(5, kEditorConsoleStableKey),       ScenePane(6, kEditorOutputLogStableKey),
     };
 }
 
@@ -132,15 +136,15 @@ auto ResolveNodeRect(const duct::dgui::DguiDockTopologySnapshot& topology,
                                 : ResolveNodeRect(topology, split->secondChild, target, second);
 }
 
-auto DocumentsRect(const EditorPaneCatalog& catalog,
+auto DocumentsRect(const FrozenEditorPaneRegistry& registry,
                    const std::vector<EditorPaneInstanceState>& panes,
                    duct::dgui::DguiDockHostId host, float width, float height)
     -> duct::Result<duct::dgui::DguiRect> {
     auto topology =
-        BuildEditorWorkspaceRegionPreset(catalog, {.workspaceKind = EditorWorkspaceKind::Scene,
-                                                   .region = EditorDockRegion::Documents,
-                                                   .dockHost = host,
-                                                   .panes = panes});
+        BuildEditorWorkspaceRegionPreset(registry, {.workspaceKind = EditorWorkspaceKind::Scene,
+                                                    .region = EditorDockRegion::Documents,
+                                                    .dockHost = host,
+                                                    .panes = panes});
     if (topology.IsErr()) {
         return duct::Result<duct::dgui::DguiRect>::Err(std::move(topology).TakeError());
     }
@@ -290,15 +294,14 @@ TEST(EditorSceneViewportIntegration, DockMovementChangesExtentAndWindowWithoutDo
 }
 
 TEST(EditorSceneViewportIntegration, DocumentsRegionIsIndependentFromAdjacentRegionMembership) {
-    auto catalog = EditorPaneCatalog::CreateBuiltIn();
-    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    const auto& catalog = SharedFormalFrozenEditorPaneRegistry();
     auto panes = ScenePanes();
-    auto initial = DocumentsRect(catalog.Unwrap(), panes, DockHost(20), 1920.0F, 1080.0F);
+    auto initial = DocumentsRect(catalog, panes, DockHost(20), 1920.0F, 1080.0F);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
 
     RemoveFromHost(panes[1]);
     RemoveFromHost(panes[2]);
-    auto noRight = DocumentsRect(catalog.Unwrap(), panes, DockHost(20), 1920.0F, 1080.0F);
+    auto noRight = DocumentsRect(catalog, panes, DockHost(20), 1920.0F, 1080.0F);
     ASSERT_TRUE(noRight.IsOk()) << noRight.GetError().Message();
     EXPECT_FLOAT_EQ(noRight.Unwrap().Width(), initial.Unwrap().Width());
     EXPECT_FLOAT_EQ(noRight.Unwrap().Height(), initial.Unwrap().Height());
@@ -306,28 +309,27 @@ TEST(EditorSceneViewportIntegration, DocumentsRegionIsIndependentFromAdjacentReg
     RemoveFromHost(panes[3]);
     RemoveFromHost(panes[4]);
     RemoveFromHost(panes[5]);
-    auto noBottom = DocumentsRect(catalog.Unwrap(), panes, DockHost(20), 1920.0F, 1080.0F);
+    auto noBottom = DocumentsRect(catalog, panes, DockHost(20), 1920.0F, 1080.0F);
     ASSERT_TRUE(noBottom.IsOk()) << noBottom.GetError().Message();
     EXPECT_FLOAT_EQ(noBottom.Unwrap().Width(), noRight.Unwrap().Width());
     EXPECT_FLOAT_EQ(noBottom.Unwrap().Height(), noRight.Unwrap().Height());
 }
 
 TEST(EditorSceneViewportIntegration, DocumentsPresetRejectsAViewportBoundToAnotherRegionHost) {
-    auto catalog = EditorPaneCatalog::CreateBuiltIn();
-    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    const auto& catalog = SharedFormalFrozenEditorPaneRegistry();
     auto panes = ScenePanes();
     panes[0].windowHost = WindowHost(40);
     panes[0].dockHost = DockHost(50);
 
-    auto source = BuildEditorWorkspaceRegionPreset(catalog.Unwrap(),
-                                                   {.workspaceKind = EditorWorkspaceKind::Scene,
-                                                    .region = EditorDockRegion::Documents,
-                                                    .dockHost = DockHost(20),
-                                                    .panes = panes});
+    auto source =
+        BuildEditorWorkspaceRegionPreset(catalog, {.workspaceKind = EditorWorkspaceKind::Scene,
+                                                   .region = EditorDockRegion::Documents,
+                                                   .dockHost = DockHost(20),
+                                                   .panes = panes});
     EXPECT_TRUE(source.IsErr());
     EXPECT_EQ(source.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    auto target = DocumentsRect(catalog.Unwrap(), panes, DockHost(50), 1200.0F, 800.0F);
+    auto target = DocumentsRect(catalog, panes, DockHost(50), 1200.0F, 800.0F);
     ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
     EXPECT_GT(target.Unwrap().Width(), 0.0F);
     EXPECT_GT(target.Unwrap().Height(), 0.0F);

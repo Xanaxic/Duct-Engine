@@ -1,6 +1,8 @@
 #include "editor-app/app/product/composition/editor_product_main_menu.h"
+#include "editor-app/app/workspace/editor_pane_identity.h"
 #include "editor-app/app/workspace/editor_scene_workspace_defaults.h"
 #include "editor-app/app/workspace/editor_scene_workspace_docking.h"
+#include "editor_formal_pane_registry_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -15,6 +17,7 @@
 namespace {
 
 using namespace duct::editor;
+using duct::editor::test_support::SharedFormalFrozenEditorPaneRegistry;
 
 constexpr EditorWindowHostId kWindow{1};
 constexpr EditorWorkspaceHostId kWorkspaceHost{2};
@@ -47,11 +50,10 @@ constexpr auto DockHost(EditorDockRegion region) -> duct::dgui::DguiDockHostId {
 }
 
 auto MakeDocument() -> EditorWorkspaceLayoutDocument {
-    auto catalog = EditorPaneCatalog::CreateBuiltIn();
-    EXPECT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    constexpr std::array kinds{EditorPaneKind::SceneViewport, EditorPaneKind::Hierarchy,
-                               EditorPaneKind::Inspector,     EditorPaneKind::AssetBrowser,
-                               EditorPaneKind::Console,       EditorPaneKind::OutputLog};
+    const auto& registry = SharedFormalFrozenEditorPaneRegistry();
+    constexpr std::array keys{kEditorSceneViewportStableKey, kEditorHierarchyStableKey,
+                              kEditorInspectorStableKey,     kEditorAssetBrowserStableKey,
+                              kEditorConsoleStableKey,       kEditorOutputLogStableKey};
     EditorWorkspaceLayoutDocument document;
     document.hosts = {
         {.id = kWindow, .kind = EditorWindowHostKind::PrimaryEditor, .stableId = "editor.primary"}};
@@ -78,14 +80,14 @@ auto MakeDocument() -> EditorWorkspaceLayoutDocument {
                          .presetId = "builtin.scene.utilities.v2"}},
     }};
     std::uint64_t id = 1;
-    for (const auto kind : kinds) {
-        auto definition = catalog.Unwrap().Definition(kind);
-        EXPECT_TRUE(definition.IsOk()) << definition.GetError().Message();
-        const auto dockHost = DockHost(definition.Unwrap().get().region);
+    for (const auto key : keys) {
+        auto contract = ResolveEditorPaneLayoutContract(registry, MakeEditorPaneStableKey(key));
+        EXPECT_TRUE(contract.IsOk()) << contract.GetError().Message();
+        const auto dockHost = DockHost(contract.Unwrap().region);
         document.panes.push_back({
-            .stableId = "workspace.scene." + definition.Unwrap().get().stableName,
+            .stableId = "workspace.scene." + std::string{key},
             .state = {.id = EditorPaneInstanceId{id},
-                      .kind = kind,
+                      .stableKey = MakeEditorPaneStableKey(key),
                       .workspaceKind = EditorWorkspaceKind::Scene,
                       .workspace = kWorkspace,
                       .dockPane = duct::dgui::DguiDockPaneId{id},
@@ -101,7 +103,8 @@ auto MakeDocument() -> EditorWorkspaceLayoutDocument {
 }
 
 auto MakeDocking() -> EditorSceneWorkspaceDocking {
-    auto docking = EditorSceneWorkspaceDocking::Create(MakeDocument());
+    auto docking =
+        EditorSceneWorkspaceDocking::Create(MakeDocument(), SharedFormalFrozenEditorPaneRegistry());
     EXPECT_TRUE(docking.IsOk()) << docking.GetError().Message();
     auto result = std::move(docking).Unwrap();
     auto presets = result.EnsurePresets();
@@ -170,12 +173,13 @@ auto AcceptedRegion(const AcceptedWorkspaceSnapshot& snapshot, EditorDockRegion 
     return duct::Result<std::reference_wrapper<const AcceptedRegionSnapshot>>::Ok(*found);
 }
 
-auto Close(EditorSceneWorkspaceDocking& docking, EditorPaneKind kind) {
-    auto pane = docking.Pane(kind);
+auto Close(EditorSceneWorkspaceDocking& docking, std::string_view key) {
+    const auto stableKey = MakeEditorPaneStableKey(key);
+    auto pane = docking.Pane(stableKey);
     EXPECT_TRUE(pane.IsOk()) << pane.GetError().Message();
-    auto definition = docking.Catalog().Definition(kind);
-    EXPECT_TRUE(definition.IsOk()) << definition.GetError().Message();
-    auto topology = docking.Topology(definition.Unwrap().get().region);
+    auto contract = ResolveEditorPaneLayoutContract(docking.PaneRegistry(), stableKey);
+    EXPECT_TRUE(contract.IsOk()) << contract.GetError().Message();
+    auto topology = docking.Topology(contract.Unwrap().region);
     EXPECT_TRUE(topology.IsOk()) << topology.GetError().Message();
     auto closed = docking.ClosePane(pane.Unwrap().get().id, topology.Unwrap().get());
     EXPECT_TRUE(closed.IsOk()) << closed.GetError().Message();
@@ -191,7 +195,7 @@ auto ActiveTab(const duct::dgui::DguiDockTopologySnapshot& topology,
 
 TEST(EditorProductMainMenu, ProjectsCatalogNamesAndRuntimeOpenState) {
     auto docking = MakeDocking();
-    Close(docking, EditorPaneKind::Hierarchy);
+    Close(docking, kEditorHierarchyStableKey);
 
     auto model = ProjectEditorProductMainMenu(std::cref(docking));
     ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
@@ -214,7 +218,8 @@ TEST(EditorProductMainMenu, HasNoWorkspaceCommandsWithoutAnActiveWorkspaceOwner)
 }
 
 TEST(EditorSceneWorkspaceDefaults, BuildInitializesTheCanonicalSceneWorkspace) {
-    auto defaults = BuildDefaultEditorSceneWorkspaceDocument();
+    auto defaults =
+        BuildDefaultEditorSceneWorkspaceDocument(SharedFormalFrozenEditorPaneRegistry());
 
     ASSERT_TRUE(defaults.IsOk()) << defaults.GetError().Message();
     ASSERT_EQ(defaults.Unwrap().workspaces.size(), 1U);
@@ -229,7 +234,7 @@ TEST(EditorSceneWorkspaceDefaults, BuildInitializesTheCanonicalSceneWorkspace) {
         return pane.state.id == *defaults.Unwrap().activePane;
     });
     ASSERT_NE(active, defaults.Unwrap().panes.end());
-    EXPECT_EQ(active->state.kind, EditorPaneKind::SceneViewport);
+    EXPECT_EQ(active->state.stableKey.View(), kEditorSceneViewportStableKey);
     EXPECT_TRUE(std::ranges::all_of(defaults.Unwrap().panes,
                                     [](const auto& pane) { return pane.state.open; }));
 }
@@ -258,14 +263,14 @@ TEST(EditorSceneWorkspaceDocking, DefaultAcceptedSnapshotOwnsTheCompleteWorkspac
         EXPECT_GT(snapshot.regions[index].revision, 0U);
         EXPECT_FALSE(snapshot.regions[index].nativeBlobPresent);
     }
-    EXPECT_TRUE(snapshot.serializedLayout.starts_with("DUCT_EDITOR_WORKSPACE_LAYOUT 3\n"));
+    EXPECT_TRUE(snapshot.serializedLayout.starts_with("DUCT_EDITOR_WORKSPACE_LAYOUT 4\n"));
 }
 
 TEST(EditorSceneWorkspaceDocking, AcceptedSnapshotTracksHideShowAndResetAsOneState) {
     auto docking = MakeDocking();
     auto baseline = CaptureAcceptedWorkspaceSnapshot(docking);
     ASSERT_TRUE(baseline.IsOk()) << baseline.GetError().Message();
-    auto output = docking.Pane(EditorPaneKind::OutputLog);
+    auto output = docking.Pane(MakeEditorPaneStableKey(kEditorOutputLogStableKey));
     ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
     const auto outputId = output.Unwrap().get().id;
 
@@ -311,7 +316,7 @@ TEST(EditorSceneWorkspaceDocking, AcceptedSnapshotTracksHideShowAndResetAsOneSta
 
 TEST(EditorSceneWorkspaceDocking, HidePaneUsesStableInstanceAndIsIdempotent) {
     auto docking = MakeDocking();
-    auto output = docking.Pane(EditorPaneKind::OutputLog);
+    auto output = docking.Pane(MakeEditorPaneStableKey(kEditorOutputLogStableKey));
     ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
     const auto instance = output.Unwrap().get().id;
     const auto dockPane = output.Unwrap().get().dockPane;
@@ -319,7 +324,7 @@ TEST(EditorSceneWorkspaceDocking, HidePaneUsesStableInstanceAndIsIdempotent) {
 
     auto hidden = docking.HidePane(instance);
     ASSERT_TRUE(hidden.IsOk()) << hidden.GetError().Message();
-    output = docking.Pane(EditorPaneKind::OutputLog);
+    output = docking.Pane(MakeEditorPaneStableKey(kEditorOutputLogStableKey));
     ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
     EXPECT_EQ(output.Unwrap().get().id, instance);
     EXPECT_EQ(output.Unwrap().get().dockPane, dockPane);
@@ -332,7 +337,7 @@ TEST(EditorSceneWorkspaceDocking, HidePaneUsesStableInstanceAndIsIdempotent) {
 
     auto shown = docking.ShowPane(instance);
     ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
-    output = docking.Pane(EditorPaneKind::OutputLog);
+    output = docking.Pane(MakeEditorPaneStableKey(kEditorOutputLogStableKey));
     ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
     EXPECT_EQ(output.Unwrap().get().id, instance);
     EXPECT_EQ(output.Unwrap().get().dockPane, dockPane);
@@ -341,12 +346,12 @@ TEST(EditorSceneWorkspaceDocking, HidePaneUsesStableInstanceAndIsIdempotent) {
 
 TEST(EditorSceneWorkspaceDocking, RequiredViewportCannotEnterHideVisibilityControl) {
     auto docking = MakeDocking();
-    auto viewport = docking.Pane(EditorPaneKind::SceneViewport);
+    auto viewport = docking.Pane(MakeEditorPaneStableKey(kEditorSceneViewportStableKey));
     ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
 
     auto hidden = docking.HidePane(viewport.Unwrap().get().id);
     EXPECT_TRUE(hidden.IsErr());
-    viewport = docking.Pane(EditorPaneKind::SceneViewport);
+    viewport = docking.Pane(MakeEditorPaneStableKey(kEditorSceneViewportStableKey));
     ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
     EXPECT_TRUE(viewport.Unwrap().get().open);
 }
@@ -355,8 +360,8 @@ TEST(EditorSceneWorkspaceDocking, DockedTopologyObservationCommitsStablePaneStat
     auto docking = MakeDocking();
     auto before = CaptureAcceptedWorkspaceSnapshot(docking);
     ASSERT_TRUE(before.IsOk()) << before.GetError().Message();
-    const auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
-    const auto inspector = docking.Pane(EditorPaneKind::Inspector);
+    const auto hierarchy = docking.Pane(MakeEditorPaneStableKey(kEditorHierarchyStableKey));
+    const auto inspector = docking.Pane(MakeEditorPaneStableKey(kEditorInspectorStableKey));
     ASSERT_TRUE(hierarchy.IsOk() && inspector.IsOk());
     const auto hierarchyDockPane = hierarchy.Unwrap().get().dockPane;
     const auto inspectorDockPane = inspector.Unwrap().get().dockPane;
@@ -411,7 +416,7 @@ TEST(EditorSceneWorkspaceDocking, DockedTopologyObservationCommitsStablePaneStat
 
 TEST(EditorSceneWorkspaceDocking, ShowOpenPaneActivatesAndIsOtherwiseIdempotent) {
     auto docking = MakeDocking();
-    auto output = docking.Pane(EditorPaneKind::OutputLog);
+    auto output = docking.Pane(MakeEditorPaneStableKey(kEditorOutputLogStableKey));
     ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
 
     auto shown = docking.ShowPane(output.Unwrap().get().id);
@@ -431,7 +436,7 @@ TEST(EditorSceneWorkspaceDocking, ShowOpenPaneActivatesAndIsOtherwiseIdempotent)
 
 TEST(EditorSceneWorkspaceDocking, FocusRequestSurvivesUntilNativeFactConfirmsIt) {
     auto docking = MakeDocking();
-    auto output = docking.Pane(EditorPaneKind::OutputLog);
+    auto output = docking.Pane(MakeEditorPaneStableKey(kEditorOutputLogStableKey));
     ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
     const auto pane = output.Unwrap().get().id;
     ASSERT_TRUE(docking.ShowPane(pane).IsOk());
@@ -448,7 +453,8 @@ TEST(EditorSceneWorkspaceDocking, FocusRequestSurvivesUntilNativeFactConfirmsIt)
 }
 
 TEST(EditorSceneWorkspaceDocking, UnmaterializedRegionsCaptureProductStateWithoutNativeBlobs) {
-    auto created = EditorSceneWorkspaceDocking::Create(MakeDocument());
+    auto created =
+        EditorSceneWorkspaceDocking::Create(MakeDocument(), SharedFormalFrozenEditorPaneRegistry());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto docking = std::move(created).Unwrap();
     ASSERT_TRUE(docking.EnsurePresets().IsOk());
@@ -480,17 +486,17 @@ TEST(EditorSceneWorkspaceDocking, MaterializationEvidenceCannotBypassAcceptedNat
 
 TEST(EditorSceneWorkspaceDocking, ShowClosedPaneReusesIdentityAndValidTabAnchor) {
     auto docking = MakeDocking();
-    auto output = docking.Pane(EditorPaneKind::OutputLog);
+    auto output = docking.Pane(MakeEditorPaneStableKey(kEditorOutputLogStableKey));
     ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
     const auto instance = output.Unwrap().get().id;
     const auto dockPane = output.Unwrap().get().dockPane;
-    Close(docking, EditorPaneKind::OutputLog);
+    Close(docking, kEditorOutputLogStableKey);
 
     auto shown = docking.ShowPane(instance);
     ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
     EXPECT_TRUE(shown.Unwrap().topologyChanged);
     EXPECT_FALSE(shown.Unwrap().recoveryReason.has_value());
-    output = docking.Pane(EditorPaneKind::OutputLog);
+    output = docking.Pane(MakeEditorPaneStableKey(kEditorOutputLogStableKey));
     ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
     EXPECT_EQ(output.Unwrap().get().id, instance);
     EXPECT_EQ(output.Unwrap().get().dockPane, dockPane);
@@ -499,7 +505,7 @@ TEST(EditorSceneWorkspaceDocking, ShowClosedPaneReusesIdentityAndValidTabAnchor)
 
 TEST(EditorSceneWorkspaceDocking, ClosedPanelRestoresBesideSiblingWithRememberedRatio) {
     auto docking = MakeDocking();
-    auto hierarchy = docking.Pane(EditorPaneKind::Hierarchy);
+    auto hierarchy = docking.Pane(MakeEditorPaneStableKey(kEditorHierarchyStableKey));
     ASSERT_TRUE(hierarchy.IsOk()) << hierarchy.GetError().Message();
     const auto instance = hierarchy.Unwrap().get().id;
     const auto dockPane = hierarchy.Unwrap().get().dockPane;
@@ -511,7 +517,7 @@ TEST(EditorSceneWorkspaceDocking, ClosedPanelRestoresBesideSiblingWithRemembered
     ASSERT_NE(split, nullptr);
     split->splitRatio = 0.63F;
     ASSERT_TRUE(docking.ObserveTopology(EditorDockRegion::Panels, std::move(arranged)).IsOk());
-    Close(docking, EditorPaneKind::Hierarchy);
+    Close(docking, kEditorHierarchyStableKey);
 
     auto shown = docking.ShowPane(instance);
     ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
@@ -532,7 +538,7 @@ TEST(EditorSceneWorkspaceDocking, ClosedPanelRestoresBesideSiblingWithRemembered
 
 TEST(EditorSceneWorkspaceDocking, ClosedLowerPanelRestoresAfterSiblingWithRememberedRatio) {
     auto docking = MakeDocking();
-    auto inspector = docking.Pane(EditorPaneKind::Inspector);
+    auto inspector = docking.Pane(MakeEditorPaneStableKey(kEditorInspectorStableKey));
     ASSERT_TRUE(inspector.IsOk()) << inspector.GetError().Message();
     const auto instance = inspector.Unwrap().get().id;
     const auto dockPane = inspector.Unwrap().get().dockPane;
@@ -544,7 +550,7 @@ TEST(EditorSceneWorkspaceDocking, ClosedLowerPanelRestoresAfterSiblingWithRememb
     ASSERT_NE(split, nullptr);
     split->splitRatio = 0.63F;
     ASSERT_TRUE(docking.ObserveTopology(EditorDockRegion::Panels, std::move(arranged)).IsOk());
-    Close(docking, EditorPaneKind::Inspector);
+    Close(docking, kEditorInspectorStableKey);
 
     auto shown = docking.ShowPane(instance);
 
@@ -579,7 +585,8 @@ TEST(EditorSceneWorkspaceDocking, IllegalPersistedPanelAnchorUsesPresetWithoutPa
     hierarchy.open = false;
     hierarchy.windowHost.reset();
     hierarchy.dockHost.reset();
-    auto created = EditorSceneWorkspaceDocking::Create(std::move(document));
+    auto created = EditorSceneWorkspaceDocking::Create(std::move(document),
+                                                       SharedFormalFrozenEditorPaneRegistry());
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto docking = std::move(created).Unwrap();
     ASSERT_TRUE(docking.EnsurePresets().IsOk());
@@ -606,14 +613,14 @@ TEST(EditorSceneWorkspaceDocking, EmptyRegionsRematerializeWithRememberedExtents
     shell.utilityHeightLogical = 319.0F;
     shell.utilitiesOpen = false;
     ASSERT_TRUE(docking.SetShellState(shell).IsOk());
-    Close(docking, EditorPaneKind::Hierarchy);
-    Close(docking, EditorPaneKind::Inspector);
-    Close(docking, EditorPaneKind::AssetBrowser);
-    Close(docking, EditorPaneKind::Console);
-    Close(docking, EditorPaneKind::OutputLog);
+    Close(docking, kEditorHierarchyStableKey);
+    Close(docking, kEditorInspectorStableKey);
+    Close(docking, kEditorAssetBrowserStableKey);
+    Close(docking, kEditorConsoleStableKey);
+    Close(docking, kEditorOutputLogStableKey);
 
-    auto inspector = docking.Pane(EditorPaneKind::Inspector);
-    auto output = docking.Pane(EditorPaneKind::OutputLog);
+    auto inspector = docking.Pane(MakeEditorPaneStableKey(kEditorInspectorStableKey));
+    auto output = docking.Pane(MakeEditorPaneStableKey(kEditorOutputLogStableKey));
     ASSERT_TRUE(inspector.IsOk() && output.IsOk());
     const auto inspectorId = inspector.Unwrap().get().id;
     const auto outputId = output.Unwrap().get().id;
@@ -630,7 +637,7 @@ TEST(EditorSceneWorkspaceDocking, EmptyRegionsRematerializeWithRememberedExtents
 
 TEST(EditorSceneWorkspaceDocking, RequiredViewportCannotEnterShowRecovery) {
     auto docking = MakeDocking();
-    auto viewport = docking.Pane(EditorPaneKind::SceneViewport);
+    auto viewport = docking.Pane(MakeEditorPaneStableKey(kEditorSceneViewportStableKey));
     ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
     const auto before = docking.Document();
 
@@ -643,11 +650,11 @@ TEST(EditorSceneWorkspaceDocking, RequiredViewportCannotEnterShowRecovery) {
 
 TEST(EditorSceneWorkspaceDocking, ResetRestoresDefaultVisibilityGeometryAndFocus) {
     auto docking = MakeDocking();
-    Close(docking, EditorPaneKind::Hierarchy);
-    Close(docking, EditorPaneKind::Inspector);
-    Close(docking, EditorPaneKind::AssetBrowser);
-    Close(docking, EditorPaneKind::Console);
-    Close(docking, EditorPaneKind::OutputLog);
+    Close(docking, kEditorHierarchyStableKey);
+    Close(docking, kEditorInspectorStableKey);
+    Close(docking, kEditorAssetBrowserStableKey);
+    Close(docking, kEditorConsoleStableKey);
+    Close(docking, kEditorOutputLogStableKey);
     const auto before = docking.PaneState();
     auto shell = docking.ShellState();
     shell.contextDeckOpen = false;
@@ -674,7 +681,7 @@ TEST(EditorSceneWorkspaceDocking, ResetRestoresDefaultVisibilityGeometryAndFocus
     EXPECT_FLOAT_EQ(docking.ShellState().panelWidthLogical, defaults.panelWidthLogical);
     EXPECT_FLOAT_EQ(docking.ShellState().utilityHeightLogical, defaults.utilityHeightLogical);
 
-    auto viewport = docking.Pane(EditorPaneKind::SceneViewport);
+    auto viewport = docking.Pane(MakeEditorPaneStableKey(kEditorSceneViewportStableKey));
     ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
     EXPECT_EQ(docking.Document().activePane, viewport.Unwrap().get().id);
     EXPECT_EQ(docking.PendingPaneFocus(), viewport.Unwrap().get().id);

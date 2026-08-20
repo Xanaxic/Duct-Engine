@@ -46,14 +46,6 @@ template <typename T>
     return kind >= EditorWindowHostKind::PrimaryEditor && kind <= EditorWindowHostKind::Tool;
 }
 
-[[nodiscard]] constexpr auto WorkspaceKindValid(EditorWorkspaceKind kind) noexcept -> bool {
-    return kind >= EditorWorkspaceKind::Scene && kind <= EditorWorkspaceKind::Profiler;
-}
-
-[[nodiscard]] constexpr auto PaneKindValid(EditorPaneKind kind) noexcept -> bool {
-    return kind >= EditorPaneKind::SceneViewport && kind <= EditorPaneKind::FrameInspector;
-}
-
 [[nodiscard]] constexpr auto SplitDirectionValid(EditorDockSplitDirection value) noexcept -> bool {
     return value >= EditorDockSplitDirection::None && value <= EditorDockSplitDirection::Vertical;
 }
@@ -435,7 +427,6 @@ auto ValidateEditorWorkspaceLayoutDocument(const EditorWorkspaceLayoutDocument& 
                                       "Workspace layout requires hosts and workspaces");
     }
     DUCT_TRY(ValidateEditorWorkspaceRuntimeState(document.workspaceRuntime));
-    DUCT_TRY_ASSIGN(auto catalog, EditorPaneCatalog::CreateBuiltIn());
 
     std::unordered_map<EditorWindowHostId, const EditorWindowHostRecord*> hosts;
     std::unordered_set<std::string> hostStableIds;
@@ -470,7 +461,7 @@ auto ValidateEditorWorkspaceLayoutDocument(const EditorWorkspaceLayoutDocument& 
     std::unordered_map<EditorWorkspaceInstanceId, const EditorWorkspaceRecord*> workspaces;
     std::unordered_set<std::string> workspaceStableIds;
     for (const auto& workspace : document.workspaces) {
-        if (!workspace.id.IsValid() || !WorkspaceKindValid(workspace.kind) ||
+        if (!workspace.id.IsValid() || !IsValidEditorWorkspaceKind(workspace.kind) ||
             !StableIdValid(workspace.stableId) ||
             !workspaces.emplace(workspace.id, &workspace).second ||
             !workspaceStableIds.insert(workspace.stableId).second ||
@@ -525,36 +516,36 @@ auto ValidateEditorWorkspaceLayoutDocument(const EditorWorkspaceLayoutDocument& 
     std::unordered_set<std::string> paneStableIds;
     std::unordered_set<EditorPaneInstanceId> paneIds;
     std::unordered_set<dgui::DguiDockPaneId> dockPaneIds;
-    std::set<std::pair<EditorWorkspaceInstanceId, EditorPaneKind>> singletons;
+    std::set<std::pair<EditorWorkspaceInstanceId, std::string>> singletons;
     for (const auto& record : document.panes) {
         const auto workspace = workspaces.find(record.state.workspace);
         if (!StableIdValid(record.stableId) || !paneStableIds.insert(record.stableId).second ||
             !record.state.id.IsValid() || !paneIds.insert(record.state.id).second ||
             !record.state.dockPane.IsValid() || !dockPaneIds.insert(record.state.dockPane).second ||
-            !PaneKindValid(record.state.kind) || workspace == workspaces.end() ||
+            !StableIdValid(record.state.stableKey.View()) || workspace == workspaces.end() ||
             workspace->second->kind != record.state.workspaceKind) {
             return PersistenceError<void>(ErrorCode::InvalidData,
                                           "Pane record identity or workspace is invalid");
         }
-        DUCT_TRY_ASSIGN(auto definition, catalog.Definition(record.state.kind));
-        DUCT_TRY_ASSIGN(auto supported,
-                        catalog.SupportsWorkspace(record.state.kind, record.state.workspaceKind));
-        if (!supported) {
-            return PersistenceError<void>(ErrorCode::InvalidData,
-                                          "Pane kind is incompatible with its workspace");
-        }
-        if (definition.get().multiplicity == EditorPaneMultiplicity::SinglePerWorkspace &&
-            !singletons.emplace(record.state.workspace, record.state.kind).second) {
+        const bool singleton = !IsEditorSceneViewportStableKey(record.state.stableKey);
+        if (singleton &&
+            !singletons.emplace(record.state.workspace, record.state.stableKey.Value()).second) {
             return PersistenceError<void>(ErrorCode::InvalidData,
                                           "Singleton pane is duplicated in a workspace");
         }
         const bool hasWindow = record.state.windowHost.has_value();
         const bool hasDock = record.state.dockHost.has_value();
-        const auto* region = RegionRecord(*workspace->second, definition.get().region);
+        const EditorWorkspaceDockRegionRecord* region = nullptr;
+        if (hasDock) {
+            const auto found =
+                std::ranges::find(workspace->second->dockRegions, *record.state.dockHost,
+                                  &EditorWorkspaceDockRegionRecord::dockHost);
+            region = found == workspace->second->dockRegions.end() ? nullptr : &*found;
+        }
         if (record.state.open != hasWindow || hasWindow != hasDock ||
             (record.state.open &&
              (*record.state.windowHost != owners.at(record.state.workspace)->windowHost ||
-              region == nullptr || *record.state.dockHost != region->dockHost))) {
+              region == nullptr))) {
             return PersistenceError<void>(ErrorCode::InvalidData,
                                           "Pane ownership does not match its dock region");
         }
@@ -563,8 +554,7 @@ auto ValidateEditorWorkspaceLayoutDocument(const EditorWorkspaceLayoutDocument& 
             if (!SplitDirectionValid(anchor.splitDirection) ||
                 !PlacementRelativeValid(anchor.placement) || !std::isfinite(anchor.splitRatio) ||
                 !IsValidEditorDockReturnAnchor(anchor) ||
-                anchor.workspace != record.state.workspace ||
-                anchor.region != definition.get().region) {
+                anchor.workspace != record.state.workspace) {
                 return PersistenceError<void>(ErrorCode::InvalidData,
                                               "Pane return anchor crosses its region contract");
             }
@@ -773,8 +763,9 @@ auto SerializeEditorWorkspaceLayout(const EditorWorkspaceLayoutBundle& bundle)
     for (const auto& record : bundle.product.panes) {
         const auto& pane = record.state;
         out << "pane " << EncodeToken(record.stableId) << ' ' << pane.id.Value() << ' '
-            << static_cast<unsigned>(pane.kind) << ' ' << static_cast<unsigned>(pane.workspaceKind)
-            << ' ' << pane.workspace.Value() << ' ' << pane.dockPane.Value() << ' '
+            << EncodeToken(pane.stableKey.Value()) << ' '
+            << static_cast<unsigned>(pane.workspaceKind) << ' ' << pane.workspace.Value() << ' '
+            << pane.dockPane.Value() << ' '
             << (pane.windowHost.has_value() ? pane.windowHost->Value() : 0) << ' '
             << (pane.dockHost.has_value() ? pane.dockHost->Value() : 0) << ' '
             << (pane.open ? 1 : 0) << ' ' << (pane.returnAnchor.has_value() ? 1 : 0);
@@ -876,8 +867,7 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
     for (std::size_t index = 0; index < workspaceCount; ++index) {
         DUCT_TRY(reader.Expect("workspace"));
         DUCT_TRY_ASSIGN(auto id, ReadInteger<std::uint64_t>(reader, "workspace id"));
-        DUCT_TRY_ASSIGN(auto kind,
-                        ReadEnum(reader, EditorWorkspaceKind::Profiler, "workspace kind"));
+        DUCT_TRY_ASSIGN(auto kind, ReadEnum(reader, EditorWorkspaceKind::Scene, "workspace kind"));
         DUCT_TRY_ASSIGN(auto stableId, ReadEncoded(reader, "workspace stable id"));
         DUCT_TRY_ASSIGN(auto contextDeckOpen, ReadBool(reader, "context deck open"));
         DUCT_TRY_ASSIGN(auto utilitiesOpen, ReadBool(reader, "utilities open"));
@@ -916,9 +906,10 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
         DUCT_TRY(reader.Expect("pane"));
         DUCT_TRY_ASSIGN(auto stableId, ReadEncoded(reader, "pane stable id"));
         DUCT_TRY_ASSIGN(auto id, ReadInteger<std::uint64_t>(reader, "pane id"));
-        DUCT_TRY_ASSIGN(auto kind, ReadEnum(reader, EditorPaneKind::FrameInspector, "pane kind"));
+        DUCT_TRY_ASSIGN(auto stableKeyValue, ReadEncoded(reader, "pane stable key"));
+        auto stableKey = MakeEditorPaneStableKey(stableKeyValue);
         DUCT_TRY_ASSIGN(auto workspaceKind,
-                        ReadEnum(reader, EditorWorkspaceKind::Profiler, "pane workspace kind"));
+                        ReadEnum(reader, EditorWorkspaceKind::Scene, "pane workspace kind"));
         DUCT_TRY_ASSIGN(auto workspace, ReadInteger<std::uint64_t>(reader, "pane workspace"));
         DUCT_TRY_ASSIGN(auto dockPane, ReadInteger<std::uint64_t>(reader, "dock pane"));
         DUCT_TRY_ASSIGN(auto windowHost, ReadInteger<std::uint64_t>(reader, "pane window"));
@@ -927,7 +918,7 @@ auto DeserializeEditorWorkspaceLayout(std::string_view text)
         DUCT_TRY_ASSIGN(auto hasAnchor, ReadBool(reader, "anchor presence"));
         EditorPaneInstanceState pane{
             .id = EditorPaneInstanceId{id},
-            .kind = kind,
+            .stableKey = std::move(stableKey),
             .workspaceKind = workspaceKind,
             .workspace = EditorWorkspaceInstanceId{workspace},
             .dockPane = dgui::DguiDockPaneId{dockPane},

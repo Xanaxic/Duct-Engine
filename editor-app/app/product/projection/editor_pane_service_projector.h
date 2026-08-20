@@ -1,9 +1,6 @@
 #pragma once
 
-#include "editor-app/app/product/editor_product_frame_snapshot.h"
-#include "editor-app/app/workspace/editor_pane_catalog.h"
 #include "engine/core/error/result.h"
-#include "engine/ui/editor_surfaces/editor_surface_availability.h"
 
 #include <string>
 #include <string_view>
@@ -22,11 +19,14 @@ class EditorPaneServiceProjection final {
     [[nodiscard]] static auto Project(const EditorPaneServiceProjectorInput& input)
         -> Result<EditorPaneServiceProjection>;
 
-    [[nodiscard]] auto SurfaceAvailability(EditorWorkspaceKind workspace, EditorPaneKind pane) const
-        -> Result<EditorSurfaceAvailability>;
-    [[nodiscard]] auto FrameInput(EditorUiKey uiKey, EditorPaneInstanceId instance,
-                                  EditorWorkspaceKind workspace, EditorPaneKind pane) const
-        -> Result<EditorProductPaneFrameInput>;
+    [[nodiscard]] auto AssetBrowserReady() const noexcept -> bool { return assetBrowserReady_; }
+    [[nodiscard]] auto AssetBrowserUnavailableReason() const noexcept -> std::string_view {
+        return assetBrowserUnavailableReason_;
+    }
+    [[nodiscard]] auto OutputLogReady() const noexcept -> bool { return outputLogReady_; }
+    [[nodiscard]] auto OutputLogUnavailableReason() const noexcept -> std::string_view {
+        return outputLogUnavailableReason_;
+    }
 
   private:
     bool assetBrowserReady_ = false;

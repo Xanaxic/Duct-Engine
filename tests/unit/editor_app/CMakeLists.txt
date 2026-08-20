@@ -300,7 +300,9 @@ duct_add_gtest(duct_test_editor_window_host_runtime
 )
 
 duct_add_gtest(duct_test_editor_workspace_runtime
-    SOURCES test_editor_workspace_runtime.cpp
+    SOURCES
+        test_editor_workspace_runtime.cpp
+        test_editor_pane_registry.cpp
     LIBS
         duct_editor_app
         duct_core
