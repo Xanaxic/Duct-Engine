@@ -5,16 +5,20 @@
 > 批准记录：用户于 2026-08-20 明确批准当前产品合同。实现必须按
 > `docs/plans/editor-workspace-implementation-plan.md` 的稳定批次顺序推进；本批准不授权脱离该计划扩大
 > 产品行为、架构范围或单批 scope。
+>
+> 架构裁决：产品行为由本文负责；实现所有权、状态模型和 Dock 事务以
+> [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg) 为最高
+> 裁决。旧 Region、DGUI native topology 和 Pane/Workspace Runtime 不构成本文的实现约束，也不得兼容。
 
 ## 目的
 
-先把 Editor Workspace 各区域对用户应该怎么工作讲清楚，再决定 Dock、Pane、布局树、
-持久化和渲染层怎么实现。
+本文只定义 Editor Workspace 各区域对用户应该怎么工作。Dock、Pane、布局树、持久化和渲染层的
+实现架构已经由最终架构图裁决，不在本文重复建立第二套模型。
 
 当前已经讨论 **Tool Rail + Context Deck**、**Asset Browser / Console / Output**，以及
 **Hierarchy / Inspector** 的 Tab、Split、Group Drag、浮动窗口、矩形铺排、受限尺寸表现、项目级
-用户本地布局持久化和布局读取恢复规则。Pane 注册制、Dock 实现架构，以及非持久化布局损坏所致的
-运行时异常恢复仍不在本文范围内。
+用户本地布局持久化和布局读取恢复规则。Pane 注册、Dock 状态模型和事务架构由最终架构图与
+`docs/architecture/04-editor/editor-workspace-runtime.md` 统一负责。
 
 ## 1. Tool Rail 与 Context Deck
 
@@ -46,7 +50,7 @@
 右侧停靠：Viewport | Context Deck | Tool Rail | Hierarchy / Inspector / 相邻右侧区域
 ```
 
-顶部属于 Workspace 导航和全局工具区，底部属于 Utility Region；两处都不接收 Tool Station。
+顶部属于 Workspace 导航和全局工具区，底部属于 Utility 区域；两处都不接收 Tool Station。
 
 ### 1.4 右侧停靠的明确规则
 
@@ -231,7 +235,7 @@ Tab、全局工具栏和上下文控制；再在 Viewport 上方加入普通 Pan
 - 主工作区和 Workspace 的普通 Pane 外层目标也只有左、右、下，不提供顶部目标。
 - Tool Station 不能接收 Utility Pane，也不能被 Utility Pane 拆开；但用户可以选择包含
   Tool Station 的更外层组合，在该组合外侧建立 Utility 区域。
-- Hierarchy 和 Inspector 使用 §3 的 Panel Pane 范围，不进入底部 Utility Region，也不成为 Utility
+- Hierarchy 和 Inspector 使用 §3 的 Panel Pane 范围，不进入底部 Utility 区域，也不成为 Utility
   Tab Group 的兼容成员。
 
 #### 停靠预览
@@ -372,9 +376,9 @@ Asset Browser
 - 用户从 Window 菜单重新显示一个曾经 Docked 的 Pane 时，只打开该 Pane，不连带打开同一旧 Group
   或旧 Split 中的其他隐藏 Pane，并保留该 Pane 自己的 UI 状态。
 - 如果原 Tab Group、Split 侧位和相邻锚点仍然存在且仍接受该 Pane，则恢复原 Tab 顺序或原 Split
-  关系。原精确位置失效时，沿保存的位置关系逐级寻找最近仍然有效的 Dock Region，并在该 Region
+  关系。原精确位置失效时，沿保存的位置关系逐级寻找最近仍然有效的布局锚点，并在该锚点范围
   内恢复；不能为了复原旧关系而移动、拆分或覆盖用户隐藏后已经形成的新布局。
-- 原位置链中不存在任何仍然有效的 Dock Region 时，该 Pane 回到自己的产品默认位置。重新显示曾经
+- 原位置链中不存在任何仍然有效的布局锚点时，该 Pane 回到自己的产品默认位置。重新显示曾经
   Docked 的 Pane 不能自动创建 Floating Window；浮动恢复只适用于下文明确记录为浮动的 Pane。
 - 单 Pane 浮动窗口点击 `X` 后，隐藏该 Pane 及其浮动窗口，保留 Pane UI 状态和最后一次有效浮动位置。
 - 多 Pane 浮动窗口点击 `X` 后，隐藏整个浮动窗口和其中全部 Pane，保留内部 Tab/Split 结构、Tab
@@ -406,7 +410,7 @@ Asset Browser
 
 - Reset Layout 只重置当前项目、当前 Scene Workspace 的排版，不重置整个 Editor，也不影响其他未来
   Workspace 的独立布局。
-- 重置范围包括 Pane 的 Dock/Tab/Split 拓扑、Tab 顺序、激活项、Split 比例、底部 Dock Region 的
+- 重置范围包括 Pane 的 Dock/Tab/Split 拓扑、Tab 顺序、激活项、Split 比例、Bottom Strip 的
   收起状态与记忆高度，以及当前 Workspace 关联的 Floating Window 布局。
 - 重置后，产品默认 Pane 按本文规定的默认布局和默认可见性重新出现；当前 Workspace 的 Floating
   Window 被解除，默认 Pane 回到默认 Dock 位置。不属于产品默认布局的 Pane（包括插件 Pane）不强行
@@ -443,9 +447,9 @@ Asset Browser
 - Hierarchy 和 Inspector 可以分别拖动、停靠、浮动、上下 Split 或左右 Split。
 - 两者可以互相合并为 Tab，但不能与 Asset Browser、Console、Output 合并成同一个 Tab Group。
 - Hierarchy 和 Inspector 的 Workspace 外层停靠方向只有左侧和右侧；不能停靠到顶部或底部，也不能
-  进入底部 Utility Region。
+  进入底部 Utility 区域。
 - 两者在已有左/右 Panel 区域或兼容浮动窗口内部仍可上下 Split 或左右 Split。
-- Utility Region 可以在 Workspace 左侧或右侧与 Hierarchy/Inspector 区域相邻；这种关系是两个区域
+- Utility 区域可以在 Workspace 左侧或右侧与 Hierarchy/Inspector 区域相邻；这种关系是两个区域
   的外层 Split，不代表两类 Pane 可以混入同一个 Tab Group，也不允许 Utility Pane 局部 Split
   Hierarchy/Inspector 叶子，或让 Hierarchy/Inspector 局部 Split Utility 叶子。
 - 两者不能与 Viewport 合并成 Tab，也不能进入或拆开 Tool Station。
@@ -509,9 +513,9 @@ Asset Browser
 - 如果视觉上两个 Dock Pane 互相错位，但中间空间由 Viewport 或其他 Pane 完整占据，则布局合法；
   如果中间是无人拥有的空白，则布局非法。
 
-### 4.4 只有底部 Dock Region 可以收起
+### 4.4 只有 Bottom Strip 可以收起
 
-- 收起/展开是底部 Dock Region 的位置能力，不是 Pane、Tab Group 或任意 Split 节点的通用能力。
+- 收起/展开是 Bottom Strip 的位置能力，不是 Pane、Tab Group 或任意 Split 节点的通用能力。
 - 只有贴住 Workspace 底边的完整 Dock 子树显示一个收起/展开按钮；左侧、右侧、内部 Split 和
   浮动窗口都不显示该按钮。
 - 底部子树无论当前是单 Pane、Tab Group，还是由多个 Pane 组成的递归 Split，点击收起都作为整体
@@ -519,7 +523,7 @@ Asset Browser
 - 收起后释放底部区域的实际高度给上方相邻区域，并保留一条紧凑的底部恢复条；这不是关闭 Pane，
   也不改变其中 Pane 的打开状态、Tab 顺序或 Split 结构。
 - 点击恢复条展开后，底部子树重新占用真实布局空间并恢复收起前的完整结构；展开不使用 overlay。
-- 记忆高度（remembered height）属于整个底部 Dock Region，不属于某个 Pane 或 Tab Group。把新的
+- 记忆高度（remembered height）属于整个 Bottom Strip，不属于某个 Pane 或 Tab Group。把新的
   Utility Pane 合并进收起的底部子树时，不改变记忆高度，也不提前改动当前可见布局。
 - 底部恢复条是否接受 Dock，只判断 Pane 类型、目标 Group 和 Tab 合并关系是否合法，不根据当前窗口
   高度或未来展开尺寸拒绝目标。窗口暂时不够高时，合法的 Dock Target 和 Tab 插入 Preview 仍然显示。
@@ -717,7 +721,7 @@ Pane 太窄，无法容纳完整局部目标时：
 
 - 宽度足够时，Asset Browser 保持 `Sources + Assets` 左右双栏结构，并允许用户调整 Sources 宽度。
 - 宽度不足以维持双栏可用下限时，Sources 自动收起，Assets 占据完整内容宽度；这属于 Asset Browser
-  内部响应式表现，不是 Dock Region 收起能力，也不改变 §4.4“只有底部 Dock Region 可以收起”的规则。
+  内部响应式表现，不是 Bottom Strip 收起能力，也不改变 §4.4“只有 Bottom Strip 可以收起”的规则。
 - Sources 收起后，当前路径始终可见；用户通过紧凑的 `Sources` 入口临时打开目录选择界面。
 - Pane 重新变宽后恢复双栏，并恢复收起前用户设置的 Sources 宽度。
 - Assets 资源网格不使用横向滚动条；宽度减少时降低每行资源数量并自然重排。
@@ -811,7 +815,7 @@ Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺�
   不进入项目仓库，也不要求同一项目的不同用户共享。
 - 当前产品范围只保存该项目的单个 Scene Workspace 布局；切换项目时恢复该用户上次在该项目 Scene
   Workspace 中的布局。未来多 Workspace 的独立布局方向遵守 §8，但不在当前合同中提前定义存储结构。
-- 保存内容包括主窗口中的 Pane/Tab/Split 结构、顺序、激活项、比例、可见状态、底部 Dock Region 的收起
+- 保存内容包括主窗口中的 Pane/Tab/Split 结构、顺序、激活项、比例、可见状态、Bottom Strip 的收起
   状态及记忆高度，以及浮动窗口内部的 Tab/Split 结构。
 
 ### 7.2 浮动窗口状态

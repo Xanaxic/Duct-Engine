@@ -18,8 +18,10 @@ standards:
 
 > **状态说明：** 本文仍是 planned，不是现行实现说明。正式 Editor 当前禁用 Multi-Viewport。
 > 产品布局以 `docs/architecture/04-editor/editor-workspace-runtime.md` 为准：模型可以表达「浮着的一棵树」，
+> 所有权边界以 [`duct-editor-dock-architecture.svg`](../../reference/editor-workspace/duct-editor-dock-architecture.svg)
+> 为最高裁决。
 > 系统窗口生命周期未授权实施。下文的 hidden prepare / native show 不是现有 API，也不再按已中止的
-> Layout Owner / M4 cutover 顺序实施。
+> 旧 Window Host Runtime / M4 cutover 顺序实施。
 
 ## 结论
 
@@ -27,7 +29,7 @@ Editor Window Host 不是第二个 native window owner。它是 Editor 产品 Ho
 Application/ImGui backend supplemental presentation contract 之间的 app-private adapter。
 
 ~~~text
-Workspace Layout Owner
+EditorWorkspaceSession
   FloatingHostId + accepted topology + X/hide intent
         |
         v
@@ -73,12 +75,12 @@ Editor Window Host Adapter 负责：
 
 1. 把稳定 FloatingHostId 映射到 typed DGUI/backend host identity；
 2. 通过 app-private control seam 协调 hidden prepare、materialization stage 和 arm-reveal；
-3. 等 backend 报告目标 `PresentedHiddenReady` 后，让 Layout Owner 做 no-fail revision swap，再发布
+3. 等 backend 报告目标 `PresentedHiddenReady` 后，让 Session 做 no-fail revision swap，再发布
    已 armed 的 native Host；
 4. 把 platform close/move/resize/focus 转成 typed observation，不直接改产品布局；
 5. 为每个 Host 组合唯一 outer Window Chrome；
 6. 请求 backend retirement，并等待 Application/backend 的安全完成事实后释放映射；
-7. 将 Host-local create/present/DPI/focus/fault 事实回报 Layout Owner。
+7. 将 Host-local create/present/DPI/focus/fault 事实回报 Session。
 
 它不负责：
 
@@ -119,8 +121,8 @@ PrimaryEditor 始终存在。当前不允许把 Scene Workspace 本身拖成辅�
 
 | 身份 | 生命周期 | owner | 是否持久化 |
 |---|---|---|---|
-| FloatingHostId | 产品布局生命周期 | Workspace Layout Owner | 是 |
-| Pane/Group/Node identity | 产品 topology 生命周期 | Workspace Layout Owner | 是 |
+| FloatingHostId | 产品布局生命周期 | EditorWorkspaceSession | 是 |
+| Pane/Group/Node identity | 产品 topology 生命周期 | EditorWorkspaceSession | 是 |
 | typed DGUI/backend host id | materialization 生命周期 | Window Host Adapter/backend | 否 |
 | platform::WindowId | native window 生命周期 | Application/platform/backend | 否 |
 | PresentationTargetHandle | GPU presentation 生命周期 | RHI/Application/backend | 否 |
@@ -163,7 +165,7 @@ PreparingHidden / StagedHidden / ArmedHidden
 
 ### Prepare
 
-Layout Owner 已经产生并验证 DockProposal 后，Adapter 才请求 backend：
+Session 已经产生并验证 DockProposal 后，Adapter 才请求 backend：
 
 - 创建 typed auxiliary viewport/window；
 - 建立 supplemental surface/presentation；
@@ -204,7 +206,7 @@ Adapter 在 hidden 状态完成首帧可呈现证明；owner 随后做 no-fail a
 收到 native close/X 时：
 
 1. backend 只上报 close intent，不立即销毁 Host；
-2. Layout Owner 按产品合同原子隐藏 hosted Pane 或 Tool Station；
+2. Session 按产品合同原子隐藏 hosted Pane 或 Tool Station；
 3. 保存 recovery relation 和 saved user geometry；
 4. accepted revision 提交后，Adapter 请求 retire；
 5. Application/backend 在安全点完成 event/presentation/GPU retirement；
@@ -256,7 +258,7 @@ native focus、active tab 和 Pane focus 是三种事实：
 
 - backend/window 报告 native host focus；
 - DGUI 报告 leaf/tab focus；
-- Layout Owner 验证后提交 active Pane。
+- Session 验证后提交 active Pane。
 
 不能因为窗口创建成功就伪造 Pane focus，也不能用 primary Host focus 替代 auxiliary Host focus。
 
@@ -267,7 +269,7 @@ native focus、active tab 和 Pane focus 是三种事实：
 - 跨显示器时使旧 Host-local geometry/DPI fact 失效；
 - icon/texture binding 按既有 UI runtime contract 重建；
 - 不静默沿用 Primary DPI；
-- 环境适配 geometry 只回报 Workspace Layout Owner，不自动覆盖 saved user geometry。
+- 环境适配 geometry 只回报 EditorWorkspaceSession，不自动覆盖 saved user geometry。
 
 Host-local DPI/geometry fact 与全局 font atlas generation 是两件事。mixed-DPI 多 Host 的 font atlas
 共享/重建策略尚未确定，必须作为 M4 `needs evidence` gate；本文不宣称它已经闭合。
@@ -283,7 +285,7 @@ create/resize/acquire/present fault 是 Host-local typed fact。Adapter 不吞�
 - device lost/application lifecycle fault：离开 layout fault domain，走产品级错误边界；
 - resource budget exhausted：不创建 Host，source layout 不变。
 
-## 与 Workspace Layout Owner / DGUI 的边界
+## 与 EditorWorkspaceSession / DGUI 的边界
 
 `ISupplementalPresentationPath` 只负责 Application frame/event/presentation/retirement ownership：判断
 supplemental window 归属、收集 targets、接收 frame result，并在 safe point 服务 retirement。它不提供
@@ -293,7 +295,7 @@ app-private Host control adapter 才提供 typed prepare/stage/arm-reveal/native
 拥有 native resource。Application/backend 仍是 Window、surface、presentation 和 retirement 的唯一 owner。
 
 ~~~text
-Workspace Layout Owner
+EditorWorkspaceSession
   owns product Host + topology + geometry facts
   emits MaterializationPlan / HostPrepareRequest
   consumes typed close/move/resize/focus outcome
@@ -315,13 +317,13 @@ Application / ImGui backend
 
 - DGUI 不能创建 Workspace instance 或决定 X 语义；
 - Adapter 不能解析 Utility/Panel/Bottom/Tool Station 规则；
-- Layout Owner 不能读取 ImGuiViewport、ImGuiID、HWND 或 swapchain；
+- Session 不能读取 ImGuiViewport、ImGuiID、HWND 或 swapchain；
 - Pane surface 不能直接调用 platform/window backend；
 - Application 不能读取 Pane category 或 product Dock tree。
 
 ## 持久化
 
-Window Host 不单独保存文件，也不保存第二份布局。Workspace Layout Owner 的 project-scoped product
+Window Host 不单独保存文件，也不保存第二份布局。EditorWorkspaceSession 的 project-scoped product
 document 使用互斥 variant：visible Host 保存 canonical visible root；dormant Host 保存 canonical dormant
 root。集合归属表达 visibility，一个 Host ID 不得同时出现在两处。其余保存：
 
@@ -344,7 +346,7 @@ off-screen 或 DPI 变化只产生 runtime adapted geometry；用户主动 move/
 ## 错误边界
 
 Host create、materialize、reveal、close coordination 和 retire request 的可恢复错误，必须回到 Workspace
-Layout Owner 的 LayoutActionOutcome::Recovered；不得直接穿透 Editor frame 令产品退出。
+Session 的 recoverable action outcome；不得直接穿透 Editor frame 令产品退出。
 
 但 Adapter 不能把 renderer/device/application 级故障伪装成 Dock rollback。分类以
 editor-workspace-runtime.md 的 fault domain 为准。
