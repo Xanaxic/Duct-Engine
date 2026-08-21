@@ -16,9 +16,10 @@ standards:
 
 # L12: Editor Window Hosts
 
-> **状态说明：** 产品合同已于 2026-08-20 批准；本文仍是 planned 目标边界，不是现行实现说明。
-> 正式 Editor 当前仍禁用 Multi-Viewport；下文的 hidden prepare、`PresentedHiddenReady` 和 native show 都是 M4 前置能力，
-> 不是现有 API。
+> **状态说明：** 本文仍是 planned，不是现行实现说明。正式 Editor 当前禁用 Multi-Viewport。
+> 产品布局以 `docs/architecture/04-editor/editor-workspace-runtime.md` 为准：模型可以表达「浮着的一棵树」，
+> 系统窗口生命周期未授权实施。下文的 hidden prepare / native show 不是现有 API，也不再按已中止的
+> Layout Owner / M4 cutover 顺序实施。
 
 ## 结论
 
@@ -64,7 +65,7 @@ Application + ImGui backend
 
 - backend/lab 能力不等于正式 Editor 浮窗完成；
 - 现有 EditorWindowHostRuntime 可以重用代码，但其边界必须以本文为准；
-- 在 editor-workspace-runtime.md 的 M4 之前，正式 Editor 保持 Disabled。
+- 正式 Editor 保持 MultiViewport Disabled，直到布局模型与系统窗口生命周期都按新架构闭合。
 
 ## 职责
 

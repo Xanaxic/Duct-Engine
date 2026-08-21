@@ -6,7 +6,7 @@ status: v1
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation]
+depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera]
 standards:
   layer-discipline: implements
   result-error-handling: implements

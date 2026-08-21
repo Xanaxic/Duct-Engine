@@ -1525,7 +1525,8 @@
         "imgui-backend",
         "ui-theme",
         "ui-runtime",
-        "startup-presentation"
+        "startup-presentation",
+        "camera"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1580,10 +1581,10 @@
       "depends_on_planned": [],
       "peer_of": [],
       "standards": {
-        "layer-discipline": "implements",
-        "result-error-handling": "implements",
-        "stable-guid-identity": "implements",
-        "versioned-persistent-format": "implements",
+        "layer-discipline": "n/a",
+        "result-error-handling": "n/a",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
         "components-pure-data": "n/a"
       }
     },
@@ -1591,7 +1592,7 @@
       "id": "editor-workspace-runtime",
       "layer": 12,
       "title": "Editor Workspace Runtime",
-      "status": "v0",
+      "status": "planned",
       "cmake_targets": [],
       "doc": "04-editor/editor-workspace-runtime.md",
       "depends_on": [
@@ -1599,16 +1600,17 @@
         "editor-framework",
         "editor-widgets",
         "dgui",
-        "ui-runtime",
+        "ui-runtime"
+      ],
+      "depends_on_planned": [
         "editor-window-hosts"
       ],
-      "depends_on_planned": [],
       "peer_of": [],
       "standards": {
-        "layer-discipline": "implements",
-        "result-error-handling": "implements",
-        "stable-guid-identity": "implements",
-        "versioned-persistent-format": "implements",
+        "layer-discipline": "n/a",
+        "result-error-handling": "n/a",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
         "components-pure-data": "n/a"
       }
     },
@@ -3040,6 +3042,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-app",
+      "to": "camera",
+      "kind": "depends_on"
+    },
+    {
       "from": "editor-project",
       "to": "core",
       "kind": "depends_on"
@@ -3117,7 +3124,7 @@
     {
       "from": "editor-workspace-runtime",
       "to": "editor-window-hosts",
-      "kind": "depends_on"
+      "kind": "depends_on_planned"
     },
     {
       "from": "localization",

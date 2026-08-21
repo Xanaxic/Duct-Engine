@@ -358,6 +358,7 @@ flowchart TB
   m_editor_app --> m_ui_theme
   m_editor_app --> m_ui_runtime
   m_editor_app --> m_startup_presentation
+  m_editor_app --> m_camera
   m_editor_project --> m_core
   m_editor_project --> m_serialization
   m_editor_project --> m_scene
@@ -373,7 +374,7 @@ flowchart TB
   m_editor_workspace_runtime --> m_editor_widgets
   m_editor_workspace_runtime --> m_dgui
   m_editor_workspace_runtime --> m_ui_runtime
-  m_editor_workspace_runtime --> m_editor_window_hosts
+  m_editor_workspace_runtime -. planned .-> m_editor_window_hosts
   m_localization --> m_resource
   m_localization --> m_runtime_ui
   m_networking --> m_core
@@ -528,7 +529,7 @@ flowchart TB
   click m_editor_project "05-infrastructure/editor-project.md" "Editor Project"
   class m_editor_window_hosts planned
   click m_editor_window_hosts "04-editor/editor-window-hosts.md" "Editor Window Hosts"
-  class m_editor_workspace_runtime v0
+  class m_editor_workspace_runtime planned
   click m_editor_workspace_runtime "04-editor/editor-workspace-runtime.md" "Editor Workspace Runtime"
   class m_localization planned
   click m_localization "05-infrastructure/27-localization.md" "Localization"
@@ -610,10 +611,10 @@ flowchart TB
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation |
+| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | editor-window-hosts | L12 | Editor Window Hosts | planned |  | [04-editor/editor-window-hosts.md](04-editor/editor-window-hosts.md) | core, platform, application, imgui-backend, dgui, ui-runtime |
-| editor-workspace-runtime | L12 | Editor Workspace Runtime | v0 |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, editor-framework, editor-widgets, dgui, ui-runtime, editor-window-hosts |
+| editor-workspace-runtime | L12 | Editor Workspace Runtime | planned |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, editor-framework, editor-widgets, dgui, ui-runtime |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |
 | replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |

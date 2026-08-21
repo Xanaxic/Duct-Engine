@@ -119,10 +119,10 @@ finalized intent commit`。
   `EditorGraphite`，禁止按旧 Editor/preview 截图重画；
 - 正式路径缺少 real service 时显式 disabled/error，不接 Preview fixture。
 
-详细合同见 `editor-workspace-runtime.md` 与 `editor-window-hosts.md`。首批 primary Scene workspace 已走
-`EditorWorkbench -> EditorProductSurface -> DguiDockRuntime -> pane-local surfaces -> finalized Commit`；
-multi-window/auxiliary host rollout 仍按 `editor-window-hosts.md` staged，默认 multi-viewport 明确关闭，
-不得把尚未接通的辅助窗口能力写成已完成事实。
+当前 Scene workspace 仍走
+`EditorWorkbench -> EditorProductSurface -> DguiDockRuntime -> pane-local surfaces -> finalized Commit`。
+目标布局见 `editor-workspace-runtime.md`；系统浮窗仍 planned，见 `editor-window-hosts.md`。默认
+multi-viewport 明确关闭，不得把尚未接通的辅助窗口能力写成已完成事实。
 
 ## 验证
 

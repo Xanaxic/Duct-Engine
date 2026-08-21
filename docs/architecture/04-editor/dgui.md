@@ -213,24 +213,13 @@ canonicalize，并以产品 semantic preset 的 persistent 声明为准，不能
 extraction/regroup 后目标 leaf identity、same-host split、canonical rematerialization、redock、
 cross-host reject 与 100/125/150% logical splitter floor；测试不得用直接改 semantic snapshot 代替用户操作。
 
-## 已批准的目标迁移合同
+## 与产品布局的边界
 
-本节是 `editor-workspace-runtime.md` 的 M1b 前置目标，不是当前公共 API：
+产品布局以 `editor-workspace-runtime.md` 为准。DGUI dock runtime 可以画 Tab、分割条和命中，也可以
+回报指针、拖动、焦点和几何；不能把 native tree 写成产品布局，也不能把 DockNode / ImGuiID / ini /
+blob 送进布局文件。
 
-```text
-accepted Duct product topology
-  -> immutable materialization plan
-  -> DGUI stage into disposable native/runtime mapping
-  -> replay/verify
-  -> publish mapping or discard
-```
-
-- 产品 topology 是唯一真值；DGUI 不再把 settled native tree 反写为 accepted Workspace topology；
-- DGUI 仍可返回 pointer、drag payload、focus、content geometry 和 readiness 等 typed observation；
-- future stage/replay/discard seam 必须先落地并验证，正式 Workspace 才能切换到 one-way materialization；
-- 切换前保留当前 capture/restore/blob，不能先删恢复能力；M1d schema cutover 成功后才停止写 blob；
-- Dear ImGui DockNode、ImGuiID、ini/blob 始终是可丢弃 runtime 投影，不进入新产品 schema；
-- `StageMaterializationPlan` 等名称只是目标概念，当前 DGUI 没有这些 API。
+当前正式路径仍在消费 Region Host 与 capture/restore。替换产品布局时整段改掉，不保留 blob 双读。
 
 因此，“当前 native capture 是事实源”与“目标产品 topology 是 SSOT”是明确的迁移前后关系，不是两套
 合同同时生效。
