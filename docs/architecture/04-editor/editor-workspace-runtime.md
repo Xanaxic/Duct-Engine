@@ -63,6 +63,58 @@ DGUI primitives / Pane Providers
   draw only; no product topology ownership
 ```
 
+## 1.1 总图与数据流
+
+```text
+                     ┌────────────────────┐
+                     │ Frozen Pane Registry│
+                     │ Pane 定义，只读     │
+                     └─────────┬──────────┘
+                               │ 查，不灌
+                               ▼
+┌──────────────┐     ┌────────────────────┐     ┌──────────────┐
+│ typed Intent │────▶│ Workspace Session  │────▶│ Persistence  │
+│ 来自 Dock View│     │ 唯一布局状态        │     │ 只存产品状态 │
+└──────────────┘     └─────────┬──────────┘     └──────────────┘
+                               │
+                 ┌─────────────┴─────────────┐
+                 ▼                           ▼
+       ┌─────────────────┐         ┌─────────────────┐
+       │ Scene Dock Policy│         │ Geometry Solver │
+       │ 判断是否合法     │         │ 计算真实矩形     │
+       └─────────────────┘         └────────┬────────┘
+                                            │
+                                            ▼
+                                   ┌─────────────────┐
+                                   │ DGUI Dock View  │
+                                   │ 只绘制，不拥有树│
+                                   └────────┬────────┘
+                                            │ Intent
+                                            └──────────▶ Session
+```
+
+Registry 不是每帧灌进 Session 的上游，而是旁边的说明书。Policy、Solver、默认布局构造、读盘对 StableKey，都来查它。
+
+Policy 和 Solver 是 Session **内部**调用的纯函数，不是 DGUI 的上一层。两条实际路径：
+
+```text
+绘制
+  Session.snapshot + Solver.矩形
+    -> DGUI Dock View 只画、命中
+    -> 吐 typed Intent
+
+提交
+  Intent -> Session
+    -> 改候选树 -> Policy -> Solver
+    -> 过了就换 Accepted；需要时 Persistence 写盘
+```
+
+DGUI 吃已经算完的矩形，不吃 Policy 的判定结果。用户输入不绕过画面直达 Session。
+
+Persistence 保存产品状态：二叉树、Tab/比例、Tool Station、隐藏恢复、浮窗产品矩形。不保存 DGUI / native / Region。Tool Station 在 Session 里，不在普通 Pane 树里。
+
+`EditorWorkbench` 拥有 Frozen Registry 和 Session；`EditorProductSurface` 只编排帧。二者是装配，不必画进总图。
+
 ## 2. 唯一所有权
 
 | 事实 | 唯一 Owner |

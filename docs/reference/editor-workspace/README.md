@@ -13,3 +13,5 @@
 Immediate Dock View 重建。
 
 产品交互细节继续以 `docs/plans/editor-workspace-product-logic-plan.md` 为准；该图裁决实现架构和所有权。
+数据流（Registry / Session / Policy / Geometry / Dock View）以
+`docs/architecture/04-editor/editor-workspace-runtime.md` §1.1 的总图为准。

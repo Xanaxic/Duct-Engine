@@ -33,6 +33,9 @@ startup modules
 正式 Editor 不经过 `EditorSceneWorkspaceDocking`、`EditorPaneRuntime`、`EditorWorkspaceRuntime` 或
 `DguiDockRuntime`。
 
+数据流总图以 `editor-workspace-runtime.md` §1.1 为准：Registry 只读可查；Session 独占可变布局；
+Policy / Geometry 是 Session 内部纯函数；DGUI Dock View 只绘制并回传 Intent。
+
 ## 2. 永久红线
 
 - 一个 Session 是唯一可变布局 owner。
