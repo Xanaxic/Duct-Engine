@@ -4,12 +4,12 @@
 #include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
 #include "editor-app/app/product/editor_domain_session.h"
-#include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_hierarchy_projector.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
+#include "editor-app/app/product/projection/editor_pane_service_projector.h"
 #include "editor-app/app/product/projection/editor_scene_controls_projector.h"
 #include "editor-app/app/product/projection/editor_scene_projector.h"
 #include "editor-app/app/workspace/editor_scene_workspace_docking.h"
@@ -50,10 +50,9 @@ struct EditorSceneWorkspaceCompositionDesc {
     app::EngineContext* engine = nullptr;
     EditorDomainSession* domain = nullptr;
     dgui::DguiFrame* frame = nullptr;
-    EditorProductFrameView productFrame{};
     const EditorProductResolvedStyle* resolvedStyle = nullptr;
     const EditorProductTypography* typography = nullptr;
-    const FrozenEditorPaneRegistry* paneRegistry = nullptr;
+    const EditorPaneServiceProjection* services = nullptr;
     EditorSceneWorkspaceDocking* docking = nullptr;
     EditorSceneProjection* scene = nullptr;
     EditorHierarchyProjection* hierarchy = nullptr;

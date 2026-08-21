@@ -85,37 +85,40 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return first.has_value() ? first : FirstPaneInSubtree(topology, split.secondChild);
 }
 
-[[nodiscard]] auto ValidateState(const FrozenEditorPaneRegistry& registry,
+[[nodiscard]] auto ValidateState(const EditorPaneCatalog& catalog,
                                  const EditorPaneRuntimeState& state) -> Result<void> {
     if (state.panes.empty()) {
         return InvalidData<void>("Editor pane runtime requires at least one pane instance");
     }
     std::unordered_set<EditorPaneInstanceId> paneIds;
     std::unordered_set<dgui::DguiDockPaneId> dockPaneIds;
-    std::set<std::tuple<EditorWorkspaceInstanceId, std::string>> singletonInstances;
+    std::set<std::tuple<EditorWorkspaceInstanceId, EditorPaneKind>> singletonInstances;
     std::unordered_map<dgui::DguiDockHostId, EditorWindowHostId> dockWindows;
     for (const auto& pane : state.panes) {
-        auto contract = ResolveEditorPaneLayoutContract(registry, pane.stableKey);
-        if (contract.IsErr()) {
-            return Result<void>::Err(std::move(contract).TakeError());
+        auto definition = catalog.Definition(pane.kind);
+        auto supported = catalog.SupportsWorkspace(pane.kind, pane.workspaceKind);
+        if (definition.IsErr()) {
+            return Result<void>::Err(std::move(definition).TakeError());
         }
-        const bool supported = contract.Unwrap().defaultPlacement.workspace == pane.workspaceKind;
+        if (supported.IsErr()) {
+            return Result<void>::Err(std::move(supported).TakeError());
+        }
         const bool hasWindow = pane.windowHost.has_value() && pane.windowHost->IsValid();
         const bool hasDock = pane.dockHost.has_value() && pane.dockHost->IsValid();
-        if (!pane.id.IsValid() || pane.stableKey.Empty() || !pane.workspace.IsValid() ||
-            !pane.dockPane.IsValid() || !supported || !paneIds.insert(pane.id).second ||
+        if (!pane.id.IsValid() || !pane.workspace.IsValid() || !pane.dockPane.IsValid() ||
+            !supported.Unwrap() || !paneIds.insert(pane.id).second ||
             !dockPaneIds.insert(pane.dockPane).second || hasWindow != hasDock ||
             pane.open != hasWindow ||
             (pane.returnAnchor.has_value() &&
              (!IsValidEditorDockReturnAnchor(*pane.returnAnchor) ||
-              pane.returnAnchor->region != contract.Unwrap().region))) {
+              pane.returnAnchor->region != definition.Unwrap().get().region))) {
             return InvalidData<void>(
                 "Editor pane instances require unique IDs and consistent open ownership");
         }
-        if (contract.Unwrap().multiplicity == EditorPaneMultiplicity::SinglePerWorkspace &&
-            !singletonInstances.emplace(pane.workspace, pane.stableKey.Value()).second) {
+        if (definition.Unwrap().get().multiplicity == EditorPaneMultiplicity::SinglePerWorkspace &&
+            !singletonInstances.emplace(pane.workspace, pane.kind).second) {
             return InvalidData<void>(
-                "A single-per-workspace pane key cannot have duplicate instances");
+                "A single-per-workspace pane kind cannot have duplicate instances");
         }
         if (pane.open) {
             const auto [found, inserted] = dockWindows.emplace(*pane.dockHost, *pane.windowHost);
@@ -253,13 +256,14 @@ auto IsValidEditorDockReturnAnchor(const EditorDockReturnAnchor& anchor) noexcep
              anchor.sibling.has_value()));
 }
 
-auto EditorPaneRuntime::Create(const FrozenEditorPaneRegistry& registry,
-                               EditorPaneRuntimeState initialState) -> Result<EditorPaneRuntime> {
-    auto valid = ValidateState(registry, initialState);
+auto EditorPaneRuntime::Create(EditorPaneCatalog catalog, EditorPaneRuntimeState initialState)
+    -> Result<EditorPaneRuntime> {
+    auto valid = ValidateState(catalog, initialState);
     if (valid.IsErr()) {
         return Result<EditorPaneRuntime>::Err(std::move(valid).TakeError());
     }
-    return Result<EditorPaneRuntime>::Ok(EditorPaneRuntime(&registry, std::move(initialState)));
+    return Result<EditorPaneRuntime>::Ok(
+        EditorPaneRuntime(std::move(catalog), std::move(initialState)));
 }
 
 auto EditorPaneRuntime::RecordStableDockCommit(EditorPaneInstanceId pane,
@@ -272,9 +276,8 @@ auto EditorPaneRuntime::RecordStableDockCommit(EditorPaneInstanceId pane,
     if (instance == nullptr) {
         return InvalidData<void>("Stable dock commit references an unknown pane instance");
     }
-    DUCT_TRY_ASSIGN(auto contract,
-                    ResolveEditorPaneLayoutContract(*registry_, instance->stableKey));
-    auto anchor = CaptureAnchor(state_, *instance, contract.region, topology);
+    DUCT_TRY_ASSIGN(auto definition, catalog_.Definition(instance->kind));
+    auto anchor = CaptureAnchor(state_, *instance, definition.get().region, topology);
     if (anchor.IsErr()) {
         return Result<void>::Err(std::move(anchor).TakeError());
     }
@@ -296,21 +299,20 @@ auto EditorPaneRuntime::ResolveReturnAnchor(
         return InvalidData<EditorPaneReturnResolution>(
             "Pane return requires a known pane and valid target workspace");
     }
-    auto contract = ResolveEditorPaneLayoutContract(*registry_, instance->stableKey);
-    if (contract.IsErr()) {
-        return Result<EditorPaneReturnResolution>::Err(std::move(contract).TakeError());
+    auto definition = catalog_.Definition(instance->kind);
+    auto placement = catalog_.Placement(instance->kind, targetWorkspaceKind);
+    if (definition.IsErr()) {
+        return Result<EditorPaneReturnResolution>::Err(std::move(definition).TakeError());
     }
-    if (contract.Unwrap().defaultPlacement.workspace != targetWorkspaceKind &&
-        !IsEditorSceneViewportStableKey(instance->stableKey)) {
-        return InvalidData<EditorPaneReturnResolution>(
-            "Editor pane is not compatible with the requested workspace");
+    if (placement.IsErr()) {
+        return Result<EditorPaneReturnResolution>::Err(std::move(placement).TakeError());
     }
     EditorPaneRecoveryReason reason = EditorPaneRecoveryReason::MissingReturnAnchor;
-    if (contract.Unwrap().returnAnchorPolicy ==
+    if (definition.Unwrap().get().returnAnchorPolicy ==
             EditorPaneReturnAnchorPolicy::PreviousDockOrPreset &&
         instance->returnAnchor.has_value()) {
         switch (ClassifyReturnAnchor(state_, *instance->returnAnchor, targetWorkspace,
-                                     contract.Unwrap().region, currentTopology)) {
+                                     definition.Unwrap().get().region, currentTopology)) {
         case ReturnAnchorAvailability::Available:
             return Result<EditorPaneReturnResolution>::Ok({.anchor = *instance->returnAnchor});
         case ReturnAnchorAvailability::TemporarilyUnavailable:
@@ -323,11 +325,11 @@ auto EditorPaneRuntime::ResolveReturnAnchor(
     }
     return Result<EditorPaneReturnResolution>::Ok({
         .anchor = {.workspace = targetWorkspace,
-                   .region = contract.Unwrap().region,
+                   .region = definition.Unwrap().get().region,
                    .splitDirection = EditorDockSplitDirection::None,
                    .placement = EditorDockPlacementRelative::Tab,
                    .splitRatio = 0.5F,
-                   .tabIndex = contract.Unwrap().defaultPlacement.tabIndex},
+                   .tabIndex = placement.Unwrap().tabIndex},
         .usedPreset = true,
         .recoveryReason = reason,
     });
@@ -345,11 +347,11 @@ auto EditorPaneRuntime::ClosePane(EditorPaneInstanceId pane, EditorWindowHostKin
         return InvalidData<EditorPaneRuntimeMutation>(
             "Pane close requires an open pane in the supplied dock host");
     }
-    auto contract = ResolveEditorPaneLayoutContract(*registry_, instance->stableKey);
-    if (contract.IsErr()) {
-        return Result<EditorPaneRuntimeMutation>::Err(std::move(contract).TakeError());
+    auto definition = catalog_.Definition(instance->kind);
+    if (definition.IsErr()) {
+        return Result<EditorPaneRuntimeMutation>::Err(std::move(definition).TakeError());
     }
-    if (!contract.Unwrap().canClose) {
+    if (!definition.Unwrap().get().canClose) {
         return InvalidData<EditorPaneRuntimeMutation>("Pane definition does not allow close");
     }
     EditorDockReturnAnchor anchor;
@@ -362,7 +364,8 @@ auto EditorPaneRuntime::ClosePane(EditorPaneInstanceId pane, EditorWindowHostKin
         }
         anchor = *instance->returnAnchor;
     } else {
-        auto captured = CaptureAnchor(state_, *instance, contract.Unwrap().region, topology);
+        auto captured =
+            CaptureAnchor(state_, *instance, definition.Unwrap().get().region, topology);
         if (captured.IsErr()) {
             return Result<EditorPaneRuntimeMutation>::Err(std::move(captured).TakeError());
         }
@@ -425,18 +428,18 @@ auto EditorPaneRuntime::PrepareRawFloatingNormalization(
         return Result<EditorPaneRuntimeMutation>::Err(std::move(validSource).TakeError());
     }
     auto* pane = FindPane(state_, request.pane);
-    auto contract =
-        pane != nullptr
-            ? ResolveEditorPaneLayoutContract(*registry_, pane->stableKey)
-            : InvalidData<EditorPaneLayoutContract>("Raw-floating normalization pane is unknown");
+    auto definition = pane != nullptr
+                          ? catalog_.Definition(pane->kind)
+                          : InvalidData<std::reference_wrapper<const EditorPaneDefinition>>(
+                                "Raw-floating normalization pane is unknown");
     const auto* observed =
         pane != nullptr ? FindDockPane(request.sourceTopology, pane->dockPane) : nullptr;
     const bool targetInUse = std::ranges::any_of(state_.panes, [&](const auto& candidate) {
         return candidate.open && (candidate.windowHost == request.targetWindowHost ||
                                   candidate.dockHost == request.targetDockHost);
     });
-    if (pane == nullptr || contract.IsErr() || !pane->open ||
-        pane->dockHost != request.sourceTopology.host || !contract.Unwrap().canFloat ||
+    if (pane == nullptr || definition.IsErr() || !pane->open ||
+        pane->dockHost != request.sourceTopology.host || !definition.Unwrap().get().canFloat ||
         observed == nullptr || observed->docked || !observed->rawFloating ||
         !request.targetWindowHost.IsValid() || !request.targetDockHost.IsValid() ||
         !request.targetRoot.IsValid() || request.targetDockHost == request.sourceTopology.host ||

@@ -2,7 +2,6 @@
 
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
-#include "editor-app/app/workspace/editor_pane_registry.h"
 #include "editor-app/app/workspace/editor_workspace_persistence.h"
 
 #include "engine/core/error/result.h"
@@ -36,7 +35,6 @@ class EditorDomainSession;
 class EditorSettingsSession;
 
 struct EditorProductSurfaceCreateDesc {
-    FrozenEditorPaneRegistry paneRegistry;
     const config::Project* project = nullptr;
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
@@ -69,7 +67,7 @@ struct EditorProductSurfaceCommitDesc {
 // the UI backend has finalized the frame.
 class EditorProductSurface final {
   public:
-    [[nodiscard]] static auto Create(EditorProductSurfaceCreateDesc desc)
+    [[nodiscard]] static auto Create(const EditorProductSurfaceCreateDesc& desc)
         -> Result<EditorProductSurface>;
 
     EditorProductSurface(const EditorProductSurface&) = delete;
@@ -89,7 +87,6 @@ class EditorProductSurface final {
     [[nodiscard]] auto CaptureLayout() const -> Result<EditorWorkspaceLayoutBundle>;
     [[nodiscard]] auto RestoreLayout(const EditorWorkspaceLayoutBundle& bundle) -> Result<void>;
     [[nodiscard]] auto SaveLayout(const std::filesystem::path& path) const -> Result<void>;
-    [[nodiscard]] auto PaneRegistry() const -> const FrozenEditorPaneRegistry&;
 
   private:
     struct Impl;

@@ -1,6 +1,4 @@
-#include "editor-app/app/workspace/editor_pane_identity.h"
 #include "editor-app/app/workspace/editor_workspace_presets.h"
-#include "editor_formal_pane_registry_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -8,14 +6,12 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <string_view>
 #include <variant>
 #include <vector>
 
 namespace {
 
 using namespace duct::editor;
-using duct::editor::test_support::SharedFormalFrozenEditorPaneRegistry;
 
 constexpr auto Workspace(std::uint64_t value) -> EditorWorkspaceInstanceId {
     return EditorWorkspaceInstanceId{value};
@@ -37,30 +33,36 @@ constexpr auto DockPane(std::uint64_t value) -> duct::dgui::DguiDockPaneId {
     return duct::dgui::DguiDockPaneId{1000U + value};
 }
 
-auto MakePane(const FrozenEditorPaneRegistry& registry, std::uint64_t value, std::string_view key,
+auto MakePane(const EditorPaneCatalog& catalog, std::uint64_t value, EditorPaneKind kind,
               EditorWorkspaceKind workspaceKind) -> EditorPaneInstanceState {
-    auto contract = ResolveEditorPaneLayoutContract(registry, MakeEditorPaneStableKey(key));
-    EXPECT_TRUE(contract.IsOk()) << contract.GetError().Message();
+    auto definition = catalog.Definition(kind);
+    EXPECT_TRUE(definition.IsOk()) << definition.GetError().Message();
     return {
         .id = Pane(value),
-        .stableKey = MakeEditorPaneStableKey(key),
+        .kind = kind,
         .workspaceKind = workspaceKind,
         .workspace = Workspace(static_cast<std::uint64_t>(workspaceKind) + 1U),
         .dockPane = DockPane(value),
         .windowHost = Window(11),
-        .dockHost = DockHost(contract.Unwrap().region),
+        .dockHost = DockHost(definition.Unwrap().get().region),
         .open = true,
     };
 }
 
-auto ScenePanes(const FrozenEditorPaneRegistry& registry) -> std::vector<EditorPaneInstanceState> {
+auto BuiltInCatalog() -> EditorPaneCatalog {
+    auto catalog = EditorPaneCatalog::CreateBuiltIn();
+    EXPECT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    return std::move(catalog).Unwrap();
+}
+
+auto ScenePanes(const EditorPaneCatalog& catalog) -> std::vector<EditorPaneInstanceState> {
     return {
-        MakePane(registry, 1, kEditorSceneViewportStableKey, EditorWorkspaceKind::Scene),
-        MakePane(registry, 2, kEditorHierarchyStableKey, EditorWorkspaceKind::Scene),
-        MakePane(registry, 3, kEditorInspectorStableKey, EditorWorkspaceKind::Scene),
-        MakePane(registry, 4, kEditorAssetBrowserStableKey, EditorWorkspaceKind::Scene),
-        MakePane(registry, 5, kEditorConsoleStableKey, EditorWorkspaceKind::Scene),
-        MakePane(registry, 6, kEditorOutputLogStableKey, EditorWorkspaceKind::Scene),
+        MakePane(catalog, 1, EditorPaneKind::SceneViewport, EditorWorkspaceKind::Scene),
+        MakePane(catalog, 2, EditorPaneKind::Hierarchy, EditorWorkspaceKind::Scene),
+        MakePane(catalog, 3, EditorPaneKind::Inspector, EditorWorkspaceKind::Scene),
+        MakePane(catalog, 4, EditorPaneKind::AssetBrowser, EditorWorkspaceKind::Scene),
+        MakePane(catalog, 5, EditorPaneKind::Console, EditorWorkspaceKind::Scene),
+        MakePane(catalog, 6, EditorPaneKind::OutputLog, EditorWorkspaceKind::Scene),
     };
 }
 
@@ -82,17 +84,17 @@ const auto* Split(const duct::dgui::DguiDockTopologySnapshot& topology,
     return node == nullptr ? nullptr : std::get_if<duct::dgui::DguiDockSplitNode>(&node->content);
 }
 
-auto Build(const FrozenEditorPaneRegistry& registry, EditorWorkspaceKind workspace,
-           EditorDockRegion region, std::span<const EditorPaneInstanceState> panes)
+auto Build(const EditorPaneCatalog& catalog, EditorWorkspaceKind workspace, EditorDockRegion region,
+           std::span<const EditorPaneInstanceState> panes)
     -> duct::Result<duct::dgui::DguiDockTopologySnapshot> {
-    return BuildEditorWorkspaceRegionPreset(registry, {.workspaceKind = workspace,
-                                                       .region = region,
-                                                       .dockHost = DockHost(region),
-                                                       .panes = panes});
+    return BuildEditorWorkspaceRegionPreset(catalog, {.workspaceKind = workspace,
+                                                      .region = region,
+                                                      .dockHost = DockHost(region),
+                                                      .panes = panes});
 }
 
 TEST(EditorWorkspacePresets, SceneUsesThreeIndependentRegionHosts) {
-    const auto& catalog = SharedFormalFrozenEditorPaneRegistry();
+    auto catalog = BuiltInCatalog();
     const auto panes = ScenePanes(catalog);
 
     auto documents = Build(catalog, EditorWorkspaceKind::Scene, EditorDockRegion::Documents, panes);
@@ -126,7 +128,7 @@ TEST(EditorWorkspacePresets, SceneUsesThreeIndependentRegionHosts) {
 }
 
 TEST(EditorWorkspacePresets, ClosedPaneIsExcludedWithoutInvalidatingItsRegionPreset) {
-    const auto& catalog = SharedFormalFrozenEditorPaneRegistry();
+    auto catalog = BuiltInCatalog();
     auto panes = ScenePanes(catalog);
     panes[1].open = false;
     panes[1].windowHost.reset();
@@ -141,17 +143,71 @@ TEST(EditorWorkspacePresets, ClosedPaneIsExcludedWithoutInvalidatingItsRegionPre
     EXPECT_EQ(panels.Unwrap().panes.size(), 1U);
 }
 
-TEST(EditorWorkspacePresets, PlannedWorkspacesAreNotRegisteredOrdinaryPanes) {
-    const auto& registry = SharedFormalFrozenEditorPaneRegistry();
-    for (const auto key : {"materials.graph", "animation.timeline", "profiler.frame_graph"}) {
-        auto resolved = registry.Resolve(MakeEditorPaneStableKey(key));
-        ASSERT_TRUE(resolved.IsErr());
-        EXPECT_EQ(resolved.GetError().Code(), duct::ErrorCode::InvalidData);
+struct WorkspaceCase {
+    EditorWorkspaceKind workspace;
+    std::array<EditorPaneKind, 5> panes;
+    std::size_t paneCount;
+    duct::dgui::DguiDockSemanticNodeId documentsRoot;
+    duct::dgui::DguiDockSemanticNodeId panelsRoot;
+    duct::dgui::DguiDockSemanticNodeId utilitiesRoot;
+};
+
+TEST(EditorWorkspacePresets, EveryFormalWorkspaceUsesRegionLocalTrees) {
+    auto catalog = BuiltInCatalog();
+    const std::array cases{
+        WorkspaceCase{.workspace = EditorWorkspaceKind::Materials,
+                      .panes = {EditorPaneKind::MaterialGraph, EditorPaneKind::MaterialPreview,
+                                EditorPaneKind::MaterialParameters,
+                                EditorPaneKind::MaterialNodeInspector,
+                                EditorPaneKind::MaterialAssetPicker},
+                      .paneCount = 5,
+                      .documentsRoot = materials_preset_nodes::Documents,
+                      .panelsRoot = materials_preset_nodes::Panels,
+                      .utilitiesRoot = materials_preset_nodes::Utilities},
+        WorkspaceCase{.workspace = EditorWorkspaceKind::Animation,
+                      .panes = {EditorPaneKind::RigPreview, EditorPaneKind::TrackList,
+                                EditorPaneKind::Timeline, EditorPaneKind::CurveEditor,
+                                EditorPaneKind::KeyInspector},
+                      .paneCount = 5,
+                      .documentsRoot = animation_preset_nodes::Documents,
+                      .panelsRoot = animation_preset_nodes::Panels,
+                      .utilitiesRoot = animation_preset_nodes::Utilities},
+        WorkspaceCase{.workspace = EditorWorkspaceKind::Profiler,
+                      .panes = {EditorPaneKind::FrameGraph, EditorPaneKind::ThreadTimeline,
+                                EditorPaneKind::Hotspots, EditorPaneKind::FrameInspector,
+                                EditorPaneKind::FrameInspector},
+                      .paneCount = 4,
+                      .documentsRoot = profiler_preset_nodes::Documents,
+                      .panelsRoot = profiler_preset_nodes::Panels,
+                      .utilitiesRoot = profiler_preset_nodes::Utilities},
+    };
+
+    std::uint64_t nextId = 20;
+    for (const auto& item : cases) {
+        std::vector<EditorPaneInstanceState> panes;
+        for (std::size_t index = 0; index < item.paneCount; ++index) {
+            panes.push_back(MakePane(catalog, nextId++, item.panes[index], item.workspace));
+        }
+        auto documents = Build(catalog, item.workspace, EditorDockRegion::Documents, panes);
+        auto panels = Build(catalog, item.workspace, EditorDockRegion::Panels, panes);
+        auto utilities = Build(catalog, item.workspace, EditorDockRegion::Utilities, panes);
+        ASSERT_TRUE(documents.IsOk()) << documents.GetError().Message();
+        ASSERT_TRUE(panels.IsOk()) << panels.GetError().Message();
+        ASSERT_TRUE(utilities.IsOk()) << utilities.GetError().Message();
+        EXPECT_EQ(documents.Unwrap().root, item.documentsRoot);
+        EXPECT_EQ(panels.Unwrap().root, item.panelsRoot);
+        EXPECT_EQ(utilities.Unwrap().root, item.utilitiesRoot);
+        EXPECT_EQ(documents.Unwrap().host, DockHost(EditorDockRegion::Documents));
+        EXPECT_EQ(panels.Unwrap().host, DockHost(EditorDockRegion::Panels));
+        EXPECT_EQ(utilities.Unwrap().host, DockHost(EditorDockRegion::Utilities));
+        EXPECT_EQ(documents.Unwrap().panes.size() + panels.Unwrap().panes.size() +
+                      utilities.Unwrap().panes.size(),
+                  item.paneCount);
     }
 }
 
 TEST(EditorWorkspacePresets, RejectsInvalidRegionAndWrongRegionHostOwnership) {
-    const auto& catalog = SharedFormalFrozenEditorPaneRegistry();
+    auto catalog = BuiltInCatalog();
     auto panes = ScenePanes(catalog);
     auto invalidRegion = BuildEditorWorkspaceRegionPreset(
         catalog, {.workspaceKind = EditorWorkspaceKind::Scene,

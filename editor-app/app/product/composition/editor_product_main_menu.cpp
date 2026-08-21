@@ -66,23 +66,20 @@ auto ProjectEditorProductMainMenu(
     }
 
     model.workspace.emplace();
-    for (const auto& entry : docking.PaneRegistry().Entries()) {
-        const auto& definition = entry.descriptor;
+    for (const auto& definition : docking.Catalog().Definitions()) {
         if (definition.multiplicity != EditorPaneMultiplicity::SinglePerWorkspace ||
-            (definition.defaultPlacement.region != EditorDockRegion::Panels &&
-             definition.defaultPlacement.region != EditorDockRegion::Utilities)) {
+            (definition.region != EditorDockRegion::Panels &&
+             definition.region != EditorDockRegion::Utilities)) {
             continue;
         }
         const auto found = std::ranges::find_if(docking.PaneState().panes, [&](const auto& pane) {
-            return pane.workspace == *document.activeWorkspace &&
-                   pane.stableKey == definition.stableKey;
+            return pane.workspace == *document.activeWorkspace && pane.kind == definition.kind;
         });
         if (found == docking.PaneState().panes.end()) {
             continue;
         }
-        auto& group = definition.defaultPlacement.region == EditorDockRegion::Panels
-                          ? model.workspace->panels
-                          : model.workspace->utilities;
+        auto& group = definition.region == EditorDockRegion::Panels ? model.workspace->panels
+                                                                    : model.workspace->utilities;
         group.push_back({.pane = found->id, .title = definition.title, .open = found->open});
     }
     return Result<EditorProductMainMenuModel>::Ok(std::move(model));

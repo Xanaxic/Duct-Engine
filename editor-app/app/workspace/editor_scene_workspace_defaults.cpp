@@ -1,6 +1,5 @@
 #include "editor_scene_workspace_defaults.h"
 
-#include "editor_pane_identity.h"
 #include "engine/core/error/result_macros.h"
 
 #include <array>
@@ -20,18 +19,18 @@ constexpr dgui::DguiDockHostId kScenePanelsHost{102};
 constexpr dgui::DguiDockHostId kSceneUtilitiesHost{103};
 
 struct DefaultPane {
-    std::string_view stableKey{};
+    EditorPaneKind kind = EditorPaneKind::SceneViewport;
     bool open = true;
     bool active = false;
 };
 
 constexpr std::array kDefaultPanes{
-    DefaultPane{.stableKey = kEditorSceneViewportStableKey, .open = true, .active = true},
-    DefaultPane{.stableKey = kEditorHierarchyStableKey},
-    DefaultPane{.stableKey = kEditorInspectorStableKey},
-    DefaultPane{.stableKey = kEditorAssetBrowserStableKey},
-    DefaultPane{.stableKey = kEditorConsoleStableKey},
-    DefaultPane{.stableKey = kEditorOutputLogStableKey},
+    DefaultPane{.kind = EditorPaneKind::SceneViewport, .open = true, .active = true},
+    DefaultPane{.kind = EditorPaneKind::Hierarchy},
+    DefaultPane{.kind = EditorPaneKind::Inspector},
+    DefaultPane{.kind = EditorPaneKind::AssetBrowser},
+    DefaultPane{.kind = EditorPaneKind::Console},
+    DefaultPane{.kind = EditorPaneKind::OutputLog},
 };
 
 [[nodiscard]] constexpr auto RegionHost(EditorDockRegion region) noexcept -> dgui::DguiDockHostId {
@@ -48,8 +47,8 @@ constexpr std::array kDefaultPanes{
 
 } // namespace
 
-auto BuildDefaultEditorSceneWorkspaceDocument(const FrozenEditorPaneRegistry& registry)
-    -> Result<EditorWorkspaceLayoutDocument> {
+auto BuildDefaultEditorSceneWorkspaceDocument() -> Result<EditorWorkspaceLayoutDocument> {
+    DUCT_TRY_ASSIGN(auto catalog, EditorPaneCatalog::CreateBuiltIn());
     EditorWorkspaceLayoutDocument document;
     document.hosts.push_back({.id = kPrimaryWindowHost,
                               .kind = EditorWindowHostKind::PrimaryEditor,
@@ -78,13 +77,12 @@ auto BuildDefaultEditorSceneWorkspaceDocument(const FrozenEditorPaneRegistry& re
     });
     std::uint64_t id = 1;
     for (const auto& pane : kDefaultPanes) {
-        const auto stableKey = MakeEditorPaneStableKey(pane.stableKey);
-        DUCT_TRY_ASSIGN(auto contract, ResolveEditorPaneLayoutContract(registry, stableKey));
-        const auto host = RegionHost(contract.region);
+        DUCT_TRY_ASSIGN(auto definition, catalog.Definition(pane.kind));
+        const auto host = RegionHost(definition.get().region);
         document.panes.push_back({
-            .stableId = "workspace.scene." + std::string{pane.stableKey},
+            .stableId = "workspace.scene." + definition.get().stableName,
             .state = {.id = EditorPaneInstanceId{id},
-                      .stableKey = stableKey,
+                      .kind = pane.kind,
                       .workspaceKind = EditorWorkspaceKind::Scene,
                       .workspace = kSceneWorkspace,
                       .dockPane = dgui::DguiDockPaneId{id},

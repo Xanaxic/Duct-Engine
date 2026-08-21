@@ -33,8 +33,8 @@ struct EditorDockRegionMaterialization {
 class EditorSceneWorkspaceDocking final {
   public:
     [[nodiscard]] static auto
-    Create(EditorWorkspaceLayoutDocument document, const FrozenEditorPaneRegistry& paneRegistry,
-           std::optional<EditorPaneStableKey> preferredInitialUtilityPane = std::nullopt)
+    Create(EditorWorkspaceLayoutDocument document,
+           std::optional<EditorPaneKind> preferredInitialUtilityPane = std::nullopt)
         -> Result<EditorSceneWorkspaceDocking>;
 
     EditorSceneWorkspaceDocking(const EditorSceneWorkspaceDocking&) = delete;
@@ -45,7 +45,7 @@ class EditorSceneWorkspaceDocking final {
 
     [[nodiscard]] auto Document() const -> EditorWorkspaceLayoutDocument;
     [[nodiscard]] auto PaneState() const noexcept -> const EditorPaneRuntimeState&;
-    [[nodiscard]] auto Pane(const EditorPaneStableKey& stableKey) const
+    [[nodiscard]] auto Pane(EditorPaneKind kind) const
         -> Result<std::reference_wrapper<const EditorPaneInstanceState>>;
     [[nodiscard]] auto Panes(EditorDockRegion region) const
         -> Result<std::vector<std::reference_wrapper<const EditorPaneInstanceState>>>;
@@ -81,8 +81,8 @@ class EditorSceneWorkspaceDocking final {
     [[nodiscard]] auto Runtime() const noexcept -> const dgui::DguiDockRuntime& {
         return dockRuntime_;
     }
-    [[nodiscard]] auto PaneRegistry() const noexcept -> const FrozenEditorPaneRegistry& {
-        return paneRuntime_.PaneRegistry();
+    [[nodiscard]] auto Catalog() const noexcept -> const EditorPaneCatalog& {
+        return paneRuntime_.Catalog();
     }
 
   private:
@@ -100,7 +100,7 @@ class EditorSceneWorkspaceDocking final {
     EditorSceneWorkspaceDocking(EditorWorkspaceLayoutDocument document,
                                 EditorWorkspaceRuntime workspaceRuntime,
                                 EditorPaneRuntime paneRuntime, std::array<RegionState, 3> regions,
-                                std::optional<EditorPaneStableKey> preferredInitialUtilityPane)
+                                std::optional<EditorPaneKind> preferredInitialUtilityPane)
         : document_(std::move(document)), workspaceRuntime_(std::move(workspaceRuntime)),
           paneRuntime_(std::move(paneRuntime)), regions_(std::move(regions)),
           preferredInitialUtilityPane_(preferredInitialUtilityPane) {}
@@ -117,7 +117,7 @@ class EditorSceneWorkspaceDocking final {
     EditorPaneRuntime paneRuntime_;
     std::array<RegionState, 3> regions_{};
     dgui::DguiDockRuntime dockRuntime_{};
-    std::optional<EditorPaneStableKey> preferredInitialUtilityPane_{};
+    std::optional<EditorPaneKind> preferredInitialUtilityPane_{};
     std::optional<EditorPaneInstanceId> pendingPaneFocus_{};
 };
 

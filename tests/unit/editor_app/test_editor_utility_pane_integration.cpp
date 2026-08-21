@@ -5,17 +5,11 @@
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
 #include "editor-app/app/product/editor_product_surface.h"
-#include "editor-app/app/product/panes/editor_pane_context.h"
-#include "editor-app/app/product/panes/editor_scene_pane_providers.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
 #include "editor-app/app/product/projection/editor_pane_service_projector.h"
-#include "editor-app/app/workspace/editor_pane_identity.h"
-#include "editor-app/app/workspace/editor_pane_provider.h"
-#include "editor-app/app/workspace/editor_pane_registry.h"
 
 #include "tests/shared/temp_dir.h"
-#include "tests/unit/editor_app/editor_formal_pane_registry_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -28,8 +22,6 @@
 
 namespace duct::editor {
 namespace {
-
-using test_support::CreateFormalFrozenEditorPaneRegistry;
 
 void WriteFile(const std::filesystem::path& path, std::string_view contents) {
     std::ofstream stream(path, std::ios::binary | std::ios::trunc);
@@ -139,29 +131,25 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserVisualReviewOwnsOverflowAndScroll
 }
 
 TEST(EditorUtilityPaneIntegration, AssetBrowserVisualReviewDoesNotInjectIntoFormalPath) {
-    auto formal = EditorProductSurface::Create(
-        {.paneRegistry = std::move(CreateFormalFrozenEditorPaneRegistry()).Unwrap(),
-         .project = nullptr});
+    auto formal = EditorProductSurface::Create({.project = nullptr});
     ASSERT_TRUE(formal.IsOk()) << formal.GetError().Message();
     auto formalSurface = std::move(formal).Unwrap();
     auto formalInputs = formalSurface.PaneFrameInputs();
     ASSERT_TRUE(formalInputs.IsOk()) << formalInputs.GetError().Message();
     const auto formalAsset = std::ranges::find_if(formalInputs.Unwrap(), [](const auto& input) {
-        return input.stableKey.View() == kEditorAssetBrowserStableKey;
+        return input.kind == EditorPaneKind::AssetBrowser;
     });
     ASSERT_NE(formalAsset, formalInputs.Unwrap().end());
     EXPECT_EQ(formalAsset->availability, EditorProductPaneAvailability::Unavailable);
 
-    auto review = EditorProductSurface::Create(
-        {.paneRegistry = std::move(CreateFormalFrozenEditorPaneRegistry()).Unwrap(),
-         .project = nullptr,
-         .assetBrowserVisualReview = true});
+    auto review =
+        EditorProductSurface::Create({.project = nullptr, .assetBrowserVisualReview = true});
     ASSERT_TRUE(review.IsOk()) << review.GetError().Message();
     auto reviewSurface = std::move(review).Unwrap();
     auto reviewInputs = reviewSurface.PaneFrameInputs();
     ASSERT_TRUE(reviewInputs.IsOk()) << reviewInputs.GetError().Message();
     const auto reviewAsset = std::ranges::find_if(reviewInputs.Unwrap(), [](const auto& input) {
-        return input.stableKey.View() == kEditorAssetBrowserStableKey;
+        return input.kind == EditorPaneKind::AssetBrowser;
     });
     ASSERT_NE(reviewAsset, reviewInputs.Unwrap().end());
     EXPECT_EQ(reviewAsset->availability, EditorProductPaneAvailability::Ready);
@@ -215,28 +203,39 @@ TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPause
     EXPECT_EQ(state.clearedThroughSequence, 3U);
 }
 
-TEST(EditorUtilityPaneIntegration, PaneProvidersAreRealOrExplicitlyUnavailable) {
-    auto frozen = CreateFormalFrozenEditorPaneRegistry();
-    ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
-    const auto& registry = frozen.Unwrap();
-    EditorPaneAvailabilityContext readyContext{.assetBrowserReady = true, .outputLogReady = true};
-    auto assets = registry.Resolve(MakeEditorPaneStableKey(kEditorAssetBrowserStableKey))
-                      .Unwrap()
-                      .provider->Availability(readyContext);
-    auto output = registry.Resolve(MakeEditorPaneStableKey(kEditorOutputLogStableKey))
-                      .Unwrap()
-                      .provider->Availability(readyContext);
-    auto console = registry.Resolve(MakeEditorPaneStableKey(kEditorConsoleStableKey))
-                       .Unwrap()
-                       .provider->Availability(readyContext);
-    ASSERT_TRUE(assets.IsOk() && output.IsOk() && console.IsOk());
+TEST(EditorUtilityPaneIntegration, PaneServicesAreRealOrExplicitlyUnavailable) {
+    auto projected =
+        EditorPaneServiceProjection::Project({.assetBrowserReady = true, .outputLogReady = true});
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto projection = std::move(projected).Unwrap();
+
+    auto assets =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Scene, EditorPaneKind::AssetBrowser);
+    auto output =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Scene, EditorPaneKind::OutputLog);
+    auto console =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Scene, EditorPaneKind::Console);
+    auto materials = projection.SurfaceAvailability(EditorWorkspaceKind::Materials,
+                                                    EditorPaneKind::MaterialGraph);
+    auto animation =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Animation, EditorPaneKind::Timeline);
+    auto profiler =
+        projection.SurfaceAvailability(EditorWorkspaceKind::Profiler, EditorPaneKind::FrameGraph);
+    ASSERT_TRUE(assets.IsOk() && output.IsOk() && console.IsOk() && materials.IsOk() &&
+                animation.IsOk() && profiler.IsOk());
     EXPECT_EQ(assets.Unwrap().state, EditorSurfaceAvailabilityState::Ready);
     EXPECT_EQ(output.Unwrap().state, EditorSurfaceAvailabilityState::Ready);
     EXPECT_EQ(console.Unwrap().state, EditorSurfaceAvailabilityState::Unavailable);
     EXPECT_FALSE(console.Unwrap().reason.empty());
-    EXPECT_TRUE(registry.Resolve(MakeEditorPaneStableKey("materials.graph")).IsErr());
-    EXPECT_TRUE(registry.Resolve(MakeEditorPaneStableKey("animation.timeline")).IsErr());
-    EXPECT_TRUE(registry.Resolve(MakeEditorPaneStableKey("profiler.frame_graph")).IsErr());
+    EXPECT_EQ(materials.Unwrap().state, EditorSurfaceAvailabilityState::Unavailable);
+    EXPECT_EQ(animation.Unwrap().state, EditorSurfaceAvailabilityState::Unavailable);
+    EXPECT_EQ(profiler.Unwrap().state, EditorSurfaceAvailabilityState::Unavailable);
+
+    auto frame = projection.FrameInput(EditorUiKey{91}, EditorPaneInstanceId{92},
+                                       EditorWorkspaceKind::Scene, EditorPaneKind::Console);
+    ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
+    EXPECT_EQ(frame.Unwrap().availability, EditorProductPaneAvailability::Unavailable);
+    EXPECT_FALSE(frame.Unwrap().unavailableReason.empty());
 }
 
 TEST(EditorUtilityPaneIntegration, ConsoleVisualReviewOwnsFixtureInteractionsOnly) {

@@ -5,9 +5,7 @@
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
 #include "editor-app/app/product/editor_product_surface.h"
-#include "editor-app/app/product/panes/editor_scene_pane_providers.h"
 #include "editor-app/app/workbench/editor_workbench.h"
-#include "editor-app/app/workspace/editor_pane_identity.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/result_macros.h"
@@ -18,7 +16,6 @@
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
-#include "tests/unit/editor_app/editor_formal_pane_registry_test_support.h"
 #include <gtest/gtest.h>
 
 #include <array>
@@ -29,8 +26,6 @@
 
 namespace duct::editor {
 namespace {
-
-using test_support::CreateFormalFrozenEditorPaneRegistry;
 
 using ProductDrawFixture = dgui::test_support::NativeDockFixture;
 
@@ -71,7 +66,8 @@ struct ProductFrameEnvironment {
 };
 
 [[nodiscard]] auto TestScenePreview() noexcept -> render_runtime::RenderRuntimeInstance* {
-    // The workbench only checks this opaque owner for identity; the test never dereferences it.
+    // Workbench only validates this opaque frame owner in these product-UI tests; rendering is not
+    // exercised by EW-01A. This mirrors the non-dereferenced opaque owners used by rendering tests.
     return reinterpret_cast<render_runtime::RenderRuntimeInstance*>(
         static_cast<std::uintptr_t>(1U));
 }
@@ -228,12 +224,12 @@ TEST(EditorProductProjection, OwnsProjectedStringsAndArraysAcrossSourceMutation)
         EditorProductPaneFrameInput{
             .uiKey = EditorUiKey{101},
             .pane = EditorPaneInstanceId{201},
-            .stableKey = MakeEditorPaneStableKey(kEditorSceneViewportStableKey),
+            .kind = EditorPaneKind::SceneViewport,
         },
         EditorProductPaneFrameInput{
             .uiKey = EditorUiKey{102},
             .pane = EditorPaneInstanceId{202},
-            .stableKey = MakeEditorPaneStableKey("profiler.hotspots"),
+            .kind = EditorPaneKind::Hotspots,
             .availability = EditorProductPaneAvailability::Unavailable,
             .unavailableReason = unavailableReason,
         },
@@ -259,12 +255,12 @@ TEST(EditorProductProjection, RejectsDuplicateUiKeysAndPaneIds) {
         EditorProductPaneFrameInput{
             .uiKey = EditorUiKey{101},
             .pane = EditorPaneInstanceId{201},
-            .stableKey = MakeEditorPaneStableKey(kEditorSceneViewportStableKey),
+            .kind = EditorPaneKind::SceneViewport,
         },
         EditorProductPaneFrameInput{
             .uiKey = EditorUiKey{101},
             .pane = EditorPaneInstanceId{202},
-            .stableKey = MakeEditorPaneStableKey(kEditorInspectorStableKey),
+            .kind = EditorPaneKind::Inspector,
         },
     };
 
@@ -279,7 +275,7 @@ TEST(EditorProductProjection, RejectsInconsistentPaneAndViewportStates) {
         EditorProductPaneFrameInput{
             .uiKey = EditorUiKey{101},
             .pane = EditorPaneInstanceId{201},
-            .stableKey = MakeEditorPaneStableKey("profiler.hotspots"),
+            .kind = EditorPaneKind::Hotspots,
             .availability = EditorProductPaneAvailability::Unavailable,
         },
     };
@@ -301,8 +297,7 @@ TEST(EditorProductProjection, DomainSessionRejectsMissingRequiredEngineServices)
 }
 
 TEST_F(FormalProductFrameTest, SuccessfulDrawAbortKeepsAcceptedWorkspaceStable) {
-    auto created = EditorProductSurface::Create(
-        {.paneRegistry = std::move(CreateFormalFrozenEditorPaneRegistry()).Unwrap()});
+    auto created = EditorProductSurface::Create({});
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto surface = std::move(created).Unwrap();
 
@@ -349,9 +344,8 @@ TEST(EditorProductProjection, WorkbenchCaptureDelegatesToTheFormalWorkspaceOwner
     workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
 }
 
-TEST_F(FormalProductFrameTest, CommitCapturesAndReloadsFormalNativeV4Layout) {
-    auto created = EditorProductSurface::Create(
-        {.paneRegistry = std::move(CreateFormalFrozenEditorPaneRegistry()).Unwrap()});
+TEST_F(FormalProductFrameTest, CommitCapturesAndReloadsFormalNativeV3Layout) {
+    auto created = EditorProductSurface::Create({});
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto surface = std::move(created).Unwrap();
 
@@ -370,8 +364,7 @@ TEST_F(FormalProductFrameTest, CommitCapturesAndReloadsFormalNativeV4Layout) {
     ASSERT_TRUE(serialized.IsOk()) << serialized.GetError().Message();
     auto reloaded = DeserializeEditorWorkspaceLayout(serialized.Unwrap());
     ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetError().Message();
-    auto restoredCreated = EditorProductSurface::Create(
-        {.paneRegistry = std::move(CreateFormalFrozenEditorPaneRegistry()).Unwrap()});
+    auto restoredCreated = EditorProductSurface::Create({});
     ASSERT_TRUE(restoredCreated.IsOk()) << restoredCreated.GetError().Message();
     auto restored = std::move(restoredCreated).Unwrap();
     auto restoredLayout = restored.RestoreLayout(reloaded.Unwrap());

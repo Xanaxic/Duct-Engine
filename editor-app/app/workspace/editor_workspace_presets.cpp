@@ -28,24 +28,75 @@ struct PresetShape {
     float splitRatio = 0.5F;
 };
 
+[[nodiscard]] constexpr auto IsValid(EditorWorkspaceKind kind) noexcept -> bool {
+    return kind >= EditorWorkspaceKind::Scene && kind <= EditorWorkspaceKind::Profiler;
+}
+
 [[nodiscard]] auto Shape(EditorWorkspaceKind workspace, EditorDockRegion region)
     -> Result<PresetShape> {
     using enum EditorDockRegion;
-    if (!IsValidEditorWorkspaceKind(workspace)) {
-        return InvalidData<PresetShape>("Workspace preset kind is invalid");
+    using enum EditorWorkspaceKind;
+    switch (workspace) {
+    case Scene:
+        switch (region) {
+        case Documents:
+            return Result<PresetShape>::Ok({.root = scene_preset_nodes::Documents});
+        case Panels:
+            return Result<PresetShape>::Ok({.root = scene_preset_nodes::Panels,
+                                            .firstLeaf = scene_preset_nodes::Hierarchy,
+                                            .secondLeaf = scene_preset_nodes::Inspector,
+                                            .splitRatio = 0.42F});
+        case Utilities:
+            return Result<PresetShape>::Ok({.root = scene_preset_nodes::Utilities});
+        }
+        break;
+    case Materials:
+        switch (region) {
+        case Documents:
+            return Result<PresetShape>::Ok({.root = materials_preset_nodes::Documents});
+        case Panels:
+            return Result<PresetShape>::Ok({.root = materials_preset_nodes::Panels,
+                                            .firstLeaf = materials_preset_nodes::Parameters,
+                                            .secondLeaf = materials_preset_nodes::Inspector,
+                                            .splitRatio = 0.55F});
+        case Utilities:
+            return Result<PresetShape>::Ok({.root = materials_preset_nodes::Utilities});
+        }
+        break;
+    case Animation:
+        switch (region) {
+        case Documents:
+            return Result<PresetShape>::Ok({.root = animation_preset_nodes::Documents,
+                                            .firstLeaf = animation_preset_nodes::RigPreview,
+                                            .secondLeaf = animation_preset_nodes::TimelineDocuments,
+                                            .splitRatio = 0.42F});
+        case Panels:
+            return Result<PresetShape>::Ok({.root = animation_preset_nodes::Panels,
+                                            .firstLeaf = animation_preset_nodes::Tracks,
+                                            .secondLeaf = animation_preset_nodes::Inspector,
+                                            .splitRatio = 0.58F});
+        case Utilities:
+            return Result<PresetShape>::Ok({.root = animation_preset_nodes::Utilities});
+        }
+        break;
+    case Profiler:
+        switch (region) {
+        case Documents:
+            return Result<PresetShape>::Ok({.root = profiler_preset_nodes::Documents,
+                                            .firstLeaf = profiler_preset_nodes::FrameGraph,
+                                            .secondLeaf = profiler_preset_nodes::ThreadTimeline,
+                                            .splitRatio = 0.34F});
+        case Panels:
+            return Result<PresetShape>::Ok({.root = profiler_preset_nodes::Panels,
+                                            .firstLeaf = profiler_preset_nodes::Hotspots,
+                                            .secondLeaf = profiler_preset_nodes::Inspector,
+                                            .splitRatio = 0.62F});
+        case Utilities:
+            return Result<PresetShape>::Ok({.root = profiler_preset_nodes::Utilities});
+        }
+        break;
     }
-    switch (region) {
-    case Documents:
-        return Result<PresetShape>::Ok({.root = scene_preset_nodes::Documents});
-    case Panels:
-        return Result<PresetShape>::Ok({.root = scene_preset_nodes::Panels,
-                                        .firstLeaf = scene_preset_nodes::Hierarchy,
-                                        .secondLeaf = scene_preset_nodes::Inspector,
-                                        .splitRatio = 0.42F});
-    case Utilities:
-        return Result<PresetShape>::Ok({.root = scene_preset_nodes::Utilities});
-    }
-    return InvalidData<PresetShape>("Workspace preset region is invalid");
+    return InvalidData<PresetShape>("Workspace preset kind or region is invalid");
 }
 
 [[nodiscard]] auto Leaf(dgui::DguiDockSemanticNodeId id, std::vector<dgui::DguiDockPaneId> tabs,
@@ -72,11 +123,11 @@ struct OrderedPane {
 
 } // namespace
 
-auto BuildEditorWorkspaceRegionPreset(const FrozenEditorPaneRegistry& registry,
+auto BuildEditorWorkspaceRegionPreset(const EditorPaneCatalog& catalog,
                                       const EditorWorkspaceRegionPresetRequest& request)
     -> Result<dgui::DguiDockTopologySnapshot> {
-    if (!IsValidEditorWorkspaceKind(request.workspaceKind) ||
-        !IsValidEditorDockRegion(request.region) || !request.dockHost.IsValid()) {
+    if (!IsValid(request.workspaceKind) || !IsValidEditorDockRegion(request.region) ||
+        !request.dockHost.IsValid()) {
         return InvalidData<dgui::DguiDockTopologySnapshot>(
             "Workspace region preset requires a valid workspace, region, and host");
     }
@@ -88,8 +139,8 @@ auto BuildEditorWorkspaceRegionPreset(const FrozenEditorPaneRegistry& registry,
     std::optional<EditorWorkspaceInstanceId> workspace;
 
     for (const auto& pane : request.panes) {
-        DUCT_TRY_ASSIGN(auto contract, ResolveEditorPaneLayoutContract(registry, pane.stableKey));
-        const bool supports = contract.defaultPlacement.workspace == request.workspaceKind;
+        DUCT_TRY_ASSIGN(auto definition, catalog.Definition(pane.kind));
+        DUCT_TRY_ASSIGN(auto supports, catalog.SupportsWorkspace(pane.kind, request.workspaceKind));
         if (!pane.id.IsValid() || !pane.workspace.IsValid() || !pane.dockPane.IsValid() ||
             pane.workspaceKind != request.workspaceKind || !supports ||
             !paneIds.insert(pane.id).second || !dockPaneIds.insert(pane.dockPane).second ||
@@ -100,7 +151,7 @@ auto BuildEditorWorkspaceRegionPreset(const FrozenEditorPaneRegistry& registry,
                 "Workspace preset pane identity or ownership is inconsistent");
         }
         workspace = pane.workspace;
-        if (contract.region != request.region) {
+        if (definition.get().region != request.region) {
             continue;
         }
         if (!pane.open) {
@@ -110,13 +161,13 @@ auto BuildEditorWorkspaceRegionPreset(const FrozenEditorPaneRegistry& registry,
             return InvalidData<dgui::DguiDockTopologySnapshot>(
                 "Open workspace pane is bound to the wrong region host");
         }
-        const auto& placement = contract.defaultPlacement;
+        DUCT_TRY_ASSIGN(auto placement, catalog.Placement(pane.kind, request.workspaceKind));
         const bool validLeaf = placement.semanticNode == shape.root ||
                                placement.semanticNode == shape.firstLeaf ||
                                placement.semanticNode == shape.secondLeaf;
         if (!validLeaf || (shape.firstLeaf.has_value() && placement.semanticNode == shape.root)) {
             return InvalidData<dgui::DguiDockTopologySnapshot>(
-                "Pane default placement is outside its region preset tree");
+                "Pane catalog placement is outside its region preset tree");
         }
         groups[placement.semanticNode].push_back({.state = &pane, .tabIndex = placement.tabIndex});
     }
