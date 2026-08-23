@@ -123,7 +123,7 @@ Persistence 保存产品状态：二叉树、Tab/比例、Tool Station、隐藏�
 | 已接受布局、交互状态、隐藏恢复、revision、dirty | `EditorWorkspaceSession` |
 | Scene Workspace 产品限制 | `EvaluateSceneDockPolicy` 纯函数 |
 | 默认布局 | `BuildDefaultSceneWorkspaceLayout` 纯函数 |
-| 精确矩形、splitter、目标和 preview geometry | `SolveEditorWorkspaceGeometry` 纯函数 |
+| 精确矩形、splitter、目标和 preview geometry | `SolveWorkspaceGeometry` 纯函数 |
 | 每帧绘制和 typed intent 收集 | `ComposeEditorWorkspaceFrame` |
 | Pane 自身业务数据 | 对应 domain owner / Pane Provider |
 | OS Window、GPU target、DPI、事件和 retirement | Application / backend |
@@ -298,6 +298,11 @@ Geometry Solver 输入只包括已接受/候选产品树、anchors、尺寸合�
 - 合法 drop target 命中区；
 - PreparedProposal 的 preview 矩形；
 - 可用下限和紧急下限的求解结果。
+
+`SolveWorkspaceTreeGeometry` 是 Geometry Solver 内部的纯二叉树平铺核心：输入一个产品树 root、
+Duct 自有逻辑矩形和 splitter 厚度，输出该树所有节点与 splitter 的精确矩形。它不依赖 DGUI，
+也不负责 Tool Station、尺寸合同、drop target 或 proposal preview；这些由完整的
+`SolveWorkspaceGeometry` 在同一个 owner 内组合。
 
 `ComposeEditorWorkspaceFrame` 使用 DGUI primitive 自己绘制 Tab、Tab Strip、splitter、drop target 和
 preview，并调用 Pane Provider 绘制内容。它不调用正式 Editor 的 ImGui DockNode/DockBuilder，也不读取

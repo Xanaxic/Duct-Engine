@@ -182,7 +182,10 @@ remap 对保留/折叠/删除节点的行为，以及成功 operation 留给 Ses
    顶部禁停、方向、capability 与 remapped anchors 校验；再实现只依赖 Candidate、anchors 和 Registry
    的 Bottom Strip 拓扑规则与每棵树八层 Split 硬上限；Tool Station 规则等待其 typed state，尺寸规则
    等待 Geometry 输入。各项都不得修改 Candidate 或把规则下沉到 Layout Core / Pane Descriptor。
-3. Geometry Solver 递归计算 leaf/group/split、splitter、target 和最小尺寸。
+3. Geometry Solver 先由 `SolveWorkspaceTreeGeometry` 对调用方给定的 root rect 做纯二叉树平铺，
+   字段级输出 leaf/group/split 与 splitter 的精确逻辑矩形；再由 `SolveWorkspaceGeometry` 在同一个
+   owner 内组合尺寸合同、Tool Station、drop target 和最小尺寸。树平铺核心不依赖 DGUI，不读取或
+   修改 Policy、Session、anchors 与 Candidate。
 4. 对每个合法 proposal 输出最终精确 PreviewRect。
 5. Policy 和 Geometry 接收由 Session remap 后的 Candidate anchors；不得自行修复 NodeId 或重建布局。
 
