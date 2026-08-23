@@ -3,7 +3,6 @@
 #include "engine/core/error/error_code.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -31,26 +30,6 @@ template <typename Value> [[nodiscard]] auto InvalidState(std::string message) -
     return unknownBits == 0;
 }
 
-[[nodiscard]] auto ExtentIsFiniteAndPositive(const EditorPaneLogicalExtent& extent) noexcept
-    -> bool {
-    return std::isfinite(extent.width) && std::isfinite(extent.height) && extent.width > 0.0F &&
-           extent.height > 0.0F;
-}
-
-[[nodiscard]] constexpr auto ExtentFitsWithin(const EditorPaneLogicalExtent& inner,
-                                              const EditorPaneLogicalExtent& outer) noexcept
-    -> bool {
-    return inner.width <= outer.width && inner.height <= outer.height;
-}
-
-[[nodiscard]] auto SizeContractIsValid(const EditorPaneSizeContract& contract) noexcept -> bool {
-    return ExtentIsFiniteAndPositive(contract.ideal) &&
-           ExtentIsFiniteAndPositive(contract.usableMinimum) &&
-           ExtentIsFiniteAndPositive(contract.emergencyMinimum) &&
-           ExtentFitsWithin(contract.emergencyMinimum, contract.usableMinimum) &&
-           ExtentFitsWithin(contract.usableMinimum, contract.ideal);
-}
-
 [[nodiscard]] auto ValidateDescriptor(const EditorPaneDescriptor& descriptor) -> Result<void> {
     if (descriptor.stableKey.value.empty()) {
         return InvalidData<void>("Editor pane stable key must be non-empty");
@@ -68,7 +47,7 @@ template <typename Value> [[nodiscard]] auto InvalidState(std::string message) -
     if (!CapabilitiesAreKnown(descriptor.capabilities)) {
         return InvalidData<void>("Editor pane capabilities contain an unknown value");
     }
-    if (!SizeContractIsValid(descriptor.sizeContract)) {
+    if (!IsValidEditorWorkspaceSizeContract(descriptor.sizeContract)) {
         return InvalidData<void>(
             "Editor pane size contract requires finite positive emergency, usable, and ideal "
             "extents in ascending order");

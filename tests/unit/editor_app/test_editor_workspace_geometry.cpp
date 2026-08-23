@@ -1,13 +1,55 @@
 #include "editor-app/app/workspace/editor_workspace_geometry.h"
 
+#include "editor-app/app/workspace/editor_pane_registry.h"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <span>
+#include <string>
 
 namespace duct::editor {
 namespace {
+
+class GeometryPaneProvider final : public IEditorPaneProvider {
+  public:
+    [[nodiscard]] auto EvaluateAvailability(const EditorPaneAvailabilityContext&) const
+        -> Result<EditorSurfaceAvailability> override {
+        return Result<EditorSurfaceAvailability>::Ok(
+            {.state = EditorSurfaceAvailabilityState::Ready});
+    }
+
+    [[nodiscard]] auto Draw(const EditorPaneDrawContext&) const -> Result<void> override {
+        return Result<void>::Ok();
+    }
+};
+
+auto RegisterGeometryPane(EditorPaneRegistry& registry, const EditorPaneStableKey& paneKey,
+                          EditorWorkspaceSizeContract sizeContract) -> void {
+    auto registered = registry.RegisterPane({
+        .stableKey = paneKey,
+        .title = "Pane",
+        .icon = ui_theme::EditorIconRole::EditorPanel,
+        .category = EditorPaneCategory::Panel,
+        .capabilities = EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab |
+                        EditorPaneCapabilities::Split,
+        .sizeContract = sizeContract,
+        .provider = std::make_unique<GeometryPaneProvider>(),
+    });
+    ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
+}
+
+[[nodiscard]] auto MakeGeometryPaneRegistry(const EditorPaneStableKey& paneKey,
+                                            EditorWorkspaceSizeContract sizeContract)
+    -> FrozenEditorPaneRegistry {
+    EditorPaneRegistry registry;
+    RegisterGeometryPane(registry, paneKey, sizeContract);
+    auto frozen = registry.Freeze();
+    EXPECT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
+    return std::move(frozen).Unwrap();
+}
 
 [[nodiscard]] auto FindNodeGeometry(std::span<const EditorWorkspaceNodeGeometry> nodes,
                                     EditorWorkspaceNodeId nodeId)
@@ -22,6 +64,14 @@ namespace {
     const auto found =
         std::ranges::find(splitters, splitNodeId, &EditorWorkspaceSplitterGeometry::splitNodeId);
     return found == splitters.end() ? nullptr : &*found;
+}
+
+[[nodiscard]] auto FindNodeSizeContract(std::span<const EditorWorkspaceNodeSizeContract> contracts,
+                                        EditorWorkspaceNodeId nodeId)
+    -> const EditorWorkspaceNodeSizeContract* {
+    const auto found =
+        std::ranges::find(contracts, nodeId, &EditorWorkspaceNodeSizeContract::nodeId);
+    return found == contracts.end() ? nullptr : &*found;
 }
 
 TEST(EditorWorkspaceGeometry, SolvesLeftRightSplitExactly) {
@@ -161,6 +211,240 @@ TEST(EditorWorkspaceGeometry, SolvesNestedTopBottomSplitExactly) {
     EXPECT_FLOAT_EQ(sidePaneGeometry->rect.x, 257.5F);
     EXPECT_FLOAT_EQ(sidePaneGeometry->rect.width, 742.5F);
     EXPECT_FLOAT_EQ(sidePaneGeometry->rect.height, 395.0F);
+}
+
+TEST(EditorWorkspaceGeometry, ClampsSplitToUsableMinimum) {
+    const EditorPaneStableKey paneKey{"test.geometry.minimum"};
+    auto paneRegistry = MakeGeometryPaneRegistry(
+        paneKey, EditorWorkspaceSizeContract{
+                     .ideal = {.width = 400.0F, .height = 300.0F},
+                     .usableMinimum = {.width = 300.0F, .height = 200.0F},
+                     .emergencyMinimum = {.width = 150.0F, .height = 100.0F},
+                 });
+
+    EditorWorkspaceLayout layout;
+    auto viewportResult = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewportResult.IsOk());
+    const auto viewport = viewportResult.Unwrap();
+    auto paneGroupResult = layout.nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {paneKey},
+        .activePane = paneKey,
+    });
+    ASSERT_TRUE(paneGroupResult.IsOk());
+    const auto paneGroup = paneGroupResult.Unwrap();
+    auto rootResult = layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::LeftRight,
+        .first = viewport,
+        .second = paneGroup,
+        .ratio = 0.9F,
+    });
+    ASSERT_TRUE(rootResult.IsOk());
+    layout.primaryRoot = rootResult.Unwrap();
+
+    auto geometryResult = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 600.0F},
+        .viewportSizeContract =
+            EditorWorkspaceSizeContract{
+                .ideal = {.width = 800.0F, .height = 600.0F},
+                .usableMinimum = {.width = 200.0F, .height = 200.0F},
+                .emergencyMinimum = {.width = 100.0F, .height = 100.0F},
+            },
+        .splitterThickness = 4.0F,
+        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+    });
+
+    ASSERT_TRUE(geometryResult.IsOk());
+    const auto* viewportGeometry = FindNodeGeometry(geometryResult.Unwrap().tree.nodes, viewport);
+    const auto* paneGroupGeometry = FindNodeGeometry(geometryResult.Unwrap().tree.nodes, paneGroup);
+    ASSERT_NE(viewportGeometry, nullptr);
+    ASSERT_NE(paneGroupGeometry, nullptr);
+    EXPECT_FLOAT_EQ(viewportGeometry->rect.width, 696.0F);
+    EXPECT_FLOAT_EQ(paneGroupGeometry->rect.x, 700.0F);
+    EXPECT_FLOAT_EQ(paneGroupGeometry->rect.width, 300.0F);
+}
+
+TEST(EditorWorkspaceGeometry, UsesEmergencyMinimumForConstrainedWorkspace) {
+    const EditorPaneStableKey paneKey{"test.geometry.emergency"};
+    auto paneRegistry = MakeGeometryPaneRegistry(
+        paneKey, EditorWorkspaceSizeContract{
+                     .ideal = {.width = 400.0F, .height = 300.0F},
+                     .usableMinimum = {.width = 300.0F, .height = 200.0F},
+                     .emergencyMinimum = {.width = 150.0F, .height = 100.0F},
+                 });
+
+    EditorWorkspaceLayout layout;
+    auto viewportResult = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewportResult.IsOk());
+    const auto viewport = viewportResult.Unwrap();
+    auto paneGroupResult = layout.nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {paneKey},
+        .activePane = paneKey,
+    });
+    ASSERT_TRUE(paneGroupResult.IsOk());
+    const auto paneGroup = paneGroupResult.Unwrap();
+    auto rootResult = layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::LeftRight,
+        .first = viewport,
+        .second = paneGroup,
+        .ratio = 0.9F,
+    });
+    ASSERT_TRUE(rootResult.IsOk());
+    layout.primaryRoot = rootResult.Unwrap();
+    const EditorWorkspaceSizeContract viewportSize{
+        .ideal = {.width = 800.0F, .height = 600.0F},
+        .usableMinimum = {.width = 200.0F, .height = 200.0F},
+        .emergencyMinimum = {.width = 100.0F, .height = 100.0F},
+    };
+
+    auto usableResult = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 500.0F, .height = 200.0F},
+        .viewportSizeContract = viewportSize,
+        .splitterThickness = 4.0F,
+        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+    });
+    auto emergencyResult = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 500.0F, .height = 200.0F},
+        .viewportSizeContract = viewportSize,
+        .splitterThickness = 4.0F,
+        .sizeTier = EditorWorkspaceSizeTier::EmergencyMinimum,
+    });
+
+    EXPECT_TRUE(usableResult.IsErr());
+    ASSERT_TRUE(emergencyResult.IsOk());
+    const auto* paneGroupGeometry =
+        FindNodeGeometry(emergencyResult.Unwrap().tree.nodes, paneGroup);
+    ASSERT_NE(paneGroupGeometry, nullptr);
+    EXPECT_FLOAT_EQ(paneGroupGeometry->rect.x, 350.0F);
+    EXPECT_FLOAT_EQ(paneGroupGeometry->rect.width, 150.0F);
+}
+
+TEST(EditorWorkspaceGeometry, PaneGroupUsesLargestTabSizeContract) {
+    const EditorPaneStableKey compactPane{"test.geometry.compact"};
+    const EditorPaneStableKey widePane{"test.geometry.wide"};
+    EditorPaneRegistry mutableRegistry;
+    RegisterGeometryPane(mutableRegistry, compactPane,
+                         {.ideal = {.width = 320.0F, .height = 300.0F},
+                          .usableMinimum = {.width = 240.0F, .height = 200.0F},
+                          .emergencyMinimum = {.width = 160.0F, .height = 100.0F}});
+    RegisterGeometryPane(mutableRegistry, widePane,
+                         {.ideal = {.width = 500.0F, .height = 260.0F},
+                          .usableMinimum = {.width = 420.0F, .height = 180.0F},
+                          .emergencyMinimum = {.width = 220.0F, .height = 90.0F}});
+    auto frozen = mutableRegistry.Freeze();
+    ASSERT_TRUE(frozen.IsOk());
+    auto paneRegistry = std::move(frozen).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    auto viewportResult = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewportResult.IsOk());
+    auto paneGroupResult = layout.nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {compactPane, widePane},
+        .activePane = compactPane,
+    });
+    ASSERT_TRUE(paneGroupResult.IsOk());
+    const auto paneGroup = paneGroupResult.Unwrap();
+    auto rootResult = layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::LeftRight,
+        .first = viewportResult.Unwrap(),
+        .second = paneGroup,
+        .ratio = 0.5F,
+    });
+    ASSERT_TRUE(rootResult.IsOk());
+    layout.primaryRoot = rootResult.Unwrap();
+
+    auto geometryResult = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 600.0F},
+        .viewportSizeContract = {.ideal = {.width = 600.0F, .height = 500.0F},
+                                 .usableMinimum = {.width = 300.0F, .height = 240.0F},
+                                 .emergencyMinimum = {.width = 180.0F, .height = 120.0F}},
+        .splitterThickness = 4.0F,
+        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+    });
+
+    ASSERT_TRUE(geometryResult.IsOk());
+    const auto* groupContract =
+        FindNodeSizeContract(geometryResult.Unwrap().nodeSizeContracts, paneGroup);
+    ASSERT_NE(groupContract, nullptr);
+    EXPECT_FLOAT_EQ(groupContract->contract.ideal.width, 500.0F);
+    EXPECT_FLOAT_EQ(groupContract->contract.ideal.height, 300.0F);
+    EXPECT_FLOAT_EQ(groupContract->contract.usableMinimum.width, 420.0F);
+    EXPECT_FLOAT_EQ(groupContract->contract.usableMinimum.height, 200.0F);
+    EXPECT_FLOAT_EQ(groupContract->contract.emergencyMinimum.width, 220.0F);
+    EXPECT_FLOAT_EQ(groupContract->contract.emergencyMinimum.height, 100.0F);
+}
+
+TEST(EditorWorkspaceGeometry, AggregatesNestedSplitSizeContracts) {
+    const EditorPaneStableKey sidePane{"test.geometry.nested.side"};
+    const EditorPaneStableKey bottomPane{"test.geometry.nested.bottom"};
+    EditorPaneRegistry mutableRegistry;
+    RegisterGeometryPane(mutableRegistry, sidePane,
+                         {.ideal = {.width = 400.0F, .height = 300.0F},
+                          .usableMinimum = {.width = 300.0F, .height = 200.0F},
+                          .emergencyMinimum = {.width = 150.0F, .height = 100.0F}});
+    RegisterGeometryPane(mutableRegistry, bottomPane,
+                         {.ideal = {.width = 500.0F, .height = 260.0F},
+                          .usableMinimum = {.width = 400.0F, .height = 160.0F},
+                          .emergencyMinimum = {.width = 220.0F, .height = 80.0F}});
+    auto frozen = mutableRegistry.Freeze();
+    ASSERT_TRUE(frozen.IsOk());
+    auto paneRegistry = std::move(frozen).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    auto viewportResult = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewportResult.IsOk());
+    auto sideResult = layout.nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {sidePane},
+        .activePane = sidePane,
+    });
+    ASSERT_TRUE(sideResult.IsOk());
+    auto topResult = layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::LeftRight,
+        .first = viewportResult.Unwrap(),
+        .second = sideResult.Unwrap(),
+        .ratio = 0.5F,
+    });
+    ASSERT_TRUE(topResult.IsOk());
+    auto bottomResult = layout.nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {bottomPane},
+        .activePane = bottomPane,
+    });
+    ASSERT_TRUE(bottomResult.IsOk());
+    auto rootResult = layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::TopBottom,
+        .first = topResult.Unwrap(),
+        .second = bottomResult.Unwrap(),
+        .ratio = 0.5F,
+    });
+    ASSERT_TRUE(rootResult.IsOk());
+    layout.primaryRoot = rootResult.Unwrap();
+
+    auto geometryResult = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 700.0F},
+        .viewportSizeContract = {.ideal = {.width = 800.0F, .height = 600.0F},
+                                 .usableMinimum = {.width = 200.0F, .height = 200.0F},
+                                 .emergencyMinimum = {.width = 100.0F, .height = 100.0F}},
+        .splitterThickness = 4.0F,
+        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+    });
+
+    ASSERT_TRUE(geometryResult.IsOk());
+    const auto* rootContract =
+        FindNodeSizeContract(geometryResult.Unwrap().nodeSizeContracts, layout.primaryRoot);
+    ASSERT_NE(rootContract, nullptr);
+    EXPECT_FLOAT_EQ(rootContract->contract.usableMinimum.width, 504.0F);
+    EXPECT_FLOAT_EQ(rootContract->contract.usableMinimum.height, 364.0F);
+    EXPECT_FLOAT_EQ(rootContract->contract.emergencyMinimum.width, 254.0F);
+    EXPECT_FLOAT_EQ(rootContract->contract.emergencyMinimum.height, 184.0F);
 }
 
 TEST(EditorWorkspaceGeometry, RejectsUnknownRoot) {

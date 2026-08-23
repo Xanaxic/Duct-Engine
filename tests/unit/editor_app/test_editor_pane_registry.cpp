@@ -20,12 +20,12 @@ using duct::editor::EditorPaneCapabilities;
 using duct::editor::EditorPaneCategory;
 using duct::editor::EditorPaneDescriptor;
 using duct::editor::EditorPaneDrawContext;
-using duct::editor::EditorPaneLogicalExtent;
 using duct::editor::EditorPaneRegistry;
-using duct::editor::EditorPaneSizeContract;
 using duct::editor::EditorPaneStableKey;
 using duct::editor::EditorSurfaceAvailability;
 using duct::editor::EditorSurfaceAvailabilityState;
+using duct::editor::EditorWorkspaceLogicalExtent;
+using duct::editor::EditorWorkspaceSizeContract;
 using duct::editor::IEditorPaneProvider;
 
 class StubPaneProvider final : public IEditorPaneProvider {
@@ -50,10 +50,10 @@ class StubPaneProvider final : public IEditorPaneProvider {
         .capabilities = EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab |
                         EditorPaneCapabilities::Split,
         .sizeContract =
-            EditorPaneSizeContract{
-                .ideal = EditorPaneLogicalExtent{.width = 320.0F, .height = 320.0F},
-                .usableMinimum = EditorPaneLogicalExtent{.width = 240.0F, .height = 180.0F},
-                .emergencyMinimum = EditorPaneLogicalExtent{.width = 180.0F, .height = 100.0F},
+            EditorWorkspaceSizeContract{
+                .ideal = EditorWorkspaceLogicalExtent{.width = 320.0F, .height = 320.0F},
+                .usableMinimum = EditorWorkspaceLogicalExtent{.width = 240.0F, .height = 180.0F},
+                .emergencyMinimum = EditorWorkspaceLogicalExtent{.width = 180.0F, .height = 100.0F},
             },
         .provider = std::make_unique<StubPaneProvider>(),
     };
@@ -136,7 +136,7 @@ TEST(EditorPaneRegistry, RejectsUnknownCapabilityBits) {
 
 TEST(EditorPaneRegistry, RejectsInvalidSizeContract) {
     const float infinity = (std::numeric_limits<float>::infinity)();
-    const std::array<EditorPaneSizeContract, 4> invalidContracts{{
+    const std::array<EditorWorkspaceSizeContract, 4> invalidContracts{{
         {.ideal = {.width = infinity, .height = 320.0F},
          .usableMinimum = {.width = 240.0F, .height = 180.0F},
          .emergencyMinimum = {.width = 180.0F, .height = 100.0F}},

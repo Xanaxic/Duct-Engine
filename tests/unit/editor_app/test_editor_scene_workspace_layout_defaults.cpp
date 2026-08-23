@@ -27,9 +27,9 @@ class StubPaneProvider final : public IEditorPaneProvider {
     }
 };
 
-[[nodiscard]] auto MakeSizeContract(EditorPaneLogicalExtent ideal,
-                                    EditorPaneLogicalExtent usableMinimum)
-    -> EditorPaneSizeContract {
+[[nodiscard]] auto MakeSizeContract(EditorWorkspaceLogicalExtent ideal,
+                                    EditorWorkspaceLogicalExtent usableMinimum)
+    -> EditorWorkspaceSizeContract {
     return {
         .ideal = ideal,
         .usableMinimum = usableMinimum,
@@ -39,7 +39,7 @@ class StubPaneProvider final : public IEditorPaneProvider {
 }
 
 auto RegisterPane(EditorPaneRegistry& registry, std::string_view stableKey,
-                  EditorPaneCategory category, EditorPaneSizeContract sizeContract) -> void {
+                  EditorPaneCategory category, EditorWorkspaceSizeContract sizeContract) -> void {
     auto registered = registry.RegisterPane({
         .stableKey = {.value = std::string(stableKey)},
         .title = "Pane",

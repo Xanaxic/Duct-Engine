@@ -17,26 +17,20 @@ template <typename Value>
     return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ExtentIsFiniteAndPositive(const EditorPaneLogicalExtent& extent) noexcept
-    -> bool {
-    return std::isfinite(extent.width) && std::isfinite(extent.height) && extent.width > 0.0F &&
-           extent.height > 0.0F;
-}
-
-[[nodiscard]] auto MaximumWidth(const EditorPaneLogicalExtent& first,
-                                const EditorPaneLogicalExtent& second) noexcept -> float {
+[[nodiscard]] auto MaximumWidth(const EditorWorkspaceLogicalExtent& first,
+                                const EditorWorkspaceLogicalExtent& second) noexcept -> float {
     return std::max(first.width, second.width);
 }
 
-[[nodiscard]] auto MaximumHeight(const EditorPaneLogicalExtent& first,
-                                 const EditorPaneLogicalExtent& second,
-                                 const EditorPaneLogicalExtent& third) noexcept -> float {
+[[nodiscard]] auto MaximumHeight(const EditorWorkspaceLogicalExtent& first,
+                                 const EditorWorkspaceLogicalExtent& second,
+                                 const EditorWorkspaceLogicalExtent& third) noexcept -> float {
     return std::max({first.height, second.height, third.height});
 }
 
-[[nodiscard]] auto MaximumWidth(const EditorPaneLogicalExtent& first,
-                                const EditorPaneLogicalExtent& second,
-                                const EditorPaneLogicalExtent& third) noexcept -> float {
+[[nodiscard]] auto MaximumWidth(const EditorWorkspaceLogicalExtent& first,
+                                const EditorWorkspaceLogicalExtent& second,
+                                const EditorWorkspaceLogicalExtent& third) noexcept -> float {
     return std::max({first.width, second.width, third.width});
 }
 
@@ -46,9 +40,9 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenEditorPaneRegistry& paneRegist
                                       const SceneWorkspacePaneKeys& paneKeys,
                                       const EditorSceneWorkspaceLayoutMetrics& metrics)
     -> Result<EditorSceneWorkspaceDefaultLayout> {
-    if (!ExtentIsFiniteAndPositive(metrics.workspaceExtent) ||
-        !ExtentIsFiniteAndPositive(metrics.viewportUsableMinimum) ||
-        !ExtentIsFiniteAndPositive(metrics.toolStationUsableMinimum) ||
+    if (!IsValidEditorWorkspaceLogicalExtent(metrics.workspaceExtent) ||
+        !IsValidEditorWorkspaceLogicalExtent(metrics.viewportUsableMinimum) ||
+        !IsValidEditorWorkspaceLogicalExtent(metrics.toolStationUsableMinimum) ||
         !std::isfinite(metrics.splitterThickness) || metrics.splitterThickness < 0.0F) {
         return InvalidDefaultLayout<EditorSceneWorkspaceDefaultLayout>(
             "Scene workspace default layout requires finite positive extents and a non-negative "

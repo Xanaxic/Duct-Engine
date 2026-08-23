@@ -1,10 +1,14 @@
 #pragma once
 
+#include "editor_workspace_size.h"
 #include "editor_workspace_state.h"
 
+#include <cstdint>
 #include <vector>
 
 namespace duct::editor {
+
+class FrozenEditorPaneRegistry;
 
 struct EditorWorkspaceLogicalRect {
     float x = 0.0F;
@@ -28,9 +32,36 @@ struct EditorWorkspaceTreeGeometry {
     std::vector<EditorWorkspaceSplitterGeometry> splitters;
 };
 
+enum class EditorWorkspaceSizeTier : std::uint8_t {
+    UsableMinimum,
+    EmergencyMinimum,
+};
+
+struct EditorWorkspaceNodeSizeContract {
+    EditorWorkspaceNodeId nodeId;
+    EditorWorkspaceSizeContract contract;
+};
+
+struct EditorWorkspaceGeometryRequest {
+    const EditorWorkspaceLayout& layout;
+    const FrozenEditorPaneRegistry& paneRegistry;
+    EditorWorkspaceLogicalRect workspaceRect;
+    EditorWorkspaceSizeContract viewportSizeContract;
+    float splitterThickness = 0.0F;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
+struct EditorWorkspaceGeometry {
+    EditorWorkspaceTreeGeometry tree;
+    std::vector<EditorWorkspaceNodeSizeContract> nodeSizeContracts;
+};
+
 [[nodiscard]] auto
 SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
                            EditorWorkspaceLogicalRect rootRect, float splitterThickness)
     -> Result<EditorWorkspaceTreeGeometry>;
+
+[[nodiscard]] auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
+    -> Result<EditorWorkspaceGeometry>;
 
 } // namespace duct::editor

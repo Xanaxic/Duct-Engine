@@ -7,9 +7,9 @@
 namespace duct::editor {
 
 struct EditorSceneWorkspaceLayoutMetrics {
-    EditorPaneLogicalExtent workspaceExtent;
-    EditorPaneLogicalExtent viewportUsableMinimum;
-    EditorPaneLogicalExtent toolStationUsableMinimum;
+    EditorWorkspaceLogicalExtent workspaceExtent;
+    EditorWorkspaceLogicalExtent viewportUsableMinimum;
+    EditorWorkspaceLogicalExtent toolStationUsableMinimum;
     float splitterThickness = 0.0F;
 };
 

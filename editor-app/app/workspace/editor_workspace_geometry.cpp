@@ -1,10 +1,13 @@
 #include "editor_workspace_geometry.h"
 
+#include "editor_pane_registry.h"
 #include "engine/core/error/error_code.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -19,6 +22,11 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
     return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
 
+struct TreeSizeConstraints {
+    std::span<const std::optional<EditorWorkspaceSizeContract>> nodeContracts;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
 [[nodiscard]] auto RectIsFinite(const EditorWorkspaceLogicalRect& rect) noexcept -> bool {
     return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
            std::isfinite(rect.height);
@@ -26,6 +34,85 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
 
 [[nodiscard]] auto RectHasPositiveSize(const EditorWorkspaceLogicalRect& rect) noexcept -> bool {
     return RectIsFinite(rect) && rect.width > 0.0F && rect.height > 0.0F;
+}
+
+[[nodiscard]] auto ValidateTreeGeometryBounds(EditorWorkspaceLogicalRect rootRect,
+                                              float splitterThickness) -> Result<void> {
+    if (!RectHasPositiveSize(rootRect)) {
+        return InvalidGeometry<void>(
+            "Workspace geometry root rectangle must be finite with positive size");
+    }
+    if (!std::isfinite(splitterThickness) || splitterThickness < 0.0F) {
+        return InvalidGeometry<void>(
+            "Workspace geometry splitter thickness must be finite and non-negative");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] constexpr auto SizeTierIsValid(EditorWorkspaceSizeTier sizeTier) noexcept -> bool {
+    return sizeTier == EditorWorkspaceSizeTier::UsableMinimum ||
+           sizeTier == EditorWorkspaceSizeTier::EmergencyMinimum;
+}
+
+[[nodiscard]] constexpr auto MinimumExtent(const EditorWorkspaceSizeContract& contract,
+                                           EditorWorkspaceSizeTier sizeTier) noexcept
+    -> const EditorWorkspaceLogicalExtent& {
+    return sizeTier == EditorWorkspaceSizeTier::UsableMinimum ? contract.usableMinimum
+                                                              : contract.emergencyMinimum;
+}
+
+[[nodiscard]] constexpr auto MaximumExtent(EditorWorkspaceLogicalExtent first,
+                                           EditorWorkspaceLogicalExtent second) noexcept
+    -> EditorWorkspaceLogicalExtent {
+    return {.width = std::max(first.width, second.width),
+            .height = std::max(first.height, second.height)};
+}
+
+[[nodiscard]] auto CombineSplitExtent(EditorWorkspaceSplitAxis axis,
+                                      EditorWorkspaceLogicalExtent first,
+                                      EditorWorkspaceLogicalExtent second, float splitterThickness)
+    -> Result<EditorWorkspaceLogicalExtent> {
+    EditorWorkspaceLogicalExtent combined;
+    if (axis == EditorWorkspaceSplitAxis::LeftRight) {
+        combined = {.width = first.width + splitterThickness + second.width,
+                    .height = std::max(first.height, second.height)};
+    } else if (axis == EditorWorkspaceSplitAxis::TopBottom) {
+        combined = {.width = std::max(first.width, second.width),
+                    .height = first.height + splitterThickness + second.height};
+    } else {
+        return InvalidGeometry<EditorWorkspaceLogicalExtent>(
+            "Workspace geometry split axis is invalid");
+    }
+    if (!IsValidEditorWorkspaceLogicalExtent(combined)) {
+        return InvalidGeometry<EditorWorkspaceLogicalExtent>(
+            "Workspace geometry size aggregation produced an invalid extent");
+    }
+    return Result<EditorWorkspaceLogicalExtent>::Ok(combined);
+}
+
+[[nodiscard]] auto
+CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeContract& first,
+                     const EditorWorkspaceSizeContract& second, float splitterThickness)
+    -> Result<EditorWorkspaceSizeContract> {
+    auto ideal = CombineSplitExtent(axis, first.ideal, second.ideal, splitterThickness);
+    if (ideal.IsErr()) {
+        return Result<EditorWorkspaceSizeContract>::Err(std::move(ideal).TakeError());
+    }
+    auto usable =
+        CombineSplitExtent(axis, first.usableMinimum, second.usableMinimum, splitterThickness);
+    if (usable.IsErr()) {
+        return Result<EditorWorkspaceSizeContract>::Err(std::move(usable).TakeError());
+    }
+    auto emergency = CombineSplitExtent(axis, first.emergencyMinimum, second.emergencyMinimum,
+                                        splitterThickness);
+    if (emergency.IsErr()) {
+        return Result<EditorWorkspaceSizeContract>::Err(std::move(emergency).TakeError());
+    }
+    return Result<EditorWorkspaceSizeContract>::Ok({
+        .ideal = ideal.Unwrap(),
+        .usableMinimum = usable.Unwrap(),
+        .emergencyMinimum = emergency.Unwrap(),
+    });
 }
 
 [[nodiscard]] auto ResolveNode(EditorWorkspaceNodeId nodeId,
@@ -39,9 +126,106 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
         std::cref(nodes[static_cast<std::size_t>(nodeId.Value() - 1U)]));
 }
 
+[[nodiscard]] auto
+ResolveNodeSizeContract(std::span<const EditorWorkspaceNode> nodes, EditorWorkspaceNodeId nodeId,
+                        const FrozenEditorPaneRegistry& paneRegistry,
+                        const EditorWorkspaceSizeContract& viewportSizeContract,
+                        float splitterThickness, std::vector<bool>& resolving,
+                        std::vector<std::optional<EditorWorkspaceSizeContract>>& nodeContracts)
+    -> Result<EditorWorkspaceSizeContract> {
+    auto nodeResult = ResolveNode(nodeId, nodes);
+    if (nodeResult.IsErr()) {
+        return Result<EditorWorkspaceSizeContract>::Err(std::move(nodeResult).TakeError());
+    }
+    const auto nodeIndex = static_cast<std::size_t>(nodeId.Value() - 1U);
+    if (nodeContracts[nodeIndex].has_value()) {
+        return Result<EditorWorkspaceSizeContract>::Ok(*nodeContracts[nodeIndex]);
+    }
+    if (resolving[nodeIndex]) {
+        return InvalidGeometry<EditorWorkspaceSizeContract>(
+            "Workspace geometry size aggregation contains a node cycle");
+    }
+    resolving[nodeIndex] = true;
+
+    EditorWorkspaceSizeContract resolved;
+    const auto& content = nodeResult.Unwrap().get().content;
+    if (std::holds_alternative<EditorWorkspaceViewportLeaf>(content)) {
+        resolved = viewportSizeContract;
+    } else if (const auto* group = std::get_if<EditorWorkspacePaneGroup>(&content)) {
+        if (group->tabs.empty()) {
+            return InvalidGeometry<EditorWorkspaceSizeContract>(
+                "Workspace geometry pane group must contain at least one pane");
+        }
+        bool hasContract = false;
+        for (const auto& paneKey : group->tabs) {
+            auto descriptor = paneRegistry.Find(paneKey);
+            if (descriptor.IsErr()) {
+                return Result<EditorWorkspaceSizeContract>::Err(std::move(descriptor).TakeError());
+            }
+            const auto& paneContract = descriptor.Unwrap().get().sizeContract;
+            if (!hasContract) {
+                resolved = paneContract;
+                hasContract = true;
+                continue;
+            }
+            resolved.ideal = MaximumExtent(resolved.ideal, paneContract.ideal);
+            resolved.usableMinimum =
+                MaximumExtent(resolved.usableMinimum, paneContract.usableMinimum);
+            resolved.emergencyMinimum =
+                MaximumExtent(resolved.emergencyMinimum, paneContract.emergencyMinimum);
+        }
+    } else {
+        const auto& split = std::get<EditorWorkspaceBinarySplit>(content);
+        auto first = ResolveNodeSizeContract(nodes, split.first, paneRegistry, viewportSizeContract,
+                                             splitterThickness, resolving, nodeContracts);
+        if (first.IsErr()) {
+            return Result<EditorWorkspaceSizeContract>::Err(std::move(first).TakeError());
+        }
+        auto second =
+            ResolveNodeSizeContract(nodes, split.second, paneRegistry, viewportSizeContract,
+                                    splitterThickness, resolving, nodeContracts);
+        if (second.IsErr()) {
+            return Result<EditorWorkspaceSizeContract>::Err(std::move(second).TakeError());
+        }
+        auto combined =
+            CombineSplitContract(split.axis, first.Unwrap(), second.Unwrap(), splitterThickness);
+        if (combined.IsErr()) {
+            return combined;
+        }
+        resolved = combined.Unwrap();
+    }
+
+    if (!IsValidEditorWorkspaceSizeContract(resolved)) {
+        return InvalidGeometry<EditorWorkspaceSizeContract>(
+            "Workspace geometry requires finite positive emergency, usable, and ideal extents in "
+            "ascending order");
+    }
+    resolving[nodeIndex] = false;
+    nodeContracts[nodeIndex] = resolved;
+    return Result<EditorWorkspaceSizeContract>::Ok(resolved);
+}
+
+[[nodiscard]] auto
+ResolveNodeContract(EditorWorkspaceNodeId nodeId,
+                    std::span<const std::optional<EditorWorkspaceSizeContract>> nodeContracts)
+    -> Result<std::reference_wrapper<const EditorWorkspaceSizeContract>> {
+    if (!nodeId.IsValid() || static_cast<std::size_t>(nodeId.Value()) > nodeContracts.size()) {
+        return InvalidGeometry<std::reference_wrapper<const EditorWorkspaceSizeContract>>(
+            "Workspace geometry size constraints reference an unknown node");
+    }
+    const auto& contract = nodeContracts[static_cast<std::size_t>(nodeId.Value() - 1U)];
+    if (!contract.has_value()) {
+        return InvalidGeometry<std::reference_wrapper<const EditorWorkspaceSizeContract>>(
+            "Workspace geometry size constraints are missing a node contract");
+    }
+    return Result<std::reference_wrapper<const EditorWorkspaceSizeContract>>::Ok(
+        std::cref(*contract));
+}
+
 [[nodiscard]] auto AppendTreeGeometry(std::span<const EditorWorkspaceNode> nodes,
                                       EditorWorkspaceNodeId nodeId, EditorWorkspaceLogicalRect rect,
                                       float splitterThickness, std::vector<bool>& visited,
+                                      const TreeSizeConstraints* sizeConstraints,
                                       EditorWorkspaceTreeGeometry& geometry) -> Result<void> {
     auto nodeResult = ResolveNode(nodeId, nodes);
     if (nodeResult.IsErr()) {
@@ -77,8 +261,36 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
             "Workspace geometry splitter leaves no positive space for split children");
     }
 
-    const float firstLength = availableLength * split->ratio;
-    const float secondLength = availableLength - firstLength;
+    float firstLength = availableLength * split->ratio;
+    float secondLength = availableLength - firstLength;
+    if (sizeConstraints != nullptr) {
+        auto firstContract = ResolveNodeContract(split->first, sizeConstraints->nodeContracts);
+        if (firstContract.IsErr()) {
+            return Result<void>::Err(std::move(firstContract).TakeError());
+        }
+        auto secondContract = ResolveNodeContract(split->second, sizeConstraints->nodeContracts);
+        if (secondContract.IsErr()) {
+            return Result<void>::Err(std::move(secondContract).TakeError());
+        }
+        const auto& firstMinimum =
+            MinimumExtent(firstContract.Unwrap().get(), sizeConstraints->sizeTier);
+        const auto& secondMinimum =
+            MinimumExtent(secondContract.Unwrap().get(), sizeConstraints->sizeTier);
+        const float firstAxisMinimum = isLeftRight ? firstMinimum.width : firstMinimum.height;
+        const float secondAxisMinimum = isLeftRight ? secondMinimum.width : secondMinimum.height;
+        const float crossAxisLength = isLeftRight ? rect.height : rect.width;
+        const float crossAxisMinimum = isLeftRight
+                                           ? std::max(firstMinimum.height, secondMinimum.height)
+                                           : std::max(firstMinimum.width, secondMinimum.width);
+        if (crossAxisLength < crossAxisMinimum ||
+            availableLength < firstAxisMinimum + secondAxisMinimum) {
+            return InvalidGeometry<void>(
+                "Workspace geometry rectangle cannot satisfy child size constraints");
+        }
+        firstLength =
+            std::clamp(firstLength, firstAxisMinimum, availableLength - secondAxisMinimum);
+        secondLength = availableLength - firstLength;
+    }
     if (!std::isfinite(firstLength) || !std::isfinite(secondLength) || firstLength <= 0.0F ||
         secondLength <= 0.0F) {
         return InvalidGeometry<void>(
@@ -109,13 +321,33 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
     geometry.splitters.push_back(
         EditorWorkspaceSplitterGeometry{.splitNodeId = nodeId, .rect = splitterRect});
 
-    auto firstResult =
-        AppendTreeGeometry(nodes, split->first, firstRect, splitterThickness, visited, geometry);
+    auto firstResult = AppendTreeGeometry(nodes, split->first, firstRect, splitterThickness,
+                                          visited, sizeConstraints, geometry);
     if (firstResult.IsErr()) {
         return firstResult;
     }
     return AppendTreeGeometry(nodes, split->second, secondRect, splitterThickness, visited,
-                              geometry);
+                              sizeConstraints, geometry);
+}
+
+[[nodiscard]] auto SolveTreeGeometry(const EditorWorkspaceLayout& layout,
+                                     EditorWorkspaceNodeId root,
+                                     EditorWorkspaceLogicalRect rootRect, float splitterThickness,
+                                     const TreeSizeConstraints* sizeConstraints)
+    -> Result<EditorWorkspaceTreeGeometry> {
+    auto validBounds = ValidateTreeGeometryBounds(rootRect, splitterThickness);
+    if (validBounds.IsErr()) {
+        return Result<EditorWorkspaceTreeGeometry>::Err(std::move(validBounds).TakeError());
+    }
+
+    EditorWorkspaceTreeGeometry geometry;
+    std::vector<bool> visited(layout.nodes.Nodes().size(), false);
+    auto solved = AppendTreeGeometry(layout.nodes.Nodes(), root, rootRect, splitterThickness,
+                                     visited, sizeConstraints, geometry);
+    if (solved.IsErr()) {
+        return Result<EditorWorkspaceTreeGeometry>::Err(std::move(solved).TakeError());
+    }
+    return Result<EditorWorkspaceTreeGeometry>::Ok(std::move(geometry));
 }
 
 } // namespace
@@ -123,23 +355,61 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
 auto SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
                                 EditorWorkspaceLogicalRect rootRect, float splitterThickness)
     -> Result<EditorWorkspaceTreeGeometry> {
-    if (!RectHasPositiveSize(rootRect)) {
-        return InvalidGeometry<EditorWorkspaceTreeGeometry>(
-            "Workspace geometry root rectangle must be finite with positive size");
+    return SolveTreeGeometry(layout, root, rootRect, splitterThickness, nullptr);
+}
+
+auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
+    -> Result<EditorWorkspaceGeometry> {
+    auto validBounds = ValidateTreeGeometryBounds(request.workspaceRect, request.splitterThickness);
+    if (validBounds.IsErr()) {
+        return Result<EditorWorkspaceGeometry>::Err(std::move(validBounds).TakeError());
     }
-    if (!std::isfinite(splitterThickness) || splitterThickness < 0.0F) {
-        return InvalidGeometry<EditorWorkspaceTreeGeometry>(
-            "Workspace geometry splitter thickness must be finite and non-negative");
+    if (!SizeTierIsValid(request.sizeTier)) {
+        return InvalidGeometry<EditorWorkspaceGeometry>("Workspace geometry size tier is invalid");
+    }
+    if (!IsValidEditorWorkspaceSizeContract(request.viewportSizeContract)) {
+        return InvalidGeometry<EditorWorkspaceGeometry>(
+            "Workspace viewport size contract requires finite positive emergency, usable, and "
+            "ideal extents in ascending order");
     }
 
-    EditorWorkspaceTreeGeometry geometry;
-    std::vector<bool> visited(layout.nodes.Nodes().size(), false);
-    auto solved = AppendTreeGeometry(layout.nodes.Nodes(), root, rootRect, splitterThickness,
-                                     visited, geometry);
-    if (solved.IsErr()) {
-        return Result<EditorWorkspaceTreeGeometry>::Err(std::move(solved).TakeError());
+    const auto nodeCount = request.layout.nodes.Nodes().size();
+    std::vector<bool> resolving(nodeCount, false);
+    std::vector<std::optional<EditorWorkspaceSizeContract>> nodeContracts(nodeCount);
+    auto rootContract = ResolveNodeSizeContract(
+        request.layout.nodes.Nodes(), request.layout.primaryRoot, request.paneRegistry,
+        request.viewportSizeContract, request.splitterThickness, resolving, nodeContracts);
+    if (rootContract.IsErr()) {
+        return Result<EditorWorkspaceGeometry>::Err(std::move(rootContract).TakeError());
     }
-    return Result<EditorWorkspaceTreeGeometry>::Ok(std::move(geometry));
+
+    const auto& rootMinimum = MinimumExtent(rootContract.Unwrap(), request.sizeTier);
+    if (request.workspaceRect.width < rootMinimum.width ||
+        request.workspaceRect.height < rootMinimum.height) {
+        return InvalidGeometry<EditorWorkspaceGeometry>(
+            "Workspace rectangle cannot satisfy the requested size constraints");
+    }
+
+    const TreeSizeConstraints sizeConstraints{
+        .nodeContracts = nodeContracts,
+        .sizeTier = request.sizeTier,
+    };
+    auto tree = SolveTreeGeometry(request.layout, request.layout.primaryRoot, request.workspaceRect,
+                                  request.splitterThickness, &sizeConstraints);
+    if (tree.IsErr()) {
+        return Result<EditorWorkspaceGeometry>::Err(std::move(tree).TakeError());
+    }
+
+    EditorWorkspaceGeometry geometry{.tree = std::move(tree).Unwrap()};
+    geometry.nodeSizeContracts.reserve(geometry.tree.nodes.size());
+    for (const auto& nodeGeometry : geometry.tree.nodes) {
+        const auto nodeIndex = static_cast<std::size_t>(nodeGeometry.nodeId.Value() - 1U);
+        geometry.nodeSizeContracts.push_back({
+            .nodeId = nodeGeometry.nodeId,
+            .contract = *nodeContracts[nodeIndex],
+        });
+    }
+    return Result<EditorWorkspaceGeometry>::Ok(std::move(geometry));
 }
 
 } // namespace duct::editor

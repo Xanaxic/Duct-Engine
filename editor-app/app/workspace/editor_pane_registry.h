@@ -21,7 +21,7 @@ struct EditorPaneDescriptor {
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorPanel;
     EditorPaneCategory category = EditorPaneCategory::Panel;
     EditorPaneCapabilities capabilities = EditorPaneCapabilities::None;
-    EditorPaneSizeContract sizeContract;
+    EditorWorkspaceSizeContract sizeContract;
     std::unique_ptr<IEditorPaneProvider> provider;
 };
 

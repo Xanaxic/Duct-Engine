@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor_workspace_size.h"
+
 #include <cstdint>
 #include <string>
 
@@ -31,16 +33,5 @@ enum class EditorPaneCapabilities : std::uint8_t {
     return static_cast<EditorPaneCapabilities>(static_cast<std::uint8_t>(lhs) |
                                                static_cast<std::uint8_t>(rhs));
 }
-
-struct EditorPaneLogicalExtent {
-    float width = 0.0F;
-    float height = 0.0F;
-};
-
-struct EditorPaneSizeContract {
-    EditorPaneLogicalExtent ideal;
-    EditorPaneLogicalExtent usableMinimum;
-    EditorPaneLogicalExtent emergencyMinimum;
-};
 
 } // namespace duct::editor
