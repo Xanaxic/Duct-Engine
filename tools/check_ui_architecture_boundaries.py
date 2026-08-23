@@ -401,7 +401,7 @@ UPPER_UI_FRAMEBUFFER_SCALE_SCAN_PREFIXES = (
 OBSOLETE_EDITOR_PREVIEW_PREFIX = "editor-app/app/preview/"
 OBSOLETE_EDITOR_PREVIEW_TOKENS = ("EditorUiPreview", "editor_ui_preview", "--editor-preview")
 
-WORKSPACE_V1_CORE_PATHS = {
+WORKSPACE_LAYOUT_BOUNDARY_PATHS = {
     "editor-app/app/workspace/editor_workspace_state.h",
     "editor-app/app/workspace/editor_workspace_state.cpp",
     "editor-app/app/workspace/editor_workspace_layout_ops.h",
@@ -414,26 +414,26 @@ WORKSPACE_V1_CORE_PATHS = {
     "editor-app/app/workspace/editor_workspace_session.cpp",
     "editor-app/app/workspace/editor_workspace_intent.h",
 }
-WORKSPACE_V1_FORBIDDEN_PATTERNS = (
+WORKSPACE_LAYOUT_BOUNDARY_RULES = (
     (
         re.compile(r"\b(?:EditorDockRegion|DockRegion|Region)\b"),
-        "Workspace V1 core layout owner is the product tree",
+        "Workspace layout state uses product tree nodes",
     ),
     (
         re.compile(r"\b(?:EditorWorkspaceKind|WorkspaceKind)\b"),
-        "Workspace V1 core models only the Scene workspace",
+        "Scene workspace policy owns product placement rules",
     ),
     (
         re.compile(r'(?:engine/ui/dgui/|\bdgui::|\bDgui[A-Za-z0-9_]*)'),
-        "DGUI belongs only to the Immediate Dock View",
+        "Immediate Dock View owns DGUI interaction",
     ),
     (
         re.compile(r"\b(?:ImGui[A-Za-z0-9_]*|DockNode|DockBuilder)\b"),
-        "Native dock implementation belongs outside Workspace V1 core",
+        "The native UI backend owns ImGui dock implementation",
     ),
     (
         re.compile(r"\b(?:DguiDockSemanticNodeId|SemanticNode[A-Za-z0-9_]*)\b"),
-        "Workspace V1 core identity is product NodeId",
+        "Workspace layout state uses NodeId for node identity",
     ),
     (
         re.compile(r"\b(?:EditorWindowHostId|WindowHostId|NativeHost[A-Za-z0-9_]*|HostId)\b"),
@@ -441,11 +441,11 @@ WORKSPACE_V1_FORBIDDEN_PATTERNS = (
     ),
     (
         re.compile(r"\b(?:blob|[A-Za-z_][A-Za-z0-9_]*blob[A-Za-z0-9_]*)\b", re.IGNORECASE),
-        "Workspace V1 persistence contains product state only",
+        "Workspace persistence serializes product state",
     ),
     (
         re.compile(r"\b(?:runtime|native)(?:id|identity)\b", re.IGNORECASE),
-        "Workspace V1 core identity is StableKey, NodeId, and revision",
+        "Workspace layout identity uses StableKey, NodeId, and revision",
     ),
 )
 
@@ -994,14 +994,14 @@ def _check_removed_editor_preview_path(root: Path) -> list[Violation]:
     return violations
 
 
-def _check_workspace_v1_core(path: Path, root: Path) -> list[Violation]:
+def _check_workspace_layout_boundary(path: Path, root: Path) -> list[Violation]:
     rel = path.relative_to(root).as_posix()
-    if rel not in WORKSPACE_V1_CORE_PATHS:
+    if rel not in WORKSPACE_LAYOUT_BOUNDARY_PATHS:
         return []
 
     violations: list[Violation] = []
     for line_no, line in enumerate(_read_lines(path), start=1):
-        for pattern, description in WORKSPACE_V1_FORBIDDEN_PATTERNS:
+        for pattern, description in WORKSPACE_LAYOUT_BOUNDARY_RULES:
             if pattern.search(line):
                 violations.append(Violation(rel, line_no, line.strip(), description))
     return violations
@@ -1167,7 +1167,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
         violations.extend(_check_ui_remediation_contracts(path, root))
         violations.extend(_check_ui_environment_ownership(path, root))
-        violations.extend(_check_workspace_v1_core(path, root))
+        violations.extend(_check_workspace_layout_boundary(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_surface_public_renderer(root))
     violations.extend(_check_removed_editor_preview_path(root))

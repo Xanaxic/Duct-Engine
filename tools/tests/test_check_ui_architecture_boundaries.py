@@ -714,7 +714,7 @@ def test_audit_findings_do_not_change_cli_exit_code(tmp_path: Path, monkeypatch)
     assert module.main() == 0
 
 
-def test_workspace_v1_core_rejects_non_product_ownership_types(tmp_path: Path) -> None:
+def test_workspace_layout_boundary_reports_cross_boundary_types(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/workspace/editor_workspace_state.h",
@@ -733,32 +733,32 @@ def test_workspace_v1_core_rejects_non_product_ownership_types(tmp_path: Path) -
     violations = module.check_root(tmp_path)
 
     descriptions = {violation.description for violation in violations}
-    assert "Workspace V1 core layout owner is the product tree" in descriptions
-    assert "Workspace V1 core models only the Scene workspace" in descriptions
-    assert "DGUI belongs only to the Immediate Dock View" in descriptions
-    assert "Native dock implementation belongs outside Workspace V1 core" in descriptions
-    assert "Workspace V1 core identity is product NodeId" in descriptions
+    assert "Workspace layout state uses product tree nodes" in descriptions
+    assert "Scene workspace policy owns product placement rules" in descriptions
+    assert "Immediate Dock View owns DGUI interaction" in descriptions
+    assert "The native UI backend owns ImGui dock implementation" in descriptions
+    assert "Workspace layout state uses NodeId for node identity" in descriptions
     assert "Window host identity belongs to the platform adapter" in descriptions
-    assert "Workspace V1 persistence contains product state only" in descriptions
-    assert "Workspace V1 core identity is StableKey, NodeId, and revision" in descriptions
+    assert "Workspace persistence serializes product state" in descriptions
+    assert "Workspace layout identity uses StableKey, NodeId, and revision" in descriptions
 
 
-def test_workspace_v1_core_contract_applies_to_comments(tmp_path: Path) -> None:
+def test_workspace_layout_boundary_checks_comments(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/workspace/editor_workspace_session.cpp",
-        "// Region fallback retained for the previous DguiDock topology blob.\n",
+        "// Region stores DguiDock topology blob.\n",
     )
 
     violations = module.check_root(tmp_path)
 
     descriptions = {violation.description for violation in violations}
-    assert "Workspace V1 core layout owner is the product tree" in descriptions
-    assert "DGUI belongs only to the Immediate Dock View" in descriptions
-    assert "Workspace V1 persistence contains product state only" in descriptions
+    assert "Workspace layout state uses product tree nodes" in descriptions
+    assert "Immediate Dock View owns DGUI interaction" in descriptions
+    assert "Workspace persistence serializes product state" in descriptions
 
 
-def test_workspace_v1_core_allows_product_only_contract(tmp_path: Path) -> None:
+def test_workspace_layout_boundary_accepts_product_state_types(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/workspace/editor_workspace_state.h",

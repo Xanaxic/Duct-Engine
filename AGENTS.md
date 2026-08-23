@@ -211,8 +211,8 @@ alone do not prove closure. Do not duplicate those freeze and admission rules he
 
 Editor UI expression-layer work is gated by `docs/engineering/ui-language-contract.md`.
 It does not replace DGUI/ImGui and does not unfreeze Dock. Do not start UL-1+
-implementation until the contract status is `approved`. Production code must not
-use `V3` / `Legacy` / `Compat` migration names.
+implementation until the contract status is `approved`. Production artifacts must follow the
+durable product vocabulary rules below.
 
 ## labs/ Sandbox Rules
 
@@ -242,6 +242,28 @@ Labs are not built by default; explicitly enable them with `cmake ... -DDUCT_BUI
   dependencies. Same-layer modules communicate through interfaces.
 - **Components are pure data**: No logic in ECS components.
 - **Public headers must be self-contained**: No implicit includes.
+
+### Durable Product Vocabulary (Non-Negotiable)
+
+- Production artifacts must describe the current domain contract, owner, action, or state. This
+  applies to identifiers, namespaces, type and file names, comments, test suites and cases,
+  fixtures, runtime diagnostics, logs, configuration keys, and user-visible text.
+- Do not encode development chronology or task bookkeeping into production artifacts. Prohibited
+  generation labels include `V1` / `V2` / `V3`, `New` / `Old`, `Legacy`, `Compat`, `Temporary`,
+  phase or stage names, batch or ticket identifiers, and replacement or remediation labels.
+- Name a concept by what it is, not by the rejected alternative it excludes. Do not introduce
+  negative migration names such as `WithoutX`, `NonLegacyX`, `NoOldX`, or comments and diagnostics
+  that explain obsolete implementations. Git history, plans, ADRs, migration records, and incident
+  records carry that historical context.
+- Version words and numbers are allowed only when version identity is part of a real external
+  contract, such as a persisted schema, network protocol, file format, ABI, or standards-defined
+  algorithm. The name must identify that contract rather than an implementation generation.
+- Tests must name durable behavior or an invariant from the same domain viewpoint as the code under
+  test. Comments and diagnostics must state the active owner and contract directly.
+- Before handoff, search all touched production and test files for process vocabulary and either
+  replace it with domain vocabulary or document the external-contract exception. Compatibility
+  aliases are not allowed unless an approved compatibility or data-migration contract requires
+  them.
 
 ## Architecture Doc Changes (archmap)
 
