@@ -11,6 +11,8 @@ enum class EditorWorkspaceSplitPlacement : std::uint8_t {
     After,
 };
 
+[[nodiscard]] auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout) -> Result<void>;
+
 [[nodiscard]] auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                                   EditorWorkspaceNodeId paneGroup,
                                                   const EditorPaneStableKey& pane) -> Result<void>;

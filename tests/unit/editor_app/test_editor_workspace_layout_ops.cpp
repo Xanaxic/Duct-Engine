@@ -206,7 +206,127 @@ struct WorkspaceLayoutSnapshot {
     return snapshot;
 }
 
-TEST(EditorWorkspacePaneTabActivation, SelectsPaneWithoutChangingTabOrder) {
+TEST(EditorWorkspaceLayoutNormalization, RemovesEmptyFloatingRoot) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto emptyGroup = AddNode(nodes, EditorWorkspacePaneGroup{});
+    EditorWorkspaceLayout layout{
+        .primaryRoot = viewport,
+        .floatingRoots = {emptyGroup},
+        .nodes = std::move(nodes),
+    };
+
+    auto result = NormalizeEditorWorkspaceLayout(layout);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(layout.primaryRoot, EditorWorkspaceNodeId{1});
+    EXPECT_TRUE(layout.floatingRoots.empty());
+    ASSERT_EQ(layout.nodes.Nodes().size(), 1U);
+    EXPECT_TRUE(
+        std::holds_alternative<EditorWorkspaceViewportLeaf>(layout.nodes.Nodes().front().content));
+    auto registry = FreezeRegistry({});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(layout, registry).IsOk());
+}
+
+TEST(EditorWorkspaceLayoutNormalization, CollapsesNestedEmptyBranches) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto firstEmptyGroup = AddNode(nodes, EditorWorkspacePaneGroup{});
+    const auto secondEmptyGroup = AddNode(nodes, EditorWorkspacePaneGroup{});
+    const auto emptySplit = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                               .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                               .first = firstEmptyGroup,
+                                               .second = secondEmptyGroup,
+                                               .ratio = 0.5F,
+                                           });
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto paneGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                              .tabs = {hierarchy},
+                                              .activePane = hierarchy,
+                                          });
+    const auto branch = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                           .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                           .first = emptySplit,
+                                           .second = paneGroup,
+                                           .ratio = 0.4F,
+                                       });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = viewport,
+                                         .second = branch,
+                                         .ratio = 0.7F,
+                                     });
+    EditorWorkspaceLayout layout{.primaryRoot = root, .nodes = std::move(nodes)};
+
+    auto result = NormalizeEditorWorkspaceLayout(layout);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_EQ(layout.nodes.Nodes().size(), 3U);
+    EXPECT_EQ(layout.primaryRoot, EditorWorkspaceNodeId{3});
+    EXPECT_EQ(PaneGroup(layout, EditorWorkspaceNodeId{2}).tabs, (std::vector{hierarchy}));
+    const auto& normalizedRoot = BinarySplit(layout, layout.primaryRoot);
+    EXPECT_EQ(normalizedRoot.first, EditorWorkspaceNodeId{1});
+    EXPECT_EQ(normalizedRoot.second, EditorWorkspaceNodeId{2});
+    EXPECT_FLOAT_EQ(normalizedRoot.ratio, 0.7F);
+    auto registry = FreezeRegistry({"scene.hierarchy"});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(layout, registry).IsOk());
+}
+
+TEST(EditorWorkspaceLayoutNormalization, PreservesLayoutThatNeedsNoStructuralChanges) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = NormalizeEditorWorkspaceLayout(fixture.layout);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspaceLayoutNormalization, RejectsOrphanNodeAndPreservesLayout) {
+    auto fixture = MakeWorkspaceFixture();
+    const auto console = PaneKey("scene.console");
+    const auto orphanNode = AddNode(
+        fixture.layout.nodes, EditorWorkspacePaneGroup{.tabs = {console}, .activePane = console});
+    ASSERT_TRUE(orphanNode.IsValid());
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = NormalizeEditorWorkspaceLayout(fixture.layout);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspaceLayoutNormalization, RejectsSharedNodeAndPreservesLayout) {
+    auto fixture = MakePaneTabTransferFixture();
+    fixture.layout.floatingRoots.push_back(fixture.destinationGroup);
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = NormalizeEditorWorkspaceLayout(fixture.layout);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspaceLayoutNormalization, RejectsPrimaryTreeMissingViewport) {
+    EditorWorkspaceNodeArena nodes;
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto paneGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                              .tabs = {hierarchy},
+                                              .activePane = hierarchy,
+                                          });
+    EditorWorkspaceLayout layout{.primaryRoot = paneGroup, .nodes = std::move(nodes)};
+    const auto before = CaptureLayout(layout);
+
+    auto result = NormalizeEditorWorkspaceLayout(layout);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(layout), before);
+}
+
+TEST(EditorWorkspacePaneTabActivation, SelectsPaneAndPreservesTabOrder) {
     auto fixture = MakeWorkspaceFixture();
 
     auto result =
@@ -232,7 +352,7 @@ TEST(EditorWorkspacePaneTabActivation, SelectingActivePanePreservesLayout) {
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabActivation, RejectsPaneOutsideGroupWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabActivation, RejectsPaneOutsideGroupAndPreservesLayout) {
     auto fixture = MakeWorkspaceFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -244,7 +364,7 @@ TEST(EditorWorkspacePaneTabActivation, RejectsPaneOutsideGroupWithoutChangingLay
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabActivation, RejectsNonGroupNodeWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabActivation, RejectsNonGroupNodeAndPreservesLayout) {
     auto fixture = MakeWorkspaceFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -256,7 +376,7 @@ TEST(EditorWorkspacePaneTabActivation, RejectsNonGroupNodeWithoutChangingLayout)
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabActivation, RejectsUnknownGroupWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabActivation, RejectsUnknownGroupAndPreservesLayout) {
     auto fixture = MakeWorkspaceFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -307,7 +427,7 @@ TEST(EditorWorkspacePaneTabMovement, MovingPaneToCurrentIndexPreservesLayout) {
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabMovement, RejectsUnknownPaneWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabMovement, RejectsUnknownPaneAndPreservesLayout) {
     auto fixture = MakeWorkspaceFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -319,7 +439,7 @@ TEST(EditorWorkspacePaneTabMovement, RejectsUnknownPaneWithoutChangingLayout) {
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabMovement, RejectsDestinationOutsideGroupWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabMovement, RejectsDestinationOutsideGroupAndPreservesLayout) {
     auto fixture = MakeWorkspaceFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -331,7 +451,7 @@ TEST(EditorWorkspacePaneTabMovement, RejectsDestinationOutsideGroupWithoutChangi
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabMovement, RejectsUnknownGroupWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabMovement, RejectsUnknownGroupAndPreservesLayout) {
     auto fixture = MakeWorkspaceFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -343,7 +463,7 @@ TEST(EditorWorkspacePaneTabMovement, RejectsUnknownGroupWithoutChangingLayout) {
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabMovement, RejectsNonGroupNodeWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabMovement, RejectsNonGroupNodeAndPreservesLayout) {
     auto fixture = MakeWorkspaceFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -408,7 +528,7 @@ TEST(EditorWorkspacePaneTabTransfer, SelectsLeftNeighborWhenActivePaneHasNoRight
     EXPECT_EQ(destination.activePane, PaneKey("scene.assets"));
 }
 
-TEST(EditorWorkspacePaneTabTransfer, RejectsSameSourceAndDestinationWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabTransfer, RejectsSameSourceAndDestinationAndPreservesLayout) {
     auto fixture = MakePaneTabTransferFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -420,20 +540,103 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsSameSourceAndDestinationWithoutChang
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabTransfer, RejectsTransferThatWouldEmptySourceGroup) {
+TEST(EditorWorkspacePaneTabTransfer, CollapsesSourceBranchAfterTransferringOnlyPane) {
     const auto hierarchy = PaneKey("scene.hierarchy");
     auto fixture = MakePaneTabTransferFixture({hierarchy}, hierarchy);
-    const auto before = CaptureLayout(fixture.layout);
 
     auto result = TransferEditorWorkspacePaneTab(fixture.layout, fixture.sourceGroup,
                                                  fixture.destinationGroup, hierarchy, 1U);
 
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_EQ(fixture.layout.nodes.Nodes().size(), 3U);
+    EXPECT_EQ(fixture.layout.primaryRoot, EditorWorkspaceNodeId{3});
+    const auto& destination = PaneGroup(fixture.layout, EditorWorkspaceNodeId{2});
+    EXPECT_EQ(destination.tabs,
+              (std::vector{PaneKey("scene.console"), hierarchy, PaneKey("scene.output")}));
+    EXPECT_EQ(destination.activePane, hierarchy);
+    const auto& root = BinarySplit(fixture.layout, fixture.layout.primaryRoot);
+    EXPECT_EQ(root.first, EditorWorkspaceNodeId{1});
+    EXPECT_EQ(root.second, EditorWorkspaceNodeId{2});
+    auto registry = FreezeRegistry({"scene.hierarchy", "scene.console", "scene.output"});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(fixture.layout, registry).IsOk());
 }
 
-TEST(EditorWorkspacePaneTabTransfer, RejectsPaneOutsideSourceWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabTransfer, CollapsesSecondChildSourceBranch) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto console = PaneKey("scene.console");
+    const auto destinationGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                     .tabs = {console},
+                                                     .activePane = console,
+                                                 });
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto sourceGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                .tabs = {hierarchy},
+                                                .activePane = hierarchy,
+                                            });
+    const auto groupSplit = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                               .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                               .first = destinationGroup,
+                                               .second = sourceGroup,
+                                               .ratio = 0.5F,
+                                           });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = viewport,
+                                         .second = groupSplit,
+                                         .ratio = 0.7F,
+                                     });
+    EditorWorkspaceLayout layout{.primaryRoot = root, .nodes = std::move(nodes)};
+
+    auto result =
+        TransferEditorWorkspacePaneTab(layout, sourceGroup, destinationGroup, hierarchy, 1U);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_EQ(layout.nodes.Nodes().size(), 3U);
+    EXPECT_EQ(PaneGroup(layout, EditorWorkspaceNodeId{2}).tabs, (std::vector{console, hierarchy}));
+    const auto& normalizedRoot = BinarySplit(layout, layout.primaryRoot);
+    EXPECT_EQ(normalizedRoot.second, EditorWorkspaceNodeId{2});
+    auto registry = FreezeRegistry({"scene.console", "scene.hierarchy"});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(layout, registry).IsOk());
+}
+
+TEST(EditorWorkspacePaneTabTransfer, RemovesEmptyFloatingSourceRoot) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto console = PaneKey("scene.console");
+    const auto destinationGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                     .tabs = {console},
+                                                     .activePane = console,
+                                                 });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = viewport,
+                                         .second = destinationGroup,
+                                         .ratio = 0.7F,
+                                     });
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto sourceGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                .tabs = {hierarchy},
+                                                .activePane = hierarchy,
+                                            });
+    EditorWorkspaceLayout layout{
+        .primaryRoot = root,
+        .floatingRoots = {sourceGroup},
+        .nodes = std::move(nodes),
+    };
+
+    auto result =
+        TransferEditorWorkspacePaneTab(layout, sourceGroup, destinationGroup, hierarchy, 0U);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(layout.floatingRoots.empty());
+    ASSERT_EQ(layout.nodes.Nodes().size(), 3U);
+    EXPECT_EQ(PaneGroup(layout, EditorWorkspaceNodeId{2}).tabs, (std::vector{hierarchy, console}));
+    auto registry = FreezeRegistry({"scene.console", "scene.hierarchy"});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(layout, registry).IsOk());
+}
+
+TEST(EditorWorkspacePaneTabTransfer, RejectsPaneOutsideSourceAndPreservesLayout) {
     auto fixture = MakePaneTabTransferFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -446,7 +649,7 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsPaneOutsideSourceWithoutChangingLayo
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabTransfer, RejectsDuplicateDestinationPaneWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabTransfer, RejectsDuplicateDestinationPaneAndPreservesLayout) {
     const auto inspector = PaneKey("scene.inspector");
     auto fixture = MakePaneTabTransferFixture(
         {PaneKey("scene.hierarchy"), inspector, PaneKey("scene.assets"), PaneKey("scene.console")},
@@ -456,6 +659,21 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsDuplicateDestinationPaneWithoutChang
     auto result =
         TransferEditorWorkspacePaneTab(fixture.layout, fixture.sourceGroup,
                                        fixture.destinationGroup, PaneKey("scene.console"), 1U);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneTabTransfer, RejectsInvalidDestinationActivePaneAndPreservesLayout) {
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    auto fixture = MakePaneTabTransferFixture({hierarchy}, hierarchy,
+                                              {PaneKey("scene.console"), PaneKey("scene.output")},
+                                              PaneKey("scene.materials"));
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = TransferEditorWorkspacePaneTab(fixture.layout, fixture.sourceGroup,
+                                                 fixture.destinationGroup, hierarchy, 1U);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
@@ -475,7 +693,7 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsDestinationIndexPastInsertionRange) 
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabTransfer, RejectsNonGroupSourceWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabTransfer, RejectsNonGroupSourceAndPreservesLayout) {
     auto fixture = MakePaneTabTransferFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -487,7 +705,7 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsNonGroupSourceWithoutChangingLayout)
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabTransfer, RejectsNonGroupDestinationWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabTransfer, RejectsNonGroupDestinationAndPreservesLayout) {
     auto fixture = MakePaneTabTransferFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -499,7 +717,7 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsNonGroupDestinationWithoutChangingLa
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabTransfer, RejectsUnknownDestinationWithoutChangingLayout) {
+TEST(EditorWorkspacePaneTabTransfer, RejectsUnknownDestinationAndPreservesLayout) {
     auto fixture = MakePaneTabTransferFixture();
     const auto before = CaptureLayout(fixture.layout);
 
@@ -722,7 +940,7 @@ TEST(EditorWorkspacePaneTabSplit, RejectsRatioOutsideOpenUnitInterval) {
     }
 }
 
-TEST(EditorWorkspacePaneTabSplit, RejectsSourceWithoutTreeAttachment) {
+TEST(EditorWorkspacePaneTabSplit, RejectsSourceMissingTreeAttachment) {
     EditorWorkspaceNodeArena nodes;
     const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
     const auto hierarchy = PaneKey("scene.hierarchy");
