@@ -28,6 +28,11 @@ enum class EditorWorkspaceSplitPlacement : std::uint8_t {
                                                   const EditorPaneStableKey& pane,
                                                   std::size_t destinationIndex) -> Result<void>;
 
+[[nodiscard]] auto MergeEditorWorkspacePaneGroups(EditorWorkspaceLayout& layout,
+                                                  EditorWorkspaceNodeId sourceGroup,
+                                                  EditorWorkspaceNodeId destinationGroup,
+                                                  std::size_t destinationIndex) -> Result<void>;
+
 [[nodiscard]] auto
 SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
                             const EditorPaneStableKey& pane, EditorWorkspaceSplitAxis axis,

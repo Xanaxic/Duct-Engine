@@ -513,6 +513,84 @@ auto TransferEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
     return Result<void>::Ok();
 }
 
+auto MergeEditorWorkspacePaneGroups(EditorWorkspaceLayout& layout,
+                                    EditorWorkspaceNodeId sourceGroup,
+                                    EditorWorkspaceNodeId destinationGroup,
+                                    std::size_t destinationIndex) -> Result<void> {
+    if (sourceGroup == destinationGroup) {
+        return InvalidLayoutOperation<void>(
+            "Pane group merge requires different source and destination groups");
+    }
+
+    auto sourceNodeResult = layout.nodes.ResolveNode(sourceGroup);
+    if (sourceNodeResult.IsErr()) {
+        return Result<void>::Err(std::move(sourceNodeResult).TakeError());
+    }
+    auto destinationNodeResult = layout.nodes.ResolveNode(destinationGroup);
+    if (destinationNodeResult.IsErr()) {
+        return Result<void>::Err(std::move(destinationNodeResult).TakeError());
+    }
+    const auto* source =
+        std::get_if<EditorWorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
+    if (source == nullptr) {
+        return InvalidLayoutOperation<void>(
+            "Pane group merge source must be a workspace pane group");
+    }
+    const auto* destination =
+        std::get_if<EditorWorkspacePaneGroup>(&destinationNodeResult.Unwrap().get().content);
+    if (destination == nullptr) {
+        return InvalidLayoutOperation<void>(
+            "Pane group merge destination must be a workspace pane group");
+    }
+    if (!PaneGroupContainsActivePane(*source)) {
+        return InvalidLayoutOperation<void>(
+            "Pane group merge source active pane must belong to its group");
+    }
+    if (!PaneGroupContainsActivePane(*destination)) {
+        return InvalidLayoutOperation<void>(
+            "Pane group merge destination active pane must belong to its group");
+    }
+    if (destinationIndex > destination->tabs.size()) {
+        return InvalidLayoutOperation<void>(
+            "Pane group merge destination index is outside the insertion range");
+    }
+    for (const auto& pane : source->tabs) {
+        if (std::ranges::find(destination->tabs, pane) != destination->tabs.end()) {
+            return InvalidLayoutOperation<void>(
+                "Pane group merge destination already contains a source pane");
+        }
+    }
+
+    auto candidate = layout;
+    auto candidateSourceResult = candidate.nodes.ResolveNode(sourceGroup);
+    if (candidateSourceResult.IsErr()) {
+        return Result<void>::Err(std::move(candidateSourceResult).TakeError());
+    }
+    auto candidateDestinationResult = candidate.nodes.ResolveNode(destinationGroup);
+    if (candidateDestinationResult.IsErr()) {
+        return Result<void>::Err(std::move(candidateDestinationResult).TakeError());
+    }
+    auto* candidateSource =
+        std::get_if<EditorWorkspacePaneGroup>(&candidateSourceResult.Unwrap().get().content);
+    auto* candidateDestination =
+        std::get_if<EditorWorkspacePaneGroup>(&candidateDestinationResult.Unwrap().get().content);
+    if (candidateSource == nullptr || candidateDestination == nullptr) {
+        return InvalidLayoutOperation<void>(
+            "Pane groups changed while preparing the merge candidate");
+    }
+    candidateDestination->tabs.insert(candidateDestination->tabs.begin() + destinationIndex,
+                                      candidateSource->tabs.begin(), candidateSource->tabs.end());
+    candidateDestination->activePane = candidateSource->activePane;
+    candidateSource->tabs.clear();
+
+    auto normalized = NormalizeEditorWorkspaceLayout(candidate);
+    if (normalized.IsErr()) {
+        return Result<void>::Err(std::move(normalized).TakeError());
+    }
+    layout = std::move(candidate);
+    return Result<void>::Ok();
+}
+
 auto SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
                                  const EditorPaneStableKey& pane, EditorWorkspaceSplitAxis axis,
                                  EditorWorkspaceSplitPlacement placement, float firstChildRatio)

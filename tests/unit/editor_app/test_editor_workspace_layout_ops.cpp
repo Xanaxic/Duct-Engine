@@ -730,6 +730,166 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsUnknownDestinationAndPreservesLayout
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
+TEST(EditorWorkspacePaneGroupMerge, MergesSourceGroupAtDestinationIndex) {
+    auto fixture = MakePaneTabTransferFixture();
+
+    auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup,
+                                                 fixture.destinationGroup, 1U);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_EQ(fixture.layout.nodes.Nodes().size(), 3U);
+    EXPECT_EQ(fixture.layout.primaryRoot, EditorWorkspaceNodeId{3});
+    const auto& destination = PaneGroup(fixture.layout, EditorWorkspaceNodeId{2});
+    EXPECT_EQ(destination.tabs, (std::vector{PaneKey("scene.console"), PaneKey("scene.hierarchy"),
+                                             PaneKey("scene.inspector"), PaneKey("scene.assets"),
+                                             PaneKey("scene.output")}));
+    EXPECT_EQ(destination.activePane, PaneKey("scene.inspector"));
+    auto registry = FreezeRegistry(
+        {"scene.hierarchy", "scene.inspector", "scene.assets", "scene.console", "scene.output"});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(fixture.layout, registry).IsOk());
+}
+
+TEST(EditorWorkspacePaneGroupMerge, MergesFloatingSourceIntoFloatingDestination) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto inspector = PaneKey("scene.inspector");
+    const auto sourceGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                .tabs = {hierarchy, inspector},
+                                                .activePane = inspector,
+                                            });
+    const auto console = PaneKey("scene.console");
+    const auto output = PaneKey("scene.output");
+    const auto destinationGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                     .tabs = {console, output},
+                                                     .activePane = console,
+                                                 });
+    EditorWorkspaceLayout layout{
+        .primaryRoot = viewport,
+        .floatingRoots = {sourceGroup, destinationGroup},
+        .nodes = std::move(nodes),
+    };
+
+    auto result = MergeEditorWorkspacePaneGroups(layout, sourceGroup, destinationGroup, 1U);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_EQ(layout.nodes.Nodes().size(), 2U);
+    ASSERT_EQ(layout.floatingRoots.size(), 1U);
+    EXPECT_EQ(layout.floatingRoots.front(), EditorWorkspaceNodeId{2});
+    const auto& destination = PaneGroup(layout, layout.floatingRoots.front());
+    EXPECT_EQ(destination.tabs, (std::vector{console, hierarchy, inspector, output}));
+    EXPECT_EQ(destination.activePane, inspector);
+    auto registry =
+        FreezeRegistry({"scene.hierarchy", "scene.inspector", "scene.console", "scene.output"});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(layout, registry).IsOk());
+}
+
+TEST(EditorWorkspacePaneGroupMerge, RejectsSameSourceAndDestinationAndPreservesLayout) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup,
+                                                 fixture.sourceGroup, 0U);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneGroupMerge, RejectsDestinationIndexPastInsertionRange) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup,
+                                                 fixture.destinationGroup, 3U);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneGroupMerge, RejectsOverlappingPaneAndPreservesLayout) {
+    const auto inspector = PaneKey("scene.inspector");
+    auto fixture = MakePaneTabTransferFixture(
+        {PaneKey("scene.hierarchy"), inspector, PaneKey("scene.console")}, inspector);
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup,
+                                                 fixture.destinationGroup, 1U);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneGroupMerge, RejectsNonGroupSourceAndPreservesLayout) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.viewport,
+                                                 fixture.destinationGroup, 0U);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneGroupMerge, RejectsNonGroupDestinationAndPreservesLayout) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result =
+        MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup, fixture.viewport, 0U);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneGroupMerge, RejectsInvalidSourceActivePaneAndPreservesLayout) {
+    auto fixture = MakePaneTabTransferFixture(
+        {PaneKey("scene.hierarchy"), PaneKey("scene.inspector")}, PaneKey("scene.materials"));
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup,
+                                                 fixture.destinationGroup, 0U);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneGroupMerge, RejectsInvalidDestinationActivePaneAndPreservesLayout) {
+    auto fixture = MakePaneTabTransferFixture(
+        {PaneKey("scene.hierarchy"), PaneKey("scene.inspector")}, PaneKey("scene.inspector"),
+        {PaneKey("scene.console"), PaneKey("scene.output")}, PaneKey("scene.materials"));
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup,
+                                                 fixture.destinationGroup, 0U);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneGroupMerge, PreservesLayoutWhenNormalizationRejectsCandidate) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto materials = PaneKey("scene.materials");
+    const auto orphanNode =
+        AddNode(fixture.layout.nodes,
+                EditorWorkspacePaneGroup{.tabs = {materials}, .activePane = materials});
+    ASSERT_TRUE(orphanNode.IsValid());
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup,
+                                                 fixture.destinationGroup, 0U);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
 TEST(EditorWorkspacePaneTabSplit, CreatesSplitAfterNestedSourceGroup) {
     auto fixture = MakePaneTabTransferFixture();
     const auto previousNodeCount = fixture.layout.nodes.Nodes().size();

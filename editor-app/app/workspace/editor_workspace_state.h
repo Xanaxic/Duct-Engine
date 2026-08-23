@@ -78,6 +78,10 @@ class EditorWorkspaceNodeArena final {
                                                EditorWorkspaceNodeId destinationGroup,
                                                const EditorPaneStableKey& pane,
                                                std::size_t destinationIndex) -> Result<void>;
+    friend auto MergeEditorWorkspacePaneGroups(EditorWorkspaceLayout& layout,
+                                               EditorWorkspaceNodeId sourceGroup,
+                                               EditorWorkspaceNodeId destinationGroup,
+                                               std::size_t destinationIndex) -> Result<void>;
     friend auto
     SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
                                 const EditorPaneStableKey& pane, EditorWorkspaceSplitAxis axis,
