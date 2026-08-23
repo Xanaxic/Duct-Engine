@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -80,6 +81,7 @@ struct PaneTabTransferFixture {
     EditorWorkspaceNodeId viewport;
     EditorWorkspaceNodeId sourceGroup;
     EditorWorkspaceNodeId destinationGroup;
+    EditorWorkspaceNodeId groupSplit;
 };
 
 [[nodiscard]] auto MakePaneTabTransferFixture(
@@ -118,6 +120,7 @@ struct PaneTabTransferFixture {
         .viewport = viewport,
         .sourceGroup = sourceGroup,
         .destinationGroup = destinationGroup,
+        .groupSplit = groupSplit,
     };
 }
 
@@ -147,6 +150,11 @@ struct PaneTabTransferFixture {
 [[nodiscard]] auto PaneGroup(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId node)
     -> const EditorWorkspacePaneGroup& {
     return std::get<EditorWorkspacePaneGroup>(layout.nodes.Nodes()[node.Value() - 1U].content);
+}
+
+[[nodiscard]] auto BinarySplit(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId node)
+    -> const EditorWorkspaceBinarySplit& {
+    return std::get<EditorWorkspaceBinarySplit>(layout.nodes.Nodes()[node.Value() - 1U].content);
 }
 
 struct WorkspaceNodeSnapshot {
@@ -502,6 +510,288 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsUnknownDestinationWithoutChangingLay
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneTabSplit, CreatesSplitAfterNestedSourceGroup) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto previousNodeCount = fixture.layout.nodes.Nodes().size();
+
+    auto result = SplitEditorWorkspacePaneTab(
+        fixture.layout, fixture.sourceGroup, PaneKey("scene.hierarchy"),
+        EditorWorkspaceSplitAxis::LeftRight, EditorWorkspaceSplitPlacement::After, 0.65F);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(fixture.layout.nodes.Nodes().size(), previousNodeCount + 2U);
+    const auto& parent = BinarySplit(fixture.layout, fixture.groupSplit);
+    EXPECT_NE(parent.first, fixture.sourceGroup);
+    const auto& insertedSplit = BinarySplit(fixture.layout, parent.first);
+    EXPECT_EQ(insertedSplit.axis, EditorWorkspaceSplitAxis::LeftRight);
+    EXPECT_EQ(insertedSplit.first, fixture.sourceGroup);
+    EXPECT_FLOAT_EQ(insertedSplit.ratio, 0.65F);
+    const auto& detached = PaneGroup(fixture.layout, insertedSplit.second);
+    EXPECT_EQ(detached.tabs, (std::vector{PaneKey("scene.hierarchy")}));
+    EXPECT_EQ(detached.activePane, PaneKey("scene.hierarchy"));
+    const auto& source = PaneGroup(fixture.layout, fixture.sourceGroup);
+    EXPECT_EQ(source.tabs, (std::vector{PaneKey("scene.inspector"), PaneKey("scene.assets")}));
+    EXPECT_EQ(source.activePane, PaneKey("scene.inspector"));
+    auto registry = FreezeRegistry(
+        {"scene.hierarchy", "scene.inspector", "scene.assets", "scene.console", "scene.output"});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(fixture.layout, registry).IsOk());
+}
+
+TEST(EditorWorkspacePaneTabSplit, CreatesSplitBeforeSourceGroup) {
+    auto fixture = MakePaneTabTransferFixture();
+
+    auto result = SplitEditorWorkspacePaneTab(
+        fixture.layout, fixture.sourceGroup, PaneKey("scene.assets"),
+        EditorWorkspaceSplitAxis::TopBottom, EditorWorkspaceSplitPlacement::Before, 0.3F);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& parent = BinarySplit(fixture.layout, fixture.groupSplit);
+    const auto& insertedSplit = BinarySplit(fixture.layout, parent.first);
+    EXPECT_EQ(insertedSplit.axis, EditorWorkspaceSplitAxis::TopBottom);
+    EXPECT_EQ(insertedSplit.second, fixture.sourceGroup);
+    EXPECT_FLOAT_EQ(insertedSplit.ratio, 0.3F);
+    const auto& detached = PaneGroup(fixture.layout, insertedSplit.first);
+    EXPECT_EQ(detached.tabs, (std::vector{PaneKey("scene.assets")}));
+    EXPECT_EQ(detached.activePane, PaneKey("scene.assets"));
+}
+
+TEST(EditorWorkspacePaneTabSplit, SelectsRightNeighborAfterSplittingActivePane) {
+    auto fixture = MakePaneTabTransferFixture();
+
+    auto result = SplitEditorWorkspacePaneTab(
+        fixture.layout, fixture.sourceGroup, PaneKey("scene.inspector"),
+        EditorWorkspaceSplitAxis::LeftRight, EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(PaneGroup(fixture.layout, fixture.sourceGroup).activePane, PaneKey("scene.assets"));
+}
+
+TEST(EditorWorkspacePaneTabSplit, SelectsLeftNeighborWhenActivePaneHasNoRightNeighbor) {
+    const auto assets = PaneKey("scene.assets");
+    auto fixture = MakePaneTabTransferFixture(
+        {PaneKey("scene.hierarchy"), PaneKey("scene.inspector"), assets}, assets);
+
+    auto result = SplitEditorWorkspacePaneTab(fixture.layout, fixture.sourceGroup, assets,
+                                              EditorWorkspaceSplitAxis::LeftRight,
+                                              EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(PaneGroup(fixture.layout, fixture.sourceGroup).activePane,
+              PaneKey("scene.inspector"));
+}
+
+TEST(EditorWorkspacePaneTabSplit, ReplacesFloatingRootWithCreatedSplit) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto console = PaneKey("scene.console");
+    const auto output = PaneKey("scene.output");
+    const auto floatingGroup =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {console, output}, .activePane = output});
+    EditorWorkspaceLayout layout{
+        .primaryRoot = viewport,
+        .floatingRoots = {floatingGroup},
+        .nodes = std::move(nodes),
+    };
+
+    auto result = SplitEditorWorkspacePaneTab(layout, floatingGroup, output,
+                                              EditorWorkspaceSplitAxis::TopBottom,
+                                              EditorWorkspaceSplitPlacement::After, 0.4F);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_EQ(layout.floatingRoots.size(), 1U);
+    EXPECT_NE(layout.floatingRoots.front(), floatingGroup);
+    const auto& split = BinarySplit(layout, layout.floatingRoots.front());
+    EXPECT_EQ(split.first, floatingGroup);
+    EXPECT_FLOAT_EQ(split.ratio, 0.4F);
+    EXPECT_EQ(PaneGroup(layout, split.second).tabs, (std::vector{output}));
+    auto registry = FreezeRegistry({"scene.console", "scene.output"});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(layout, registry).IsOk());
+}
+
+TEST(EditorWorkspacePaneTabSplit, ReplacesSecondChildAttachmentWithCreatedSplit) {
+    auto fixture = MakePaneTabTransferFixture();
+
+    auto result = SplitEditorWorkspacePaneTab(
+        fixture.layout, fixture.destinationGroup, PaneKey("scene.output"),
+        EditorWorkspaceSplitAxis::LeftRight, EditorWorkspaceSplitPlacement::Before, 0.45F);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& parent = BinarySplit(fixture.layout, fixture.groupSplit);
+    EXPECT_NE(parent.second, fixture.destinationGroup);
+    const auto& insertedSplit = BinarySplit(fixture.layout, parent.second);
+    EXPECT_EQ(insertedSplit.second, fixture.destinationGroup);
+    EXPECT_FLOAT_EQ(insertedSplit.ratio, 0.45F);
+    EXPECT_EQ(PaneGroup(fixture.layout, insertedSplit.first).tabs,
+              (std::vector{PaneKey("scene.output")}));
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsSplitThatWouldEmptySourceGroup) {
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    auto fixture = MakePaneTabTransferFixture({hierarchy}, hierarchy);
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = SplitEditorWorkspacePaneTab(fixture.layout, fixture.sourceGroup, hierarchy,
+                                              EditorWorkspaceSplitAxis::LeftRight,
+                                              EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsPaneOutsideSourceGroup) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = SplitEditorWorkspacePaneTab(
+        fixture.layout, fixture.sourceGroup, PaneKey("scene.materials"),
+        EditorWorkspaceSplitAxis::LeftRight, EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsUnknownSourceNode) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = SplitEditorWorkspacePaneTab(
+        fixture.layout, EditorWorkspaceNodeId{999}, PaneKey("scene.hierarchy"),
+        EditorWorkspaceSplitAxis::LeftRight, EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsNonGroupSourceNode) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = SplitEditorWorkspacePaneTab(
+        fixture.layout, fixture.viewport, PaneKey("scene.hierarchy"),
+        EditorWorkspaceSplitAxis::LeftRight, EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsUnknownSplitAxis) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = SplitEditorWorkspacePaneTab(
+        fixture.layout, fixture.sourceGroup, PaneKey("scene.hierarchy"),
+        static_cast<EditorWorkspaceSplitAxis>(255), EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsUnknownSplitPlacement) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = SplitEditorWorkspacePaneTab(
+        fixture.layout, fixture.sourceGroup, PaneKey("scene.hierarchy"),
+        EditorWorkspaceSplitAxis::LeftRight, static_cast<EditorWorkspaceSplitPlacement>(255), 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsRatioOutsideOpenUnitInterval) {
+    auto fixture = MakePaneTabTransferFixture();
+    for (const float ratio : {0.0F, 1.0F, -0.5F, (std::numeric_limits<float>::infinity)(),
+                              (std::numeric_limits<float>::quiet_NaN)()}) {
+        const auto before = CaptureLayout(fixture.layout);
+
+        auto result = SplitEditorWorkspacePaneTab(
+            fixture.layout, fixture.sourceGroup, PaneKey("scene.hierarchy"),
+            EditorWorkspaceSplitAxis::LeftRight, EditorWorkspaceSplitPlacement::After, ratio);
+
+        ASSERT_TRUE(result.IsErr());
+        EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+        EXPECT_EQ(CaptureLayout(fixture.layout), before);
+    }
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsSourceWithoutTreeAttachment) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto inspector = PaneKey("scene.inspector");
+    const auto orphanGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                .tabs = {hierarchy, inspector},
+                                                .activePane = hierarchy,
+                                            });
+    EditorWorkspaceLayout layout{.primaryRoot = viewport, .nodes = std::move(nodes)};
+    const auto before = CaptureLayout(layout);
+
+    auto result = SplitEditorWorkspacePaneTab(layout, orphanGroup, hierarchy,
+                                              EditorWorkspaceSplitAxis::LeftRight,
+                                              EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(layout), before);
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsSourceWithMultipleTreeAttachments) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto inspector = PaneKey("scene.inspector");
+    const auto sourceGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                .tabs = {hierarchy, inspector},
+                                                .activePane = hierarchy,
+                                            });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = viewport,
+                                         .second = sourceGroup,
+                                         .ratio = 0.7F,
+                                     });
+    EditorWorkspaceLayout layout{
+        .primaryRoot = root,
+        .floatingRoots = {sourceGroup},
+        .nodes = std::move(nodes),
+    };
+    const auto before = CaptureLayout(layout);
+
+    auto result = SplitEditorWorkspacePaneTab(layout, sourceGroup, hierarchy,
+                                              EditorWorkspaceSplitAxis::LeftRight,
+                                              EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(layout), before);
+}
+
+TEST(EditorWorkspacePaneTabSplit, RejectsPaneGroupAtPrimaryRoot) {
+    EditorWorkspaceNodeArena nodes;
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto inspector = PaneKey("scene.inspector");
+    const auto sourceGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                .tabs = {hierarchy, inspector},
+                                                .activePane = hierarchy,
+                                            });
+    EditorWorkspaceLayout layout{.primaryRoot = sourceGroup, .nodes = std::move(nodes)};
+    const auto before = CaptureLayout(layout);
+
+    auto result = SplitEditorWorkspacePaneTab(layout, sourceGroup, hierarchy,
+                                              EditorWorkspaceSplitAxis::LeftRight,
+                                              EditorWorkspaceSplitPlacement::After, 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(layout), before);
 }
 
 } // namespace
