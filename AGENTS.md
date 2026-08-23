@@ -177,15 +177,29 @@ doubt, build the real thing.
    surface, or hides errors behind fallback behavior, stop and fix the architecture boundary first.
    Before marking architecture work complete, check: contract, entry path, ownership, invalid
    states, failure behavior, and evidence from a test, executable scenario, or manual gate.
-6. Stop and ask when a decision cannot be made safely from repo evidence. Autonomy is expected for
+6. Root-cause correction must replace the wrong model at its owning boundary with the correct
+   model. Do not preserve a rejected design as patches, compatibility-shaped glue, special cases,
+   renamed leftovers, or explanatory residue. Remove its current footprint from implementation,
+   tests, CMake, names, comments, docs, fixtures, and product-facing descriptions; Git history is
+   the record of what was removed. Names, comments, docs, commit/PR titles, and change descriptions
+   must state the current contract and intent directly, not advertise the absence of a rejected
+   alternative (for example, "without X", "non-legacy X", or a long explanation of why X is not
+   used). Preserve historical context only when it is required for compatibility, data migration,
+   incident diagnosis, or an irreversible architecture decision, and place it in the dedicated
+   migration record, incident record, or ADR. This rule applies to the entire repository, including
+   `editor-ui-preview`: correct the actual visual/interaction model and remove rejected UI residue
+   instead of turning the rejected attempt into new labels, comments, docs, or exception paths.
+   Root-cause scope ends when the correct owning path and its dependent contract are restored; it
+   does not authorize unrelated cleanup or feature expansion.
+7. Stop and ask when a decision cannot be made safely from repo evidence. Autonomy is expected for
    routine implementation details, local refactors, and verifiable fixes; it is not permission to
    invent product behavior, architecture boundaries, persistence semantics, platform contracts, or
    user workflow. When two plausible directions would create different long-term contracts, pause
    and ask a concise question instead of quietly choosing one to keep moving.
-7. Keep naming/style aligned with project conventions and `.clang-format`.
-8. Update docs when public APIs, dependencies, or workflows change.
-9. Verify with build/test commands before claiming completion whenever feasible.
-10. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
+8. Keep naming/style aligned with project conventions and `.clang-format`.
+9. Update docs when public APIs, dependencies, or workflows change.
+10. Verify with build/test commands before claiming completion whenever feasible.
+11. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
    enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
    duplication.
 
