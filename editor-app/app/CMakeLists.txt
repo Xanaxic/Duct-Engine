@@ -117,6 +117,8 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_pane_provider.h
     workspace/editor_pane_registry.h
     workspace/editor_pane_registry.cpp
+    workspace/editor_workspace_state.h
+    workspace/editor_workspace_state.cpp
     workspace/editor_pane_catalog.h
     workspace/editor_pane_catalog.cpp
     workspace/editor_pane_runtime.h

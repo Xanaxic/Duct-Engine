@@ -1,0 +1,77 @@
+#pragma once
+
+#include "editor_pane_identity.h"
+#include "engine/core/error/result.h"
+
+#include <cstdint>
+#include <span>
+#include <variant>
+#include <vector>
+
+namespace duct::editor {
+
+class FrozenEditorPaneRegistry;
+
+class EditorWorkspaceNodeId final {
+  public:
+    constexpr EditorWorkspaceNodeId() noexcept = default;
+    explicit constexpr EditorWorkspaceNodeId(std::uint32_t value) noexcept : value_(value) {}
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
+    [[nodiscard]] constexpr auto Value() const noexcept -> std::uint32_t { return value_; }
+    friend constexpr auto operator==(EditorWorkspaceNodeId, EditorWorkspaceNodeId) noexcept
+        -> bool = default;
+
+  private:
+    std::uint32_t value_ = 0;
+};
+
+enum class EditorWorkspaceSplitAxis : std::uint8_t {
+    LeftRight,
+    TopBottom,
+};
+
+struct EditorWorkspaceViewportLeaf {};
+
+struct EditorWorkspacePaneGroup {
+    std::vector<EditorPaneStableKey> tabs;
+    EditorPaneStableKey activePane;
+};
+
+struct EditorWorkspaceBinarySplit {
+    EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
+    EditorWorkspaceNodeId first;
+    EditorWorkspaceNodeId second;
+    float ratio = 0.5F;
+};
+
+using EditorWorkspaceNodeContent =
+    std::variant<EditorWorkspaceViewportLeaf, EditorWorkspacePaneGroup, EditorWorkspaceBinarySplit>;
+
+struct EditorWorkspaceNode {
+    EditorWorkspaceNodeId id;
+    EditorWorkspaceNodeContent content;
+};
+
+class EditorWorkspaceNodeArena final {
+  public:
+    [[nodiscard]] auto AddNode(EditorWorkspaceNodeContent content) -> Result<EditorWorkspaceNodeId>;
+    [[nodiscard]] auto Nodes() const noexcept -> std::span<const EditorWorkspaceNode> {
+        return nodes_;
+    }
+
+  private:
+    std::vector<EditorWorkspaceNode> nodes_;
+};
+
+struct EditorWorkspaceLayout {
+    EditorWorkspaceNodeId primaryRoot;
+    std::vector<EditorWorkspaceNodeId> floatingRoots;
+    EditorWorkspaceNodeArena nodes;
+};
+
+[[nodiscard]] auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
+                                                 const FrozenEditorPaneRegistry& paneRegistry)
+    -> Result<void>;
+
+} // namespace duct::editor

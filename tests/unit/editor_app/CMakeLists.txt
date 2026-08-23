@@ -325,6 +325,14 @@ duct_add_gtest(duct_test_editor_pane_registry
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_workspace_state
+    SOURCES test_editor_workspace_state.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_workspace_presets
     SOURCES
         test_editor_workspace_presets.cpp
