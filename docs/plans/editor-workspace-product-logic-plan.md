@@ -8,7 +8,8 @@
 >
 > 架构裁决：产品行为由本文负责；实现所有权、状态模型和 Dock 事务以
 > [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg) 为最高
-> 裁决。旧 Region、DGUI native topology 和 Pane/Workspace Runtime 不构成本文的实现约束，也不得兼容。
+> 裁决。实现必须由唯一 `EditorWorkspaceSession` 持有产品布局状态，其他层只承担各自的只读查询、
+> 纯计算、绘制、平台资源或持久化职责。
 
 ## 目的
 
@@ -19,6 +20,11 @@
 **Hierarchy / Inspector** 的 Tab、Split、Group Drag、浮动窗口、矩形铺排、受限尺寸表现、项目级
 用户本地布局持久化和布局读取恢复规则。Pane 注册、Dock 状态模型和事务架构由最终架构图与
 `docs/architecture/04-editor/editor-workspace-runtime.md` 统一负责。
+
+当前实施范围为主窗口 Dock V1。本文中的浮动窗口行为统一属于后续 M4 产品合同，必须在主窗口的
+Tab、Split、范围目标、Bottom Strip、隐藏/恢复和持久化人工 Gate 完成后单独实施。M4 负责 OS Window
+生命周期、跨窗口输入、DPI、presentation target 和 GPU-safe retirement；在 M4 Gate 之前，正式 Editor
+保持 `MultiViewportPolicy::Disabled`。
 
 ## 1. Tool Rail 与 Context Deck
 
@@ -313,7 +319,7 @@ Asset Browser
 - 如果放手前条件发生变化，导致预览结果不再合法，本次拖动取消并恢复原布局，不能提交一半。
 - 深度、尺寸或自嵌套检查失败不能产生空白洞、错位 Pane 或未提交的残缺布局。
 
-### 2.6 浮动窗口能力
+### 2.6 浮动窗口能力（M4）
 
 - 单个 Pane 可以成为独立浮动窗口。
 - 整个 Tab Group 可以成为一个浮动窗口。
@@ -818,7 +824,7 @@ Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺�
 - 保存内容包括主窗口中的 Pane/Tab/Split 结构、顺序、激活项、比例、可见状态、Bottom Strip 的收起
   状态及记忆高度，以及浮动窗口内部的 Tab/Split 结构。
 
-### 7.2 浮动窗口状态
+### 7.2 浮动窗口状态（M4）
 
 - 浮动窗口保存所在显示器、位置、大小、显示或隐藏状态，以及窗口内部的 Pane、Tab 和 Split 结构。
 - 恢复时如果原显示器不存在、工作区发生变化或保存矩形落在所有可用屏幕之外，窗口必须限制并移动到
@@ -840,26 +846,17 @@ Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺�
 
 ### 7.3 版本、缺失 Pane 与损坏恢复
 
-- 布局格式必须可识别版本。能够识别的 Pane 和有效布局分支继续恢复，不能因为一个局部记录失效就
-  Reset 整个 Workspace。
-- 当前不可识别或暂时不可用的 Pane（包括未安装的插件 Pane）不进入可见布局，但保留其位置关系和
-  状态记录，以便该 Pane 恢复可用后继续尝试原位置。
-- 缺失 Pane 的位置关系只保存在独立恢复信息中，不作为空叶子、占位 Pane 或空 Split 留在当前可见
-  布局树内；当前可见树始终执行 §4.2 的空分支折叠和矩形规范化。
-- 损坏或无法迁移的局部子树只恢复该局部的默认布局，并对剩余有效树执行空分支折叠和矩形规范化。
-- 本文定义的 Asset Browser、Console、Output、Hierarchy、Inspector 和 Tool Station 都是单实例产品
-  单元；布局读取、局部默认恢复和缺失 Pane 回归完成后，每个单元在当前 Workspace 中最多只能占用
-  一个位置。未来明确声明为多实例的 Pane 不在这条合同内。
-- 同一个单实例 Pane 同时出现在一个有效保存位置和局部默认恢复结果中时，保留有效保存位置，丢弃
-  默认恢复产生的重复项。清除重复项后出现的空 Tab、空 Split 和空分支继续按 §4.2 折叠。
-- 同一个单实例 Pane 在两个彼此冲突、但各自结构都有效的保存位置中同时出现时，说明该 Pane 的位置
-  记录本身已经损坏。系统不猜测其中哪个位置代表用户意图：清除该 Pane 的冲突位置记录，只恢复一个
-  实例到该 Pane 的产品默认位置，并保留 Pane 内部状态。
-- 单实例冲突只修复相关 Pane 和由此产生的空分支，不能复制 Pane、Reset 整个 Workspace、弹出错误
-  要求用户选择位置或导致 Editor 退出。
-- 只有布局根记录完全无法读取、无法识别版本，或规范化后不存在有效根时，才恢复该项目的默认布局。
-- 任何布局读取、迁移、缺失 Pane 或局部恢复失败都不能导致 Editor 闪退、阻止项目进入 Editor，或把
-  恢复责任作为错误弹窗交给用户处理。
+- 当前持久化合同只有 `layout.v1.json`（schema v1）。加载必须按一个原子验证流程完成：解析文件、校验
+  schema、解析全部 StableKey、验证二叉树结构与单实例约束，并确认 Scene Policy 和 Geometry 能接受
+  最终布局。
+- JSON 损坏、schema 不匹配、StableKey 不存在、单实例重复、树结构非法或最终布局无法通过产品约束时，
+  整份保存布局判定为无效。系统不能猜测用户意图，也不能把部分通过的子树与默认布局拼接成新事实。
+- 无效布局文件保留原样并写入明确诊断；Editor 使用当前产品合同生成的确定性默认布局进入 Workspace，
+  不自动改写原文件，不弹出要求用户修复布局的对话框，也不能阻止项目进入 Editor。
+- Asset Browser、Console、Output、Hierarchy、Inspector 和 Tool Station 都是单实例产品单元。任何一个
+  单元在 primary、floating 和 hidden 状态之间出现重复，整份保存布局均判定为无效。
+- 默认布局成为本次 Session 的 Accepted 状态，但读取失败本身不标记为用户布局修改。只有后续明确的
+  用户布局操作才设置 dirty，并通过原子保存写入新的 `layout.v1.json` 产品状态。
 
 ## 8. 多 Workspace 延后边界
 
@@ -874,15 +871,7 @@ Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺�
 - 在上述行为明确前，当前计划和后续实现不得把“未来各 Workspace 独立布局”表述为已经完成、已经
   接线或已经形成持久化公共合同。
 
-## 9. 当前明确不做的决定
-
-以下问题尚未讨论清楚，本文不替产品做决定：
-
-- 普通 Pane 是否采用注册制；
-- Dock 事务之外的运行时异常恢复策略；
-- 具体代码所有权、布局数据结构和渲染实现。
-
-## 10. 后续讨论规则
+## 9. 后续讨论规则
 
 - 一次只讨论一个区域或一种操作，不把所有 Dock 组合一起开工。
 - 每个结论先回答用户看到什么、能做什么、操作后哪里移动，再谈代码。
