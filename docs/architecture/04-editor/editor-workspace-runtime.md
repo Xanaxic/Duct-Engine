@@ -122,7 +122,7 @@ Persistence 保存产品状态：二叉树、Tab/比例、Tool Station、隐藏�
 | Pane 描述、能力、尺寸合同、内容 Provider | `FrozenEditorPaneRegistry` |
 | 已接受布局、交互状态、隐藏恢复、revision、dirty | `EditorWorkspaceSession` |
 | Scene Workspace 产品限制 | `EvaluateEditorSceneWorkspacePolicy` 纯函数 |
-| 默认布局 | `BuildDefaultEditorSceneWorkspace` 纯函数 |
+| 默认布局 | `BuildDefaultSceneWorkspaceLayout` 纯函数 |
 | 精确矩形、splitter、目标和 preview geometry | `SolveEditorWorkspaceGeometry` 纯函数 |
 | 每帧绘制和 typed intent 收集 | `ComposeEditorWorkspaceFrame` |
 | Pane 自身业务数据 | 对应 domain owner / Pane Provider |
@@ -204,6 +204,13 @@ NodeContent =
 - 产品树本身就是二叉树。禁止先建 N 叉产品树再映射成 DGUI 二叉树。
 
 状态模型禁止出现 Region、WorkspaceKind、DguiId、DockNode、SemanticNode、NativeHost 或 Blob。
+
+`BuildDefaultSceneWorkspaceLayout` 接收冻结 Pane Registry、typed `SceneWorkspacePaneKeys` 和当前
+Workspace 布局尺寸。正式 StableKey 值由启动期 built-in 注册单点提供，默认布局不从旧 catalog 或
+Pane 名称推导持久身份。右侧 Panel 与 Bottom Strip 优先取得 Pane size contract 的理想尺寸，
+Hierarchy / Inspector 按理想高度比例分配，Viewport 获得剩余空间；任一分支无法满足 Pane、Viewport
+或 Tool Station 可用下限时返回明确错误。构造结果同时返回 `SceneWorkspaceAnchors`，不把产品锚点写进
+Layout Core。
 
 ## 5. 纯核心与产品 Policy
 
@@ -323,7 +330,9 @@ Window、swapchain/presentation target、DPI、事件路由和 GPU-safe retireme
 
 ### 重写或新增
 
-- `editor_scene_workspace_defaults.*`
+- `editor_scene_pane_keys.h`
+- `editor_scene_workspace_state.h`
+- `editor_scene_workspace_layout_defaults.*`
 - `editor_workspace_persistence.*`
 - `editor_product_surface.*`
 - `editor_scene_workspace_composer.*`
@@ -346,6 +355,7 @@ Window、swapchain/presentation target、DPI、事件路由和 GPU-safe retireme
 - `editor_workspace_shell_layout.*`
 - `editor_scene_workspace_docking.*`
 - 当前 `editor_window_host_runtime.*`
+- 当前 `editor_scene_workspace_defaults.*`
 - 对应旧测试与 CMake 条目
 
 正式 Editor 立即断开 `DguiDockRuntime`。只有全仓其他消费者归零后才决定是否删除 DGUI 自身的该设施；

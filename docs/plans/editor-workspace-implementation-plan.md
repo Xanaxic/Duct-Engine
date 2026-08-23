@@ -91,7 +91,9 @@ Provider；删除 Region、Workspace、DefaultPlacement、DGUI identity、Instan
 - `editor_workspace_geometry.*`
 - `editor_workspace_session.*`
 - `editor_workspace_intent.h`
-- `editor_scene_workspace_defaults.*`
+- `editor_scene_pane_keys.h`
+- `editor_scene_workspace_state.h`
+- `editor_scene_workspace_layout_defaults.*`
 - `editor_workspace_persistence.*`
 - `editor_scene_workspace_composer.*`
 - `editor_product_surface.*`
@@ -108,6 +110,7 @@ Provider；删除 Region、Workspace、DefaultPlacement、DGUI identity、Instan
 - `editor_workspace_shell_layout.*`
 - `editor_scene_workspace_docking.*`
 - 当前 `editor_window_host_runtime.*`
+- 当前 `editor_scene_workspace_defaults.*`
 - 上述类型对应的旧测试和 CMake 条目
 
 `DguiDockRuntime` 只从正式 Editor 断开；其他消费者存在时不顺手删除 engine 设施。
@@ -171,7 +174,10 @@ remap 对保留/折叠/删除节点的行为，以及成功 operation 留给 Ses
 
 工作：
 
-1. 默认 builder 用 StableKey 构造 Scene 默认二叉树与 anchors。
+1. 默认 builder 用调用方提供的 typed StableKey map 构造 Scene 默认二叉树与 anchors；正式 key 值仍由
+   EW-R6 的 built-in 注册单点提供。初始 split ratio 根据当前 Workspace 尺寸、Pane ideal/usable size
+   contract、Viewport/Tool Station 可用下限和 splitter 厚度计算，Pane 取得理想尺寸后剩余空间归
+   Viewport，无法满足可用下限时明确失败。
 2. Scene Policy 实现 PRD 的 category、scope、顶部禁停、Tool Station、Bottom Strip、深度和尺寸规则。
 3. Geometry Solver 递归计算 leaf/group/split、splitter、target 和最小尺寸。
 4. 对每个合法 proposal 输出最终精确 PreviewRect。
