@@ -26,6 +26,11 @@ enum class EditorWorkspaceSplitPlacement : std::uint8_t {
     After,
 };
 
+struct EditorWorkspacePaneTabSplit {
+    EditorWorkspaceNodeId paneGroup;
+    EditorWorkspaceNodeId split;
+};
+
 [[nodiscard]] auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
     -> Result<EditorWorkspaceNodeRemap>;
 
@@ -53,8 +58,8 @@ enum class EditorWorkspaceSplitPlacement : std::uint8_t {
 
 [[nodiscard]] auto
 SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-                            const EditorPaneStableKey& pane, EditorWorkspaceSplitAxis axis,
-                            EditorWorkspaceSplitPlacement placement, float firstChildRatio)
-    -> Result<void>;
+                            const EditorPaneStableKey& pane, EditorWorkspaceNodeId targetNode,
+                            EditorWorkspaceSplitAxis axis, EditorWorkspaceSplitPlacement placement,
+                            float firstChildRatio) -> Result<EditorWorkspacePaneTabSplit>;
 
 } // namespace duct::editor

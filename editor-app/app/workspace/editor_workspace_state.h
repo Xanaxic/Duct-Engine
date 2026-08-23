@@ -57,6 +57,7 @@ struct EditorWorkspaceNode {
 };
 
 struct EditorWorkspaceLayout;
+struct EditorWorkspacePaneTabSplit;
 enum class EditorWorkspaceSplitPlacement : std::uint8_t;
 
 class EditorWorkspaceNodeArena final {
@@ -87,9 +88,10 @@ class EditorWorkspaceNodeArena final {
                                                std::size_t destinationIndex) -> Result<void>;
     friend auto
     SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-                                const EditorPaneStableKey& pane, EditorWorkspaceSplitAxis axis,
+                                const EditorPaneStableKey& pane, EditorWorkspaceNodeId targetNode,
+                                EditorWorkspaceSplitAxis axis,
                                 EditorWorkspaceSplitPlacement placement, float firstChildRatio)
-        -> Result<void>;
+        -> Result<EditorWorkspacePaneTabSplit>;
 
     [[nodiscard]] auto ResolveNode(EditorWorkspaceNodeId id)
         -> Result<std::reference_wrapper<EditorWorkspaceNode>>;

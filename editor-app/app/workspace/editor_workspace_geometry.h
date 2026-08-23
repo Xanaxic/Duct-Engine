@@ -79,12 +79,28 @@ struct EditorWorkspaceGeometry {
     std::vector<EditorWorkspaceNodeSizeContract> nodeSizeContracts;
     EditorWorkspaceScopeGeometry scopes;
     EditorWorkspaceScopeCorridors scopeCorridors;
+    float splitterThickness = 0.0F;
 };
 
 struct EditorWorkspaceDockTargetGeometry {
     SceneDockTarget target;
     EditorWorkspaceLogicalRect visibleRect;
     EditorWorkspaceLogicalRect hitRect;
+};
+
+struct EditorWorkspaceDockSplitRequest {
+    const EditorWorkspaceLayout& layout;
+    const FrozenEditorPaneRegistry& paneRegistry;
+    const SceneWorkspaceAnchors& anchors;
+    const EditorWorkspaceGeometry& geometry;
+    const EditorPaneStableKey& movingPane;
+    const SceneDockTarget& target;
+};
+
+struct EditorWorkspaceDockSplit {
+    EditorWorkspaceNodeId targetNode;
+    EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
+    float firstChildRatio = 0.5F;
 };
 
 [[nodiscard]] auto
@@ -99,5 +115,12 @@ SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceN
 ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
                             std::span<const SceneDockTarget> policyApprovedTargets)
     -> Result<std::vector<EditorWorkspaceDockTargetGeometry>>;
+
+[[nodiscard]] auto ResolveWorkspaceDockSplit(const EditorWorkspaceDockSplitRequest& request)
+    -> Result<EditorWorkspaceDockSplit>;
+
+[[nodiscard]] auto ResolveWorkspaceDockSplitPreviewRect(
+    const EditorWorkspaceLayout& candidate, const EditorWorkspaceGeometry& candidateGeometry,
+    EditorWorkspaceNodeId movingRoot) -> Result<EditorWorkspaceLogicalRect>;
 
 } // namespace duct::editor

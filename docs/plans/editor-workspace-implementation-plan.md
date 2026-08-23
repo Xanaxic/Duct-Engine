@@ -193,8 +193,12 @@ remap 对保留/折叠/删除节点的行为，以及成功 operation 留给 Ses
    rect 和同中心 `40 x 40` logical px hit rect，相邻 hit rect 最小空隙为 `4` logical px；不得缩小、夹紧
    或重排，集合无法完整容纳或 hit rect 重叠时整组安全缺席。边缘重合时从外向内保留两条完整走廊；
    本项不实现 candidate / active scope、稳定计时、滞回或任何正式 Editor 画法。
-5. 对每个合法 typed proposal 输出最终精确 PreviewRect；只有完整 Candidate 通过 Apply、Normalize、
-   Structure Validate、Scene Policy 与 Geometry 后才存在 Preview。
+5. 首先收口单 Pane 的方向 Split proposal：Geometry 使用上一帧已求解目标范围、Pane ideal size、双方
+   usable minimum 与 splitter 厚度求出确定的 Split 参数；Layout Ops 应用后返回新 PaneGroup / Split
+   节点，Session 在 Normalize 后通过 remap 解析移动 PaneGroup。只有完整 Candidate 通过 Apply、
+   Normalize、Structure Validate、Scene Policy 与 Geometry 后，才以该 PaneGroup 在 Candidate Geometry
+   中的最终矩形作为精确 PreviewRect。Preview 与 Commit 必须使用同一个 Candidate。Tab 插入、Group
+   Drag 与完整浮动树停靠需要各自的 typed operation 数据，按 EW-R7 顺序实施，不在本项伪造近似矩形。
 6. Policy 和 Geometry 接收由 Session remap 后的 Candidate anchors；不得自行修复 NodeId 或重建布局。
 
 Gate：PRD 中关键 ASCII 布局逐一成为 policy/geometry 表驱动测试；覆盖重合边缘的完整双走廊、外到内
@@ -269,7 +273,7 @@ Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用
 
 1. 只消费 R3 Geometry 与 R4 Interaction 的正式 Immediate Dock View：绘制单一 active scope、合法
    drop targets 和 exact preview，不在 DGUI 重算走廊、计时、滞回、Policy 或 Candidate；
-2. group drag、Tab merge/reorder；
+2. typed Tab insertion、Tab merge/reorder、group drag 与完整浮动树停靠；
 3. Bottom Strip 收起/展开与逐 Pane 恢复；
 4. Tool Station 左右 dock、Context Deck 和 floating product state；
 5. 键盘、取消、focus、resize/DPI 边界；

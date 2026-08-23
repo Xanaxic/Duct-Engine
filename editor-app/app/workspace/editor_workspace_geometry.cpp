@@ -89,6 +89,12 @@ struct DockTargetScopeGeometry {
     std::optional<EditorWorkspaceEdgeCorridors> corridors;
 };
 
+struct DockSplitTarget {
+    EditorWorkspaceNodeId nodeId;
+    DockTargetScopeKind scope = DockTargetScopeKind::PaneLeaf;
+    SceneDockPlacement placement = SceneDockPlacement::Left;
+};
+
 [[nodiscard]] auto DockTargetPlacement(const SceneDockTarget& target) -> SceneDockPlacement {
     return std::visit([](const auto& value) { return value.placement; }, target);
 }
@@ -245,6 +251,66 @@ struct DockTargetScopeGeometry {
            RectContains(scope.rect, scope.corridors->left) &&
            RectContains(scope.rect, scope.corridors->right) &&
            RectContains(scope.rect, scope.corridors->bottom);
+}
+
+[[nodiscard]] auto ResolveNode(EditorWorkspaceNodeId nodeId,
+                               std::span<const EditorWorkspaceNode> nodes)
+    -> Result<std::reference_wrapper<const EditorWorkspaceNode>>;
+
+[[nodiscard]] auto ResolveDockSplitTarget(const EditorWorkspaceLayout& layout,
+                                          const SceneWorkspaceAnchors& anchors,
+                                          const SceneDockTarget& target)
+    -> Result<DockSplitTarget> {
+    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&target)) {
+        auto node = ResolveNode(paneTarget->paneGroup, layout.nodes.Nodes());
+        if (node.IsErr()) {
+            return Result<DockSplitTarget>::Err(std::move(node).TakeError());
+        }
+        if (!std::holds_alternative<EditorWorkspacePaneGroup>(node.Unwrap().get().content)) {
+            return InvalidGeometry<DockSplitTarget>(
+                "Dock split pane target must reference a pane group");
+        }
+        return Result<DockSplitTarget>::Ok({
+            .nodeId = paneTarget->paneGroup,
+            .scope = DockTargetScopeKind::PaneLeaf,
+            .placement = paneTarget->placement,
+        });
+    }
+    if (const auto* viewportTarget = std::get_if<SceneDockViewportTarget>(&target)) {
+        return Result<DockSplitTarget>::Ok({
+            .nodeId = anchors.viewportLeaf,
+            .scope = DockTargetScopeKind::Viewport,
+            .placement = viewportTarget->placement,
+        });
+    }
+    if (const auto* mainWorkAreaTarget = std::get_if<SceneDockMainWorkAreaTarget>(&target)) {
+        return Result<DockSplitTarget>::Ok({
+            .nodeId = anchors.mainWorkAreaRoot,
+            .scope = DockTargetScopeKind::MainWorkArea,
+            .placement = mainWorkAreaTarget->placement,
+        });
+    }
+    if (const auto* workspaceTarget = std::get_if<SceneDockWorkspaceTarget>(&target)) {
+        return Result<DockSplitTarget>::Ok({
+            .nodeId = layout.primaryRoot,
+            .scope = DockTargetScopeKind::Workspace,
+            .placement = workspaceTarget->placement,
+        });
+    }
+    return InvalidGeometry<DockSplitTarget>("Dock split target scope is unknown");
+}
+
+[[nodiscard]] auto ResolveNodeSizeContract(const EditorWorkspaceGeometry& geometry,
+                                           EditorWorkspaceNodeId nodeId)
+    -> Result<std::reference_wrapper<const EditorWorkspaceSizeContract>> {
+    const auto found = std::ranges::find(geometry.nodeSizeContracts, nodeId,
+                                         &EditorWorkspaceNodeSizeContract::nodeId);
+    if (found == geometry.nodeSizeContracts.end()) {
+        return InvalidGeometry<std::reference_wrapper<const EditorWorkspaceSizeContract>>(
+            "Dock split target is missing its solved size contract");
+    }
+    return Result<std::reference_wrapper<const EditorWorkspaceSizeContract>>::Ok(
+        std::cref(found->contract));
 }
 
 [[nodiscard]] auto ValidateTreeGeometryBounds(EditorWorkspaceLogicalRect rootRect,
@@ -743,6 +809,7 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         .tree = std::move(tree).Unwrap(),
         .scopes = std::move(scopes).Unwrap(),
         .scopeCorridors = std::move(scopeCorridors).Unwrap(),
+        .splitterThickness = request.splitterThickness,
     };
     geometry.nodeSizeContracts.reserve(geometry.tree.nodes.size());
     for (const auto& nodeGeometry : geometry.tree.nodes) {
@@ -826,6 +893,116 @@ auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
     }
 
     return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok(std::move(resolvedTargets));
+}
+
+auto ResolveWorkspaceDockSplit(const EditorWorkspaceDockSplitRequest& request)
+    -> Result<EditorWorkspaceDockSplit> {
+    if (!std::isfinite(request.geometry.splitterThickness) ||
+        request.geometry.splitterThickness < 0.0F) {
+        return InvalidGeometry<EditorWorkspaceDockSplit>(
+            "Dock split requires a finite non-negative splitter thickness");
+    }
+
+    auto targetResult = ResolveDockSplitTarget(request.layout, request.anchors, request.target);
+    if (targetResult.IsErr()) {
+        return Result<EditorWorkspaceDockSplit>::Err(std::move(targetResult).TakeError());
+    }
+    const auto& target = targetResult.Unwrap();
+    if (target.placement == SceneDockPlacement::Tab ||
+        !PlacementIsValidForScope(target.scope, target.placement)) {
+        return InvalidGeometry<EditorWorkspaceDockSplit>(
+            "Dock split placement is invalid for its target scope");
+    }
+
+    auto targetNode = ResolveNode(target.nodeId, request.layout.nodes.Nodes());
+    if (targetNode.IsErr()) {
+        return Result<EditorWorkspaceDockSplit>::Err(std::move(targetNode).TakeError());
+    }
+    auto targetGeometry = ResolveNodeGeometry(request.geometry.tree.nodes, target.nodeId);
+    if (targetGeometry.IsErr()) {
+        return Result<EditorWorkspaceDockSplit>::Err(std::move(targetGeometry).TakeError());
+    }
+    auto targetContract = ResolveNodeSizeContract(request.geometry, target.nodeId);
+    if (targetContract.IsErr()) {
+        return Result<EditorWorkspaceDockSplit>::Err(std::move(targetContract).TakeError());
+    }
+    auto movingDescriptor = request.paneRegistry.Find(request.movingPane);
+    if (movingDescriptor.IsErr()) {
+        return Result<EditorWorkspaceDockSplit>::Err(std::move(movingDescriptor).TakeError());
+    }
+
+    const auto& targetRect = targetGeometry.Unwrap().get().rect;
+    const auto& targetSize = targetContract.Unwrap().get();
+    const auto& movingSize = movingDescriptor.Unwrap().get().sizeContract;
+    if (!RectHasPositiveSize(targetRect) || !IsValidEditorWorkspaceSizeContract(targetSize) ||
+        !IsValidEditorWorkspaceSizeContract(movingSize)) {
+        return InvalidGeometry<EditorWorkspaceDockSplit>(
+            "Dock split requires valid target geometry and size contracts");
+    }
+
+    const bool isLeftRight = target.placement == SceneDockPlacement::Left ||
+                             target.placement == SceneDockPlacement::Right;
+    const auto axis =
+        isLeftRight ? EditorWorkspaceSplitAxis::LeftRight : EditorWorkspaceSplitAxis::TopBottom;
+    const float axisLength = isLeftRight ? targetRect.width : targetRect.height;
+    const float crossAxisLength = isLeftRight ? targetRect.height : targetRect.width;
+    const float availableLength = axisLength - request.geometry.splitterThickness;
+    const float movingMinimum =
+        isLeftRight ? movingSize.usableMinimum.width : movingSize.usableMinimum.height;
+    const float targetMinimum =
+        isLeftRight ? targetSize.usableMinimum.width : targetSize.usableMinimum.height;
+    const float movingCrossMinimum =
+        isLeftRight ? movingSize.usableMinimum.height : movingSize.usableMinimum.width;
+    const float targetCrossMinimum =
+        isLeftRight ? targetSize.usableMinimum.height : targetSize.usableMinimum.width;
+    if (!std::isfinite(availableLength) || availableLength < movingMinimum + targetMinimum ||
+        crossAxisLength < std::max(movingCrossMinimum, targetCrossMinimum)) {
+        return InvalidGeometry<EditorWorkspaceDockSplit>(
+            "Dock split target cannot satisfy both usable minimums");
+    }
+
+    const float movingIdeal = isLeftRight ? movingSize.ideal.width : movingSize.ideal.height;
+    const float movingLength =
+        std::clamp(movingIdeal, movingMinimum, availableLength - targetMinimum);
+    const bool movingPaneIsFirst =
+        target.placement == SceneDockPlacement::Left || target.placement == SceneDockPlacement::Top;
+    const float firstLength = movingPaneIsFirst ? movingLength : availableLength - movingLength;
+    const float firstChildRatio = firstLength / availableLength;
+    if (!std::isfinite(firstChildRatio) || firstChildRatio <= 0.0F || firstChildRatio >= 1.0F) {
+        return InvalidGeometry<EditorWorkspaceDockSplit>(
+            "Dock split produced an invalid child ratio");
+    }
+
+    return Result<EditorWorkspaceDockSplit>::Ok({
+        .targetNode = target.nodeId,
+        .axis = axis,
+        .firstChildRatio = firstChildRatio,
+    });
+}
+
+auto ResolveWorkspaceDockSplitPreviewRect(const EditorWorkspaceLayout& candidate,
+                                          const EditorWorkspaceGeometry& candidateGeometry,
+                                          EditorWorkspaceNodeId movingRoot)
+    -> Result<EditorWorkspaceLogicalRect> {
+    auto movingNode = ResolveNode(movingRoot, candidate.nodes.Nodes());
+    if (movingNode.IsErr()) {
+        return Result<EditorWorkspaceLogicalRect>::Err(std::move(movingNode).TakeError());
+    }
+    if (std::holds_alternative<EditorWorkspaceViewportLeaf>(movingNode.Unwrap().get().content)) {
+        return InvalidGeometry<EditorWorkspaceLogicalRect>(
+            "Dock split preview root cannot be the workspace viewport");
+    }
+
+    auto movingGeometry = ResolveNodeGeometry(candidateGeometry.tree.nodes, movingRoot);
+    if (movingGeometry.IsErr()) {
+        return Result<EditorWorkspaceLogicalRect>::Err(std::move(movingGeometry).TakeError());
+    }
+    const auto previewRect = movingGeometry.Unwrap().get().rect;
+    if (!RectHasPositiveSize(previewRect)) {
+        return InvalidGeometry<EditorWorkspaceLogicalRect>(
+            "Dock split preview requires a finite positive solved rectangle");
+    }
+    return Result<EditorWorkspaceLogicalRect>::Ok(previewRect);
 }
 
 } // namespace duct::editor

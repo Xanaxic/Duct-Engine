@@ -289,6 +289,12 @@ Apply -> Normalize -> Validate structure
 Preview 直接使用 PreparedProposal 的精确 geometry；提交使用同一个 Candidate。因此预览结果和放手结果
 必须一致。revision 过期、目标消失、尺寸不足或 Policy 失败都只取消本次操作，不产生半提交状态。
 
+方向 Split 的尺寸参数由 Geometry 根据上一帧已求解目标矩形、移动内容 ideal size、双方 usable minimum
+和 splitter 厚度通过 `ResolveWorkspaceDockSplit` 纯求解；Layout Ops 只消费求解结果并返回新
+PaneGroup / Split 节点，不读取 Pane Descriptor 或 Scene Policy。Normalize 后，Session 使用 remap
+解析移动子树节点；`ResolveWorkspaceDockSplitPreviewRect` 返回该节点在同一个 Candidate Geometry 中
+的最终矩形。Geometry 不克隆、不 Apply、不 Normalize Candidate，也不另算一份近似 Preview。
+
 ## 7. Geometry 与 Immediate Dock View
 
 Geometry Solver 输入只包括已接受/候选产品树、anchors、尺寸合同、workspace rect 和 DPI scale；输出：
