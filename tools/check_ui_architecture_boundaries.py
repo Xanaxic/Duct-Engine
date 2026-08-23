@@ -402,6 +402,10 @@ OBSOLETE_EDITOR_PREVIEW_PREFIX = "editor-app/app/preview/"
 OBSOLETE_EDITOR_PREVIEW_TOKENS = ("EditorUiPreview", "editor_ui_preview", "--editor-preview")
 
 WORKSPACE_LAYOUT_BOUNDARY_PATHS = {
+    "editor-app/app/workspace/editor_pane_identity.h",
+    "editor-app/app/workspace/editor_pane_provider.h",
+    "editor-app/app/workspace/editor_pane_registry.h",
+    "editor-app/app/workspace/editor_pane_registry.cpp",
     "editor-app/app/workspace/editor_workspace_state.h",
     "editor-app/app/workspace/editor_workspace_state.cpp",
     "editor-app/app/workspace/editor_workspace_layout_ops.h",

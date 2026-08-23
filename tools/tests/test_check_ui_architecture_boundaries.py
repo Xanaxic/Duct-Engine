@@ -758,6 +758,20 @@ def test_workspace_layout_boundary_checks_comments(tmp_path: Path) -> None:
     assert "Workspace persistence serializes product state" in descriptions
 
 
+def test_workspace_layout_boundary_checks_pane_registry_contract(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_pane_registry.h",
+        "struct EditorPaneDescriptor { EditorDockRegion region; DguiDockHostId dockHost; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "Workspace layout state uses product tree nodes" in descriptions
+    assert "Immediate Dock View owns DGUI interaction" in descriptions
+
+
 def test_workspace_layout_boundary_accepts_product_state_types(tmp_path: Path) -> None:
     module = _load_module()
     _write(
