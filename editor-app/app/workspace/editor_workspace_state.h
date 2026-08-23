@@ -66,6 +66,7 @@ class EditorWorkspaceNodeArena final {
     }
 
   private:
+    friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout) -> Result<void>;
     friend auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                                EditorWorkspaceNodeId paneGroup,
                                                const EditorPaneStableKey& pane) -> Result<void>;

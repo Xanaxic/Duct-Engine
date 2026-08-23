@@ -70,6 +70,12 @@ class StubPaneProvider final : public IEditorPaneProvider {
     return std::move(nodes.AddNode(std::move(content))).Unwrap();
 }
 
+[[nodiscard]] auto AddSinglePaneGroupNode(EditorWorkspaceNodeArena& nodes,
+                                          const EditorPaneStableKey& pane)
+    -> EditorWorkspaceNodeId {
+    return AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {pane}, .activePane = pane});
+}
+
 struct WorkspaceFixture {
     EditorWorkspaceLayout layout;
     EditorWorkspaceNodeId viewport;
@@ -280,6 +286,189 @@ TEST(EditorWorkspaceLayoutNormalization, PreservesLayoutThatNeedsNoStructuralCha
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspaceLayoutNormalization, CanonicalizesSameAxisBranchesWithoutChangingLeafExtents) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto hierarchyGroup = AddSinglePaneGroupNode(nodes, hierarchy);
+    const auto leadingSplit = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                                 .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                 .first = viewport,
+                                                 .second = hierarchyGroup,
+                                                 .ratio = 0.25F,
+                                             });
+    const auto inspector = PaneKey("scene.inspector");
+    const auto inspectorGroup = AddSinglePaneGroupNode(nodes, inspector);
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = leadingSplit,
+                                         .second = inspectorGroup,
+                                         .ratio = 0.6F,
+                                     });
+    EditorWorkspaceLayout layout{.primaryRoot = root, .nodes = std::move(nodes)};
+
+    auto result = NormalizeEditorWorkspaceLayout(layout);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& normalizedRoot = BinarySplit(layout, layout.primaryRoot);
+    ASSERT_EQ(normalizedRoot.first, viewport);
+    ASSERT_EQ(normalizedRoot.second, leadingSplit);
+    EXPECT_NEAR(normalizedRoot.ratio, 0.15F, 0.000001F);
+    const auto& trailingSplit = BinarySplit(layout, normalizedRoot.second);
+    EXPECT_EQ(trailingSplit.first, hierarchyGroup);
+    EXPECT_EQ(trailingSplit.second, inspectorGroup);
+    EXPECT_NEAR(trailingSplit.ratio, 0.45F / 0.85F, 0.000001F);
+    auto registry = FreezeRegistry({"scene.hierarchy", "scene.inspector"});
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(layout, registry).IsOk());
+}
+
+TEST(EditorWorkspaceLayoutNormalization, PreservesCanonicalSameAxisBranchesAcrossRepeatedCalls) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto hierarchyGroup = AddSinglePaneGroupNode(nodes, hierarchy);
+    const auto inspector = PaneKey("scene.inspector");
+    const auto inspectorGroup = AddSinglePaneGroupNode(nodes, inspector);
+    const auto trailingSplit = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                                  .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                  .first = hierarchyGroup,
+                                                  .second = inspectorGroup,
+                                                  .ratio = 0.4F,
+                                              });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = viewport,
+                                         .second = trailingSplit,
+                                         .ratio = 0.2F,
+                                     });
+    EditorWorkspaceLayout layout{.primaryRoot = root, .nodes = std::move(nodes)};
+    const auto before = CaptureLayout(layout);
+
+    auto firstResult = NormalizeEditorWorkspaceLayout(layout);
+    auto secondResult = NormalizeEditorWorkspaceLayout(layout);
+
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetError().Message();
+    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetError().Message();
+    EXPECT_EQ(CaptureLayout(layout), before);
+}
+
+TEST(EditorWorkspaceLayoutNormalization, CanonicalizesSameAxisBranchesInFloatingTree) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto console = PaneKey("scene.console");
+    const auto consoleGroup = AddSinglePaneGroupNode(nodes, console);
+    const auto output = PaneKey("scene.output");
+    const auto outputGroup = AddSinglePaneGroupNode(nodes, output);
+    const auto leadingSplit = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                                 .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                 .first = consoleGroup,
+                                                 .second = outputGroup,
+                                                 .ratio = 0.5F,
+                                             });
+    const auto assets = PaneKey("scene.assets");
+    const auto assetsGroup = AddSinglePaneGroupNode(nodes, assets);
+    const auto floatingRoot = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                                 .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                 .first = leadingSplit,
+                                                 .second = assetsGroup,
+                                                 .ratio = 0.6F,
+                                             });
+    EditorWorkspaceLayout layout{
+        .primaryRoot = viewport,
+        .floatingRoots = {floatingRoot},
+        .nodes = std::move(nodes),
+    };
+
+    auto result = NormalizeEditorWorkspaceLayout(layout);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_EQ(layout.floatingRoots.size(), 1U);
+    const auto& normalizedRoot = BinarySplit(layout, layout.floatingRoots.front());
+    ASSERT_EQ(normalizedRoot.first, consoleGroup);
+    ASSERT_EQ(normalizedRoot.second, leadingSplit);
+    EXPECT_NEAR(normalizedRoot.ratio, 0.3F, 0.000001F);
+    const auto& trailingSplit = BinarySplit(layout, normalizedRoot.second);
+    EXPECT_EQ(trailingSplit.first, outputGroup);
+    EXPECT_EQ(trailingSplit.second, assetsGroup);
+    EXPECT_NEAR(trailingSplit.ratio, 0.3F / 0.7F, 0.000001F);
+}
+
+TEST(EditorWorkspaceLayoutNormalization, CanonicalizesEveryLeadingBranchInSameAxisChain) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto hierarchyGroup = AddSinglePaneGroupNode(nodes, hierarchy);
+    const auto firstSplit = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                               .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                               .first = viewport,
+                                               .second = hierarchyGroup,
+                                               .ratio = 0.2F,
+                                           });
+    const auto inspector = PaneKey("scene.inspector");
+    const auto inspectorGroup = AddSinglePaneGroupNode(nodes, inspector);
+    const auto secondSplit = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                                .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                .first = firstSplit,
+                                                .second = inspectorGroup,
+                                                .ratio = 0.5F,
+                                            });
+    const auto assets = PaneKey("scene.assets");
+    const auto assetsGroup = AddSinglePaneGroupNode(nodes, assets);
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = secondSplit,
+                                         .second = assetsGroup,
+                                         .ratio = 0.8F,
+                                     });
+    EditorWorkspaceLayout layout{.primaryRoot = root, .nodes = std::move(nodes)};
+
+    auto result = NormalizeEditorWorkspaceLayout(layout);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& normalizedRoot = BinarySplit(layout, layout.primaryRoot);
+    ASSERT_EQ(normalizedRoot.first, viewport);
+    ASSERT_EQ(normalizedRoot.second, secondSplit);
+    EXPECT_NEAR(normalizedRoot.ratio, 0.08F, 0.000001F);
+    const auto& middleSplit = BinarySplit(layout, normalizedRoot.second);
+    ASSERT_EQ(middleSplit.first, hierarchyGroup);
+    ASSERT_EQ(middleSplit.second, firstSplit);
+    EXPECT_NEAR(middleSplit.ratio, 0.32F / 0.92F, 0.000001F);
+    const auto& trailingSplit = BinarySplit(layout, middleSplit.second);
+    EXPECT_EQ(trailingSplit.first, inspectorGroup);
+    EXPECT_EQ(trailingSplit.second, assetsGroup);
+    EXPECT_NEAR(trailingSplit.ratio, 0.4F / 0.6F, 0.000001F);
+}
+
+TEST(EditorWorkspaceLayoutNormalization,
+     PreservesLayoutWhenSameAxisLeafExtentsCannotBeRepresented) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto hierarchyGroup = AddSinglePaneGroupNode(nodes, hierarchy);
+    const auto leadingSplit = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                                 .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                 .first = viewport,
+                                                 .second = hierarchyGroup,
+                                                 .ratio = 0.5F,
+                                             });
+    const auto inspector = PaneKey("scene.inspector");
+    const auto inspectorGroup = AddSinglePaneGroupNode(nodes, inspector);
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = leadingSplit,
+                                         .second = inspectorGroup,
+                                         .ratio = (std::numeric_limits<float>::denorm_min)(),
+                                     });
+    EditorWorkspaceLayout layout{.primaryRoot = root, .nodes = std::move(nodes)};
+    const auto before = CaptureLayout(layout);
+
+    auto result = NormalizeEditorWorkspaceLayout(layout);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(layout), before);
 }
 
 TEST(EditorWorkspaceLayoutNormalization, RejectsOrphanNodeAndPreservesLayout) {

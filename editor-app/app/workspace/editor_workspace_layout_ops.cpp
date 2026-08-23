@@ -48,6 +48,11 @@ struct WorkspaceNodeTraversalFrame {
     bool expanded = false;
 };
 
+struct CanonicalWorkspaceSplitRatios {
+    float parent = 0.5F;
+    float nested = 0.5F;
+};
+
 [[nodiscard]] constexpr auto SplitAxisIsKnown(EditorWorkspaceSplitAxis axis) noexcept -> bool {
     return axis == EditorWorkspaceSplitAxis::LeftRight ||
            axis == EditorWorkspaceSplitAxis::TopBottom;
@@ -60,6 +65,24 @@ struct WorkspaceNodeTraversalFrame {
             "Workspace normalization references an unknown node");
     }
     return Result<std::size_t>::Ok(static_cast<std::size_t>(node.Value() - 1U));
+}
+
+[[nodiscard]] auto CalculateCanonicalWorkspaceSplitRatios(float parentRatio, float nestedRatio)
+    -> Result<CanonicalWorkspaceSplitRatios> {
+    const double firstExtent = static_cast<double>(parentRatio) * static_cast<double>(nestedRatio);
+    const double middleExtent =
+        static_cast<double>(parentRatio) * (1.0 - static_cast<double>(nestedRatio));
+    const double remainingExtent = 1.0 - firstExtent;
+    const float canonicalParentRatio = static_cast<float>(firstExtent);
+    const float canonicalNestedRatio = static_cast<float>(middleExtent / remainingExtent);
+    if (!std::isfinite(canonicalParentRatio) || canonicalParentRatio <= 0.0F ||
+        canonicalParentRatio >= 1.0F || !std::isfinite(canonicalNestedRatio) ||
+        canonicalNestedRatio <= 0.0F || canonicalNestedRatio >= 1.0F) {
+        return InvalidLayoutOperation<CanonicalWorkspaceSplitRatios>(
+            "Workspace normalization cannot preserve same-axis split extents");
+    }
+    return Result<CanonicalWorkspaceSplitRatios>::Ok(
+        {.parent = canonicalParentRatio, .nested = canonicalNestedRatio});
 }
 
 [[nodiscard]] auto ResolveWorkspaceTreeNormalization(
@@ -369,6 +392,45 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout) -> Result<voi
         }
         floatingRoots.push_back(root.Unwrap());
     }
+
+    // Each rotation removes one same-axis first-child edge and preserves leaf extents.
+    bool splitRotated = false;
+    do {
+        splitRotated = false;
+        for (auto& node : normalizedNodes.nodes_) {
+            auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+            if (split == nullptr) {
+                continue;
+            }
+            const auto nestedSplitNode = split->first;
+            auto nestedIndex =
+                ResolveWorkspaceNodeIndex(nestedSplitNode, normalizedNodes.nodes_.size());
+            if (nestedIndex.IsErr()) {
+                return Result<void>::Err(std::move(nestedIndex).TakeError());
+            }
+            auto* nestedSplit = std::get_if<EditorWorkspaceBinarySplit>(
+                &normalizedNodes.nodes_[nestedIndex.Unwrap()].content);
+            if (nestedSplit == nullptr || nestedSplit->axis != split->axis) {
+                continue;
+            }
+
+            auto ratios = CalculateCanonicalWorkspaceSplitRatios(split->ratio, nestedSplit->ratio);
+            if (ratios.IsErr()) {
+                return Result<void>::Err(std::move(ratios).TakeError());
+            }
+            const auto canonicalRatios = ratios.Unwrap();
+            const auto first = nestedSplit->first;
+            const auto middle = nestedSplit->second;
+            const auto trailing = split->second;
+            split->first = first;
+            split->second = nestedSplitNode;
+            split->ratio = canonicalRatios.parent;
+            nestedSplit->first = middle;
+            nestedSplit->second = trailing;
+            nestedSplit->ratio = canonicalRatios.nested;
+            splitRotated = true;
+        }
+    } while (splitRotated);
 
     layout = EditorWorkspaceLayout{
         .primaryRoot = primaryRoot.Unwrap(),
