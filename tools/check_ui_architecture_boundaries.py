@@ -401,6 +401,54 @@ UPPER_UI_FRAMEBUFFER_SCALE_SCAN_PREFIXES = (
 OBSOLETE_EDITOR_PREVIEW_PREFIX = "editor-app/app/preview/"
 OBSOLETE_EDITOR_PREVIEW_TOKENS = ("EditorUiPreview", "editor_ui_preview", "--editor-preview")
 
+WORKSPACE_V1_CORE_PATHS = {
+    "editor-app/app/workspace/editor_workspace_state.h",
+    "editor-app/app/workspace/editor_workspace_state.cpp",
+    "editor-app/app/workspace/editor_workspace_layout_ops.h",
+    "editor-app/app/workspace/editor_workspace_layout_ops.cpp",
+    "editor-app/app/workspace/editor_scene_workspace_policy.h",
+    "editor-app/app/workspace/editor_scene_workspace_policy.cpp",
+    "editor-app/app/workspace/editor_workspace_geometry.h",
+    "editor-app/app/workspace/editor_workspace_geometry.cpp",
+    "editor-app/app/workspace/editor_workspace_session.h",
+    "editor-app/app/workspace/editor_workspace_session.cpp",
+    "editor-app/app/workspace/editor_workspace_intent.h",
+}
+WORKSPACE_V1_FORBIDDEN_PATTERNS = (
+    (
+        re.compile(r"\b(?:EditorDockRegion|DockRegion|Region)\b"),
+        "Workspace V1 core layout owner is the product tree",
+    ),
+    (
+        re.compile(r"\b(?:EditorWorkspaceKind|WorkspaceKind)\b"),
+        "Workspace V1 core models only the Scene workspace",
+    ),
+    (
+        re.compile(r'(?:engine/ui/dgui/|\bdgui::|\bDgui[A-Za-z0-9_]*)'),
+        "DGUI belongs only to the Immediate Dock View",
+    ),
+    (
+        re.compile(r"\b(?:ImGui[A-Za-z0-9_]*|DockNode|DockBuilder)\b"),
+        "Native dock implementation belongs outside Workspace V1 core",
+    ),
+    (
+        re.compile(r"\b(?:DguiDockSemanticNodeId|SemanticNode[A-Za-z0-9_]*)\b"),
+        "Workspace V1 core identity is product NodeId",
+    ),
+    (
+        re.compile(r"\b(?:EditorWindowHostId|WindowHostId|NativeHost[A-Za-z0-9_]*|HostId)\b"),
+        "Window host identity belongs to the platform adapter",
+    ),
+    (
+        re.compile(r"\b(?:blob|[A-Za-z_][A-Za-z0-9_]*blob[A-Za-z0-9_]*)\b", re.IGNORECASE),
+        "Workspace V1 persistence contains product state only",
+    ),
+    (
+        re.compile(r"\b(?:runtime|native)(?:id|identity)\b", re.IGNORECASE),
+        "Workspace V1 core identity is StableKey, NodeId, and revision",
+    ),
+)
+
 
 def _repo_files(root: Path) -> Iterable[Path]:
     for dirpath, dirnames, filenames in os.walk(root):
@@ -946,6 +994,19 @@ def _check_removed_editor_preview_path(root: Path) -> list[Violation]:
     return violations
 
 
+def _check_workspace_v1_core(path: Path, root: Path) -> list[Violation]:
+    rel = path.relative_to(root).as_posix()
+    if rel not in WORKSPACE_V1_CORE_PATHS:
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        for pattern, description in WORKSPACE_V1_FORBIDDEN_PATTERNS:
+            if pattern.search(line):
+                violations.append(Violation(rel, line_no, line.strip(), description))
+    return violations
+
+
 def _strip_comments_and_strings(text: str) -> str:
     def preserve_newlines(match: re.Match[str]) -> str:
         return "\n" * match.group(0).count("\n")
@@ -1106,6 +1167,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
         violations.extend(_check_ui_remediation_contracts(path, root))
         violations.extend(_check_ui_environment_ownership(path, root))
+        violations.extend(_check_workspace_v1_core(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_surface_public_renderer(root))
     violations.extend(_check_removed_editor_preview_path(root))

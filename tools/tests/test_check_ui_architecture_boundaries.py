@@ -712,3 +712,65 @@ def test_audit_findings_do_not_change_cli_exit_code(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(sys, "argv", [str(MODULE_PATH), "--root", str(tmp_path), "--audit-base", "base"])
 
     assert module.main() == 0
+
+
+def test_workspace_v1_core_rejects_non_product_ownership_types(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_state.h",
+        "struct InvalidWorkspaceState {\n"
+        "    EditorDockRegion region;\n"
+        "    EditorWorkspaceKind workspaceKind;\n"
+        "    DguiDockHostId dockHost;\n"
+        "    ImGuiDockNode* dockNode;\n"
+        "    DguiDockSemanticNodeId semanticNode;\n"
+        "    EditorWindowHostId nativeHost;\n"
+        "    DguiScopedDockLayoutBlob layoutBlob;\n"
+        "    std::uint64_t runtimeId;\n"
+        "};\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "Workspace V1 core layout owner is the product tree" in descriptions
+    assert "Workspace V1 core models only the Scene workspace" in descriptions
+    assert "DGUI belongs only to the Immediate Dock View" in descriptions
+    assert "Native dock implementation belongs outside Workspace V1 core" in descriptions
+    assert "Workspace V1 core identity is product NodeId" in descriptions
+    assert "Window host identity belongs to the platform adapter" in descriptions
+    assert "Workspace V1 persistence contains product state only" in descriptions
+    assert "Workspace V1 core identity is StableKey, NodeId, and revision" in descriptions
+
+
+def test_workspace_v1_core_contract_applies_to_comments(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_session.cpp",
+        "// Region fallback retained for the previous DguiDock topology blob.\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "Workspace V1 core layout owner is the product tree" in descriptions
+    assert "DGUI belongs only to the Immediate Dock View" in descriptions
+    assert "Workspace V1 persistence contains product state only" in descriptions
+
+
+def test_workspace_v1_core_allows_product_only_contract(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_state.h",
+        "struct EditorPaneStableKey {};\n"
+        "struct NodeId {};\n"
+        "struct BinarySplit { NodeId first; NodeId second; float ratio; };\n"
+        "struct PaneGroup { EditorPaneStableKey active; };\n"
+        "struct EditorWorkspaceState { NodeId primaryRoot; };\n",
+    )
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_session.cpp",
+        "void CommitPreparedProposal() {}\n",
+    )
+
+    assert module.check_root(tmp_path) == []
