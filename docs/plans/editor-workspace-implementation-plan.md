@@ -184,12 +184,18 @@ remap 对保留/折叠/删除节点的行为，以及成功 operation 留给 Ses
    等待 Geometry 输入。各项都不得修改 Candidate 或把规则下沉到 Layout Core / Pane Descriptor。
 3. Geometry Solver 先由 `SolveWorkspaceTreeGeometry` 对调用方给定的 root rect 做纯二叉树平铺，
    字段级输出 leaf/group/split 与 splitter 的精确逻辑矩形；再由 `SolveWorkspaceGeometry` 在同一个
-   owner 内组合尺寸合同、Tool Station、drop target 和最小尺寸。树平铺核心不依赖 DGUI，不读取或
-   修改 Policy、Session、anchors 与 Candidate。
-4. 对每个合法 proposal 输出最终精确 PreviewRect。
-5. Policy 和 Geometry 接收由 Session remap 后的 Candidate anchors；不得自行修复 NodeId 或重建布局。
+   owner 内组合尺寸合同、Tool Station、产品范围和最小尺寸。树平铺核心不依赖 DGUI，不读取或修改
+   Policy、Session、anchors 与 Candidate。
+4. Geometry 按批准的交互合同输出无状态 scope rect、Workspace `12` logical px 与 main work area
+   `16` logical px 范围走廊、`32 x 32` logical px visible target rect、同中心 `40 x 40`
+   logical px hit rect 和 `4` logical px target gap。边缘重合时从外向内保留两条完整走廊；本项不实现
+   candidate / active scope、稳定计时、滞回或任何正式 Editor 画法。
+5. 对每个合法 typed proposal 输出最终精确 PreviewRect；只有完整 Candidate 通过 Apply、Normalize、
+   Structure Validate、Scene Policy 与 Geometry 后才存在 Preview。
+6. Policy 和 Geometry 接收由 Session remap 后的 Candidate anchors；不得自行修复 NodeId 或重建布局。
 
-Gate：PRD 中关键 ASCII 布局逐一成为 policy/geometry 表驱动测试；同一 Candidate 的 preview 和 committed
+Gate：PRD 中关键 ASCII 布局逐一成为 policy/geometry 表驱动测试；覆盖重合边缘的完整双走廊、外到内
+优先级、顶部缺席、visible/hit rect 分离和 DPI 逻辑尺寸；同一 Candidate 的 preview 和 committed
 geometry 字段级一致。
 
 ### EW-R4：Session 事务
@@ -200,14 +206,17 @@ geometry 字段级一致。
 
 1. Session 拥有 Accepted + Interaction、anchors、Tool Station、hidden、revision、dirty；
    `RecoveryAnchor` 只存在于 Session-owned hidden state。
-2. Intent 流程固定为 clone Accepted、Apply 到 Candidate、Normalize 并取得 NodeId remap、Validate
+2. Interaction 持有 candidate scope、active scope、范围候选开始时间和滞回状态；候选变化立即清除旧
+   target highlight / Preview，持续命中 `50` ms 后激活，active scope 使用 `6` logical px 滞回。
+   稳定计时不进入持久化，也不按帧数解释。
+3. Intent 流程固定为 clone Accepted、Apply 到 Candidate、Normalize 并取得 NodeId remap、Validate
    structure、原子 remap Candidate 的 Scene anchors 与 RecoveryAnchor、Policy、Geometry、
    PreparedProposal。
-3. Layout Ops 不得代替 Session 执行上述编排；Session 不把 Candidate 可变引用暴露给 Composer、DGUI、
+4. Layout Ops 不得代替 Session 执行上述编排；Session 不把 Candidate 可变引用暴露给 Composer、DGUI、
    Persistence 或 Window Host。
-4. remap 无法解析任何必需 anchor、stale revision、目标消失、尺寸变化或 Provider 不可用时取消，不修改
+5. remap 无法解析任何必需 anchor、stale revision、目标消失、尺寸变化或 Provider 不可用时取消，不修改
    Accepted、accepted anchors、hidden state 或 revision。
-5. Commit 原子替换 Layout、anchors、hidden state 和 interaction outcome，revision + 1，dirty = true。
+6. Commit 原子替换 Layout、anchors、hidden state 和 interaction outcome，revision + 1，dirty = true。
 
 Gate：每个事务步骤的失败注入都证明完整 Accepted state 与 revision 不变；Normalize 重编号和分支折叠测试
 证明 Scene anchors、RecoveryAnchor 与 Layout 在同一次提交中迁移；成功提交只增加一次 revision。
@@ -254,14 +263,17 @@ Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用
 
 顺序：
 
-1. scope-aware drop targets 和 preview；
+1. 只消费 R3 Geometry 与 R4 Interaction 的正式 Immediate Dock View：绘制单一 active scope、合法
+   drop targets 和 exact preview，不在 DGUI 重算走廊、计时、滞回、Policy 或 Candidate；
 2. group drag、Tab merge/reorder；
 3. Bottom Strip 收起/展开与逐 Pane 恢复；
 4. Tool Station 左右 dock、Context Deck 和 floating product state；
 5. 键盘、取消、focus、resize/DPI 边界；
 6. Reset Layout 与单 Pane “移回默认位置”。
 
-每个可见小批必须进入正式 Editor，由用户人工验收后再继续。
+每个可见小批必须进入正式 Editor，由用户人工验收后再继续。纯 Geometry / Session 批次只做自动 Gate；
+第一次接入可见 candidate scope feedback、Dock Target 与 Preview 时，必须明确停下并提醒用户介入交互
+与视觉验收，不得自动继续后续可见批次。
 
 ### EW-R8 / M4：Native Floating Windows
 

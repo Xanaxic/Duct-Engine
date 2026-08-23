@@ -555,6 +555,90 @@ TEST(EditorWorkspaceGeometry, ResolvesSceneWorkspaceScopeRectangles) {
     EXPECT_NEAR(scopes.bottomStrip->y, 581.2F, 0.0001F);
     EXPECT_NEAR(scopes.bottomStrip->width, 796.8F, 0.0001F);
     EXPECT_NEAR(scopes.bottomStrip->height, 238.8F, 0.0001F);
+
+    const auto& corridors = geometryResult.Unwrap().scopeCorridors;
+    EXPECT_FLOAT_EQ(corridors.workspace.left.x, 10.0F);
+    EXPECT_FLOAT_EQ(corridors.workspace.left.width, 12.0F);
+    EXPECT_FLOAT_EQ(corridors.workspace.right.x, 998.0F);
+    EXPECT_FLOAT_EQ(corridors.workspace.right.width, 12.0F);
+    EXPECT_FLOAT_EQ(corridors.workspace.bottom.y, 808.0F);
+    EXPECT_FLOAT_EQ(corridors.workspace.bottom.height, 12.0F);
+
+    EXPECT_FLOAT_EQ(corridors.mainWorkArea.left.x, 22.0F);
+    EXPECT_FLOAT_EQ(corridors.mainWorkArea.left.width, 16.0F);
+    EXPECT_NEAR(corridors.mainWorkArea.right.x, 790.8F, 0.0001F);
+    EXPECT_FLOAT_EQ(corridors.mainWorkArea.right.width, 16.0F);
+    EXPECT_FLOAT_EQ(corridors.mainWorkArea.bottom.y, 792.0F);
+    EXPECT_FLOAT_EQ(corridors.mainWorkArea.bottom.height, 16.0F);
+}
+
+TEST(EditorWorkspaceGeometry, KeepsCoincidentScopeCorridorsAdjacentAtFullThickness) {
+    const EditorPaneStableKey unusedPane{"test.geometry.scope.unused"};
+    const EditorWorkspaceSizeContract sizeContract{
+        .ideal = {.width = 100.0F, .height = 80.0F},
+        .usableMinimum = {.width = 60.0F, .height = 40.0F},
+        .emergencyMinimum = {.width = 30.0F, .height = 20.0F},
+    };
+    auto paneRegistry = MakeGeometryPaneRegistry(unusedPane, sizeContract);
+
+    EditorWorkspaceLayout layout;
+    auto viewportResult = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewportResult.IsOk());
+    layout.primaryRoot = viewportResult.Unwrap();
+    const SceneWorkspaceAnchors anchors{
+        .viewportLeaf = layout.primaryRoot,
+        .mainWorkAreaRoot = layout.primaryRoot,
+        .bottomStripRoot = std::nullopt,
+    };
+
+    auto geometryResult = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = anchors,
+        .workspaceRect = {.x = 5.0F, .y = 7.0F, .width = 200.0F, .height = 120.0F},
+        .viewportSizeContract = sizeContract,
+    });
+
+    ASSERT_TRUE(geometryResult.IsOk()) << geometryResult.GetError().Message();
+    const auto& corridors = geometryResult.Unwrap().scopeCorridors;
+    EXPECT_FLOAT_EQ(corridors.workspace.left.x, 5.0F);
+    EXPECT_FLOAT_EQ(corridors.workspace.right.x, 193.0F);
+    EXPECT_FLOAT_EQ(corridors.workspace.bottom.y, 115.0F);
+    EXPECT_FLOAT_EQ(corridors.mainWorkArea.left.x, 17.0F);
+    EXPECT_FLOAT_EQ(corridors.mainWorkArea.right.x, 177.0F);
+    EXPECT_FLOAT_EQ(corridors.mainWorkArea.bottom.y, 99.0F);
+}
+
+TEST(EditorWorkspaceGeometry, RejectsWorkspaceThatCannotFitScopeCorridors) {
+    const EditorPaneStableKey unusedPane{"test.geometry.scope.too_small"};
+    const EditorWorkspaceSizeContract sizeContract{
+        .ideal = {.width = 40.0F, .height = 80.0F},
+        .usableMinimum = {.width = 20.0F, .height = 40.0F},
+        .emergencyMinimum = {.width = 10.0F, .height = 20.0F},
+    };
+    auto paneRegistry = MakeGeometryPaneRegistry(unusedPane, sizeContract);
+
+    EditorWorkspaceLayout layout;
+    auto viewportResult = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewportResult.IsOk());
+    layout.primaryRoot = viewportResult.Unwrap();
+    const SceneWorkspaceAnchors anchors{
+        .viewportLeaf = layout.primaryRoot,
+        .mainWorkAreaRoot = layout.primaryRoot,
+        .bottomStripRoot = std::nullopt,
+    };
+
+    auto geometryResult = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = anchors,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 50.0F, .height = 100.0F},
+        .viewportSizeContract = sizeContract,
+        .sizeTier = EditorWorkspaceSizeTier::EmergencyMinimum,
+    });
+
+    ASSERT_TRUE(geometryResult.IsErr());
+    EXPECT_EQ(geometryResult.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(EditorWorkspaceGeometry, RejectsUnknownSceneWorkspaceAnchor) {

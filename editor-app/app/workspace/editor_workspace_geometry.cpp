@@ -18,6 +18,9 @@ namespace duct::editor {
 
 namespace {
 
+constexpr float kWorkspaceScopeCorridorThickness = 12.0F;
+constexpr float kMainWorkAreaScopeCorridorThickness = 16.0F;
+
 template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message) -> Result<Value> {
     return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
@@ -34,6 +37,21 @@ struct TreeSizeConstraints {
 
 [[nodiscard]] auto RectHasPositiveSize(const EditorWorkspaceLogicalRect& rect) noexcept -> bool {
     return RectIsFinite(rect) && rect.width > 0.0F && rect.height > 0.0F;
+}
+
+[[nodiscard]] constexpr auto RectRight(const EditorWorkspaceLogicalRect& rect) noexcept -> float {
+    return rect.x + rect.width;
+}
+
+[[nodiscard]] constexpr auto RectBottom(const EditorWorkspaceLogicalRect& rect) noexcept -> float {
+    return rect.y + rect.height;
+}
+
+[[nodiscard]] constexpr auto RectContains(const EditorWorkspaceLogicalRect& outer,
+                                          const EditorWorkspaceLogicalRect& inner) noexcept
+    -> bool {
+    return inner.x >= outer.x && inner.y >= outer.y && RectRight(inner) <= RectRight(outer) &&
+           RectBottom(inner) <= RectBottom(outer);
 }
 
 [[nodiscard]] auto ValidateTreeGeometryBounds(EditorWorkspaceLogicalRect rootRect,
@@ -174,6 +192,72 @@ CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeCon
         .viewport = viewport.Unwrap().get().rect,
         .mainWorkArea = mainWorkArea.Unwrap().get().rect,
         .bottomStrip = bottomStrip,
+    });
+}
+
+[[nodiscard]] auto ResolveWorkspaceScopeCorridors(const EditorWorkspaceScopeGeometry& scopes)
+    -> Result<EditorWorkspaceScopeCorridors> {
+    if (!RectHasPositiveSize(scopes.workspace) || !RectHasPositiveSize(scopes.mainWorkArea) ||
+        !RectContains(scopes.workspace, scopes.mainWorkArea)) {
+        return InvalidGeometry<EditorWorkspaceScopeCorridors>(
+            "Workspace scope corridors require a positive main work area inside the workspace");
+    }
+
+    if (scopes.workspace.width < 2.0F * kWorkspaceScopeCorridorThickness ||
+        scopes.workspace.height < kWorkspaceScopeCorridorThickness) {
+        return InvalidGeometry<EditorWorkspaceScopeCorridors>(
+            "Workspace rectangle cannot fit its scope corridors");
+    }
+
+    const float workspaceRight = RectRight(scopes.workspace);
+    const float workspaceBottom = RectBottom(scopes.workspace);
+    const EditorWorkspaceEdgeCorridors workspaceCorridors{
+        .left = {.x = scopes.workspace.x,
+                 .y = scopes.workspace.y,
+                 .width = kWorkspaceScopeCorridorThickness,
+                 .height = scopes.workspace.height},
+        .right = {.x = workspaceRight - kWorkspaceScopeCorridorThickness,
+                  .y = scopes.workspace.y,
+                  .width = kWorkspaceScopeCorridorThickness,
+                  .height = scopes.workspace.height},
+        .bottom = {.x = scopes.workspace.x,
+                   .y = workspaceBottom - kWorkspaceScopeCorridorThickness,
+                   .width = scopes.workspace.width,
+                   .height = kWorkspaceScopeCorridorThickness},
+    };
+
+    const float mainWorkAreaRight = RectRight(scopes.mainWorkArea);
+    const float mainWorkAreaBottom = RectBottom(scopes.mainWorkArea);
+    const float mainCorridorLeft =
+        std::max(scopes.mainWorkArea.x, scopes.workspace.x + kWorkspaceScopeCorridorThickness);
+    const float mainCorridorRightEdge =
+        std::min(mainWorkAreaRight, workspaceRight - kWorkspaceScopeCorridorThickness);
+    const float mainCorridorBottomEdge =
+        std::min(mainWorkAreaBottom, workspaceBottom - kWorkspaceScopeCorridorThickness);
+    if (mainCorridorRightEdge - mainCorridorLeft < 2.0F * kMainWorkAreaScopeCorridorThickness ||
+        mainCorridorBottomEdge - scopes.mainWorkArea.y < kMainWorkAreaScopeCorridorThickness) {
+        return InvalidGeometry<EditorWorkspaceScopeCorridors>(
+            "Main work area cannot fit disjoint scope corridors at full thickness");
+    }
+
+    const EditorWorkspaceEdgeCorridors mainWorkAreaCorridors{
+        .left = {.x = mainCorridorLeft,
+                 .y = scopes.mainWorkArea.y,
+                 .width = kMainWorkAreaScopeCorridorThickness,
+                 .height = scopes.mainWorkArea.height},
+        .right = {.x = mainCorridorRightEdge - kMainWorkAreaScopeCorridorThickness,
+                  .y = scopes.mainWorkArea.y,
+                  .width = kMainWorkAreaScopeCorridorThickness,
+                  .height = scopes.mainWorkArea.height},
+        .bottom = {.x = scopes.mainWorkArea.x,
+                   .y = mainCorridorBottomEdge - kMainWorkAreaScopeCorridorThickness,
+                   .width = scopes.mainWorkArea.width,
+                   .height = kMainWorkAreaScopeCorridorThickness},
+    };
+
+    return Result<EditorWorkspaceScopeCorridors>::Ok({
+        .workspace = workspaceCorridors,
+        .mainWorkArea = mainWorkAreaCorridors,
     });
 }
 
@@ -457,9 +541,15 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         return Result<EditorWorkspaceGeometry>::Err(std::move(scopes).TakeError());
     }
 
+    auto scopeCorridors = ResolveWorkspaceScopeCorridors(scopes.Unwrap());
+    if (scopeCorridors.IsErr()) {
+        return Result<EditorWorkspaceGeometry>::Err(std::move(scopeCorridors).TakeError());
+    }
+
     EditorWorkspaceGeometry geometry{
         .tree = std::move(tree).Unwrap(),
         .scopes = std::move(scopes).Unwrap(),
+        .scopeCorridors = std::move(scopeCorridors).Unwrap(),
     };
     geometry.nodeSizeContracts.reserve(geometry.tree.nodes.size());
     for (const auto& nodeGeometry : geometry.tree.nodes) {

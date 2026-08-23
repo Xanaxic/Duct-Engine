@@ -594,6 +594,27 @@ Asset Browser
   两层之间反复切换；范围一旦激活，用户不需要继续等待。
 - 同一时刻只能有一个目标处于高亮状态，也只能有一个最终 Preview；不展示任意中间祖先层目标。
 
+#### 范围走廊与切换参数
+
+- 所有尺寸使用逻辑像素，并随 Editor UI Scale 换算为物理像素。Workspace 最外侧左、右、下范围
+  走廊宽度为 `12` logical px；主工作区左、右、下范围走廊宽度为 `16` logical px；当前叶子不建立
+  第三条隐形边缘走廊，未命中外层走廊时，鼠标所在叶子就是默认局部范围。
+- 当主工作区某条边与 Workspace 外边缘重合时，两条走廊必须形成从外向内连续且完整的范围车道：
+  最外侧 `12` logical px 选择 Workspace，紧邻其内侧的 `16` logical px 选择主工作区。不得让外层
+  优先级通过简单覆盖把主工作区走廊压缩成不足 `16` logical px 的残余区域。
+- 范围走廊只选择当前产品范围，不直接表示某个 Dock 动作，也不能仅凭走廊命中产生 PreparedProposal
+  或在 release 时提交。范围激活后，用户仍需压中该范围内一个可见的合法 Dock Target。
+- 进入不同的候选范围时，旧目标高亮和旧 Preview 立即清除，并立即给出候选范围反馈；候选范围持续
+  命中 `50` ms 后成为激活范围。计时使用真实时间，不按帧数解释；同一激活范围内切换方向目标不再
+  重复等待。
+- 激活范围使用 `6` logical px 的边界滞回。指针在边界附近小幅往返时保持当前范围；只有离开当前
+  范围的滞回区域并让新候选范围持续 `50` ms，才完成范围切换。滞回只稳定范围，不锁定方向目标。
+- Dock Target 的可见矩形基准为 `32 x 32` logical px，实际 hit rect 为同中心的
+  `40 x 40` logical px，相邻目标基准间距为 `4` logical px。可见矩形和 hit rect 是两个明确输出，
+  不得通过放大图形来代替扩大命中区。
+- Policy、尺寸、深度或类别规则判定不可用的目标直接缺席；不得先显示一个目标，再在 release 后拒绝。
+  当前范围内没有任何合法目标时，只保留 Drag Ghost，不生成 Preview。
+
 ### 5.3 Split Preview
 
 - 鼠标压中某个方向目标后，该目标高亮，并显示最终占用区域的半透明实心 Preview。
@@ -605,6 +626,10 @@ Asset Browser
 - 普通 Pane 不产生任何位于 Viewport、主工作区或 Workspace 顶部的 Preview。
 - 用户从目标上移开后，目标高亮和 Preview 立即消失，Drag Ghost 继续跟随鼠标。
 - 放手后的区域、顺序和尺寸必须与最后一帧 Preview 一致，不能提交后跳到另一个范围。
+- 仅进入范围走廊或激活范围不足以显示 Split Preview；只有命中可见 Dock Target 且完整 Candidate
+  已通过 Apply、Normalize、Structure Validate、Scene Policy 和 Geometry 后，才能显示该
+  PreparedProposal 的精确 Preview。release 时没有 PreparedProposal 就取消本次 Dock，Accepted
+  状态保持不变。
 
 ### 5.4 Tab 合并与插入 Preview
 

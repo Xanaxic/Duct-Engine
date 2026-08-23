@@ -4,8 +4,8 @@
 
 当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
 Filter 入口、动作角色/操作后果与既有视觉族的映射、Scrollbar 既有区域视觉族，以及 Project Manager
-operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属的用户裁定。其余控件类别仍未裁定，禁止从这些条目推导其他控件的
-视觉、区域映射或交互契约。
+operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属，以及 Dock Target 的交互几何与
+状态归属裁定。其余控件类别仍未裁定，禁止从这些条目推导其他控件的视觉、区域映射或交互契约。
 
 现有代码事实见[控件语义盘点报告](control-inventory.md)。
 
@@ -152,6 +152,39 @@ Tab。当前批次只建立已批准的视觉与按压反馈，不定义 Dock �
 - 按下、移动或松开不得产生 Dock intent、topology event、layout mutation 或 persistence 写入；
 - 未来实现 Group Drag 时可消费该入口的 interaction，但必须在独立审批的 Dock 交互合同中
   定义拖拽状态机与落点，不得把它们预埋在本控件。
+
+## Dock Target、范围反馈与 Dock Preview
+
+本条只裁定 Dock Drag 的交互几何、反馈时序和视觉语义边界。Dock Target 的具体图形、颜色、描边、
+圆角、阴影，候选范围反馈的具体画法，以及 Dock Preview 的最终颜色和透明度尚未裁定；在这些视觉
+细节由用户补充批准前，只允许实现纯 Geometry、Session Interaction 和自动化测试，不允许把临时画法
+接入正式 Editor。
+
+### 交互几何合同
+
+- Workspace 左、右、下最外层范围走廊为 `12` logical px；主工作区左、右、下范围走廊为
+  `16` logical px；当前叶子是未命中外层走廊时的默认局部范围，不建立第三条隐形叶子走廊；
+- Workspace 与主工作区边缘重合时，两条走廊从外向内排列，分别保留完整 `12` 和 `16` logical px；
+- 候选范围变更时立即清除旧 target highlight 和 Preview，并立即显示候选范围反馈；候选持续命中
+  `50` ms 后激活；激活范围使用 `6` logical px 滞回；
+- Dock Target 可见矩形基准为 `32 x 32` logical px，实际 hit rect 为同中心的
+  `40 x 40` logical px，相邻目标基准间距为 `4` logical px；可见矩形和 hit rect 必须独立计算；
+- 范围走廊只选择范围，不能直接提交。只有命中合法的可见 Dock Target 才能产生高亮和最终 Preview；
+- 同一时刻最多一个激活范围、一个高亮目标和一个最终 Preview。Policy 或 Geometry 判定不可用的目标
+  直接缺席，不显示不可提交的诱饵目标；
+- 所有坐标和尺寸以逻辑像素定义，并随 Editor UI Scale 换算。稳定时间使用真实时间，不按帧数计量。
+
+### 产品语义
+
+- 局部普通 Pane 可以按类别和 capability 显示中心 Tab 合并及合法方向；Viewport 只有左、右、下；
+  主工作区和 Workspace 只有左、右、下；
+- target highlight 与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
+  没有 PreparedProposal 就取消，不能从邻近范围猜测或补投；
+- candidate scope、active scope、稳定计时和滞回属于 `EditorWorkspaceSession` 的 Interaction 状态；
+  Geometry 只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份
+  交互真值。
+
+本条由用户于 2026-08-24 明确批准；未在本条裁定的视觉细节仍保持未批准状态。
 
 ## Editor Global Toolbar 临时 Settings 入口
 

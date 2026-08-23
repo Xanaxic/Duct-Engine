@@ -51,6 +51,17 @@ struct EditorWorkspaceScopeGeometry {
     std::optional<EditorWorkspaceLogicalRect> bottomStrip;
 };
 
+struct EditorWorkspaceEdgeCorridors {
+    EditorWorkspaceLogicalRect left;
+    EditorWorkspaceLogicalRect right;
+    EditorWorkspaceLogicalRect bottom;
+};
+
+struct EditorWorkspaceScopeCorridors {
+    EditorWorkspaceEdgeCorridors workspace;
+    EditorWorkspaceEdgeCorridors mainWorkArea;
+};
+
 struct EditorWorkspaceGeometryRequest {
     const EditorWorkspaceLayout& layout;
     const FrozenEditorPaneRegistry& paneRegistry;
@@ -65,6 +76,7 @@ struct EditorWorkspaceGeometry {
     EditorWorkspaceTreeGeometry tree;
     std::vector<EditorWorkspaceNodeSizeContract> nodeSizeContracts;
     EditorWorkspaceScopeGeometry scopes;
+    EditorWorkspaceScopeCorridors scopeCorridors;
 };
 
 [[nodiscard]] auto

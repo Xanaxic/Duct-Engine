@@ -295,6 +295,9 @@ Geometry Solver 输入只包括已接受/候选产品树、anchors、尺寸合�
 
 - 每个 leaf/group/split 的精确矩形；
 - splitter 矩形；
+- Workspace、main work area 和当前 leaf 的无状态范围矩形；
+- 按产品合同计算的 Workspace `12` logical px、main work area `16` logical px 范围走廊；边缘重合时
+  两条走廊从外向内排列并分别保留完整宽度；
 - 合法 drop target 命中区；
 - PreparedProposal 的 preview 矩形；
 - 可用下限和紧急下限的求解结果。
@@ -304,9 +307,15 @@ Duct 自有逻辑矩形和 splitter 厚度，输出该树所有节点与 splitte
 也不负责 Tool Station、尺寸合同、drop target 或 proposal preview；这些由完整的
 `SolveWorkspaceGeometry` 在同一个 owner 内组合。
 
+Geometry 不持有范围切换的时间状态。`EditorWorkspaceSession` 的 Interaction 状态持有 candidate scope、
+active scope、`50` ms 稳定计时和 `6` logical px 滞回；候选变化时必须先使旧 highlight / Preview
+失效。范围走廊只选择 scope，只有命中 Geometry 输出的合法 target hit rect 后，Session 才能沿固定
+事务链构造 PreparedProposal。所有时间使用真实时间，不按帧数保存或持久化。
+
 `ComposeEditorWorkspaceFrame` 使用 DGUI primitive 自己绘制 Tab、Tab Strip、splitter、drop target 和
-preview，并调用 Pane Provider 绘制内容。它不调用正式 Editor 的 ImGui DockNode/DockBuilder，也不读取
-或写入 ImGui ini。
+preview，并调用 Pane Provider 绘制内容。它消费 Geometry 的独立 visible rect / hit rect，绘制时不
+放大 target 图形来伪装 hit area，也不持有 candidate / active scope 或计时状态。它不调用正式 Editor
+的 ImGui DockNode/DockBuilder，也不读取或写入 ImGui ini。
 
 ## 8. 持久化
 
