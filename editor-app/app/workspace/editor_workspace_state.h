@@ -3,7 +3,9 @@
 #include "editor_pane_identity.h"
 #include "engine/core/error/result.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <variant>
 #include <vector>
@@ -53,6 +55,8 @@ struct EditorWorkspaceNode {
     EditorWorkspaceNodeContent content;
 };
 
+struct EditorWorkspaceLayout;
+
 class EditorWorkspaceNodeArena final {
   public:
     [[nodiscard]] auto AddNode(EditorWorkspaceNodeContent content) -> Result<EditorWorkspaceNodeId>;
@@ -61,6 +65,17 @@ class EditorWorkspaceNodeArena final {
     }
 
   private:
+    friend auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                               EditorWorkspaceNodeId paneGroup,
+                                               const EditorPaneStableKey& pane) -> Result<void>;
+    friend auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                           EditorWorkspaceNodeId paneGroup,
+                                           const EditorPaneStableKey& pane,
+                                           std::size_t destinationIndex) -> Result<void>;
+
+    [[nodiscard]] auto ResolveNode(EditorWorkspaceNodeId id)
+        -> Result<std::reference_wrapper<EditorWorkspaceNode>>;
+
     std::vector<EditorWorkspaceNode> nodes_;
 };
 
