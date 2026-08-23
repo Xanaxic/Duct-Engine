@@ -3,10 +3,12 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -39,6 +41,22 @@ struct PolicyFixture {
     EditorPaneStableKey tabOnlyPanel;
 };
 
+enum class UtilityFixtureLocation {
+    Bottom,
+    Top,
+};
+
+struct DepthPolicyFixture {
+    FrozenEditorPaneRegistry paneRegistry;
+    EditorWorkspaceLayout layout;
+    SceneWorkspaceAnchors anchors;
+};
+
+enum class DepthTreeLocation {
+    Primary,
+    Floating,
+};
+
 auto RegisterPane(EditorPaneRegistry& registry, std::string_view stableKey,
                   EditorPaneCategory category, EditorPaneCapabilities capabilities) -> void {
     auto registered = registry.RegisterPane({
@@ -55,7 +73,9 @@ auto RegisterPane(EditorPaneRegistry& registry, std::string_view stableKey,
     ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
 }
 
-[[nodiscard]] auto MakePolicyFixture() -> PolicyFixture {
+[[nodiscard]] auto
+MakePolicyFixture(UtilityFixtureLocation utilityLocation = UtilityFixtureLocation::Bottom)
+    -> PolicyFixture {
     constexpr EditorPaneCapabilities kDockCapabilities =
         EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab | EditorPaneCapabilities::Split;
     const EditorPaneStableKey assetBrowser{.value = "test.scene.asset_browser"};
@@ -82,8 +102,10 @@ auto RegisterPane(EditorPaneRegistry& registry, std::string_view stableKey,
     });
     auto mainWorkArea = nodes.AddNode(EditorWorkspaceBinarySplit{
         .axis = EditorWorkspaceSplitAxis::TopBottom,
-        .first = viewport.Unwrap(),
-        .second = utilityGroup.Unwrap(),
+        .first = utilityLocation == UtilityFixtureLocation::Bottom ? viewport.Unwrap()
+                                                                   : utilityGroup.Unwrap(),
+        .second = utilityLocation == UtilityFixtureLocation::Bottom ? utilityGroup.Unwrap()
+                                                                    : viewport.Unwrap(),
         .ratio = 0.7F,
     });
     auto hierarchyGroup = nodes.AddNode(EditorWorkspacePaneGroup{
@@ -107,7 +129,7 @@ auto RegisterPane(EditorPaneRegistry& registry, std::string_view stableKey,
         .ratio = 0.75F,
     });
 
-    return {
+    PolicyFixture fixture{
         .paneRegistry = std::move(frozen).Unwrap(),
         .layout = {.primaryRoot = root.Unwrap(), .nodes = std::move(nodes)},
         .anchors = {.viewportLeaf = viewport.Unwrap(),
@@ -121,6 +143,75 @@ auto RegisterPane(EditorPaneRegistry& registry, std::string_view stableKey,
         .inspector = inspector,
         .tabOnlyPanel = tabOnlyPanel,
     };
+    auto structure = ValidateEditorWorkspaceLayout(fixture.layout, fixture.paneRegistry);
+    EXPECT_TRUE(structure.IsOk()) << structure.GetError().Message();
+    return fixture;
+}
+
+[[nodiscard]] auto
+MakeDepthPolicyFixture(std::size_t splitDepth,
+                       DepthTreeLocation treeLocation = DepthTreeLocation::Primary)
+    -> DepthPolicyFixture {
+    constexpr EditorPaneCapabilities kDockCapabilities =
+        EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab | EditorPaneCapabilities::Split;
+    const std::size_t paneCount =
+        treeLocation == DepthTreeLocation::Primary ? splitDepth : splitDepth + 1U;
+    EditorPaneRegistry registry;
+    std::vector<EditorPaneStableKey> paneKeys;
+    paneKeys.reserve(paneCount);
+    for (std::size_t index = 0; index < paneCount; ++index) {
+        paneKeys.push_back({.value = "test.scene.depth_" + std::to_string(index)});
+        RegisterPane(registry, paneKeys.back().value, EditorPaneCategory::Utility,
+                     kDockCapabilities);
+    }
+    auto frozen = registry.Freeze();
+    EXPECT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
+
+    EditorWorkspaceNodeArena nodes;
+    auto viewport = nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    EXPECT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
+    EditorWorkspaceNodeId treeRoot = viewport.Unwrap();
+    std::span<const EditorPaneStableKey> remainingPanes = paneKeys;
+    if (treeLocation == DepthTreeLocation::Floating) {
+        auto firstGroup = nodes.AddNode(EditorWorkspacePaneGroup{
+            .tabs = {paneKeys.front()},
+            .activePane = paneKeys.front(),
+        });
+        EXPECT_TRUE(firstGroup.IsOk()) << firstGroup.GetError().Message();
+        treeRoot = firstGroup.Unwrap();
+        remainingPanes = remainingPanes.subspan(1U);
+    }
+    for (const auto& paneKey : remainingPanes) {
+        auto paneGroup = nodes.AddNode(EditorWorkspacePaneGroup{
+            .tabs = {paneKey},
+            .activePane = paneKey,
+        });
+        EXPECT_TRUE(paneGroup.IsOk()) << paneGroup.GetError().Message();
+        auto split = nodes.AddNode(EditorWorkspaceBinarySplit{
+            .axis = EditorWorkspaceSplitAxis::LeftRight,
+            .first = treeRoot,
+            .second = paneGroup.Unwrap(),
+            .ratio = 0.5F,
+        });
+        EXPECT_TRUE(split.IsOk()) << split.GetError().Message();
+        treeRoot = split.Unwrap();
+    }
+
+    EditorWorkspaceLayout layout{.primaryRoot = treeRoot, .nodes = std::move(nodes)};
+    EditorWorkspaceNodeId mainWorkAreaRoot = treeRoot;
+    if (treeLocation == DepthTreeLocation::Floating) {
+        layout.primaryRoot = viewport.Unwrap();
+        layout.floatingRoots = {treeRoot};
+        mainWorkAreaRoot = viewport.Unwrap();
+    }
+    DepthPolicyFixture fixture{
+        .paneRegistry = std::move(frozen).Unwrap(),
+        .layout = std::move(layout),
+        .anchors = {.viewportLeaf = viewport.Unwrap(), .mainWorkAreaRoot = mainWorkAreaRoot},
+    };
+    auto structure = ValidateEditorWorkspaceLayout(fixture.layout, fixture.paneRegistry);
+    EXPECT_TRUE(structure.IsOk()) << structure.GetError().Message();
+    return fixture;
 }
 
 TEST(EditorSceneWorkspacePolicy, AllowsUtilityTabMergeIntoUtilityPaneGroup) {
@@ -197,6 +288,56 @@ TEST(EditorSceneWorkspacePolicy, RejectsViewportAnchorThatDoesNotReferenceViewpo
 
     ASSERT_TRUE(evaluated.IsErr());
     EXPECT_EQ(evaluated.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST(EditorSceneWorkspacePolicy, RejectsPanelSubtreeAsBottomStrip) {
+    auto fixture = MakePolicyFixture();
+    fixture.anchors.bottomStripRoot = fixture.hierarchyGroup;
+
+    auto validated =
+        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
+
+    ASSERT_TRUE(validated.IsErr());
+    EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST(EditorSceneWorkspacePolicy, RejectsBottomStripAboveItsVerticalSibling) {
+    auto fixture = MakePolicyFixture(UtilityFixtureLocation::Top);
+
+    auto validated =
+        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
+
+    ASSERT_TRUE(validated.IsErr());
+    EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST(EditorSceneWorkspacePolicy, RejectsTreeBeyondSplitDepthLimit) {
+    auto fixture = MakeDepthPolicyFixture(9U);
+
+    auto validated =
+        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
+
+    ASSERT_TRUE(validated.IsErr());
+    EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST(EditorSceneWorkspacePolicy, AcceptsTreeAtSplitDepthLimit) {
+    auto fixture = MakeDepthPolicyFixture(8U);
+
+    auto validated =
+        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
+
+    EXPECT_TRUE(validated.IsOk()) << validated.GetError().Message();
+}
+
+TEST(EditorSceneWorkspacePolicy, RejectsFloatingTreeBeyondSplitDepthLimit) {
+    auto fixture = MakeDepthPolicyFixture(9U, DepthTreeLocation::Floating);
+
+    auto validated =
+        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
+
+    ASSERT_TRUE(validated.IsErr());
+    EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(EditorSceneWorkspacePolicy, RejectsCrossCategoryPaneLeafTarget) {

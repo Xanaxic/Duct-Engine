@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <utility>
@@ -11,6 +12,8 @@
 namespace duct::editor {
 
 namespace {
+
+constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
 
 [[nodiscard]] auto PolicyError(std::string message) -> Result<void> {
     return Result<void>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
@@ -61,6 +64,70 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateBottomStripSubtree(const EditorWorkspaceLayout& layout,
+                                              EditorWorkspaceNodeId nodeId,
+                                              const FrozenEditorPaneRegistry& paneRegistry)
+    -> Result<void> {
+    const auto* node = FindNode(layout, nodeId);
+    if (node == nullptr) {
+        return PolicyError("Scene workspace bottom strip contains an unknown node");
+    }
+    if (std::holds_alternative<EditorWorkspaceViewportLeaf>(node->content)) {
+        return PolicyError("Scene workspace bottom strip cannot contain the viewport");
+    }
+    if (const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node->content)) {
+        for (const auto& pane : group->tabs) {
+            DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
+            if (descriptor.get().category != EditorPaneCategory::Utility) {
+                return PolicyError("Scene workspace bottom strip only accepts utility panes");
+            }
+        }
+        return Result<void>::Ok();
+    }
+    const auto& split = std::get<EditorWorkspaceBinarySplit>(node->content);
+    DUCT_TRY(ValidateBottomStripSubtree(layout, split.first, paneRegistry));
+    return ValidateBottomStripSubtree(layout, split.second, paneRegistry);
+}
+
+[[nodiscard]] auto IsBottomAligned(const EditorWorkspaceLayout& layout,
+                                   EditorWorkspaceNodeId subtreeRoot,
+                                   EditorWorkspaceNodeId bottomStripRoot) -> bool {
+    if (subtreeRoot == bottomStripRoot) {
+        return true;
+    }
+    const auto* node = FindNode(layout, subtreeRoot);
+    const auto* split =
+        node == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+    if (split == nullptr) {
+        return false;
+    }
+    if (ContainsNode(layout, split->first, bottomStripRoot)) {
+        return split->axis != EditorWorkspaceSplitAxis::TopBottom &&
+               IsBottomAligned(layout, split->first, bottomStripRoot);
+    }
+    return ContainsNode(layout, split->second, bottomStripRoot) &&
+           IsBottomAligned(layout, split->second, bottomStripRoot);
+}
+
+[[nodiscard]] auto ValidateSplitDepth(const EditorWorkspaceLayout& layout,
+                                      EditorWorkspaceNodeId nodeId, std::size_t ancestorSplitCount)
+    -> Result<void> {
+    const auto* node = FindNode(layout, nodeId);
+    if (node == nullptr) {
+        return PolicyError("Scene workspace split depth found an unknown node");
+    }
+    const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+    if (split == nullptr) {
+        return Result<void>::Ok();
+    }
+    if (ancestorSplitCount >= kMaximumSceneWorkspaceSplitDepth) {
+        return PolicyError("Scene workspace tree exceeds the split depth limit");
+    }
+    const std::size_t childSplitCount = ancestorSplitCount + 1U;
+    DUCT_TRY(ValidateSplitDepth(layout, split->first, childSplitCount));
+    return ValidateSplitDepth(layout, split->second, childSplitCount);
+}
+
 [[nodiscard]] auto ResolveCategory(std::span<const EditorPaneStableKey> panes,
                                    const FrozenEditorPaneRegistry& paneRegistry,
                                    EditorPaneCapabilities requiredCapability)
@@ -106,11 +173,28 @@ namespace {
 
 } // namespace
 
+auto ValidateSceneWorkspacePolicy(const EditorWorkspaceLayout& candidate,
+                                  const SceneWorkspaceAnchors& anchors,
+                                  const FrozenEditorPaneRegistry& paneRegistry) -> Result<void> {
+    DUCT_TRY(ValidateAnchors(candidate, anchors));
+    DUCT_TRY(ValidateSplitDepth(candidate, candidate.primaryRoot, 0U));
+    for (const auto floatingRoot : candidate.floatingRoots) {
+        DUCT_TRY(ValidateSplitDepth(candidate, floatingRoot, 0U));
+    }
+    if (anchors.bottomStripRoot.has_value()) {
+        DUCT_TRY(ValidateBottomStripSubtree(candidate, *anchors.bottomStripRoot, paneRegistry));
+        if (!IsBottomAligned(candidate, candidate.primaryRoot, *anchors.bottomStripRoot)) {
+            return PolicyError("Scene workspace bottom strip must stay on the bottom edge");
+        }
+    }
+    return Result<void>::Ok();
+}
+
 auto EvaluateSceneDockPolicy(const EditorWorkspaceLayout& candidate,
                              const SceneWorkspaceAnchors& anchors,
                              const FrozenEditorPaneRegistry& paneRegistry,
                              const SceneDockPolicyProposal& proposal) -> Result<void> {
-    DUCT_TRY(ValidateAnchors(candidate, anchors));
+    DUCT_TRY(ValidateSceneWorkspacePolicy(candidate, anchors, paneRegistry));
     if (const auto outerPlacement = OuterPlacement(proposal.target); outerPlacement.has_value()) {
         DUCT_TRY_ASSIGN(
             const auto movingCategory,

@@ -178,10 +178,10 @@ remap 对保留/折叠/删除节点的行为，以及成功 operation 留给 Ses
    EW-R6 的 built-in 注册单点提供。初始 split ratio 根据当前 Workspace 尺寸、Pane ideal/usable size
    contract、Viewport/Tool Station 可用下限和 splitter 厚度计算，Pane 取得理想尺寸后剩余空间归
    Viewport，无法满足可用下限时明确失败。
-2. Scene Policy 按同一个纯函数边界分两步收口：先实现普通 Pane 的 category、typed target scope、
-   顶部禁停、方向、capability 与 remapped anchors 校验；再在 Tool Station 状态和 Geometry 输入具备后，
-   补齐 Tool Station、Bottom Strip、深度和尺寸规则。两步都不得修改 Candidate 或把规则下沉到 Layout
-   Core / Pane Descriptor。
+2. Scene Policy 按同一个纯函数边界逐项收口：先实现普通 Pane 的 category、typed target scope、
+   顶部禁停、方向、capability 与 remapped anchors 校验；再实现只依赖 Candidate、anchors 和 Registry
+   的 Bottom Strip 拓扑规则与每棵树八层 Split 硬上限；Tool Station 规则等待其 typed state，尺寸规则
+   等待 Geometry 输入。各项都不得修改 Candidate 或把规则下沉到 Layout Core / Pane Descriptor。
 3. Geometry Solver 递归计算 leaf/group/split、splitter、target 和最小尺寸。
 4. 对每个合法 proposal 输出最终精确 PreviewRect。
 5. Policy 和 Geometry 接收由 Session remap 后的 Candidate anchors；不得自行修复 NodeId 或重建布局。

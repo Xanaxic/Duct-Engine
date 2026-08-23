@@ -41,6 +41,11 @@ struct SceneDockPolicyProposal {
     SceneDockTarget target;
 };
 
+[[nodiscard]] auto ValidateSceneWorkspacePolicy(const EditorWorkspaceLayout& candidate,
+                                                const SceneWorkspaceAnchors& anchors,
+                                                const FrozenEditorPaneRegistry& paneRegistry)
+    -> Result<void>;
+
 [[nodiscard]] auto EvaluateSceneDockPolicy(const EditorWorkspaceLayout& candidate,
                                            const SceneWorkspaceAnchors& anchors,
                                            const FrozenEditorPaneRegistry& paneRegistry,

@@ -247,6 +247,11 @@ Pane leaf、Viewport、main work area 和 Workspace scope；Policy 只判定，�
 Registry。普通 Pane 的 leaf target 只接受同 category 的 Tab/Split，Viewport、main work area 和
 Workspace 外层 target 不接受顶部，Utility 接受左/右/下，Panel 只接受左/右。
 
+`ValidateSceneWorkspacePolicy` 负责不依赖具体 proposal 的全局产品规则，并由
+`EvaluateSceneDockPolicy` 先行调用。它要求 Bottom Strip anchor 指向 primary tree 中持续贴住底边的
+Utility-only 子树，并对 primary tree 与每棵 floating tree 分别执行八层 Split 硬上限；它不计算尺寸、
+不修复 anchors，也不改变 Candidate。
+
 Pane Descriptor 不承载这些约束。换产品 Workspace 时替换 Policy，不改 Layout Core。
 
 ## 6. Dock 交互事务
