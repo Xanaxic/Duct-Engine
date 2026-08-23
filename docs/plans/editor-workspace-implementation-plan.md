@@ -1,15 +1,20 @@
-# Editor Workspace V1 重做执行手册
+# Editor Workspace 实施手册
 
-> 状态：**Approved architecture / implementation pending clean rewrite**。
+> 状态：**Approved architecture / staged implementation underway; product cutover incomplete**。
 >
-> 产品合同：`editor-workspace-product-logic-plan.md`。
-> 架构最高裁决：
-> [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)。
-> 文字合同：`../architecture/04-editor/editor-workspace-runtime.md`。
+> 最高裁决：
+> [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)，
+> SHA-256：`DFA3EFE8CC0B4A7CE44B1A31D23190AF37063DE24FBC0E4795745829A2B726F3`。
+>
+> 次级合同：`../architecture/04-editor/editor-workspace-runtime.md`；产品行为合同：
+> `editor-workspace-product-logic-plan.md`。
+>
+> 本文只安排依赖顺序、验收 Gate 和 Cutover 边界，不定义架构。本文与总图或文字合同时，以总图为准并
+> 修正本文；不得为保留计划原文而改变代码所有权、数据流或产品路径。
 
 ## 0. 结论
 
-当前 Region + DGUI native topology + Pane/Workspace Runtime 路径整体作废。V1 从产品二叉树、Scene Policy、
+当前 Region + DGUI native topology + Pane/Workspace Runtime 路径整体作废。目标实现从产品二叉树、Scene Policy、
 Geometry 和 Session 重建；正式路径一次切换并在同一批删除旧 owner。旧代码不是迁移源，不提供 adapter、
 兼容层、双读写、feature flag 或 runtime fallback。
 
@@ -26,6 +31,11 @@ startup modules
   -> ComposeEditorWorkspaceFrame(snapshot, solved geometry, providers)
   -> typed intents
   -> EditorWorkspaceSession transaction
+       clone Accepted -> Candidate
+       Apply -> Normalize + NodeId remap -> Validate
+       remap Scene anchors + RecoveryAnchor
+       Evaluate Scene Policy -> Solve exact geometry
+       PreparedProposal
   -> atomic accepted-state commit
   -> layout.v1.json atomic persistence
 ```
@@ -36,12 +46,20 @@ startup modules
 数据流总图以 `editor-workspace-runtime.md` §1.1 为准：Registry 只读可查；Session 独占可变布局；
 Policy / Geometry 是 Session 内部纯函数；DGUI Dock View 只绘制并回传 Intent。
 
+Layout Ops 只对 Session 已克隆的 Candidate 执行 Apply。Clone、Normalize、Validate、Policy、Geometry、
+PreparedProposal 和 Commit 的编排权全部属于 Session；任何单项 operation 都不得自行完成其中任一步。
+
 ## 2. 永久红线
 
 - 一个 Session 是唯一可变布局 owner。
 - 产品模型只有 ViewportLeaf、PaneGroup、BinarySplit。
-- Tab 直接保存 StableKey；V1 每个 StableKey 单实例。
+- Tab 直接保存 StableKey；当前产品范围内每个 StableKey 单实例。
 - PRD 约束只进 Scene Policy，不进 Layout Core 或 Pane Descriptor。
+- Layout Ops 只 Apply 到调用方提供的 Candidate，不 clone、不 normalize、不 validate、不 commit。
+- Normalize 必须返回 source `NodeId` 到 normalized `NodeId` 的 remap；它只描述结构身份变化，不接触
+  `SceneWorkspaceAnchors`、`RecoveryAnchor` 或具体 Pane 语义。
+- Session 必须在 Normalize 后先 Validate structure，再在同一事务中用 remap 更新 Candidate 对应的
+  Scene anchors 与 RecoveryAnchor，然后执行 Policy 和 Geometry；任一步失败都丢弃整个 Candidate。
 - DGUI 只画和 hit-test，不拥有、捕获或反写产品 topology。
 - Preview 和 Commit 使用同一个 PreparedProposal。
 - 持久化只有 `layout.v1.json` 产品状态。
@@ -49,6 +67,8 @@ Policy / Geometry 是 Session 内部纯函数；DGUI Dock View 只绘制并回�
 - Tool Station 不建模成普通 Pane。
 - M4 前正式 Editor 保持 `MultiViewportPolicy::Disabled`。
 - 不建立第二套 native window/presentation service。
+- Frozen Registry 的纯合同可以先实现，但正式 built-in 注册、Workbench ownership 和 Window menu 读取只能
+  在唯一原子 Cutover 中一起切换；禁止提前接入当前 Dock。
 
 ## 3. 当前代码处置表
 
@@ -108,18 +128,21 @@ Provider；删除 Region、Workspace、DefaultPlacement、DGUI identity、Instan
 
 Gate：边界测试在当前旧 header 上按预期 RED；测试原因必须是命中被禁类型，而不是脚本错误。
 
-### EW-R1：清理并冻结 Pane Registry
+### EW-R1：冻结 Pane Registry 合同
 
-目标：完成唯一 Pane 元数据入口。
+目标：完成 Pane 元数据与冻结生命周期的独立合同，不宣称正式产品路径已经接入。
 
 工作：
 
 1. Descriptor 收敛到 StableKey、title/icon、category、capabilities、size contract、provider。
-2. V1 删除 TypeId、Instance GUID、Multiplicity、Region、Workspace、DefaultPlacement 和 DGUI identity。
-3. Built-in 与启动插件登记后恰好 Freeze 一次；Freeze 后注册明确失败。
-4. Window menu 从 Frozen Registry 列出默认隐藏插件 Pane。
+2. Descriptor 删除 TypeId、Instance GUID、Multiplicity、Region、Workspace、DefaultPlacement 和 DGUI
+   identity。
+3. `RegisterPane`、`Freeze`、只读查询和 Freeze 后拒绝注册的合同可由 pure tests 独立证明。
+4. 本阶段不把 Frozen Registry 接入当前 Dock、Workbench 或 Window menu，不建立第二条正式 Pane 来源。
 
-Gate：重复 key、非法 capability/size、Freeze 后注册、Provider 缺失、built-in 注册顺序测试通过。
+Gate：重复 key、非法 capability/size、Freeze 后注册、Provider 缺失和只读查询测试通过。该 Gate 只表示
+Registry contract 完成；built-in 启动注册、恰好 Freeze 一次、Workbench ownership 和 Window menu 正式
+读取必须到 EW-R6 才能宣称产品闭环。
 
 ### EW-R2：纯二叉产品树
 
@@ -129,10 +152,18 @@ Gate：重复 key、非法 capability/size、Freeze 后注册、Provider 缺失�
 
 1. 实现 NodeArena、ViewportLeaf、PaneGroup、BinarySplit、primaryRoot、floatingRoots。
 2. 实现 StableKey singleton、父子关系、root、cycle、orphan、active Tab 验证。
-3. 实现 move/merge/split/hide/show/normalize。
-4. 一次 Dock 只创建一个 BinarySplit；拒绝 N 叉模型和自嵌套。
+3. 实现 Tab activate/reorder/transfer、PaneGroup merge、binary split 与通用结构 Apply 操作。
+4. 所有 Layout Ops 只修改 Session 已克隆的 Candidate；禁止 operation 内部 clone、normalize、validate 或
+   commit。operation 失败后的 Candidate 由 Session 丢弃，不能替换 Accepted。
+5. Normalize 负责空组/空分支折叠、单子树提升、同轴 split 规范化和 Arena 压缩，并返回完整
+   source `NodeId` -> normalized `NodeId` remap。被删除且无保留代表的 source node 必须明确不可解析。
+6. remap 只表达 Layout Core 的结构身份变化；Scene anchors 与 RecoveryAnchor 的原子迁移属于 Session。
+7. 一次 Dock 只创建一个 BinarySplit；拒绝 N 叉模型和自嵌套。
+8. Hide/Show 的产品语义、隐藏状态和恢复链不属于 Layout Core；本阶段只提供后续事务所需的通用结构能力。
 
-Gate：pure unit tests 覆盖合法树、每条非法状态、移动不复制、空组折叠和同轴规范化。
+Gate：pure unit tests 覆盖合法树、每条非法状态、移动不复制、空组折叠、同轴规范化、Normalize 幂等、
+remap 对保留/折叠/删除节点的行为，以及成功 operation 留给 Session 统一 Normalize 的 Candidate 状态。
+代码审查必须证明 Layout Ops 内没有 Candidate clone、Normalize、Validate 或 Accepted commit。
 
 ### EW-R3：Scene 默认布局、Policy 与 Geometry
 
@@ -144,6 +175,7 @@ Gate：pure unit tests 覆盖合法树、每条非法状态、移动不复制、
 2. Scene Policy 实现 PRD 的 category、scope、顶部禁停、Tool Station、Bottom Strip、深度和尺寸规则。
 3. Geometry Solver 递归计算 leaf/group/split、splitter、target 和最小尺寸。
 4. 对每个合法 proposal 输出最终精确 PreviewRect。
+5. Policy 和 Geometry 接收由 Session remap 后的 Candidate anchors；不得自行修复 NodeId 或重建布局。
 
 Gate：PRD 中关键 ASCII 布局逐一成为 policy/geometry 表驱动测试；同一 Candidate 的 preview 和 committed
 geometry 字段级一致。
@@ -154,12 +186,19 @@ geometry 字段级一致。
 
 工作：
 
-1. Session 拥有 Accepted + Interaction、anchors、Tool Station、hidden、revision、dirty。
-2. Intent 流程固定为 clone、Apply、Normalize、Validate、Policy、Geometry、PreparedProposal。
-3. stale revision、目标消失、尺寸变化和 Provider 不可用时取消，不修改 Accepted。
-4. Commit 原子 swap，revision + 1，dirty = true。
+1. Session 拥有 Accepted + Interaction、anchors、Tool Station、hidden、revision、dirty；
+   `RecoveryAnchor` 只存在于 Session-owned hidden state。
+2. Intent 流程固定为 clone Accepted、Apply 到 Candidate、Normalize 并取得 NodeId remap、Validate
+   structure、原子 remap Candidate 的 Scene anchors 与 RecoveryAnchor、Policy、Geometry、
+   PreparedProposal。
+3. Layout Ops 不得代替 Session 执行上述编排；Session 不把 Candidate 可变引用暴露给 Composer、DGUI、
+   Persistence 或 Window Host。
+4. remap 无法解析任何必需 anchor、stale revision、目标消失、尺寸变化或 Provider 不可用时取消，不修改
+   Accepted、accepted anchors、hidden state 或 revision。
+5. Commit 原子替换 Layout、anchors、hidden state 和 interaction outcome，revision + 1，dirty = true。
 
-Gate：所有失败注入都证明 Accepted/revision 不变；成功提交只增加一次 revision。
+Gate：每个事务步骤的失败注入都证明完整 Accepted state 与 revision 不变；Normalize 重编号和分支折叠测试
+证明 Scene anchors、RecoveryAnchor 与 Layout 在同一次提交中迁移；成功提交只增加一次 revision。
 
 ### EW-R5：Immediate Dock View
 
@@ -181,15 +220,21 @@ DguiDockRuntime 或 topology capture。
 
 同一个 coherent change 必须完成：
 
-1. `EditorWorkbench` 构造 Frozen Registry + Session。
-2. 正式 `EditorProductSurface` 切到新 composer/session。
-3. `layout.v1.json` codec、原子写、未知/损坏 schema 拒绝并构造默认布局。
-4. 删除 §3 的全部旧 runtime/model/preset/region/shell/window-host 文件及旧测试。
-5. 删除正式 Editor 对 `DguiDockRuntime` 的所有调用和 CMake 引用。
+1. 启动模块完成 built-in 与启动插件 Pane 注册，并恰好 Freeze 一次；任何注册或 Freeze 失败都阻止进入
+   Workspace。
+2. `EditorWorkbench` 同时接管唯一 Frozen Registry 与唯一 EditorWorkspaceSession ownership。
+3. Window menu 在同一 Cutover 中改为只从 Frozen Registry 查询可显示 Pane；不得先接到当前 Dock。
+4. 正式 `EditorProductSurface` 切到新 composer/session。
+5. `layout.v1.json` codec、原子写、未知/损坏 schema 拒绝并构造默认布局。
+6. 删除 §3 的全部旧 runtime/model/preset/region/shell/window-host 文件及旧测试。
+7. 删除正式 Editor 对 `DguiDockRuntime` 的所有调用和 CMake 引用。
 
-禁止拆成“新路径已接入但旧 owner 暂留”的中间提交。
+禁止拆成 Frozen Registry 已接旧 Dock、Window menu 双读、Workbench 双 owner、新路径已接入但旧 owner 暂留
+或旧路径仍可回退的中间提交。
 
-Gate：`duct_editor` 构建；focused tests；旧符号零引用；正式启动、Tab、Split、Hide/Show、重启恢复人工验收。
+Gate：`duct_editor` 构建；focused tests；built-in 注册顺序和 Freeze exactly once 的真实启动路径测试；
+Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用；正式启动、Tab、Split、Hide/Show、
+重启恢复人工验收。
 
 ### EW-R7：产品交互补齐
 
@@ -220,8 +265,11 @@ Session 仍只保存产品 floating root；Window Host Adapter 只物化 native 
 至少覆盖：
 
 - Registry freeze 和 StableKey singleton；
+- built-in 注册顺序、Freeze exactly once、Workbench ownership 和 Window menu 单一 Registry 来源；
 - Binary tree 全部结构不变量；
-- Tab move/merge/reorder、Split、hide/show、normalize；
+- Tab move/merge/reorder、Split 和 normalize；
+- Layout Ops 只 Apply Candidate，Normalize 返回 NodeId remap；
+- Session 原子 remap Scene anchors/RecoveryAnchor，hide/show 不产生半提交状态；
 - Scene Policy 的合法/非法 target scope；
 - size/depth/self-nesting；
 - exact preview = committed geometry；
@@ -255,12 +303,12 @@ python -m pytest tools/archmap/tests -q
 
 推荐逻辑提交：
 
-1. `docs(editor): establish workspace v1 architecture authority`
-2. `test(editor): lock workspace v1 architecture boundaries`
+1. `docs(editor): establish workspace architecture authority`
+2. `test(editor): lock workspace architecture boundaries`
 3. `refactor(editor): simplify frozen pane registry`
 4. `feat(editor): add binary workspace state and policy`
 5. `feat(editor): add workspace session and immediate dock view`
-6. `refactor(editor): cut over workspace v1 and remove legacy dock runtime`
+6. `refactor(editor): cut over editor workspace runtime`
 7. 后续交互按一个可见行为一个提交。
 
 第 6 个提交必须原子完成新正式路径与旧路径删除。失败时用 Git 整体 revert/reset 该开发批，不在 runtime
@@ -272,8 +320,13 @@ python -m pytest tools/archmap/tests -q
 
 - 新 state header 需要包含 DGUI/native topology 类型；
 - Layout Core 开始判断具体 Pane 名称或 category；
+- Layout Core 或 Normalize 开始读写 Scene anchors、RecoveryAnchor、hidden state 或 revision；
+- 任一 Layout Operation 自行 clone、Normalize、Validate、Policy、Geometry 或 commit；
+- Normalize 改变 NodeId 却不能返回 source -> normalized remap；
 - Pane Descriptor 开始保存默认节点、Region 或恢复位置；
 - Preview 和 Commit 需要分别求解；
 - 为了保留旧文件而增加 adapter、migrator、dual path 或 feature flag；
+- EW-R6 前把 Frozen Registry 接入当前 Dock、Workbench 或 Window menu；
+- Cutover 需要保留两个 Pane 来源、两个 Layout owner 或两条可写路径；
 - ProductSurface、Composer、Persistence 或 Window Host 开始保存第二份 topology；
 - M4 前需要启用正式 MultiViewport 才能证明 docked 功能。

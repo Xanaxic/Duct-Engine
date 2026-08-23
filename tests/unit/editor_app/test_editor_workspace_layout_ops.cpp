@@ -278,6 +278,39 @@ TEST(EditorWorkspaceLayoutNormalization, CollapsesNestedEmptyBranches) {
     EXPECT_TRUE(ValidateEditorWorkspaceLayout(layout, registry).IsOk());
 }
 
+TEST(EditorWorkspaceLayoutNormalization, MapsCollapsedBranchesToRetainedNodes) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto emptyGroup = AddNode(nodes, EditorWorkspacePaneGroup{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto paneGroup = AddSinglePaneGroupNode(nodes, hierarchy);
+    const auto branch = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                           .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                           .first = emptyGroup,
+                                           .second = paneGroup,
+                                           .ratio = 0.4F,
+                                       });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = viewport,
+                                         .second = branch,
+                                         .ratio = 0.7F,
+                                     });
+    EditorWorkspaceLayout layout{.primaryRoot = root, .nodes = std::move(nodes)};
+
+    auto result = NormalizeEditorWorkspaceLayout(layout);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    auto remap = std::move(result).Unwrap();
+    EXPECT_EQ(std::move(remap.Resolve(viewport)).Unwrap(), EditorWorkspaceNodeId{1});
+    EXPECT_EQ(std::move(remap.Resolve(paneGroup)).Unwrap(), EditorWorkspaceNodeId{2});
+    EXPECT_EQ(std::move(remap.Resolve(branch)).Unwrap(), EditorWorkspaceNodeId{2});
+    EXPECT_EQ(std::move(remap.Resolve(root)).Unwrap(), EditorWorkspaceNodeId{3});
+    auto removed = remap.Resolve(emptyGroup);
+    ASSERT_TRUE(removed.IsErr());
+    EXPECT_EQ(removed.GetError().Code(), ErrorCode::InvalidData);
+}
+
 TEST(EditorWorkspaceLayoutNormalization, PreservesLayoutThatNeedsNoStructuralChanges) {
     auto fixture = MakePaneTabTransferFixture();
     const auto before = CaptureLayout(fixture.layout);
@@ -729,28 +762,26 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsSameSourceAndDestinationAndPreserves
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneTabTransfer, CollapsesSourceBranchAfterTransferringOnlyPane) {
+TEST(EditorWorkspacePaneTabTransfer, LeavesStructuralCleanupForWorkspaceNormalization) {
     const auto hierarchy = PaneKey("scene.hierarchy");
     auto fixture = MakePaneTabTransferFixture({hierarchy}, hierarchy);
+    const auto nodeCount = fixture.layout.nodes.Nodes().size();
+    const auto primaryRoot = fixture.layout.primaryRoot;
 
     auto result = TransferEditorWorkspacePaneTab(fixture.layout, fixture.sourceGroup,
                                                  fixture.destinationGroup, hierarchy, 1U);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    ASSERT_EQ(fixture.layout.nodes.Nodes().size(), 3U);
-    EXPECT_EQ(fixture.layout.primaryRoot, EditorWorkspaceNodeId{3});
-    const auto& destination = PaneGroup(fixture.layout, EditorWorkspaceNodeId{2});
+    EXPECT_EQ(fixture.layout.nodes.Nodes().size(), nodeCount);
+    EXPECT_EQ(fixture.layout.primaryRoot, primaryRoot);
+    EXPECT_TRUE(PaneGroup(fixture.layout, fixture.sourceGroup).tabs.empty());
+    const auto& destination = PaneGroup(fixture.layout, fixture.destinationGroup);
     EXPECT_EQ(destination.tabs,
               (std::vector{PaneKey("scene.console"), hierarchy, PaneKey("scene.output")}));
     EXPECT_EQ(destination.activePane, hierarchy);
-    const auto& root = BinarySplit(fixture.layout, fixture.layout.primaryRoot);
-    EXPECT_EQ(root.first, EditorWorkspaceNodeId{1});
-    EXPECT_EQ(root.second, EditorWorkspaceNodeId{2});
-    auto registry = FreezeRegistry({"scene.hierarchy", "scene.console", "scene.output"});
-    EXPECT_TRUE(ValidateEditorWorkspaceLayout(fixture.layout, registry).IsOk());
 }
 
-TEST(EditorWorkspacePaneTabTransfer, CollapsesSecondChildSourceBranch) {
+TEST(EditorWorkspacePaneTabTransfer, CandidateNormalizesAfterSecondChildSourceIsEmptied) {
     EditorWorkspaceNodeArena nodes;
     const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
     const auto console = PaneKey("scene.console");
@@ -781,6 +812,9 @@ TEST(EditorWorkspacePaneTabTransfer, CollapsesSecondChildSourceBranch) {
         TransferEditorWorkspacePaneTab(layout, sourceGroup, destinationGroup, hierarchy, 1U);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(PaneGroup(layout, sourceGroup).tabs.empty());
+    auto normalized = NormalizeEditorWorkspaceLayout(layout);
+    ASSERT_TRUE(normalized.IsOk()) << normalized.GetError().Message();
     ASSERT_EQ(layout.nodes.Nodes().size(), 3U);
     EXPECT_EQ(PaneGroup(layout, EditorWorkspaceNodeId{2}).tabs, (std::vector{console, hierarchy}));
     const auto& normalizedRoot = BinarySplit(layout, layout.primaryRoot);
@@ -789,7 +823,7 @@ TEST(EditorWorkspacePaneTabTransfer, CollapsesSecondChildSourceBranch) {
     EXPECT_TRUE(ValidateEditorWorkspaceLayout(layout, registry).IsOk());
 }
 
-TEST(EditorWorkspacePaneTabTransfer, RemovesEmptyFloatingSourceRoot) {
+TEST(EditorWorkspacePaneTabTransfer, CandidateNormalizationRemovesEmptyFloatingSourceRoot) {
     EditorWorkspaceNodeArena nodes;
     const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
     const auto console = PaneKey("scene.console");
@@ -818,6 +852,9 @@ TEST(EditorWorkspacePaneTabTransfer, RemovesEmptyFloatingSourceRoot) {
         TransferEditorWorkspacePaneTab(layout, sourceGroup, destinationGroup, hierarchy, 0U);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(PaneGroup(layout, sourceGroup).tabs.empty());
+    auto normalized = NormalizeEditorWorkspaceLayout(layout);
+    ASSERT_TRUE(normalized.IsOk()) << normalized.GetError().Message();
     EXPECT_TRUE(layout.floatingRoots.empty());
     ASSERT_EQ(layout.nodes.Nodes().size(), 3U);
     EXPECT_EQ(PaneGroup(layout, EditorWorkspaceNodeId{2}).tabs, (std::vector{hierarchy, console}));
@@ -919,26 +956,26 @@ TEST(EditorWorkspacePaneTabTransfer, RejectsUnknownDestinationAndPreservesLayout
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneGroupMerge, MergesSourceGroupAtDestinationIndex) {
+TEST(EditorWorkspacePaneGroupMerge, LeavesStructuralCleanupForWorkspaceNormalization) {
     auto fixture = MakePaneTabTransferFixture();
+    const auto nodeCount = fixture.layout.nodes.Nodes().size();
+    const auto primaryRoot = fixture.layout.primaryRoot;
 
     auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup,
                                                  fixture.destinationGroup, 1U);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    ASSERT_EQ(fixture.layout.nodes.Nodes().size(), 3U);
-    EXPECT_EQ(fixture.layout.primaryRoot, EditorWorkspaceNodeId{3});
-    const auto& destination = PaneGroup(fixture.layout, EditorWorkspaceNodeId{2});
+    EXPECT_EQ(fixture.layout.nodes.Nodes().size(), nodeCount);
+    EXPECT_EQ(fixture.layout.primaryRoot, primaryRoot);
+    EXPECT_TRUE(PaneGroup(fixture.layout, fixture.sourceGroup).tabs.empty());
+    const auto& destination = PaneGroup(fixture.layout, fixture.destinationGroup);
     EXPECT_EQ(destination.tabs, (std::vector{PaneKey("scene.console"), PaneKey("scene.hierarchy"),
                                              PaneKey("scene.inspector"), PaneKey("scene.assets"),
                                              PaneKey("scene.output")}));
     EXPECT_EQ(destination.activePane, PaneKey("scene.inspector"));
-    auto registry = FreezeRegistry(
-        {"scene.hierarchy", "scene.inspector", "scene.assets", "scene.console", "scene.output"});
-    EXPECT_TRUE(ValidateEditorWorkspaceLayout(fixture.layout, registry).IsOk());
 }
 
-TEST(EditorWorkspacePaneGroupMerge, MergesFloatingSourceIntoFloatingDestination) {
+TEST(EditorWorkspacePaneGroupMerge, CandidateNormalizationRemovesFloatingSource) {
     EditorWorkspaceNodeArena nodes;
     const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
     const auto hierarchy = PaneKey("scene.hierarchy");
@@ -962,6 +999,9 @@ TEST(EditorWorkspacePaneGroupMerge, MergesFloatingSourceIntoFloatingDestination)
     auto result = MergeEditorWorkspacePaneGroups(layout, sourceGroup, destinationGroup, 1U);
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(PaneGroup(layout, sourceGroup).tabs.empty());
+    auto normalized = NormalizeEditorWorkspaceLayout(layout);
+    ASSERT_TRUE(normalized.IsOk()) << normalized.GetError().Message();
     ASSERT_EQ(layout.nodes.Nodes().size(), 2U);
     ASSERT_EQ(layout.floatingRoots.size(), 1U);
     EXPECT_EQ(layout.floatingRoots.front(), EditorWorkspaceNodeId{2});
@@ -1062,21 +1102,23 @@ TEST(EditorWorkspacePaneGroupMerge, RejectsInvalidDestinationActivePaneAndPreser
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
 }
 
-TEST(EditorWorkspacePaneGroupMerge, PreservesLayoutWhenNormalizationRejectsCandidate) {
+TEST(EditorWorkspacePaneGroupMerge, LeavesCandidateValidationToWorkspaceNormalization) {
     auto fixture = MakePaneTabTransferFixture();
     const auto materials = PaneKey("scene.materials");
     const auto orphanNode =
         AddNode(fixture.layout.nodes,
                 EditorWorkspacePaneGroup{.tabs = {materials}, .activePane = materials});
     ASSERT_TRUE(orphanNode.IsValid());
-    const auto before = CaptureLayout(fixture.layout);
 
     auto result = MergeEditorWorkspacePaneGroups(fixture.layout, fixture.sourceGroup,
                                                  fixture.destinationGroup, 0U);
 
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto candidate = CaptureLayout(fixture.layout);
+    auto normalized = NormalizeEditorWorkspaceLayout(fixture.layout);
+    ASSERT_TRUE(normalized.IsErr());
+    EXPECT_EQ(normalized.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), candidate);
 }
 
 TEST(EditorWorkspacePaneTabSplit, CreatesSplitAfterNestedSourceGroup) {

@@ -3,16 +3,34 @@
 #include "editor_workspace_state.h"
 
 #include <cstddef>
+#include <vector>
 
 namespace duct::editor {
+
+class EditorWorkspaceNodeRemap final {
+  public:
+    [[nodiscard]] auto Resolve(EditorWorkspaceNodeId sourceNodeId) const
+        -> Result<EditorWorkspaceNodeId>;
+
+  private:
+    explicit EditorWorkspaceNodeRemap(std::vector<EditorWorkspaceNodeId> normalizedNodeIds);
+
+    std::vector<EditorWorkspaceNodeId> normalizedNodeIds_;
+
+    friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
+        -> Result<EditorWorkspaceNodeRemap>;
+};
 
 enum class EditorWorkspaceSplitPlacement : std::uint8_t {
     Before,
     After,
 };
 
-[[nodiscard]] auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout) -> Result<void>;
+[[nodiscard]] auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
+    -> Result<EditorWorkspaceNodeRemap>;
 
+// Layout operations apply to a caller-owned candidate. Discard the candidate after an error;
+// structural normalization belongs to the workspace session transaction.
 [[nodiscard]] auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                                   EditorWorkspaceNodeId paneGroup,
                                                   const EditorPaneStableKey& pane) -> Result<void>;

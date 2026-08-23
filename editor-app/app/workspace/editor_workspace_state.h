@@ -13,6 +13,7 @@
 namespace duct::editor {
 
 class FrozenEditorPaneRegistry;
+class EditorWorkspaceNodeRemap;
 
 class EditorWorkspaceNodeId final {
   public:
@@ -66,7 +67,8 @@ class EditorWorkspaceNodeArena final {
     }
 
   private:
-    friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout) -> Result<void>;
+    friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
+        -> Result<EditorWorkspaceNodeRemap>;
     friend auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                                EditorWorkspaceNodeId paneGroup,
                                                const EditorPaneStableKey& pane) -> Result<void>;
