@@ -349,6 +349,14 @@ duct_add_gtest(duct_test_editor_scene_workspace_layout_defaults
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_scene_workspace_policy
+    SOURCES test_editor_scene_workspace_policy.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_workspace_presets
     SOURCES
         test_editor_workspace_presets.cpp

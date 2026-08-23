@@ -1,0 +1,166 @@
+#include "editor_scene_workspace_policy.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <utility>
+
+namespace duct::editor {
+
+namespace {
+
+[[nodiscard]] auto PolicyError(std::string message) -> Result<void> {
+    return Result<void>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto FindNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId nodeId)
+    -> const EditorWorkspaceNode* {
+    const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &EditorWorkspaceNode::id);
+    return found == layout.nodes.Nodes().end() ? nullptr : &*found;
+}
+
+[[nodiscard]] constexpr auto HasCapability(EditorPaneCapabilities capabilities,
+                                           EditorPaneCapabilities required) noexcept -> bool {
+    return (static_cast<std::uint8_t>(capabilities) & static_cast<std::uint8_t>(required)) ==
+           static_cast<std::uint8_t>(required);
+}
+
+[[nodiscard]] auto ContainsNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
+                                EditorWorkspaceNodeId candidate) -> bool {
+    if (root == candidate) {
+        return true;
+    }
+    const auto* rootNode = FindNode(layout, root);
+    const auto* split =
+        rootNode == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&rootNode->content);
+    return split != nullptr && (ContainsNode(layout, split->first, candidate) ||
+                                ContainsNode(layout, split->second, candidate));
+}
+
+[[nodiscard]] auto ValidateAnchors(const EditorWorkspaceLayout& layout,
+                                   const SceneWorkspaceAnchors& anchors) -> Result<void> {
+    const auto* viewportNode = FindNode(layout, anchors.viewportLeaf);
+    if (viewportNode == nullptr ||
+        !std::holds_alternative<EditorWorkspaceViewportLeaf>(viewportNode->content)) {
+        return PolicyError("Scene workspace viewport anchor must identify the viewport leaf");
+    }
+    if (FindNode(layout, anchors.mainWorkAreaRoot) == nullptr ||
+        !ContainsNode(layout, layout.primaryRoot, anchors.mainWorkAreaRoot) ||
+        !ContainsNode(layout, anchors.mainWorkAreaRoot, anchors.viewportLeaf)) {
+        return PolicyError(
+            "Scene workspace main work area anchor must contain the viewport in the primary tree");
+    }
+    if (anchors.bottomStripRoot.has_value() &&
+        (FindNode(layout, *anchors.bottomStripRoot) == nullptr ||
+         !ContainsNode(layout, layout.primaryRoot, *anchors.bottomStripRoot))) {
+        return PolicyError("Scene workspace bottom strip anchor must belong to the primary tree");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ResolveCategory(std::span<const EditorPaneStableKey> panes,
+                                   const FrozenEditorPaneRegistry& paneRegistry,
+                                   EditorPaneCapabilities requiredCapability)
+    -> Result<EditorPaneCategory> {
+    if (panes.empty()) {
+        return Result<EditorPaneCategory>::Err(ErrorCode::InvalidData,
+                                               "Scene dock proposal requires at least one pane",
+                                               ErrorSubsystem::Editor);
+    }
+
+    std::optional<EditorPaneCategory> category;
+    for (const auto& pane : panes) {
+        DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
+        if (!category.has_value()) {
+            category = descriptor.get().category;
+        } else if (descriptor.get().category != *category) {
+            return Result<EditorPaneCategory>::Err(ErrorCode::InvalidData,
+                                                   "Scene dock proposal cannot mix pane categories",
+                                                   ErrorSubsystem::Editor);
+        }
+        if (!HasCapability(descriptor.get().capabilities, requiredCapability)) {
+            return Result<EditorPaneCategory>::Err(
+                ErrorCode::InvalidData, "Scene dock proposal requires a missing pane capability",
+                ErrorSubsystem::Editor);
+        }
+    }
+    return Result<EditorPaneCategory>::Ok(*category);
+}
+
+[[nodiscard]] auto OuterPlacement(const SceneDockTarget& target)
+    -> std::optional<SceneDockPlacement> {
+    if (const auto* viewport = std::get_if<SceneDockViewportTarget>(&target)) {
+        return viewport->placement;
+    }
+    if (const auto* mainWorkArea = std::get_if<SceneDockMainWorkAreaTarget>(&target)) {
+        return mainWorkArea->placement;
+    }
+    if (const auto* workspace = std::get_if<SceneDockWorkspaceTarget>(&target)) {
+        return workspace->placement;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+auto EvaluateSceneDockPolicy(const EditorWorkspaceLayout& candidate,
+                             const SceneWorkspaceAnchors& anchors,
+                             const FrozenEditorPaneRegistry& paneRegistry,
+                             const SceneDockPolicyProposal& proposal) -> Result<void> {
+    DUCT_TRY(ValidateAnchors(candidate, anchors));
+    if (const auto outerPlacement = OuterPlacement(proposal.target); outerPlacement.has_value()) {
+        DUCT_TRY_ASSIGN(
+            const auto movingCategory,
+            ResolveCategory(proposal.movingPanes, paneRegistry, EditorPaneCapabilities::Split));
+        if (*outerPlacement == SceneDockPlacement::Left ||
+            *outerPlacement == SceneDockPlacement::Right) {
+            return Result<void>::Ok();
+        }
+        if (*outerPlacement == SceneDockPlacement::Bottom &&
+            movingCategory == EditorPaneCategory::Utility) {
+            return Result<void>::Ok();
+        }
+        return PolicyError("Scene dock policy rejects this outer placement");
+    }
+
+    const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&proposal.target);
+    if (paneTarget == nullptr) {
+        return PolicyError("Scene dock policy does not accept this target");
+    }
+
+    EditorPaneCapabilities requiredCapability = EditorPaneCapabilities::Split;
+    switch (paneTarget->placement) {
+    case SceneDockPlacement::Tab:
+        requiredCapability = EditorPaneCapabilities::Tab;
+        break;
+    case SceneDockPlacement::Left:
+    case SceneDockPlacement::Right:
+    case SceneDockPlacement::Top:
+    case SceneDockPlacement::Bottom:
+        break;
+    default:
+        return PolicyError("Scene dock pane target has an unknown placement");
+    }
+
+    const auto* targetNode = FindNode(candidate, paneTarget->paneGroup);
+    const auto* targetGroup = targetNode == nullptr
+                                  ? nullptr
+                                  : std::get_if<EditorWorkspacePaneGroup>(&targetNode->content);
+    if (targetGroup == nullptr) {
+        return PolicyError("Scene dock pane target must identify a pane group");
+    }
+
+    DUCT_TRY_ASSIGN(const auto movingCategory,
+                    ResolveCategory(proposal.movingPanes, paneRegistry, requiredCapability));
+    DUCT_TRY_ASSIGN(const auto targetCategory,
+                    ResolveCategory(targetGroup->tabs, paneRegistry, requiredCapability));
+    if (movingCategory != targetCategory) {
+        return PolicyError("Scene dock pane target requires matching pane categories");
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace duct::editor

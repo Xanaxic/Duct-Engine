@@ -121,7 +121,7 @@ Persistence 保存产品状态：二叉树、Tab/比例、Tool Station、隐藏�
 |---|---|
 | Pane 描述、能力、尺寸合同、内容 Provider | `FrozenEditorPaneRegistry` |
 | 已接受布局、交互状态、隐藏恢复、revision、dirty | `EditorWorkspaceSession` |
-| Scene Workspace 产品限制 | `EvaluateEditorSceneWorkspacePolicy` 纯函数 |
+| Scene Workspace 产品限制 | `EvaluateSceneDockPolicy` 纯函数 |
 | 默认布局 | `BuildDefaultSceneWorkspaceLayout` 纯函数 |
 | 精确矩形、splitter、目标和 preview geometry | `SolveEditorWorkspaceGeometry` 纯函数 |
 | 每帧绘制和 typed intent 收集 | `ComposeEditorWorkspaceFrame` |
@@ -240,6 +240,12 @@ Layout Core 不知道 Hierarchy、Inspector、Utility、Tool Station 或顶部�
 - capability 和 size contract；
 - 最大深度、自嵌套与无意义递归限制；
 - default placement 和 RecoveryAnchor 解析。
+
+`EvaluateSceneDockPolicy` 接收已完成结构校验的 Candidate、Session remap 后的
+`SceneWorkspaceAnchors`、冻结 Pane Registry 和 typed proposal。proposal 的 target variant 明确区分
+Pane leaf、Viewport、main work area 和 Workspace scope；Policy 只判定，不修改 Candidate、anchors 或
+Registry。普通 Pane 的 leaf target 只接受同 category 的 Tab/Split，Viewport、main work area 和
+Workspace 外层 target 不接受顶部，Utility 接受左/右/下，Panel 只接受左/右。
 
 Pane Descriptor 不承载这些约束。换产品 Workspace 时替换 Policy，不改 Layout Core。
 
