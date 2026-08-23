@@ -126,6 +126,57 @@ CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeCon
         std::cref(nodes[static_cast<std::size_t>(nodeId.Value() - 1U)]));
 }
 
+[[nodiscard]] auto ResolveNodeGeometry(std::span<const EditorWorkspaceNodeGeometry> nodes,
+                                       EditorWorkspaceNodeId nodeId)
+    -> Result<std::reference_wrapper<const EditorWorkspaceNodeGeometry>> {
+    const auto found = std::ranges::find(nodes, nodeId, &EditorWorkspaceNodeGeometry::nodeId);
+    if (found == nodes.end()) {
+        return InvalidGeometry<std::reference_wrapper<const EditorWorkspaceNodeGeometry>>(
+            "Workspace geometry anchor does not reference the solved primary tree");
+    }
+    return Result<std::reference_wrapper<const EditorWorkspaceNodeGeometry>>::Ok(std::cref(*found));
+}
+
+[[nodiscard]] auto ResolveWorkspaceScopeGeometry(const EditorWorkspaceLayout& layout,
+                                                 const SceneWorkspaceAnchors& anchors,
+                                                 const EditorWorkspaceTreeGeometry& tree,
+                                                 EditorWorkspaceLogicalRect workspaceRect)
+    -> Result<EditorWorkspaceScopeGeometry> {
+    auto viewportNode = ResolveNode(anchors.viewportLeaf, layout.nodes.Nodes());
+    if (viewportNode.IsErr()) {
+        return Result<EditorWorkspaceScopeGeometry>::Err(std::move(viewportNode).TakeError());
+    }
+    if (!std::holds_alternative<EditorWorkspaceViewportLeaf>(viewportNode.Unwrap().get().content)) {
+        return InvalidGeometry<EditorWorkspaceScopeGeometry>(
+            "Workspace geometry viewport anchor must reference a viewport leaf");
+    }
+
+    auto viewport = ResolveNodeGeometry(tree.nodes, anchors.viewportLeaf);
+    if (viewport.IsErr()) {
+        return Result<EditorWorkspaceScopeGeometry>::Err(std::move(viewport).TakeError());
+    }
+    auto mainWorkArea = ResolveNodeGeometry(tree.nodes, anchors.mainWorkAreaRoot);
+    if (mainWorkArea.IsErr()) {
+        return Result<EditorWorkspaceScopeGeometry>::Err(std::move(mainWorkArea).TakeError());
+    }
+
+    std::optional<EditorWorkspaceLogicalRect> bottomStrip;
+    if (anchors.bottomStripRoot.has_value()) {
+        auto resolved = ResolveNodeGeometry(tree.nodes, *anchors.bottomStripRoot);
+        if (resolved.IsErr()) {
+            return Result<EditorWorkspaceScopeGeometry>::Err(std::move(resolved).TakeError());
+        }
+        bottomStrip = resolved.Unwrap().get().rect;
+    }
+
+    return Result<EditorWorkspaceScopeGeometry>::Ok({
+        .workspace = workspaceRect,
+        .viewport = viewport.Unwrap().get().rect,
+        .mainWorkArea = mainWorkArea.Unwrap().get().rect,
+        .bottomStrip = bottomStrip,
+    });
+}
+
 [[nodiscard]] auto
 ResolveNodeSizeContract(std::span<const EditorWorkspaceNode> nodes, EditorWorkspaceNodeId nodeId,
                         const FrozenEditorPaneRegistry& paneRegistry,
@@ -400,7 +451,16 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         return Result<EditorWorkspaceGeometry>::Err(std::move(tree).TakeError());
     }
 
-    EditorWorkspaceGeometry geometry{.tree = std::move(tree).Unwrap()};
+    auto scopes = ResolveWorkspaceScopeGeometry(request.layout, request.anchors, tree.Unwrap(),
+                                                request.workspaceRect);
+    if (scopes.IsErr()) {
+        return Result<EditorWorkspaceGeometry>::Err(std::move(scopes).TakeError());
+    }
+
+    EditorWorkspaceGeometry geometry{
+        .tree = std::move(tree).Unwrap(),
+        .scopes = std::move(scopes).Unwrap(),
+    };
     geometry.nodeSizeContracts.reserve(geometry.tree.nodes.size());
     for (const auto& nodeGeometry : geometry.tree.nodes) {
         const auto nodeIndex = static_cast<std::size_t>(nodeGeometry.nodeId.Value() - 1U);

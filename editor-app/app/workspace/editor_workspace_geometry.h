@@ -1,9 +1,11 @@
 #pragma once
 
+#include "editor_scene_workspace_state.h"
 #include "editor_workspace_size.h"
 #include "editor_workspace_state.h"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace duct::editor {
@@ -42,9 +44,17 @@ struct EditorWorkspaceNodeSizeContract {
     EditorWorkspaceSizeContract contract;
 };
 
+struct EditorWorkspaceScopeGeometry {
+    EditorWorkspaceLogicalRect workspace;
+    EditorWorkspaceLogicalRect viewport;
+    EditorWorkspaceLogicalRect mainWorkArea;
+    std::optional<EditorWorkspaceLogicalRect> bottomStrip;
+};
+
 struct EditorWorkspaceGeometryRequest {
     const EditorWorkspaceLayout& layout;
     const FrozenEditorPaneRegistry& paneRegistry;
+    const SceneWorkspaceAnchors& anchors;
     EditorWorkspaceLogicalRect workspaceRect;
     EditorWorkspaceSizeContract viewportSizeContract;
     float splitterThickness = 0.0F;
@@ -54,6 +64,7 @@ struct EditorWorkspaceGeometryRequest {
 struct EditorWorkspaceGeometry {
     EditorWorkspaceTreeGeometry tree;
     std::vector<EditorWorkspaceNodeSizeContract> nodeSizeContracts;
+    EditorWorkspaceScopeGeometry scopes;
 };
 
 [[nodiscard]] auto
