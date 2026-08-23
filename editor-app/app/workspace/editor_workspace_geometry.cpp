@@ -20,6 +20,10 @@ namespace {
 
 constexpr float kWorkspaceScopeCorridorThickness = 12.0F;
 constexpr float kMainWorkAreaScopeCorridorThickness = 16.0F;
+constexpr float kDockTargetVisibleExtent = 32.0F;
+constexpr float kDockTargetHitExtent = 40.0F;
+constexpr float kDockTargetMinimumHitGap = 4.0F;
+constexpr float kDockTargetSlotCenterDistance = kDockTargetHitExtent + kDockTargetMinimumHitGap;
 
 template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message) -> Result<Value> {
     return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
@@ -52,6 +56,195 @@ struct TreeSizeConstraints {
     -> bool {
     return inner.x >= outer.x && inner.y >= outer.y && RectRight(inner) <= RectRight(outer) &&
            RectBottom(inner) <= RectBottom(outer);
+}
+
+[[nodiscard]] constexpr auto ExpandRect(const EditorWorkspaceLogicalRect& rect,
+                                        float amount) noexcept -> EditorWorkspaceLogicalRect {
+    return {
+        .x = rect.x - amount,
+        .y = rect.y - amount,
+        .width = rect.width + 2.0F * amount,
+        .height = rect.height + 2.0F * amount,
+    };
+}
+
+[[nodiscard]] constexpr auto RectsOverlap(const EditorWorkspaceLogicalRect& first,
+                                          const EditorWorkspaceLogicalRect& second) noexcept
+    -> bool {
+    return first.x < RectRight(second) && RectRight(first) > second.x &&
+           first.y < RectBottom(second) && RectBottom(first) > second.y;
+}
+
+enum class DockTargetScopeKind : std::uint8_t {
+    PaneLeaf,
+    Viewport,
+    MainWorkArea,
+    Workspace,
+};
+
+struct DockTargetScopeGeometry {
+    DockTargetScopeKind kind = DockTargetScopeKind::PaneLeaf;
+    EditorWorkspaceNodeId paneGroup;
+    EditorWorkspaceLogicalRect rect;
+    std::optional<EditorWorkspaceEdgeCorridors> corridors;
+};
+
+[[nodiscard]] auto DockTargetPlacement(const SceneDockTarget& target) -> SceneDockPlacement {
+    return std::visit([](const auto& value) { return value.placement; }, target);
+}
+
+[[nodiscard]] auto ResolveDockTargetScope(const EditorWorkspaceGeometry& geometry,
+                                          const SceneDockTarget& target)
+    -> Result<DockTargetScopeGeometry> {
+    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&target)) {
+        const auto node = std::ranges::find(geometry.tree.nodes, paneTarget->paneGroup,
+                                            &EditorWorkspaceNodeGeometry::nodeId);
+        if (node == geometry.tree.nodes.end()) {
+            return InvalidGeometry<DockTargetScopeGeometry>(
+                "Dock target pane group is absent from workspace geometry");
+        }
+        return Result<DockTargetScopeGeometry>::Ok({
+            .kind = DockTargetScopeKind::PaneLeaf,
+            .paneGroup = paneTarget->paneGroup,
+            .rect = node->rect,
+        });
+    }
+    if (std::holds_alternative<SceneDockViewportTarget>(target)) {
+        return Result<DockTargetScopeGeometry>::Ok({
+            .kind = DockTargetScopeKind::Viewport,
+            .rect = geometry.scopes.viewport,
+        });
+    }
+    if (std::holds_alternative<SceneDockMainWorkAreaTarget>(target)) {
+        return Result<DockTargetScopeGeometry>::Ok({
+            .kind = DockTargetScopeKind::MainWorkArea,
+            .rect = geometry.scopes.mainWorkArea,
+            .corridors = geometry.scopeCorridors.mainWorkArea,
+        });
+    }
+    if (std::holds_alternative<SceneDockWorkspaceTarget>(target)) {
+        return Result<DockTargetScopeGeometry>::Ok({
+            .kind = DockTargetScopeKind::Workspace,
+            .rect = geometry.scopes.workspace,
+            .corridors = geometry.scopeCorridors.workspace,
+        });
+    }
+    return InvalidGeometry<DockTargetScopeGeometry>("Dock target scope is unknown");
+}
+
+[[nodiscard]] constexpr auto SameDockTargetScope(const DockTargetScopeGeometry& first,
+                                                 const DockTargetScopeGeometry& second) noexcept
+    -> bool {
+    return first.kind == second.kind &&
+           (first.kind != DockTargetScopeKind::PaneLeaf || first.paneGroup == second.paneGroup);
+}
+
+[[nodiscard]] constexpr auto PlacementIsKnown(SceneDockPlacement placement) noexcept -> bool {
+    switch (placement) {
+    case SceneDockPlacement::Tab:
+    case SceneDockPlacement::Left:
+    case SceneDockPlacement::Right:
+    case SceneDockPlacement::Top:
+    case SceneDockPlacement::Bottom:
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] constexpr auto PlacementIsValidForScope(DockTargetScopeKind scope,
+                                                      SceneDockPlacement placement) noexcept
+    -> bool {
+    if (!PlacementIsKnown(placement)) {
+        return false;
+    }
+    if (scope == DockTargetScopeKind::PaneLeaf) {
+        return true;
+    }
+    if (scope == DockTargetScopeKind::Viewport || scope == DockTargetScopeKind::MainWorkArea ||
+        scope == DockTargetScopeKind::Workspace) {
+        return placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Right ||
+               placement == SceneDockPlacement::Bottom;
+    }
+    return false;
+}
+
+[[nodiscard]] constexpr auto CenteredDockTargetRect(float centerX, float centerY) noexcept
+    -> EditorWorkspaceLogicalRect {
+    constexpr float kHalfVisibleExtent = kDockTargetVisibleExtent * 0.5F;
+    return {
+        .x = centerX - kHalfVisibleExtent,
+        .y = centerY - kHalfVisibleExtent,
+        .width = kDockTargetVisibleExtent,
+        .height = kDockTargetVisibleExtent,
+    };
+}
+
+[[nodiscard]] auto ResolveLocalDockTargetRect(const DockTargetScopeGeometry& scope,
+                                              SceneDockPlacement placement)
+    -> EditorWorkspaceLogicalRect {
+    float centerX = scope.rect.x + scope.rect.width * 0.5F;
+    float centerY = scope.rect.y + scope.rect.height * 0.5F;
+    switch (placement) {
+    case SceneDockPlacement::Left:
+        centerX -= kDockTargetSlotCenterDistance;
+        break;
+    case SceneDockPlacement::Right:
+        centerX += kDockTargetSlotCenterDistance;
+        break;
+    case SceneDockPlacement::Top:
+        centerY -= kDockTargetSlotCenterDistance;
+        break;
+    case SceneDockPlacement::Bottom:
+        centerY += kDockTargetSlotCenterDistance;
+        break;
+    case SceneDockPlacement::Tab:
+        break;
+    }
+    return CenteredDockTargetRect(centerX, centerY);
+}
+
+[[nodiscard]] auto ResolveOuterDockTargetRect(const DockTargetScopeGeometry& scope,
+                                              SceneDockPlacement placement)
+    -> EditorWorkspaceLogicalRect {
+    const auto& corridors = *scope.corridors;
+    const float centerX = scope.rect.x + scope.rect.width * 0.5F;
+    const float centerY = scope.rect.y + scope.rect.height * 0.5F;
+    switch (placement) {
+    case SceneDockPlacement::Left:
+        return {.x = RectRight(corridors.left),
+                .y = centerY - kDockTargetVisibleExtent * 0.5F,
+                .width = kDockTargetVisibleExtent,
+                .height = kDockTargetVisibleExtent};
+    case SceneDockPlacement::Right:
+        return {.x = corridors.right.x - kDockTargetVisibleExtent,
+                .y = centerY - kDockTargetVisibleExtent * 0.5F,
+                .width = kDockTargetVisibleExtent,
+                .height = kDockTargetVisibleExtent};
+    case SceneDockPlacement::Bottom:
+        return {.x = centerX - kDockTargetVisibleExtent * 0.5F,
+                .y = corridors.bottom.y - kDockTargetVisibleExtent,
+                .width = kDockTargetVisibleExtent,
+                .height = kDockTargetVisibleExtent};
+    case SceneDockPlacement::Tab:
+    case SceneDockPlacement::Top:
+        break;
+    }
+    return {};
+}
+
+[[nodiscard]] auto DockTargetScopeIsUsable(const DockTargetScopeGeometry& scope) -> bool {
+    if (!RectHasPositiveSize(scope.rect)) {
+        return false;
+    }
+    if (!scope.corridors.has_value()) {
+        return true;
+    }
+    return RectHasPositiveSize(scope.corridors->left) &&
+           RectHasPositiveSize(scope.corridors->right) &&
+           RectHasPositiveSize(scope.corridors->bottom) &&
+           RectContains(scope.rect, scope.corridors->left) &&
+           RectContains(scope.rect, scope.corridors->right) &&
+           RectContains(scope.rect, scope.corridors->bottom);
 }
 
 [[nodiscard]] auto ValidateTreeGeometryBounds(EditorWorkspaceLogicalRect rootRect,
@@ -560,6 +753,79 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         });
     }
     return Result<EditorWorkspaceGeometry>::Ok(std::move(geometry));
+}
+
+auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
+                                 std::span<const SceneDockTarget> policyApprovedTargets)
+    -> Result<std::vector<EditorWorkspaceDockTargetGeometry>> {
+    std::vector<EditorWorkspaceDockTargetGeometry> resolvedTargets;
+    if (policyApprovedTargets.empty()) {
+        return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok(
+            std::move(resolvedTargets));
+    }
+
+    std::optional<DockTargetScopeGeometry> activeScope;
+    std::vector<SceneDockPlacement> resolvedPlacements;
+    resolvedTargets.reserve(policyApprovedTargets.size());
+    resolvedPlacements.reserve(policyApprovedTargets.size());
+
+    constexpr float kHitOutset = (kDockTargetHitExtent - kDockTargetVisibleExtent) * 0.5F;
+    for (const auto& target : policyApprovedTargets) {
+        auto scopeResult = ResolveDockTargetScope(geometry, target);
+        if (scopeResult.IsErr()) {
+            return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Err(
+                std::move(scopeResult).TakeError());
+        }
+        const auto& scope = scopeResult.Unwrap();
+        if (!DockTargetScopeIsUsable(scope)) {
+            return InvalidGeometry<std::vector<EditorWorkspaceDockTargetGeometry>>(
+                "Dock target scope geometry is invalid");
+        }
+        if (!activeScope.has_value()) {
+            activeScope = scope;
+        } else if (!SameDockTargetScope(*activeScope, scope)) {
+            return InvalidGeometry<std::vector<EditorWorkspaceDockTargetGeometry>>(
+                "Dock targets must belong to one active scope");
+        }
+
+        const auto placement = DockTargetPlacement(target);
+        if (!PlacementIsValidForScope(scope.kind, placement)) {
+            return InvalidGeometry<std::vector<EditorWorkspaceDockTargetGeometry>>(
+                "Dock target placement is invalid for its scope");
+        }
+        if (std::ranges::find(resolvedPlacements, placement) != resolvedPlacements.end()) {
+            return InvalidGeometry<std::vector<EditorWorkspaceDockTargetGeometry>>(
+                "Dock target placements must be unique within an active scope");
+        }
+        resolvedPlacements.push_back(placement);
+
+        const bool usesLocalSlots = scope.kind == DockTargetScopeKind::PaneLeaf ||
+                                    scope.kind == DockTargetScopeKind::Viewport;
+        const auto visibleRect = usesLocalSlots ? ResolveLocalDockTargetRect(scope, placement)
+                                                : ResolveOuterDockTargetRect(scope, placement);
+        const auto hitRect = ExpandRect(visibleRect, kHitOutset);
+        if (!RectContains(scope.rect, hitRect)) {
+            return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok({});
+        }
+        resolvedTargets.push_back({
+            .target = target,
+            .visibleRect = visibleRect,
+            .hitRect = hitRect,
+        });
+    }
+
+    constexpr float kGapOutset = kDockTargetMinimumHitGap * 0.5F;
+    for (std::size_t first = 0; first < resolvedTargets.size(); ++first) {
+        const auto expandedFirst = ExpandRect(resolvedTargets[first].hitRect, kGapOutset);
+        for (std::size_t second = first + 1; second < resolvedTargets.size(); ++second) {
+            const auto expandedSecond = ExpandRect(resolvedTargets[second].hitRect, kGapOutset);
+            if (RectsOverlap(expandedFirst, expandedSecond)) {
+                return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok({});
+            }
+        }
+    }
+
+    return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok(std::move(resolvedTargets));
 }
 
 } // namespace duct::editor

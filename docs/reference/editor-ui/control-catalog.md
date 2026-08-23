@@ -167,11 +167,17 @@ Tab。当前批次只建立已批准的视觉与按压反馈，不定义 Dock �
 - Workspace 与主工作区边缘重合时，两条走廊从外向内排列，分别保留完整 `12` 和 `16` logical px；
 - 候选范围变更时立即清除旧 target highlight 和 Preview，并立即显示候选范围反馈；候选持续命中
   `50` ms 后激活；激活范围使用 `6` logical px 滞回；
-- Dock Target 可见矩形基准为 `32 x 32` logical px，实际 hit rect 为同中心的
-  `40 x 40` logical px，相邻目标基准间距为 `4` logical px；可见矩形和 hit rect 必须独立计算；
+- Dock Target 可见矩形固定为 `32 x 32` logical px，实际 hit rect 固定为同中心的
+  `40 x 40` logical px；`4` logical px 是相邻 hit rect 的最小空隙，局部十字槽位中心距固定为
+  `44` logical px，可见矩形间距为 `12` logical px；可见矩形和 hit rect 必须独立计算；
+- 普通 Pane 叶子使用以叶子中心为原点的中心、左、右、上、下固定十字槽位；Viewport 复用同一槽位
+  坐标但中心与顶部缺席。被 Policy 拒绝的槽位缺席时，其余槽位不重排、不重新居中；
+- 主工作区和 Workspace 的左、右、下目标使用固定边缘锚点：可见矩形从对应范围走廊内边缘向内容侧
+  展开并沿另一轴居中，hit rect 在同中心基础上向走廊扩展 `4` logical px；
 - 范围走廊只选择范围，不能直接提交。只有命中合法的可见 Dock Target 才能产生高亮和最终 Preview；
 - 同一时刻最多一个激活范围、一个高亮目标和一个最终 Preview。Policy 或 Geometry 判定不可用的目标
-  直接缺席，不显示不可提交的诱饵目标；
+  直接缺席；Geometry 不缩小、夹紧或重排目标，目标集合无法完整容纳或 hit rect 重叠时整组安全
+  缺席，不显示不可提交的诱饵目标；
 - 所有坐标和尺寸以逻辑像素定义，并随 Editor UI Scale 换算。稳定时间使用真实时间，不按帧数计量。
 
 ### 产品语义
@@ -180,6 +186,8 @@ Tab。当前批次只建立已批准的视觉与按压反馈，不定义 Dock �
   主工作区和 Workspace 只有左、右、下；
 - target highlight 与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
   没有 PreparedProposal 就取消，不能从邻近范围猜测或补投；
+- 指针进入当前任一 target hit rect 时，active scope 保持有效；Session 必须先检查当前 target hit rect，
+  再重新计算叶子候选，不能因为目标图形位于内容侧而提前切回局部范围；
 - candidate scope、active scope、稳定计时和滞回属于 `EditorWorkspaceSession` 的 Interaction 状态；
   Geometry 只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份
   交互真值。

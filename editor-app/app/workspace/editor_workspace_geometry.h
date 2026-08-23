@@ -1,11 +1,13 @@
 #pragma once
 
+#include "editor_scene_workspace_policy.h"
 #include "editor_scene_workspace_state.h"
 #include "editor_workspace_size.h"
 #include "editor_workspace_state.h"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace duct::editor {
@@ -79,6 +81,12 @@ struct EditorWorkspaceGeometry {
     EditorWorkspaceScopeCorridors scopeCorridors;
 };
 
+struct EditorWorkspaceDockTargetGeometry {
+    SceneDockTarget target;
+    EditorWorkspaceLogicalRect visibleRect;
+    EditorWorkspaceLogicalRect hitRect;
+};
+
 [[nodiscard]] auto
 SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
                            EditorWorkspaceLogicalRect rootRect, float splitterThickness)
@@ -86,5 +94,10 @@ SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceN
 
 [[nodiscard]] auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
     -> Result<EditorWorkspaceGeometry>;
+
+[[nodiscard]] auto
+ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
+                            std::span<const SceneDockTarget> policyApprovedTargets)
+    -> Result<std::vector<EditorWorkspaceDockTargetGeometry>>;
 
 } // namespace duct::editor

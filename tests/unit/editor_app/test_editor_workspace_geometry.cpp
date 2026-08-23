@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <memory>
 #include <span>
@@ -72,6 +73,37 @@ auto RegisterGeometryPane(EditorPaneRegistry& registry, const EditorPaneStableKe
     const auto found =
         std::ranges::find(contracts, nodeId, &EditorWorkspaceNodeSizeContract::nodeId);
     return found == contracts.end() ? nullptr : &*found;
+}
+
+[[nodiscard]] auto
+FindPaneTargetGeometry(std::span<const EditorWorkspaceDockTargetGeometry> targets,
+                       EditorWorkspaceNodeId paneGroup, SceneDockPlacement placement)
+    -> const EditorWorkspaceDockTargetGeometry* {
+    const auto found = std::ranges::find_if(targets, [&](const auto& geometry) {
+        const auto* target = std::get_if<SceneDockPaneLeafTarget>(&geometry.target);
+        return target != nullptr && target->paneGroup == paneGroup &&
+               target->placement == placement;
+    });
+    return found == targets.end() ? nullptr : &*found;
+}
+
+template <typename Target>
+[[nodiscard]] auto
+FindScopeTargetGeometry(std::span<const EditorWorkspaceDockTargetGeometry> targets,
+                        SceneDockPlacement placement) -> const EditorWorkspaceDockTargetGeometry* {
+    const auto found = std::ranges::find_if(targets, [&](const auto& geometry) {
+        const auto* target = std::get_if<Target>(&geometry.target);
+        return target != nullptr && target->placement == placement;
+    });
+    return found == targets.end() ? nullptr : &*found;
+}
+
+auto ExpectRect(const EditorWorkspaceLogicalRect& actual,
+                const EditorWorkspaceLogicalRect& expected) -> void {
+    EXPECT_FLOAT_EQ(actual.x, expected.x);
+    EXPECT_FLOAT_EQ(actual.y, expected.y);
+    EXPECT_FLOAT_EQ(actual.width, expected.width);
+    EXPECT_FLOAT_EQ(actual.height, expected.height);
 }
 
 TEST(EditorWorkspaceGeometry, SolvesLeftRightSplitExactly) {
@@ -639,6 +671,242 @@ TEST(EditorWorkspaceGeometry, RejectsWorkspaceThatCannotFitScopeCorridors) {
 
     ASSERT_TRUE(geometryResult.IsErr());
     EXPECT_EQ(geometryResult.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST(EditorWorkspaceGeometry, ResolvesPaneLeafDockTargetsAtFixedSlots) {
+    const EditorWorkspaceNodeId paneGroup{1U};
+    const EditorWorkspaceGeometry geometry{
+        .tree = {.nodes = {{.nodeId = paneGroup,
+                            .rect = {.x = 100.0F, .y = 50.0F, .width = 200.0F, .height = 200.0F}}}},
+    };
+    const std::array<SceneDockTarget, 5> targets{
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Tab},
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Left},
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Right},
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Top},
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Bottom},
+    };
+
+    auto result = ResolveWorkspaceDockTargets(geometry, targets);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& resolved = result.Unwrap();
+    ASSERT_EQ(resolved.size(), targets.size());
+
+    const auto* center = FindPaneTargetGeometry(resolved, paneGroup, SceneDockPlacement::Tab);
+    const auto* left = FindPaneTargetGeometry(resolved, paneGroup, SceneDockPlacement::Left);
+    const auto* right = FindPaneTargetGeometry(resolved, paneGroup, SceneDockPlacement::Right);
+    const auto* top = FindPaneTargetGeometry(resolved, paneGroup, SceneDockPlacement::Top);
+    const auto* bottom = FindPaneTargetGeometry(resolved, paneGroup, SceneDockPlacement::Bottom);
+    ASSERT_NE(center, nullptr);
+    ASSERT_NE(left, nullptr);
+    ASSERT_NE(right, nullptr);
+    ASSERT_NE(top, nullptr);
+    ASSERT_NE(bottom, nullptr);
+
+    ExpectRect(center->visibleRect, {.x = 184.0F, .y = 134.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(center->hitRect, {.x = 180.0F, .y = 130.0F, .width = 40.0F, .height = 40.0F});
+    ExpectRect(left->visibleRect, {.x = 140.0F, .y = 134.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(left->hitRect, {.x = 136.0F, .y = 130.0F, .width = 40.0F, .height = 40.0F});
+    ExpectRect(right->visibleRect, {.x = 228.0F, .y = 134.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(top->visibleRect, {.x = 184.0F, .y = 90.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(bottom->visibleRect, {.x = 184.0F, .y = 178.0F, .width = 32.0F, .height = 32.0F});
+}
+
+TEST(EditorWorkspaceGeometry, ResolvesWorkspaceDockTargetsFromCorridorInnerEdges) {
+    const EditorWorkspaceGeometry geometry{
+        .scopes = {.workspace = {.x = 10.0F, .y = 20.0F, .width = 1000.0F, .height = 800.0F}},
+        .scopeCorridors =
+            {
+                .workspace =
+                    {
+                        .left = {.x = 10.0F, .y = 20.0F, .width = 12.0F, .height = 800.0F},
+                        .right = {.x = 998.0F, .y = 20.0F, .width = 12.0F, .height = 800.0F},
+                        .bottom = {.x = 10.0F, .y = 808.0F, .width = 1000.0F, .height = 12.0F},
+                    },
+            },
+    };
+    const std::array<SceneDockTarget, 3> targets{
+        SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Left},
+        SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Right},
+        SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Bottom},
+    };
+
+    auto result = ResolveWorkspaceDockTargets(geometry, targets);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& resolved = result.Unwrap();
+    ASSERT_EQ(resolved.size(), targets.size());
+
+    const auto* left =
+        FindScopeTargetGeometry<SceneDockWorkspaceTarget>(resolved, SceneDockPlacement::Left);
+    const auto* right =
+        FindScopeTargetGeometry<SceneDockWorkspaceTarget>(resolved, SceneDockPlacement::Right);
+    const auto* bottom =
+        FindScopeTargetGeometry<SceneDockWorkspaceTarget>(resolved, SceneDockPlacement::Bottom);
+    ASSERT_NE(left, nullptr);
+    ASSERT_NE(right, nullptr);
+    ASSERT_NE(bottom, nullptr);
+
+    ExpectRect(left->visibleRect, {.x = 22.0F, .y = 404.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(left->hitRect, {.x = 18.0F, .y = 400.0F, .width = 40.0F, .height = 40.0F});
+    ExpectRect(right->visibleRect, {.x = 966.0F, .y = 404.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(bottom->visibleRect, {.x = 494.0F, .y = 776.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(bottom->hitRect, {.x = 490.0F, .y = 772.0F, .width = 40.0F, .height = 40.0F});
+}
+
+TEST(EditorWorkspaceGeometry, KeepsViewportDockTargetsOnLocalFixedSlots) {
+    const EditorWorkspaceGeometry geometry{
+        .scopes = {.viewport = {.x = 100.0F, .y = 50.0F, .width = 200.0F, .height = 200.0F}},
+    };
+    const std::array<SceneDockTarget, 3> targets{
+        SceneDockViewportTarget{.placement = SceneDockPlacement::Left},
+        SceneDockViewportTarget{.placement = SceneDockPlacement::Right},
+        SceneDockViewportTarget{.placement = SceneDockPlacement::Bottom},
+    };
+
+    auto result = ResolveWorkspaceDockTargets(geometry, targets);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& resolved = result.Unwrap();
+    ASSERT_EQ(resolved.size(), targets.size());
+    const auto* left =
+        FindScopeTargetGeometry<SceneDockViewportTarget>(resolved, SceneDockPlacement::Left);
+    const auto* right =
+        FindScopeTargetGeometry<SceneDockViewportTarget>(resolved, SceneDockPlacement::Right);
+    const auto* bottom =
+        FindScopeTargetGeometry<SceneDockViewportTarget>(resolved, SceneDockPlacement::Bottom);
+    ASSERT_NE(left, nullptr);
+    ASSERT_NE(right, nullptr);
+    ASSERT_NE(bottom, nullptr);
+    ExpectRect(left->visibleRect, {.x = 140.0F, .y = 134.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(right->visibleRect, {.x = 228.0F, .y = 134.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(bottom->visibleRect, {.x = 184.0F, .y = 178.0F, .width = 32.0F, .height = 32.0F});
+}
+
+TEST(EditorWorkspaceGeometry, ResolvesMainWorkAreaDockTargetsFromInnerCorridors) {
+    const EditorWorkspaceGeometry geometry{
+        .scopes =
+            {
+                .mainWorkArea = {.x = 100.0F, .y = 50.0F, .width = 600.0F, .height = 400.0F},
+            },
+        .scopeCorridors =
+            {
+                .mainWorkArea =
+                    {
+                        .left = {.x = 112.0F, .y = 50.0F, .width = 16.0F, .height = 400.0F},
+                        .right = {.x = 672.0F, .y = 50.0F, .width = 16.0F, .height = 400.0F},
+                        .bottom = {.x = 100.0F, .y = 422.0F, .width = 600.0F, .height = 16.0F},
+                    },
+            },
+    };
+    const std::array<SceneDockTarget, 3> targets{
+        SceneDockMainWorkAreaTarget{.placement = SceneDockPlacement::Left},
+        SceneDockMainWorkAreaTarget{.placement = SceneDockPlacement::Right},
+        SceneDockMainWorkAreaTarget{.placement = SceneDockPlacement::Bottom},
+    };
+
+    auto result = ResolveWorkspaceDockTargets(geometry, targets);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& resolved = result.Unwrap();
+    ASSERT_EQ(resolved.size(), targets.size());
+    const auto* left =
+        FindScopeTargetGeometry<SceneDockMainWorkAreaTarget>(resolved, SceneDockPlacement::Left);
+    const auto* right =
+        FindScopeTargetGeometry<SceneDockMainWorkAreaTarget>(resolved, SceneDockPlacement::Right);
+    const auto* bottom =
+        FindScopeTargetGeometry<SceneDockMainWorkAreaTarget>(resolved, SceneDockPlacement::Bottom);
+    ASSERT_NE(left, nullptr);
+    ASSERT_NE(right, nullptr);
+    ASSERT_NE(bottom, nullptr);
+    ExpectRect(left->visibleRect, {.x = 128.0F, .y = 234.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(right->visibleRect, {.x = 640.0F, .y = 234.0F, .width = 32.0F, .height = 32.0F});
+    ExpectRect(bottom->visibleRect, {.x = 384.0F, .y = 390.0F, .width = 32.0F, .height = 32.0F});
+}
+
+TEST(EditorWorkspaceGeometry, OmitsDockTargetSetWhenFixedSlotsCannotFit) {
+    const EditorWorkspaceNodeId paneGroup{1U};
+    const EditorWorkspaceGeometry geometry{
+        .tree = {.nodes = {{.nodeId = paneGroup,
+                            .rect = {.x = 0.0F, .y = 0.0F, .width = 100.0F, .height = 100.0F}}}},
+    };
+    const std::array<SceneDockTarget, 5> targets{
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Tab},
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Left},
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Right},
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Top},
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = SceneDockPlacement::Bottom},
+    };
+
+    auto result = ResolveWorkspaceDockTargets(geometry, targets);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(result.Unwrap().empty());
+}
+
+TEST(EditorWorkspaceGeometry, OmitsDockTargetSetWhenHitRectanglesConflict) {
+    const EditorWorkspaceGeometry geometry{
+        .scopes = {.workspace = {.x = 0.0F, .y = 0.0F, .width = 90.0F, .height = 90.0F}},
+        .scopeCorridors =
+            {
+                .workspace =
+                    {
+                        .left = {.x = 0.0F, .y = 0.0F, .width = 12.0F, .height = 90.0F},
+                        .right = {.x = 78.0F, .y = 0.0F, .width = 12.0F, .height = 90.0F},
+                        .bottom = {.x = 0.0F, .y = 78.0F, .width = 90.0F, .height = 12.0F},
+                    },
+            },
+    };
+    const std::array<SceneDockTarget, 2> targets{
+        SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Left},
+        SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Right},
+    };
+
+    auto result = ResolveWorkspaceDockTargets(geometry, targets);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(result.Unwrap().empty());
+}
+
+TEST(EditorWorkspaceGeometry, RejectsUnsupportedViewportDockTargetPlacement) {
+    const EditorWorkspaceGeometry geometry{
+        .scopes = {.viewport = {.x = 0.0F, .y = 0.0F, .width = 200.0F, .height = 200.0F}},
+    };
+    const std::array<SceneDockTarget, 1> targets{
+        SceneDockViewportTarget{.placement = SceneDockPlacement::Top},
+    };
+
+    auto result = ResolveWorkspaceDockTargets(geometry, targets);
+
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(EditorWorkspaceGeometry, RejectsDockTargetsFromDifferentScopes) {
+    const EditorWorkspaceGeometry geometry{
+        .scopes =
+            {
+                .workspace = {.x = 0.0F, .y = 0.0F, .width = 400.0F, .height = 300.0F},
+                .viewport = {.x = 50.0F, .y = 40.0F, .width = 300.0F, .height = 200.0F},
+            },
+        .scopeCorridors =
+            {
+                .workspace =
+                    {
+                        .left = {.x = 0.0F, .y = 0.0F, .width = 12.0F, .height = 300.0F},
+                        .right = {.x = 388.0F, .y = 0.0F, .width = 12.0F, .height = 300.0F},
+                        .bottom = {.x = 0.0F, .y = 288.0F, .width = 400.0F, .height = 12.0F},
+                    },
+            },
+    };
+    const std::array<SceneDockTarget, 2> targets{
+        SceneDockViewportTarget{.placement = SceneDockPlacement::Left},
+        SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Left},
+    };
+
+    auto result = ResolveWorkspaceDockTargets(geometry, targets);
+
+    EXPECT_TRUE(result.IsErr());
 }
 
 TEST(EditorWorkspaceGeometry, RejectsUnknownSceneWorkspaceAnchor) {

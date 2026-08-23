@@ -187,9 +187,12 @@ remap 对保留/折叠/删除节点的行为，以及成功 operation 留给 Ses
    owner 内组合尺寸合同、Tool Station、产品范围和最小尺寸。树平铺核心不依赖 DGUI，不读取或修改
    Policy、Session、anchors 与 Candidate。
 4. Geometry 按批准的交互合同输出无状态 scope rect、Workspace `12` logical px 与 main work area
-   `16` logical px 范围走廊、`32 x 32` logical px visible target rect、同中心 `40 x 40`
-   logical px hit rect 和 `4` logical px target gap。边缘重合时从外向内保留两条完整走廊；本项不实现
-   candidate / active scope、稳定计时、滞回或任何正式 Editor 画法。
+   `16` logical px 范围走廊；对 Policy 已批准的同一 active scope typed targets 求解固定槽位：普通叶子
+   使用中心距 `44` logical px 的固定局部十字，Viewport 复用左、右、下槽位，main work area 与
+   Workspace 使用贴范围走廊内边缘的固定外层锚点。每个 target 输出固定 `32 x 32` logical px visible
+   rect 和同中心 `40 x 40` logical px hit rect，相邻 hit rect 最小空隙为 `4` logical px；不得缩小、夹紧
+   或重排，集合无法完整容纳或 hit rect 重叠时整组安全缺席。边缘重合时从外向内保留两条完整走廊；
+   本项不实现 candidate / active scope、稳定计时、滞回或任何正式 Editor 画法。
 5. 对每个合法 typed proposal 输出最终精确 PreviewRect；只有完整 Candidate 通过 Apply、Normalize、
    Structure Validate、Scene Policy 与 Geometry 后才存在 Preview。
 6. Policy 和 Geometry 接收由 Session remap 后的 Candidate anchors；不得自行修复 NodeId 或重建布局。
@@ -208,7 +211,8 @@ geometry 字段级一致。
    `RecoveryAnchor` 只存在于 Session-owned hidden state。
 2. Interaction 持有 candidate scope、active scope、范围候选开始时间和滞回状态；候选变化立即清除旧
    target highlight / Preview，持续命中 `50` ms 后激活，active scope 使用 `6` logical px 滞回。
-   稳定计时不进入持久化，也不按帧数解释。
+   指针位于任一当前 target hit rect 时 active scope 保持有效，并先于叶子候选重新计算执行 target
+   hit-test。稳定计时不进入持久化，也不按帧数解释。
 3. Intent 流程固定为 clone Accepted、Apply 到 Candidate、Normalize 并取得 NodeId remap、Validate
    structure、原子 remap Candidate 的 Scene anchors 与 RecoveryAnchor、Policy、Geometry、
    PreparedProposal。

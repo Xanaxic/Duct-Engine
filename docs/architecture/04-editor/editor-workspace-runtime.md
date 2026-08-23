@@ -123,7 +123,7 @@ Persistence 保存产品状态：二叉树、Tab/比例、Tool Station、隐藏�
 | 已接受布局、交互状态、隐藏恢复、revision、dirty | `EditorWorkspaceSession` |
 | Scene Workspace 产品限制 | `EvaluateSceneDockPolicy` 纯函数 |
 | 默认布局 | `BuildDefaultSceneWorkspaceLayout` 纯函数 |
-| 精确矩形、splitter、目标和 preview geometry | `SolveWorkspaceGeometry` 纯函数 |
+| 精确矩形、splitter、目标和 preview geometry | `SolveWorkspaceGeometry` / `ResolveWorkspaceDockTargets` 纯函数 |
 | 每帧绘制和 typed intent 收集 | `ComposeEditorWorkspaceFrame` |
 | Pane 自身业务数据 | 对应 domain owner / Pane Provider |
 | OS Window、GPU target、DPI、事件和 retirement | Application / backend |
@@ -298,19 +298,25 @@ Geometry Solver 输入只包括已接受/候选产品树、anchors、尺寸合�
 - Workspace、main work area 和当前 leaf 的无状态范围矩形；
 - 按产品合同计算的 Workspace `12` logical px、main work area `16` logical px 范围走廊；边缘重合时
   两条走廊从外向内排列并分别保留完整宽度；
-- 合法 drop target 命中区；
+- Policy 已批准 typed targets 的固定槽位几何：普通叶子使用中心距 `44` logical px 的固定局部十字，
+  Viewport 复用左、右、下槽位，main work area 与 Workspace 使用贴范围走廊内边缘的固定外层锚点；
+- 每个 target 独立输出固定 `32 x 32` logical px visible rect 与同中心 `40 x 40` logical px hit rect；
+  Geometry 不缩小、夹紧或重排，集合无法完整容纳或 hit rect 重叠时整组安全缺席；
 - PreparedProposal 的 preview 矩形；
 - 可用下限和紧急下限的求解结果。
 
 `SolveWorkspaceTreeGeometry` 是 Geometry Solver 内部的纯二叉树平铺核心：输入一个产品树 root、
 Duct 自有逻辑矩形和 splitter 厚度，输出该树所有节点与 splitter 的精确矩形。它不依赖 DGUI，
-也不负责 Tool Station、尺寸合同、drop target 或 proposal preview；这些由完整的
-`SolveWorkspaceGeometry` 在同一个 owner 内组合。
+也不负责 Tool Station、尺寸合同、drop target 或 proposal preview。`SolveWorkspaceGeometry` 组合产品
+范围、走廊和尺寸合同；`ResolveWorkspaceDockTargets` 接收该求解结果与 Policy 已批准的同一 active
+scope typed targets，在同一个 Geometry owner 内输出 target visible/hit rect。proposal preview 仍由
+后续完整 Geometry 路径求解。
 
 Geometry 不持有范围切换的时间状态。`EditorWorkspaceSession` 的 Interaction 状态持有 candidate scope、
 active scope、`50` ms 稳定计时和 `6` logical px 滞回；候选变化时必须先使旧 highlight / Preview
 失效。范围走廊只选择 scope，只有命中 Geometry 输出的合法 target hit rect 后，Session 才能沿固定
-事务链构造 PreparedProposal。所有时间使用真实时间，不按帧数保存或持久化。
+事务链构造 PreparedProposal。指针位于任一当前 target hit rect 时 active scope 保持有效，Session 必须
+先检查当前 target hit rect，再重新计算叶子候选。所有时间使用真实时间，不按帧数保存或持久化。
 
 `ComposeEditorWorkspaceFrame` 使用 DGUI primitive 自己绘制 Tab、Tab Strip、splitter、drop target 和
 preview，并调用 Pane Provider 绘制内容。它消费 Geometry 的独立 visible rect / hit rect，绘制时不
