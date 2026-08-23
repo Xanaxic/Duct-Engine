@@ -15,4 +15,10 @@ namespace duct::editor {
                                               const EditorPaneStableKey& pane,
                                               std::size_t destinationIndex) -> Result<void>;
 
+[[nodiscard]] auto TransferEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                                  EditorWorkspaceNodeId sourceGroup,
+                                                  EditorWorkspaceNodeId destinationGroup,
+                                                  const EditorPaneStableKey& pane,
+                                                  std::size_t destinationIndex) -> Result<void>;
+
 } // namespace duct::editor

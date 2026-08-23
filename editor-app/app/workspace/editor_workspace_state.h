@@ -72,6 +72,11 @@ class EditorWorkspaceNodeArena final {
                                            EditorWorkspaceNodeId paneGroup,
                                            const EditorPaneStableKey& pane,
                                            std::size_t destinationIndex) -> Result<void>;
+    friend auto TransferEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                               EditorWorkspaceNodeId sourceGroup,
+                                               EditorWorkspaceNodeId destinationGroup,
+                                               const EditorPaneStableKey& pane,
+                                               std::size_t destinationIndex) -> Result<void>;
 
     [[nodiscard]] auto ResolveNode(EditorWorkspaceNodeId id)
         -> Result<std::reference_wrapper<EditorWorkspaceNode>>;

@@ -78,4 +78,72 @@ auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNo
     return Result<void>::Ok();
 }
 
+auto TransferEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                    EditorWorkspaceNodeId sourceGroup,
+                                    EditorWorkspaceNodeId destinationGroup,
+                                    const EditorPaneStableKey& pane, std::size_t destinationIndex)
+    -> Result<void> {
+    if (sourceGroup == destinationGroup) {
+        return InvalidLayoutOperation<void>(
+            "Pane tab transfer requires different source and destination groups");
+    }
+
+    auto sourceNodeResult = layout.nodes.ResolveNode(sourceGroup);
+    if (sourceNodeResult.IsErr()) {
+        return Result<void>::Err(std::move(sourceNodeResult).TakeError());
+    }
+    auto destinationNodeResult = layout.nodes.ResolveNode(destinationGroup);
+    if (destinationNodeResult.IsErr()) {
+        return Result<void>::Err(std::move(destinationNodeResult).TakeError());
+    }
+    auto* source = std::get_if<EditorWorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
+    if (source == nullptr) {
+        return InvalidLayoutOperation<void>(
+            "Pane tab transfer source must be a workspace pane group");
+    }
+    auto* destination =
+        std::get_if<EditorWorkspacePaneGroup>(&destinationNodeResult.Unwrap().get().content);
+    if (destination == nullptr) {
+        return InvalidLayoutOperation<void>(
+            "Pane tab transfer destination must be a workspace pane group");
+    }
+    const auto sourcePane = std::ranges::find(source->tabs, pane);
+    if (sourcePane == source->tabs.end()) {
+        return InvalidLayoutOperation<void>(
+            "Pane tab transfer requires a pane contained by the source group");
+    }
+    if (source->tabs.size() <= 1U) {
+        return InvalidLayoutOperation<void>("Pane tab transfer cannot empty the source group");
+    }
+    if (destinationIndex > destination->tabs.size()) {
+        return InvalidLayoutOperation<void>(
+            "Pane tab transfer destination index is outside the insertion range");
+    }
+    if (std::ranges::find(destination->tabs, pane) != destination->tabs.end()) {
+        return InvalidLayoutOperation<void>(
+            "Pane tab transfer destination already contains the pane");
+    }
+
+    const auto sourceIndex = static_cast<std::size_t>(sourcePane - source->tabs.begin());
+    auto nextSourceTabs = source->tabs;
+    auto nextDestinationTabs = destination->tabs;
+    auto nextSourceActivePane = source->activePane;
+    auto nextDestinationActivePane = pane;
+    if (source->activePane == pane) {
+        if (sourceIndex + 1U < source->tabs.size()) {
+            nextSourceActivePane = source->tabs[sourceIndex + 1U];
+        } else {
+            nextSourceActivePane = source->tabs[sourceIndex - 1U];
+        }
+    }
+    nextSourceTabs.erase(nextSourceTabs.begin() + sourceIndex);
+    nextDestinationTabs.insert(nextDestinationTabs.begin() + destinationIndex, pane);
+
+    source->tabs.swap(nextSourceTabs);
+    destination->tabs.swap(nextDestinationTabs);
+    std::swap(source->activePane, nextSourceActivePane);
+    std::swap(destination->activePane, nextDestinationActivePane);
+    return Result<void>::Ok();
+}
+
 } // namespace duct::editor
