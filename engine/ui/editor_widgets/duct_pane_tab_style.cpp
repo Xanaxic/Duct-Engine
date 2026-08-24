@@ -1,4 +1,4 @@
-#include "engine/ui/editor_widgets/duct_dock_tab_style.h"
+#include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 
 #include "engine/core/error/error_code.h"
 
@@ -8,8 +8,8 @@
 
 namespace duct::editor_widgets {
 
-auto ResolveDuctDockTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
-    -> Result<DuctDockTabStyle> {
+auto ResolveDuctPaneTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
+    -> Result<DuctPaneTabStyle> {
     const auto font = tokens.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Body)];
     const float padding =
         tokens.metrics[static_cast<std::size_t>(ui_theme::UiMetricRole::DockTabPadding)];
@@ -17,14 +17,14 @@ auto ResolveDuctDockTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
         tokens.metrics[static_cast<std::size_t>(ui_theme::UiMetricRole::BorderRadius)];
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F ||
         !std::isfinite(padding) || padding < 0.0F || !std::isfinite(rounding) || rounding < 0.0F) {
-        return Result<DuctDockTabStyle>::Err(
+        return Result<DuctPaneTabStyle>::Err(
             ErrorCode::InvalidData, "Duct dock tab style requires resolved theme metrics and font",
             ErrorSubsystem::Editor);
     }
 
     const float compactSpacing = padding * 0.5F;
     const float verticalPadding = std::max(2.0F, compactSpacing);
-    return Result<DuctDockTabStyle>::Ok(DuctDockTabStyle{
+    return Result<DuctPaneTabStyle>::Ok(DuctPaneTabStyle{
         .font = font,
         .horizontalPadding = padding,
         .interTabGap = compactSpacing,

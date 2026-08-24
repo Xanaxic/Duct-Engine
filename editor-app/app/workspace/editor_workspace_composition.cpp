@@ -8,8 +8,7 @@
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
-#include "engine/ui/editor_widgets/duct_dock_tab_style.h"
-#include "engine/ui/editor_widgets/duct_tab.h"
+#include "engine/ui/editor_widgets/duct_pane_tab_strip.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
@@ -128,33 +127,21 @@ struct CompositionContext {
     dgui::DguiCanvas& canvas;
     dgui::DguiCanvas& foregroundCanvas;
     const ui_theme::UiThemeRuntimeStore& theme;
-    const editor_widgets::DuctDockTabStyle& tabStyle;
     const dgui::DguiInputState& input;
     EditorWorkspaceFrameResult& result;
     dgui::DguiColor workspaceBackdrop = 0;
 };
 
-struct PaneTabPresentation {
+struct ResolvedPaneTab {
     const EditorPaneDescriptor* descriptor = nullptr;
     EditorSurfaceAvailability availability{};
-    float width = 0.0F;
+    std::string controlId{};
 };
 
-struct PaneTabStripPresentation {
-    std::vector<PaneTabPresentation> tabs;
-    float interTabGap = 0.0F;
-};
-
-[[nodiscard]] auto BuildPaneTabPresentations(const CompositionContext& context,
-                                             const EditorWorkspacePaneGroup& group,
-                                             float availableWidth)
-    -> Result<PaneTabStripPresentation> {
-    DUCT_TRY_ASSIGN(auto ellipsisSize, context.canvas.MeasureText(context.tabStyle.font, "…"));
-    const float fixedContentWidth = context.tabStyle.horizontalPadding * 2.0F +
-                                    context.tabStyle.iconSize + context.tabStyle.iconLabelGap;
-    const float minimumTabWidth = std::ceil(fixedContentWidth + ellipsisSize.x);
-    float preferredTabsWidth = 0.0F;
-    std::vector<PaneTabPresentation> tabs;
+[[nodiscard]] auto ResolvePaneTabs(const CompositionContext& context, EditorWorkspaceNodeId nodeId,
+                                   const EditorWorkspacePaneGroup& group)
+    -> Result<std::vector<ResolvedPaneTab>> {
+    std::vector<ResolvedPaneTab> tabs;
     tabs.reserve(group.tabs.size());
     for (const auto& pane : group.tabs) {
         DUCT_TRY_ASSIGN(auto descriptorResult, context.desc.paneRegistry.Find(pane));
@@ -163,45 +150,14 @@ struct PaneTabStripPresentation {
                         descriptor.provider->EvaluateAvailability(
                             {.frameSerial = context.desc.frame.HostToken().Serial()}));
         DUCT_TRY(ValidateEditorSurfaceAvailability(availability));
-        DUCT_TRY_ASSIGN(auto titleSize,
-                        context.canvas.MeasureText(context.tabStyle.font, descriptor.title));
-        const float preferredWidth = std::ceil(fixedContentWidth + titleSize.x);
-        preferredTabsWidth += preferredWidth;
         tabs.push_back({
             .descriptor = &descriptor,
             .availability = availability,
-            .width = preferredWidth,
+            .controlId = "editor.workspace.pane_tab." + std::to_string(nodeId.Value()) + "." +
+                         descriptor.stableKey.value,
         });
     }
-
-    const float tabCount = static_cast<float>(tabs.size());
-    const float minimumTabsWidth = minimumTabWidth * tabCount;
-    float interTabGap = 0.0F;
-    if (tabs.size() > 1U && availableWidth > minimumTabsWidth) {
-        const float gapCount = static_cast<float>(tabs.size() - 1U);
-        interTabGap =
-            std::min(context.tabStyle.interTabGap, (availableWidth - minimumTabsWidth) / gapCount);
-    }
-    const float tabWidthBudget =
-        availableWidth - interTabGap * static_cast<float>(tabs.size() - 1U);
-
-    if (preferredTabsWidth > tabWidthBudget && tabWidthBudget <= minimumTabsWidth) {
-        const float width = tabWidthBudget / tabCount;
-        for (auto& tab : tabs) {
-            tab.width = width;
-        }
-    } else if (preferredTabsWidth > tabWidthBudget) {
-        const float remainingWidth = tabWidthBudget - minimumTabsWidth;
-        const float expandableWidth = preferredTabsWidth - minimumTabsWidth;
-        for (auto& tab : tabs) {
-            tab.width =
-                minimumTabWidth + (tab.width - minimumTabWidth) * remainingWidth / expandableWidth;
-        }
-    }
-    return Result<PaneTabStripPresentation>::Ok({
-        .tabs = std::move(tabs),
-        .interTabGap = interTabGap,
-    });
+    return Result<std::vector<ResolvedPaneTab>>::Ok(std::move(tabs));
 }
 
 struct DockFeedbackStyle {
@@ -273,95 +229,67 @@ struct DockFeedbackStyle {
 [[nodiscard]] auto DrawPaneGroup(const CompositionContext& context, EditorWorkspaceNodeId nodeId,
                                  const EditorWorkspacePaneGroup& group,
                                  const EditorWorkspaceLogicalRect& groupRect) -> Result<void> {
-    if (group.tabs.empty() || groupRect.height <= context.tabStyle.tabHeight) {
-        return CompositionError<void>(
-            "Workspace Pane group requires room for its Tab strip and content");
+    if (group.tabs.empty()) {
+        return CompositionError<void>("Workspace Pane group requires at least one Pane tab");
     }
 
-    const EditorWorkspaceLogicalRect stripRect{
-        .x = groupRect.x,
-        .y = groupRect.y,
-        .width = groupRect.width,
-        .height = context.tabStyle.tabHeight,
-    };
-    const auto dguiStripRect = ToDguiRect(stripRect);
-    DUCT_TRY_ASSIGN(auto tabStrip,
-                    BuildPaneTabPresentations(context, group, dguiStripRect.Width()));
-
-    DUCT_TRY_ASSIGN(auto backdrop, ResolveColor(context.theme, context.tabStyle.backdropRole));
-    DUCT_TRY(context.canvas.AddRectFilled(dguiStripRect.min, dguiStripRect.max, backdrop));
-
+    DUCT_TRY_ASSIGN(auto resolvedTabs, ResolvePaneTabs(context, nodeId, group));
+    std::vector<editor_widgets::DuctPaneTabDesc> tabDescs;
+    tabDescs.reserve(resolvedTabs.size());
     EditorSurfaceAvailability activeAvailability{};
     const EditorPaneDescriptor* activeDescriptor = nullptr;
-    float tabX = stripRect.x;
-    for (std::size_t index = 0; index < group.tabs.size(); ++index) {
+    for (std::size_t index = 0; index < resolvedTabs.size(); ++index) {
         const auto& pane = group.tabs[index];
-        const auto& descriptor = *tabStrip.tabs[index].descriptor;
-        const auto availability = tabStrip.tabs[index].availability;
-
+        const auto& resolved = resolvedTabs[index];
         const bool active = pane == group.activePane;
         if (active) {
-            activeDescriptor = &descriptor;
-            activeAvailability = availability;
+            activeDescriptor = resolved.descriptor;
+            activeAvailability = resolved.availability;
         }
-        const float nextTabX = tabX + tabStrip.tabs[index].width;
-        const float labelWidth =
-            std::max(0.0F, tabStrip.tabs[index].width - context.tabStyle.horizontalPadding * 2.0F -
-                               context.tabStyle.iconSize - context.tabStyle.iconLabelGap);
-        DUCT_TRY_ASSIGN(auto label,
-                        context.canvas.ElideText(context.tabStyle.font, descriptor.title,
-                                                 labelWidth, dgui::DguiTextElideMode::End));
-        const std::string_view visibleLabel =
-            label.text.empty() ? std::string_view{"…"} : std::string_view{label.text};
-        const std::string tabId = "editor.workspace.pane_tab." + std::to_string(nodeId.Value()) +
-                                  "." + descriptor.stableKey.value;
-        DUCT_TRY_ASSIGN(auto clip,
-                        context.canvas.BeginClipScope(
-                            {.min = {.x = tabX, .y = stripRect.y},
-                             .max = {.x = nextTabX, .y = stripRect.y + stripRect.height}}));
-        const bool canInteract = context.desc.interactionEnabled;
-        const bool canBeginDock =
-            canInteract && active &&
-            HasCapability(descriptor.capabilities, EditorPaneCapabilities::Tab);
-        DUCT_TRY_ASSIGN(auto tab,
-                        editor_widgets::DuctTab(
-                            context.desc.frame.Context(), context.canvas,
-                            {.id = {.value = tabId},
-                             .rect = {.min = {.x = tabX, .y = stripRect.y},
-                                      .max = {.x = nextTabX, .y = stripRect.y + stripRect.height}},
-                             .label = visibleLabel,
-                             .kind = editor_widgets::DuctTabKind::Pane,
-                             .fontRole = ui_theme::UiFontRole::Body,
-                             .icon = descriptor.icon,
-                             .selected = active,
-                             .interactionEnabled = canInteract,
-                             .scale = context.desc.uiScale}));
-        if (!active && canInteract && context.input.primaryPointerPressed &&
-            tab.interaction.active) {
+        tabDescs.push_back({
+            .id = {.value = resolved.controlId},
+            .label = resolved.descriptor->title,
+            .icon = resolved.descriptor->icon,
+            .selected = active,
+        });
+    }
+    if (activeDescriptor == nullptr) {
+        return CompositionError<void>("Workspace Pane group has no active Pane descriptor");
+    }
+
+    DUCT_TRY_ASSIGN(auto tabStrip, editor_widgets::DuctPaneTabStrip(
+                                       context.desc.frame.Context(), context.canvas,
+                                       {.availableRect = ToDguiRect(groupRect),
+                                        .tabs = tabDescs,
+                                        .interactionEnabled = context.desc.interactionEnabled,
+                                        .scale = context.desc.uiScale}));
+    if (context.input.primaryPointerPressed && tabStrip.heldTabIndex.has_value()) {
+        const std::size_t index = *tabStrip.heldTabIndex;
+        if (index >= group.tabs.size()) {
+            return CompositionError<void>("Pane Tab strip returned an invalid item index");
+        }
+        const auto& pane = group.tabs[index];
+        const auto& descriptor = *resolvedTabs[index].descriptor;
+        if (pane != group.activePane) {
             context.result.intents.emplace_back(EditorActivatePaneTabIntent{
                 .paneGroup = nodeId,
                 .pane = pane,
                 .baseRevision = context.desc.revision,
             });
-        } else if (canBeginDock && context.input.primaryPointerPressed && tab.interaction.active) {
+        } else if (HasCapability(descriptor.capabilities, EditorPaneCapabilities::Tab)) {
             context.result.intents.emplace_back(EditorBeginPaneDockIntent{
                 .pane = pane,
                 .sourcePaneGroup = nodeId,
                 .baseRevision = context.desc.revision,
             });
         }
-        DUCT_TRY(clip.End());
-        tabX = nextTabX + tabStrip.interTabGap;
     }
-
-    if (activeDescriptor == nullptr) {
-        return CompositionError<void>("Workspace Pane group has no active Pane descriptor");
-    }
+    const float stripHeight = tabStrip.layout.stripRect.Height();
     const EditorWorkspaceLogicalRect contentRect{
         .x = groupRect.x,
-        .y = groupRect.y + stripRect.height,
+        .y = groupRect.y + stripHeight,
         .width = groupRect.width,
-        .height = groupRect.height - stripRect.height,
+        .height = groupRect.height - stripHeight,
     };
     return DrawPaneContent(context, *activeDescriptor, contentRect, activeAvailability);
 }
@@ -658,7 +586,6 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
         return CompositionError<EditorWorkspaceFrameResult>(
             "Workspace composition requires an active UI theme");
     }
-    DUCT_TRY_ASSIGN(auto tabStyle, editor_widgets::ResolveDuctDockTabStyle(*ui->theme->Current()));
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.frame.Context()));
     DUCT_TRY_ASSIGN(auto workspaceBackdrop,
                     ResolveColor(*ui->theme, ui_theme::UiColorRole::SurfaceCanvas));
@@ -671,7 +598,6 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
         .canvas = canvas,
         .foregroundCanvas = foregroundCanvas,
         .theme = *ui->theme,
-        .tabStyle = tabStyle,
         .input = input,
         .result = result,
         .workspaceBackdrop = workspaceBackdrop,

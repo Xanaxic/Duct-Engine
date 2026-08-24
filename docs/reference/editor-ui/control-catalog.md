@@ -133,8 +133,8 @@ Workspace splitter 分为外层 Shell splitter 与二叉产品树 splitter。两
 ## Pane Tab
 
 Pane Tab 是主窗口普通 Pane 叶子的唯一标题与激活入口。单 Pane 和多 Pane 使用同一视觉语言；单 Pane
-不会变成第二套 Panel Header。Tab chrome 由 `DuctTab` 的 Pane recipe 统一拥有，Workspace Composer
-只测量、排列并提交 typed intent。
+不会变成第二套 Panel Header。`DuctPaneTabStrip` 统一拥有度量、排列、省略、间距、Tab chrome 和命中；
+Workspace Composer 只解析 Pane 产品数据，并把控件返回的稳定 Tab 索引翻译成 typed intent。
 
 ### 视觉合同
 

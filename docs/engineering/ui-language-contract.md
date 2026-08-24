@@ -353,7 +353,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | 标准 Search | `DuctSearchField`（canvas + `TextInput`） | Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。`SearchBox` 不是 owner |
 | 标准 PanelHeader | `DuctPanelHeader`（§2.1） | Inspector `DrawPanelChrome`；Material / Animation / Profiler 的 header 底板与标题。**不含** Hierarchy Tab、Console/Asset Toolbar、Work Tray strip |
 | 标准 Toolbar | `DuctToolbar` + `DuctToolbarItem` canvas recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项已迁。Debug Configuration / Settings / workspace Tab / Command Menu 不属于本族 |
-| Tab 视觉核心 | `editor_widgets::DuctTab`；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、`DuctWorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除。Dock tab 冻结 |
+| Tab 视觉核心 | `editor_widgets::DuctTab`；`DuctPaneTabStrip` 拥有 Pane strip；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、Pane tab strip、`DuctWorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除 |
 | 普通 Row chrome | `editor_widgets::DuctRow` canvas foundation | Hierarchy / Inspector / Console / Output Log / PM Projects 已迁；零消费者 cursor `dgui::DenseRow` 已删除 |
 | 标准 Card chrome | `editor_widgets::DuctCard` canvas recipe | Project Manager Template 已迁；内容仍由 PM surface 持有 |
 | Command Menu | 目录已裁定的命令菜单 recipe | Editor `Window` 菜单与 Asset Add 均已走目录文法（2026-08-15） |
@@ -367,7 +367,8 @@ Inspector 的 Transform / Vector / Asset / Enum 业务行继续存在。
 禁止为了去重做 `UniversalRow`。
 
 Tab 禁止 Mega Tab。共享视觉核心，拖拽 / close / overflow / dirty 分属特化。
-`duct_dock_tab_style` 在 Dock 解冻前不是 Tab 家族消费者。
+`DuctPaneTabStrip` 是正式 Workspace Pane strip 的当前消费者；它不拥有产品布局状态或 Dock
+事务。
 
 ### 7.1 Lookalike 分类（禁止收错族）
 
@@ -407,7 +408,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 | PanelHeader | `DuctPanelHeader`（`duct_panel_shell.h`） | §2.1 | 底板、标题、font、separator、Inspector more | Inspector / Workspace 保持现有像素直到用户批目录；高度是 recipe/product | Hierarchy Tab、Console/Asset Toolbar、Work Tray strip | 待补；本批默认像素不变 |
 | Button | `DuctButton`（`duct_button.h`） | §2.1 | 身份、本帧 interaction、disabled/selected、角色×后果映射 | **按目录已登记区域视觉族**，不是一种皮 | 不得把 PM 主按钮、modal footer、Asset toolbar、Console toolbar 画成同一皮肤；Global/Context chrome 与 ToolRail 不是本族 | 已裁定动作角色/后果与区域族 |
 | Toolbar | `DuctToolbar` + `DuctToolbarItem` canvas recipe | §2.1 | 工具项几何、hover/selected、组内间距 | Asset / Console·Output / Global·Context 保持目录或既有像素 | 不是 PanelHeader，不是万能 Button；不收 Debug Configuration / Settings / workspace Tab / Command Menu | Asset/Console 工具条视觉已部分登记 |
-| Tab | `DuctTab`（`duct_tab.h`） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者。目录补齐前 Basic 保持现有区域像素（无 icon = Hierarchy，有 icon = Work Tray） | Mega Tab；Dock tab | Tab Group Drag 已裁定；Tab 本体待补 |
+| Tab | `DuctTab`（单 Tab chrome）+ `DuctPaneTabStrip`（Pane strip） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip；Pane strip 另拥有排列、省略、间距和命中 | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者；Pane 使用正式 strip owner | Mega Tab；让 Tab 控件拥有产品布局状态 | Pane Tab 与 Tab Group Drag 已裁定 |
 | Row | `DuctRow`（`duct_row.h`） | §2.1 | row rect、primary action rect、hover/selected、交替底色、indent/action 边界 | Tree / Property / Log / ProjectManagerProject 已有默认产品消费者；Dense 仅在出现真实 canvas consumer 后准入 | UniversalRow；Inspector 业务行控件；把 `dgui::DenseRow` 当 canvas drop-in | PM Project 已裁定；其余默认像素不变 |
 | Card | `DuctCard`（`duct_card.h`） | §2.1 | card rect、整块 interaction、hover/selected chrome | ProjectManagerTemplate 保持目录登记的 PM 像素 | 万能 Card；业务内容、layout、选择状态；重新引入 cursor `dgui::Card` | 已裁定 PM Template 区域 recipe |
 | Command Menu | 目录已裁定的命令菜单 recipe | 已有 Editor `Window` 与 Asset Add 消费者 | popup shell、行高、hover、勾选槽、分隔线 | Asset Add 已迁入同一文法；Filter 仍是独立目录条目 | 不得做成 Select | 已裁定 Editor 命令菜单 |
@@ -461,14 +462,15 @@ engine/ui/dgui/dgui_dock_*.h
 engine/ui/dgui/dgui_dock_*.cpp
 engine/ui/dgui/dgui_scoped_dock_layout.h
 engine/ui/dgui/dgui_scoped_dock_layout.cpp
-engine/ui/editor_widgets/duct_dock_tab_style.h
-engine/ui/editor_widgets/duct_dock_tab_style.cpp
 engine/ui/editor_widgets/duct_dock_empty_state.h
 engine/ui/editor_widgets/duct_dock_empty_state.cpp
 editor-app/app/workspace/editor_scene_workspace_docking.h
 editor-app/app/workspace/editor_scene_workspace_docking.cpp
 editor-app/app/workspace/editor_dock_region.h
 ```
+
+`duct_pane_tab_style.*` 与 `duct_pane_tab_strip.*` 属于当前产品 Pane Tab 路径，不属于冻结的
+native Dock 拓扑。
 
 唯一例外：某个冻结文件里的 `WithAlpha` / `IsFiniteRect` 局部拷贝，可在 `UL-1`
 改成调用唯一 owner。除此之外改 Dock 文件 = 超出范围，停下。

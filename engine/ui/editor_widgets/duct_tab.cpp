@@ -4,7 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
-#include "engine/ui/editor_widgets/duct_dock_tab_style.h"
+#include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -50,7 +50,7 @@ struct TabRecipe {
 }
 
 [[nodiscard]] auto RecipeFor(const DuctTabDesc& desc,
-                             const std::optional<DuctDockTabStyle>& paneStyle) noexcept
+                             const std::optional<DuctPaneTabStyle>& paneStyle) noexcept
     -> TabRecipe {
     if (desc.kind == DuctTabKind::Workspace) {
         return {
@@ -189,9 +189,9 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
         DUCT_TRY(detail::ValidateIconRole(context, *desc.icon, "DuctTab"));
     }
 
-    std::optional<DuctDockTabStyle> paneStyle;
+    std::optional<DuctPaneTabStyle> paneStyle;
     if (desc.kind == DuctTabKind::Pane) {
-        DUCT_TRY_ASSIGN(auto resolved, ResolveDuctDockTabStyle(*context.Ui()->theme->Current()));
+        DUCT_TRY_ASSIGN(auto resolved, ResolveDuctPaneTabStyle(*context.Ui()->theme->Current()));
         paneStyle = resolved;
     }
     const TabRecipe recipe = RecipeFor(desc, paneStyle);

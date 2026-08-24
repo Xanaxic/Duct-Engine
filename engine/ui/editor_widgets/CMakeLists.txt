@@ -29,8 +29,10 @@ add_library(duct_editor_widgets STATIC
     duct_workspace_tab_strip.cpp
     duct_compact_divider.h
     duct_compact_divider.cpp
-    duct_dock_tab_style.h
-    duct_dock_tab_style.cpp
+    duct_pane_tab_style.h
+    duct_pane_tab_style.cpp
+    duct_pane_tab_strip.h
+    duct_pane_tab_strip.cpp
     duct_dock_empty_state.h
     duct_dock_empty_state.cpp
     duct_raised_surface.h
@@ -101,8 +103,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_workspace_tab_strip.cpp
     duct_compact_divider.h
     duct_compact_divider.cpp
-    duct_dock_tab_style.h
-    duct_dock_tab_style.cpp
+    duct_pane_tab_style.h
+    duct_pane_tab_style.cpp
+    duct_pane_tab_strip.h
+    duct_pane_tab_strip.cpp
     duct_dock_empty_state.h
     duct_dock_empty_state.cpp
     duct_raised_surface.h

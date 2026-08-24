@@ -9,8 +9,9 @@ duct_add_gtest(duct_test_editor_widgets
         test_duct_scrollbar.cpp
         test_duct_row.cpp
         test_duct_tab.cpp
+        test_duct_pane_tab_strip.cpp
         test_duct_panel_header.cpp
-        test_duct_dock_tab_style.cpp
+        test_duct_pane_tab_style.cpp
         test_duct_secondary_window_chrome.cpp
         test_duct_workspace_tab_strip.cpp
         test_duct_inspector_section_header.cpp
