@@ -209,6 +209,9 @@ geometry 字段级一致。
 
 目标：建立唯一可变 owner。
 
+状态：纯核心与自动 Gate 已完成；正式 Editor 的可见 Dock View 和产品接线仍分别属于 EW-R5、EW-R6，
+因此不得把本项完成写成产品 Dock 已切换。
+
 工作：
 
 1. Session 拥有 Accepted + Interaction、anchors、Tool Station、hidden、revision、dirty；
@@ -233,6 +236,10 @@ geometry 字段级一致。
 5. remap 无法解析任何必需 anchor、stale revision、目标消失、尺寸变化或 Provider 不可用时取消，不修改
    Accepted、accepted anchors、hidden state 或 revision。
 6. Commit 原子替换 Layout、anchors、hidden state 和 interaction outcome，revision + 1，dirty = true。
+
+`mainWorkAreaRoot` 的正式语义是 Viewport 拥有的内容子树。Viewport 局部 Split 成功时 Session 将其 remap
+到新 Split；main-work-area / workspace 外层 Split 不修改它。Docked Tool Station 只从该子树左右预留
+空间，右侧 Panel 与 Bottom Strip 不属于这次预留。
 
 Gate：每个事务步骤的失败注入都证明完整 Accepted state 与 revision 不变；Normalize 重编号和分支折叠测试
 证明 Scene anchors、RecoveryAnchor 与 Layout 在同一次提交中迁移；成功提交只增加一次 revision。

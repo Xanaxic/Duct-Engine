@@ -119,7 +119,6 @@ TEST(EditorSceneWorkspaceLayoutDefaults, BuildsProductTopologyFromCurrentWorkspa
     const auto* root = std::get_if<EditorWorkspaceBinarySplit>(&rootNode->content);
     ASSERT_NE(root, nullptr);
     EXPECT_EQ(root->axis, EditorWorkspaceSplitAxis::LeftRight);
-    EXPECT_EQ(root->first, sceneWorkspace.anchors.mainWorkAreaRoot);
     EXPECT_NEAR(root->ratio, 1256.0F / 1596.0F, 0.0001F);
 
     const auto* mainWorkAreaNode = FindNode(layout, root->first);
@@ -128,6 +127,7 @@ TEST(EditorSceneWorkspaceLayoutDefaults, BuildsProductTopologyFromCurrentWorkspa
     ASSERT_NE(mainWorkArea, nullptr);
     EXPECT_EQ(mainWorkArea->axis, EditorWorkspaceSplitAxis::TopBottom);
     EXPECT_EQ(mainWorkArea->first, sceneWorkspace.anchors.viewportLeaf);
+    EXPECT_EQ(mainWorkArea->first, sceneWorkspace.anchors.mainWorkAreaRoot);
     ASSERT_TRUE(sceneWorkspace.anchors.bottomStripRoot.has_value());
     EXPECT_EQ(mainWorkArea->second, *sceneWorkspace.anchors.bottomStripRoot);
     EXPECT_NEAR(mainWorkArea->ratio, 576.0F / 896.0F, 0.0001F);

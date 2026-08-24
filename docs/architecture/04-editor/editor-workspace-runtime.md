@@ -216,6 +216,11 @@ Layout Core。
 hidden recovery 不得拆成可独立提交的 owner。`revision`、`persistenceDirty` 和 Interaction 是 Session
 运行时元数据，不属于持久化产品值。
 
+`SceneWorkspaceAnchors::mainWorkAreaRoot` 指向 **Viewport 拥有的内容子树**，不是同时包住右侧 Panel 或
+Bottom Strip 的外层父节点。默认布局中它与 `viewportLeaf` 相同；当 Pane 直接停靠到 Viewport 时，Session
+把它原子提升为新 Split。停靠到 main-work-area / workspace 外层时，该 anchor 不移动。这个语义保证
+Tool Station 只从 Viewport 内容子树左右预留空间，不挤压右侧 Panel，也不改变 Bottom Strip 的整宽布局。
+
 Tool Station 是独立产品单元，不进入普通 Pane 树。其状态只保存用户选择的 placement、可见性和
 Context Deck 展开状态。placement 是 typed variant：docked placement 只允许主工作区左/右；floating
 placement 只保存 Duct 逻辑矩形。当前工具、Provider 业务数据、宽高合同、求解后矩形和 native window

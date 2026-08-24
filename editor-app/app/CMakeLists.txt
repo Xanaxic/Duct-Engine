@@ -133,6 +133,9 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_scene_workspace_policy.cpp
     workspace/editor_workspace_geometry.h
     workspace/editor_workspace_geometry.cpp
+    workspace/editor_workspace_intent.h
+    workspace/editor_workspace_session.h
+    workspace/editor_workspace_session.cpp
     workspace/editor_pane_catalog.h
     workspace/editor_pane_catalog.cpp
     workspace/editor_pane_runtime.h

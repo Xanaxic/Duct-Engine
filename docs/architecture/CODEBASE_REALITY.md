@@ -194,6 +194,11 @@ L0 平台
   `EditorProductSurface` + product projection/dispatch 接线，E7.5 产品 caption/menu/toolbar/status chrome 走认证 widgets；
   正式 workspace layout 使用 project-scoped versioned `EditorWorkspaceLayoutBundle`，启动首帧前恢复，
   缺失/损坏时使用 deterministic Scene preset；只有 app-private product workspace owner 可提交布局状态；
+  新 Dock 架构的纯核心已实现冻结 Pane Registry、产品二叉树、AcceptedState、Layout Ops、Scene Policy、
+  Geometry 和唯一 `EditorWorkspaceSession` 事务；Session 使用同一 Candidate 生成 Preview 与 Commit，
+  原子 remap Scene anchors / RecoveryAnchor，并以 revision + dirty 拒绝 stale commit。Docked Tool Station
+  只从 Viewport 内容子树预留空间。该路径尚未由正式 `EditorWorkbench` / `EditorProductSurface` 消费，
+  Immediate Dock View、正式 cutover、旧 owner 删除与 layout.v1 接线仍未完成，不能宣称产品 Dock 已切换；
   InputSystem 接线；`EditorViewportController` 拥有 preview runtime policy、editor camera、viewport size 与 analytic grid overlay config，`EditorRenderPath` 只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`EditorChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `EditorSettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
   EditorToolManager + Duct-owned gizmo/result seam 接线（document-scoped transaction）；
   Scene 的 Toolbox/Viewport/Hierarchy/Inspector/Asset Browser/Console/Output Log 已进入正式 pane tree；

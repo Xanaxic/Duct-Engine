@@ -2,6 +2,7 @@
 
 #include "editor_scene_workspace_policy.h"
 #include "editor_scene_workspace_state.h"
+#include "editor_workspace_accepted_state.h"
 #include "editor_workspace_size.h"
 #include "editor_workspace_state.h"
 
@@ -43,7 +44,14 @@ struct EditorWorkspaceScopeGeometry {
     EditorWorkspaceLogicalRect workspace;
     EditorWorkspaceLogicalRect viewport;
     EditorWorkspaceLogicalRect mainWorkArea;
+    std::optional<EditorWorkspaceLogicalRect> toolStation;
     std::optional<EditorWorkspaceLogicalRect> bottomStrip;
+};
+
+struct EditorWorkspaceScopeSizeContracts {
+    EditorWorkspaceSizeContract workspace;
+    EditorWorkspaceSizeContract viewport;
+    EditorWorkspaceSizeContract mainWorkArea;
 };
 
 struct EditorWorkspaceEdgeCorridors {
@@ -61,6 +69,7 @@ struct EditorWorkspaceGeometryRequest {
     const EditorWorkspaceLayout& layout;
     const FrozenEditorPaneRegistry& paneRegistry;
     const SceneWorkspaceAnchors& anchors;
+    const EditorWorkspaceToolStationState& toolStation;
     EditorWorkspaceLogicalRect workspaceRect;
     EditorWorkspaceSizeContract viewportSizeContract;
     float splitterThickness = 0.0F;
@@ -71,6 +80,7 @@ struct EditorWorkspaceGeometry {
     EditorWorkspaceTreeGeometry tree;
     std::vector<EditorWorkspaceNodeSizeContract> nodeSizeContracts;
     EditorWorkspaceScopeGeometry scopes;
+    EditorWorkspaceScopeSizeContracts scopeSizeContracts;
     EditorWorkspaceScopeCorridors scopeCorridors;
     float splitterThickness = 0.0F;
 };

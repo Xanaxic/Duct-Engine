@@ -1,6 +1,7 @@
 #include "editor-app/app/workspace/editor_workspace_geometry.h"
 
 #include "editor-app/app/workspace/editor_pane_registry.h"
+#include "editor-app/app/workspace/editor_workspace_accepted_state.h"
 #include "editor-app/app/workspace/editor_workspace_layout_ops.h"
 
 #include <gtest/gtest.h>
@@ -14,6 +15,11 @@
 
 namespace duct::editor {
 namespace {
+
+const EditorWorkspaceToolStationState kHiddenToolStation{
+    .placement = EditorWorkspaceDockedToolStationPlacement{},
+    .visible = false,
+};
 
 class GeometryPaneProvider final : public IEditorPaneProvider {
   public:
@@ -105,6 +111,106 @@ auto ExpectRect(const EditorWorkspaceLogicalRect& actual,
     EXPECT_FLOAT_EQ(actual.y, expected.y);
     EXPECT_FLOAT_EQ(actual.width, expected.width);
     EXPECT_FLOAT_EQ(actual.height, expected.height);
+}
+
+TEST(EditorWorkspaceGeometry, DockedToolStationReservesOnlyMainWorkAreaContent) {
+    const EditorPaneStableKey utilityPane{"test.geometry.tool_station.utility"};
+    auto paneRegistry = MakeGeometryPaneRegistry(
+        utilityPane, {.ideal = {.width = 500.0F, .height = 240.0F},
+                      .usableMinimum = {.width = 240.0F, .height = 160.0F},
+                      .emergencyMinimum = {.width = 180.0F, .height = 120.0F}});
+
+    EditorWorkspaceLayout layout;
+    auto viewportResult = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewportResult.IsOk());
+    const auto viewport = viewportResult.Unwrap();
+    auto utilityResult = layout.nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {utilityPane},
+        .activePane = utilityPane,
+    });
+    ASSERT_TRUE(utilityResult.IsOk());
+    const auto utility = utilityResult.Unwrap();
+    auto rootResult = layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::TopBottom,
+        .first = viewport,
+        .second = utility,
+        .ratio = 0.7F,
+    });
+    ASSERT_TRUE(rootResult.IsOk());
+    layout.primaryRoot = rootResult.Unwrap();
+
+    const SceneWorkspaceAnchors anchors{
+        .viewportLeaf = viewport,
+        .mainWorkAreaRoot = viewport,
+        .bottomStripRoot = utility,
+    };
+    const EditorWorkspaceToolStationState toolStation{
+        .placement =
+            EditorWorkspaceDockedToolStationPlacement{
+                .side = EditorWorkspaceToolStationSide::Left,
+            },
+        .visible = true,
+        .contextDeckExpanded = true,
+    };
+    auto geometryResult = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = anchors,
+        .toolStation = toolStation,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1200.0F, .height = 800.0F},
+        .viewportSizeContract = {.ideal = {.width = 800.0F, .height = 500.0F},
+                                 .usableMinimum = {.width = 400.0F, .height = 320.0F},
+                                 .emergencyMinimum = {.width = 280.0F, .height = 180.0F}},
+        .splitterThickness = 4.0F,
+    });
+
+    ASSERT_TRUE(geometryResult.IsOk()) << geometryResult.GetError().Message();
+    const auto& geometry = geometryResult.Unwrap();
+    ASSERT_TRUE(geometry.scopes.toolStation.has_value());
+    ExpectRect(*geometry.scopes.toolStation,
+               {.x = 0.0F, .y = 0.0F, .width = 320.0F, .height = 557.2F});
+    ExpectRect(geometry.scopes.viewport,
+               {.x = 320.0F, .y = 0.0F, .width = 880.0F, .height = 557.2F});
+    ASSERT_TRUE(geometry.scopes.bottomStrip.has_value());
+    ExpectRect(*geometry.scopes.bottomStrip,
+               {.x = 0.0F, .y = 561.2F, .width = 1200.0F, .height = 238.8F});
+}
+
+TEST(EditorWorkspaceGeometry, RejectsUnknownDockedToolStationSide) {
+    EditorPaneRegistry registry;
+    auto frozen = registry.Freeze();
+    ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
+    auto paneRegistry = std::move(frozen).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewport.IsOk());
+    layout.primaryRoot = viewport.Unwrap();
+    const SceneWorkspaceAnchors anchors{
+        .viewportLeaf = layout.primaryRoot,
+        .mainWorkAreaRoot = layout.primaryRoot,
+    };
+    const EditorWorkspaceToolStationState toolStation{
+        .placement =
+            EditorWorkspaceDockedToolStationPlacement{
+                .side = static_cast<EditorWorkspaceToolStationSide>(255U),
+            },
+        .visible = true,
+    };
+
+    auto geometry = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = anchors,
+        .toolStation = toolStation,
+        .workspaceRect = {.width = 1000.0F, .height = 700.0F},
+        .viewportSizeContract = {.ideal = {.width = 640.0F, .height = 480.0F},
+                                 .usableMinimum = {.width = 320.0F, .height = 240.0F},
+                                 .emergencyMinimum = {.width = 240.0F, .height = 160.0F}},
+        .splitterThickness = 4.0F,
+    });
+
+    EXPECT_TRUE(geometry.IsErr());
 }
 
 TEST(EditorWorkspaceGeometry, SolvesLeftRightSplitExactly) {
@@ -283,6 +389,7 @@ TEST(EditorWorkspaceGeometry, ClampsSplitToUsableMinimum) {
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 600.0F},
         .viewportSizeContract =
             EditorWorkspaceSizeContract{
@@ -347,6 +454,7 @@ TEST(EditorWorkspaceGeometry, UsesEmergencyMinimumForConstrainedWorkspace) {
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 500.0F, .height = 200.0F},
         .viewportSizeContract = viewportSize,
         .splitterThickness = 4.0F,
@@ -356,6 +464,7 @@ TEST(EditorWorkspaceGeometry, UsesEmergencyMinimumForConstrainedWorkspace) {
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 500.0F, .height = 200.0F},
         .viewportSizeContract = viewportSize,
         .splitterThickness = 4.0F,
@@ -415,6 +524,7 @@ TEST(EditorWorkspaceGeometry, PaneGroupUsesLargestTabSizeContract) {
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 600.0F},
         .viewportSizeContract = {.ideal = {.width = 600.0F, .height = 500.0F},
                                  .usableMinimum = {.width = 300.0F, .height = 240.0F},
@@ -490,6 +600,7 @@ TEST(EditorWorkspaceGeometry, AggregatesNestedSplitSizeContracts) {
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 700.0F},
         .viewportSizeContract = {.ideal = {.width = 800.0F, .height = 600.0F},
                                  .usableMinimum = {.width = 200.0F, .height = 200.0F},
@@ -564,6 +675,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSceneWorkspaceScopeRectangles) {
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 10.0F, .y = 20.0F, .width = 1000.0F, .height = 800.0F},
         .viewportSizeContract = paneSizeContract,
         .splitterThickness = 4.0F,
@@ -628,6 +740,7 @@ TEST(EditorWorkspaceGeometry, KeepsCoincidentScopeCorridorsAdjacentAtFullThickne
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 5.0F, .y = 7.0F, .width = 200.0F, .height = 120.0F},
         .viewportSizeContract = sizeContract,
     });
@@ -665,6 +778,7 @@ TEST(EditorWorkspaceGeometry, RejectsWorkspaceThatCannotFitScopeCorridors) {
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 50.0F, .height = 100.0F},
         .viewportSizeContract = sizeContract,
         .sizeTier = EditorWorkspaceSizeTier::EmergencyMinimum,
@@ -940,6 +1054,24 @@ TEST(EditorWorkspaceGeometry, ResolvesSinglePaneDockSplitFromIdealExtent) {
                     .emergencyMinimum = {.width = 240.0F, .height = 160.0F},
                 },
         }},
+        .scopes =
+            {
+                .workspace = {.x = 10.0F, .y = 20.0F, .width = 500.0F, .height = 300.0F},
+                .viewport = {.x = 10.0F, .y = 20.0F, .width = 500.0F, .height = 300.0F},
+                .mainWorkArea = {.x = 10.0F, .y = 20.0F, .width = 500.0F, .height = 300.0F},
+            },
+        .scopeSizeContracts =
+            {
+                .workspace = {.ideal = {.width = 500.0F, .height = 300.0F},
+                              .usableMinimum = {.width = 300.0F, .height = 200.0F},
+                              .emergencyMinimum = {.width = 240.0F, .height = 160.0F}},
+                .viewport = {.ideal = {.width = 500.0F, .height = 300.0F},
+                             .usableMinimum = {.width = 300.0F, .height = 200.0F},
+                             .emergencyMinimum = {.width = 240.0F, .height = 160.0F}},
+                .mainWorkArea = {.ideal = {.width = 500.0F, .height = 300.0F},
+                                 .usableMinimum = {.width = 300.0F, .height = 200.0F},
+                                 .emergencyMinimum = {.width = 240.0F, .height = 160.0F}},
+            },
         .splitterThickness = 4.0F,
     };
     const SceneDockTarget target{SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Right}};
@@ -1059,6 +1191,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSplitPreviewFromCandidateGeometry) {
         .layout = accepted,
         .paneRegistry = paneRegistry,
         .anchors = acceptedAnchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = kWorkspaceRect,
         .viewportSizeContract = viewportSize,
         .splitterThickness = kSplitterThickness,
@@ -1104,6 +1237,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSplitPreviewFromCandidateGeometry) {
         .layout = candidate,
         .paneRegistry = paneRegistry,
         .anchors = candidateAnchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = kWorkspaceRect,
         .viewportSizeContract = viewportSize,
         .splitterThickness = kSplitterThickness,
@@ -1118,6 +1252,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSplitPreviewFromCandidateGeometry) {
         .layout = candidate,
         .paneRegistry = paneRegistry,
         .anchors = candidateAnchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = kWorkspaceRect,
         .viewportSizeContract = viewportSize,
         .splitterThickness = kSplitterThickness,
@@ -1150,6 +1285,7 @@ TEST(EditorWorkspaceGeometry, RejectsUnknownSceneWorkspaceAnchor) {
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 200.0F, .height = 200.0F},
         .viewportSizeContract = {.ideal = {.width = 100.0F, .height = 100.0F},
                                  .usableMinimum = {.width = 50.0F, .height = 50.0F},
@@ -1194,6 +1330,7 @@ TEST(EditorWorkspaceGeometry, RejectsNonViewportSceneWorkspaceAnchor) {
         .layout = layout,
         .paneRegistry = paneRegistry,
         .anchors = anchors,
+        .toolStation = kHiddenToolStation,
         .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 300.0F, .height = 200.0F},
         .viewportSizeContract = sizeContract,
         .splitterThickness = 4.0F,

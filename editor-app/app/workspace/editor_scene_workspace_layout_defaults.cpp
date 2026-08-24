@@ -143,7 +143,7 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenEditorPaneRegistry& paneRegist
     EditorSceneWorkspaceDefaultLayout result{
         .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
         .anchors = {.viewportLeaf = viewport,
-                    .mainWorkAreaRoot = mainWorkArea,
+                    .mainWorkAreaRoot = viewport,
                     .bottomStripRoot = utilityGroup},
     };
     DUCT_TRY(ValidateEditorWorkspaceLayout(result.layout, paneRegistry));
