@@ -226,6 +226,15 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return Result<SceneDockTarget>::Ok(target);
 }
 
+[[nodiscard]] auto FinalizeWorkspaceCommand(EditorWorkspaceAcceptedState& candidate,
+                                            const FrozenEditorPaneRegistry& paneRegistry)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(auto remap, NormalizeEditorWorkspaceLayout(candidate.layout));
+    DUCT_TRY(ValidateEditorWorkspaceLayout(candidate.layout, paneRegistry));
+    DUCT_TRY(RemapAcceptedReferences(candidate, remap));
+    return ValidateEditorWorkspaceAcceptedState(candidate, paneRegistry);
+}
+
 [[nodiscard]] auto SplitPlacement(SceneDockPlacement placement)
     -> Result<EditorWorkspaceSplitPlacement> {
     if (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top) {
@@ -288,6 +297,53 @@ auto EditorWorkspaceSession::Create(EditorWorkspaceAcceptedState accepted,
     DUCT_TRY(ValidateEditorWorkspaceAcceptedState(accepted, paneRegistry));
     return Result<EditorWorkspaceSession>::Ok(
         EditorWorkspaceSession(std::move(accepted), paneRegistry));
+}
+
+auto EditorWorkspaceSession::ActivatePaneTab(const EditorActivatePaneTabIntent& intent)
+    -> Result<void> {
+    if (intent.baseRevision != revision_) {
+        return SessionError<void>("Workspace Pane activation is based on a stale revision");
+    }
+    if (pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
+        return SessionError<void>("Workspace Pane activation requires an idle initialized Session");
+    }
+    EditorWorkspaceAcceptedState candidate = accepted_;
+    DUCT_TRY(ActivateEditorWorkspacePaneTab(candidate.layout, intent.paneGroup, intent.pane));
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    return AcceptCandidate(std::move(candidate));
+}
+
+auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent& intent,
+                                         const EditorWorkspaceGeometry& geometry) -> Result<void> {
+    if (intent.acceptedRevision != revision_ || intent.geometryGeneration == 0) {
+        return SessionError<void>("Workspace split resize is based on stale geometry");
+    }
+    if (pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
+        return SessionError<void>("Workspace split resize requires an idle initialized Session");
+    }
+    DUCT_TRY_ASSIGN(auto ratio, ResolveWorkspaceSplitRatio({
+                                    .layout = accepted_.layout,
+                                    .geometry = geometry,
+                                    .splitNode = intent.splitNode,
+                                    .pointer = intent.pointer,
+                                    .sizeTier = intent.sizeTier,
+                                }));
+    EditorWorkspaceAcceptedState candidate = accepted_;
+    DUCT_TRY(SetEditorWorkspaceSplitRatio(candidate.layout, intent.splitNode, ratio));
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY_ASSIGN(auto resizedGeometry,
+                    SolveWorkspaceGeometry({
+                        .layout = candidate.layout,
+                        .paneRegistry = *paneRegistry_,
+                        .anchors = candidate.anchors,
+                        .toolStation = candidate.toolStation,
+                        .workspaceRect = geometry.scopes.workspace,
+                        .viewportSizeContract = geometry.scopeSizeContracts.viewport,
+                        .splitterThickness = geometry.splitterThickness,
+                        .sizeTier = intent.sizeTier,
+                    }));
+    (void)resizedGeometry;
+    return AcceptCandidate(std::move(candidate));
 }
 
 auto EditorWorkspaceSession::BeginPaneDock(const EditorBeginPaneDockIntent& intent)
@@ -513,12 +569,16 @@ auto EditorWorkspaceSession::CommitPaneDock(const EditorCommitPaneDockIntent& in
         CancelPaneDock();
         return SessionError<void>("Workspace dock commit is stale or has no prepared proposal");
     }
+    return AcceptCandidate(std::move(preparedPaneDock_->candidate));
+}
+
+auto EditorWorkspaceSession::AcceptCandidate(EditorWorkspaceAcceptedState candidate)
+    -> Result<void> {
     if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
         CancelPaneDock();
         return SessionError<void>("Workspace revision cannot advance past its maximum value");
     }
-
-    accepted_ = std::move(preparedPaneDock_->candidate);
+    accepted_ = std::move(candidate);
     ++revision_;
     persistenceDirty_ = true;
     CancelPaneDock();

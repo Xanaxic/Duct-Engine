@@ -151,6 +151,35 @@ struct SessionFixtureState {
     };
 }
 
+[[nodiscard]] auto MakeMultiTabAcceptedState() -> SessionFixtureState {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto inspector = PaneKey("scene.inspector");
+    const auto sourceGroup = AddNode(
+        nodes, EditorWorkspacePaneGroup{.tabs = {hierarchy, inspector}, .activePane = hierarchy});
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = viewport,
+                                         .second = sourceGroup,
+                                         .ratio = 0.72F,
+                                     });
+    return {
+        .accepted =
+            {
+                .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
+                .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = viewport},
+                .toolStation =
+                    {
+                        .placement = EditorWorkspaceDockedToolStationPlacement{},
+                        .visible = false,
+                    },
+            },
+        .viewport = viewport,
+        .sourceGroup = sourceGroup,
+    };
+}
+
 [[nodiscard]] auto MakeFloatingRecoveryAcceptedState() -> SessionFixtureState {
     EditorWorkspaceNodeArena nodes;
     const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
@@ -372,6 +401,74 @@ TEST(EditorWorkspaceSession, PublishesPaneDockLifecycleWithoutDuplicatingSession
 
     session.CancelPaneDock();
     EXPECT_FALSE(session.DockFeedback().IsPaneDockActive());
+}
+
+TEST(EditorWorkspaceSession, ActivatesPaneTabThroughAtomicCommand) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeMultiTabAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+
+    auto activated = session.ActivatePaneTab(
+        {.paneGroup = fixture.sourceGroup, .pane = PaneKey("scene.inspector"), .baseRevision = 0U});
+
+    ASSERT_TRUE(activated.IsOk()) << activated.GetError().Message();
+    const auto& group = std::get<EditorWorkspacePaneGroup>(
+        session.AcceptedState().layout.nodes.Nodes()[fixture.sourceGroup.Value() - 1U].content);
+    EXPECT_EQ(group.activePane, PaneKey("scene.inspector"));
+    EXPECT_EQ(session.Revision(), 1U);
+    EXPECT_TRUE(session.PersistenceDirty());
+}
+
+TEST(EditorWorkspaceSession, ResizesSplitWithinSolvedMinimums) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    const auto splitNode = fixture.accepted.layout.primaryRoot;
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+
+    auto resized = session.ResizeSplit({.splitNode = splitNode,
+                                        .pointer = {.x = 40.0F, .y = 350.0F},
+                                        .acceptedRevision = 0U,
+                                        .geometryGeneration = 3U,
+                                        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum},
+                                       geometry);
+
+    ASSERT_TRUE(resized.IsOk()) << resized.GetError().Message();
+    const auto& split = std::get<EditorWorkspaceBinarySplit>(
+        session.AcceptedState().layout.nodes.Nodes()[splitNode.Value() - 1U].content);
+    EXPECT_FLOAT_EQ(split.ratio, 320.0F / 996.0F);
+    EXPECT_EQ(session.Revision(), 1U);
+    EXPECT_TRUE(session.PersistenceDirty());
+}
+
+TEST(EditorWorkspaceSession, RejectsStaleSplitResizeAndPreservesAcceptedState) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    const auto splitNode = fixture.accepted.layout.primaryRoot;
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+    const auto ratioBefore =
+        std::get<EditorWorkspaceBinarySplit>(
+            session.AcceptedState().layout.nodes.Nodes()[splitNode.Value() - 1U].content)
+            .ratio;
+
+    auto resized = session.ResizeSplit({.splitNode = splitNode,
+                                        .pointer = {.x = 500.0F, .y = 350.0F},
+                                        .acceptedRevision = 1U,
+                                        .geometryGeneration = 3U},
+                                       geometry);
+
+    EXPECT_TRUE(resized.IsErr());
+    const auto ratioAfter =
+        std::get<EditorWorkspaceBinarySplit>(
+            session.AcceptedState().layout.nodes.Nodes()[splitNode.Value() - 1U].content)
+            .ratio;
+    EXPECT_FLOAT_EQ(ratioAfter, ratioBefore);
+    EXPECT_EQ(session.Revision(), 0U);
+    EXPECT_FALSE(session.PersistenceDirty());
 }
 
 TEST(EditorWorkspaceSession, KeepsActiveScopeInsideLogicalHysteresis) {

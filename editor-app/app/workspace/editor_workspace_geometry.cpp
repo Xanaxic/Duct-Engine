@@ -1139,6 +1139,53 @@ auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
     return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok(std::move(resolvedTargets));
 }
 
+auto ResolveWorkspaceSplitRatio(const EditorWorkspaceSplitRatioRequest& request) -> Result<float> {
+    if (!std::isfinite(request.pointer.x) || !std::isfinite(request.pointer.y) ||
+        !std::isfinite(request.geometry.splitterThickness) ||
+        request.geometry.splitterThickness <= 0.0F || !SizeTierIsValid(request.sizeTier)) {
+        return InvalidGeometry<float>(
+            "Workspace split resize requires a finite pointer, positive splitter, and valid size "
+            "tier");
+    }
+    DUCT_TRY_ASSIGN(auto node, ResolveNode(request.splitNode, request.layout.nodes.Nodes()));
+    const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.get().content);
+    if (split == nullptr) {
+        return InvalidGeometry<float>("Workspace split resize target must identify a binary split");
+    }
+    DUCT_TRY_ASSIGN(auto nodeGeometry,
+                    ResolveNodeGeometry(request.geometry.tree.nodes, request.splitNode));
+    DUCT_TRY_ASSIGN(auto firstContract, ResolveNodeSizeContract(request.geometry, split->first));
+    DUCT_TRY_ASSIGN(auto secondContract, ResolveNodeSizeContract(request.geometry, split->second));
+
+    const bool isLeftRight = split->axis == EditorWorkspaceSplitAxis::LeftRight;
+    if (!isLeftRight && split->axis != EditorWorkspaceSplitAxis::TopBottom) {
+        return InvalidGeometry<float>("Workspace split resize axis is invalid");
+    }
+    const auto& rect = nodeGeometry.get().rect;
+    const float axisLength = isLeftRight ? rect.width : rect.height;
+    const float availableLength = axisLength - request.geometry.splitterThickness;
+    const auto& firstMinimum = MinimumExtent(firstContract.get(), request.sizeTier);
+    const auto& secondMinimum = MinimumExtent(secondContract.get(), request.sizeTier);
+    const float firstAxisMinimum = isLeftRight ? firstMinimum.width : firstMinimum.height;
+    const float secondAxisMinimum = isLeftRight ? secondMinimum.width : secondMinimum.height;
+    if (!RectHasPositiveSize(rect) || !std::isfinite(availableLength) || availableLength <= 0.0F ||
+        availableLength < firstAxisMinimum + secondAxisMinimum) {
+        return InvalidGeometry<float>("Workspace split resize cannot satisfy both child minimums");
+    }
+
+    const float pointerAxis = isLeftRight ? request.pointer.x : request.pointer.y;
+    const float rectOrigin = isLeftRight ? rect.x : rect.y;
+    const float requestedFirstLength =
+        pointerAxis - rectOrigin - request.geometry.splitterThickness * 0.5F;
+    const float firstLength =
+        std::clamp(requestedFirstLength, firstAxisMinimum, availableLength - secondAxisMinimum);
+    const float ratio = firstLength / availableLength;
+    if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
+        return InvalidGeometry<float>("Workspace split resize produced an invalid ratio");
+    }
+    return Result<float>::Ok(ratio);
+}
+
 auto ResolveWorkspaceDockSplit(const EditorWorkspaceDockSplitRequest& request)
     -> Result<EditorWorkspaceDockSplit> {
     if (!std::isfinite(request.geometry.splitterThickness) ||

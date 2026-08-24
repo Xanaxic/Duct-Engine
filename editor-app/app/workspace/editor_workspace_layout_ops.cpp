@@ -642,6 +642,25 @@ auto MergeEditorWorkspacePaneGroups(EditorWorkspaceLayout& layout,
     return Result<void>::Ok();
 }
 
+auto SetEditorWorkspaceSplitRatio(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId splitNode,
+                                  float ratio) -> Result<void> {
+    if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
+        return InvalidLayoutOperation<void>(
+            "Workspace split ratio must be finite and strictly between zero and one");
+    }
+    auto node = layout.nodes.ResolveNode(splitNode);
+    if (node.IsErr()) {
+        return Result<void>::Err(std::move(node).TakeError());
+    }
+    auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.Unwrap().get().content);
+    if (split == nullptr) {
+        return InvalidLayoutOperation<void>(
+            "Workspace split ratio target must identify a binary split");
+    }
+    split->ratio = ratio;
+    return Result<void>::Ok();
+}
+
 auto SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
                                  const EditorPaneStableKey& pane, EditorWorkspaceNodeId targetNode,
                                  EditorWorkspaceSplitAxis axis,

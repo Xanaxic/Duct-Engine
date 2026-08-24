@@ -48,6 +48,9 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto Revision() const noexcept -> std::uint64_t { return revision_; }
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool { return persistenceDirty_; }
 
+    [[nodiscard]] auto ActivatePaneTab(const EditorActivatePaneTabIntent& intent) -> Result<void>;
+    [[nodiscard]] auto ResizeSplit(const EditorResizeWorkspaceSplitIntent& intent,
+                                   const EditorWorkspaceGeometry& geometry) -> Result<void>;
     [[nodiscard]] auto BeginPaneDock(const EditorBeginPaneDockIntent& intent) -> Result<void>;
     [[nodiscard]] auto UpdatePaneDock(const EditorUpdatePaneDockIntent& intent,
                                       const EditorWorkspaceGeometry& geometry) -> Result<void>;
@@ -77,6 +80,7 @@ class EditorWorkspaceSession final {
     PreparePaneDock(const SceneDockTarget& target, const EditorWorkspaceGeometry& geometry,
                     EditorWorkspaceSizeTier sizeTier, std::uint64_t geometryGeneration) const
         -> Result<PreparedPaneDock>;
+    [[nodiscard]] auto AcceptCandidate(EditorWorkspaceAcceptedState candidate) -> Result<void>;
     void ClearDockFeedback() noexcept;
 
     const FrozenEditorPaneRegistry* paneRegistry_ = nullptr;

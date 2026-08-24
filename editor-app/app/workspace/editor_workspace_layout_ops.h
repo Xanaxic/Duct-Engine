@@ -51,6 +51,10 @@ struct EditorWorkspacePaneTabSplit {
                                                   EditorWorkspaceNodeId destinationGroup,
                                                   std::size_t destinationIndex) -> Result<void>;
 
+[[nodiscard]] auto SetEditorWorkspaceSplitRatio(EditorWorkspaceLayout& layout,
+                                                EditorWorkspaceNodeId splitNode, float ratio)
+    -> Result<void>;
+
 [[nodiscard]] auto
 SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
                             const EditorPaneStableKey& pane, EditorWorkspaceNodeId targetNode,

@@ -1460,4 +1460,15 @@ TEST(EditorWorkspacePaneTabSplit, RejectsPrimaryRootSourceGroupSplitAgainstItsel
     EXPECT_EQ(CaptureLayout(layout), before);
 }
 
+TEST(EditorWorkspaceSplitRatio, UpdatesOnlyTheRequestedBinarySplit) {
+    auto fixture = MakeWorkspaceFixture();
+    const auto splitNode = fixture.layout.primaryRoot;
+
+    auto result = SetEditorWorkspaceSplitRatio(fixture.layout, splitNode, 0.625F);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_FLOAT_EQ(BinarySplit(fixture.layout, splitNode).ratio, 0.625F);
+    EXPECT_EQ(PaneGroup(fixture.layout, fixture.paneGroup).activePane, PaneKey("scene.inspector"));
+}
+
 } // namespace

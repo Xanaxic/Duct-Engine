@@ -275,6 +275,97 @@ TEST(EditorWorkspaceGeometry, SolvesLeftRightSplitExactly) {
     EXPECT_FLOAT_EQ(paneGroupGeometry->rect.height, 600.0F);
 }
 
+TEST(EditorWorkspaceGeometry, ResolvesSplitterDragWithinChildMinimums) {
+    EditorWorkspaceLayout layout;
+    const auto viewport = std::move(layout.nodes.AddNode(EditorWorkspaceViewportLeaf{})).Unwrap();
+    const auto paneGroup = std::move(layout.nodes.AddNode(EditorWorkspacePaneGroup{
+                                         .tabs = {EditorPaneStableKey{"test.geometry.resize"}},
+                                         .activePane = EditorPaneStableKey{"test.geometry.resize"},
+                                     }))
+                               .Unwrap();
+    const auto splitNode = std::move(layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = viewport,
+                                         .second = paneGroup,
+                                         .ratio = 0.5F,
+                                     }))
+                               .Unwrap();
+    layout.primaryRoot = splitNode;
+    const EditorWorkspaceGeometry geometry{
+        .tree = {.nodes = {{.nodeId = splitNode,
+                            .rect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 600.0F}}}},
+        .nodeSizeContracts =
+            {
+                {.nodeId = viewport,
+                 .contract = {.ideal = {.width = 640.0F, .height = 480.0F},
+                              .usableMinimum = {.width = 200.0F, .height = 200.0F},
+                              .emergencyMinimum = {.width = 100.0F, .height = 100.0F}}},
+                {.nodeId = paneGroup,
+                 .contract = {.ideal = {.width = 400.0F, .height = 300.0F},
+                              .usableMinimum = {.width = 300.0F, .height = 200.0F},
+                              .emergencyMinimum = {.width = 150.0F, .height = 100.0F}}},
+            },
+        .splitterThickness = 4.0F,
+    };
+
+    auto ratio = ResolveWorkspaceSplitRatio({
+        .layout = layout,
+        .geometry = geometry,
+        .splitNode = splitNode,
+        .pointer = {.x = 900.0F, .y = 300.0F},
+        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+    });
+
+    ASSERT_TRUE(ratio.IsOk()) << ratio.GetError().Message();
+    EXPECT_FLOAT_EQ(ratio.Unwrap(), 696.0F / 996.0F);
+}
+
+TEST(EditorWorkspaceGeometry, ResolvesTopBottomSplitterDragWithinChildMinimums) {
+    EditorWorkspaceLayout layout;
+    const auto viewport = std::move(layout.nodes.AddNode(EditorWorkspaceViewportLeaf{})).Unwrap();
+    const auto paneGroup =
+        std::move(layout.nodes.AddNode(EditorWorkspacePaneGroup{
+                      .tabs = {EditorPaneStableKey{"test.geometry.vertical_resize"}},
+                      .activePane = EditorPaneStableKey{"test.geometry.vertical_resize"},
+                  }))
+            .Unwrap();
+    const auto splitNode = std::move(layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                         .first = viewport,
+                                         .second = paneGroup,
+                                         .ratio = 0.5F,
+                                     }))
+                               .Unwrap();
+    layout.primaryRoot = splitNode;
+    const EditorWorkspaceGeometry geometry{
+        .tree = {.nodes = {{.nodeId = splitNode,
+                            .rect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 800.0F}}}},
+        .nodeSizeContracts =
+            {
+                {.nodeId = viewport,
+                 .contract = {.ideal = {.width = 640.0F, .height = 480.0F},
+                              .usableMinimum = {.width = 200.0F, .height = 250.0F},
+                              .emergencyMinimum = {.width = 100.0F, .height = 125.0F}}},
+                {.nodeId = paneGroup,
+                 .contract = {.ideal = {.width = 400.0F, .height = 360.0F},
+                              .usableMinimum = {.width = 200.0F, .height = 300.0F},
+                              .emergencyMinimum = {.width = 100.0F, .height = 150.0F}}},
+            },
+        .splitterThickness = 4.0F,
+    };
+
+    auto ratio = ResolveWorkspaceSplitRatio({
+        .layout = layout,
+        .geometry = geometry,
+        .splitNode = splitNode,
+        .pointer = {.x = 500.0F, .y = 100.0F},
+        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+    });
+
+    ASSERT_TRUE(ratio.IsOk()) << ratio.GetError().Message();
+    EXPECT_FLOAT_EQ(ratio.Unwrap(), 250.0F / 796.0F);
+}
+
 TEST(EditorWorkspaceGeometry, SolvesNestedTopBottomSplitExactly) {
     EditorWorkspaceLayout layout;
 

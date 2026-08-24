@@ -91,6 +91,14 @@ struct EditorWorkspaceDockTargetGeometry {
     EditorWorkspaceLogicalRect hitRect;
 };
 
+struct EditorWorkspaceSplitRatioRequest {
+    const EditorWorkspaceLayout& layout;
+    const EditorWorkspaceGeometry& geometry;
+    EditorWorkspaceNodeId splitNode;
+    EditorWorkspaceLogicalPoint pointer;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
 struct EditorWorkspaceDockSplitRequest {
     const EditorWorkspaceLayout& layout;
     const FrozenEditorPaneRegistry& paneRegistry;
@@ -118,6 +126,9 @@ SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceN
 ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
                             std::span<const SceneDockTarget> policyApprovedTargets)
     -> Result<std::vector<EditorWorkspaceDockTargetGeometry>>;
+
+[[nodiscard]] auto ResolveWorkspaceSplitRatio(const EditorWorkspaceSplitRatioRequest& request)
+    -> Result<float>;
 
 [[nodiscard]] auto ResolveWorkspaceDockSplit(const EditorWorkspaceDockSplitRequest& request)
     -> Result<EditorWorkspaceDockSplit>;

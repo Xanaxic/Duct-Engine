@@ -248,12 +248,20 @@ Gate：每个事务步骤的失败注入都证明完整 Accepted state 与 revis
 
 目标：使用 DGUI primitives 表达产品树，不使用 DGUI native Dock topology。
 
+状态：纯核心与自动 Gate 已完成；Composer 已能表达 Tab 激活、单 Pane Dock、二叉产品树 splitter
+resize、target 和 preview，但正式 Editor 仍保持原路径。产品接线与人工交互验收只在 EW-R6 的一次性
+Cutover 中进行。
+
 工作：
 
-1. Composer 绘制单/多 Tab strip、active state、splitter、target、preview。
+1. Composer 绘制单/多 Tab strip、active state、二叉产品树 splitter、target 和 preview。
 2. Provider 只获得自己的 content rect 和 pane context。
-3. 拖 Tab、Group、splitter 和 Tool Station grip 只产生 typed intent。
-4. ProductSurface 每帧只 snapshot、compose、收集 intent、交 Session。
+3. Tab 激活、单 Pane Dock 和二叉产品树 splitter resize 只产生 typed intent；Session 通过同一原子事务
+   边界执行命令或 Dock proposal。Group Drag 与 Tool Station 重新停靠需要各自完整产品合同，留在
+   EW-R7，不在本阶段伪造。
+4. 本阶段冻结 `ComposeEditorWorkspaceFrame` 的 snapshot / geometry / feedback 输入与 typed intent 输出
+   合同；正式 `EditorProductSurface` 每帧 snapshot、compose、收集 intent 并交 Session 的唯一接线，
+   只在 EW-R6 的一次性 Cutover 中启用，不建立并行产品路径。
 
 Gate：focused UI tests 验证 hit target/intent；代码边界检查证明正式 composer 没有 DockNode、DockBuilder、
 DguiDockRuntime 或 topology capture。

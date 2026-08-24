@@ -101,10 +101,11 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 - 当前页面没有正式 Workspace owner 时，`Window` popup 只显示一行 disabled 的
   `Workspace Unavailable`；不得继续投影 Scene pane，也不得提交 pane 或 layout intent。
 
-## Workspace 外层 Splitter
+## Workspace 产品 Splitter
 
-Scene Workspace 的 Panels 与 Utilities 外层 splitter 由产品 Workspace Shell 拥有，不是
-DGUI dock tree 内部 splitter。它只调整 region 外层 remembered extent，不改变 region topology。
+Workspace splitter 分为外层 Shell splitter 与二叉产品树 splitter。两者共享同一套视觉和指针
+反馈，但修改不同的产品状态：Panels / Utilities 外层 splitter 调整 Shell remembered extent；二叉
+产品树 splitter 调整对应 `BinarySplit` 的比例。两者都不依赖 DGUI native dock tree。
 
 ### 视觉合同
 
@@ -112,8 +113,8 @@ DGUI dock tree 内部 splitter。它只调整 region 外层 remembered extent，
   Workspace 的 `SurfaceCanvas` backdrop；
 - pointer hover 时只在命中区域中心绘制 `1` logical px 的 `BorderStrong` 中性灰线；
 - pointer 按下并持续拖动时，中心线使用 `Accent`，宽度增加为 `2` logical px；
-- Panels splitter 为垂直线，使用 East-West resize cursor；Utilities splitter 为水平线，使用
-  North-South resize cursor；
+- Left-Right split 的 splitter 为垂直线，使用 East-West resize cursor；Top-Bottom split 的 splitter
+  为水平线，使用 North-South resize cursor；
 - 命中区域、反馈线宽与所有坐标随用户 UI Scale 等比缩放；不得为了扩大命中范围侵入相邻 Pane；
 - 不改变 Pane 背景、边框、tab、tag、dock target 或 native dock splitter 视觉。
 
@@ -122,10 +123,11 @@ DGUI dock tree 内部 splitter。它只调整 region 外层 remembered extent，
 - hover 只改变临时 presentation 和 cursor，不提交产品状态；
 - pointer press 捕获对应 splitter，drag 期间即使 pointer 离开命中区域也保持 active 橙色反馈和
   resize cursor；
-- pointer release 结束 capture；remembered extent 仍通过当前 finalized Workspace Shell 状态提交；
-- Panels splitter 的用户拖动宽度实时停在 `120` logical px，按住时即停止，不在 release 后回弹；该交互
-  floor 随 UI Scale 等比换算为物理像素。窗口被动缩放不是用户 splitter drag，可以临时把 region 压到
-  floor 以下且不得报错；
+- pointer release 结束 capture；外层 splitter 通过当前 finalized Workspace Shell 状态提交 remembered
+  extent，二叉产品树 splitter 只返回 typed resize intent 并由 `EditorWorkspaceSession` 原子提交比例；
+- Panels 外层 splitter 的用户拖动宽度实时停在 `120` logical px，按住时即停止，不在 release 后回弹；
+  二叉产品树 splitter 不使用该固定 floor，其拖动范围由 Geometry 根据两个子树的当前 size contract、
+  splitter 厚度和可用矩形求解。窗口被动缩放可以临时把产品区域压到用户拖动下限以下且不得报错；
 - splitter 不 materialize、产品 interaction disabled 或 region 无面积时，不绘制反馈也不请求 cursor。
 
 ## Tab Group Drag 入口

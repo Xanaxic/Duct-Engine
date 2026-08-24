@@ -39,6 +39,11 @@ enum class EditorWorkspaceSplitPlacement : std::uint8_t {
     After,
 };
 
+struct EditorWorkspaceLogicalPoint {
+    float x = 0.0F;
+    float y = 0.0F;
+};
+
 struct EditorWorkspaceLogicalRect {
     float x = 0.0F;
     float y = 0.0F;
@@ -108,6 +113,9 @@ class EditorWorkspaceNodeArena final {
                                                EditorWorkspaceNodeId sourceGroup,
                                                EditorWorkspaceNodeId destinationGroup,
                                                std::size_t destinationIndex) -> Result<void>;
+    friend auto SetEditorWorkspaceSplitRatio(EditorWorkspaceLayout& layout,
+                                             EditorWorkspaceNodeId splitNode, float ratio)
+        -> Result<void>;
     friend auto
     SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
                                 const EditorPaneStableKey& pane, EditorWorkspaceNodeId targetNode,

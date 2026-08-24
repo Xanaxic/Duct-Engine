@@ -32,6 +32,8 @@ constexpr float kDockTargetInnerInset = 7.0F;
 constexpr float kDockTargetDirectionInset = 8.0F;
 constexpr float kDockTargetDirectionThickness = 5.0F;
 constexpr float kDockTargetShadowOffset = 2.0F;
+constexpr float kSplitterHoverThickness = 1.0F;
+constexpr float kSplitterActiveThickness = 2.0F;
 
 template <typename T> [[nodiscard]] auto CompositionError(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
@@ -255,9 +257,10 @@ struct DockFeedbackStyle {
                         context.canvas.BeginClipScope(
                             {.min = {.x = tabX, .y = stripRect.y},
                              .max = {.x = nextTabX, .y = stripRect.y + stripRect.height}}));
+        const bool canInteract = context.desc.interactionEnabled &&
+                                 availability.state == EditorSurfaceAvailabilityState::Ready;
         const bool canBeginDock =
-            context.desc.interactionEnabled && active &&
-            availability.state == EditorSurfaceAvailabilityState::Ready &&
+            canInteract && active &&
             HasCapability(descriptor.capabilities, EditorPaneCapabilities::Tab);
         DUCT_TRY_ASSIGN(
             auto tab,
@@ -272,9 +275,16 @@ struct DockFeedbackStyle {
                  .icon = descriptor.icon,
                  .selected = active,
                  .disabled = availability.state == EditorSurfaceAvailabilityState::Unavailable,
-                 .interactionEnabled = canBeginDock,
+                 .interactionEnabled = canInteract,
                  .scale = context.desc.uiScale}));
-        if (canBeginDock && context.input.primaryPointerPressed && tab.interaction.active) {
+        if (!active && canInteract && context.input.primaryPointerPressed &&
+            tab.interaction.active) {
+            context.result.intents.emplace_back(EditorActivatePaneTabIntent{
+                .paneGroup = nodeId,
+                .pane = pane,
+                .baseRevision = context.desc.revision,
+            });
+        } else if (canBeginDock && context.input.primaryPointerPressed && tab.interaction.active) {
             context.result.intents.emplace_back(EditorBeginPaneDockIntent{
                 .pane = pane,
                 .sourcePaneGroup = nodeId,
@@ -320,12 +330,66 @@ struct DockFeedbackStyle {
 }
 
 [[nodiscard]] auto DrawSplitters(const CompositionContext& context) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto hoverColor,
+                    ResolveColor(context.theme, ui_theme::UiColorRole::BorderStrong));
+    DUCT_TRY_ASSIGN(auto activeColor, ResolveColor(context.theme, ui_theme::UiColorRole::Accent));
     for (const auto& splitter : context.desc.geometry.tree.splitters) {
         if (!IsFiniteNonEmptyRect(splitter.rect)) {
             return CompositionError<void>("Workspace splitter geometry is invalid");
         }
+        const auto* node = FindNode(context.desc.acceptedState.layout, splitter.splitNodeId);
+        const auto* split =
+            node == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+        if (split == nullptr) {
+            return CompositionError<void>(
+                "Workspace splitter geometry must identify a binary split");
+        }
         const auto rect = ToDguiRect(splitter.rect);
         DUCT_TRY(context.canvas.AddRectFilled(rect.min, rect.max, context.workspaceBackdrop));
+        const std::string splitterId =
+            "editor.workspace.splitter." + std::to_string(splitter.splitNodeId.Value());
+        DUCT_TRY_ASSIGN(auto interaction,
+                        context.canvas.HitTarget({.id = {.value = splitterId},
+                                                  .rect = rect,
+                                                  .disabled = !context.desc.interactionEnabled}));
+        if (interaction.hovered || interaction.active) {
+            const bool isLeftRight = split->axis == EditorWorkspaceSplitAxis::LeftRight;
+            if (!isLeftRight && split->axis != EditorWorkspaceSplitAxis::TopBottom) {
+                return CompositionError<void>("Workspace splitter axis is invalid");
+            }
+            const auto cursorShape = isLeftRight ? dgui::DguiPointerCursorShape::ResizeEastWest
+                                                 : dgui::DguiPointerCursorShape::ResizeNorthSouth;
+            DUCT_TRY(dgui::SetPointerCursorShape(context.desc.frame.Context(), cursorShape));
+            const float thickness =
+                (interaction.active ? kSplitterActiveThickness : kSplitterHoverThickness) *
+                context.desc.uiScale;
+            const dgui::DguiVec2 center{.x = (rect.min.x + rect.max.x) * 0.5F,
+                                        .y = (rect.min.y + rect.max.y) * 0.5F};
+            dgui::DguiRect line;
+            if (isLeftRight) {
+                line = {
+                    .min = {.x = center.x - thickness * 0.5F, .y = rect.min.y},
+                    .max = {.x = center.x + thickness * 0.5F, .y = rect.max.y},
+                };
+            } else {
+                line = {
+                    .min = {.x = rect.min.x, .y = center.y - thickness * 0.5F},
+                    .max = {.x = rect.max.x, .y = center.y + thickness * 0.5F},
+                };
+            }
+            DUCT_TRY(context.canvas.AddRectFilled(line.min, line.max,
+                                                  interaction.active ? activeColor : hoverColor));
+        }
+        if (interaction.active && context.input.primaryPointerDown) {
+            context.result.intents.emplace_back(EditorResizeWorkspaceSplitIntent{
+                .splitNode = splitter.splitNodeId,
+                .pointer = {.x = context.input.pointerPosition.x,
+                            .y = context.input.pointerPosition.y},
+                .acceptedRevision = context.desc.revision,
+                .geometryGeneration = context.desc.geometryGeneration,
+                .sizeTier = context.desc.sizeTier,
+            });
+        }
     }
     return Result<void>::Ok();
 }

@@ -10,11 +10,6 @@
 
 namespace duct::editor {
 
-struct EditorWorkspaceLogicalPoint {
-    float x = 0.0F;
-    float y = 0.0F;
-};
-
 struct EditorWorkspacePaneLeafDockScope {
     EditorWorkspaceNodeId paneGroup;
 
@@ -41,6 +36,20 @@ using EditorWorkspaceDockScope =
     std::variant<EditorWorkspacePaneLeafDockScope, EditorWorkspaceViewportDockScope,
                  EditorWorkspaceMainWorkAreaDockScope, EditorWorkspaceRootDockScope>;
 
+struct EditorActivatePaneTabIntent {
+    EditorWorkspaceNodeId paneGroup;
+    EditorPaneStableKey pane;
+    std::uint64_t baseRevision = 0;
+};
+
+struct EditorResizeWorkspaceSplitIntent {
+    EditorWorkspaceNodeId splitNode;
+    EditorWorkspaceLogicalPoint pointer;
+    std::uint64_t acceptedRevision = 0;
+    std::uint64_t geometryGeneration = 0;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
 struct EditorBeginPaneDockIntent {
     EditorPaneStableKey pane;
     EditorWorkspaceNodeId sourcePaneGroup;
@@ -62,7 +71,9 @@ struct EditorCommitPaneDockIntent {
 
 struct EditorCancelPaneDockIntent {};
 
-using EditorWorkspaceIntent = std::variant<EditorBeginPaneDockIntent, EditorUpdatePaneDockIntent,
-                                           EditorCommitPaneDockIntent, EditorCancelPaneDockIntent>;
+using EditorWorkspaceIntent =
+    std::variant<EditorActivatePaneTabIntent, EditorResizeWorkspaceSplitIntent,
+                 EditorBeginPaneDockIntent, EditorUpdatePaneDockIntent, EditorCommitPaneDockIntent,
+                 EditorCancelPaneDockIntent>;
 
 } // namespace duct::editor
