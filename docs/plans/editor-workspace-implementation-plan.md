@@ -1,6 +1,6 @@
 # Editor Workspace 实施手册
 
-> 状态：**默认产品路径、自动总 Gate 和人工视觉 Gate 已完成；产品交互补齐进入 EW-R7**。
+> 状态：**默认产品路径已切换；EW-R7 从提交 `0d194418` 的干净基线重新设计，交互实现尚未开始**。
 >
 > 最高裁决：
 > [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)，
@@ -271,9 +271,9 @@ DguiDockRuntime 或 topology capture。
 
 目标：默认 Editor 只剩新路径，旧实现当批消失。
 
-状态：Cutover 已在工作树中进入默认产品路径：Workbench、ProductSurface、Window 菜单与 persistence
-已共同切换，旧 owner、旧测试和 CMake 条目已删除。当前不创建提交，先完成自动总 Gate，再由用户在正式
-Editor 完成人工交互验收；人工通过后才创建唯一 Cutover commit。
+状态：Cutover 已进入提交历史：Workbench、ProductSurface、Window 菜单与 persistence 已共同切换，
+旧 owner、旧测试和 CMake 条目已删除。提交 `0d194418` 是本轮交互重设计的代码基线；其自动证据不能
+替代后续逐阶段人工交互验收。
 
 #### R6-A0 当前仓库事实
 
@@ -358,8 +358,8 @@ topology。`EditorProductSurface` 只接收 Registry / Session 引用，不拥�
    默认 Pane 恢复默认可见性，非默认启动 Pane 保持 hidden；确认 modal 的 Reset 成功后才提交。Reset 不
    复用 Close/Show recovery，也不分步骤改树。
 6. R6 不实现 Group Drag、Tab reorder/merge、Bottom Strip collapse、Tool Station redock 或 native
-   floating；这些仍属于 R7 / M4。Window 菜单、Tab 激活、splitter resize 与已实现的单 Pane Dock 必须
-   在 Cutover 后走同一个 Session。
+   floating；普通 Pane 交互属于 R7，Tool Station redock 和 native floating 继续延后。Window 菜单、
+   Tab 激活、splitter resize 与已实现的单 Pane Dock 必须在 Cutover 后走同一个 Session。
 
 #### R6-A0 Editor Workspace 持久化合同
 
@@ -421,21 +421,186 @@ Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用
 
 ### EW-R7：产品交互补齐
 
-目标：在唯一架构上补完已批准 PRD，不加第二套模型。
+目标：在唯一架构上补完已批准的主窗口 Dock 行为。每次只交付一个用户可以独立判断的可见能力，
+自动 Gate 通过后必须停下等待人工验收；用户没有明确说“通过”，不得提交该阶段，也不得开始下一阶段。
 
-顺序：
+#### 当前仓库事实
 
-1. 只消费 R3 Geometry 与 R4 Interaction 的正式 Immediate Dock View：绘制单一 active scope、合法
-   drop targets 和 exact preview，不在 DGUI 重算走廊、计时、滞回、Policy 或 Candidate；
-2. typed Tab insertion、Tab merge/reorder、group drag 与完整浮动树停靠；
-3. Bottom Strip 收起/展开与逐 Pane 恢复；
-4. Tool Station 左右 dock、Context Deck 和 floating product state；
-5. 键盘、取消、focus、resize/DPI 边界；
-6. 单 Pane “移回默认位置”。
+- 基线：`codex/editor-ui-preview`，提交 `0d194418`；重设计开始前工作树已清理。
+- `DuctPaneTabStrip` 只返回 `heldTabIndex`，没有稳定 press/release、Ghost、占位或插入槽合同。
+- Composer 在 active Tab pointer press 当帧直接产生 `EditorBeginPaneDockIntent`；inactive Tab 同一手势只激活，
+  不能直接拖动。
+- Session 只有 Pane/Viewport/main-work-area/Workspace 四种 scope；Bottom Strip 的 `[V + R]` 无法表达。
+- Tab 合并固定使用目标 Group 末尾索引；底层 move/transfer/merge operation 已存在，但产品 intent 没有
+  精确 destination index。
+- PreparedProposal 和 feedback 只暴露移动 Pane 的单个 `previewRect`，无法表达三等分重排、全部 splitter
+  或 Tab 插入槽。
+- Reset confirmation 的 native popup 第一帧可能返回空 Window geometry，随后被严格 Structured Modal
+  合同拒绝并中断产品帧。
 
-每个可见小批必须进入正式 Editor，由用户人工验收后再继续。纯 Geometry / Session 批次只做自动 Gate；
-第一次接入可见 candidate scope feedback、Dock Target 与 Preview 时，必须明确停下并提醒用户介入交互
-与视觉验收，不得自动继续后续可见批次。
+因此 R7 不是继续扩大现有单 Pane Dock，而是按下面顺序替换其交互合同。保留 BinarySplit、Registry、
+Workbench、Session 唯一 owner、Policy、Geometry 和 persistence 边界。
+
+#### R7 执行协议
+
+1. 每阶段开始前重新核对本计划、产品逻辑合同和架构 SVG；冲突时以 SVG 和最新产品裁决为准。
+2. 每阶段只修改该阶段列出的产品路径、测试和必要文档，不顺手实现后续能力。
+3. 实现完成后先运行 focused tests、`duct_editor` build 和 `git diff --check`，再启动正式 Editor。
+4. 向用户提供该阶段的固定手测清单并停下。不得用自动测试代替人工交互结论。
+5. 用户明确通过后，只提交该阶段文件；提交完成后才能讨论下一阶段。
+6. 用户判定失败时，只修当前阶段或整体撤回当前阶段，不跨阶段打补丁。
+7. 生产代码、测试、注释和诊断只使用领域命名，不出现 R7、阶段号、批次号、`V1/V2`、`New/Old`、
+   `Legacy/Compat` 或被拒方案的否定式命名。
+
+#### 阶段文件边界
+
+| 可见阶段 | 主要产品文件 | 主要自动 Gate |
+|---|---|---|
+| Reset Layout | `editor_product_surface.cpp`、既有 modal/DGUI popup owner | `duct_test_editor_widgets`、`duct_test_editor_workspace_product_path`、`duct_test_editor_workspace_session` |
+| Tab drag/reorder | `duct_pane_tab_strip.*`、`editor_workspace_intent.h`、`editor_workspace_composition.*`、`editor_workspace_feedback.h`、`editor_workspace_session.*` | `duct_test_editor_widgets`、`duct_test_editor_workspace_composition`、`duct_test_editor_workspace_session`、`duct_test_editor_workspace_product_path` |
+| Local Split | `editor_workspace_layout_ops.*`、`editor_scene_workspace_policy.*`、`editor_workspace_geometry.*`、`editor_workspace_session.*`、`editor_workspace_composition.*` | `duct_test_editor_workspace_layout_ops`、`duct_test_editor_scene_workspace_policy`、`duct_test_editor_workspace_geometry`、`duct_test_editor_workspace_session`、`duct_test_editor_workspace_product_path` |
+| Tab merge | `duct_pane_tab_strip.*`、`editor_workspace_intent.h`、`editor_workspace_session.*`、`editor_workspace_composition.*` | `duct_test_editor_workspace_layout_ops`、`duct_test_editor_workspace_session`、`duct_test_editor_workspace_composition`、`duct_test_editor_workspace_product_path` |
+| Bottom span | `editor_scene_workspace_state.h`、`editor_workspace_accepted_state.*`、`editor_scene_workspace_layout_defaults.*`、`editor_scene_workspace_policy.*`、`editor_workspace_geometry.*`、`editor_workspace_session.*`、`editor_workspace_codec.*` | state、accepted-state、defaults、policy、geometry、session、codec 与 product-path 对应 focused targets |
+| Group Drag | 已通过的 Tab drag/target/preview 文件，加 `duct_pane_tab_strip.*` 的 Group 入口 | widgets、layout-ops、session、composition、product-path focused targets |
+| Bottom collapse | Accepted state、Policy、Geometry、Session、Codec 与 Bottom Strip 产品绘制 owner | accepted-state、policy、geometry、session、codec、product-path focused targets |
+| Default return | Session、默认布局 builder、Window/Pane command 接线、Codec | defaults、session、codec、product-path focused targets |
+
+表中未列出的文件默认不动。实现时若必须越界，先停下说明真实依赖，不得把范围扩大藏在阶段提交里。
+
+#### Reset Layout 恢复能力
+
+**用户获得什么**：Window 菜单中的 Reset 和 Cancel 可以重复使用；Reset 只恢复 Workspace 排版，失败
+不会中断 Editor 帧。
+
+**实现范围**：
+
+- 修正 Reset modal 的几何所有权，弹窗第一帧不得从未稳定的 native window rect 构造空区域；
+- 保持 `DuctStructuredModal` 的严格非空几何合同，不在 widget 内增加静默 fallback；
+- Reset 继续一次构造完整 Candidate，并由 Session 原子提交；
+- 不修改任何 Dock drag、target、preview、Tab 或 Tool Station 行为。
+
+**自动 Gate**：modal 首帧、重复打开、Cancel、Reset、失败保持 Accepted/revision 的 focused tests。
+
+**人工 Gate**：连续执行 Cancel、Reset、再次 Reset；Editor 不报错，默认布局准确恢复，Pane 内容状态不被清空。
+
+#### 单 Pane 拖动、Ghost 与同组排序
+
+**用户获得什么**：点击任何 Tab 仍只激活；移动超过统一阈值后才开始拖动；拖动期间始终有 Ghost；
+同一 Tab Strip 内可以按准确插入槽调整顺序。
+
+**实现范围**：
+
+- 用 Session-owned `Idle -> Pressed -> Dragging -> Commit/Cancel` 状态机替换“按下 active Tab 立即 Dock”；
+- inactive Tab 同样可以在一次手势中开始拖动，未越过阈值的 release 才提交 activation；
+- Ghost 复用已批准 Pane Tab 的图标、字体、紧凑宽度和上圆角视觉，使用低透明度并与 pointer 保持偏移；
+- `DuctPaneTabStrip` 输出稳定 press/hold/release 与 insertion geometry，Composer 只翻译 typed intent；
+- Session 使用现有 `MoveEditorWorkspacePaneTab` 对同组 Candidate 排序，Preview 显示原位置占位和准确插入槽；
+- 拖出当前 Tab Strip、release 到无有效目标或按 Esc 时无声取消；本阶段不显示外部 Dock Target。
+
+**自动 Gate**：click 不误拖、阈值、任意 Tab drag、每个插入索引、无变化取消、Esc、stale revision、
+source order 在 Preview 前不改变。
+
+**人工 Gate**：逐个点击三个 Utility Tab；拖动但不越阈值；把第一个移到中间/末尾、最后一个移到开头；
+拖出 Strip 后取消。Ghost、占位、插入槽和最终顺序必须一致。
+
+#### 局部 Split 与同轴二/三分
+
+**用户获得什么**：从同一 Group 拆出第一个 Pane 时看到二等分；再插入第三个时看到三等分，并可明确
+选择左/中/右或上/中/下顺序；本阶段结束后可以通过 Reset 回到默认布局。
+
+**实现范围**：
+
+- 为同轴连续排列增加事务内 projection/insertion helper；产品持久状态仍只写 BinarySplit；
+- 第一次同轴拆分建立两个等分区域；第三个插入时重建等价二叉 Candidate，使三个最终区域等分；
+- T 形布局只切分命中的叶子，不重排外层兄弟；
+- `EditorWorkspaceDockPreviewGeometry` 同时输出全部受影响区域、最终 splitter 和顺序；
+- 删除按“未来可能继续 Split”提前预留空间的任何算法，不接受近似单矩形 Preview。
+
+**自动 Gate**：横向/纵向二等分、三等分三种插入槽、T 形局部不影响外层、最小尺寸拒绝、
+连续操作后 Normalize/anchors/Pane singleton 不变量。
+
+**人工 Gate**：完成两个并排、三个并排、两个上下、三个上下、左右各一种 T 形和三种横向顺序；每次
+Preview 与放手结果一致。该阶段结束时使用已经通过的 Reset 恢复默认布局，不要求尚未实施的中心合并。
+
+#### 跨 PaneGroup 的 Tab 合并与插入
+
+**用户获得什么**：拆开的 Pane 可以拖回另一个兼容 PaneGroup，并插入鼠标指定的左、中、右位置；
+不再固定追加到末尾。
+
+**实现范围**：
+
+- 增加带明确 destination index 的 typed Tab insertion proposal；
+- 中心 Target 和直接命中 Tab Strip 使用同一个 insertion contract；
+- PreparedProposal 输出未来 Tab Strip 的准确插入槽，Commit 使用同一个 Candidate；
+- Utility 与 Panel 跨类目标继续缺席；本阶段不增加新的方向 Split 语义。
+
+**自动 Gate**：单 Tab/多 Tab 目标的所有插入位置、跨类拒绝、源空组折叠、反向合并、Preview=Commit。
+
+**人工 Gate**：先使用已经通过的局部 Split 建立两个或三个独立组，再把 Console、Output 反复合并到
+Asset Browser 前/中/后；顺序、active Tab、内容和布局不能丢失，最后应能恢复单一 Tab Group。
+
+#### Bottom Strip 四范围一次拖动
+
+**用户获得什么**：一次拖动直接选择 `[V]`、`[L + V]`、`[V + R]` 或 `[L + V + R]`，不需要二次修正。
+
+**实现范围**：
+
+- 将 Bottom Strip anchor 收敛为 `root + horizontal span`；span 的左右边界分别在 Workspace 与 Viewport
+  语义边界中选择，恰好产生四种连续范围；
+- Session 必须先从 Accepted clone 出 Candidate，移除 drag payload、Normalize，再按目标 span 重组
+  primary BinarySplit；span 不是 Geometry 的节点矩形覆盖指令；
+- Geometry 组合普通二叉树与固定 Tool Station，求出四种最终矩形；Tool Station placement 本阶段不变；
+- Scene Policy 验证 span 连续、包含 Viewport、Utility-only、贴住底边并满足尺寸合同；
+- 四个选择都由同一次 Drag 中的离散 Target 产生完整 PreparedProposal，不能在 release 时猜测范围；
+- codec 同步保存 span；不增加旧形状兼容读取或第二份布局状态。
+
+**视觉前置 Gate**：四个离散 Target 的排列与内部范围图形必须先写入
+`docs/reference/editor-ui/control-catalog.md` 并由用户批准；未经批准不得实现本阶段可见 UI。
+
+**自动 Gate**：四种 span 的结构、几何、Policy、Preview=Commit、round-trip、坏 span 拒绝和 Pane singleton。
+
+**人工 Gate**：从同一个 Utility Tab 一次拖动分别完成四种底部结果；每种结果 Reset、重启恢复、再次拖动
+回默认 `[L + V]`，Tool Station 与右侧 Panel 的延伸关系必须与 Preview 一致。
+
+#### Tab Group Drag
+
+**用户获得什么**：两个或以上 Tab 合并时显示已批准的 Group Drag 入口；拖动整组保留 Tab 顺序和 active。
+
+**实现范围**：复用已经通过的 Drag/Ghost/Target/Preview/Session 管线，只增加 PaneGroup payload 和对应
+typed operation；不增加第二套状态机，不实现 floating。
+
+**自动 Gate**：Group payload 保留内部顺序/active、源树折叠、Split/merge、跨类拒绝、取消原子性。
+
+**人工 Gate**：合并两个和三个 Tab 后整组移动、Split、合并、取消；单 Tab 不显示 Group Drag 入口。
+
+#### Bottom Strip 收起与展开
+
+**用户获得什么**：只有贴住 Workspace 底边的完整 Utility 子树可以整体收起；恢复后结构、顺序和高度不变。
+
+**实现范围**：实现 Session-owned collapsed state、remembered height、恢复条与合法 Tab 插入；不把折叠做成
+Pane 通用能力，不允许收起状态下创建 Split。
+
+**自动 Gate**：四种 span、单 Pane/Tab/Split Bottom Strip、收起/展开、插入、持久化和非法目标缺席。
+
+**人工 Gate**：四种底部范围分别收起/展开；含三个 Split 时整体收起；重启后恢复状态和高度。
+
+#### 默认位置与主窗口交互收口
+
+**用户获得什么**：单 Pane 和 PaneGroup 可以直接回到产品默认位置；不再依赖手工猜 Target 或整局 Reset。
+
+**实现范围**：接入明确命令和当前 Session transaction；补齐 focus、Esc、resize/DPI、重复 drag、持久化
+边界；不实现 Tool Station redock 或 native floating。
+
+**自动 Gate**：每个内建 Pane 默认位置、Group 默认关系、连续操作、DPI rebuild Session identity、持久化失败。
+
+**人工 Gate**：从四种底部范围、左右 Panel 和局部 Split 分别恢复默认；重启后保持；Reset 仍可独立工作。
+
+#### EW-R7 明确不做
+
+- Tool Station drag、换边、redock 或 floating；
+- native floating window、跨窗口 drag 或 MultiViewport；
+- Materials、Animation、Profiler 的布局预埋；
+- 旧 Dock adapter、兼容读取、双 owner、feature flag 或备用 runtime path。
 
 ### EW-R8 / M4：Native Floating Windows
 
@@ -459,6 +624,10 @@ Session 仍只保存产品 floating root；Window Host Adapter 只物化 native 
 - Scene Policy 的合法/非法 target scope；
 - size/depth/self-nesting；
 - exact preview = committed geometry；
+- Pressed / Dragging / Commit / Cancel 状态转换、阈值、Ghost 和无 proposal release；
+- 同组 Tab reorder、跨组精确插入与 source group 折叠；
+- 同轴二等分、三等分插入顺序和 T 形局部不重排外层；
+- Bottom Strip 四种 horizontal span 的 Policy、Geometry、Preview 与 codec round-trip；
 - stale revision 和每个失败点不修改 Accepted；
 - `editor_workspace.json` round-trip、unknown version、corrupt tree、missing key；
 - 正式路径无旧 owner/native topology；
@@ -495,7 +664,8 @@ python -m pytest tools/archmap/tests -q
 4. `feat(editor): add binary workspace state and policy`
 5. `feat(editor): add workspace session and immediate dock view`
 6. `refactor(editor): cut over editor workspace runtime`
-7. 后续交互按一个可见行为一个提交。
+7. R7 以后按 Reset、Tab drag/reorder、local Split、Tab merge、Bottom Strip span、Group Drag、collapse、
+   default return 的可见行为分别提交；每个提交只在对应人工 Gate 通过后创建。
 
 第 6 个提交必须原子完成新正式路径与旧路径删除。失败时用 Git 整体 revert/reset 该开发批，不在 runtime
 加入 fallback。
@@ -515,4 +685,5 @@ python -m pytest tools/archmap/tests -q
 - EW-R6 前把 Frozen Registry 接入当前 Dock、Workbench 或 Window menu；
 - Cutover 需要保留两个 Pane 来源、两个 Layout owner 或两条可写路径；
 - ProductSurface、Composer、Persistence 或 Window Host 开始保存第二份 topology；
+- Bottom Strip span 只能靠覆盖求解后 node rect、制造重叠/空洞或绕过 BinarySplit 才能表达；
 - M4 前需要启用正式 MultiViewport 才能证明 docked 功能。

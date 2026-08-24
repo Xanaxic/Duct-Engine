@@ -26,6 +26,10 @@ Tab、Split、范围目标、Bottom Strip、隐藏/恢复和持久化人工 Gate
 生命周期、跨窗口输入、DPI、presentation target 和 GPU-safe retirement；在 M4 Gate 之前，正式 Editor
 保持 `MultiViewportPolicy::Disabled`。
 
+当前主窗口 Dock 收口期间，Tool Station 保持产品默认固定位置，不实现拖动、换边、重新停靠或浮动。
+Context Deck 继续使用既有展开/收起产品状态，但本轮普通 Pane Dock 不改变 Tool Station placement。
+§1.5 和 §1.6 保留为后续产品方向，不属于当前主窗口 Dock 人工验收范围。
+
 ## 1. Tool Rail 与 Context Deck
 
 ### 1.1 产品关系
@@ -163,6 +167,16 @@ Viewport | Context Deck | Tool Rail | Hierarchy / Inspector
 - 每个 Split 区域内部仍然可以容纳单个 Pane 或一个 Tab Group。
 - Group 被 Split 时作为整体移动；拖动单个 Tab 进行 Split 时，只拆出该 Pane。
 
+从同一个 Tab Group 连续拆出 Pane，并在同一个横向或纵向连续排列中插入时，采用以下直接操作规则：
+
+- 第一次拆出后形成两个同轴区域，Preview 和提交结果使用二等分；
+- 再插入第三个区域时，Preview 必须同时显示三个区域的最终顺序与三等分结果；
+- 插入位置由用户命中的左、中、右或上、中、下槽位决定，不能只在末尾继续套一层 Split；
+- 该均分规则只作用于被编辑的同轴连续排列。用户在某个叶子内部创建 T 形布局时，只切分该叶子，
+  不重排外层其他区域；
+- 产品持久状态仍是 `BinarySplit` 树。实现可以在事务内投影同轴连续排列并重建等价二叉 Candidate，
+  不能增加第二个 N 叉布局 owner。
+
 必须支持的三 Pane 组合包括但不限于：
 
 ```text
@@ -198,19 +212,25 @@ Viewport | Context Deck | Tool Rail | Hierarchy / Inspector
 Asset Browser、Console 和 Output 不使用“必须插在两个固定区域之间”的位置规则。其他区域一旦移动，
 这种绝对位置规则就会失效。停靠结果只由用户当前选择的**目标范围**决定。
 
-同一个方向允许存在三个不同范围的停靠结果，但 Dock Drag 期间按 §5.2 的鼠标位置一次只显示其中一层：
+左侧和右侧继续使用三个范围：
 
 1. **当前叶子**：只 Split 鼠标所指的 Pane、Tab Group 或 Viewport 矩形。
 2. **当前主工作区**：Split 当前叶子所属的完整主工作区，例如 Tool Station + Viewport。
 3. **整个 Workspace**：在 Workspace 最外侧建立跨越完整宽度或高度的区域。
 
-例如，同样把 Utility Pane 放到底部，可以得到：
+底部是明确的产品例外。由于 Tool Station、Viewport 和右侧 Panel 可以分别延伸到 Workspace 底边，
+一次拖动必须能够直接选择以下四个连续横向范围：
 
 ```text
-拖到 Viewport 底边              -> 只横跨 Viewport
-拖到主工作区底边                -> 横跨 Tool Station + Viewport
-拖到 Workspace 最外侧底边       -> 横跨整个 Workspace
+Viewport                         -> [V]
+Tool Station + Viewport          -> [L + V]
+Viewport + right-side Panels     -> [V + R]
+entire Workspace                 -> [L + V + R]
 ```
+
+这四个结果必须在同一次 Drag 中完成选择，不能要求用户先停靠一次、再通过第二次拖动修正范围。
+四个选项都是范围 Target，不是四套硬编码布局模板；命中后仍由同一个 Candidate、Policy 和 Geometry
+事务生成二叉产品树。目标必须让用户在放手前看清覆盖范围，无法完整生成 Candidate 的选项直接缺席。
 
 放到左侧或右侧时使用相同的范围规则。因此 Utility Pane 可以位于 Tool Station 外侧、Viewport 与
 右侧区域之间，或者整个 Workspace 的最外侧；这些不是不同的硬编码布局模板。
@@ -578,6 +598,9 @@ Asset Browser
 
 - Dock Drag 同一时刻只显示一个产品范围的目标，不能把当前叶子、主工作区和整个 Workspace 三套
   目标同时铺在界面上。范围由鼠标当前所在的内容区或边缘命中带决定。
+- 底部四范围选择是本条的唯一例外。指针进入底部选择区域后，可以在同一组离散 Target 中直接选择
+  `[V]`、`[L + V]`、`[V + R]` 或 `[L + V + R]`；每个 Target 必须绑定一个已通过完整事务验证的
+  Candidate。它们不能依靠 release 后的位置猜测，也不能要求第二次拖动修正。
 - 鼠标位于一个可接收停靠的普通 Pane 叶子内部、且未进入更外层边缘命中带时，只显示该叶子的局部
   目标：中心合并目标和上、下、左、右四个 Split 目标。
 - 普通 Pane 叶子的局部目标必须先通过类别兼容性判断：Utility 只向 Utility 显示局部目标，Panel 只向
@@ -630,7 +653,10 @@ Asset Browser
 - Preview 使用 Duct 主题中的专用 Dock Preview 颜色和描边，不照抄其他产品的蓝色。
 - Preview 必须显示放手后的准确矩形，而不是近似范围。
 - Preview 计算结果必须已经包含目标范围、实际 Split 比例、两侧可用下限、Viewport 可用下限、
-  Split Separator 和深度限制；Preview 比例不要求是 `50/50`。
+  Split Separator 和深度限制。一般 Split 继续按尺寸合同求解；§2.3 规定的同轴连续排列拆分必须
+  显示二等分或三等分的完整最终几何。
+- Preview 不能只返回拖入 Pane 的单个矩形。会调整已有兄弟区域时，必须同时显示全部受影响区域、
+  最终分隔线和最终顺序；Tab 合并则显示准确插入槽。
 - 局部目标只覆盖当前叶子；主工作区目标横跨完整主工作区；Workspace 目标横跨完整内容区。
 - 普通 Pane 不产生任何位于 Viewport、主工作区或 Workspace 顶部的 Preview。
 - 用户从目标上移开后，目标高亮和 Preview 立即消失，Drag Ghost 继续跟随鼠标。

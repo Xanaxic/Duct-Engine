@@ -237,7 +237,16 @@ hidden recovery 不得拆成可独立提交的 owner。`revision`、`persistence
 `SceneWorkspaceAnchors::mainWorkAreaRoot` 指向 **Viewport 拥有的内容子树**，不是同时包住右侧 Panel 或
 Bottom Strip 的外层父节点。默认布局中它与 `viewportLeaf` 相同；当 Pane 直接停靠到 Viewport 时，Session
 把它原子提升为新 Split。停靠到 main-work-area / workspace 外层时，该 anchor 不移动。这个语义保证
-Tool Station 只从 Viewport 内容子树左右预留空间，不挤压右侧 Panel，也不改变 Bottom Strip 的整宽布局。
+Tool Station 不挤压右侧 Panel；Bottom Strip 是否延伸到 Tool Station 或右侧 Panel 下方，由自己的
+横向 span 明确决定。
+
+Bottom Strip anchor 除了指向 Utility-only 产品子树，还保存一个由语义边界组成的横向 span。左边界只能
+选择 Workspace 左边界或 Viewport 内容左边界，右边界只能选择 Viewport 内容右边界或 Workspace
+右边界，二者组合恰好表达 `[V]`、`[L + V]`、`[V + R]` 和 `[L + V + R]` 四种连续范围。span 属于
+Session Accepted state，与 root NodeId 一起 Normalize/remap 和持久化；它不是 Geometry 猜出的临时结果，
+也不是第二个布局 owner。Geometry 使用该 span 组合 Tool Station、普通 Pane 树和右侧 Panel 的实际矩形。
+Dock 操作必须先重组合法 BinarySplit Candidate 再求解该组合；禁止只覆盖求解后的某个 node rect、制造
+不受产品树拥有的空洞或让普通 Pane 子树彼此重叠。
 
 Tool Station 是独立产品单元，不进入普通 Pane 树。其状态只保存用户选择的 placement、可见性和
 Context Deck 展开状态。placement 是 typed variant：docked placement 只允许主工作区左/右；floating
@@ -298,7 +307,7 @@ Layout Core 不知道 Hierarchy、Inspector、Utility、Tool Station 或顶部�
 所有 PRD 约束集中在一个 Scene Policy：
 
 - category 的 Tab/Split 兼容性；
-- Viewport、leaf、main work area、workspace 三种 target scope；
+- Viewport、leaf、main work area、workspace 和 Bottom Strip horizontal span target；
 - 顶部不接受普通 Pane；
 - Tool Station 只在主工作区左右吸附且不进入普通树；
 - Bottom Strip、Hierarchy、Inspector、Utility Pane 的产品规则；
@@ -308,9 +317,9 @@ Layout Core 不知道 Hierarchy、Inspector、Utility、Tool Station 或顶部�
 
 `EvaluateSceneDockPolicy` 接收已完成结构校验的 Candidate、Session remap 后的
 `SceneWorkspaceAnchors`、冻结 Pane Registry 和 typed proposal。proposal 的 target variant 明确区分
-Pane leaf、Viewport、main work area 和 Workspace scope；Policy 只判定，不修改 Candidate、anchors 或
-Registry。普通 Pane 的 leaf target 只接受同 category 的 Tab/Split，Viewport、main work area 和
-Workspace 外层 target 不接受顶部，Utility 接受左/右/下，Panel 只接受左/右。
+Pane leaf、Viewport、main work area、Workspace scope 和 Bottom Strip 横向 span；Policy 只判定，不修改
+Candidate、anchors 或 Registry。普通 Pane 的 leaf target 只接受同 category 的 Tab/Split，Viewport、
+main work area 和 Workspace 外层 target 不接受顶部，Utility 接受左/右/下，Panel 只接受左/右。
 
 `ValidateSceneWorkspacePolicy` 负责不依赖具体 proposal 的全局产品规则，并由
 `EvaluateSceneDockPolicy` 先行调用。它要求 Bottom Strip anchor 指向 primary tree 中持续贴住底边的
@@ -340,7 +349,7 @@ Apply -> Normalize -> Validate structure
         |
         +-- fail: no proposal, no preview, Accepted unchanged
         |
-        `-- pass: PreparedProposal { Candidate, exactPreviewRect }
+        `-- pass: PreparedProposal { Candidate, exactPreviewGeometry }
                            |
                      mouse release
                            |
@@ -354,11 +363,17 @@ Apply -> Normalize -> Validate structure
 Preview 直接使用 PreparedProposal 的精确 geometry；提交使用同一个 Candidate。因此预览结果和放手结果
 必须一致。revision 过期、目标消失、尺寸不足或 Policy 失败都只取消本次操作，不产生半提交状态。
 
+PreparedProposal 不再把 Preview 压缩成“移动 Pane 的一个矩形”。它输出 immutable
+`EditorWorkspaceDockPreviewGeometry`：所有受影响区域的最终矩形、最终 splitter、可选 Tab 插入槽和
+高亮 Target。Composer 只绘制这份结果，不读取 Candidate，也不自行重算顺序或比例。单 Pane、同轴
+二/三分、Tab 插入和 Bottom Strip 四范围都使用这一份 Preview 合同。
+
 方向 Split 的尺寸参数由 Geometry 根据上一帧已求解目标矩形、移动内容 ideal size、双方 usable minimum
 和 splitter 厚度通过 `ResolveWorkspaceDockSplit` 纯求解；Layout Ops 只消费求解结果并返回新
 PaneGroup / Split 节点，不读取 Pane Descriptor 或 Scene Policy。Normalize 后，Session 使用 remap
-解析移动子树节点；`ResolveWorkspaceDockSplitPreviewRect` 返回该节点在同一个 Candidate Geometry 中
-的最终矩形。Geometry 不克隆、不 Apply、不 Normalize Candidate，也不另算一份近似 Preview。
+解析移动子树节点；`ResolveWorkspaceDockPreviewGeometry` 从同一个 Candidate Geometry 投影全部受影响
+区域、splitter 与 Tab 插入槽。Geometry 不克隆、不 Apply、不 Normalize Candidate，也不另算一份
+近似 Preview。
 
 ## 7. Geometry 与 Immediate Dock View
 
@@ -373,7 +388,7 @@ Geometry Solver 输入只包括已接受/候选产品树、anchors、尺寸合�
   Viewport 复用左、右、下槽位，main work area 与 Workspace 使用贴范围走廊内边缘的固定外层锚点；
 - 每个 target 独立输出固定 `32 x 32` logical px visible rect 与同中心 `40 x 40` logical px hit rect；
   Geometry 不缩小、夹紧或重排，集合无法完整容纳或 hit rect 重叠时整组安全缺席；
-- PreparedProposal 的 preview 矩形；
+- PreparedProposal 的完整 preview geometry，包括受影响区域、splitter 和 Tab 插入槽；
 - 可用下限和紧急下限的求解结果。
 
 `SolveWorkspaceTreeGeometry` 是 Geometry Solver 内部的纯二叉树平铺核心：输入一个产品树 root、
@@ -384,7 +399,9 @@ scope typed targets，在同一个 Geometry owner 内输出 target visible/hit r
 后续完整 Geometry 路径求解。
 
 Geometry 不持有范围切换的时间状态。`EditorWorkspaceSession` 的 Interaction 状态持有 candidate scope、
-active scope、`50` ms 稳定计时和 `6` logical px 滞回；候选变化时必须先使旧 highlight / Preview
+active scope、`50` ms 稳定计时和 `6` logical px 滞回。它还以互斥状态表达 Pane pointer gesture：
+`Idle`、`Pressed` 和 `Dragging`；Pressed 保存 source、press position 与 base revision，只有超过阈值才
+进入 Dragging。候选变化时必须先使旧 highlight / Preview
 失效。范围走廊只选择 scope，只有命中 Geometry 输出的合法 target hit rect 后，Session 才能沿固定
 事务链构造 PreparedProposal。指针位于任一当前 target hit rect 时 active scope 保持有效，Session 必须
 先检查当前 target hit rect，再重新计算叶子候选。所有时间使用真实时间，不按帧数保存或持久化。
@@ -402,6 +419,7 @@ preview，并调用 Pane Provider 绘制内容。它消费 Geometry 的独立 vi
 - StableKey Tab 和 active Tab；
 - split axis/ratio；
 - Scene anchors；
+- Bottom Strip root 与横向 span；
 - Tool Station 状态；
 - hidden Pane 与 RecoveryAnchor；
 - 必要的产品级浮窗矩形（浮窗阶段启用）。
