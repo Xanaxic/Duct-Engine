@@ -213,6 +213,14 @@ geometry 字段级一致。
 
 1. Session 拥有 Accepted + Interaction、anchors、Tool Station、hidden、revision、dirty；
    `RecoveryAnchor` 只存在于 Session-owned hidden state。
+   - 首先建立 `EditorWorkspaceAcceptedState` 原子产品值；`revision`、dirty 和 Interaction 不进入该值。
+   - `floatingRoots` 同时保存 root NodeId 与 Duct 逻辑矩形，禁止由 Window Host 补第二份产品位置。
+   - Tool Station placement 使用 docked/floating typed variant；状态只保存 placement、可见性和 Context
+     Deck 展开状态。
+   - Docked hidden Pane 保存有序 Tab/Split recovery candidates；完整 floating tree 隐藏时使用
+     Session-owned 共享 recovery group blueprint，Pane 只保存 group identity。
+   - Scene anchors 和共享 recovery group 的当前可见 root 是必需引用；无法 remap 时取消事务。单个
+     recovery candidate 是可选 fallback，无法 remap 时删除，全部失效后回产品默认位置。
 2. Interaction 持有 candidate scope、active scope、范围候选开始时间和滞回状态；候选变化立即清除旧
    target highlight / Preview，持续命中 `50` ms 后激活，active scope 使用 `6` logical px 滞回。
    指针位于任一当前 target hit rect 时 active scope 保持有效，并先于叶子候选重新计算执行 target

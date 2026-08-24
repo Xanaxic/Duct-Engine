@@ -14,13 +14,6 @@ namespace duct::editor {
 
 class FrozenEditorPaneRegistry;
 
-struct EditorWorkspaceLogicalRect {
-    float x = 0.0F;
-    float y = 0.0F;
-    float width = 0.0F;
-    float height = 0.0F;
-};
-
 struct EditorWorkspaceNodeGeometry {
     EditorWorkspaceNodeId nodeId;
     EditorWorkspaceLogicalRect rect;

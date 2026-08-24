@@ -167,14 +167,12 @@ Inspector Extension Registry，不创建 Pane、Tab 或 Dock Node。
 
 ```text
 EditorWorkspaceState
-├─ accepted : EditorWorkspaceLayout
+├─ accepted : EditorWorkspaceAcceptedState
+│  ├─ layout : EditorWorkspaceLayout
+│  ├─ anchors : SceneWorkspaceAnchors
+│  ├─ toolStation : EditorWorkspaceToolStationState
+│  └─ hidden : EditorWorkspaceHiddenState
 ├─ interaction : EditorWorkspaceInteractionState
-├─ anchors : SceneWorkspaceAnchors
-│  ├─ viewportLeaf
-│  ├─ mainWorkAreaRoot
-│  └─ bottomStripRoot?
-├─ toolStation : ToolStationState       # 不在普通 Pane 树中
-├─ hiddenPanes[] : StableKey + RecoveryAnchor
 ├─ revision
 └─ persistenceDirty
 ```
@@ -183,7 +181,7 @@ EditorWorkspaceState
 
 ```text
 primaryRoot : NodeId
-floatingRoots[]
+floatingRoots[] : { root : NodeId, logicalRect }
 nodes : NodeArena<NodeId, NodeContent>
 
 NodeContent =
@@ -211,6 +209,32 @@ Pane 名称推导持久身份。右侧 Panel 与 Bottom Strip 优先取得 Pane 
 Hierarchy / Inspector 按理想高度比例分配，Viewport 获得剩余空间；任一分支无法满足 Pane、Viewport
 或 Tool Station 可用下限时返回明确错误。构造结果同时返回 `SceneWorkspaceAnchors`，不把产品锚点写进
 Layout Core。
+
+### 4.2 Session-owned product state
+
+`EditorWorkspaceAcceptedState` 是一次提交原子替换的产品值。Layout、Scene anchors、Tool Station 和
+hidden recovery 不得拆成可独立提交的 owner。`revision`、`persistenceDirty` 和 Interaction 是 Session
+运行时元数据，不属于持久化产品值。
+
+Tool Station 是独立产品单元，不进入普通 Pane 树。其状态只保存用户选择的 placement、可见性和
+Context Deck 展开状态。placement 是 typed variant：docked placement 只允许主工作区左/右；floating
+placement 只保存 Duct 逻辑矩形。当前工具、Provider 业务数据、宽高合同、求解后矩形和 native window
+identity 都不属于 Workspace Session。
+
+Docked Pane 隐藏恢复使用按精确程度排序的 typed candidates：Tab candidate 保存 PaneGroup 与插入索引；
+Split candidate 保存目标节点、轴、前后位置和 first-child ratio。候选只描述恢复意图，Show 时仍须通过
+当前 Policy 和 Geometry。Normalize 后可解析的 candidate 原子 remap；已失效的可选 candidate 从链中
+移除。链为空表示使用产品默认位置，不是错误。
+
+完整 floating tree 被隐藏时，单 Pane anchor 无法保留顺序无关的 Tab/Split 恢复语义。Session-owned
+hidden state 因此保存共享 floating recovery group：稳定 group identity、原始产品树 blueprint、逻辑
+矩形，以及可选的当前可见 floating root。Hidden Pane 通过 group identity 引用同一 blueprint。第一个
+恢复的 Pane 使用原矩形；后续 Pane 从同一 blueprint 投影并 Normalize，因此恢复顺序不能改变全部 Pane
+显示后的最终结构。blueprint 是恢复信息，不是第二棵当前可见产品树。
+
+Scene anchors 是 Candidate 的必需引用；任何一个无法 remap 都取消事务。Recovery candidates 是有序
+fallback，单个 candidate 无法 remap 时只删除该 candidate。共享 floating recovery group 的当前可见
+root 若存在则是必需引用；无法 remap 时取消事务，不能让 group 与可见 floating tree 脱节。
 
 ## 5. 纯核心与产品 Policy
 

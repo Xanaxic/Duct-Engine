@@ -178,8 +178,8 @@ auto ValidateSceneWorkspacePolicy(const EditorWorkspaceLayout& candidate,
                                   const FrozenEditorPaneRegistry& paneRegistry) -> Result<void> {
     DUCT_TRY(ValidateAnchors(candidate, anchors));
     DUCT_TRY(ValidateSplitDepth(candidate, candidate.primaryRoot, 0U));
-    for (const auto floatingRoot : candidate.floatingRoots) {
-        DUCT_TRY(ValidateSplitDepth(candidate, floatingRoot, 0U));
+    for (const auto& floatingRoot : candidate.floatingRoots) {
+        DUCT_TRY(ValidateSplitDepth(candidate, floatingRoot.root, 0U));
     }
     if (anchors.bottomStripRoot.has_value()) {
         DUCT_TRY(ValidateBottomStripSubtree(candidate, *anchors.bottomStripRoot, paneRegistry));

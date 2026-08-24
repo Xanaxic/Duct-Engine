@@ -786,6 +786,19 @@ def test_workspace_layout_boundary_checks_scene_layout_defaults(tmp_path: Path) 
     assert "Immediate Dock View owns DGUI interaction" in descriptions
 
 
+def test_workspace_layout_boundary_checks_accepted_state_contract(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_accepted_state.h",
+        "struct AcceptedState { DguiDockHostId dockHost; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "Immediate Dock View owns DGUI interaction" in descriptions
+
+
 def test_workspace_layout_boundary_accepts_product_state_types(tmp_path: Path) -> None:
     module = _load_module()
     _write(

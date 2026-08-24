@@ -21,11 +21,6 @@ class EditorWorkspaceNodeRemap final {
         -> Result<EditorWorkspaceNodeRemap>;
 };
 
-enum class EditorWorkspaceSplitPlacement : std::uint8_t {
-    Before,
-    After,
-};
-
 struct EditorWorkspacePaneTabSplit {
     EditorWorkspaceNodeId paneGroup;
     EditorWorkspaceNodeId split;

@@ -121,6 +121,8 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_pane_registry.cpp
     workspace/editor_workspace_state.h
     workspace/editor_workspace_state.cpp
+    workspace/editor_workspace_accepted_state.h
+    workspace/editor_workspace_accepted_state.cpp
     workspace/editor_workspace_layout_ops.h
     workspace/editor_workspace_layout_ops.cpp
     workspace/editor_scene_pane_keys.h

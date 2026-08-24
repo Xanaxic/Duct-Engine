@@ -135,8 +135,16 @@ auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
     if (primaryRoot.IsErr()) {
         return primaryRoot;
     }
-    for (const auto floatingRoot : layout.floatingRoots) {
-        auto marked = markRoot(floatingRoot);
+    for (const auto& floatingRoot : layout.floatingRoots) {
+        if (!std::isfinite(floatingRoot.logicalRect.x) ||
+            !std::isfinite(floatingRoot.logicalRect.y) ||
+            !std::isfinite(floatingRoot.logicalRect.width) ||
+            !std::isfinite(floatingRoot.logicalRect.height) ||
+            floatingRoot.logicalRect.width <= 0.0F || floatingRoot.logicalRect.height <= 0.0F) {
+            return InvalidLayout<void>(
+                "Workspace floating root logical rectangle must be finite and positive");
+        }
+        auto marked = markRoot(floatingRoot.root);
         if (marked.IsErr()) {
             return marked;
         }
@@ -196,8 +204,8 @@ auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
     if (primaryViewportCount.Unwrap() != 1U) {
         return InvalidLayout<void>("Workspace primary tree must contain exactly one viewport leaf");
     }
-    for (const auto floatingRoot : layout.floatingRoots) {
-        auto floatingViewportCount = CountViewportsFromRoot(floatingRoot, nodes, reachedNodes);
+    for (const auto& floatingRoot : layout.floatingRoots) {
+        auto floatingViewportCount = CountViewportsFromRoot(floatingRoot.root, nodes, reachedNodes);
         if (floatingViewportCount.IsErr()) {
             return Result<void>::Err(std::move(floatingViewportCount).TakeError());
         }

@@ -410,6 +410,8 @@ WORKSPACE_LAYOUT_BOUNDARY_PATHS = {
     "editor-app/app/workspace/editor_workspace_size.cpp",
     "editor-app/app/workspace/editor_workspace_state.h",
     "editor-app/app/workspace/editor_workspace_state.cpp",
+    "editor-app/app/workspace/editor_workspace_accepted_state.h",
+    "editor-app/app/workspace/editor_workspace_accepted_state.cpp",
     "editor-app/app/workspace/editor_workspace_layout_ops.h",
     "editor-app/app/workspace/editor_workspace_layout_ops.cpp",
     "editor-app/app/workspace/editor_scene_pane_keys.h",

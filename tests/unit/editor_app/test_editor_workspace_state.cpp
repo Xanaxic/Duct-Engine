@@ -68,6 +68,11 @@ class StubPaneProvider final : public IEditorPaneProvider {
     return EditorPaneStableKey{.value = std::string(value)};
 }
 
+[[nodiscard]] auto FloatingRoot(EditorWorkspaceNodeId root) -> EditorWorkspaceFloatingRoot {
+    return {.root = root,
+            .logicalRect = {.x = 100.0F, .y = 100.0F, .width = 640.0F, .height = 480.0F}};
+}
+
 [[nodiscard]] auto MakeValidLayout() -> EditorWorkspaceLayout {
     EditorWorkspaceNodeArena nodes;
     const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
@@ -100,7 +105,7 @@ TEST(EditorWorkspaceLayoutValidation, AcceptsPaneOnlyFloatingRoot) {
         AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {hierarchy}, .activePane = hierarchy});
     EditorWorkspaceLayout layout{
         .primaryRoot = viewport,
-        .floatingRoots = {floating},
+        .floatingRoots = {FloatingRoot(floating)},
         .nodes = std::move(nodes),
     };
 
@@ -265,7 +270,7 @@ TEST(EditorWorkspaceLayoutValidation, RejectsViewportInFloatingRoot) {
     const auto floatingViewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
     EditorWorkspaceLayout layout{
         .primaryRoot = primaryViewport,
-        .floatingRoots = {floatingViewport},
+        .floatingRoots = {FloatingRoot(floatingViewport)},
         .nodes = std::move(nodes),
     };
 

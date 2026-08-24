@@ -333,6 +333,14 @@ duct_add_gtest(duct_test_editor_workspace_state
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_workspace_accepted_state
+    SOURCES test_editor_workspace_accepted_state.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_workspace_layout_ops
     SOURCES test_editor_workspace_layout_ops.cpp
     LIBS

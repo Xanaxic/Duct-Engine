@@ -179,7 +179,7 @@ struct WorkspaceNodeSnapshot {
 
 struct WorkspaceLayoutSnapshot {
     std::uint32_t primaryRoot = 0;
-    std::vector<std::uint32_t> floatingRoots;
+    std::vector<EditorWorkspaceFloatingRoot> floatingRoots;
     std::vector<WorkspaceNodeSnapshot> nodes;
 
     friend auto operator==(const WorkspaceLayoutSnapshot&, const WorkspaceLayoutSnapshot&)
@@ -187,10 +187,8 @@ struct WorkspaceLayoutSnapshot {
 };
 
 [[nodiscard]] auto CaptureLayout(const EditorWorkspaceLayout& layout) -> WorkspaceLayoutSnapshot {
-    WorkspaceLayoutSnapshot snapshot{.primaryRoot = layout.primaryRoot.Value()};
-    for (const auto root : layout.floatingRoots) {
-        snapshot.floatingRoots.push_back(root.Value());
-    }
+    WorkspaceLayoutSnapshot snapshot{.primaryRoot = layout.primaryRoot.Value(),
+                                     .floatingRoots = layout.floatingRoots};
     for (const auto& node : layout.nodes.Nodes()) {
         WorkspaceNodeSnapshot nodeSnapshot{
             .id = node.id.Value(),
@@ -212,13 +210,18 @@ struct WorkspaceLayoutSnapshot {
     return snapshot;
 }
 
+[[nodiscard]] auto FloatingRoot(EditorWorkspaceNodeId root) -> EditorWorkspaceFloatingRoot {
+    return {.root = root,
+            .logicalRect = {.x = 100.0F, .y = 100.0F, .width = 640.0F, .height = 480.0F}};
+}
+
 TEST(EditorWorkspaceLayoutNormalization, RemovesEmptyFloatingRoot) {
     EditorWorkspaceNodeArena nodes;
     const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
     const auto emptyGroup = AddNode(nodes, EditorWorkspacePaneGroup{});
     EditorWorkspaceLayout layout{
         .primaryRoot = viewport,
-        .floatingRoots = {emptyGroup},
+        .floatingRoots = {FloatingRoot(emptyGroup)},
         .nodes = std::move(nodes),
     };
 
@@ -410,7 +413,7 @@ TEST(EditorWorkspaceLayoutNormalization, CanonicalizesSameAxisBranchesInFloating
                                              });
     EditorWorkspaceLayout layout{
         .primaryRoot = viewport,
-        .floatingRoots = {floatingRoot},
+        .floatingRoots = {FloatingRoot(floatingRoot)},
         .nodes = std::move(nodes),
     };
 
@@ -418,7 +421,7 @@ TEST(EditorWorkspaceLayoutNormalization, CanonicalizesSameAxisBranchesInFloating
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     ASSERT_EQ(layout.floatingRoots.size(), 1U);
-    const auto& normalizedRoot = BinarySplit(layout, layout.floatingRoots.front());
+    const auto& normalizedRoot = BinarySplit(layout, layout.floatingRoots.front().root);
     ASSERT_EQ(normalizedRoot.first, consoleGroup);
     ASSERT_EQ(normalizedRoot.second, leadingSplit);
     EXPECT_NEAR(normalizedRoot.ratio, 0.3F, 0.000001F);
@@ -521,7 +524,7 @@ TEST(EditorWorkspaceLayoutNormalization, RejectsOrphanNodeAndPreservesLayout) {
 
 TEST(EditorWorkspaceLayoutNormalization, RejectsSharedNodeAndPreservesLayout) {
     auto fixture = MakePaneTabTransferFixture();
-    fixture.layout.floatingRoots.push_back(fixture.destinationGroup);
+    fixture.layout.floatingRoots.push_back(FloatingRoot(fixture.destinationGroup));
     const auto before = CaptureLayout(fixture.layout);
 
     auto result = NormalizeEditorWorkspaceLayout(fixture.layout);
@@ -844,7 +847,7 @@ TEST(EditorWorkspacePaneTabTransfer, CandidateNormalizationRemovesEmptyFloatingS
                                             });
     EditorWorkspaceLayout layout{
         .primaryRoot = root,
-        .floatingRoots = {sourceGroup},
+        .floatingRoots = {FloatingRoot(sourceGroup)},
         .nodes = std::move(nodes),
     };
 
@@ -992,7 +995,7 @@ TEST(EditorWorkspacePaneGroupMerge, CandidateNormalizationRemovesFloatingSource)
                                                  });
     EditorWorkspaceLayout layout{
         .primaryRoot = viewport,
-        .floatingRoots = {sourceGroup, destinationGroup},
+        .floatingRoots = {FloatingRoot(sourceGroup), FloatingRoot(destinationGroup)},
         .nodes = std::move(nodes),
     };
 
@@ -1004,8 +1007,8 @@ TEST(EditorWorkspacePaneGroupMerge, CandidateNormalizationRemovesFloatingSource)
     ASSERT_TRUE(normalized.IsOk()) << normalized.GetError().Message();
     ASSERT_EQ(layout.nodes.Nodes().size(), 2U);
     ASSERT_EQ(layout.floatingRoots.size(), 1U);
-    EXPECT_EQ(layout.floatingRoots.front(), EditorWorkspaceNodeId{2});
-    const auto& destination = PaneGroup(layout, layout.floatingRoots.front());
+    EXPECT_EQ(layout.floatingRoots.front().root, EditorWorkspaceNodeId{2});
+    const auto& destination = PaneGroup(layout, layout.floatingRoots.front().root);
     EXPECT_EQ(destination.tabs, (std::vector{console, hierarchy, inspector, output}));
     EXPECT_EQ(destination.activePane, inspector);
     auto registry =
@@ -1253,7 +1256,7 @@ TEST(EditorWorkspacePaneTabSplit, ReplacesFloatingRootWithCreatedSplit) {
         AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {console, output}, .activePane = output});
     EditorWorkspaceLayout layout{
         .primaryRoot = viewport,
-        .floatingRoots = {floatingGroup},
+        .floatingRoots = {FloatingRoot(floatingGroup)},
         .nodes = std::move(nodes),
     };
 
@@ -1263,8 +1266,8 @@ TEST(EditorWorkspacePaneTabSplit, ReplacesFloatingRootWithCreatedSplit) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     ASSERT_EQ(layout.floatingRoots.size(), 1U);
-    EXPECT_NE(layout.floatingRoots.front(), floatingGroup);
-    const auto& split = BinarySplit(layout, layout.floatingRoots.front());
+    EXPECT_NE(layout.floatingRoots.front().root, floatingGroup);
+    const auto& split = BinarySplit(layout, layout.floatingRoots.front().root);
     EXPECT_EQ(split.first, floatingGroup);
     EXPECT_FLOAT_EQ(split.ratio, 0.4F);
     EXPECT_EQ(PaneGroup(layout, split.second).tabs, (std::vector{output}));
@@ -1423,7 +1426,7 @@ TEST(EditorWorkspacePaneTabSplit, RejectsSourceWithMultipleTreeAttachments) {
                                      });
     EditorWorkspaceLayout layout{
         .primaryRoot = root,
-        .floatingRoots = {sourceGroup},
+        .floatingRoots = {FloatingRoot(sourceGroup)},
         .nodes = std::move(nodes),
     };
     const auto before = CaptureLayout(layout);

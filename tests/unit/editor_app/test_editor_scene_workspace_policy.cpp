@@ -201,7 +201,10 @@ MakeDepthPolicyFixture(std::size_t splitDepth,
     EditorWorkspaceNodeId mainWorkAreaRoot = treeRoot;
     if (treeLocation == DepthTreeLocation::Floating) {
         layout.primaryRoot = viewport.Unwrap();
-        layout.floatingRoots = {treeRoot};
+        layout.floatingRoots = {{
+            .root = treeRoot,
+            .logicalRect = {.x = 100.0F, .y = 100.0F, .width = 640.0F, .height = 480.0F},
+        }};
         mainWorkAreaRoot = viewport.Unwrap();
     }
     DepthPolicyFixture fixture{

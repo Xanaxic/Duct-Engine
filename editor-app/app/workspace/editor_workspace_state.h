@@ -34,6 +34,21 @@ enum class EditorWorkspaceSplitAxis : std::uint8_t {
     TopBottom,
 };
 
+enum class EditorWorkspaceSplitPlacement : std::uint8_t {
+    Before,
+    After,
+};
+
+struct EditorWorkspaceLogicalRect {
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+
+    friend auto operator==(const EditorWorkspaceLogicalRect&, const EditorWorkspaceLogicalRect&)
+        -> bool = default;
+};
+
 struct EditorWorkspaceViewportLeaf {};
 
 struct EditorWorkspacePaneGroup {
@@ -58,7 +73,14 @@ struct EditorWorkspaceNode {
 
 struct EditorWorkspaceLayout;
 struct EditorWorkspacePaneTabSplit;
-enum class EditorWorkspaceSplitPlacement : std::uint8_t;
+
+struct EditorWorkspaceFloatingRoot {
+    EditorWorkspaceNodeId root;
+    EditorWorkspaceLogicalRect logicalRect;
+
+    friend auto operator==(const EditorWorkspaceFloatingRoot&, const EditorWorkspaceFloatingRoot&)
+        -> bool = default;
+};
 
 class EditorWorkspaceNodeArena final {
   public:
@@ -101,7 +123,7 @@ class EditorWorkspaceNodeArena final {
 
 struct EditorWorkspaceLayout {
     EditorWorkspaceNodeId primaryRoot;
-    std::vector<EditorWorkspaceNodeId> floatingRoots;
+    std::vector<EditorWorkspaceFloatingRoot> floatingRoots;
     EditorWorkspaceNodeArena nodes;
 };
 

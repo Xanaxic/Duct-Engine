@@ -240,7 +240,7 @@ struct CanonicalWorkspaceSplitRatios {
     }
 
     for (std::size_t index = 0; index < layout.floatingRoots.size(); ++index) {
-        if (layout.floatingRoots[index] != node) {
+        if (layout.floatingRoots[index].root != node) {
             continue;
         }
         record({.kind = WorkspaceNodeAttachmentKind::FloatingRoot, .floatingRootIndex = index});
@@ -337,9 +337,9 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
             "Workspace normalization requires one viewport in the primary tree");
     }
 
-    for (const auto floatingRoot : layout.floatingRoots) {
+    for (const auto& floatingRoot : layout.floatingRoots) {
         auto floatingNormalization = ResolveWorkspaceTreeNormalization(
-            floatingRoot, sourceNodes, visitStates, normalizationByNode, paneKeys);
+            floatingRoot.root, sourceNodes, visitStates, normalizationByNode, paneKeys);
         if (floatingNormalization.IsErr()) {
             return Result<EditorWorkspaceNodeRemap>::Err(
                 std::move(floatingNormalization).TakeError());
@@ -396,23 +396,24 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
     if (primaryRoot.IsErr()) {
         return Result<EditorWorkspaceNodeRemap>::Err(std::move(primaryRoot).TakeError());
     }
-    std::vector<EditorWorkspaceNodeId> floatingRoots;
+    std::vector<EditorWorkspaceFloatingRoot> floatingRoots;
     floatingRoots.reserve(layout.floatingRoots.size());
     for (std::size_t index = 0; index < layout.floatingRoots.size(); ++index) {
         auto sourceRootIndex =
-            ResolveWorkspaceNodeIndex(layout.floatingRoots[index], normalizationByNode.size());
+            ResolveWorkspaceNodeIndex(layout.floatingRoots[index].root, normalizationByNode.size());
         if (sourceRootIndex.IsErr()) {
             return Result<EditorWorkspaceNodeRemap>::Err(std::move(sourceRootIndex).TakeError());
         }
         if (!normalizationByNode[sourceRootIndex.Unwrap()].retainedNode.has_value()) {
             continue;
         }
-        auto root =
-            RemapWorkspaceNode(layout.floatingRoots[index], normalizationByNode, normalizedNodeIds);
+        auto root = RemapWorkspaceNode(layout.floatingRoots[index].root, normalizationByNode,
+                                       normalizedNodeIds);
         if (root.IsErr()) {
             return Result<EditorWorkspaceNodeRemap>::Err(std::move(root).TakeError());
         }
-        floatingRoots.push_back(root.Unwrap());
+        floatingRoots.push_back(
+            {.root = root.Unwrap(), .logicalRect = layout.floatingRoots[index].logicalRect});
     }
 
     // Each rotation removes one same-axis first-child edge and preserves leaf extents.
@@ -723,7 +724,7 @@ auto SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceN
         layout.primaryRoot = split;
         break;
     case WorkspaceNodeAttachmentKind::FloatingRoot:
-        layout.floatingRoots[attachment.floatingRootIndex] = split;
+        layout.floatingRoots[attachment.floatingRootIndex].root = split;
         break;
     case WorkspaceNodeAttachmentKind::FirstChild:
     case WorkspaceNodeAttachmentKind::SecondChild: {
