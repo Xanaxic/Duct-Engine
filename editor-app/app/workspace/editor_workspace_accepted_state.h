@@ -61,6 +61,7 @@ struct EditorWorkspaceSplitRecoveryCandidate {
     EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
     EditorWorkspaceSplitPlacement placement = EditorWorkspaceSplitPlacement::After;
     float firstChildRatio = 0.5F;
+    bool restoresBottomStrip = false;
 };
 
 using EditorWorkspaceRecoveryCandidate =

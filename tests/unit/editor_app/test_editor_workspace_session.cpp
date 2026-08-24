@@ -1,6 +1,7 @@
 #include "editor-app/app/workspace/editor_workspace_session.h"
 
 #include "editor-app/app/workspace/editor_pane_registry.h"
+#include "editor-app/app/workspace/editor_scene_pane_keys.h"
 
 #include <gtest/gtest.h>
 
@@ -43,7 +44,10 @@ class SessionPaneProvider final : public IEditorPaneProvider {
     constexpr std::array registrations{
         PaneRegistration{.key = "scene.hierarchy"},
         PaneRegistration{.key = "scene.inspector"},
+        PaneRegistration{.key = "scene.asset_browser", .category = EditorPaneCategory::Utility},
         PaneRegistration{.key = "scene.console", .category = EditorPaneCategory::Utility},
+        PaneRegistration{.key = "scene.output_log", .category = EditorPaneCategory::Utility},
+        PaneRegistration{.key = "plugin.metrics", .category = EditorPaneCategory::Utility},
     };
     for (const auto& registration : registrations) {
         auto registered = registry.RegisterPane({
@@ -66,6 +70,16 @@ class SessionPaneProvider final : public IEditorPaneProvider {
     auto frozen = registry.Freeze();
     EXPECT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
     return std::move(frozen).Unwrap();
+}
+
+[[nodiscard]] auto ScenePaneKeys() -> SceneWorkspacePaneKeys {
+    return {
+        .hierarchy = PaneKey("scene.hierarchy"),
+        .inspector = PaneKey("scene.inspector"),
+        .assetBrowser = PaneKey("scene.asset_browser"),
+        .console = PaneKey("scene.console"),
+        .output = PaneKey("scene.output_log"),
+    };
 }
 
 [[nodiscard]] auto AddNode(EditorWorkspaceNodeArena& nodes, EditorWorkspaceNodeContent content)
@@ -300,6 +314,25 @@ struct SessionFixtureState {
     };
 }
 
+[[nodiscard]] auto MakePluginHiddenAcceptedState() -> SessionFixtureState {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    EditorWorkspaceAcceptedState accepted{
+        .layout = {.primaryRoot = viewport, .nodes = std::move(nodes)},
+        .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = viewport},
+        .toolStation =
+            {
+                .placement = EditorWorkspaceDockedToolStationPlacement{},
+                .visible = false,
+            },
+    };
+    accepted.hidden.panes.push_back({
+        .pane = PaneKey("plugin.metrics"),
+        .recovery = EditorWorkspaceDockedPaneRecovery{},
+    });
+    return {.accepted = std::move(accepted), .viewport = viewport};
+}
+
 [[nodiscard]] auto SolveGeometry(const EditorWorkspaceSession& session,
                                  const FrozenEditorPaneRegistry& paneRegistry)
     -> EditorWorkspaceGeometry {
@@ -371,6 +404,18 @@ struct SessionFixtureState {
         }
     }
     return {};
+}
+
+[[nodiscard]] auto FindSplitContaining(const EditorWorkspaceLayout& layout,
+                                       EditorWorkspaceNodeId first, EditorWorkspaceNodeId second)
+    -> const EditorWorkspaceBinarySplit* {
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+        if (split != nullptr && split->first == first && split->second == second) {
+            return split;
+        }
+    }
+    return nullptr;
 }
 
 void ActivateViewportScope(EditorWorkspaceSession& session, const EditorWorkspaceGeometry& geometry,
@@ -996,6 +1041,125 @@ TEST(EditorWorkspaceSession, KeepsDirtyUntilCurrentPersistenceSnapshotIsAcknowle
     EXPECT_EQ(currentSnapshot.revision, 2U);
     ASSERT_TRUE(session.AcknowledgePersistenceWrite(currentSnapshot.revision).IsOk());
     EXPECT_FALSE(session.PersistenceDirty());
+}
+
+TEST(EditorWorkspaceSession, ShowsDockedPaneAtFirstValidTabRecovery) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+
+    auto shown = session.ShowPane(
+        {.pane = PaneKey("scene.inspector"), .baseRevision = 0U, .geometryGeneration = 1U},
+        geometry, ScenePaneKeys());
+
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    EXPECT_TRUE(session.AcceptedState().hidden.panes.empty());
+    const auto paneGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.inspector"));
+    EXPECT_EQ(paneGroup, FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.hierarchy")));
+    const auto groupNode = std::ranges::find(session.AcceptedState().layout.nodes.Nodes(),
+                                             paneGroup, &EditorWorkspaceNode::id);
+    ASSERT_NE(groupNode, session.AcceptedState().layout.nodes.Nodes().end());
+    const auto* group = std::get_if<EditorWorkspacePaneGroup>(&groupNode->content);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->tabs.size(), 2U);
+    EXPECT_EQ(group->tabs[0], PaneKey("scene.hierarchy"));
+    EXPECT_EQ(group->tabs[1], PaneKey("scene.inspector"));
+    EXPECT_EQ(group->activePane, PaneKey("scene.inspector"));
+}
+
+TEST(EditorWorkspaceSession, ShowsLastBottomStripPaneAndRestoresItsAnchor) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeBottomStripAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    auto geometry = SolveGeometry(session, registry);
+    ASSERT_TRUE(
+        session
+            .ClosePane(
+                {.pane = PaneKey("scene.console"), .baseRevision = 0U, .geometryGeneration = 1U},
+                geometry)
+            .IsOk());
+    geometry = SolveGeometry(session, registry);
+
+    auto shown = session.ShowPane(
+        {.pane = PaneKey("scene.console"), .baseRevision = 1U, .geometryGeneration = 2U}, geometry,
+        ScenePaneKeys());
+
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    ASSERT_TRUE(session.AcceptedState().anchors.bottomStripRoot.has_value());
+    EXPECT_EQ(*session.AcceptedState().anchors.bottomStripRoot,
+              FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.console")));
+    EXPECT_TRUE(session.AcceptedState().hidden.panes.empty());
+}
+
+TEST(EditorWorkspaceSession, ShowsFloatingPaneByProjectingSharedRecoveryBlueprint) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeFloatingRecoveryAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+
+    auto shown = session.ShowPane(
+        {.pane = PaneKey("scene.inspector"), .baseRevision = 0U, .geometryGeneration = 1U},
+        geometry, ScenePaneKeys());
+
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    EXPECT_TRUE(session.AcceptedState().hidden.panes.empty());
+    EXPECT_TRUE(session.AcceptedState().hidden.floatingGroups.empty());
+    ASSERT_EQ(session.AcceptedState().layout.floatingRoots.size(), 1U);
+    const auto hierarchyGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.hierarchy"));
+    const auto inspectorGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.inspector"));
+    EXPECT_EQ(hierarchyGroup, inspectorGroup);
+}
+
+TEST(EditorWorkspaceSession, ShowsBuiltInPanelAtDefaultRelationshipAfterRecoveryExpires) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    auto* recovery = std::get_if<EditorWorkspaceDockedPaneRecovery>(
+        &fixture.accepted.hidden.panes.front().recovery);
+    ASSERT_NE(recovery, nullptr);
+    recovery->candidates.clear();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+
+    auto shown = session.ShowPane(
+        {.pane = PaneKey("scene.inspector"), .baseRevision = 0U, .geometryGeneration = 1U},
+        geometry, ScenePaneKeys());
+
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    const auto hierarchyGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.hierarchy"));
+    const auto inspectorGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.inspector"));
+    EXPECT_NE(hierarchyGroup, inspectorGroup);
+    const auto* split =
+        FindSplitContaining(session.AcceptedState().layout, hierarchyGroup, inspectorGroup);
+    ASSERT_NE(split, nullptr);
+    EXPECT_EQ(split->axis, EditorWorkspaceSplitAxis::TopBottom);
+}
+
+TEST(EditorWorkspaceSession, ShowsPluginUtilityThroughCategoryFallback) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakePluginHiddenAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+
+    auto shown = session.ShowPane(
+        {.pane = PaneKey("plugin.metrics"), .baseRevision = 0U, .geometryGeneration = 1U}, geometry,
+        ScenePaneKeys());
+
+    ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
+    ASSERT_TRUE(session.AcceptedState().anchors.bottomStripRoot.has_value());
+    EXPECT_EQ(*session.AcceptedState().anchors.bottomStripRoot,
+              FindPaneGroup(session.AcceptedState().layout, PaneKey("plugin.metrics")));
+    EXPECT_TRUE(session.AcceptedState().hidden.panes.empty());
 }
 
 } // namespace

@@ -552,6 +552,109 @@ auto RemoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspace
     return Result<EditorWorkspacePaneTabRemoval>::Ok(std::move(removal));
 }
 
+auto InsertEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId paneGroup,
+                                  const EditorPaneStableKey& pane, std::size_t destinationIndex)
+    -> Result<void> {
+    auto targetNode = layout.nodes.ResolveNode(paneGroup);
+    if (targetNode.IsErr()) {
+        return Result<void>::Err(std::move(targetNode).TakeError());
+    }
+    auto* target = std::get_if<EditorWorkspacePaneGroup>(&targetNode.Unwrap().get().content);
+    if (target == nullptr || !PaneGroupContainsActivePane(*target)) {
+        return InvalidLayoutOperation<void>(
+            "Pane insertion target must be a valid workspace Pane group");
+    }
+    if (destinationIndex > target->tabs.size()) {
+        return InvalidLayoutOperation<void>("Pane insertion index is outside the target group");
+    }
+    if (std::ranges::find(target->tabs, pane) != target->tabs.end()) {
+        return InvalidLayoutOperation<void>(
+            "Pane insertion target already contains the requested Pane");
+    }
+    target->tabs.insert(target->tabs.begin() + static_cast<std::ptrdiff_t>(destinationIndex), pane);
+    target->activePane = pane;
+    return Result<void>::Ok();
+}
+
+auto SplitEditorWorkspacePane(EditorWorkspaceLayout& layout, const EditorPaneStableKey& pane,
+                              EditorWorkspaceNodeId targetNode, EditorWorkspaceSplitAxis axis,
+                              EditorWorkspaceSplitPlacement placement, float firstChildRatio)
+    -> Result<EditorWorkspacePaneSplit> {
+    if (!SplitAxisIsKnown(axis) || !SplitPlacementIsKnown(placement) ||
+        !std::isfinite(firstChildRatio) || firstChildRatio <= 0.0F || firstChildRatio >= 1.0F) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane split requires a valid axis, placement, and ratio");
+    }
+    DUCT_TRY_ASSIGN(auto attachment, FindUniqueWorkspaceNodeAttachment(layout, targetNode));
+    DUCT_TRY_ASSIGN(auto paneGroup, layout.nodes.AddNode(EditorWorkspacePaneGroup{
+                                        .tabs = {pane}, .activePane = pane}));
+    const bool insertBefore = placement == EditorWorkspaceSplitPlacement::Before;
+    DUCT_TRY_ASSIGN(auto split, layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+                                    .axis = axis,
+                                    .first = insertBefore ? paneGroup : targetNode,
+                                    .second = insertBefore ? targetNode : paneGroup,
+                                    .ratio = firstChildRatio,
+                                }));
+
+    switch (attachment.kind) {
+    case WorkspaceNodeAttachmentKind::PrimaryRoot:
+        layout.primaryRoot = split;
+        break;
+    case WorkspaceNodeAttachmentKind::FloatingRoot:
+        layout.floatingRoots[attachment.floatingRootIndex].root = split;
+        break;
+    case WorkspaceNodeAttachmentKind::FirstChild:
+    case WorkspaceNodeAttachmentKind::SecondChild: {
+        auto parentNode = layout.nodes.ResolveNode(attachment.parent);
+        if (parentNode.IsErr()) {
+            return Result<EditorWorkspacePaneSplit>::Err(std::move(parentNode).TakeError());
+        }
+        auto* parent = std::get_if<EditorWorkspaceBinarySplit>(&parentNode.Unwrap().get().content);
+        if (parent == nullptr) {
+            return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+                "Pane split parent must remain a workspace binary split");
+        }
+        if (attachment.kind == WorkspaceNodeAttachmentKind::FirstChild) {
+            parent->first = split;
+        } else {
+            parent->second = split;
+        }
+        break;
+    }
+    }
+    return Result<EditorWorkspacePaneSplit>::Ok({.paneGroup = paneGroup, .split = split});
+}
+
+auto ClearEditorWorkspacePaneTree(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root)
+    -> Result<void> {
+    std::unordered_set<std::uint32_t> visited;
+    std::vector<EditorWorkspaceNodeId> pending{root};
+    while (!pending.empty()) {
+        const auto current = pending.back();
+        pending.pop_back();
+        if (!visited.insert(current.Value()).second) {
+            return InvalidLayoutOperation<void>(
+                "Pane tree cleanup requires one unshared product subtree");
+        }
+        auto node = layout.nodes.ResolveNode(current);
+        if (node.IsErr()) {
+            return Result<void>::Err(std::move(node).TakeError());
+        }
+        if (auto* group = std::get_if<EditorWorkspacePaneGroup>(&node.Unwrap().get().content)) {
+            group->tabs.clear();
+            group->activePane = {};
+            continue;
+        }
+        auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.Unwrap().get().content);
+        if (split == nullptr) {
+            return InvalidLayoutOperation<void>("Pane tree cleanup cannot include the Viewport");
+        }
+        pending.push_back(split->second);
+        pending.push_back(split->first);
+    }
+    return Result<void>::Ok();
+}
+
 auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId paneGroup,
                                 const EditorPaneStableKey& pane, std::size_t destinationIndex)
     -> Result<void> {

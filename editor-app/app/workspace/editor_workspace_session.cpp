@@ -1,6 +1,7 @@
 #include "editor_workspace_session.h"
 
 #include "editor_pane_registry.h"
+#include "editor_scene_pane_keys.h"
 #include "editor_workspace_layout_ops.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -384,6 +385,35 @@ struct VisiblePaneLocation {
     return Result<std::size_t>::Ok(paneCount);
 }
 
+[[nodiscard]] auto FindFirstPaneGroupInTree(const EditorWorkspaceLayout& layout,
+                                            EditorWorkspaceNodeId root)
+    -> Result<EditorWorkspaceNodeId> {
+    std::unordered_set<std::uint32_t> visited;
+    std::vector<EditorWorkspaceNodeId> pending{root};
+    while (!pending.empty()) {
+        const auto current = pending.back();
+        pending.pop_back();
+        if (!visited.insert(current.Value()).second) {
+            return SessionError<EditorWorkspaceNodeId>(
+                "Workspace Pane group lookup found an invalid product tree");
+        }
+        const auto* node = FindNode(layout, current);
+        if (node == nullptr) {
+            return SessionError<EditorWorkspaceNodeId>(
+                "Workspace Pane group lookup references an unknown node");
+        }
+        if (std::holds_alternative<EditorWorkspacePaneGroup>(node->content)) {
+            return Result<EditorWorkspaceNodeId>::Ok(current);
+        }
+        if (const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node->content)) {
+            pending.push_back(split->second);
+            pending.push_back(split->first);
+        }
+    }
+    return SessionError<EditorWorkspaceNodeId>(
+        "Workspace product subtree does not contain a Pane group");
+}
+
 [[nodiscard]] auto
 CloneFloatingRecoveryNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId source,
                           std::vector<EditorWorkspaceNodeId>& clonedNodeIds,
@@ -471,6 +501,137 @@ CloneFloatingRecoveryNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNo
     return std::nullopt;
 }
 
+[[nodiscard]] auto FindFloatingRecoveryGroup(const EditorWorkspaceHiddenState& hidden,
+                                             EditorWorkspaceRecoveryGroupId groupId)
+    -> std::optional<std::size_t> {
+    for (std::size_t index = 0; index < hidden.floatingGroups.size(); ++index) {
+        if (hidden.floatingGroups[index].id == groupId) {
+            return index;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] auto FindHiddenPane(const EditorWorkspaceHiddenState& hidden,
+                                  const EditorPaneStableKey& pane) -> std::optional<std::size_t> {
+    const auto found = std::ranges::find(hidden.panes, pane, &EditorWorkspaceHiddenPaneState::pane);
+    if (found == hidden.panes.end()) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(found - hidden.panes.begin());
+}
+
+void RemoveHiddenPane(EditorWorkspaceAcceptedState& candidate, std::size_t hiddenPaneIndex) {
+    candidate.hidden.panes.erase(candidate.hidden.panes.begin() +
+                                 static_cast<std::ptrdiff_t>(hiddenPaneIndex));
+}
+
+[[nodiscard]] constexpr auto RecoveryPlacement(EditorWorkspaceSplitAxis axis,
+                                               EditorWorkspaceSplitPlacement placement)
+    -> SceneDockPlacement {
+    if (axis == EditorWorkspaceSplitAxis::LeftRight) {
+        return placement == EditorWorkspaceSplitPlacement::Before ? SceneDockPlacement::Left
+                                                                  : SceneDockPlacement::Right;
+    }
+    return placement == EditorWorkspaceSplitPlacement::Before ? SceneDockPlacement::Top
+                                                              : SceneDockPlacement::Bottom;
+}
+
+[[nodiscard]] auto ClassifyRecoveryTarget(const EditorWorkspaceAcceptedState& accepted,
+                                          const EditorWorkspaceSplitRecoveryCandidate& recovery)
+    -> Result<SceneDockTarget> {
+    const auto placement = RecoveryPlacement(recovery.axis, recovery.placement);
+    const auto* node = FindNode(accepted.layout, recovery.targetNode);
+    if (node == nullptr) {
+        return SessionError<SceneDockTarget>("Workspace Split recovery target no longer exists");
+    }
+    if (std::holds_alternative<EditorWorkspacePaneGroup>(node->content)) {
+        return Result<SceneDockTarget>::Ok(SceneDockPaneLeafTarget{
+            .paneGroup = recovery.targetNode,
+            .placement = placement,
+        });
+    }
+    if (recovery.targetNode == accepted.anchors.viewportLeaf) {
+        return Result<SceneDockTarget>::Ok(SceneDockViewportTarget{.placement = placement});
+    }
+    if (recovery.targetNode == accepted.anchors.mainWorkAreaRoot) {
+        return Result<SceneDockTarget>::Ok(SceneDockMainWorkAreaTarget{.placement = placement});
+    }
+    if (recovery.targetNode == accepted.layout.primaryRoot) {
+        return Result<SceneDockTarget>::Ok(SceneDockWorkspaceTarget{.placement = placement});
+    }
+    return SessionError<SceneDockTarget>(
+        "Workspace Split recovery target no longer identifies a product relationship");
+}
+
+[[nodiscard]] auto ProjectFloatingRecoveryNode(
+    const EditorWorkspaceRecoveryTreeBlueprint& blueprint, EditorWorkspaceNodeId source,
+    const std::unordered_set<std::string>& hiddenPaneKeys, const EditorPaneStableKey& activatedPane,
+    std::unordered_set<std::uint32_t>& visiting, EditorWorkspaceNodeArena& destination)
+    -> Result<std::optional<EditorWorkspaceNodeId>> {
+    if (!visiting.insert(source.Value()).second) {
+        return SessionError<std::optional<EditorWorkspaceNodeId>>(
+            "Workspace floating recovery blueprint contains a cycle");
+    }
+    const auto sourceNodeIterator =
+        std::ranges::find(blueprint.nodes.Nodes(), source, &EditorWorkspaceNode::id);
+    const auto* sourceNode =
+        sourceNodeIterator == blueprint.nodes.Nodes().end() ? nullptr : &*sourceNodeIterator;
+    if (sourceNode == nullptr) {
+        return SessionError<std::optional<EditorWorkspaceNodeId>>(
+            "Workspace floating recovery blueprint references an unknown node");
+    }
+
+    if (const auto* group = std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content)) {
+        EditorWorkspacePaneGroup projected;
+        for (const auto& pane : group->tabs) {
+            if (!hiddenPaneKeys.contains(pane.value)) {
+                projected.tabs.push_back(pane);
+            }
+        }
+        visiting.erase(source.Value());
+        if (projected.tabs.empty()) {
+            return Result<std::optional<EditorWorkspaceNodeId>>::Ok(std::nullopt);
+        }
+        const auto activated = std::ranges::find(projected.tabs, activatedPane);
+        const auto originalActive = std::ranges::find(projected.tabs, group->activePane);
+        if (activated != projected.tabs.end()) {
+            projected.activePane = activatedPane;
+        } else if (originalActive != projected.tabs.end()) {
+            projected.activePane = group->activePane;
+        } else {
+            projected.activePane = projected.tabs.front();
+        }
+        DUCT_TRY_ASSIGN(auto projectedNode, destination.AddNode(std::move(projected)));
+        return Result<std::optional<EditorWorkspaceNodeId>>::Ok(projectedNode);
+    }
+
+    const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&sourceNode->content);
+    if (split == nullptr) {
+        return SessionError<std::optional<EditorWorkspaceNodeId>>(
+            "Workspace floating recovery blueprint cannot contain the Viewport");
+    }
+    DUCT_TRY_ASSIGN(auto first, ProjectFloatingRecoveryNode(blueprint, split->first, hiddenPaneKeys,
+                                                            activatedPane, visiting, destination));
+    DUCT_TRY_ASSIGN(auto second,
+                    ProjectFloatingRecoveryNode(blueprint, split->second, hiddenPaneKeys,
+                                                activatedPane, visiting, destination));
+    visiting.erase(source.Value());
+    if (!first.has_value()) {
+        return Result<std::optional<EditorWorkspaceNodeId>>::Ok(second);
+    }
+    if (!second.has_value()) {
+        return Result<std::optional<EditorWorkspaceNodeId>>::Ok(first);
+    }
+    DUCT_TRY_ASSIGN(auto projectedNode, destination.AddNode(EditorWorkspaceBinarySplit{
+                                            .axis = split->axis,
+                                            .first = *first,
+                                            .second = *second,
+                                            .ratio = split->ratio,
+                                        }));
+    return Result<std::optional<EditorWorkspaceNodeId>>::Ok(projectedNode);
+}
+
 [[nodiscard]] auto ValidateCommandGeometry(const EditorWorkspaceAcceptedState& candidate,
                                            const FrozenEditorPaneRegistry& paneRegistry,
                                            const EditorWorkspaceGeometry& geometry,
@@ -488,6 +649,81 @@ CloneFloatingRecoveryNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNo
                     }));
     (void)candidateGeometry;
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto FinalizeShowCandidate(EditorWorkspaceAcceptedState candidate,
+                                         const FrozenEditorPaneRegistry& paneRegistry,
+                                         const EditorWorkspaceGeometry& geometry,
+                                         EditorWorkspaceSizeTier sizeTier)
+    -> Result<EditorWorkspaceAcceptedState> {
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
+    DUCT_TRY(ValidateCommandGeometry(candidate, paneRegistry, geometry, sizeTier));
+    return Result<EditorWorkspaceAcceptedState>::Ok(std::move(candidate));
+}
+
+[[nodiscard]] auto
+PrepareTabShowCandidate(const EditorWorkspaceAcceptedState& accepted, std::size_t hiddenPaneIndex,
+                        const EditorPaneStableKey& pane, EditorWorkspaceNodeId paneGroup,
+                        std::size_t destinationIndex, const FrozenEditorPaneRegistry& paneRegistry,
+                        const EditorWorkspaceGeometry& geometry, EditorWorkspaceSizeTier sizeTier)
+    -> Result<EditorWorkspaceAcceptedState> {
+    const std::array movingPanes{pane};
+    const SceneDockTarget target = SceneDockPaneLeafTarget{
+        .paneGroup = paneGroup,
+        .placement = SceneDockPlacement::Tab,
+    };
+    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
+                                     {.movingPanes = movingPanes, .target = target}));
+    EditorWorkspaceAcceptedState candidate = accepted;
+    RemoveHiddenPane(candidate, hiddenPaneIndex);
+    DUCT_TRY(InsertEditorWorkspacePaneTab(candidate.layout, paneGroup, pane, destinationIndex));
+    return FinalizeShowCandidate(std::move(candidate), paneRegistry, geometry, sizeTier);
+}
+
+[[nodiscard]] auto
+PrepareSplitShowCandidate(const EditorWorkspaceAcceptedState& accepted, std::size_t hiddenPaneIndex,
+                          const EditorPaneStableKey& pane, const SceneDockTarget& target,
+                          bool establishesBottomStrip, const FrozenEditorPaneRegistry& paneRegistry,
+                          const EditorWorkspaceGeometry& geometry, EditorWorkspaceSizeTier sizeTier)
+    -> Result<EditorWorkspaceAcceptedState> {
+    const std::array movingPanes{pane};
+    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
+                                     {.movingPanes = movingPanes, .target = target}));
+    DUCT_TRY_ASSIGN(auto split, ResolveWorkspaceDockSplit({
+                                    .layout = accepted.layout,
+                                    .paneRegistry = paneRegistry,
+                                    .anchors = accepted.anchors,
+                                    .geometry = geometry,
+                                    .movingPane = pane,
+                                    .target = target,
+                                }));
+    const auto placement =
+        std::visit([](const auto& typedTarget) { return typedTarget.placement; }, target);
+    DUCT_TRY_ASSIGN(auto splitPlacement, SplitPlacement(placement));
+    EditorWorkspaceAcceptedState candidate = accepted;
+    RemoveHiddenPane(candidate, hiddenPaneIndex);
+    DUCT_TRY_ASSIGN(auto applied,
+                    SplitEditorWorkspacePane(candidate.layout, pane, split.targetNode, split.axis,
+                                             splitPlacement, split.firstChildRatio));
+    if (establishesBottomStrip) {
+        candidate.anchors.bottomStripRoot = applied.paneGroup;
+    }
+    return FinalizeShowCandidate(std::move(candidate), paneRegistry, geometry, sizeTier);
+}
+
+[[nodiscard]] auto UtilityPaneRank(const EditorPaneStableKey& pane,
+                                   const SceneWorkspacePaneKeys& paneKeys) noexcept
+    -> std::uint8_t {
+    if (pane == paneKeys.assetBrowser) {
+        return 0U;
+    }
+    if (pane == paneKeys.console) {
+        return 1U;
+    }
+    if (pane == paneKeys.output) {
+        return 2U;
+    }
+    return 3U;
 }
 
 } // namespace
@@ -533,6 +769,7 @@ auto EditorWorkspaceSession::ClosePane(const EditorClosePaneIntent& intent,
     DUCT_TRY_ASSIGN(auto location, FindVisiblePaneLocation(accepted_.layout, intent.pane));
 
     EditorWorkspaceAcceptedState candidate = accepted_;
+    bool closesBottomStrip = false;
     if (candidate.anchors.bottomStripRoot.has_value()) {
         DUCT_TRY_ASSIGN(auto paneBelongsToBottomStrip,
                         TreeContainsNode(candidate.layout, *candidate.anchors.bottomStripRoot,
@@ -541,6 +778,7 @@ auto EditorWorkspaceSession::ClosePane(const EditorClosePaneIntent& intent,
             DUCT_TRY_ASSIGN(auto bottomStripPaneCount,
                             CountPanesInTree(candidate.layout, *candidate.anchors.bottomStripRoot));
             if (bottomStripPaneCount == 1U) {
+                closesBottomStrip = true;
                 candidate.anchors.bottomStripRoot.reset();
             }
         }
@@ -559,6 +797,7 @@ auto EditorWorkspaceSession::ClosePane(const EditorClosePaneIntent& intent,
                 .axis = removal.parentSplit->axis,
                 .placement = removal.parentSplit->placement,
                 .firstChildRatio = removal.parentSplit->firstChildRatio,
+                .restoresBottomStrip = closesBottomStrip,
             });
         }
         candidate.hidden.panes.push_back({
@@ -602,6 +841,196 @@ auto EditorWorkspaceSession::ClosePane(const EditorClosePaneIntent& intent,
     DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
     DUCT_TRY(ValidateCommandGeometry(candidate, *paneRegistry_, geometry, intent.sizeTier));
     return AcceptCandidate(std::move(candidate));
+}
+
+auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
+                                      const EditorWorkspaceGeometry& geometry,
+                                      const SceneWorkspacePaneKeys& paneKeys) -> Result<void> {
+    if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
+        return SessionError<void>("Workspace Pane show is based on stale geometry");
+    }
+    if (pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
+        return SessionError<void>("Workspace Pane show requires an idle initialized Session");
+    }
+    DUCT_TRY_ASSIGN(auto descriptor, paneRegistry_->Find(intent.pane));
+    const auto hiddenPaneIndex = FindHiddenPane(accepted_.hidden, intent.pane);
+    if (!hiddenPaneIndex.has_value()) {
+        return SessionError<void>("Workspace Pane show requires a hidden Pane");
+    }
+    const auto recovery = accepted_.hidden.panes[*hiddenPaneIndex].recovery;
+    const std::array movingPanes{intent.pane};
+
+    if (const auto* docked = std::get_if<EditorWorkspaceDockedPaneRecovery>(&recovery)) {
+        for (const auto& recoveryCandidate : docked->candidates) {
+            auto prepared = std::visit(
+                [&](const auto& typedRecovery) -> Result<EditorWorkspaceAcceptedState> {
+                    using Recovery = std::decay_t<decltype(typedRecovery)>;
+                    EditorWorkspaceAcceptedState candidate = accepted_;
+                    RemoveHiddenPane(candidate, *hiddenPaneIndex);
+                    if constexpr (std::is_same_v<Recovery, EditorWorkspaceTabRecoveryCandidate>) {
+                        const SceneDockTarget target = SceneDockPaneLeafTarget{
+                            .paneGroup = typedRecovery.paneGroup,
+                            .placement = SceneDockPlacement::Tab,
+                        };
+                        DUCT_TRY(EvaluateSceneDockPolicy(
+                            accepted_.layout, accepted_.anchors, *paneRegistry_,
+                            {.movingPanes = movingPanes, .target = target}));
+                        DUCT_TRY(InsertEditorWorkspacePaneTab(candidate.layout,
+                                                              typedRecovery.paneGroup, intent.pane,
+                                                              typedRecovery.tabIndex));
+                    } else {
+                        DUCT_TRY_ASSIGN(auto target,
+                                        ClassifyRecoveryTarget(accepted_, typedRecovery));
+                        DUCT_TRY(EvaluateSceneDockPolicy(
+                            accepted_.layout, accepted_.anchors, *paneRegistry_,
+                            {.movingPanes = movingPanes, .target = target}));
+                        DUCT_TRY_ASSIGN(auto applied,
+                                        SplitEditorWorkspacePane(
+                                            candidate.layout, intent.pane, typedRecovery.targetNode,
+                                            typedRecovery.axis, typedRecovery.placement,
+                                            typedRecovery.firstChildRatio));
+                        if (typedRecovery.restoresBottomStrip) {
+                            candidate.anchors.bottomStripRoot = applied.paneGroup;
+                        }
+                    }
+                    return FinalizeShowCandidate(std::move(candidate), *paneRegistry_, geometry,
+                                                 intent.sizeTier);
+                },
+                recoveryCandidate);
+            if (prepared.IsOk()) {
+                return AcceptCandidate(std::move(prepared).Unwrap());
+            }
+        }
+    } else {
+        const auto& floating = std::get<EditorWorkspaceFloatingPaneRecovery>(recovery);
+        if (HasCapability(descriptor.get().capabilities, EditorPaneCapabilities::Float)) {
+            const auto recoveryGroupIndex =
+                FindFloatingRecoveryGroup(accepted_.hidden, floating.group);
+            if (recoveryGroupIndex.has_value()) {
+                EditorWorkspaceAcceptedState candidate = accepted_;
+                RemoveHiddenPane(candidate, *hiddenPaneIndex);
+                auto& recoveryGroup = candidate.hidden.floatingGroups[*recoveryGroupIndex];
+                std::unordered_set<std::string> hiddenPaneKeys;
+                for (const auto& hiddenPane : candidate.hidden.panes) {
+                    const auto* paneRecovery =
+                        std::get_if<EditorWorkspaceFloatingPaneRecovery>(&hiddenPane.recovery);
+                    if (paneRecovery != nullptr && paneRecovery->group == floating.group) {
+                        hiddenPaneKeys.insert(hiddenPane.pane.value);
+                    }
+                }
+                std::unordered_set<std::uint32_t> visiting;
+                DUCT_TRY_ASSIGN(auto projectedRoot,
+                                ProjectFloatingRecoveryNode(
+                                    recoveryGroup.blueprint, recoveryGroup.blueprint.root,
+                                    hiddenPaneKeys, intent.pane, visiting, candidate.layout.nodes));
+                if (!projectedRoot.has_value()) {
+                    return SessionError<void>(
+                        "Workspace floating recovery cannot project an empty product tree");
+                }
+
+                if (const auto* stored =
+                        std::get_if<EditorWorkspaceStoredFloatingRecoveryPlacement>(
+                            &recoveryGroup.placement)) {
+                    candidate.layout.floatingRoots.push_back({
+                        .root = *projectedRoot,
+                        .logicalRect = stored->logicalRect,
+                    });
+                } else {
+                    const auto* visible =
+                        std::get_if<EditorWorkspaceVisibleFloatingRecoveryPlacement>(
+                            &recoveryGroup.placement);
+                    const auto floatingRoot =
+                        visible == nullptr
+                            ? candidate.layout.floatingRoots.end()
+                            : std::ranges::find(candidate.layout.floatingRoots, visible->root,
+                                                &EditorWorkspaceFloatingRoot::root);
+                    if (floatingRoot == candidate.layout.floatingRoots.end()) {
+                        return SessionError<void>(
+                            "Workspace floating recovery visible root no longer exists");
+                    }
+                    const auto oldRoot = floatingRoot->root;
+                    const auto logicalRect = floatingRoot->logicalRect;
+                    DUCT_TRY(ClearEditorWorkspacePaneTree(candidate.layout, oldRoot));
+                    floatingRoot->root = *projectedRoot;
+                    candidate.layout.floatingRoots.push_back({
+                        .root = oldRoot,
+                        .logicalRect = logicalRect,
+                    });
+                }
+
+                if (hiddenPaneKeys.empty()) {
+                    candidate.hidden.floatingGroups.erase(
+                        candidate.hidden.floatingGroups.begin() +
+                        static_cast<std::ptrdiff_t>(*recoveryGroupIndex));
+                } else {
+                    recoveryGroup.placement =
+                        EditorWorkspaceVisibleFloatingRecoveryPlacement{.root = *projectedRoot};
+                }
+                auto prepared = FinalizeShowCandidate(std::move(candidate), *paneRegistry_,
+                                                      geometry, intent.sizeTier);
+                if (prepared.IsOk()) {
+                    return AcceptCandidate(std::move(prepared).Unwrap());
+                }
+            }
+        }
+    }
+
+    const bool isHierarchy = intent.pane == paneKeys.hierarchy;
+    const bool isInspector = intent.pane == paneKeys.inspector;
+    if (isHierarchy || isInspector) {
+        const auto& counterpart = isHierarchy ? paneKeys.inspector : paneKeys.hierarchy;
+        auto counterpartLocation = FindVisiblePaneLocation(accepted_.layout, counterpart);
+        if (counterpartLocation.IsOk()) {
+            const SceneDockTarget target = SceneDockPaneLeafTarget{
+                .paneGroup = counterpartLocation.Unwrap().paneGroup,
+                .placement = isHierarchy ? SceneDockPlacement::Top : SceneDockPlacement::Bottom,
+            };
+            auto prepared =
+                PrepareSplitShowCandidate(accepted_, *hiddenPaneIndex, intent.pane, target, false,
+                                          *paneRegistry_, geometry, intent.sizeTier);
+            if (prepared.IsOk()) {
+                return AcceptCandidate(std::move(prepared).Unwrap());
+            }
+        }
+    }
+
+    if (descriptor.get().category == EditorPaneCategory::Utility &&
+        accepted_.anchors.bottomStripRoot.has_value()) {
+        auto targetGroup =
+            FindFirstPaneGroupInTree(accepted_.layout, *accepted_.anchors.bottomStripRoot);
+        if (targetGroup.IsOk()) {
+            const auto* targetNode = FindNode(accepted_.layout, targetGroup.Unwrap());
+            const auto& target = std::get<EditorWorkspacePaneGroup>(targetNode->content);
+            const auto rank = UtilityPaneRank(intent.pane, paneKeys);
+            const auto insertion = std::ranges::find_if(target.tabs, [&](const auto& pane) {
+                return UtilityPaneRank(pane, paneKeys) > rank;
+            });
+            auto prepared = PrepareTabShowCandidate(
+                accepted_, *hiddenPaneIndex, intent.pane, targetGroup.Unwrap(),
+                static_cast<std::size_t>(insertion - target.tabs.begin()), *paneRegistry_, geometry,
+                intent.sizeTier);
+            if (prepared.IsOk()) {
+                return AcceptCandidate(std::move(prepared).Unwrap());
+            }
+        }
+    }
+
+    const SceneDockTarget categoryTarget = descriptor.get().category == EditorPaneCategory::Utility
+                                               ? SceneDockTarget{SceneDockMainWorkAreaTarget{
+                                                     .placement = SceneDockPlacement::Bottom,
+                                                 }}
+                                               : SceneDockTarget{SceneDockWorkspaceTarget{
+                                                     .placement = SceneDockPlacement::Right,
+                                                 }};
+    const bool establishesBottomStrip = descriptor.get().category == EditorPaneCategory::Utility &&
+                                        !accepted_.anchors.bottomStripRoot.has_value();
+    auto prepared = PrepareSplitShowCandidate(accepted_, *hiddenPaneIndex, intent.pane,
+                                              categoryTarget, establishesBottomStrip,
+                                              *paneRegistry_, geometry, intent.sizeTier);
+    if (prepared.IsErr()) {
+        return Result<void>::Err(std::move(prepared).TakeError());
+    }
+    return AcceptCandidate(std::move(prepared).Unwrap());
 }
 
 auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent& intent,

@@ -79,6 +79,7 @@ struct EditorWorkspaceNode {
 struct EditorWorkspaceLayout;
 struct EditorWorkspacePaneTabSplit;
 struct EditorWorkspacePaneTabRemoval;
+struct EditorWorkspacePaneSplit;
 
 struct EditorWorkspaceFloatingRoot {
     EditorWorkspaceNodeId root;
@@ -105,6 +106,17 @@ class EditorWorkspaceNodeArena final {
                                              EditorWorkspaceNodeId paneGroup,
                                              const EditorPaneStableKey& pane)
         -> Result<EditorWorkspacePaneTabRemoval>;
+    friend auto InsertEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                             EditorWorkspaceNodeId paneGroup,
+                                             const EditorPaneStableKey& pane,
+                                             std::size_t destinationIndex) -> Result<void>;
+    friend auto
+    SplitEditorWorkspacePane(EditorWorkspaceLayout& layout, const EditorPaneStableKey& pane,
+                             EditorWorkspaceNodeId targetNode, EditorWorkspaceSplitAxis axis,
+                             EditorWorkspaceSplitPlacement placement, float firstChildRatio)
+        -> Result<EditorWorkspacePaneSplit>;
+    friend auto ClearEditorWorkspacePaneTree(EditorWorkspaceLayout& layout,
+                                             EditorWorkspaceNodeId root) -> Result<void>;
     friend auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                            EditorWorkspaceNodeId paneGroup,
                                            const EditorPaneStableKey& pane,

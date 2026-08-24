@@ -49,6 +49,13 @@ struct EditorClosePaneIntent {
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };
 
+struct EditorShowPaneIntent {
+    EditorPaneStableKey pane;
+    std::uint64_t baseRevision = 0;
+    std::uint64_t geometryGeneration = 0;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
 struct EditorResizeWorkspaceSplitIntent {
     EditorWorkspaceNodeId splitNode;
     EditorWorkspaceLogicalPoint pointer;
@@ -79,7 +86,7 @@ struct EditorCommitPaneDockIntent {
 struct EditorCancelPaneDockIntent {};
 
 using EditorWorkspaceIntent = std::variant<EditorActivatePaneTabIntent, EditorClosePaneIntent,
-                                           EditorResizeWorkspaceSplitIntent,
+                                           EditorShowPaneIntent, EditorResizeWorkspaceSplitIntent,
                                            EditorBeginPaneDockIntent, EditorUpdatePaneDockIntent,
                                            EditorCommitPaneDockIntent, EditorCancelPaneDockIntent>;
 

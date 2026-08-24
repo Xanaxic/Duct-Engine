@@ -284,7 +284,8 @@ Window 菜单或默认 persistence 路径后，正式路径接线、旧 owner �
   `EditorWorkspaceLayoutBundle`，DPI rebuild 仍 Capture / Restore 旧布局快照。
 - Window 菜单仍从旧 `EditorPaneCatalog` / `EditorPaneRuntimeState` 投影 `EditorPaneInstanceId`。
 - `EditorWorkspaceSession` 已有 Accepted、Interaction、revision、dirty、Tab 激活、单 Pane Dock、
-  splitter resize、Close 与带 revision 的持久化成功确认；Show 和 Reset 尚未实现。
+  splitter resize、Close/Show 与带 revision 的持久化成功确认；Show 按 Tab、Split、Scene/category
+  fallback 顺序恢复 docked Pane，并从共享 blueprint 投影 floating Pane；Reset 尚未实现。
 - `editor_scene_pane_providers.*` 尚不存在；`IEditorPaneProvider` 只有 Availability / Draw 合同，当前
   `EditorPaneDrawContext` 也没有正式产品帧投影和 typed Pane intent 的借用入口。
 - 旧 owner 删除清单当前覆盖 `28` 个代码/测试文件、约 `5891` 行；旧合同在 `33` 个生产文件和 `11`

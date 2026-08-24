@@ -40,6 +40,11 @@ struct EditorWorkspacePaneTabRemoval {
     std::optional<EditorWorkspacePaneTabParentSplit> parentSplit;
 };
 
+struct EditorWorkspacePaneSplit {
+    EditorWorkspaceNodeId paneGroup;
+    EditorWorkspaceNodeId split;
+};
+
 [[nodiscard]] auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
     -> Result<EditorWorkspaceNodeRemap>;
 
@@ -53,6 +58,20 @@ struct EditorWorkspacePaneTabRemoval {
                                                 EditorWorkspaceNodeId paneGroup,
                                                 const EditorPaneStableKey& pane)
     -> Result<EditorWorkspacePaneTabRemoval>;
+
+[[nodiscard]] auto InsertEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                                EditorWorkspaceNodeId paneGroup,
+                                                const EditorPaneStableKey& pane,
+                                                std::size_t destinationIndex) -> Result<void>;
+
+[[nodiscard]] auto
+SplitEditorWorkspacePane(EditorWorkspaceLayout& layout, const EditorPaneStableKey& pane,
+                         EditorWorkspaceNodeId targetNode, EditorWorkspaceSplitAxis axis,
+                         EditorWorkspaceSplitPlacement placement, float firstChildRatio)
+    -> Result<EditorWorkspacePaneSplit>;
+
+[[nodiscard]] auto ClearEditorWorkspacePaneTree(EditorWorkspaceLayout& layout,
+                                                EditorWorkspaceNodeId root) -> Result<void>;
 
 [[nodiscard]] auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                               EditorWorkspaceNodeId paneGroup,
