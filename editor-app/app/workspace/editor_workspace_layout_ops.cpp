@@ -1,6 +1,7 @@
 #include "editor_workspace_layout_ops.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <cmath>
@@ -494,6 +495,61 @@ auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspa
     }
     group->activePane = pane;
     return Result<void>::Ok();
+}
+
+auto RemoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId paneGroup,
+                                  const EditorPaneStableKey& pane)
+    -> Result<EditorWorkspacePaneTabRemoval> {
+    auto sourceNodeResult = layout.nodes.ResolveNode(paneGroup);
+    if (sourceNodeResult.IsErr()) {
+        return Result<EditorWorkspacePaneTabRemoval>::Err(std::move(sourceNodeResult).TakeError());
+    }
+    auto* source = std::get_if<EditorWorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
+    if (source == nullptr) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabRemoval>(
+            "Pane removal source must be a workspace Pane group");
+    }
+    const auto sourcePane = std::ranges::find(source->tabs, pane);
+    if (sourcePane == source->tabs.end()) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabRemoval>(
+            "Pane removal requires a Pane contained by the source group");
+    }
+
+    DUCT_TRY_ASSIGN(auto attachment, FindUniqueWorkspaceNodeAttachment(layout, paneGroup));
+    EditorWorkspacePaneTabRemoval removal{
+        .sourceGroup = paneGroup,
+        .sourceIndex = static_cast<std::size_t>(sourcePane - source->tabs.begin()),
+    };
+    if (attachment.kind == WorkspaceNodeAttachmentKind::FirstChild ||
+        attachment.kind == WorkspaceNodeAttachmentKind::SecondChild) {
+        auto parentNode = layout.nodes.ResolveNode(attachment.parent);
+        if (parentNode.IsErr()) {
+            return Result<EditorWorkspacePaneTabRemoval>::Err(std::move(parentNode).TakeError());
+        }
+        const auto* parent =
+            std::get_if<EditorWorkspaceBinarySplit>(&parentNode.Unwrap().get().content);
+        if (parent == nullptr) {
+            return InvalidLayoutOperation<EditorWorkspacePaneTabRemoval>(
+                "Pane removal parent must remain a workspace binary split");
+        }
+        const bool sourceIsFirst = attachment.kind == WorkspaceNodeAttachmentKind::FirstChild;
+        removal.parentSplit = EditorWorkspacePaneTabParentSplit{
+            .siblingNode = sourceIsFirst ? parent->second : parent->first,
+            .axis = parent->axis,
+            .placement = sourceIsFirst ? EditorWorkspaceSplitPlacement::Before
+                                       : EditorWorkspaceSplitPlacement::After,
+            .firstChildRatio = parent->ratio,
+        };
+    }
+
+    if (source->tabs.size() == 1U) {
+        source->tabs.clear();
+        source->activePane = {};
+    } else {
+        source->activePane = ResolvePaneGroupActivePaneAfterRemoval(*source, removal.sourceIndex);
+        source->tabs.erase(source->tabs.begin() + static_cast<std::ptrdiff_t>(removal.sourceIndex));
+    }
+    return Result<EditorWorkspacePaneTabRemoval>::Ok(std::move(removal));
 }
 
 auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId paneGroup,

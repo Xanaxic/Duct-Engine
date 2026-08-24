@@ -23,6 +23,11 @@ struct EditorWorkspaceInteractionState {
     std::optional<EditorWorkspaceLogicalRect> previewRect;
 };
 
+struct EditorWorkspacePersistenceSnapshot {
+    EditorWorkspaceAcceptedState acceptedState;
+    std::uint64_t revision = 0;
+};
+
 class EditorWorkspaceSession final {
   public:
     EditorWorkspaceSession(const EditorWorkspaceSession&) = delete;
@@ -49,6 +54,8 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool { return persistenceDirty_; }
 
     [[nodiscard]] auto ActivatePaneTab(const EditorActivatePaneTabIntent& intent) -> Result<void>;
+    [[nodiscard]] auto ClosePane(const EditorClosePaneIntent& intent,
+                                 const EditorWorkspaceGeometry& geometry) -> Result<void>;
     [[nodiscard]] auto ResizeSplit(const EditorResizeWorkspaceSplitIntent& intent,
                                    const EditorWorkspaceGeometry& geometry) -> Result<void>;
     [[nodiscard]] auto BeginPaneDock(const EditorBeginPaneDockIntent& intent) -> Result<void>;
@@ -56,6 +63,9 @@ class EditorWorkspaceSession final {
                                       const EditorWorkspaceGeometry& geometry) -> Result<void>;
     [[nodiscard]] auto CommitPaneDock(const EditorCommitPaneDockIntent& intent) -> Result<void>;
     void CancelPaneDock() noexcept;
+
+    [[nodiscard]] auto CreatePersistenceSnapshot() const -> EditorWorkspacePersistenceSnapshot;
+    [[nodiscard]] auto AcknowledgePersistenceWrite(std::uint64_t persistedRevision) -> Result<void>;
 
   private:
     struct PendingPaneDock {

@@ -271,8 +271,10 @@ DguiDockRuntime 或 topology capture。
 
 目标：默认 Editor 只剩新路径，旧实现当批消失。
 
-状态：R6-A0 合同锁定完成；正式产品代码尚未切换。下述工作允许按实现顺序逐项落盘和验证，但在自动
-Gate 与人工 Gate 通过前不得形成可合并的中间提交。R6 的生产改动最终只允许一个原子 Cutover 提交。
+状态：R6-A0 合同锁定完成；正式产品代码尚未切换。尚未进入默认产品路径、不会形成第二 owner 的纯
+Session / codec / Provider 前置能力，允许按独立自动 Gate 小批提交。第一次切换 Workbench、ProductSurface、
+Window 菜单或默认 persistence 路径后，正式路径接线、旧 owner 删除、自动 Gate 与人工 Gate 必须作为一个
+原子 Cutover 提交完成；不得留下可合并的双路径中间状态。
 
 #### R6-A0 当前仓库事实
 
@@ -281,8 +283,8 @@ Gate 与人工 Gate 通过前不得形成可合并的中间提交。R6 的生产
 - `EditorWorkbench` 仍通过 `LoadLayoutIfNeeded` 在 DGUI context 建立后读取旧
   `EditorWorkspaceLayoutBundle`，DPI rebuild 仍 Capture / Restore 旧布局快照。
 - Window 菜单仍从旧 `EditorPaneCatalog` / `EditorPaneRuntimeState` 投影 `EditorPaneInstanceId`。
-- `EditorWorkspaceSession` 已有 Accepted、Interaction、revision、dirty、Tab 激活、单 Pane Dock 与
-  splitter resize，但尚无 Close、Show、Reset 和持久化成功确认命令。
+- `EditorWorkspaceSession` 已有 Accepted、Interaction、revision、dirty、Tab 激活、单 Pane Dock、
+  splitter resize、Close 与带 revision 的持久化成功确认；Show 和 Reset 尚未实现。
 - `editor_scene_pane_providers.*` 尚不存在；`IEditorPaneProvider` 只有 Availability / Draw 合同，当前
   `EditorPaneDrawContext` 也没有正式产品帧投影和 typed Pane intent 的借用入口。
 - 旧 owner 删除清单当前覆盖 `28` 个代码/测试文件、约 `5891` 行；旧合同在 `33` 个生产文件和 `11`

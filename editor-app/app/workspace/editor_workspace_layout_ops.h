@@ -3,6 +3,7 @@
 #include "editor_workspace_state.h"
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace duct::editor {
@@ -26,6 +27,19 @@ struct EditorWorkspacePaneTabSplit {
     EditorWorkspaceNodeId split;
 };
 
+struct EditorWorkspacePaneTabParentSplit {
+    EditorWorkspaceNodeId siblingNode;
+    EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
+    EditorWorkspaceSplitPlacement placement = EditorWorkspaceSplitPlacement::After;
+    float firstChildRatio = 0.5F;
+};
+
+struct EditorWorkspacePaneTabRemoval {
+    EditorWorkspaceNodeId sourceGroup;
+    std::size_t sourceIndex = 0;
+    std::optional<EditorWorkspacePaneTabParentSplit> parentSplit;
+};
+
 [[nodiscard]] auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
     -> Result<EditorWorkspaceNodeRemap>;
 
@@ -34,6 +48,11 @@ struct EditorWorkspacePaneTabSplit {
 [[nodiscard]] auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                                   EditorWorkspaceNodeId paneGroup,
                                                   const EditorPaneStableKey& pane) -> Result<void>;
+
+[[nodiscard]] auto RemoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                                EditorWorkspaceNodeId paneGroup,
+                                                const EditorPaneStableKey& pane)
+    -> Result<EditorWorkspacePaneTabRemoval>;
 
 [[nodiscard]] auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                               EditorWorkspaceNodeId paneGroup,

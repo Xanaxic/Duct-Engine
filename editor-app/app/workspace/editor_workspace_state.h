@@ -78,6 +78,7 @@ struct EditorWorkspaceNode {
 
 struct EditorWorkspaceLayout;
 struct EditorWorkspacePaneTabSplit;
+struct EditorWorkspacePaneTabRemoval;
 
 struct EditorWorkspaceFloatingRoot {
     EditorWorkspaceNodeId root;
@@ -100,6 +101,10 @@ class EditorWorkspaceNodeArena final {
     friend auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                                EditorWorkspaceNodeId paneGroup,
                                                const EditorPaneStableKey& pane) -> Result<void>;
+    friend auto RemoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                             EditorWorkspaceNodeId paneGroup,
+                                             const EditorPaneStableKey& pane)
+        -> Result<EditorWorkspacePaneTabRemoval>;
     friend auto MoveEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                            EditorWorkspaceNodeId paneGroup,
                                            const EditorPaneStableKey& pane,
