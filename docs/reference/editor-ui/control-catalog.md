@@ -303,6 +303,21 @@ scrollbar，也不改变原有内容宽度、滚轮方向或滚动范围。
   新位置。interaction disabled 时不得产生拖动结果。
 - 所有几何随用户 UI Scale 等比缩放；不得再次查询 native/global framebuffer scale。
 
+## Editor Workspace Reset 确认模态
+
+`Reset Workspace Layout` 使用紧凑 Editor dialog 规格，不继承 Project Manager 大表单密度：
+
+- `100%` UI Scale 下 modal 为 `400 × 184` logical px，header/body/footer 分别为
+  `48 / 80 / 56` logical px；所有几何只乘一次用户 UI Scale；
+- 标题使用 `PanelTitleStrong`，正文与动作按钮使用 `Body`；不得改用通用
+  `Heading` / `Ui` 字体造成局部放大；
+- Cancel 与 Reset 使用标准 Dialog 视觉，按钮为 `88 × 32` logical px，间距 `8` logical px；
+- 固定结构不提供原生 scrollbar、wheel scroll 或 resize；popup 只提供屏幕原点，产品布局拥有
+  modal/header/body/footer 的尺寸；
+- Reset、Cancel、关闭按钮与 Escape 的事务所有权保持在 Editor product surface。
+
+本条由用户于 2026-08-25 明确批准。
+
 ## 动作按钮
 
 动作语义与绘制方式是两件事。V2 统一“这个动作是什么”，不把 Project Manager、Asset Browser、

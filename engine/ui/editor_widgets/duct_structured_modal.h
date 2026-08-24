@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <optional>
 #include <string_view>
@@ -11,6 +12,7 @@ namespace duct::editor_widgets {
 struct DuctStructuredModalDesc {
     dgui::DguiId id{};
     std::string_view title{};
+    ui_theme::UiFontRole titleFontRole = ui_theme::UiFontRole::Heading;
     dgui::DguiRect modalRect{};
     dgui::DguiRect headerRect{};
     dgui::DguiRect bodyRect{};

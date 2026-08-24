@@ -17,6 +17,10 @@ constexpr float kContextToolbarBottomGap = 2.0F;
 constexpr float kStatusBarHeight = 22.0F;
 constexpr float kContextToolbarHorizontalInset = 4.0F;
 constexpr float kWorkspaceSplitterThickness = 4.0F;
+constexpr float kResetConfirmationWidth = 400.0F;
+constexpr float kResetConfirmationHeight = 184.0F;
+constexpr float kResetConfirmationHeaderHeight = 48.0F;
+constexpr float kResetConfirmationFooterHeight = 56.0F;
 
 [[nodiscard]] auto TakeVerticalRegion(float width, float requestedHeight, float limit,
                                       float& position) noexcept -> EditorWorkspaceLogicalRect {
@@ -88,6 +92,34 @@ auto ResolveEditorProductLayout(float width, float height, float uiScale)
         .splitterThickness = kWorkspaceSplitterThickness,
     };
     return Result<EditorProductLayout>::Ok(std::move(result));
+}
+
+auto ResolveEditorResetConfirmationLayout(float originX, float originY, float uiScale)
+    -> Result<EditorResetConfirmationLayout> {
+    if (!std::isfinite(originX) || !std::isfinite(originY) || !std::isfinite(uiScale) ||
+        uiScale <= 0.0F) {
+        return Result<EditorResetConfirmationLayout>::Err(
+            ErrorCode::InvalidData,
+            "Editor reset confirmation layout requires finite origin and positive scale",
+            ErrorSubsystem::Editor);
+    }
+
+    const float width = kResetConfirmationWidth * uiScale;
+    const float height = kResetConfirmationHeight * uiScale;
+    const float headerHeight = kResetConfirmationHeaderHeight * uiScale;
+    const float footerHeight = kResetConfirmationFooterHeight * uiScale;
+    return Result<EditorResetConfirmationLayout>::Ok({
+        .modal = {.x = originX, .y = originY, .width = width, .height = height},
+        .header = {.x = originX, .y = originY, .width = width, .height = headerHeight},
+        .body = {.x = originX,
+                 .y = originY + headerHeight,
+                 .width = width,
+                 .height = height - headerHeight - footerHeight},
+        .footer = {.x = originX,
+                   .y = originY + height - footerHeight,
+                   .width = width,
+                   .height = footerHeight},
+    });
 }
 
 } // namespace duct::editor

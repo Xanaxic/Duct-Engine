@@ -17,7 +17,16 @@ struct EditorProductLayout {
     EditorSceneWorkspaceLayoutMetrics workspaceMetrics;
 };
 
+struct EditorResetConfirmationLayout {
+    EditorWorkspaceLogicalRect modal;
+    EditorWorkspaceLogicalRect header;
+    EditorWorkspaceLogicalRect body;
+    EditorWorkspaceLogicalRect footer;
+};
+
 [[nodiscard]] auto ResolveEditorProductLayout(float width, float height, float uiScale)
     -> Result<EditorProductLayout>;
+[[nodiscard]] auto ResolveEditorResetConfirmationLayout(float originX, float originY, float uiScale)
+    -> Result<EditorResetConfirmationLayout>;
 
 } // namespace duct::editor

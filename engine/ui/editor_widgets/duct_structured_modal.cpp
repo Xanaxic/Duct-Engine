@@ -137,7 +137,7 @@ auto DuctStructuredModal(const dgui::DguiContext& context, dgui::DguiCanvas& can
     DUCT_TRY_ASSIGN(auto divider, ResolveColor(context, ui_theme::UiColorRole::Divider));
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto heading,
-                    ui_theme::TryFont(*context.Ui()->theme, ui_theme::UiFontRole::Heading));
+                    ui_theme::TryFont(*context.Ui()->theme, desc.titleFontRole));
 
     DUCT_TRY(canvas.AddRectFilled(desc.modalRect.min, desc.modalRect.max, modal, kModalRounding));
     DUCT_TRY(

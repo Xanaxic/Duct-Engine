@@ -161,7 +161,10 @@ struct DguiPopupDesc {
     bool noCollapse = true;
     bool noSavedState = true;
     bool noTitleBar = true;
+    bool noResize = false;
     bool noMove = false;
+    bool noScrollbar = false;
+    bool noScrollWithMouse = false;
     bool autoResize = false;
     bool closeOnEscape = true;
     bool activateDefaultActionOnEnter = false;

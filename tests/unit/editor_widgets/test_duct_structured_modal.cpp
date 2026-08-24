@@ -75,6 +75,7 @@ struct StructuredModalFixture {
     return {
         .id = {.value = "test.structured_modal"},
         .title = "Settings",
+        .titleFontRole = duct::ui_theme::UiFontRole::PanelTitleStrong,
         .modalRect = {.min = {.x = 20.0F, .y = 20.0F}, .max = {.x = 400.0F, .y = 280.0F}},
         .headerRect = {.min = {.x = 20.0F, .y = 20.0F}, .max = {.x = 400.0F, .y = 78.0F}},
         .bodyRect = {.min = {.x = 20.0F, .y = 78.0F}, .max = {.x = 400.0F, .y = 220.0F}},

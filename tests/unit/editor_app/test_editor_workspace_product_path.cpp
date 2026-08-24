@@ -63,6 +63,22 @@ TEST(EditorProductLayout, ResolvesWorkspaceAndSizeContractsFromProductChrome) {
     EXPECT_FLOAT_EQ(layout.Unwrap().workspaceMetrics.splitterThickness, 4.0F);
 }
 
+TEST(EditorProductLayout, ResolvesResetConfirmationRegionsFromAuthoredGeometry) {
+    auto layout = ResolveEditorResetConfirmationLayout(100.0F, 80.0F, 1.0F);
+
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    EXPECT_FLOAT_EQ(layout.Unwrap().modal.x, 100.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().modal.y, 80.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().modal.width, 400.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().modal.height, 184.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().header.y, 80.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().header.height, 48.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().body.y, 128.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().body.height, 80.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().footer.y, 208.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().footer.height, 56.0F);
+}
+
 TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) {
     auto fixture = MakeWorkspaceFixture();
     auto geometry =

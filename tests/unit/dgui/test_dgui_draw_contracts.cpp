@@ -1401,6 +1401,46 @@ TEST(DguiDrawContracts, ModalPopupRepeatOpenIsIdempotentAndPreservesDraft) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, ModalPopupHonorsWindowBehaviorDescriptor) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.modal.behavior").IsOk());
+    auto modalResult = duct::dgui::DguiPopupScope::BeginModal(
+        frame.Context(), duct::dgui::DguiPopupDesc{.stableId = "duct.test.modal.behavior",
+                                                   .title = "Behavior Modal",
+                                                   .initialSize = {.x = 240.0F, .y = 120.0F},
+                                                   .noSavedState = true,
+                                                   .noResize = true,
+                                                   .noMove = true,
+                                                   .noScrollbar = true,
+                                                   .noScrollWithMouse = true,
+                                                   .autoResize = false});
+    ASSERT_TRUE(modalResult.IsOk()) << modalResult.GetError().Message();
+    auto modal = std::move(modalResult).Unwrap();
+    ASSERT_TRUE(modal.IsVisible());
+    ImGuiWindow* nativeWindow = ImGui::GetCurrentWindowRead();
+    ASSERT_NE(nativeWindow, nullptr);
+    constexpr ImGuiWindowFlags kRequiredFlags =
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    EXPECT_EQ(nativeWindow->Flags & kRequiredFlags, kRequiredFlags);
+
+    EXPECT_TRUE(duct::dgui::CloseCurrentPopup(frame.Context()).IsOk());
+    EXPECT_TRUE(modal.End().IsOk());
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, ModalPopupRejectsDifferentModalInTheSameFrame) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;

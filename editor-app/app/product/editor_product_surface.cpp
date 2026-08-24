@@ -707,13 +707,19 @@ DrawResetConfirmation(dgui::DguiFrame& frame, const EditorProductTypography& typ
                       const ProductPalette& palette, float uiScale, bool interactionEnabled)
     -> Result<ResetConfirmationResult> {
     constexpr std::string_view kPopupId = "editor.workspace.reset_confirmation";
+    DUCT_TRY_ASSIGN(const auto initialLayout,
+                    ResolveEditorResetConfirmationLayout(0.0F, 0.0F, uiScale));
     DUCT_TRY(dgui::OpenPopup(frame.Context(), kPopupId));
     DUCT_TRY_ASSIGN(auto popup, dgui::DguiPopupScope::BeginModal(
                                     frame.Context(),
                                     {.stableId = kPopupId,
                                      .title = "Reset Workspace",
-                                     .initialSize = {.x = 440.0F * uiScale, .y = 220.0F * uiScale},
+                                     .initialSize = {.x = initialLayout.modal.width,
+                                                     .y = initialLayout.modal.height},
+                                     .noResize = true,
                                      .noMove = false,
+                                     .noScrollbar = true,
+                                     .noScrollWithMouse = true,
                                      .autoResize = false,
                                      .closeOnEscape = true,
                                      .activateDefaultActionOnEnter = false}));
@@ -724,31 +730,29 @@ DrawResetConfirmation(dgui::DguiFrame& frame, const EditorProductTypography& typ
 
     DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(frame));
     const auto min = canvas.WindowPosition();
-    const auto size = canvas.WindowSize();
-    const dgui::DguiVec2 max{min.x + size.x, min.y + size.y};
-    const float headerHeight = 56.0F * uiScale;
-    const float footerHeight = 64.0F * uiScale;
-    const dgui::DguiRect modalRect{.min = min, .max = max};
-    const dgui::DguiRect headerRect{.min = min, .max = {.x = max.x, .y = min.y + headerHeight}};
-    const dgui::DguiRect bodyRect{.min = headerRect.max,
-                                  .max = {.x = max.x, .y = max.y - footerHeight}};
-    const dgui::DguiRect footerRect{.min = bodyRect.max, .max = max};
+    DUCT_TRY_ASSIGN(const auto layout,
+                    ResolveEditorResetConfirmationLayout(min.x, min.y, uiScale));
+    const dgui::DguiRect modalRect = ToDguiRect(layout.modal);
+    const dgui::DguiRect headerRect = ToDguiRect(layout.header);
+    const dgui::DguiRect bodyRect = ToDguiRect(layout.body);
+    const dgui::DguiRect footerRect = ToDguiRect(layout.footer);
     DUCT_TRY_ASSIGN(auto shell, editor_widgets::DuctStructuredModal(
                                     frame.Context(), canvas,
-                                    {.id = {.value = "editor.workspace.reset_confirmation.shell"},
-                                     .title = "Reset Workspace",
-                                     .modalRect = modalRect,
+                                     {.id = {.value = "editor.workspace.reset_confirmation.shell"},
+                                      .title = "Reset Workspace",
+                                      .titleFontRole = ui_theme::UiFontRole::PanelTitleStrong,
+                                      .modalRect = modalRect,
                                      .headerRect = headerRect,
                                      .bodyRect = bodyRect,
                                      .footerRect = footerRect}));
     DUCT_TRY(canvas.AddText(
         typography.body,
-        {.x = bodyRect.min.x + 24.0F * uiScale, .y = bodyRect.min.y + 30.0F * uiScale},
+        {.x = bodyRect.min.x + 20.0F * uiScale, .y = bodyRect.min.y + 24.0F * uiScale},
         palette.text, "Reset the current workspace layout?"));
 
-    const float buttonWidth = 104.0F * uiScale;
-    const float buttonHeight = 38.0F * uiScale;
-    const float buttonGap = 10.0F * uiScale;
+    const float buttonWidth = 88.0F * uiScale;
+    const float buttonHeight = 32.0F * uiScale;
+    const float buttonGap = 8.0F * uiScale;
     const float buttonY = footerRect.min.y + (footerRect.Height() - buttonHeight) * 0.5F;
     const dgui::DguiRect resetRect{
         .min = {.x = footerRect.max.x - 20.0F * uiScale - buttonWidth, .y = buttonY},
@@ -761,9 +765,10 @@ DrawResetConfirmation(dgui::DguiFrame& frame, const EditorProductTypography& typ
                         frame.Context(), canvas,
                         {.id = {.value = "editor.workspace.reset_confirmation.cancel"},
                          .rect = cancelRect,
-                         .kind = editor_widgets::DuctButtonKind::ProjectManagerModalFooter,
+                         .kind = editor_widgets::DuctButtonKind::Dialog,
                          .semantics = {.role = editor_widgets::DuctActionRole::Secondary},
                          .label = "Cancel",
+                         .fontRole = ui_theme::UiFontRole::Body,
                          .disabled = !interactionEnabled,
                          .scale = uiScale}));
     DUCT_TRY_ASSIGN(auto reset,
@@ -771,9 +776,10 @@ DrawResetConfirmation(dgui::DguiFrame& frame, const EditorProductTypography& typ
                         frame.Context(), canvas,
                         {.id = {.value = "editor.workspace.reset_confirmation.reset"},
                          .rect = resetRect,
-                         .kind = editor_widgets::DuctButtonKind::ProjectManagerModalFooter,
+                         .kind = editor_widgets::DuctButtonKind::Dialog,
                          .semantics = {.role = editor_widgets::DuctActionRole::Primary},
                          .label = "Reset",
+                         .fontRole = ui_theme::UiFontRole::Body,
                          .disabled = !interactionEnabled,
                          .scale = uiScale}));
     result.confirmed = reset.clicked;

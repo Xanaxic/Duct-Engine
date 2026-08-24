@@ -841,8 +841,17 @@ auto DguiPopupScope::Begin(const DguiContext& context, const DguiPopupDesc& desc
     if (desc.noTitleBar) {
         flags |= ImGuiWindowFlags_NoTitleBar;
     }
+    if (desc.noResize) {
+        flags |= ImGuiWindowFlags_NoResize;
+    }
     if (desc.noMove) {
         flags |= ImGuiWindowFlags_NoMove;
+    }
+    if (desc.noScrollbar) {
+        flags |= ImGuiWindowFlags_NoScrollbar;
+    }
+    if (desc.noScrollWithMouse) {
+        flags |= ImGuiWindowFlags_NoScrollWithMouse;
     }
     if (desc.autoResize) {
         flags |= ImGuiWindowFlags_AlwaysAutoResize;
@@ -885,6 +894,21 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
     ImGuiWindowFlags flags = ImGuiWindowFlags_None;
     if (desc.noCollapse) {
         flags |= ImGuiWindowFlags_NoCollapse;
+    }
+    if (desc.noSavedState) {
+        flags |= ImGuiWindowFlags_NoSavedSettings;
+    }
+    if (desc.noResize) {
+        flags |= ImGuiWindowFlags_NoResize;
+    }
+    if (desc.noMove) {
+        flags |= ImGuiWindowFlags_NoMove;
+    }
+    if (desc.noScrollbar) {
+        flags |= ImGuiWindowFlags_NoScrollbar;
+    }
+    if (desc.noScrollWithMouse) {
+        flags |= ImGuiWindowFlags_NoScrollWithMouse;
     }
     if (desc.autoResize) {
         flags |= ImGuiWindowFlags_AlwaysAutoResize;
