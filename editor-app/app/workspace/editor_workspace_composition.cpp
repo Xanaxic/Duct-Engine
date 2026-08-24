@@ -25,7 +25,6 @@ namespace duct::editor {
 
 namespace {
 
-constexpr float kTabLabelReservedWidth = 36.0F;
 constexpr float kDockTargetRounding = 5.0F;
 constexpr float kDockTargetHaloExpansion = 2.0F;
 constexpr float kDockTargetInnerInset = 7.0F;
@@ -135,6 +134,76 @@ struct CompositionContext {
     dgui::DguiColor workspaceBackdrop = 0;
 };
 
+struct PaneTabPresentation {
+    const EditorPaneDescriptor* descriptor = nullptr;
+    EditorSurfaceAvailability availability{};
+    float width = 0.0F;
+};
+
+struct PaneTabStripPresentation {
+    std::vector<PaneTabPresentation> tabs;
+    float interTabGap = 0.0F;
+};
+
+[[nodiscard]] auto BuildPaneTabPresentations(const CompositionContext& context,
+                                             const EditorWorkspacePaneGroup& group,
+                                             float availableWidth)
+    -> Result<PaneTabStripPresentation> {
+    DUCT_TRY_ASSIGN(auto ellipsisSize, context.canvas.MeasureText(context.tabStyle.font, "…"));
+    const float fixedContentWidth = context.tabStyle.horizontalPadding * 2.0F +
+                                    context.tabStyle.iconSize + context.tabStyle.iconLabelGap;
+    const float minimumTabWidth = std::ceil(fixedContentWidth + ellipsisSize.x);
+    float preferredTabsWidth = 0.0F;
+    std::vector<PaneTabPresentation> tabs;
+    tabs.reserve(group.tabs.size());
+    for (const auto& pane : group.tabs) {
+        DUCT_TRY_ASSIGN(auto descriptorResult, context.desc.paneRegistry.Find(pane));
+        const auto& descriptor = descriptorResult.get();
+        DUCT_TRY_ASSIGN(auto availability,
+                        descriptor.provider->EvaluateAvailability(
+                            {.frameSerial = context.desc.frame.HostToken().Serial()}));
+        DUCT_TRY(ValidateEditorSurfaceAvailability(availability));
+        DUCT_TRY_ASSIGN(auto titleSize,
+                        context.canvas.MeasureText(context.tabStyle.font, descriptor.title));
+        const float preferredWidth = std::ceil(fixedContentWidth + titleSize.x);
+        preferredTabsWidth += preferredWidth;
+        tabs.push_back({
+            .descriptor = &descriptor,
+            .availability = availability,
+            .width = preferredWidth,
+        });
+    }
+
+    const float tabCount = static_cast<float>(tabs.size());
+    const float minimumTabsWidth = minimumTabWidth * tabCount;
+    float interTabGap = 0.0F;
+    if (tabs.size() > 1U && availableWidth > minimumTabsWidth) {
+        const float gapCount = static_cast<float>(tabs.size() - 1U);
+        interTabGap =
+            std::min(context.tabStyle.interTabGap, (availableWidth - minimumTabsWidth) / gapCount);
+    }
+    const float tabWidthBudget =
+        availableWidth - interTabGap * static_cast<float>(tabs.size() - 1U);
+
+    if (preferredTabsWidth > tabWidthBudget && tabWidthBudget <= minimumTabsWidth) {
+        const float width = tabWidthBudget / tabCount;
+        for (auto& tab : tabs) {
+            tab.width = width;
+        }
+    } else if (preferredTabsWidth > tabWidthBudget) {
+        const float remainingWidth = tabWidthBudget - minimumTabsWidth;
+        const float expandableWidth = preferredTabsWidth - minimumTabsWidth;
+        for (auto& tab : tabs) {
+            tab.width =
+                minimumTabWidth + (tab.width - minimumTabWidth) * remainingWidth / expandableWidth;
+        }
+    }
+    return Result<PaneTabStripPresentation>::Ok({
+        .tabs = std::move(tabs),
+        .interTabGap = interTabGap,
+    });
+}
+
 struct DockFeedbackStyle {
     dgui::DguiColor shell = 0;
     dgui::DguiColor border = 0;
@@ -217,35 +286,28 @@ struct DockFeedbackStyle {
     };
     const auto dguiStripRect = ToDguiRect(stripRect);
     DUCT_TRY_ASSIGN(auto tabStrip,
-                    editor_widgets::BuildDuctDockTabStripLayout(
-                        {.stripRect = dguiStripRect, .tabCount = group.tabs.size()}));
-    static_cast<void>(tabStrip);
+                    BuildPaneTabPresentations(context, group, dguiStripRect.Width()));
 
     DUCT_TRY_ASSIGN(auto backdrop, ResolveColor(context.theme, context.tabStyle.backdropRole));
     DUCT_TRY(context.canvas.AddRectFilled(dguiStripRect.min, dguiStripRect.max, backdrop));
 
-    const float tabWidth = stripRect.width / static_cast<float>(group.tabs.size());
-    const float labelWidth =
-        std::max(0.0F, tabWidth - kTabLabelReservedWidth * context.desc.uiScale);
     EditorSurfaceAvailability activeAvailability{};
     const EditorPaneDescriptor* activeDescriptor = nullptr;
     float tabX = stripRect.x;
     for (std::size_t index = 0; index < group.tabs.size(); ++index) {
         const auto& pane = group.tabs[index];
-        DUCT_TRY_ASSIGN(auto descriptorResult, context.desc.paneRegistry.Find(pane));
-        const auto& descriptor = descriptorResult.get();
-        DUCT_TRY_ASSIGN(auto availability,
-                        descriptor.provider->EvaluateAvailability(
-                            {.frameSerial = context.desc.frame.HostToken().Serial()}));
-        DUCT_TRY(ValidateEditorSurfaceAvailability(availability));
+        const auto& descriptor = *tabStrip.tabs[index].descriptor;
+        const auto availability = tabStrip.tabs[index].availability;
 
         const bool active = pane == group.activePane;
         if (active) {
             activeDescriptor = &descriptor;
             activeAvailability = availability;
         }
-        const float nextTabX =
-            index + 1U == group.tabs.size() ? stripRect.x + stripRect.width : tabX + tabWidth;
+        const float nextTabX = tabX + tabStrip.tabs[index].width;
+        const float labelWidth =
+            std::max(0.0F, tabStrip.tabs[index].width - context.tabStyle.horizontalPadding * 2.0F -
+                               context.tabStyle.iconSize - context.tabStyle.iconLabelGap);
         DUCT_TRY_ASSIGN(auto label,
                         context.canvas.ElideText(context.tabStyle.font, descriptor.title,
                                                  labelWidth, dgui::DguiTextElideMode::End));
@@ -257,26 +319,23 @@ struct DockFeedbackStyle {
                         context.canvas.BeginClipScope(
                             {.min = {.x = tabX, .y = stripRect.y},
                              .max = {.x = nextTabX, .y = stripRect.y + stripRect.height}}));
-        const bool canInteract = context.desc.interactionEnabled &&
-                                 availability.state == EditorSurfaceAvailabilityState::Ready;
+        const bool canInteract = context.desc.interactionEnabled;
         const bool canBeginDock =
             canInteract && active &&
             HasCapability(descriptor.capabilities, EditorPaneCapabilities::Tab);
-        DUCT_TRY_ASSIGN(
-            auto tab,
-            editor_widgets::DuctTab(
-                context.desc.frame.Context(), context.canvas,
-                {.id = {.value = tabId},
-                 .rect = {.min = {.x = tabX, .y = stripRect.y},
-                          .max = {.x = nextTabX, .y = stripRect.y + stripRect.height}},
-                 .label = visibleLabel,
-                 .kind = editor_widgets::DuctTabKind::Basic,
-                 .fontRole = ui_theme::UiFontRole::Ui,
-                 .icon = descriptor.icon,
-                 .selected = active,
-                 .disabled = availability.state == EditorSurfaceAvailabilityState::Unavailable,
-                 .interactionEnabled = canInteract,
-                 .scale = context.desc.uiScale}));
+        DUCT_TRY_ASSIGN(auto tab,
+                        editor_widgets::DuctTab(
+                            context.desc.frame.Context(), context.canvas,
+                            {.id = {.value = tabId},
+                             .rect = {.min = {.x = tabX, .y = stripRect.y},
+                                      .max = {.x = nextTabX, .y = stripRect.y + stripRect.height}},
+                             .label = visibleLabel,
+                             .kind = editor_widgets::DuctTabKind::Pane,
+                             .fontRole = ui_theme::UiFontRole::Body,
+                             .icon = descriptor.icon,
+                             .selected = active,
+                             .interactionEnabled = canInteract,
+                             .scale = context.desc.uiScale}));
         if (!active && canInteract && context.input.primaryPointerPressed &&
             tab.interaction.active) {
             context.result.intents.emplace_back(EditorActivatePaneTabIntent{
@@ -292,7 +351,7 @@ struct DockFeedbackStyle {
             });
         }
         DUCT_TRY(clip.End());
-        tabX = nextTabX;
+        tabX = nextTabX + tabStrip.interTabGap;
     }
 
     if (activeDescriptor == nullptr) {

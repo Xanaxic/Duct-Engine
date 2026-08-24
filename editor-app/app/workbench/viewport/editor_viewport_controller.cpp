@@ -84,17 +84,14 @@ void EditorViewportController::BeginViewportLayoutFrame() noexcept {
     currentPane_.reset();
 }
 
-auto EditorViewportController::ObserveViewportPane(EditorPaneInstanceId pane,
-                                                   platform::WindowId window,
+auto EditorViewportController::ObserveViewportPane(platform::WindowId window,
                                                    const EditorSceneViewportPaneGeometry& geometry)
     -> Result<void> {
-    if (!pane.IsValid() || !window.IsValid() || !geometry.dockHost.IsValid() ||
-        !geometry.dockPane.IsValid() || !geometry.platformViewport.IsValid() || !geometry.visible ||
-        !dgui::IsFiniteNonEmptyRect(geometry.imageRect) || !std::isfinite(geometry.dpiScale) ||
-        geometry.dpiScale <= 0.0F) {
+    if (!window.IsValid() || !geometry.visible || !dgui::IsFiniteNonEmptyRect(geometry.imageRect) ||
+        !std::isfinite(geometry.dpiScale) || geometry.dpiScale <= 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Editor viewport pane observation requires visible host and image geometry",
+            "Editor viewport observation requires a window and visible image geometry",
             duct::ErrorSubsystem::Editor);
     }
     const auto physicalWidth = static_cast<std::uint32_t>(
@@ -102,23 +99,13 @@ auto EditorViewportController::ObserveViewportPane(EditorPaneInstanceId pane,
     const auto physicalHeight = static_cast<std::uint32_t>(
         std::max(1.0F, std::round(geometry.imageRect.Height() * geometry.dpiScale)));
     const EditorViewportSize renderSize{.width = physicalWidth, .height = physicalHeight};
-    const bool candidateActive = geometry.imageFocused || geometry.imageHovered ||
-                                 geometry.paneFocused || geometry.paneHovered;
-    const bool currentActive =
-        currentPane_.has_value() &&
-        (currentPane_->geometry.imageFocused || currentPane_->geometry.imageHovered ||
-         currentPane_->geometry.paneFocused || currentPane_->geometry.paneHovered);
-    if (!currentPane_.has_value() || currentPane_->pane == pane ||
-        (candidateActive && !currentActive)) {
-        currentPane_ = EditorViewportPaneObservation{
-            .pane = pane,
-            .window = window,
-            .geometry = geometry,
-            .renderSize = renderSize,
-        };
-        currentFrameRenderSize_ = renderSize;
-        lastValidCameraSize_ = renderSize;
-    }
+    currentPane_ = EditorViewportPaneObservation{
+        .window = window,
+        .geometry = geometry,
+        .renderSize = renderSize,
+    };
+    currentFrameRenderSize_ = renderSize;
+    lastValidCameraSize_ = renderSize;
     return Result<void>::Ok();
 }
 

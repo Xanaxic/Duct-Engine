@@ -299,38 +299,33 @@ TEST(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCa
     ASSERT_TRUE(tools.Register(std::make_unique<TranslateTool>()).IsOk());
     ASSERT_TRUE(tools.Activate("select").IsOk());
     EditorSceneControlsUiState state;
-    EditorWorkspaceShellState shellState;
     const std::array<EditorToolboxIntent, 2> rejectedBatch{
         EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Move},
         EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Create},
     };
-    EXPECT_TRUE(DispatchEditorToolboxIntents(state, shellState, rejectedBatch, tools).IsErr());
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, rejectedBatch, tools).IsErr());
     EXPECT_EQ(tools.ActiveToolName(), "select");
 
     const std::array<EditorToolboxIntent, 1> moveIntent{
         EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Move}};
-    ASSERT_TRUE(DispatchEditorToolboxIntents(state, shellState, moveIntent, tools).IsOk());
+    ASSERT_TRUE(DispatchEditorToolboxIntents(state, moveIntent, tools).IsOk());
     EXPECT_EQ(tools.ActiveToolName(), "translate");
 
     const std::array<EditorToolboxIntent, 1> unsupportedTool{
         EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Create}};
-    EXPECT_TRUE(DispatchEditorToolboxIntents(state, shellState, unsupportedTool, tools).IsErr());
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, unsupportedTool, tools).IsErr());
     EXPECT_EQ(tools.ActiveToolName(), "translate");
 
     const std::array<EditorToolboxIntent, 1> collapseDeck{
         EditorSceneContextDeckIntent{EditorCollapseSceneContextDeckIntent{}}};
-    ASSERT_TRUE(DispatchEditorToolboxIntents(state, shellState, collapseDeck, tools).IsOk());
-    EXPECT_FALSE(shellState.contextDeckOpen);
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, collapseDeck, tools).IsErr());
     const std::array<EditorToolboxIntent, 1> reopenDeck{
         EditorSetToolboxContextDeckOpenIntent{true}};
-    ASSERT_TRUE(DispatchEditorToolboxIntents(state, shellState, reopenDeck, tools).IsOk());
-    EXPECT_TRUE(shellState.contextDeckOpen);
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, reopenDeck, tools).IsErr());
 
     const std::array<EditorToolboxIntent, 1> unsupportedDeckControl{EditorSceneContextDeckIntent{
         EditorToggleSceneContextDeckSectionIntent{EditorSceneContextDeckSection::Help}}};
-    EXPECT_TRUE(
-        DispatchEditorToolboxIntents(state, shellState, unsupportedDeckControl, tools).IsErr());
-    EXPECT_TRUE(shellState.contextDeckOpen);
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, unsupportedDeckControl, tools).IsErr());
 
     const std::array<EditorContextToolbarIntent, 1> unsupportedContext{
         EditorToggleSceneContextOptionIntent{.option = EditorSceneContextOption::GridSnap}};

@@ -4,6 +4,7 @@
 #include "editor-app/app/workspace/editor_workspace_composition.h"
 #include "editor-app/app/workspace/editor_workspace_session.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
@@ -82,6 +83,7 @@ struct PaneProviderProbe {
     std::size_t availabilityCalls = 0;
     std::size_t drawCalls = 0;
     EditorWorkspaceLogicalRect contentRect{};
+    EditorSurfaceAvailability availability{.state = EditorSurfaceAvailabilityState::Ready};
     bool failDraw = false;
 };
 
@@ -93,8 +95,7 @@ class RecordingPaneProvider final : public IEditorPaneProvider {
     [[nodiscard]] auto EvaluateAvailability(const EditorPaneAvailabilityContext&) const
         -> Result<EditorSurfaceAvailability> override {
         ++probe_->availabilityCalls;
-        return Result<EditorSurfaceAvailability>::Ok(
-            {.state = EditorSurfaceAvailabilityState::Ready});
+        return Result<EditorSurfaceAvailability>::Ok(probe_->availability);
     }
 
     [[nodiscard]] auto Draw(const EditorPaneDrawContext& context) const -> Result<void> override {
@@ -208,7 +209,7 @@ struct CompositionState {
         .paneRegistry = registry,
         .anchors = accepted.anchors,
         .toolStation = accepted.toolStation,
-        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 700.0F},
+        .workspaceRect = {.x = 0.0F, .y = 24.0F, .width = 1000.0F, .height = 700.0F},
         .viewportSizeContract =
             {
                 .ideal = {.width = 640.0F, .height = 480.0F},
@@ -304,6 +305,34 @@ void ActivateViewportDockFeedback(EditorWorkspaceSession& session,
     return composed;
 }
 
+[[nodiscard]] auto ObservePaneTabRect(EditorWorkspaceSession& session,
+                                      const FrozenEditorPaneRegistry& registry,
+                                      const EditorWorkspaceGeometry& geometry,
+                                      dgui::DguiRuntime& runtime, CompositionUiFixture& fixture,
+                                      std::string_view targetId) -> Result<dgui::DguiRect> {
+    auto frameResult = dgui::test::BeginFrame(runtime, fixture.ui);
+    if (frameResult.IsErr()) {
+        return Result<dgui::DguiRect>::Err(std::move(frameResult).TakeError());
+    }
+    auto frame = std::move(frameResult).Unwrap();
+    DUCT_TRY(frame.ObserveSemanticTarget(targetId));
+    DUCT_TRY_ASSIGN(auto composition, ComposeEditorWorkspaceFrame({
+                                          .paneRegistry = registry,
+                                          .acceptedState = session.AcceptedState(),
+                                          .geometry = geometry,
+                                          .dockFeedback = session.DockFeedback(),
+                                          .frame = frame,
+                                          .revision = session.Revision(),
+                                          .geometryGeneration = 1U,
+                                          .uiScale = 1.0F,
+                                      }));
+    static_cast<void>(composition);
+    DUCT_TRY_ASSIGN(auto target, frame.ObservedSemanticTarget());
+    DUCT_TRY_ASSIGN(auto ended, frame.End());
+    static_cast<void>(ended);
+    return Result<dgui::DguiRect>::Ok(target.logicalRect);
+}
+
 static_assert(
     std::same_as<decltype(EditorPaneDrawContext::contentRect), EditorWorkspaceLogicalRect>);
 static_assert(std::same_as<decltype(EditorPaneDrawContext::canvas), dgui::DguiCanvas&>);
@@ -382,7 +411,7 @@ TEST(EditorWorkspaceComposition, PressingAnInactivePaneTabRequestsActivation) {
         auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
         ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
     }
-    dgui::test::QueueMousePosition(groupRect.x + groupRect.width * 0.75F, groupRect.y + 24.0F);
+    dgui::test::QueueMousePosition(groupRect.x + 90.0F, groupRect.y + 12.0F);
     dgui::test::QueuePrimaryMouseButton(true);
     dgui::test::ImGuiWindowScope window("workspace pane activation", 1100.0F, 760.0F);
 
@@ -396,6 +425,123 @@ TEST(EditorWorkspaceComposition, PressingAnInactivePaneTabRequestsActivation) {
     EXPECT_EQ(activation->paneGroup, state.paneGroup);
     EXPECT_EQ(activation->pane, PaneKey("scene.inspector"));
     EXPECT_EQ(activation->baseRevision, session.Revision());
+}
+
+TEST(EditorWorkspaceComposition, AdjacentPaneTabsKeepAVisibleGap) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+    auto state = MakeAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
+            .Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    const std::string prefix =
+        "editor.workspace.pane_tab." + std::to_string(state.paneGroup.Value()) + ".";
+
+    auto hierarchy = [&] {
+        dgui::test::ImGuiWindowScope window("workspace pane tab gap", 1100.0F, 760.0F);
+        return ObservePaneTabRect(session, registry.registry, geometry, runtime, ui,
+                                  prefix + "scene.hierarchy");
+    }();
+    ASSERT_TRUE(hierarchy.IsOk()) << hierarchy.GetError().Message();
+    auto inspector = [&] {
+        dgui::test::ImGuiWindowScope window("workspace pane tab gap", 1100.0F, 760.0F);
+        return ObservePaneTabRect(session, registry.registry, geometry, runtime, ui,
+                                  prefix + "scene.inspector");
+    }();
+
+    ASSERT_TRUE(inspector.IsOk()) << inspector.GetError().Message();
+    EXPECT_FLOAT_EQ(inspector.Unwrap().min.x - hierarchy.Unwrap().max.x, 4.0F);
+}
+
+TEST(EditorWorkspaceComposition, SinglePaneTabLeavesTheRemainingStripAvailable) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+    auto state = MakeAcceptedState(false);
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
+            .Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    const auto groupRect = FindNodeRect(geometry, state.paneGroup);
+    {
+        dgui::test::ImGuiWindowScope window("workspace compact pane tab", 1100.0F, 760.0F);
+        auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
+        ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    }
+    dgui::test::QueueMousePosition(groupRect.x + groupRect.width * 0.75F, groupRect.y + 24.0F);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("workspace compact pane tab", 1100.0F, 760.0F);
+
+    auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    EXPECT_TRUE(composed.Unwrap().intents.empty());
+}
+
+TEST(EditorWorkspaceComposition, UnavailablePaneTabStillRequestsActivation) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+    registry.inspector->availability = {
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Inspector service is unavailable.",
+    };
+    auto state = MakeAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
+            .Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    const auto groupRect = FindNodeRect(geometry, state.paneGroup);
+    {
+        dgui::test::ImGuiWindowScope window("workspace unavailable pane activation", 1100.0F,
+                                            760.0F);
+        auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
+        ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    }
+    dgui::test::QueueMousePosition(groupRect.x + 90.0F, groupRect.y + 12.0F);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("workspace unavailable pane activation", 1100.0F, 760.0F);
+
+    auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
+    const auto* activation =
+        std::get_if<EditorActivatePaneTabIntent>(&composed.Unwrap().intents.front());
+    ASSERT_NE(activation, nullptr);
+    EXPECT_EQ(activation->pane, PaneKey("scene.inspector"));
+}
+
+TEST(EditorWorkspaceComposition, ActiveUnavailablePaneKeepsItsContentProviderIdle) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    dgui::test::ImGuiWindowScope window("workspace unavailable pane content", 1100.0F, 760.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+    registry.inspector->availability = {
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Inspector service is unavailable.",
+    };
+    auto state = MakeAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
+            .Unwrap();
+    ASSERT_TRUE(session
+                    .ActivatePaneTab({.paneGroup = state.paneGroup,
+                                      .pane = PaneKey("scene.inspector"),
+                                      .baseRevision = session.Revision()})
+                    .IsOk());
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+
+    auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    EXPECT_EQ(registry.inspector->drawCalls, 0U);
 }
 
 TEST(EditorWorkspaceComposition, HoldingAWorkspaceSplitterRequestsResize) {
@@ -538,7 +684,7 @@ TEST(EditorWorkspaceComposition, PressingTheActivePaneTabBeginsAndUpdatesTypedDo
         auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
         ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
     }
-    dgui::test::QueueMousePosition(groupRect.x + groupRect.width * 0.25F, groupRect.y + 24.0F);
+    dgui::test::QueueMousePosition(groupRect.x + 32.0F, groupRect.y + 12.0F);
     dgui::test::QueuePrimaryMouseButton(true);
     dgui::test::ImGuiWindowScope window("workspace pane dock begin", 1100.0F, 760.0F);
 

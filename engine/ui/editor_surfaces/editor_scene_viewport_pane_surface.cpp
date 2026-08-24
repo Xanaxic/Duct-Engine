@@ -57,13 +57,10 @@ auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc) ->
         (textureValid && (!desc.texture.texture.IsValid() || !desc.imageId.IsValid() ||
                           !desc.texture.unavailableReason.empty())) ||
         (textureUnavailable && desc.texture.texture.IsValid()) ||
-        (product && textureUnavailable && desc.texture.unavailableReason.empty()) ||
-        (product && (!desc.host.has_value() || !desc.host->dockHost.IsValid() ||
-                     !desc.host->dockPane.IsValid() || !desc.host->platformViewport.IsValid() ||
-                     !std::isfinite(desc.host->dpiScale) || desc.host->dpiScale <= 0.0F))) {
+        (product && textureUnavailable && desc.texture.unavailableReason.empty())) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene Viewport pane requires valid mode, geometry, host, and "
-                                 "explicit texture state",
+                                 "Scene Viewport pane requires valid geometry and explicit texture "
+                                 "state",
                                  ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateEditorSceneViewportModel(desc.model));
@@ -79,9 +76,6 @@ auto BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& des
         .paneRect = desc.contentRect,
         .imageRect =
             IsFiniteNonInverted(imageInteraction.rect) ? imageInteraction.rect : desc.contentRect,
-        .dockHost = {},
-        .dockPane = {},
-        .platformViewport = {},
         .dpiScale = 1.0F,
         .visible = true,
         .paneFocused = false,
@@ -90,15 +84,6 @@ auto BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& des
         .imageHovered = imageInteraction.hovered,
         .imageActive = imageInteraction.active,
     };
-    if (desc.host.has_value()) {
-        geometry.dockHost = desc.host->dockHost;
-        geometry.dockPane = desc.host->dockPane;
-        geometry.platformViewport = desc.host->platformViewport;
-        geometry.dpiScale = desc.host->dpiScale;
-        geometry.visible = desc.host->visible;
-        geometry.paneFocused = desc.host->focused;
-        geometry.paneHovered = desc.host->hovered;
-    }
     return Result<EditorSceneViewportPaneGeometry>::Ok(geometry);
 }
 

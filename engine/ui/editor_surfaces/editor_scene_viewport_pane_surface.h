@@ -2,12 +2,10 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
-#include "engine/ui/dgui/dgui_dock_pane.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
 #include <cstdint>
-#include <optional>
 #include <string_view>
 
 namespace duct::editor {
@@ -30,16 +28,6 @@ struct EditorSceneViewportTextureSlot {
     std::string_view unavailableReason{};
 };
 
-struct EditorSceneViewportPaneHostContext {
-    dgui::DguiDockHostId dockHost;
-    dgui::DguiDockPaneId dockPane;
-    dgui::DguiPlatformViewportId platformViewport;
-    float dpiScale = 1.0F;
-    bool visible = true;
-    bool focused = false;
-    bool hovered = false;
-};
-
 struct EditorSceneViewportPaneMetrics {
     float quadCellGap = 2.0F;
 };
@@ -47,7 +35,6 @@ struct EditorSceneViewportPaneMetrics {
 struct EditorSceneViewportPaneDesc {
     dgui::DguiRect contentRect{};
     EditorSceneViewportPaneMode mode = EditorSceneViewportPaneMode::VisualHarness;
-    std::optional<EditorSceneViewportPaneHostContext> host{};
     EditorSceneViewportPaneMetrics metrics{};
     EditorSceneViewportModel model{};
     EditorSceneViewportFonts fonts{};
@@ -61,9 +48,6 @@ struct EditorSceneViewportPaneDesc {
 struct EditorSceneViewportPaneGeometry {
     dgui::DguiRect paneRect{};
     dgui::DguiRect imageRect{};
-    dgui::DguiDockHostId dockHost;
-    dgui::DguiDockPaneId dockPane;
-    dgui::DguiPlatformViewportId platformViewport;
     float dpiScale = 1.0F;
     bool visible = true;
     bool paneFocused = false;

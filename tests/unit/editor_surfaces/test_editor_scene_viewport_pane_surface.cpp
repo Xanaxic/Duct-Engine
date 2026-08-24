@@ -20,16 +20,6 @@ auto ValidDesc() -> EditorSceneViewportPaneDesc {
     return {
         .contentRect = {.min = {.x = 20.0F, .y = 30.0F}, .max = {.x = 820.0F, .y = 630.0F}},
         .mode = EditorSceneViewportPaneMode::Product,
-        .host =
-            EditorSceneViewportPaneHostContext{
-                .dockHost = duct::dgui::DguiDockHostId{11},
-                .dockPane = duct::dgui::DguiDockPaneId{12},
-                .platformViewport = duct::dgui::DguiPlatformViewportId{13},
-                .dpiScale = 1.5F,
-                .visible = true,
-                .focused = true,
-                .hovered = true,
-            },
         .model = {.cells = kCells,
                   .activeCellId = "perspective",
                   .stats = kStats,
@@ -41,15 +31,11 @@ auto ValidDesc() -> EditorSceneViewportPaneDesc {
     };
 }
 
-TEST(EditorSceneViewportPaneSurface, ProductModeRequiresExplicitTextureAndHostState) {
+TEST(EditorSceneViewportPaneSurface, ProductModeRequiresExplicitTextureState) {
     auto desc = ValidDesc();
     EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
 
     desc.texture.unavailableReason = {};
-    EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsErr());
-
-    desc = ValidDesc();
-    desc.host.reset();
     EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsErr());
 
     desc = ValidDesc();
@@ -61,7 +47,7 @@ TEST(EditorSceneViewportPaneSurface, ProductModeRequiresExplicitTextureAndHostSt
     EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsErr());
 }
 
-TEST(EditorSceneViewportPaneSurface, GeometryCarriesDockViewportDpiAndImageInteraction) {
+TEST(EditorSceneViewportPaneSurface, GeometryCarriesDpiAndImageInteraction) {
     const auto desc = ValidDesc();
     const duct::dgui::DguiRect imageRect{
         .min = {.x = 40.0F, .y = 50.0F},
@@ -77,12 +63,9 @@ TEST(EditorSceneViewportPaneSurface, GeometryCarriesDockViewportDpiAndImageInter
     auto geometry = BuildEditorSceneViewportPaneGeometry(desc, interaction);
 
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
-    EXPECT_EQ(geometry.Unwrap().dockHost, duct::dgui::DguiDockHostId{11});
-    EXPECT_EQ(geometry.Unwrap().dockPane, duct::dgui::DguiDockPaneId{12});
-    EXPECT_EQ(geometry.Unwrap().platformViewport, duct::dgui::DguiPlatformViewportId{13});
-    EXPECT_FLOAT_EQ(geometry.Unwrap().dpiScale, 1.5F);
-    EXPECT_TRUE(geometry.Unwrap().paneFocused);
-    EXPECT_TRUE(geometry.Unwrap().paneHovered);
+    EXPECT_FLOAT_EQ(geometry.Unwrap().dpiScale, 1.0F);
+    EXPECT_FALSE(geometry.Unwrap().paneFocused);
+    EXPECT_FALSE(geometry.Unwrap().paneHovered);
     EXPECT_TRUE(geometry.Unwrap().imageFocused);
     EXPECT_TRUE(geometry.Unwrap().imageHovered);
     EXPECT_TRUE(geometry.Unwrap().imageActive);
@@ -93,7 +76,6 @@ TEST(EditorSceneViewportPaneSurface, GeometryCarriesDockViewportDpiAndImageInter
 TEST(EditorSceneViewportPaneSurface, VisualHarnessRetainsTexturelessPreviewContract) {
     auto desc = ValidDesc();
     desc.mode = EditorSceneViewportPaneMode::VisualHarness;
-    desc.host.reset();
     desc.texture.unavailableReason = {};
 
     EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());

@@ -55,8 +55,8 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - ProjectIndex v1 的 project file/root 字段保持原 schema，但文本编码明确为 UTF-8：load 通过
   `PathFromUtf8` 进入 native path，save 通过 `PathToGenericUtf8` 输出 forward-slash UTF-8；无效 UTF-8
   作为 corrupt v1 data 返回显式错误，ProjectId identity 不受路径编码影响。
-- 项目模板不生成 workspace 布局文件。正式 Workspace 在缺少用户态
-  `workspace_layout.duct` 时使用 product owner 的 deterministic Scene preset。
+- 项目模板不生成 Workspace 状态文件。正式 Workspace 在缺少用户态
+  `editor_workspace.json` 时使用 product owner 的 deterministic Scene default。
 - 严格事务策略 `RequireMissingTarget` 以 rename 为唯一 commit point；commit 前失败只清理本调用拥有的
   staging，cleanup 失败作为 primary error 的 related error 返回。正式 Project Manager Create 显式使用
   该策略。

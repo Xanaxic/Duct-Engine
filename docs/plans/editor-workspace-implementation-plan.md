@@ -1,6 +1,6 @@
 # Editor Workspace 实施手册
 
-> 状态：**Approved architecture / staged implementation underway; product cutover incomplete**。
+> 状态：**默认产品路径、自动总 Gate 和人工视觉 Gate 已完成；产品交互补齐进入 EW-R7**。
 >
 > 最高裁决：
 > [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)，
@@ -96,7 +96,7 @@ Provider；删除 Region、Workspace、DefaultPlacement、DGUI identity、Instan
 - `editor_scene_workspace_state.h`
 - `editor_scene_workspace_layout_defaults.*`
 - `editor_workspace_codec.*`
-- `editor_scene_workspace_composer.*`
+- `editor_scene_product_units.*`
 - `editor_product_surface.*`
 
 ### Cutover 同批删除
@@ -271,29 +271,24 @@ DguiDockRuntime 或 topology capture。
 
 目标：默认 Editor 只剩新路径，旧实现当批消失。
 
-状态：R6-A0 合同锁定完成；正式产品代码尚未切换。尚未进入默认产品路径、不会形成第二 owner 的纯
-Session / codec / Provider 前置能力，允许按独立自动 Gate 小批提交。第一次切换 Workbench、ProductSurface、
-Window 菜单或默认 persistence 路径后，正式路径接线、旧 owner 删除、自动 Gate 与人工 Gate 必须作为一个
-原子 Cutover 提交完成；不得留下可合并的双路径中间状态。
+状态：Cutover 已在工作树中进入默认产品路径：Workbench、ProductSurface、Window 菜单与 persistence
+已共同切换，旧 owner、旧测试和 CMake 条目已删除。当前不创建提交，先完成自动总 Gate，再由用户在正式
+Editor 完成人工交互验收；人工通过后才创建唯一 Cutover commit。
 
 #### R6-A0 当前仓库事实
 
-- `EditorProductSurface::Impl` 仍直接拥有 `EditorSceneWorkspaceDocking`，正式 Draw 仍调用
-  `ComposeEditorSceneWorkspace`；`ComposeEditorWorkspaceFrame` 在正式产品路径没有调用者。
-- `EditorWorkbench` 仍通过 `LoadLayoutIfNeeded` 在 DGUI context 建立后读取旧
-  `EditorWorkspaceLayoutBundle`，DPI rebuild 仍 Capture / Restore 旧布局快照。
-- Window 菜单仍从旧 `EditorPaneCatalog` / `EditorPaneRuntimeState` 投影 `EditorPaneInstanceId`。
-- `EditorWorkspaceSession` 已有 Accepted、Interaction、revision、dirty、Tab 激活、单 Pane Dock、
-  splitter resize、Close/Show/Reset 与带 revision 的持久化成功确认；Show 按 Tab、Split、Scene/category
-  fallback 顺序恢复 docked Pane，并从共享 blueprint 投影 floating Pane；Reset 一次重建完整默认
-  Candidate，并把非内建注册 Pane 保持为 hidden。
-- `editor_scene_pane_providers.*` 与 `EditorScenePaneFrameContext` 已实现五个内建 Pane 的稳定注册、typed
-  借用帧槽和 typed intent 收集；尚未由正式 `EditorWorkbench` / `EditorProductSurface` 安装或消费。
-- `editor_workspace_codec.*` 已实现 Accepted product state 的确定性 JSON round-trip、严格拒绝和原子 I/O；
-  尚未接管正式 Workbench 默认路径，当前正式路径仍只使用旧 `workspace_layout.duct` 合同。
-- 旧 owner 删除清单当前覆盖 `28` 个代码/测试文件、约 `5891` 行；旧合同在 `33` 个生产文件和 `11`
-  个测试文件中仍有消费者。旧 persistence 的 header / implementation / test 共约 `1551` 行，必须整份
-  改成产品状态 codec，不能局部保留旧 Bundle、Region 或 native blob。
+- `EditorWorkbench` 注册五个 built-in Pane、Freeze 一次，并拥有唯一 Frozen Registry 与 Session。
+- `EditorProductSurface` 从 Session Accepted 求解 Geometry，绘制 Viewport / Tool Station，并调用
+  `ComposeEditorWorkspaceFrame`；五个 Provider 通过 borrowed typed frame slot 绘制和收集 intent。
+- Window 菜单只从 Frozen Registry 与 Session Accepted 投影 StableKey、标题、分组和可见状态；
+  Close / Show / Reset 只走 Session typed command，Reset 先经过确认 modal。
+- 正式持久化路径是项目级 `editor_workspace.json`；坏文件保留并记录诊断，Workbench 构造确定性默认
+  Session。DPI rebuild 保留同一个 Session，只按新尺寸重求 Geometry。
+- 旧 Region、Pane/Workspace Runtime、旧 docking owner、旧 persistence、相关测试和 CMake 条目已删除；
+  正式 `editor-app` 对 DGUI native Dock topology 零引用。
+- 默认 MSVC + Ninja 全量构建通过；Workspace / Pane / Product focused tests `251/251` 通过；include
+  boundary、ArchMap、工具测试、SVG hash 与旧符号边界均通过。用户人工交互 Gate 尚未完成，因此 R6
+  仍未创建 Cutover commit。
 
 #### R6-A0 唯一入口与 owner
 
@@ -401,8 +396,9 @@ topology。`EditorProductSurface` 只接收 Registry / Session 引用，不拥�
 6. 整份重写 persistence 与项目文件名，删除 DPI 布局快照路径。
 7. 删除 §3 旧文件、旧 composer owner、旧 frame pane identity、旧测试和 CMake 条目；保留仍由其他
    独立消费者使用的 engine DGUI 设施。
-8. 自动 Gate 全绿后启动正式 `duct_editor`，提醒用户人工验证 Tab、Splitter、Dock target/preview、
-   隐藏/显示、Reset、重启恢复和 DPI；人工通过后才创建唯一 Cutover commit。
+8. 自动 Gate 全绿后启动正式 `duct_editor`，由用户人工验证产品布局、Pane Tab 和 unavailable
+   content 激活。Dock target/preview、Group Drag、隐藏/显示、Reset、重启恢复和 DPI 在 EW-R7 分批
+   实现并分别验收；视觉 Gate 通过后提交唯一产品所有权路径。
 
 同一个 coherent change 必须完成：
 

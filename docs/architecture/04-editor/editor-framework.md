@@ -30,8 +30,8 @@ native chrome coordination，以及 command registry。它持有每帧 borrowed 
 - framework 不定义菜单树或菜单绘制 owner。正式主菜单是 editor-app 内部的
   `EditorProductMainMenu` composition，只返回 typed intent；稳定命令由 app-private
   `EditorCommandRouter` 通过 framework `EditorCommandRegistry` 执行。
-- framework 不定义 pane、dock topology 或 workspace persistence。正式 pane composition、布局事务与
-  `workspace_layout.duct` 持久化由 app-private product workspace owner 管理；DGUI 只提供底层 runtime。
+- framework 不定义 Pane、Dock topology 或 Workspace persistence。正式 Pane composition、布局事务与
+  `editor_workspace.json` 持久化由 app-private product Workspace owner 管理；DGUI 只提供底层 runtime。
 - `EditorChromeController` 只协调 Duct-owned chrome geometry 与平台命令，不拥有 workspace layout。
 
 ## 服务与状态

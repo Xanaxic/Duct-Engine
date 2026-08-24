@@ -64,8 +64,10 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_product_surface.cpp
     product/composition/editor_product_main_menu.h
     product/composition/editor_product_main_menu.cpp
-    product/composition/editor_scene_workspace_composer.h
-    product/composition/editor_scene_workspace_composer.cpp
+    product/composition/editor_product_layout.h
+    product/composition/editor_product_layout.cpp
+    product/composition/editor_scene_product_units.h
+    product/composition/editor_scene_product_units.cpp
     product/development/editor_console_visual_review.h
     product/development/editor_console_visual_review.cpp
     product/development/editor_scene_visual_review.h
@@ -84,8 +86,6 @@ set(DUCT_EDITOR_APP_SOURCES
     product/projection/editor_asset_browser_projector.cpp
     product/projection/editor_output_log_projector.h
     product/projection/editor_output_log_projector.cpp
-    product/projection/editor_pane_service_projector.h
-    product/projection/editor_pane_service_projector.cpp
     product/dispatch/editor_scene_intent_dispatcher.h
     product/dispatch/editor_scene_intent_dispatcher.cpp
     product/dispatch/editor_hierarchy_intent_dispatcher.h
@@ -100,19 +100,6 @@ set(DUCT_EDITOR_APP_SOURCES
     product/dispatch/editor_asset_browser_intent_dispatcher.cpp
     product/dispatch/editor_output_log_intent_dispatcher.h
     product/dispatch/editor_output_log_intent_dispatcher.cpp
-    workspace/editor_ids.h
-    workspace/editor_dock_region.h
-    workspace/editor_workspace_model.h
-    workspace/editor_workspace_shell_layout.h
-    workspace/editor_workspace_shell_layout.cpp
-    workspace/editor_workspace_host_reducer.h
-    workspace/editor_workspace_host_reducer.cpp
-    workspace/editor_workspace_drag_transaction.h
-    workspace/editor_workspace_drag_transaction.cpp
-    workspace/editor_window_host_runtime.h
-    workspace/editor_window_host_runtime.cpp
-    workspace/editor_workspace_runtime.h
-    workspace/editor_workspace_runtime.cpp
     workspace/editor_pane_identity.h
     workspace/editor_workspace_size.h
     workspace/editor_workspace_size.cpp
@@ -146,18 +133,6 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_workspace_session.cpp
     workspace/editor_workspace_codec.h
     workspace/editor_workspace_codec.cpp
-    workspace/editor_pane_catalog.h
-    workspace/editor_pane_catalog.cpp
-    workspace/editor_pane_runtime.h
-    workspace/editor_pane_runtime.cpp
-    workspace/editor_workspace_presets.h
-    workspace/editor_workspace_presets.cpp
-    workspace/editor_scene_workspace_defaults.h
-    workspace/editor_scene_workspace_defaults.cpp
-    workspace/editor_scene_workspace_docking.h
-    workspace/editor_scene_workspace_docking.cpp
-    workspace/editor_workspace_persistence.h
-    workspace/editor_workspace_persistence.cpp
     workbench/editor_workbench.h
     workbench/editor_workbench.cpp
     workbench/command/editor_command_router.h

@@ -2,13 +2,9 @@
 
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
-#include "editor-app/app/workspace/editor_ids.h"
-#include "editor-app/app/workspace/editor_pane_catalog.h"
-
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/ui/editor_framework/editor_document_types.h"
-#include "engine/ui/editor_surfaces/editor_ui_key.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,19 +17,6 @@
 namespace duct::editor {
 
 class EditorDomainSession;
-
-enum class EditorProductPaneAvailability : std::uint8_t {
-    Ready,
-    Unavailable,
-};
-
-struct EditorProductPaneFrameInput {
-    EditorUiKey uiKey;
-    EditorPaneInstanceId pane;
-    EditorPaneKind kind = EditorPaneKind::SceneViewport;
-    EditorProductPaneAvailability availability = EditorProductPaneAvailability::Ready;
-    std::string_view unavailableReason{};
-};
 
 struct EditorProductFrameInput {
     std::uint64_t frameSerial = 0;
@@ -49,15 +32,6 @@ struct EditorProductFrameInput {
     EditorViewportPreviewDiagnosticState viewportDiagnostic =
         EditorViewportPreviewDiagnosticState::Ready;
     std::string_view viewportDiagnosticMessage{};
-    std::span<const EditorProductPaneFrameInput> panes{};
-};
-
-struct EditorProductPaneFrameView {
-    EditorUiKey uiKey;
-    EditorPaneInstanceId pane;
-    EditorPaneKind kind = EditorPaneKind::SceneViewport;
-    EditorProductPaneAvailability availability = EditorProductPaneAvailability::Ready;
-    std::string_view unavailableReason{};
 };
 
 struct EditorProductFrameView {
@@ -74,7 +48,6 @@ struct EditorProductFrameView {
     EditorViewportPreviewDiagnosticState viewportDiagnostic =
         EditorViewportPreviewDiagnosticState::Ready;
     std::string_view viewportDiagnosticMessage{};
-    std::span<const EditorProductPaneFrameView> panes{};
 };
 
 // Owns every string and array referenced by EditorProductFrameView. Returned
@@ -92,16 +65,7 @@ class EditorProductFrameSnapshot final {
     [[nodiscard]] auto View() const noexcept -> EditorProductFrameView;
 
   private:
-    struct PaneStorage {
-        EditorUiKey uiKey;
-        EditorPaneInstanceId pane;
-        EditorPaneKind kind = EditorPaneKind::SceneViewport;
-        EditorProductPaneAvailability availability = EditorProductPaneAvailability::Ready;
-        std::string unavailableReason;
-    };
-
     EditorProductFrameSnapshot() = default;
-    void RebuildPaneViews();
 
     std::uint64_t frameSerial_ = 0;
     std::string activeDocumentName_;
@@ -116,13 +80,9 @@ class EditorProductFrameSnapshot final {
     EditorViewportPreviewDiagnosticState viewportDiagnostic_ =
         EditorViewportPreviewDiagnosticState::Ready;
     std::string viewportDiagnosticMessage_;
-    std::vector<PaneStorage> paneStorage_;
-    std::vector<EditorProductPaneFrameView> paneViews_;
 };
 
-[[nodiscard]] auto
-CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain,
-                                  std::span<const EditorProductPaneFrameInput> panes = {})
+[[nodiscard]] auto CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain)
     -> Result<EditorProductFrameSnapshot>;
 
 } // namespace duct::editor

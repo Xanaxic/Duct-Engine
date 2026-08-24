@@ -111,13 +111,11 @@ auto ResolveEditorSceneViewportEventTarget(const EditorSceneViewportInputBinding
                                            const platform::Event& event)
     -> Result<EditorSceneViewportEventTarget> {
     const auto& geometry = binding.geometry;
-    if (!binding.pane.IsValid() || !binding.window.IsValid() || !geometry.dockHost.IsValid() ||
-        !geometry.dockPane.IsValid() || !geometry.platformViewport.IsValid() ||
-        !dgui::IsFiniteNonEmptyRect(geometry.imageRect) || !std::isfinite(geometry.dpiScale) ||
-        geometry.dpiScale <= 0.0F) {
+    if (!binding.window.IsValid() || !dgui::IsFiniteNonEmptyRect(geometry.imageRect) ||
+        !std::isfinite(geometry.dpiScale) || geometry.dpiScale <= 0.0F) {
         return Result<EditorSceneViewportEventTarget>::Err(
             ErrorCode::InvalidData,
-            "Scene viewport input binding requires pane, host, window, and image geometry",
+            "Scene viewport input binding requires a window and image geometry",
             ErrorSubsystem::Editor);
     }
     if (!geometry.visible || event.windowId != binding.window) {

@@ -225,6 +225,14 @@ duct_add_gtest(duct_test_editor_product_projection
     PROPERTIES ${DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES}
 )
 
+duct_add_gtest(duct_test_editor_workspace_product_path
+    SOURCES test_editor_workspace_product_path.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_product_style_sheet
     SOURCES test_editor_product_style_sheet.cpp
     LIBS
@@ -271,49 +279,6 @@ duct_add_gtest(duct_test_editor_utility_pane_integration
         duct_editor_app
         duct_core
         duct_test_shared
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_host_reducer
-    SOURCES test_editor_workspace_host_reducer.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_drag_transaction
-    SOURCES test_editor_workspace_drag_transaction.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_window_host_runtime
-    SOURCES test_editor_window_host_runtime.cpp
-    LIBS
-        duct_editor_app
-        duct_platform
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_runtime
-    SOURCES test_editor_workspace_runtime.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_pane_runtime
-    SOURCES
-        test_editor_pane_runtime.cpp
-        test_editor_scene_workspace_docking.cpp
-    LIBS
-        duct_editor_app
-        duct_core
     LABELS "unit;editor_app"
 )
 
@@ -402,26 +367,6 @@ duct_add_gtest(duct_test_editor_workspace_composition
     LIBS
         duct_editor_app
         duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_presets
-    SOURCES
-        test_editor_workspace_presets.cpp
-        test_editor_workspace_shell_layout.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_persistence
-    SOURCES test_editor_workspace_persistence.cpp
-    LIBS
-        duct_editor_app
-        duct_dgui
-        duct_core
-        duct_test_shared
     LABELS "unit;editor_app"
 )
 

@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_dock_tab_style.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -32,7 +33,13 @@ struct TabRecipe {
     bool clipLabel = false;
     bool leadingIcon = false;
     bool hoverPromotesText = false;
+    bool metricsAreResolved = false;
     float rounding = 0.0F;
+    dgui::DguiRectRoundedCorners roundedCorners = dgui::DguiRectRoundedCorners::All;
+    float iconSize = 0.0F;
+    float iconOriginX = 0.0F;
+    float iconOriginY = 0.0F;
+    float iconLabelInset = 0.0F;
     ui_theme::UiColorRole selectedFill = ui_theme::UiColorRole::SurfaceActive;
     ui_theme::UiColorRole hoverFill = ui_theme::UiColorRole::SurfaceRaisedHover;
     ui_theme::UiColorRole idleFill = ui_theme::UiColorRole::TabInactive;
@@ -42,7 +49,9 @@ struct TabRecipe {
     return value * desc.scale;
 }
 
-[[nodiscard]] auto RecipeFor(const DuctTabDesc& desc) noexcept -> TabRecipe {
+[[nodiscard]] auto RecipeFor(const DuctTabDesc& desc,
+                             const std::optional<DuctDockTabStyle>& paneStyle) noexcept
+    -> TabRecipe {
     if (desc.kind == DuctTabKind::Workspace) {
         return {
             .fillIdle = true,
@@ -51,11 +60,30 @@ struct TabRecipe {
             .selectedFill = ui_theme::UiColorRole::SurfaceActive,
         };
     }
+    if (desc.kind == DuctTabKind::Pane && paneStyle.has_value()) {
+        return {
+            .fillIdle = true,
+            .leadingIcon = true,
+            .hoverPromotesText = true,
+            .metricsAreResolved = true,
+            .rounding = paneStyle->rounding,
+            .roundedCorners = dgui::DguiRectRoundedCorners::Top,
+            .iconSize = paneStyle->iconSize,
+            .iconOriginX = paneStyle->horizontalPadding,
+            .iconLabelInset =
+                paneStyle->horizontalPadding + paneStyle->iconSize + paneStyle->iconLabelGap,
+            .selectedFill = ui_theme::UiColorRole::SurfaceSelected,
+        };
+    }
     if (desc.icon.has_value()) {
         return {
             .leadingIcon = true,
             .hoverPromotesText = true,
             .rounding = kBasicIconRounding,
+            .iconSize = kBasicIconSize,
+            .iconOriginX = kBasicIconOriginX,
+            .iconOriginY = kBasicIconOriginY,
+            .iconLabelInset = kBasicIconLabelInset,
             .selectedFill = ui_theme::UiColorRole::SurfaceSelected,
         };
     }
@@ -78,7 +106,8 @@ struct TabRecipe {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctTab requires a label",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != DuctTabKind::Basic && desc.kind != DuctTabKind::Workspace) {
+    if (desc.kind != DuctTabKind::Basic && desc.kind != DuctTabKind::Pane &&
+        desc.kind != DuctTabKind::Workspace) {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctTab kind is out of range",
                                  ErrorSubsystem::Editor);
     }
@@ -91,6 +120,18 @@ struct TabRecipe {
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ResolveRecipeMetric(const DuctTabDesc& desc, const TabRecipe& recipe,
+                                       float value) noexcept -> float {
+    return recipe.metricsAreResolved ? value : Scale(desc, value);
+}
+
+[[nodiscard]] auto DrawTabFill(dgui::DguiCanvas& canvas, const DuctTabDesc& desc,
+                               const TabRecipe& recipe, dgui::DguiColor color) -> Result<void> {
+    const float rounding = ResolveRecipeMetric(desc, recipe, recipe.rounding);
+    return canvas.AddRectFilled(desc.rect.min, desc.rect.max, color, rounding,
+                                recipe.roundedCorners);
 }
 
 [[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
@@ -148,7 +189,12 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
         DUCT_TRY(detail::ValidateIconRole(context, *desc.icon, "DuctTab"));
     }
 
-    const TabRecipe recipe = RecipeFor(desc);
+    std::optional<DuctDockTabStyle> paneStyle;
+    if (desc.kind == DuctTabKind::Pane) {
+        DUCT_TRY_ASSIGN(auto resolved, ResolveDuctDockTabStyle(*context.Ui()->theme->Current()));
+        paneStyle = resolved;
+    }
+    const TabRecipe recipe = RecipeFor(desc, paneStyle);
     DUCT_TRY_ASSIGN(auto font, ui_theme::TryFont(*context.Ui()->theme, desc.fontRole));
     DUCT_TRY_ASSIGN(const auto selectedFill,
                     ResolveColor(*context.Ui()->theme, recipe.selectedFill));
@@ -163,8 +209,7 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     const auto state =
         dgui::ResolveDguiButtonInteractionState(interaction, desc.disabled, desc.selected);
     if (const auto fill = FillFor(recipe, desc, state, selectedFill, hoverFill, idleFill)) {
-        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, *fill,
-                                      Scale(desc, recipe.rounding)));
+        DUCT_TRY(DrawTabFill(canvas, desc, recipe, *fill));
     }
     if (recipe.selectedAccents && desc.selected) {
         const float top = Scale(desc, kWorkspaceTopAccent);
@@ -178,16 +223,20 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     DUCT_TRY_ASSIGN(const auto textColor,
                     ResolveColor(*context.Ui()->theme, TextRole(recipe, desc, interaction)));
     if (recipe.leadingIcon && desc.icon.has_value()) {
-        const float iconSize = Scale(desc, kBasicIconSize);
-        const dgui::DguiVec2 iconMin{.x = desc.rect.min.x + Scale(desc, kBasicIconOriginX),
-                                     .y = desc.rect.min.y + Scale(desc, kBasicIconOriginY)};
+        const float iconSize = ResolveRecipeMetric(desc, recipe, recipe.iconSize);
+        const dgui::DguiVec2 iconMin{
+            .x = desc.rect.min.x + ResolveRecipeMetric(desc, recipe, recipe.iconOriginX),
+            .y = recipe.metricsAreResolved
+                     ? desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F
+                     : desc.rect.min.y + ResolveRecipeMetric(desc, recipe, recipe.iconOriginY)};
         DUCT_TRY(canvas.AddIcon(*desc.icon, iconMin,
                                 {.x = iconMin.x + iconSize, .y = iconMin.y + iconSize}, textColor));
         DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, desc.label));
-        DUCT_TRY(canvas.AddText(font,
-                                {.x = desc.rect.min.x + Scale(desc, kBasicIconLabelInset),
-                                 .y = desc.rect.min.y + (desc.rect.Height() - measured.y) * 0.5F},
-                                textColor, desc.label));
+        DUCT_TRY(canvas.AddText(
+            font,
+            {.x = desc.rect.min.x + ResolveRecipeMetric(desc, recipe, recipe.iconLabelInset),
+             .y = desc.rect.min.y + (desc.rect.Height() - measured.y) * 0.5F},
+            textColor, desc.label));
     } else if (recipe.clipLabel) {
         DUCT_TRY(canvas.AddTextClipped(
             font,

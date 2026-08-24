@@ -14,6 +14,7 @@ namespace duct::editor_widgets {
 
 enum class DuctTabKind : std::uint8_t {
     Basic,
+    Pane,
     Workspace,
 };
 
@@ -37,8 +38,9 @@ struct DuctTabResult {
 };
 
 /// Draws one ordinary tab. Catalog Tab body is pending, so regional pixels stay as they are:
-/// Basic label tabs match Hierarchy; Basic icon tabs match Work Tray; Workspace keeps idle fill
-/// and selected accents. Drag, overflow, dirty, and context menu stay on the Workspace strip.
+/// Basic label tabs match Hierarchy; Basic icon tabs match Work Tray; Pane tabs use compact rounded
+/// chrome; Workspace keeps idle fill and selected accents. Drag, overflow, dirty, and context menu
+/// stay on their owning composition or Workspace strip.
 [[nodiscard]] auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                            const DuctTabDesc& desc) -> Result<DuctTabResult>;
 

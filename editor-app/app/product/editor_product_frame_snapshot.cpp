@@ -22,11 +22,6 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto IsValidPaneKind(EditorPaneKind kind) noexcept -> bool {
-    return static_cast<std::uint8_t>(kind) <=
-           static_cast<std::uint8_t>(EditorPaneKind::FrameInspector);
-}
-
 [[nodiscard]] auto IsValidDocumentType(editor_framework::EditorDocumentType type) noexcept -> bool {
     using Type = editor_framework::EditorDocumentType;
     switch (type) {
@@ -106,21 +101,6 @@ namespace {
             ErrorSubsystem::Editor);
     }
 
-    std::unordered_set<EditorUiKey> uiKeys;
-    std::unordered_set<EditorPaneInstanceId> paneIds;
-    for (const auto& pane : input.panes) {
-        const bool ready = pane.availability == EditorProductPaneAvailability::Ready;
-        const bool unavailable = pane.availability == EditorProductPaneAvailability::Unavailable;
-        if (!pane.uiKey.IsValid() || !pane.pane.IsValid() || !IsValidPaneKind(pane.kind) ||
-            !uiKeys.insert(pane.uiKey).second || !paneIds.insert(pane.pane).second ||
-            (!ready && !unavailable) || (ready && !pane.unavailableReason.empty()) ||
-            (unavailable && pane.unavailableReason.empty())) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Editor product pane models require unique keys and consistent availability",
-                ErrorSubsystem::Editor);
-        }
-    }
     return Result<void>::Ok();
 }
 
@@ -141,32 +121,7 @@ auto EditorProductFrameSnapshot::Capture(const EditorProductFrameInput& input)
     snapshot.viewportSize_ = input.viewportSize;
     snapshot.viewportDiagnostic_ = input.viewportDiagnostic;
     snapshot.viewportDiagnosticMessage_ = input.viewportDiagnosticMessage;
-    snapshot.paneStorage_.reserve(input.panes.size());
-    for (const auto& pane : input.panes) {
-        snapshot.paneStorage_.push_back(PaneStorage{
-            .uiKey = pane.uiKey,
-            .pane = pane.pane,
-            .kind = pane.kind,
-            .availability = pane.availability,
-            .unavailableReason = std::string(pane.unavailableReason),
-        });
-    }
-    snapshot.RebuildPaneViews();
     return Result<EditorProductFrameSnapshot>::Ok(std::move(snapshot));
-}
-
-void EditorProductFrameSnapshot::RebuildPaneViews() {
-    paneViews_.clear();
-    paneViews_.reserve(paneStorage_.size());
-    for (const auto& pane : paneStorage_) {
-        paneViews_.push_back(EditorProductPaneFrameView{
-            .uiKey = pane.uiKey,
-            .pane = pane.pane,
-            .kind = pane.kind,
-            .availability = pane.availability,
-            .unavailableReason = pane.unavailableReason,
-        });
-    }
 }
 
 auto EditorProductFrameSnapshot::View() const noexcept -> EditorProductFrameView {
@@ -182,12 +137,10 @@ auto EditorProductFrameSnapshot::View() const noexcept -> EditorProductFrameView
         .viewportSize = viewportSize_,
         .viewportDiagnostic = viewportDiagnostic_,
         .viewportDiagnosticMessage = viewportDiagnosticMessage_,
-        .panes = paneViews_,
     };
 }
 
-auto CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain,
-                                       std::span<const EditorProductPaneFrameInput> panes)
+auto CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain)
     -> Result<EditorProductFrameSnapshot> {
     DUCT_TRY(domain.Validate());
     const auto* world = domain.SceneWorld();
@@ -237,7 +190,6 @@ auto CaptureEditorProductFrameSnapshot(const EditorDomainSession& domain,
         .viewportSize = viewport.LastValidCameraSize(),
         .viewportDiagnostic = diagnostic.state,
         .viewportDiagnosticMessage = diagnostic.message,
-        .panes = panes,
     });
 }
 

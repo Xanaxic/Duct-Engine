@@ -141,13 +141,13 @@ auto ResolveEditorSettingsPath() -> Result<std::filesystem::path> {
                                              "editor_settings.toml");
 }
 
-auto ResolveEditorGlobalWorkspaceLayoutPath() -> Result<std::filesystem::path> {
+auto ResolveEditorGlobalWorkspacePath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(base).TakeError());
     }
     return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
-                                             "workspace_layout.duct");
+                                             "editor_workspace.json");
 }
 
 auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path> {
@@ -173,14 +173,14 @@ auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId) -> Result<std:
                                              "projects" / core::FormatGuid(projectId));
 }
 
-auto ResolveEditorUserProjectWorkspaceLayoutPath(core::ProjectId projectId)
+auto ResolveEditorUserProjectWorkspacePath(core::ProjectId projectId)
     -> Result<std::filesystem::path> {
     auto projectDir = ResolveEditorUserProjectConfigDir(projectId);
     if (projectDir.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(projectDir).TakeError());
     }
     return Result<std::filesystem::path>::Ok(std::move(projectDir).Unwrap() /
-                                             "workspace_layout.duct");
+                                             "editor_workspace.json");
 }
 
 } // namespace duct::editor

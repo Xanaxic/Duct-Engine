@@ -192,18 +192,14 @@ L0 平台
   File -> Save 项目默认场景 atomic replace 写出；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`；
   dirty document close 通过 `EditorWorkbench::OnCloseRequested()` 委托 `EditorDocumentController` 扫描 registry dirty document 并 defer 到 pending close state，Workbench 下一帧显示 modal dirty decision surface，pending 期间阻断背景命令输入，Escape/Enter 分别映射 Cancel/Save，Cancel/Discard/SaveAndClose 显式处理，保存失败不退出；
   `EditorProductSurface` + product projection/dispatch 接线，E7.5 产品 caption/menu/toolbar/status chrome 走认证 widgets；
-  正式 workspace layout 使用 project-scoped versioned `EditorWorkspaceLayoutBundle`，启动首帧前恢复，
-  缺失/损坏时使用 deterministic Scene preset；只有 app-private product workspace owner 可提交布局状态；
-  新 Dock 架构的纯核心已实现冻结 Pane Registry、产品二叉树、AcceptedState、Layout Ops、Scene Policy、
-  Geometry 和唯一 `EditorWorkspaceSession` 事务；Session 使用同一 Candidate 生成 Preview 与 Commit，
-  原子 remap Scene anchors / RecoveryAnchor，并以 revision + dirty 拒绝 stale commit。Docked Tool Station
-  只从 Viewport 内容子树预留空间。Immediate Dock View 的纯实现已能绘制 Tab、二叉 splitter、Dock Target
-  与 exact Preview，并只返回 typed intents；该路径仍未由正式 `EditorWorkbench` / `EditorProductSurface`
-  消费；Session 已实现 Close/Show 的 docked/floating recovery、失效后的 Scene/category fallback，
-  以及带 revision 的持久化成功确认；Reset、五个 built-in Provider 的借用帧合同和无状态
-  `editor_workspace.json` codec/原子 I/O 已作为未接线前置能力完成，但正式 cutover、Workbench/ProductSurface
-  接线、旧 owner 删除与默认 persistence 路径切换仍未完成，不能
-  宣称产品 Dock 已切换；
+  正式 Workspace 使用 project-scoped `editor_workspace.json` 保存 Accepted product state；启动首帧前由
+  `EditorWorkbench` 加载，缺失/损坏时使用 deterministic Scene default，坏文件不改写。Workbench 拥有
+  唯一 Frozen Pane Registry 与 `EditorWorkspaceSession`；`EditorProductSurface` 求解 Geometry、绘制
+  Viewport / Tool Station、调用 Immediate Dock View，并通过五个 typed Provider 收集 Pane intent。
+  Session 使用同一 Candidate 生成 Preview 与 Commit，原子 remap Scene anchors / RecoveryAnchor，并以
+  revision + dirty 拒绝 stale commit。Close / Show / Reset、Window 菜单、splitter 与单 Pane Dock 已走
+  同一 Session；旧 Region、Pane/Workspace Runtime、native topology product owner 与旧 persistence 已从
+  当前代码和测试删除。默认全量构建、focused tests 与静态边界 Gate 已通过，用户人工交互 Gate 仍待完成；
   InputSystem 接线；`EditorViewportController` 拥有 preview runtime policy、editor camera、viewport size 与 analytic grid overlay config，`EditorRenderPath` 只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`EditorChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `EditorSettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
   EditorToolManager + Duct-owned gizmo/result seam 接线（document-scoped transaction）；
   Scene 的 Toolbox/Viewport/Hierarchy/Inspector/Asset Browser/Console/Output Log 已进入正式 pane tree；
@@ -380,7 +376,7 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 | EditorGraphite theme（纯 Duct token/runtime API） | 🟢 GREEN | `duct_ui_theme`；`MakeEditorGraphiteSource` / `MakeThemeSource` / `ResolveThemeTokens`；`unit/ui_theme` 测试；无 preview override、无 native style 写入 |
 | EditorWorkbench 成为 editor 内部服务 owner | 🟢 GREEN | `editor_workbench.h/.cpp` 作为 composition root；document/command/viewport/chrome/settings owner 已拆出；EditorRenderPath 瘦身并委托 close request |
 | Main menu 与命令执行为单一产品路径 | 🟢 GREEN | app-private `EditorProductMainMenu` 返回 typed intent；`EditorCommandRouter` 通过 `EditorCommandRegistry` 执行稳定命令；无第二个 menu registry |
-| Dock layout deterministic default + reset + dock 状态唯一所有者 | 🟢 GREEN | app-private product workspace（`EditorWorkspaceLayoutBundle`；首帧前 load，finalized transaction 后提交） |
+| Dock layout deterministic default + reset + dock 状态唯一所有者 | 🟢 GREEN | `EditorWorkbench` owns Frozen Registry + `EditorWorkspaceSession`；`editor_workspace.json`；typed intent atomic commit |
 | ProjectSession 持有 config::Project | 🟢 GREEN | `EditorProjectSession::project`（`optional<config::Project>`，不拆字段） |
 | Scene document + DocumentId 派生自源路径 + exactly-one invariant | 🟢 GREEN | product path: `EditorSceneDocument` + `EditorSceneDocumentSource`；framework identity: `EditorDocumentId` AssetId / project-relative / external absolute / transient；`EditorDocumentRegistry` |
 | Save/dirty/undo/redo 通过 document boundary 工作 | 🟢 GREEN | `EditorSceneDocument::Save()`/`IsDirty()`；`EditorCommandStack` 与 document 绑定 |

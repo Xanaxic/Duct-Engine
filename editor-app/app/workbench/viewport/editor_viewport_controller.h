@@ -1,7 +1,6 @@
 #pragma once
 
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
-#include "editor-app/app/workspace/editor_ids.h"
 
 #include "engine/core/error/result.h"
 #include "engine/platform/window_id.h"
@@ -35,7 +34,6 @@ struct EditorViewportPreviewDiagnostic {
 };
 
 struct EditorViewportPaneObservation {
-    EditorPaneInstanceId pane;
     platform::WindowId window;
     EditorSceneViewportPaneGeometry geometry{};
     EditorViewportSize renderSize{};
@@ -63,7 +61,7 @@ class EditorViewportController {
         -> Result<void>;
 
     void BeginViewportLayoutFrame() noexcept;
-    [[nodiscard]] auto ObserveViewportPane(EditorPaneInstanceId pane, platform::WindowId window,
+    [[nodiscard]] auto ObserveViewportPane(platform::WindowId window,
                                            const EditorSceneViewportPaneGeometry& geometry)
         -> Result<void>;
 

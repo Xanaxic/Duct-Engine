@@ -1,52 +1,25 @@
 #include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
 #include "editor-app/app/product/projection/editor_scene_projector.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
-#include "editor-app/app/workspace/editor_workspace_presets.h"
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <array>
 #include <optional>
 #include <variant>
-#include <vector>
 
 namespace {
 
 using namespace duct::editor;
 
-constexpr auto Pane(std::uint64_t value) -> EditorPaneInstanceId {
-    return EditorPaneInstanceId{value};
-}
-
 constexpr auto Window(std::uint32_t index) -> duct::platform::WindowId {
     return {.index = index, .generation = 1};
 }
 
-constexpr auto Workspace(std::uint64_t value) -> EditorWorkspaceInstanceId {
-    return EditorWorkspaceInstanceId{value};
-}
-
-constexpr auto WindowHost(std::uint64_t value) -> EditorWindowHostId {
-    return EditorWindowHostId{value};
-}
-
-constexpr auto DockHost(std::uint64_t value) -> duct::dgui::DguiDockHostId {
-    return duct::dgui::DguiDockHostId{value};
-}
-
-constexpr auto DockPane(std::uint64_t value) -> duct::dgui::DguiDockPaneId {
-    return duct::dgui::DguiDockPaneId{value};
-}
-
-auto Geometry(float width, float height, std::uint64_t host, std::uint64_t pane,
-              std::uint64_t viewport, float dpi = 1.0F) -> EditorSceneViewportPaneGeometry {
+auto Geometry(float width, float height, float dpi = 1.0F) -> EditorSceneViewportPaneGeometry {
     return {
         .paneRect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = width, .y = height}},
         .imageRect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = width, .y = height}},
-        .dockHost = duct::dgui::DguiDockHostId{host},
-        .dockPane = duct::dgui::DguiDockPaneId{pane},
-        .platformViewport = duct::dgui::DguiPlatformViewportId{viewport},
         .dpiScale = dpi,
         .visible = true,
         .paneFocused = true,
@@ -64,95 +37,6 @@ auto Frame() -> EditorProductFrameView {
         .viewportCamera = {},
         .viewportSize = EditorViewportSize{.width = 1920, .height = 1080},
     };
-}
-
-auto ScenePane(std::uint64_t value, EditorPaneKind kind) -> EditorPaneInstanceState {
-    EditorDockRegion region = EditorDockRegion::Documents;
-    if (kind == EditorPaneKind::Hierarchy || kind == EditorPaneKind::Inspector) {
-        region = EditorDockRegion::Panels;
-    } else if (kind == EditorPaneKind::AssetBrowser || kind == EditorPaneKind::Console ||
-               kind == EditorPaneKind::OutputLog) {
-        region = EditorDockRegion::Utilities;
-    }
-    return {
-        .id = Pane(value),
-        .kind = kind,
-        .workspaceKind = EditorWorkspaceKind::Scene,
-        .workspace = Workspace(1),
-        .dockPane = DockPane(100 + value),
-        .windowHost = WindowHost(10),
-        .dockHost = DockHost(20 + static_cast<std::uint64_t>(region)),
-        .open = true,
-    };
-}
-
-auto ScenePanes() -> std::vector<EditorPaneInstanceState> {
-    return {
-        ScenePane(1, EditorPaneKind::SceneViewport), ScenePane(2, EditorPaneKind::Hierarchy),
-        ScenePane(3, EditorPaneKind::Inspector),     ScenePane(4, EditorPaneKind::AssetBrowser),
-        ScenePane(5, EditorPaneKind::Console),       ScenePane(6, EditorPaneKind::OutputLog),
-    };
-}
-
-void RemoveFromHost(EditorPaneInstanceState& pane) {
-    pane.windowHost.reset();
-    pane.dockHost.reset();
-    pane.open = false;
-}
-
-auto ResolveNodeRect(const duct::dgui::DguiDockTopologySnapshot& topology,
-                     duct::dgui::DguiDockSemanticNodeId current,
-                     duct::dgui::DguiDockSemanticNodeId target, duct::dgui::DguiRect rect)
-    -> std::optional<duct::dgui::DguiRect> {
-    if (current == target) {
-        return rect;
-    }
-    const auto found =
-        std::ranges::find(topology.nodes, current, &duct::dgui::DguiDockSemanticNode::id);
-    if (found == topology.nodes.end()) {
-        return std::nullopt;
-    }
-    const auto* split = std::get_if<duct::dgui::DguiDockSplitNode>(&found->content);
-    if (split == nullptr) {
-        return std::nullopt;
-    }
-    auto first = rect;
-    auto second = rect;
-    if (split->axis == duct::dgui::DguiDockSplitAxis::Horizontal) {
-        const float splitX = rect.min.x + rect.Width() * split->splitRatio;
-        first.max.x = splitX;
-        second.min.x = splitX;
-    } else {
-        const float splitY = rect.min.y + rect.Height() * split->splitRatio;
-        first.max.y = splitY;
-        second.min.y = splitY;
-    }
-    auto resolved = ResolveNodeRect(topology, split->firstChild, target, first);
-    return resolved.has_value() ? resolved
-                                : ResolveNodeRect(topology, split->secondChild, target, second);
-}
-
-auto DocumentsRect(const EditorPaneCatalog& catalog,
-                   const std::vector<EditorPaneInstanceState>& panes,
-                   duct::dgui::DguiDockHostId host, float width, float height)
-    -> duct::Result<duct::dgui::DguiRect> {
-    auto topology =
-        BuildEditorWorkspaceRegionPreset(catalog, {.workspaceKind = EditorWorkspaceKind::Scene,
-                                                   .region = EditorDockRegion::Documents,
-                                                   .dockHost = host,
-                                                   .panes = panes});
-    if (topology.IsErr()) {
-        return duct::Result<duct::dgui::DguiRect>::Err(std::move(topology).TakeError());
-    }
-    auto rect =
-        ResolveNodeRect(topology.Unwrap(), *topology.Unwrap().root, scene_preset_nodes::Documents,
-                        {.min = {}, .max = {.x = width, .y = height}});
-    if (!rect.has_value()) {
-        return duct::Result<duct::dgui::DguiRect>::Err(
-            duct::ErrorCode::InvalidState, "Scene Documents node has no resolved geometry",
-            duct::ErrorSubsystem::Editor);
-    }
-    return duct::Result<duct::dgui::DguiRect>::Ok(*rect);
 }
 
 TEST(EditorSceneViewportIntegration, ProjectsOnlyRealFrameAndTextureFacts) {
@@ -220,9 +104,8 @@ TEST(EditorSceneViewportIntegration, DispatchesUiStateAtomicallyAndRejectsFakeTr
 
 TEST(EditorSceneViewportIntegration, RoutesInputOnlyFromTheBoundPlatformWindowAndImage) {
     const EditorSceneViewportInputBinding binding{
-        .pane = Pane(2),
         .window = Window(3),
-        .geometry = Geometry(800.0F, 600.0F, 10, 20, 30),
+        .geometry = Geometry(800.0F, 600.0F),
     };
     duct::platform::Event pointer;
     pointer.type = duct::platform::EventType::MouseMove;
@@ -257,7 +140,7 @@ TEST(EditorSceneViewportIntegration, RoutesInputOnlyFromTheBoundPlatformWindowAn
     EXPECT_EQ(wrongWindowKey.Unwrap(), EditorSceneViewportEventTarget::None);
 }
 
-TEST(EditorSceneViewportIntegration, DockMovementChangesExtentAndWindowWithoutDomainStateLoss) {
+TEST(EditorSceneViewportIntegration, ProductViewportMovementPreservesDomainState) {
     EditorViewportController controller;
     controller.Camera().position = {3.0F, 4.0F, 5.0F};
     const auto cameraBefore = controller.Camera();
@@ -267,70 +150,19 @@ TEST(EditorSceneViewportIntegration, DockMovementChangesExtentAndWindowWithoutDo
     frame.selectedEntities = selected;
 
     controller.BeginViewportLayoutFrame();
-    ASSERT_TRUE(
-        controller.ObserveViewportPane(Pane(2), Window(1), Geometry(900.0F, 500.0F, 10, 20, 30))
-            .IsOk());
+    ASSERT_TRUE(controller.ObserveViewportPane(Window(1), Geometry(900.0F, 500.0F)).IsOk());
     ASSERT_TRUE(controller.CurrentPane().has_value());
     EXPECT_EQ(controller.CurrentPane()->renderSize.width, 900U);
 
     controller.BeginViewportLayoutFrame();
-    ASSERT_TRUE(
-        controller
-            .ObserveViewportPane(Pane(2), Window(2), Geometry(1200.0F, 700.0F, 40, 20, 50, 1.25F))
-            .IsOk());
+    ASSERT_TRUE(controller.ObserveViewportPane(Window(2), Geometry(1200.0F, 700.0F, 1.25F)).IsOk());
     ASSERT_TRUE(controller.CurrentPane().has_value());
     EXPECT_EQ(controller.CurrentPane()->window, Window(2));
-    EXPECT_EQ(controller.CurrentPane()->geometry.platformViewport,
-              duct::dgui::DguiPlatformViewportId{50});
     EXPECT_EQ(controller.CurrentPane()->renderSize.width, 1500U);
     EXPECT_EQ(controller.CurrentPane()->renderSize.height, 875U);
     EXPECT_EQ(controller.Camera().position, cameraBefore.position);
     ASSERT_EQ(frame.selectedEntities.size(), 1U);
     EXPECT_EQ(frame.selectedEntities.front(), selectedEntity);
-}
-
-TEST(EditorSceneViewportIntegration, DocumentsRegionIsIndependentFromAdjacentRegionMembership) {
-    auto catalog = EditorPaneCatalog::CreateBuiltIn();
-    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    auto panes = ScenePanes();
-    auto initial = DocumentsRect(catalog.Unwrap(), panes, DockHost(20), 1920.0F, 1080.0F);
-    ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
-
-    RemoveFromHost(panes[1]);
-    RemoveFromHost(panes[2]);
-    auto noRight = DocumentsRect(catalog.Unwrap(), panes, DockHost(20), 1920.0F, 1080.0F);
-    ASSERT_TRUE(noRight.IsOk()) << noRight.GetError().Message();
-    EXPECT_FLOAT_EQ(noRight.Unwrap().Width(), initial.Unwrap().Width());
-    EXPECT_FLOAT_EQ(noRight.Unwrap().Height(), initial.Unwrap().Height());
-
-    RemoveFromHost(panes[3]);
-    RemoveFromHost(panes[4]);
-    RemoveFromHost(panes[5]);
-    auto noBottom = DocumentsRect(catalog.Unwrap(), panes, DockHost(20), 1920.0F, 1080.0F);
-    ASSERT_TRUE(noBottom.IsOk()) << noBottom.GetError().Message();
-    EXPECT_FLOAT_EQ(noBottom.Unwrap().Width(), noRight.Unwrap().Width());
-    EXPECT_FLOAT_EQ(noBottom.Unwrap().Height(), noRight.Unwrap().Height());
-}
-
-TEST(EditorSceneViewportIntegration, DocumentsPresetRejectsAViewportBoundToAnotherRegionHost) {
-    auto catalog = EditorPaneCatalog::CreateBuiltIn();
-    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
-    auto panes = ScenePanes();
-    panes[0].windowHost = WindowHost(40);
-    panes[0].dockHost = DockHost(50);
-
-    auto source = BuildEditorWorkspaceRegionPreset(catalog.Unwrap(),
-                                                   {.workspaceKind = EditorWorkspaceKind::Scene,
-                                                    .region = EditorDockRegion::Documents,
-                                                    .dockHost = DockHost(20),
-                                                    .panes = panes});
-    EXPECT_TRUE(source.IsErr());
-    EXPECT_EQ(source.GetError().Code(), duct::ErrorCode::InvalidData);
-
-    auto target = DocumentsRect(catalog.Unwrap(), panes, DockHost(50), 1200.0F, 800.0F);
-    ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
-    EXPECT_GT(target.Unwrap().Width(), 0.0F);
-    EXPECT_GT(target.Unwrap().Height(), 0.0F);
 }
 
 } // namespace

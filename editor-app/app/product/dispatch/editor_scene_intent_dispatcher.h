@@ -1,7 +1,6 @@
 #pragma once
 
 #include "editor-app/app/product/projection/editor_scene_projector.h"
-#include "editor-app/app/workspace/editor_ids.h"
 #include "engine/core/error/result.h"
 #include "engine/platform/event.h"
 
@@ -11,7 +10,6 @@
 namespace duct::editor {
 
 struct EditorSceneViewportInputBinding {
-    EditorPaneInstanceId pane;
     platform::WindowId window;
     EditorSceneViewportPaneGeometry geometry{};
 };

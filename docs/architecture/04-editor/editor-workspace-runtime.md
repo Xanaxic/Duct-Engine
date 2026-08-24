@@ -32,11 +32,11 @@ standards:
 3. 本文的文字合同；
 4. `editor-workspace-implementation-plan.md` 的执行顺序。
 
-旧实现、旧计划、旧测试和 Git 历史都不能反向定义架构。当前仓库中的 Region、Pane Runtime、
-Workspace Runtime、native topology capture 和旧 persistence 只代表待删除代码，不是迁移源，也不是
-需要兼容的产品合同。
+旧实现、旧计划、旧测试和 Git 历史都不能反向定义架构。Region、Pane Runtime、Workspace Runtime、
+native topology capture 和旧 persistence 已从当前正式 Editor 代码、测试和 CMake 路径删除。
 
-本模块仍为 `planned`：正式 Editor 尚未切换到本文路径。
+正式 Editor 已切换到本文路径；模块状态仍保持 `planned`，直到 §12 的自动证据与用户人工 Gate 同时
+成立，再更新 architecture front-matter 和生成图。
 
 ## 1. 一句话架构
 
@@ -454,7 +454,7 @@ Window、swapchain/presentation target、DPI、事件路由和 GPU-safe retireme
 - `editor_scene_workspace_layout_defaults.*`
 - `editor_workspace_codec.*`
 - `editor_product_surface.*`
-- `editor_scene_workspace_composer.*`
+- `editor_scene_product_units.*`
 - `editor_workspace_state.*`
 - `editor_workspace_layout_ops.*`
 - `editor_scene_workspace_policy.*`

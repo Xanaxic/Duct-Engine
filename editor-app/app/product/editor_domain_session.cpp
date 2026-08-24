@@ -193,8 +193,8 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
         auto userProjectConfig = ResolveEditorUserProjectConfigDir(engine.project->id);
         if (userProjectConfig.IsOk()) {
             next->projectSession.userProjectConfigDir = std::move(userProjectConfig).Unwrap();
-            next->projectSession.userWorkspaceLayoutPath =
-                next->projectSession.userProjectConfigDir / "workspace_layout.duct";
+            DUCT_TRY_ASSIGN(next->projectSession.userWorkspacePath,
+                            ResolveEditorUserProjectWorkspacePath(engine.project->id));
             next->projectSession.userKeymapPath =
                 next->projectSession.userProjectConfigDir / "keymap.json";
         } else {

@@ -1,9 +1,8 @@
 #pragma once
 
-#include "editor-app/app/workspace/editor_scene_workspace_docking.h"
+#include "editor-app/app/workspace/editor_workspace_accepted_state.h"
 #include "engine/ui/dgui/dgui_controls.h"
 
-#include <functional>
 #include <optional>
 #include <string>
 #include <variant>
@@ -11,8 +10,10 @@
 
 namespace duct::editor {
 
+class FrozenEditorPaneRegistry;
+
 struct EditorProductMainMenuPaneItem {
-    EditorPaneInstanceId pane;
+    EditorPaneStableKey pane;
     std::string title;
     bool open = false;
 };
@@ -26,18 +27,19 @@ struct EditorProductMainMenuModel {
     std::optional<EditorProductWorkspaceMenuModel> workspace{};
 };
 
-struct EditorShowPaneIntent {
-    EditorPaneInstanceId pane;
+struct EditorShowWorkspacePaneMenuIntent {
+    EditorPaneStableKey pane;
 };
 
-struct EditorHidePaneIntent {
-    EditorPaneInstanceId pane;
+struct EditorHideWorkspacePaneMenuIntent {
+    EditorPaneStableKey pane;
 };
 
-struct EditorResetWorkspaceLayoutIntent {};
+struct EditorResetWorkspaceMenuIntent {};
 
 using EditorProductMainMenuIntent =
-    std::variant<EditorShowPaneIntent, EditorHidePaneIntent, EditorResetWorkspaceLayoutIntent>;
+    std::variant<EditorShowWorkspacePaneMenuIntent, EditorHideWorkspacePaneMenuIntent,
+                 EditorResetWorkspaceMenuIntent>;
 
 struct EditorProductMainMenuDrawDesc {
     dgui::DguiRect triggerRect{};
@@ -50,8 +52,8 @@ struct EditorProductMainMenuResult {
     std::vector<EditorProductMainMenuIntent> intents;
 };
 
-[[nodiscard]] auto ProjectEditorProductMainMenu(
-    std::optional<std::reference_wrapper<const EditorSceneWorkspaceDocking>> activeWorkspace)
+[[nodiscard]] auto ProjectEditorProductMainMenu(const FrozenEditorPaneRegistry& paneRegistry,
+                                                const EditorWorkspaceAcceptedState& acceptedState)
     -> Result<EditorProductMainMenuModel>;
 
 [[nodiscard]] auto DrawEditorProductMainMenu(const dgui::DguiContext& context,

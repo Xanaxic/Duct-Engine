@@ -327,7 +327,6 @@ struct EditorRenderPath::Impl {
     ui_runtime::UiTextureHandle viewportTextureId{};
     bool viewportTextureRegistered = false;
     std::unique_ptr<EditorWorkbench> workbench;
-    std::optional<EditorWorkspaceLayoutBundle> pendingScaleLayoutSnapshot;
     std::optional<Error> recoverableFrameFailure;
     std::optional<std::string> pendingUiFrameErrorBanner;
     bool uiFrameErrorBannerDrawnThisFrame = false;
@@ -551,28 +550,16 @@ struct EditorRenderPath::Impl {
         }
         if (scaleChanged) {
             if (!rebuildPending) {
-                auto snapshot = workbench->CaptureLayoutSnapshot();
-                if (snapshot.IsErr()) {
-                    return duct::PropagateError(std::move(snapshot).TakeError(),
-                                                "EditorRenderPath DPI layout snapshot");
-                }
                 auto requested =
                     uiHost->RequestScaleRebuild(*engine.window, userScale, notifiedDisplayScale);
                 if (requested.IsErr()) {
                     return duct::PropagateError(std::move(requested).TakeError(),
                                                 "EditorRenderPath UI scale rebuild request");
                 }
-                pendingScaleLayoutSnapshot = std::move(snapshot).Unwrap();
             }
             if (!windowSizeScaleChoice.has_value() || *windowSizeScaleChoice != scaleChoice) {
                 DUCT_TRY(ApplyEditorWindowSizePolicy(*engine.window, scaleChoice));
                 windowSizeScaleChoice = scaleChoice;
-            }
-            if (!pendingScaleLayoutSnapshot.has_value()) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "EditorRenderPath lost the layout snapshot for a pending UI scale rebuild",
-                    duct::ErrorSubsystem::Editor);
             }
             auto drained = DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
@@ -595,17 +582,6 @@ struct EditorRenderPath::Impl {
                 return duct::PropagateError(std::move(sampler).TakeError(),
                                             "EditorRenderPath DPI sampler");
             }
-            if (workbench == nullptr) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "EditorRenderPath has no workbench for DPI restore",
-                                         duct::ErrorSubsystem::Editor);
-            }
-            auto restored = workbench->RestoreLayoutSnapshot(*pendingScaleLayoutSnapshot);
-            if (restored.IsErr()) {
-                return duct::PropagateError(std::move(restored).TakeError(),
-                                            "EditorRenderPath DPI layout restore");
-            }
-            pendingScaleLayoutSnapshot.reset();
             return Result<void>::Ok();
         }
 
@@ -899,11 +875,10 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return initResult;
     }
 
-    // Load editor-owned dock layout after the ImGui backend has created the
-    // context and before the first frame creates shell/panel windows.
-    auto layoutResult = impl_->workbench->LoadLayoutIfNeeded();
-    if (layoutResult.IsErr()) {
-        return layoutResult;
+    // Construct the editor-owned product Workspace before the first frame draws it.
+    auto workspaceResult = impl_->workbench->LoadWorkspaceIfNeeded(*engine.window);
+    if (workspaceResult.IsErr()) {
+        return workspaceResult;
     }
 
     // Compute deltaSeconds once with a steady clock. Used for both the fly-camera

@@ -2,15 +2,13 @@
 
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
-#include "editor-app/app/workspace/editor_workspace_persistence.h"
+#include "editor-app/app/workspace/editor_scene_pane_keys.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
-#include <filesystem>
 #include <memory>
-#include <vector>
 
 namespace duct::app {
 struct EngineContext;
@@ -32,7 +30,10 @@ namespace duct::editor {
 
 class EditorChromeController;
 class EditorDomainSession;
+class EditorScenePaneFrameContext;
 class EditorSettingsSession;
+class EditorWorkspaceSession;
+class FrozenEditorPaneRegistry;
 
 struct EditorProductSurfaceCreateDesc {
     const config::Project* project = nullptr;
@@ -40,6 +41,10 @@ struct EditorProductSurfaceCreateDesc {
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     ui_runtime::UiUserScale initialUiScale = ui_runtime::UiUserScale::Percent100;
+    const FrozenEditorPaneRegistry* paneRegistry = nullptr;
+    EditorWorkspaceSession* workspaceSession = nullptr;
+    EditorScenePaneFrameContext* paneFrameContext = nullptr;
+    SceneWorkspacePaneKeys paneKeys{};
 };
 
 struct EditorProductSurfaceDrawDesc {
@@ -62,9 +67,8 @@ struct EditorProductSurfaceCommitDesc {
     EditorSettingsSession* settings = nullptr;
 };
 
-// Formal owner of the Editor product UI. Preview fixtures and preview route state are deliberately
-// absent from this API: every projection is built from EditorDomainSession and committed only after
-// the UI backend has finalized the frame.
+// Formal owner of the Editor product UI. Builds projections from EditorDomainSession and commits
+// state after the UI backend has finalized the frame.
 class EditorProductSurface final {
   public:
     [[nodiscard]] static auto Create(const EditorProductSurfaceCreateDesc& desc)
@@ -76,17 +80,10 @@ class EditorProductSurface final {
     auto operator=(EditorProductSurface&&) noexcept -> EditorProductSurface&;
     ~EditorProductSurface();
 
-    [[nodiscard]] auto PaneFrameInputs() const -> Result<std::vector<EditorProductPaneFrameInput>>;
-
     [[nodiscard]] auto Draw(const EditorProductSurfaceDrawDesc& desc) -> Result<void>;
     [[nodiscard]] auto Commit(const EditorProductSurfaceCommitDesc& desc) -> Result<void>;
     void AbortFrame() noexcept;
     [[nodiscard]] auto HasPendingFrame() const noexcept -> bool;
-    [[nodiscard]] auto UiScale() const -> Result<ui_runtime::UiUserScale>;
-
-    [[nodiscard]] auto CaptureLayout() const -> Result<EditorWorkspaceLayoutBundle>;
-    [[nodiscard]] auto RestoreLayout(const EditorWorkspaceLayoutBundle& bundle) -> Result<void>;
-    [[nodiscard]] auto SaveLayout(const std::filesystem::path& path) const -> Result<void>;
 
   private:
     struct Impl;

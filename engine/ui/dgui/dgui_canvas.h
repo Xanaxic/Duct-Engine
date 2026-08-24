@@ -21,6 +21,11 @@ enum class DguiCanvasLayer : std::uint8_t {
     Foreground,
 };
 
+enum class DguiRectRoundedCorners : std::uint8_t {
+    All = 0,
+    Top,
+};
+
 struct DguiUvRect {
     float u0 = 0.0F;
     float v0 = 0.0F;
@@ -138,8 +143,10 @@ class DguiCanvas final {
     [[nodiscard]] auto BeginClipScope(const DguiCanvasClipScopeDesc& desc)
         -> Result<DguiCanvasClipScope>;
 
-    [[nodiscard]] auto AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color,
-                                     float rounding = 0.0F) -> Result<void>;
+    [[nodiscard]] auto
+    AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
+                  DguiRectRoundedCorners roundedCorners = DguiRectRoundedCorners::All)
+        -> Result<void>;
     [[nodiscard]] auto AddRectFilledMultiColor(DguiVec2 min, DguiVec2 max, DguiColor upperLeft,
                                                DguiColor upperRight, DguiColor lowerRight,
                                                DguiColor lowerLeft) -> Result<void>;

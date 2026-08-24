@@ -786,6 +786,37 @@ TEST(DguiDrawContracts, CanvasRejectsInactiveFrame) {
     EXPECT_NE(canvas.GetError().Message().find("active DguiFrame"), std::string_view::npos);
 }
 
+TEST(DguiDrawContracts, CanvasFilledRectangleValidatesRoundedCornerSelection) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    EXPECT_TRUE(canvas
+                    .AddRectFilled({.x = 12.0F, .y = 1.0F}, {.x = 24.0F, .y = 10.0F}, 0xFFFFFFFFU,
+                                   4.0F, duct::dgui::DguiRectRoundedCorners::Top)
+                    .IsOk());
+    EXPECT_TRUE(canvas
+                    .AddRectFilled({.x = 26.0F, .y = 1.0F}, {.x = 38.0F, .y = 10.0F}, 0xFFFFFFFFU,
+                                   4.0F, static_cast<duct::dgui::DguiRectRoundedCorners>(255))
+                    .IsErr());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
     duct::dgui::DguiCanvas inactiveCanvas;
 

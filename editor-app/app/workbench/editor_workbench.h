@@ -2,8 +2,6 @@
 
 #include "editor-app/app/workbench/document/editor_dirty_document_state.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
-#include "editor-app/app/workspace/editor_workspace_persistence.h"
-
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
@@ -32,6 +30,7 @@ class RenderRuntimeInstance;
 namespace duct::platform {
 struct Event;
 class Input;
+class Window;
 } // namespace duct::platform
 
 namespace duct::editor_framework {
@@ -95,18 +94,9 @@ class EditorWorkbench {
     [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc,
                                   app::StartupGateWriter* startupGates = nullptr) -> Result<void>;
 
-    /// Load persisted dock layout once after the ImGui backend has created and
-    /// made its context current, but before the first frame draws windows.
-    [[nodiscard]] auto LoadLayoutIfNeeded() -> Result<void>;
-
-    /// Capture live dock placement and panel visibility before the active DGUI
-    /// generation is destroyed. This is memory-only and never reloads disk.
-    [[nodiscard]] auto CaptureLayoutSnapshot() const -> Result<EditorWorkspaceLayoutBundle>;
-
-    /// Restore a previously captured layout after a new DGUI generation has
-    /// been initialized and made current.
-    [[nodiscard]] auto RestoreLayoutSnapshot(const EditorWorkspaceLayoutBundle& snapshot)
-        -> Result<void>;
+    /// Construct the product Workspace once from persisted Accepted state or the deterministic
+    /// Scene default before the first product frame.
+    [[nodiscard]] auto LoadWorkspaceIfNeeded(platform::Window& window) -> Result<void>;
 
     [[nodiscard]] auto PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
                                                 std::uint32_t fallbackViewportWidth,

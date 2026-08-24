@@ -130,10 +130,41 @@ Workspace splitter 分为外层 Shell splitter 与二叉产品树 splitter。两
   splitter 厚度和可用矩形求解。窗口被动缩放可以临时把产品区域压到用户拖动下限以下且不得报错；
 - splitter 不 materialize、产品 interaction disabled 或 region 无面积时，不绘制反馈也不请求 cursor。
 
+## Pane Tab
+
+Pane Tab 是主窗口普通 Pane 叶子的唯一标题与激活入口。单 Pane 和多 Pane 使用同一视觉语言；单 Pane
+不会变成第二套 Panel Header。Tab chrome 由 `DuctTab` 的 Pane recipe 统一拥有，Workspace Composer
+只测量、排列并提交 typed intent。
+
+### 视觉合同
+
+- 使用 `Body` regular 字体，基准字号为 `11` logical px；
+- 上下 padding 各为 `4` logical px，基准总高度为 `19` logical px；
+- 左右 content padding 各为 `8` logical px；
+- Pane 图标基准尺寸为 `11` logical px，图标与标题间距为 `4` logical px；
+- 相邻 Pane Tab 之间保留 `4` logical px 间距；
+- 背景只在左上、右上使用 `4` logical px 圆角，左下、右下保持直角；Tab 底边与内容面
+  使用同一纵向边界，不留中间缝或额外填充条；
+- rest 使用 `TabInactive`，hover 使用 `SurfaceRaisedHover`，active 使用 `SurfaceSelected`；不显示
+  Accent rail；
+- Tab 宽度由图标、标题和固定间距紧凑求得，不平均拉伸填满 Tab Strip；单 Pane 后方保留
+  `SurfaceCanvas` 空白；
+- 可用宽度不足时先省略标题，显示身份与命中矩形必须保持一致；
+- Pane Tab 不显示 `X`，关闭和恢复走 Window 菜单或对应命令。
+
+### 交互合同
+
+- 点击非 active Tab 只产生 typed activation intent，产品状态由 `EditorWorkspaceSession` 原子提交；
+- Pane 内容 availability 不控制 Tab 是否可激活、移动或隐藏。Unavailable Pane 激活后必须在内容区
+  显示明确原因，不得把 Tab 禁用到用户无法查看原因；
+- 拖动单个 Pane Tab 只移动该 Pane；Tab Group Drag 使用下节独立入口和状态机；
+- 产品 interaction disabled 时不产生 activation 或 Dock intent。
+
 ## Tab Group Drag 入口
 
-Tab Group Drag 是一个位于同组第一个 Tab 之前的小型工具入口，用于未来移动整组
-Tab。当前批次只建立已批准的视觉与按压反馈，不定义 Dock 落点、拖拽阈值或布局事务。
+Tab Group Drag 是一个位于同组第一个 Tab 之前的小型工具入口，用于移动整组 Tab。当前正式
+Workspace 尚未接入完整 Group Drag 状态机，因此不显示该入口；入口必须与阈值、Ghost、Dock Target、
+Preview、Session 事务和持久化同批接入，禁止只恢复一个没有布局行为的按钮。
 
 ### 视觉合同
 
@@ -150,10 +181,9 @@ Tab。当前批次只建立已批准的视觉与按压反馈，不定义 Dock �
 
 ### 当前交互边界
 
-- 当前批次只返回普通 hover/active interaction；
-- 按下、移动或松开不得产生 Dock intent、topology event、layout mutation 或 persistence 写入；
-- 未来实现 Group Drag 时可消费该入口的 interaction，但必须在独立审批的 Dock 交互合同中
-  定义拖拽状态机与落点，不得把它们预埋在本控件。
+- 入口未 materialize 时不得提交 hover、active、Dock intent、layout mutation 或 persistence 写入；
+- 正式接入后必须移动整个 PaneGroup，保留内部 Tab、active Tab 和顺序；具体阈值、目标与 Preview
+  遵守 Editor Workspace 产品交互合同。
 
 ## Dock Target、范围反馈与 Dock Preview
 

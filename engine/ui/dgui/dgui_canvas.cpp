@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
@@ -115,6 +116,20 @@ namespace {
 [[nodiscard]] auto NativeDrawList(DguiCanvasLayer layer) noexcept -> ImDrawList* {
     return layer == DguiCanvasLayer::Foreground ? ImGui::GetForegroundDrawList()
                                                 : ImGui::GetWindowDrawList();
+}
+
+[[nodiscard]] auto NativeRoundedCornerFlags(DguiRectRoundedCorners roundedCorners)
+    -> Result<ImDrawFlags> {
+    switch (roundedCorners) {
+    case DguiRectRoundedCorners::All:
+        return Result<ImDrawFlags>::Ok(ImDrawFlags_RoundCornersAll);
+    case DguiRectRoundedCorners::Top:
+        return Result<ImDrawFlags>::Ok(ImDrawFlags_RoundCornersTop);
+    default:
+        return Result<ImDrawFlags>::Err(ErrorCode::InvalidData,
+                                        "DGUI canvas rounded corners are invalid",
+                                        duct::ErrorSubsystem::Editor);
+    }
 }
 
 [[nodiscard]] auto ValidateHitTarget(const DguiHitTargetDesc& desc) -> Result<void> {
@@ -558,13 +573,14 @@ auto DguiCanvas::BeginClipScope(const DguiCanvasClipScopeDesc& desc)
     return Result<DguiCanvasClipScope>::Ok(DguiCanvasClipScope(*this, scopeId.Unwrap()));
 }
 
-auto DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding)
-    -> Result<void> {
+auto DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding,
+                               DguiRectRoundedCorners roundedCorners) -> Result<void> {
     auto active = ValidateActiveCanvas("DGUI canvas filled rectangle");
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding);
+    DUCT_TRY_ASSIGN(auto flags, NativeRoundedCornerFlags(roundedCorners));
+    NativeDrawList(layer_)->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding, flags);
     return Result<void>::Ok();
 }
 

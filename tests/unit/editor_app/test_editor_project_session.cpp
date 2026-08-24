@@ -60,12 +60,12 @@ TEST(EditorProjectSession, ClearingProjectMakesHasProjectFalse) {
 
 TEST(EditorProjectSession, EditorOnlyPathsAreIndependentOfProject) {
     EditorProjectSession session;
-    session.userWorkspaceLayoutPath = "user/workspace_layout.duct";
+    session.userWorkspacePath = "user/editor_workspace.json";
     session.userKeymapPath = "user/keymap.json";
 
-    // Editor paths accessible without a project.
+    // Editor paths remain accessible when no project is open.
     EXPECT_FALSE(session.HasProject());
-    EXPECT_EQ(session.userWorkspaceLayoutPath, "user/workspace_layout.duct");
+    EXPECT_EQ(session.userWorkspacePath, "user/editor_workspace.json");
     EXPECT_EQ(session.userKeymapPath, "user/keymap.json");
 }
 

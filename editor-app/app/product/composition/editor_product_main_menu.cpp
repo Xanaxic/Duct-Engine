@@ -1,5 +1,6 @@
 #include "editor_product_main_menu.h"
 
+#include "editor-app/app/workspace/editor_pane_registry.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_draw.h"
@@ -8,6 +9,7 @@
 #include <cmath>
 #include <ranges>
 #include <string>
+#include <unordered_set>
 
 namespace duct::editor {
 
@@ -39,9 +41,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
                                                  .disabled = !interactionEnabled}));
         if (activated.activated) {
             if (item.open) {
-                result.intents.emplace_back(EditorHidePaneIntent{.pane = item.pane});
+                result.intents.emplace_back(EditorHideWorkspacePaneMenuIntent{.pane = item.pane});
             } else {
-                result.intents.emplace_back(EditorShowPaneIntent{.pane = item.pane});
+                result.intents.emplace_back(EditorShowWorkspacePaneMenuIntent{.pane = item.pane});
             }
         }
     }
@@ -50,37 +52,40 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
 
 } // namespace
 
-auto ProjectEditorProductMainMenu(
-    std::optional<std::reference_wrapper<const EditorSceneWorkspaceDocking>> activeWorkspace)
+auto ProjectEditorProductMainMenu(const FrozenEditorPaneRegistry& paneRegistry,
+                                  const EditorWorkspaceAcceptedState& acceptedState)
     -> Result<EditorProductMainMenuModel> {
+    DUCT_TRY(ValidateEditorWorkspaceAcceptedState(acceptedState, paneRegistry));
+    std::unordered_set<std::string> visiblePanes;
+    for (const auto& node : acceptedState.layout.nodes.Nodes()) {
+        const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node.content);
+        if (group == nullptr) {
+            continue;
+        }
+        for (const auto& pane : group->tabs) {
+            visiblePanes.insert(pane.value);
+        }
+    }
+    std::unordered_set<std::string> hiddenPanes;
+    for (const auto& pane : acceptedState.hidden.panes) {
+        hiddenPanes.insert(pane.pane.value);
+    }
+
     EditorProductMainMenuModel model;
-    if (!activeWorkspace.has_value()) {
-        return Result<EditorProductMainMenuModel>::Ok(std::move(model));
-    }
-
-    const auto& docking = activeWorkspace->get();
-    const auto document = docking.Document();
-    if (!document.activeWorkspace.has_value() || !document.activeWorkspace->IsValid()) {
-        return InvalidState<EditorProductMainMenuModel>(
-            "Product main menu requires an active workspace");
-    }
-
     model.workspace.emplace();
-    for (const auto& definition : docking.Catalog().Definitions()) {
-        if (definition.multiplicity != EditorPaneMultiplicity::SinglePerWorkspace ||
-            (definition.region != EditorDockRegion::Panels &&
-             definition.region != EditorDockRegion::Utilities)) {
-            continue;
+    for (const auto& descriptor : paneRegistry.Descriptors()) {
+        const bool visible = visiblePanes.contains(descriptor.stableKey.value);
+        if (!visible && !hiddenPanes.contains(descriptor.stableKey.value)) {
+            return InvalidState<EditorProductMainMenuModel>(
+                "Workspace menu requires every registered Pane to be visible or hidden");
         }
-        const auto found = std::ranges::find_if(docking.PaneState().panes, [&](const auto& pane) {
-            return pane.workspace == *document.activeWorkspace && pane.kind == definition.kind;
+        auto& group = descriptor.category == EditorPaneCategory::Panel ? model.workspace->panels
+                                                                       : model.workspace->utilities;
+        group.push_back({
+            .pane = descriptor.stableKey,
+            .title = descriptor.title,
+            .open = visible,
         });
-        if (found == docking.PaneState().panes.end()) {
-            continue;
-        }
-        auto& group = definition.region == EditorDockRegion::Panels ? model.workspace->panels
-                                                                    : model.workspace->utilities;
-        group.push_back({.pane = found->id, .title = definition.title, .open = found->open});
     }
     return Result<EditorProductMainMenuModel>::Ok(std::move(model));
 }
@@ -124,7 +129,7 @@ auto DrawEditorProductMainMenu(const dgui::DguiContext& context,
                                                      .fontRole = ui_theme::UiFontRole::PanelTitle,
                                                      .disabled = !desc.interactionEnabled}));
             if (reset.activated) {
-                result.intents.emplace_back(EditorResetWorkspaceLayoutIntent{});
+                result.intents.emplace_back(EditorResetWorkspaceMenuIntent{});
             }
         } else {
             DUCT_TRY_ASSIGN(auto unavailable,

@@ -46,9 +46,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `DguiRuntime` 在首个 frame 为当前 lifecycle 分配进程内单调且不回绕的 generation，`Reset()`
   使该 generation 失效。generation 空间耗尽返回 `PoolExhausted`，禁止以 native context 地址作为
   lifecycle identity，因为 allocator 可以在 backend rebuild 后复用同一地址。
-- `DguiDockRuntime` 以 opaque host/pane/node identity 管理当前 frame 的 docking lifecycle，并在
-  transaction copy 上校验 topology 后提交；它不拥有产品 pane identity、workspace region policy 或
-  `workspace_layout.duct` 持久化。
+- `DguiDockRuntime` 以 opaque host/pane/node identity 管理独立消费者的 docking lifecycle，并在
+  transaction copy 上校验 topology 后提交；正式 Editor Workspace 不调用该设施，产品状态只保存到
+  `editor_workspace.json`。
 - `DguiDockRuntime` 可在已 materialize 且包含多个 native Tab 的 leaf 上提交 leading accessory；
   该 seam 只保留 Tab 栏几何、绘制批准的控件状态并返回 typed interaction，不解释整组拖拽，
   也不得直接产生 topology event 或布局事务。

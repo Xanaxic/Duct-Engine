@@ -206,3 +206,23 @@ TEST(DuctTab, BasicIconTabDrawsWithoutOwningProductState) {
     EXPECT_EQ(result.Unwrap().interactionState, duct::dgui::DguiButtonInteractionState::Selected);
     EXPECT_FALSE(result.Unwrap().interaction.pressed);
 }
+
+TEST(DuctTab, PaneKindDrawsCompactIconTabAndReportsSelectedState) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
+    TabFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const duct::editor_widgets::DuctTabDesc desc{
+        .id = {.value = "editor.workspace.pane_tab.asset_browser"},
+        .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 109.0F, .y = 59.0F}},
+        .label = "Asset Browser",
+        .kind = duct::editor_widgets::DuctTabKind::Pane,
+        .fontRole = duct::ui_theme::UiFontRole::Body,
+        .icon = duct::ui_theme::EditorIconRole::EditorAssetBrowser,
+        .selected = true,
+    };
+
+    auto result = DrawTab(runtime, fixture, desc);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().interactionState, duct::dgui::DguiButtonInteractionState::Selected);
+}
