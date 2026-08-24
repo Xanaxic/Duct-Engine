@@ -31,4 +31,7 @@ struct EditorWorkspaceFrameResult {
     std::vector<EditorWorkspaceIntent> intents;
 };
 
+[[nodiscard]] auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
+    -> Result<EditorWorkspaceFrameResult>;
+
 } // namespace duct::editor

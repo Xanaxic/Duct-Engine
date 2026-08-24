@@ -137,6 +137,7 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_workspace_intent.h
     workspace/editor_workspace_feedback.h
     workspace/editor_workspace_composition.h
+    workspace/editor_workspace_composition.cpp
     workspace/editor_workspace_session.h
     workspace/editor_workspace_session.cpp
     workspace/editor_pane_catalog.h
