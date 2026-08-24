@@ -381,6 +381,14 @@ duct_add_gtest(duct_test_editor_workspace_session
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_workspace_composition
+    SOURCES test_editor_workspace_composition.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_workspace_presets
     SOURCES
         test_editor_workspace_presets.cpp

@@ -422,6 +422,7 @@ WORKSPACE_LAYOUT_BOUNDARY_PATHS = {
     "editor-app/app/workspace/editor_scene_workspace_policy.cpp",
     "editor-app/app/workspace/editor_workspace_geometry.h",
     "editor-app/app/workspace/editor_workspace_geometry.cpp",
+    "editor-app/app/workspace/editor_workspace_feedback.h",
     "editor-app/app/workspace/editor_workspace_session.h",
     "editor-app/app/workspace/editor_workspace_session.cpp",
     "editor-app/app/workspace/editor_workspace_intent.h",
@@ -458,6 +459,34 @@ WORKSPACE_LAYOUT_BOUNDARY_RULES = (
     (
         re.compile(r"\b(?:runtime|native)(?:id|identity)\b", re.IGNORECASE),
         "Workspace layout identity uses StableKey, NodeId, and revision",
+    ),
+)
+IMMEDIATE_DOCK_VIEW_BOUNDARY_PATHS = {
+    "editor-app/app/workspace/editor_pane_context.h",
+    "editor-app/app/workspace/editor_workspace_composition.h",
+}
+IMMEDIATE_DOCK_VIEW_BOUNDARY_RULES = (
+    (
+        re.compile(r"\bEditorWorkspaceSession\b"),
+        "The Workspace Session remains the only mutable layout owner",
+    ),
+    (
+        re.compile(r"\bEditorWorkspaceInteractionState\b"),
+        "The Immediate Dock View consumes prepared read-only feedback",
+    ),
+    (
+        re.compile(r"\b(?:Candidate|PreparedPaneDock|EditorWorkspaceCandidate)\b"),
+        "The Immediate Dock View does not consume candidate state",
+    ),
+    (
+        re.compile(
+            r"\b(?:EditorPaneRuntime|EditorWorkspaceRuntime|EditorSceneWorkspaceDocking)\b"
+        ),
+        "The frozen Pane Registry is the only Pane source",
+    ),
+    (
+        re.compile(r"\b(?:DguiDock[A-Za-z0-9_]*|ImGui[A-Za-z0-9_]*|DockNode|DockBuilder)\b"),
+        "The Immediate Dock View does not consume native dock topology",
     ),
 )
 
@@ -1019,6 +1048,19 @@ def _check_workspace_layout_boundary(path: Path, root: Path) -> list[Violation]:
     return violations
 
 
+def _check_immediate_dock_view_boundary(path: Path, root: Path) -> list[Violation]:
+    rel = path.relative_to(root).as_posix()
+    if rel not in IMMEDIATE_DOCK_VIEW_BOUNDARY_PATHS:
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        for pattern, description in IMMEDIATE_DOCK_VIEW_BOUNDARY_RULES:
+            if pattern.search(line):
+                violations.append(Violation(rel, line_no, line.strip(), description))
+    return violations
+
+
 def _strip_comments_and_strings(text: str) -> str:
     def preserve_newlines(match: re.Match[str]) -> str:
         return "\n" * match.group(0).count("\n")
@@ -1180,6 +1222,7 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_ui_remediation_contracts(path, root))
         violations.extend(_check_ui_environment_ownership(path, root))
         violations.extend(_check_workspace_layout_boundary(path, root))
+        violations.extend(_check_immediate_dock_view_boundary(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_surface_public_renderer(root))
     violations.extend(_check_removed_editor_preview_path(root))

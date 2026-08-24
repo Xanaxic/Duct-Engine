@@ -60,4 +60,9 @@ struct EditorCommitPaneDockIntent {
     std::uint64_t geometryGeneration = 0;
 };
 
+struct EditorCancelPaneDockIntent {};
+
+using EditorWorkspaceIntent = std::variant<EditorBeginPaneDockIntent, EditorUpdatePaneDockIntent,
+                                           EditorCommitPaneDockIntent, EditorCancelPaneDockIntent>;
+
 } // namespace duct::editor

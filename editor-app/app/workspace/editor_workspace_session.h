@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor_workspace_accepted_state.h"
+#include "editor_workspace_feedback.h"
 #include "editor_workspace_geometry.h"
 #include "editor_workspace_intent.h"
 
@@ -38,6 +39,11 @@ class EditorWorkspaceSession final {
     }
     [[nodiscard]] auto InteractionState() const noexcept -> const EditorWorkspaceInteractionState& {
         return interaction_;
+    }
+    [[nodiscard]] auto DockFeedback() const noexcept -> EditorWorkspaceDockFeedbackView {
+        return EditorWorkspaceDockFeedbackView(interaction_.activeScope, interaction_.targets,
+                                               interaction_.highlightedTarget,
+                                               interaction_.previewRect);
     }
     [[nodiscard]] auto Revision() const noexcept -> std::uint64_t { return revision_; }
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool { return persistenceDirty_; }

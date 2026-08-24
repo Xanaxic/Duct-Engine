@@ -1,0 +1,34 @@
+#pragma once
+
+#include "editor_pane_registry.h"
+#include "editor_workspace_accepted_state.h"
+#include "editor_workspace_feedback.h"
+#include "editor_workspace_geometry.h"
+#include "editor_workspace_intent.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace duct::dgui {
+class DguiFrame;
+} // namespace duct::dgui
+
+namespace duct::editor {
+
+struct EditorWorkspaceFrameDesc {
+    const FrozenEditorPaneRegistry& paneRegistry;
+    const EditorWorkspaceAcceptedState& acceptedState;
+    const EditorWorkspaceGeometry& geometry;
+    EditorWorkspaceDockFeedbackView dockFeedback;
+    dgui::DguiFrame& frame;
+    std::uint64_t revision = 0;
+    std::uint64_t geometryGeneration = 0;
+    float uiScale = 1.0F;
+    bool interactionEnabled = true;
+};
+
+struct EditorWorkspaceFrameResult {
+    std::vector<EditorWorkspaceIntent> intents;
+};
+
+} // namespace duct::editor

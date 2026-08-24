@@ -815,3 +815,47 @@ def test_workspace_layout_boundary_accepts_product_state_types(tmp_path: Path) -
     )
 
     assert module.check_root(tmp_path) == []
+
+
+def test_immediate_dock_view_boundary_rejects_layout_owners_and_native_topology(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_composition.h",
+        "struct InvalidComposition {\n"
+        "    EditorWorkspaceSession* session;\n"
+        "    EditorWorkspaceInteractionState interaction;\n"
+        "    Candidate candidate;\n"
+        "    EditorPaneRuntime* paneRuntime;\n"
+        "    DguiDockRuntime* dockRuntime;\n"
+        "    ImGuiDockNode* dockNode;\n"
+        "};\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "The Workspace Session remains the only mutable layout owner" in descriptions
+    assert "The Immediate Dock View consumes prepared read-only feedback" in descriptions
+    assert "The Immediate Dock View does not consume candidate state" in descriptions
+    assert "The frozen Pane Registry is the only Pane source" in descriptions
+    assert "The Immediate Dock View does not consume native dock topology" in descriptions
+
+
+def test_immediate_dock_view_boundary_accepts_read_only_composition_contract(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_composition.h",
+        "struct EditorWorkspaceFrameDesc {\n"
+        "    const FrozenEditorPaneRegistry& paneRegistry;\n"
+        "    const EditorWorkspaceAcceptedState& acceptedState;\n"
+        "    const EditorWorkspaceGeometry& geometry;\n"
+        "    EditorWorkspaceDockFeedbackView dockFeedback;\n"
+        "    dgui::DguiFrame& frame;\n"
+        "};\n",
+    )
+
+    assert module.check_root(tmp_path) == []

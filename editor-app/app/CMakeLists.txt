@@ -117,6 +117,7 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_workspace_size.h
     workspace/editor_workspace_size.cpp
     workspace/editor_pane_provider.h
+    workspace/editor_pane_context.h
     workspace/editor_pane_registry.h
     workspace/editor_pane_registry.cpp
     workspace/editor_workspace_state.h
@@ -134,6 +135,8 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_workspace_geometry.h
     workspace/editor_workspace_geometry.cpp
     workspace/editor_workspace_intent.h
+    workspace/editor_workspace_feedback.h
+    workspace/editor_workspace_composition.h
     workspace/editor_workspace_session.h
     workspace/editor_workspace_session.cpp
     workspace/editor_pane_catalog.h

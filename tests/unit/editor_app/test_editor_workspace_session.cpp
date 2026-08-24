@@ -332,6 +332,29 @@ TEST(EditorWorkspaceSession, RequiresStableScopeBeforePublishingTargets) {
     EXPECT_FALSE(session.InteractionState().targets.empty());
 }
 
+TEST(EditorWorkspaceSession, PublishesOnlyDrawableDockFeedback) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    auto sessionResult = EditorWorkspaceSession::Create(std::move(fixture.accepted), registry);
+    ASSERT_TRUE(sessionResult.IsOk()) << sessionResult.GetError().Message();
+    auto session = std::move(sessionResult).Unwrap();
+    auto geometry = SolveGeometry(session, registry);
+
+    ASSERT_TRUE(session
+                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
+                                    .sourcePaneGroup = fixture.sourceGroup,
+                                    .baseRevision = 0U})
+                    .IsOk());
+    ActivateViewportScope(session, geometry, std::chrono::steady_clock::time_point{});
+
+    const auto feedback = session.DockFeedback();
+    ASSERT_TRUE(feedback.ActiveScope().has_value());
+    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceViewportDockScope>(*feedback.ActiveScope()));
+    EXPECT_EQ(feedback.Targets().size(), session.InteractionState().targets.size());
+    EXPECT_FALSE(feedback.HighlightedTarget().has_value());
+    EXPECT_FALSE(feedback.PreviewRect().has_value());
+}
+
 TEST(EditorWorkspaceSession, KeepsActiveScopeInsideLogicalHysteresis) {
     auto registry = FreezeRegistry();
     auto fixture = MakeAcceptedState();
