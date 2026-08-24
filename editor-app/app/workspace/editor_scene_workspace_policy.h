@@ -19,18 +19,30 @@ enum class SceneDockPlacement : std::uint8_t {
 struct SceneDockPaneLeafTarget {
     EditorWorkspaceNodeId paneGroup;
     SceneDockPlacement placement = SceneDockPlacement::Tab;
+
+    friend auto operator==(const SceneDockPaneLeafTarget&, const SceneDockPaneLeafTarget&)
+        -> bool = default;
 };
 
 struct SceneDockViewportTarget {
     SceneDockPlacement placement = SceneDockPlacement::Left;
+
+    friend auto operator==(const SceneDockViewportTarget&, const SceneDockViewportTarget&)
+        -> bool = default;
 };
 
 struct SceneDockMainWorkAreaTarget {
     SceneDockPlacement placement = SceneDockPlacement::Left;
+
+    friend auto operator==(const SceneDockMainWorkAreaTarget&, const SceneDockMainWorkAreaTarget&)
+        -> bool = default;
 };
 
 struct SceneDockWorkspaceTarget {
     SceneDockPlacement placement = SceneDockPlacement::Left;
+
+    friend auto operator==(const SceneDockWorkspaceTarget&, const SceneDockWorkspaceTarget&)
+        -> bool = default;
 };
 
 using SceneDockTarget = std::variant<SceneDockPaneLeafTarget, SceneDockViewportTarget,

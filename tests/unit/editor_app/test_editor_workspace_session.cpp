@@ -355,6 +355,25 @@ TEST(EditorWorkspaceSession, PublishesOnlyDrawableDockFeedback) {
     EXPECT_FALSE(feedback.PreviewRect().has_value());
 }
 
+TEST(EditorWorkspaceSession, PublishesPaneDockLifecycleWithoutDuplicatingSessionState) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    auto sessionResult = EditorWorkspaceSession::Create(std::move(fixture.accepted), registry);
+    ASSERT_TRUE(sessionResult.IsOk()) << sessionResult.GetError().Message();
+    auto session = std::move(sessionResult).Unwrap();
+
+    EXPECT_FALSE(session.DockFeedback().IsPaneDockActive());
+    ASSERT_TRUE(session
+                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
+                                    .sourcePaneGroup = fixture.sourceGroup,
+                                    .baseRevision = 0U})
+                    .IsOk());
+    EXPECT_TRUE(session.DockFeedback().IsPaneDockActive());
+
+    session.CancelPaneDock();
+    EXPECT_FALSE(session.DockFeedback().IsPaneDockActive());
+}
+
 TEST(EditorWorkspaceSession, KeepsActiveScopeInsideLogicalHysteresis) {
     auto registry = FreezeRegistry();
     auto fixture = MakeAcceptedState();

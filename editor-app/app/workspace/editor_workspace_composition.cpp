@@ -16,14 +16,22 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace duct::editor {
 
 namespace {
 
 constexpr float kTabLabelReservedWidth = 36.0F;
+constexpr float kDockTargetRounding = 5.0F;
+constexpr float kDockTargetHaloExpansion = 2.0F;
+constexpr float kDockTargetInnerInset = 7.0F;
+constexpr float kDockTargetDirectionInset = 8.0F;
+constexpr float kDockTargetDirectionThickness = 5.0F;
+constexpr float kDockTargetShadowOffset = 2.0F;
 
 template <typename T> [[nodiscard]] auto CompositionError(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
@@ -39,6 +47,59 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
 [[nodiscard]] auto IsFiniteNonEmptyRect(const EditorWorkspaceLogicalRect& rect) noexcept -> bool {
     return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
            std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
+}
+
+[[nodiscard]] auto ContainsPoint(const EditorWorkspaceLogicalRect& rect,
+                                 dgui::DguiVec2 point) noexcept -> bool {
+    return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
+           point.y < rect.y + rect.height;
+}
+
+[[nodiscard]] constexpr auto HasCapability(EditorPaneCapabilities capabilities,
+                                           EditorPaneCapabilities required) noexcept -> bool {
+    return (static_cast<std::uint8_t>(capabilities) & static_cast<std::uint8_t>(required)) != 0U;
+}
+
+[[nodiscard]] auto DockPlacementName(SceneDockPlacement placement) noexcept -> std::string_view {
+    switch (placement) {
+    case SceneDockPlacement::Tab:
+        return "tab";
+    case SceneDockPlacement::Left:
+        return "left";
+    case SceneDockPlacement::Right:
+        return "right";
+    case SceneDockPlacement::Top:
+        return "top";
+    case SceneDockPlacement::Bottom:
+        return "bottom";
+    }
+    return {};
+}
+
+[[nodiscard]] auto DockTargetId(const SceneDockTarget& target) -> std::string {
+    return std::visit(
+        [](const auto& value) {
+            using Target = std::decay_t<decltype(value)>;
+            std::string id = "editor.workspace.dock_target.";
+            if constexpr (std::is_same_v<Target, SceneDockPaneLeafTarget>) {
+                id += "pane." + std::to_string(value.paneGroup.Value());
+            } else if constexpr (std::is_same_v<Target, SceneDockViewportTarget>) {
+                id += "viewport";
+            } else if constexpr (std::is_same_v<Target, SceneDockMainWorkAreaTarget>) {
+                id += "main_work_area";
+            } else {
+                id += "workspace";
+            }
+            id += ".";
+            id += DockPlacementName(value.placement);
+            return id;
+        },
+        target);
+}
+
+[[nodiscard]] auto DockTargetPlacement(const SceneDockTarget& target) noexcept
+    -> SceneDockPlacement {
+    return std::visit([](const auto& value) { return value.placement; }, target);
 }
 
 [[nodiscard]] auto FindNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId nodeId)
@@ -67,7 +128,17 @@ struct CompositionContext {
     dgui::DguiCanvas& foregroundCanvas;
     const ui_theme::UiThemeRuntimeStore& theme;
     const editor_widgets::DuctDockTabStyle& tabStyle;
+    const dgui::DguiInputState& input;
+    EditorWorkspaceFrameResult& result;
     dgui::DguiColor workspaceBackdrop = 0;
+};
+
+struct DockFeedbackStyle {
+    dgui::DguiColor shell = 0;
+    dgui::DguiColor border = 0;
+    dgui::DguiColor glyph = 0;
+    dgui::DguiColor accent = 0;
+    dgui::DguiColor glyphOnAccent = 0;
 };
 
 [[nodiscard]] auto DrawUnavailablePane(const CompositionContext& context,
@@ -184,6 +255,10 @@ struct CompositionContext {
                         context.canvas.BeginClipScope(
                             {.min = {.x = tabX, .y = stripRect.y},
                              .max = {.x = nextTabX, .y = stripRect.y + stripRect.height}}));
+        const bool canBeginDock =
+            context.desc.interactionEnabled && active &&
+            availability.state == EditorSurfaceAvailabilityState::Ready &&
+            HasCapability(descriptor.capabilities, EditorPaneCapabilities::Tab);
         DUCT_TRY_ASSIGN(
             auto tab,
             editor_widgets::DuctTab(
@@ -197,9 +272,15 @@ struct CompositionContext {
                  .icon = descriptor.icon,
                  .selected = active,
                  .disabled = availability.state == EditorSurfaceAvailabilityState::Unavailable,
-                 .interactionEnabled = false,
+                 .interactionEnabled = canBeginDock,
                  .scale = context.desc.uiScale}));
-        static_cast<void>(tab);
+        if (canBeginDock && context.input.primaryPointerPressed && tab.interaction.active) {
+            context.result.intents.emplace_back(EditorBeginPaneDockIntent{
+                .pane = pane,
+                .sourcePaneGroup = nodeId,
+                .baseRevision = context.desc.revision,
+            });
+        }
         DUCT_TRY(clip.End());
         tabX = nextTabX;
     }
@@ -260,6 +341,184 @@ struct CompositionContext {
     return context.canvas.AddRectFilled(rect.min, rect.max, context.workspaceBackdrop);
 }
 
+[[nodiscard]] auto ResolveDockDirectionRect(dgui::DguiRect visible,
+                                            SceneDockPlacement placement) noexcept
+    -> std::optional<dgui::DguiRect> {
+    switch (placement) {
+    case SceneDockPlacement::Tab:
+        return std::nullopt;
+    case SceneDockPlacement::Left:
+        return dgui::DguiRect{
+            .min = {.x = visible.min.x + kDockTargetDirectionInset,
+                    .y = visible.min.y + kDockTargetDirectionInset},
+            .max = {.x = visible.min.x + kDockTargetDirectionInset + kDockTargetDirectionThickness,
+                    .y = visible.max.y - kDockTargetDirectionInset},
+        };
+    case SceneDockPlacement::Right:
+        return dgui::DguiRect{
+            .min = {.x = visible.max.x - kDockTargetDirectionInset - kDockTargetDirectionThickness,
+                    .y = visible.min.y + kDockTargetDirectionInset},
+            .max = {.x = visible.max.x - kDockTargetDirectionInset,
+                    .y = visible.max.y - kDockTargetDirectionInset},
+        };
+    case SceneDockPlacement::Top:
+        return dgui::DguiRect{
+            .min = {.x = visible.min.x + kDockTargetDirectionInset,
+                    .y = visible.min.y + kDockTargetDirectionInset},
+            .max = {.x = visible.max.x - kDockTargetDirectionInset,
+                    .y = visible.min.y + kDockTargetDirectionInset + kDockTargetDirectionThickness},
+        };
+    case SceneDockPlacement::Bottom:
+        return dgui::DguiRect{
+            .min = {.x = visible.min.x + kDockTargetDirectionInset,
+                    .y = visible.max.y - kDockTargetDirectionInset - kDockTargetDirectionThickness},
+            .max = {.x = visible.max.x - kDockTargetDirectionInset,
+                    .y = visible.max.y - kDockTargetDirectionInset},
+        };
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] auto DrawDockTargetGlyph(const CompositionContext& context,
+                                       const DockFeedbackStyle& style,
+                                       const EditorWorkspaceDockTargetGeometry& target,
+                                       bool highlighted) -> Result<void> {
+    const auto visible = ToDguiRect(target.visibleRect);
+    const auto hit = ToDguiRect(target.hitRect);
+    const std::string targetId = DockTargetId(target.target);
+    DUCT_TRY_ASSIGN(auto interaction,
+                    context.canvas.HitTarget({.id = {.value = targetId}, .rect = hit}));
+    static_cast<void>(interaction);
+
+    const dgui::DguiVec2 shadowMin{.x = visible.min.x,
+                                   .y = visible.min.y + kDockTargetShadowOffset};
+    const dgui::DguiVec2 shadowMax{.x = visible.max.x,
+                                   .y = visible.max.y + kDockTargetShadowOffset};
+    DUCT_TRY(context.foregroundCanvas.AddRectFilled(shadowMin, shadowMax,
+                                                    dgui::WithAlpha(context.workspaceBackdrop, 120),
+                                                    kDockTargetRounding));
+    dgui::DguiColor shell = style.shell;
+    dgui::DguiColor border = style.border;
+    dgui::DguiColor glyph = style.glyph;
+    if (highlighted) {
+        DUCT_TRY(context.foregroundCanvas.AddRectFilled(
+            {.x = visible.min.x - kDockTargetHaloExpansion,
+             .y = visible.min.y - kDockTargetHaloExpansion},
+            {.x = visible.max.x + kDockTargetHaloExpansion,
+             .y = visible.max.y + kDockTargetHaloExpansion},
+            dgui::WithAlpha(style.accent, 56), kDockTargetRounding + kDockTargetHaloExpansion));
+        shell = dgui::WithAlpha(style.accent, 72);
+        border = style.accent;
+        glyph = style.glyphOnAccent;
+    }
+    DUCT_TRY(context.foregroundCanvas.AddRectFilled(visible.min, visible.max, shell,
+                                                    kDockTargetRounding));
+    DUCT_TRY(context.foregroundCanvas.AddRect(visible.min, visible.max, border, kDockTargetRounding,
+                                              1.0F));
+
+    const dgui::DguiRect inner{
+        .min = {.x = visible.min.x + kDockTargetInnerInset,
+                .y = visible.min.y + kDockTargetInnerInset},
+        .max = {.x = visible.max.x - kDockTargetInnerInset,
+                .y = visible.max.y - kDockTargetInnerInset},
+    };
+    DUCT_TRY(context.foregroundCanvas.AddRect(inner.min, inner.max, glyph, 2.0F, 1.0F));
+    const auto direction = ResolveDockDirectionRect(visible, DockTargetPlacement(target.target));
+    if (!direction.has_value()) {
+        return Result<void>::Ok();
+    }
+    return context.foregroundCanvas.AddRectFilled(direction->min, direction->max, glyph);
+}
+
+[[nodiscard]] auto DrawDockFeedback(const CompositionContext& context) -> Result<void> {
+    const auto& highlighted = context.desc.dockFeedback.HighlightedTarget();
+    const auto& preview = context.desc.dockFeedback.PreviewRect();
+    if (highlighted.has_value() != preview.has_value()) {
+        return CompositionError<void>(
+            "Workspace Dock feedback requires target highlight and Preview together");
+    }
+    if (context.desc.dockFeedback.Targets().empty() && !preview.has_value()) {
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto shell, ResolveColor(context.theme, ui_theme::UiColorRole::SurfaceRaised));
+    DUCT_TRY_ASSIGN(auto border, ResolveColor(context.theme, ui_theme::UiColorRole::BorderStrong));
+    DUCT_TRY_ASSIGN(auto glyph, ResolveColor(context.theme, ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context.theme, ui_theme::UiColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto glyphOnAccent,
+                    ResolveColor(context.theme, ui_theme::UiColorRole::TextOnAccent));
+    const DockFeedbackStyle style{
+        .shell = shell,
+        .border = border,
+        .glyph = glyph,
+        .accent = accent,
+        .glyphOnAccent = glyphOnAccent,
+    };
+    if (preview.has_value()) {
+        if (!IsFiniteNonEmptyRect(*preview)) {
+            return CompositionError<void>("Workspace Dock Preview geometry is invalid");
+        }
+        const auto rect = ToDguiRect(*preview);
+        DUCT_TRY(context.foregroundCanvas.AddRectFilled(rect.min, rect.max,
+                                                        dgui::WithAlpha(accent, 36)));
+        DUCT_TRY(context.foregroundCanvas.AddRect(rect.min, rect.max, accent, 0.0F, 1.0F));
+    }
+    for (const auto& target : context.desc.dockFeedback.Targets()) {
+        if (!IsFiniteNonEmptyRect(target.visibleRect) || !IsFiniteNonEmptyRect(target.hitRect)) {
+            return CompositionError<void>("Workspace Dock Target geometry is invalid");
+        }
+        DUCT_TRY(DrawDockTargetGlyph(context, style, target,
+                                     highlighted.has_value() && target.target == *highlighted));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto HasBeginPaneDockIntent(const EditorWorkspaceFrameResult& result) noexcept
+    -> bool {
+    return std::ranges::any_of(result.intents, [](const auto& intent) {
+        return std::holds_alternative<EditorBeginPaneDockIntent>(intent);
+    });
+}
+
+[[nodiscard]] auto PointerHitsPreparedTarget(const EditorWorkspaceFrameDesc& desc,
+                                             dgui::DguiVec2 pointer) noexcept -> bool {
+    const auto& highlighted = desc.dockFeedback.HighlightedTarget();
+    if (!highlighted.has_value() || !desc.dockFeedback.PreviewRect().has_value()) {
+        return false;
+    }
+    return std::ranges::any_of(desc.dockFeedback.Targets(), [&](const auto& target) {
+        return target.target == *highlighted && ContainsPoint(target.hitRect, pointer);
+    });
+}
+
+void AppendDockLifecycleIntent(const EditorWorkspaceFrameDesc& desc,
+                               const dgui::DguiInputState& input,
+                               EditorWorkspaceFrameResult& result) {
+    if (!desc.interactionEnabled) {
+        return;
+    }
+    if (input.primaryPointerReleased && desc.dockFeedback.IsPaneDockActive()) {
+        if (PointerHitsPreparedTarget(desc, input.pointerPosition)) {
+            result.intents.emplace_back(EditorCommitPaneDockIntent{
+                .baseRevision = desc.revision,
+                .geometryGeneration = desc.geometryGeneration,
+            });
+        } else {
+            result.intents.emplace_back(EditorCancelPaneDockIntent{});
+        }
+        return;
+    }
+    if (input.primaryPointerDown &&
+        (desc.dockFeedback.IsPaneDockActive() || HasBeginPaneDockIntent(result))) {
+        result.intents.emplace_back(EditorUpdatePaneDockIntent{
+            .pointer = {.x = input.pointerPosition.x, .y = input.pointerPosition.y},
+            .observedAt = desc.observedAt,
+            .acceptedRevision = desc.revision,
+            .geometryGeneration = desc.geometryGeneration,
+            .sizeTier = desc.sizeTier,
+        });
+    }
+}
+
 } // namespace
 
 auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
@@ -277,23 +536,29 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
             "Workspace composition requires an active UI theme");
     }
     DUCT_TRY_ASSIGN(auto tabStyle, editor_widgets::ResolveDuctDockTabStyle(*ui->theme->Current()));
+    DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.frame.Context()));
     DUCT_TRY_ASSIGN(auto workspaceBackdrop,
                     ResolveColor(*ui->theme, ui_theme::UiColorRole::SurfaceCanvas));
     DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(desc.frame));
     DUCT_TRY_ASSIGN(auto foregroundCanvas,
                     dgui::DguiCanvas::Create(desc.frame, dgui::DguiCanvasLayer::Foreground));
+    EditorWorkspaceFrameResult result;
     const CompositionContext context{
         .desc = desc,
         .canvas = canvas,
         .foregroundCanvas = foregroundCanvas,
         .theme = *ui->theme,
         .tabStyle = tabStyle,
+        .input = input,
+        .result = result,
         .workspaceBackdrop = workspaceBackdrop,
     };
     DUCT_TRY(DrawToolStationBackdrop(context));
     DUCT_TRY(DrawWorkspaceNode(context, desc.acceptedState.layout.primaryRoot));
     DUCT_TRY(DrawSplitters(context));
-    return Result<EditorWorkspaceFrameResult>::Ok({});
+    DUCT_TRY(DrawDockFeedback(context));
+    AppendDockLifecycleIntent(desc, input, result);
+    return Result<EditorWorkspaceFrameResult>::Ok(std::move(result));
 }
 
 } // namespace duct::editor

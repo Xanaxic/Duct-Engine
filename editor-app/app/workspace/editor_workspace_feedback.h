@@ -12,6 +12,7 @@ class EditorWorkspaceSession;
 
 class EditorWorkspaceDockFeedbackView final {
   public:
+    [[nodiscard]] auto IsPaneDockActive() const noexcept -> bool { return paneDockActive_; }
     [[nodiscard]] auto ActiveScope() const noexcept
         -> const std::optional<EditorWorkspaceDockScope>& {
         return activeScope_;
@@ -32,13 +33,14 @@ class EditorWorkspaceDockFeedbackView final {
     friend class EditorWorkspaceSession;
 
     EditorWorkspaceDockFeedbackView(
-        const std::optional<EditorWorkspaceDockScope>& activeScope,
+        bool paneDockActive, const std::optional<EditorWorkspaceDockScope>& activeScope,
         std::span<const EditorWorkspaceDockTargetGeometry> targets,
         const std::optional<SceneDockTarget>& highlightedTarget,
         const std::optional<EditorWorkspaceLogicalRect>& previewRect) noexcept
-        : activeScope_(activeScope), targets_(targets), highlightedTarget_(highlightedTarget),
-          previewRect_(previewRect) {}
+        : paneDockActive_(paneDockActive), activeScope_(activeScope), targets_(targets),
+          highlightedTarget_(highlightedTarget), previewRect_(previewRect) {}
 
+    bool paneDockActive_ = false;
     std::optional<EditorWorkspaceDockScope> activeScope_;
     std::span<const EditorWorkspaceDockTargetGeometry> targets_;
     std::optional<SceneDockTarget> highlightedTarget_;

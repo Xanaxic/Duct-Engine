@@ -41,9 +41,9 @@ class EditorWorkspaceSession final {
         return interaction_;
     }
     [[nodiscard]] auto DockFeedback() const noexcept -> EditorWorkspaceDockFeedbackView {
-        return EditorWorkspaceDockFeedbackView(interaction_.activeScope, interaction_.targets,
-                                               interaction_.highlightedTarget,
-                                               interaction_.previewRect);
+        return EditorWorkspaceDockFeedbackView(
+            pendingPaneDock_.has_value(), interaction_.activeScope, interaction_.targets,
+            interaction_.highlightedTarget, interaction_.previewRect);
     }
     [[nodiscard]] auto Revision() const noexcept -> std::uint64_t { return revision_; }
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool { return persistenceDirty_; }

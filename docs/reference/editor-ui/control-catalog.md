@@ -155,10 +155,15 @@ Tab。当前批次只建立已批准的视觉与按压反馈，不定义 Dock �
 
 ## Dock Target、范围反馈与 Dock Preview
 
-本条只裁定 Dock Drag 的交互几何、反馈时序和视觉语义边界。Dock Target 的具体图形、颜色、描边、
-圆角、阴影，候选范围反馈的具体画法，以及 Dock Preview 的最终颜色和透明度尚未裁定；在这些视觉
-细节由用户补充批准前，只允许实现纯 Geometry、Session Interaction 和自动化测试，不允许把临时画法
-接入正式 Editor。
+Dock Target 和 Dock Preview 使用 Editor Graphite 的克制工业风格。Target 外壳使用暗色抬升表面、
+`1` logical px 边框、`5` logical px 圆角和轻微阴影；内部使用内缩 `7` logical px 的轮廓矩形与
+`5` logical px 方向条表达 Tab、Left、Right、Top、Bottom。普通状态使用 Graphite 中性色；高亮状态
+只使用主题 `Accent`（Duct Orange）及其透明度变体，内部图形使用主文字色。不得引入第二种暖橙、
+ImGui 蓝色或局部硬编码品牌色。Dock Preview 使用同一 `Accent` 的低透明度填充和 `1` logical px
+实线边框，并严格覆盖 Session 发布的最终 Preview 矩形。
+
+候选范围反馈的具体画法尚未裁定；在用户补充批准前，不绘制临时候选范围反馈，也不得用 Dock Target
+或 Preview 代替它。
 
 ### 交互几何合同
 
@@ -192,7 +197,8 @@ Tab。当前批次只建立已批准的视觉与按压反馈，不定义 Dock �
   Geometry 只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份
   交互真值。
 
-本条由用户于 2026-08-24 明确批准；未在本条裁定的视觉细节仍保持未批准状态。
+本条的交互合同与 Target / Preview 视觉由用户于 2026-08-24 明确批准；未在本条裁定的候选范围视觉
+仍保持未批准状态。
 
 ## Editor Global Toolbar 临时 Settings 入口
 
