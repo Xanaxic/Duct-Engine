@@ -2,6 +2,7 @@
 
 #include "editor_pane_registry.h"
 #include "editor_scene_pane_keys.h"
+#include "editor_scene_workspace_layout_defaults.h"
 #include "editor_workspace_layout_ops.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -1031,6 +1032,50 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
         return Result<void>::Err(std::move(prepared).TakeError());
     }
     return AcceptCandidate(std::move(prepared).Unwrap());
+}
+
+auto EditorWorkspaceSession::ResetWorkspace(const EditorResetWorkspaceIntent& intent,
+                                            const EditorWorkspaceGeometry& geometry,
+                                            const SceneWorkspacePaneKeys& paneKeys,
+                                            const EditorSceneWorkspaceLayoutMetrics& metrics)
+    -> Result<void> {
+    if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
+        return SessionError<void>("Workspace reset is based on stale geometry");
+    }
+    if (pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
+        return SessionError<void>("Workspace reset requires an idle initialized Session");
+    }
+    const auto& workspaceRect = geometry.scopes.workspace;
+    if (metrics.workspaceExtent.width != workspaceRect.width ||
+        metrics.workspaceExtent.height != workspaceRect.height ||
+        metrics.splitterThickness != geometry.splitterThickness) {
+        return SessionError<void>(
+            "Workspace reset metrics must describe the observed product geometry");
+    }
+
+    DUCT_TRY_ASSIGN(auto defaults,
+                    BuildDefaultSceneWorkspaceLayout(*paneRegistry_, paneKeys, metrics));
+    EditorWorkspaceAcceptedState candidate{
+        .layout = std::move(defaults.layout),
+        .anchors = defaults.anchors,
+        .toolStation = EditorWorkspaceToolStationState{},
+    };
+    const auto isBuiltInPane = [&](const EditorPaneStableKey& pane) {
+        return pane == paneKeys.hierarchy || pane == paneKeys.inspector ||
+               pane == paneKeys.assetBrowser || pane == paneKeys.console || pane == paneKeys.output;
+    };
+    for (const auto& descriptor : paneRegistry_->Descriptors()) {
+        if (!isBuiltInPane(descriptor.stableKey)) {
+            candidate.hidden.panes.push_back({
+                .pane = descriptor.stableKey,
+                .recovery = EditorWorkspaceDockedPaneRecovery{},
+            });
+        }
+    }
+
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(ValidateCommandGeometry(candidate, *paneRegistry_, geometry, intent.sizeTier));
+    return AcceptCandidate(std::move(candidate));
 }
 
 auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent& intent,

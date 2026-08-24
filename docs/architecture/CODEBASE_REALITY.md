@@ -200,8 +200,9 @@ L0 平台
   只从 Viewport 内容子树预留空间。Immediate Dock View 的纯实现已能绘制 Tab、二叉 splitter、Dock Target
   与 exact Preview，并只返回 typed intents；该路径仍未由正式 `EditorWorkbench` / `EditorProductSurface`
   消费；Session 已实现 Close/Show 的 docked/floating recovery、失效后的 Scene/category fallback，
-  以及带 revision 的持久化成功确认，但正式 cutover、built-in Provider、Reset、旧 owner 删除与
-  layout.v1 接线仍未完成，不能
+  以及带 revision 的持久化成功确认；Reset、五个 built-in Provider 的借用帧合同和无状态
+  `editor_workspace.json` codec/原子 I/O 已作为未接线前置能力完成，但正式 cutover、Workbench/ProductSurface
+  接线、旧 owner 删除与默认 persistence 路径切换仍未完成，不能
   宣称产品 Dock 已切换；
   InputSystem 接线；`EditorViewportController` 拥有 preview runtime policy、editor camera、viewport size 与 analytic grid overlay config，`EditorRenderPath` 只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`EditorChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `EditorSettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
   EditorToolManager + Duct-owned gizmo/result seam 接线（document-scoped transaction）；

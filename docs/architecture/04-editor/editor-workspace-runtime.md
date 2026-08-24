@@ -23,7 +23,7 @@ standards:
 本文定义 Duct Editor Dock 的唯一目标架构。配套总图：
 
 - [`duct-editor-dock-architecture.svg`](../../reference/editor-workspace/duct-editor-dock-architecture.svg)
-- SHA-256：`DFA3EFE8CC0B4A7CE44B1A31D23190AF37063DE24FBC0E4795745829A2B726F3`
+- SHA-256：`F590E0044A86E7071EA7D66A951FC37FA95C7B672450D420D9E88F5A7BB6EC34`
 
 裁决优先级如下：
 
@@ -138,7 +138,7 @@ Persistence 保存产品状态：二叉树、Tab/比例、Tool Station、隐藏�
 1. 内建模块和启动期插件模块调用 `RegisterPane`。
 2. Composition root 调用一次 `Freeze()`。
 3. `EditorWorkbench` 同时接收冻结 Registry 和 Workspace Session。
-4. 运行期只读；V1 不支持 register、unregister、hot unload 或插件 ABI。
+4. 运行期只读；当前产品合同不支持 register、unregister、hot unload 或插件 ABI。
 
 ### 3.2 Descriptor 允许内容
 
@@ -156,7 +156,7 @@ Persistence 保存产品状态：二叉树、Tab/比例、Tool Station、隐藏�
 - ReturnAnchor、HostId
 - 产品特例或 Scene 停靠规则
 
-V1 每个 `EditorPaneStableKey` 只有一个实例。布局树和持久化都直接使用 StableKey；不引入
+当前产品合同中每个 `EditorPaneStableKey` 只有一个实例。布局树和持久化都直接使用 StableKey；不引入
 TypeId、Instance GUID 或 Multiplicity。
 
 插件 Pane 默认隐藏，通过 Window 菜单和 `ShowPane` 进入布局。内建 Pane 的默认位置由 Scene 默认布局
@@ -176,7 +176,7 @@ product frame。Draw 阶段不执行 domain mutation；Composer 或任一 Provid
 intents 一起丢弃。
 
 这条 app-private frame seam 不扩张成 `void*`、`std::any`、ServiceLocator、通用 callback command、
-PaneKind switch 或新的中央 Pane intent variant。V1 没有真实 plugin ABI、hot unload 或运行期注册 owner；
+PaneKind switch 或新的中央 Pane intent variant。当前没有真实 plugin ABI、hot unload 或运行期注册 owner；
 树内启动模块只允许在同一个 mutable Registry 冻结前注册自己拥有的 Provider。真实插件 Pane 的业务状态
 和 typed intent 仍由其模块自己的 domain owner / Provider 合同负责，Workspace 不为未来插件伪造第二套
 命令系统。
@@ -396,7 +396,7 @@ preview，并调用 Pane Provider 绘制内容。它消费 Geometry 的独立 vi
 
 ## 8. 持久化
 
-唯一文件为产品状态 schema `layout.v1.json`。只保存：
+唯一文件为产品状态 `editor_workspace.json`；格式版本由 JSON 内部 schema 字段表达。只保存：
 
 - primary/floating 二叉树；
 - StableKey Tab 和 active Tab；
@@ -411,7 +411,7 @@ preview，并调用 Pane Provider 绘制内容。它消费 Geometry 的独立 vi
 Codec 无状态；写入使用原子替换。未知 schema 返回明确的 SchemaVersionMismatch，由 Workbench 保留原文件
 并构造确定性默认布局。没有旧 schema reader、迁移器、双读、双写或运行时 fallback。
 
-项目级用户文件名固定为 `layout.v1.json`。旧 `workspace_layout.duct` 不读取、不迁移、不改写。JSON 顶层
+项目级用户文件名固定为 `editor_workspace.json`。旧 `workspace_layout.duct` 不读取、不迁移、不改写。JSON 顶层
 只有 schema literal `duct.editor.workspace.layout`、整数 version `1` 和 Accepted product state。节点使用
 codec-local references 重建 NodeArena；运行时 `EditorWorkspaceNodeId` 数值不进入文件。产品逻辑矩形只包括
 `floatingRoots[].logicalRect` 和 Tool Station floating placement；Codec 不保存 Interaction、revision、dirty、
@@ -452,7 +452,7 @@ Window、swapchain/presentation target、DPI、事件路由和 GPU-safe retireme
 - `editor_scene_pane_keys.h`
 - `editor_scene_workspace_state.h`
 - `editor_scene_workspace_layout_defaults.*`
-- `editor_workspace_persistence.*`
+- `editor_workspace_codec.*`
 - `editor_product_surface.*`
 - `editor_scene_workspace_composer.*`
 - `editor_workspace_state.*`
@@ -497,6 +497,6 @@ Window、swapchain/presentation target、DPI、事件路由和 GPU-safe retireme
 2. Workspace public/app-private state headers 无 Region、DGUI Dock、native ID 或 blob；
 3. pure tree/policy/geometry/session 测试通过；
 4. 正式 Editor 不调用 DGUI native Dock topology；
-5. `layout.v1.json` round-trip 和损坏/未知版本拒绝通过；
+5. `editor_workspace.json` round-trip 和损坏/未知版本拒绝通过；
 6. 用户在正式 Editor 完成 Dock、Tab、Split、Hide/Show、重启恢复的人工 Gate；
 7. 浮窗仅在独立 M4 Gate 后计入完成声明。

@@ -127,6 +127,10 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_workspace_layout_ops.h
     workspace/editor_workspace_layout_ops.cpp
     workspace/editor_scene_pane_keys.h
+    workspace/editor_scene_pane_frame_context.h
+    workspace/editor_scene_pane_frame_context.cpp
+    workspace/editor_scene_pane_providers.h
+    workspace/editor_scene_pane_providers.cpp
     workspace/editor_scene_workspace_state.h
     workspace/editor_scene_workspace_layout_defaults.h
     workspace/editor_scene_workspace_layout_defaults.cpp
@@ -140,6 +144,8 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_workspace_composition.cpp
     workspace/editor_workspace_session.h
     workspace/editor_workspace_session.cpp
+    workspace/editor_workspace_codec.h
+    workspace/editor_workspace_codec.cpp
     workspace/editor_pane_catalog.h
     workspace/editor_pane_catalog.cpp
     workspace/editor_pane_runtime.h

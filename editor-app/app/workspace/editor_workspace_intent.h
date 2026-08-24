@@ -56,6 +56,12 @@ struct EditorShowPaneIntent {
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };
 
+struct EditorResetWorkspaceIntent {
+    std::uint64_t baseRevision = 0;
+    std::uint64_t geometryGeneration = 0;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
 struct EditorResizeWorkspaceSplitIntent {
     EditorWorkspaceNodeId splitNode;
     EditorWorkspaceLogicalPoint pointer;
@@ -85,9 +91,10 @@ struct EditorCommitPaneDockIntent {
 
 struct EditorCancelPaneDockIntent {};
 
-using EditorWorkspaceIntent = std::variant<EditorActivatePaneTabIntent, EditorClosePaneIntent,
-                                           EditorShowPaneIntent, EditorResizeWorkspaceSplitIntent,
-                                           EditorBeginPaneDockIntent, EditorUpdatePaneDockIntent,
-                                           EditorCommitPaneDockIntent, EditorCancelPaneDockIntent>;
+using EditorWorkspaceIntent =
+    std::variant<EditorActivatePaneTabIntent, EditorClosePaneIntent, EditorShowPaneIntent,
+                 EditorResetWorkspaceIntent, EditorResizeWorkspaceSplitIntent,
+                 EditorBeginPaneDockIntent, EditorUpdatePaneDockIntent, EditorCommitPaneDockIntent,
+                 EditorCancelPaneDockIntent>;
 
 } // namespace duct::editor

@@ -4,7 +4,7 @@
 >
 > 最高裁决：
 > [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)，
-> SHA-256：`DFA3EFE8CC0B4A7CE44B1A31D23190AF37063DE24FBC0E4795745829A2B726F3`。
+> SHA-256：`F590E0044A86E7071EA7D66A951FC37FA95C7B672450D420D9E88F5A7BB6EC34`。
 >
 > 次级合同：`../architecture/04-editor/editor-workspace-runtime.md`；产品行为合同：
 > `editor-workspace-product-logic-plan.md`。
@@ -37,7 +37,7 @@ startup modules
        Evaluate Scene Policy -> Solve exact geometry
        PreparedProposal
   -> atomic accepted-state commit
-  -> layout.v1.json atomic persistence
+  -> editor_workspace.json atomic persistence
 ```
 
 正式 Editor 不经过 `EditorSceneWorkspaceDocking`、`EditorPaneRuntime`、`EditorWorkspaceRuntime` 或
@@ -62,7 +62,7 @@ PreparedProposal 和 Commit 的编排权全部属于 Session；任何单项 oper
   Scene anchors 与 RecoveryAnchor，然后执行 Policy 和 Geometry；任一步失败都丢弃整个 Candidate。
 - DGUI 只画和 hit-test，不拥有、捕获或反写产品 topology。
 - Preview 和 Commit 使用同一个 PreparedProposal。
-- 持久化只有 `layout.v1.json` 产品状态。
+- 持久化只有 `editor_workspace.json` 产品状态；格式版本只存在于 JSON schema 字段中。
 - 不保存 Region、WorkspaceKind、runtime/native/DGUI ID、DockNode、ini 或 blob。
 - Tool Station 不建模成普通 Pane。
 - M4 前正式 Editor 保持 `MultiViewportPolicy::Disabled`。
@@ -95,7 +95,7 @@ Provider；删除 Region、Workspace、DefaultPlacement、DGUI identity、Instan
 - `editor_scene_pane_providers.*`
 - `editor_scene_workspace_state.h`
 - `editor_scene_workspace_layout_defaults.*`
-- `editor_workspace_persistence.*`
+- `editor_workspace_codec.*`
 - `editor_scene_workspace_composer.*`
 - `editor_product_surface.*`
 
@@ -267,7 +267,7 @@ Cutover 中进行。
 Gate：focused UI tests 验证 hit target/intent；代码边界检查证明正式 composer 没有 DockNode、DockBuilder、
 DguiDockRuntime 或 topology capture。
 
-### EW-R6：一次正式 Cutover + layout.v1
+### EW-R6：一次正式 Cutover + Editor Workspace 持久化
 
 目标：默认 Editor 只剩新路径，旧实现当批消失。
 
@@ -284,10 +284,13 @@ Window 菜单或默认 persistence 路径后，正式路径接线、旧 owner �
   `EditorWorkspaceLayoutBundle`，DPI rebuild 仍 Capture / Restore 旧布局快照。
 - Window 菜单仍从旧 `EditorPaneCatalog` / `EditorPaneRuntimeState` 投影 `EditorPaneInstanceId`。
 - `EditorWorkspaceSession` 已有 Accepted、Interaction、revision、dirty、Tab 激活、单 Pane Dock、
-  splitter resize、Close/Show 与带 revision 的持久化成功确认；Show 按 Tab、Split、Scene/category
-  fallback 顺序恢复 docked Pane，并从共享 blueprint 投影 floating Pane；Reset 尚未实现。
-- `editor_scene_pane_providers.*` 尚不存在；`IEditorPaneProvider` 只有 Availability / Draw 合同，当前
-  `EditorPaneDrawContext` 也没有正式产品帧投影和 typed Pane intent 的借用入口。
+  splitter resize、Close/Show/Reset 与带 revision 的持久化成功确认；Show 按 Tab、Split、Scene/category
+  fallback 顺序恢复 docked Pane，并从共享 blueprint 投影 floating Pane；Reset 一次重建完整默认
+  Candidate，并把非内建注册 Pane 保持为 hidden。
+- `editor_scene_pane_providers.*` 与 `EditorScenePaneFrameContext` 已实现五个内建 Pane 的稳定注册、typed
+  借用帧槽和 typed intent 收集；尚未由正式 `EditorWorkbench` / `EditorProductSurface` 安装或消费。
+- `editor_workspace_codec.*` 已实现 Accepted product state 的确定性 JSON round-trip、严格拒绝和原子 I/O；
+  尚未接管正式 Workbench 默认路径，当前正式路径仍只使用旧 `workspace_layout.duct` 合同。
 - 旧 owner 删除清单当前覆盖 `28` 个代码/测试文件、约 `5891` 行；旧合同在 `33` 个生产文件和 `11`
   个测试文件中仍有消费者。旧 persistence 的 header / implementation / test 共约 `1551` 行，必须整份
   改成产品状态 codec，不能局部保留旧 Bundle、Region 或 native blob。
@@ -301,7 +304,7 @@ EditorWorkbench::Initialize
   -> RegisterEditorScenePanes(EditorPaneRegistry, EditorScenePaneFrameContext)
   -> any already-assembled startup pane modules register before Freeze
   -> Freeze exactly once
-  -> load layout.v1.json or build deterministic default
+  -> load editor_workspace.json or build deterministic default
   -> create the only EditorWorkspaceSession
   -> create topology-free EditorProductSurface
 
@@ -363,10 +366,10 @@ topology。`EditorProductSurface` 只接收 Registry / Session 引用，不拥�
    floating；这些仍属于 R7 / M4。Window 菜单、Tab 激活、splitter resize 与已实现的单 Pane Dock 必须
    在 Cutover 后走同一个 Session。
 
-#### R6-A0 layout.v1 合同
+#### R6-A0 Editor Workspace 持久化合同
 
-1. 项目级用户文件名改为 `layout.v1.json`；旧 `workspace_layout.duct` 不读取、不迁移、不改写，Git 和
-   用户磁盘上的旧文件都不是新 codec 的输入。
+1. 项目级用户文件名固定为 `editor_workspace.json`，JSON 内部 schema version 为整数 `1`；旧
+   `workspace_layout.duct` 不读取、不迁移、不改写，Git 和用户磁盘上的旧文件都不是新 codec 的输入。
 2. JSON 顶层固定为 schema literal `duct.editor.workspace.layout`、整数 version `1` 和单个 Accepted
    product state。节点使用 codec-local 引用重建 NodeArena；不得序列化运行时 `EditorWorkspaceNodeId`
    数值、DGUI/native/runtime ID 或 blob。
@@ -386,7 +389,7 @@ topology。`EditorProductSurface` 只接收 Registry / Session 引用，不拥�
 #### R6-A0 Cutover 实施顺序
 
 1. 先写 RED：built-in 注册顺序、Freeze exactly once、Provider failure frame abort、StableKey Window menu、
-   Close/Show/Reset 原子性、layout.v1 round-trip/rejection、DPI rebuild Session identity、旧符号边界；用
+   Close/Show/Reset 原子性、`editor_workspace.json` round-trip/rejection、DPI rebuild Session identity、旧符号边界；用
    test-only Panel / Utility Provider 证明冻结前注册、默认 hidden、`ShowPane` category fallback，不把测试
    Provider 接入产品启动路径。
 2. 抽出 ProductSurface 与 Workbench 共用的纯 product layout geometry，移除默认布局尺寸的重复来源。
@@ -408,7 +411,7 @@ topology。`EditorProductSurface` 只接收 Registry / Session 引用，不拥�
 2. `EditorWorkbench` 同时接管唯一 Frozen Registry 与唯一 EditorWorkspaceSession ownership。
 3. Window menu 在同一 Cutover 中改为只从 Frozen Registry 查询可显示 Pane；不得先接到当前 Dock。
 4. 正式 `EditorProductSurface` 切到新 composer/session。
-5. `layout.v1.json` codec、原子写、未知/损坏 schema 拒绝并构造默认布局。
+5. `editor_workspace.json` codec、原子写、未知/损坏 schema 拒绝并构造默认布局。
 6. Close / Show / Reset 进入 Session 原子命令，Window 菜单只使用 StableKey + Frozen Registry。
 7. 删除 §3 的全部旧 runtime/model/preset/region/shell/window-host 文件及旧测试。
 8. 删除正式 Editor 对 `DguiDockRuntime` 的所有调用和 CMake 引用。
@@ -461,7 +464,7 @@ Session 仍只保存产品 floating root；Window Host Adapter 只物化 native 
 - size/depth/self-nesting；
 - exact preview = committed geometry；
 - stale revision 和每个失败点不修改 Accepted；
-- layout.v1 round-trip、unknown version、corrupt tree、missing key；
+- `editor_workspace.json` round-trip、unknown version、corrupt tree、missing key；
 - 正式路径无旧 owner/native topology；
 - Provider failure 的整帧错误传播。
 

@@ -2,6 +2,7 @@
 
 #include "editor-app/app/workspace/editor_pane_registry.h"
 #include "editor-app/app/workspace/editor_scene_pane_keys.h"
+#include "editor-app/app/workspace/editor_scene_workspace_layout_defaults.h"
 
 #include <gtest/gtest.h>
 
@@ -79,6 +80,15 @@ class SessionPaneProvider final : public IEditorPaneProvider {
         .assetBrowser = PaneKey("scene.asset_browser"),
         .console = PaneKey("scene.console"),
         .output = PaneKey("scene.output_log"),
+    };
+}
+
+[[nodiscard]] constexpr auto DefaultLayoutMetrics() -> EditorSceneWorkspaceLayoutMetrics {
+    return {
+        .workspaceExtent = {.width = 1000.0F, .height = 700.0F},
+        .viewportUsableMinimum = {.width = 320.0F, .height = 240.0F},
+        .toolStationUsableMinimum = {.width = 260.0F, .height = 320.0F},
+        .splitterThickness = 4.0F,
     };
 }
 
@@ -1160,6 +1170,73 @@ TEST(EditorWorkspaceSession, ShowsPluginUtilityThroughCategoryFallback) {
     EXPECT_EQ(*session.AcceptedState().anchors.bottomStripRoot,
               FindPaneGroup(session.AcceptedState().layout, PaneKey("plugin.metrics")));
     EXPECT_TRUE(session.AcceptedState().hidden.panes.empty());
+}
+
+TEST(EditorWorkspaceSession, ResetsWorkspaceToDeterministicSceneLayoutAtomically) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakePluginHiddenAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+
+    auto reset = session.ResetWorkspace({.baseRevision = 0U, .geometryGeneration = 1U}, geometry,
+                                        ScenePaneKeys(), DefaultLayoutMetrics());
+
+    ASSERT_TRUE(reset.IsOk()) << reset.GetError().Message();
+    EXPECT_EQ(session.Revision(), 1U);
+    EXPECT_TRUE(session.PersistenceDirty());
+    EXPECT_TRUE(session.AcceptedState().layout.floatingRoots.empty());
+    EXPECT_TRUE(session.AcceptedState().anchors.bottomStripRoot.has_value());
+    for (const auto& pane : {"scene.hierarchy", "scene.inspector", "scene.asset_browser",
+                             "scene.console", "scene.output_log"}) {
+        EXPECT_TRUE(FindPaneGroup(session.AcceptedState().layout, PaneKey(pane)).IsValid());
+    }
+    EXPECT_FALSE(
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("plugin.metrics")).IsValid());
+    ASSERT_EQ(session.AcceptedState().hidden.panes.size(), 1U);
+    EXPECT_EQ(session.AcceptedState().hidden.panes.front().pane, PaneKey("plugin.metrics"));
+    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceDockedPaneRecovery>(
+        session.AcceptedState().hidden.panes.front().recovery));
+    EXPECT_TRUE(session.AcceptedState().hidden.floatingGroups.empty());
+    EXPECT_TRUE(session.AcceptedState().toolStation.visible);
+    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceDockedToolStationPlacement>(
+        session.AcceptedState().toolStation.placement));
+}
+
+TEST(EditorWorkspaceSession, RejectsStaleWorkspaceResetWithoutChangingAcceptedState) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+    const auto rootBefore = session.AcceptedState().layout.primaryRoot;
+
+    auto reset = session.ResetWorkspace({.baseRevision = 1U, .geometryGeneration = 1U}, geometry,
+                                        ScenePaneKeys(), DefaultLayoutMetrics());
+
+    EXPECT_TRUE(reset.IsErr());
+    EXPECT_EQ(session.AcceptedState().layout.primaryRoot, rootBefore);
+    EXPECT_EQ(session.Revision(), 0U);
+    EXPECT_FALSE(session.PersistenceDirty());
+}
+
+TEST(EditorWorkspaceSession, PreservesAcceptedStateWhenResetDefaultsCannotFit) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+    const auto rootBefore = session.AcceptedState().layout.primaryRoot;
+    auto metrics = DefaultLayoutMetrics();
+    metrics.toolStationUsableMinimum.width = 900.0F;
+
+    auto reset = session.ResetWorkspace({.baseRevision = 0U, .geometryGeneration = 1U}, geometry,
+                                        ScenePaneKeys(), metrics);
+
+    EXPECT_TRUE(reset.IsErr());
+    EXPECT_EQ(session.AcceptedState().layout.primaryRoot, rootBefore);
+    EXPECT_EQ(session.Revision(), 0U);
+    EXPECT_FALSE(session.PersistenceDirty());
 }
 
 } // namespace

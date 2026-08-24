@@ -381,6 +381,22 @@ duct_add_gtest(duct_test_editor_workspace_session
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_workspace_codec
+    SOURCES test_editor_workspace_codec.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_scene_pane_providers
+    SOURCES test_editor_scene_pane_providers.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_workspace_composition
     SOURCES test_editor_workspace_composition.cpp
     LIBS

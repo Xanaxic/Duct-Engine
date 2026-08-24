@@ -14,6 +14,7 @@ namespace duct::editor {
 
 class FrozenEditorPaneRegistry;
 struct SceneWorkspacePaneKeys;
+struct EditorSceneWorkspaceLayoutMetrics;
 
 struct EditorWorkspaceInteractionState {
     std::optional<EditorWorkspaceDockScope> candidateScope;
@@ -60,6 +61,11 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto ShowPane(const EditorShowPaneIntent& intent,
                                 const EditorWorkspaceGeometry& geometry,
                                 const SceneWorkspacePaneKeys& paneKeys) -> Result<void>;
+    [[nodiscard]] auto ResetWorkspace(const EditorResetWorkspaceIntent& intent,
+                                      const EditorWorkspaceGeometry& geometry,
+                                      const SceneWorkspacePaneKeys& paneKeys,
+                                      const EditorSceneWorkspaceLayoutMetrics& metrics)
+        -> Result<void>;
     [[nodiscard]] auto ResizeSplit(const EditorResizeWorkspaceSplitIntent& intent,
                                    const EditorWorkspaceGeometry& geometry) -> Result<void>;
     [[nodiscard]] auto BeginPaneDock(const EditorBeginPaneDockIntent& intent) -> Result<void>;

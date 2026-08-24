@@ -21,7 +21,7 @@
 用户本地布局持久化和布局读取恢复规则。Pane 注册、Dock 状态模型和事务架构由最终架构图与
 `docs/architecture/04-editor/editor-workspace-runtime.md` 统一负责。
 
-当前实施范围为主窗口 Dock V1。本文中的浮动窗口行为统一属于后续 M4 产品合同，必须在主窗口的
+当前实施范围为主窗口 Dock。本文中的浮动窗口行为统一属于后续 M4 产品合同，必须在主窗口的
 Tab、Split、范围目标、Bottom Strip、隐藏/恢复和持久化人工 Gate 完成后单独实施。M4 负责 OS Window
 生命周期、跨窗口输入、DPI、presentation target 和 GPU-safe retirement；在 M4 Gate 之前，正式 Editor
 保持 `MultiViewportPolicy::Disabled`。
@@ -880,7 +880,7 @@ Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺�
 
 ### 7.3 版本、缺失 Pane 与损坏恢复
 
-- 当前持久化合同只有 `layout.v1.json`（schema v1）。加载必须按一个原子验证流程完成：解析文件、校验
+- 当前持久化合同只有 `editor_workspace.json`（内部 schema version `1`）。加载必须按一个原子验证流程完成：解析文件、校验
   schema、解析全部 StableKey、验证二叉树结构与单实例约束，并确认 Scene Policy 和 Geometry 能接受
   最终布局。
 - JSON 损坏、schema 不匹配、StableKey 不存在、单实例重复、树结构非法或最终布局无法通过产品约束时，
@@ -890,7 +890,7 @@ Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺�
 - Asset Browser、Console、Output、Hierarchy、Inspector 和 Tool Station 都是单实例产品单元。任何一个
   单元在 primary、floating 和 hidden 状态之间出现重复，整份保存布局均判定为无效。
 - 默认布局成为本次 Session 的 Accepted 状态，但读取失败本身不标记为用户布局修改。只有后续明确的
-  用户布局操作才设置 dirty，并通过原子保存写入新的 `layout.v1.json` 产品状态。
+  用户布局操作才设置 dirty，并通过原子保存写入新的 `editor_workspace.json` 产品状态。
 
 ## 8. 多 Workspace 延后边界
 
