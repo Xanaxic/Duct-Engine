@@ -19,9 +19,6 @@ namespace duct::editor {
 
 namespace {
 
-constexpr auto kDockScopeActivationDelay = std::chrono::milliseconds(50);
-constexpr float kDockScopeHysteresis = 6.0F;
-
 template <typename Value> [[nodiscard]] auto SessionError(std::string message) -> Result<Value> {
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
@@ -30,113 +27,10 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
-[[nodiscard]] auto ContainsPoint(const EditorWorkspaceLogicalRect& rect,
-                                 EditorWorkspaceLogicalPoint point) noexcept -> bool {
-    return point.x >= rect.x && point.y >= rect.y && point.x <= rect.x + rect.width &&
-           point.y <= rect.y + rect.height;
-}
-
-[[nodiscard]] auto ContainsPoint(const EditorWorkspaceEdgeCorridors& corridors,
-                                 EditorWorkspaceLogicalPoint point) noexcept -> bool {
-    return ContainsPoint(corridors.left, point) || ContainsPoint(corridors.right, point) ||
-           ContainsPoint(corridors.bottom, point);
-}
-
 [[nodiscard]] auto FindNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId nodeId)
     -> const EditorWorkspaceNode* {
     const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &EditorWorkspaceNode::id);
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
-}
-
-[[nodiscard]] auto ResolveCandidateScope(const EditorWorkspaceAcceptedState& accepted,
-                                         const EditorWorkspaceGeometry& geometry,
-                                         EditorWorkspaceLogicalPoint point)
-    -> std::optional<EditorWorkspaceDockScope> {
-    if (ContainsPoint(geometry.scopeCorridors.workspace, point)) {
-        return EditorWorkspaceRootDockScope{};
-    }
-    if (ContainsPoint(geometry.scopeCorridors.mainWorkArea, point)) {
-        return EditorWorkspaceMainWorkAreaDockScope{};
-    }
-    for (const auto& nodeGeometry : geometry.tree.nodes) {
-        const auto* node = FindNode(accepted.layout, nodeGeometry.nodeId);
-        if (node != nullptr && std::holds_alternative<EditorWorkspacePaneGroup>(node->content) &&
-            ContainsPoint(nodeGeometry.rect, point)) {
-            return EditorWorkspacePaneLeafDockScope{.paneGroup = nodeGeometry.nodeId};
-        }
-    }
-    if (ContainsPoint(geometry.scopes.viewport, point)) {
-        return EditorWorkspaceViewportDockScope{};
-    }
-    return std::nullopt;
-}
-
-[[nodiscard]] auto ScopeReachesPointThroughHysteresis(const EditorWorkspaceAcceptedState& accepted,
-                                                      const EditorWorkspaceDockScope& scope,
-                                                      const EditorWorkspaceGeometry& geometry,
-                                                      EditorWorkspaceLogicalPoint point) -> bool {
-    constexpr std::array offsets{
-        EditorWorkspaceLogicalPoint{.x = kDockScopeHysteresis},
-        EditorWorkspaceLogicalPoint{.x = -kDockScopeHysteresis},
-        EditorWorkspaceLogicalPoint{.y = kDockScopeHysteresis},
-        EditorWorkspaceLogicalPoint{.y = -kDockScopeHysteresis},
-    };
-    for (const auto offset : offsets) {
-        const auto nearbyScope = ResolveCandidateScope(
-            accepted, geometry, {.x = point.x + offset.x, .y = point.y + offset.y});
-        if (nearbyScope.has_value() && *nearbyScope == scope) {
-            return true;
-        }
-    }
-    return false;
-}
-
-[[nodiscard]] auto PointerHitsCurrentTarget(const EditorWorkspaceInteractionState& interaction,
-                                            EditorWorkspaceLogicalPoint point) -> bool {
-    return std::ranges::any_of(interaction.targets, [&](const auto& target) {
-        return ContainsPoint(target.hitRect, point);
-    });
-}
-
-[[nodiscard]] auto BuildScopeTargets(const EditorWorkspaceDockScope& scope)
-    -> std::vector<SceneDockTarget> {
-    return std::visit(
-        [](const auto& typedScope) -> std::vector<SceneDockTarget> {
-            using Scope = std::decay_t<decltype(typedScope)>;
-            if constexpr (std::is_same_v<Scope, EditorWorkspacePaneLeafDockScope>) {
-                return {
-                    SceneDockPaneLeafTarget{.paneGroup = typedScope.paneGroup,
-                                            .placement = SceneDockPlacement::Tab},
-                    SceneDockPaneLeafTarget{.paneGroup = typedScope.paneGroup,
-                                            .placement = SceneDockPlacement::Left},
-                    SceneDockPaneLeafTarget{.paneGroup = typedScope.paneGroup,
-                                            .placement = SceneDockPlacement::Right},
-                    SceneDockPaneLeafTarget{.paneGroup = typedScope.paneGroup,
-                                            .placement = SceneDockPlacement::Top},
-                    SceneDockPaneLeafTarget{.paneGroup = typedScope.paneGroup,
-                                            .placement = SceneDockPlacement::Bottom},
-                };
-            } else if constexpr (std::is_same_v<Scope, EditorWorkspaceViewportDockScope>) {
-                return {
-                    SceneDockViewportTarget{.placement = SceneDockPlacement::Left},
-                    SceneDockViewportTarget{.placement = SceneDockPlacement::Right},
-                    SceneDockViewportTarget{.placement = SceneDockPlacement::Bottom},
-                };
-            } else if constexpr (std::is_same_v<Scope, EditorWorkspaceMainWorkAreaDockScope>) {
-                return {
-                    SceneDockMainWorkAreaTarget{.placement = SceneDockPlacement::Left},
-                    SceneDockMainWorkAreaTarget{.placement = SceneDockPlacement::Right},
-                    SceneDockMainWorkAreaTarget{.placement = SceneDockPlacement::Bottom},
-                };
-            } else {
-                return {
-                    SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Left},
-                    SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Right},
-                    SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Bottom},
-                };
-            }
-        },
-        scope);
 }
 
 [[nodiscard]] auto RemapRequiredNode(const EditorWorkspaceNodeRemap& remap,
@@ -215,20 +109,6 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto RemapDockTarget(const SceneDockTarget& target,
-                                   const EditorWorkspaceNodeRemap& remap)
-    -> Result<SceneDockTarget> {
-    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&target)) {
-        DUCT_TRY_ASSIGN(auto paneGroup,
-                        RemapRequiredNode(remap, paneTarget->paneGroup, "Pane target"));
-        return Result<SceneDockTarget>::Ok(SceneDockPaneLeafTarget{
-            .paneGroup = paneGroup,
-            .placement = paneTarget->placement,
-        });
-    }
-    return Result<SceneDockTarget>::Ok(target);
-}
-
 [[nodiscard]] auto FinalizeWorkspaceCommand(EditorWorkspaceAcceptedState& candidate,
                                             const FrozenEditorPaneRegistry& paneRegistry)
     -> Result<void> {
@@ -248,44 +128,6 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     }
     return SessionError<EditorWorkspaceSplitPlacement>(
         "Workspace split intent requires a directional placement");
-}
-
-[[nodiscard]] auto DockTargetCanBeOffered(const EditorWorkspaceAcceptedState& accepted,
-                                          const FrozenEditorPaneRegistry& paneRegistry,
-                                          const EditorWorkspaceGeometry& geometry,
-                                          const EditorPaneStableKey& movingPane,
-                                          EditorWorkspaceNodeId sourcePaneGroup,
-                                          const SceneDockTarget& target) -> bool {
-    const std::array movingPanes{movingPane};
-    if (EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
-                                {.movingPanes = movingPanes, .target = target})
-            .IsErr()) {
-        return false;
-    }
-
-    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&target);
-        paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
-        return paneTarget->paneGroup != sourcePaneGroup;
-    }
-
-    auto split = ResolveWorkspaceDockSplit({
-        .layout = accepted.layout,
-        .paneRegistry = paneRegistry,
-        .anchors = accepted.anchors,
-        .geometry = geometry,
-        .movingPane = movingPane,
-        .target = target,
-    });
-    if (split.IsErr() || split.Unwrap().targetNode != sourcePaneGroup) {
-        return split.IsOk();
-    }
-
-    const auto* sourceNode = FindNode(accepted.layout, sourcePaneGroup);
-    const auto* sourceGroup = sourceNode == nullptr
-                                  ? nullptr
-                                  : std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
-    return sourceGroup != nullptr && sourceGroup->tabs.size() > 1U &&
-           accepted.layout.primaryRoot != sourcePaneGroup;
 }
 
 [[nodiscard]] constexpr auto HasCapability(EditorPaneCapabilities capabilities,
@@ -746,7 +588,7 @@ auto EditorWorkspaceSession::ActivatePaneTab(const EditorActivatePaneTabIntent& 
     if (intent.baseRevision != revision_) {
         return SessionError<void>("Workspace Pane activation is based on a stale revision");
     }
-    if (pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
+    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace Pane activation requires an idle initialized Session");
     }
     EditorWorkspaceAcceptedState candidate = accepted_;
@@ -760,7 +602,7 @@ auto EditorWorkspaceSession::ClosePane(const EditorClosePaneIntent& intent,
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace Pane close is based on stale geometry");
     }
-    if (pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
+    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace Pane close requires an idle initialized Session");
     }
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry_->Find(intent.pane));
@@ -850,7 +692,7 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace Pane show is based on stale geometry");
     }
-    if (pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
+    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace Pane show requires an idle initialized Session");
     }
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry_->Find(intent.pane));
@@ -1042,7 +884,7 @@ auto EditorWorkspaceSession::ResetWorkspace(const EditorResetWorkspaceIntent& in
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace reset is based on stale geometry");
     }
-    if (pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
+    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace reset requires an idle initialized Session");
     }
     const auto& workspaceRect = geometry.scopes.workspace;
@@ -1083,7 +925,7 @@ auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent&
     if (intent.acceptedRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace split resize is based on stale geometry");
     }
-    if (pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
+    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace split resize requires an idle initialized Session");
     }
     DUCT_TRY_ASSIGN(auto ratio, ResolveWorkspaceSplitRatio({
@@ -1111,13 +953,16 @@ auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent&
     return AcceptCandidate(std::move(candidate));
 }
 
-auto EditorWorkspaceSession::BeginPaneDock(const EditorBeginPaneDockIntent& intent)
-    -> Result<void> {
+auto EditorWorkspaceSession::PressPaneTab(const EditorPressPaneTabIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
-        return SessionError<void>("Workspace dock intent is based on a stale revision");
+        return SessionError<void>("Pane Tab press is based on a stale revision");
+    }
+    if (!PointIsFinite(intent.pointer) || !std::isfinite(intent.dragThreshold) ||
+        intent.dragThreshold <= 0.0F) {
+        return SessionError<void>("Pane Tab press requires finite pointer and drag threshold");
     }
     if (paneRegistry_ == nullptr || paneRegistry_->Find(intent.pane).IsErr()) {
-        return SessionError<void>("Workspace dock intent references an unregistered Pane");
+        return SessionError<void>("Pane Tab press references an unregistered Pane");
     }
     const auto* sourceNode = FindNode(accepted_.layout, intent.sourcePaneGroup);
     const auto* sourceGroup = sourceNode == nullptr
@@ -1125,242 +970,143 @@ auto EditorWorkspaceSession::BeginPaneDock(const EditorBeginPaneDockIntent& inte
                                   : std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
     if (sourceGroup == nullptr ||
         std::ranges::find(sourceGroup->tabs, intent.pane) == sourceGroup->tabs.end()) {
-        return SessionError<void>("Workspace dock intent Pane does not belong to its source group");
+        return SessionError<void>("Pane Tab press Pane does not belong to its source group");
     }
 
-    CancelPaneDock();
-    pendingPaneDock_ = PendingPaneDock{
+    CancelPaneTabGesture();
+    paneTabGesture_ = PaneTabGesture{
+        .pressPointer = intent.pointer,
+        .dragThreshold = intent.dragThreshold,
+        .baseRevision = intent.baseRevision,
+    };
+    paneTabGestureFeedback_ = EditorPaneTabGestureFeedback{
+        .state = EditorPaneTabGestureState::Pressed,
         .pane = intent.pane,
         .sourcePaneGroup = intent.sourcePaneGroup,
-        .baseRevision = intent.baseRevision,
+        .pointer = intent.pointer,
     };
     return Result<void>::Ok();
 }
 
-auto EditorWorkspaceSession::UpdatePaneDock(const EditorUpdatePaneDockIntent& intent,
-                                            const EditorWorkspaceGeometry& geometry)
-    -> Result<void> {
-    if (!pendingPaneDock_.has_value() || pendingPaneDock_->baseRevision != revision_ ||
-        intent.acceptedRevision != revision_) {
-        CancelPaneDock();
-        return SessionError<void>("Workspace dock update has no current drag transaction");
+auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent) -> Result<void> {
+    if (!paneTabGesture_.has_value() || !paneTabGestureFeedback_.has_value() ||
+        paneTabGesture_->baseRevision != revision_ || intent.acceptedRevision != revision_) {
+        CancelPaneTabGesture();
+        return Result<void>::Ok();
     }
     if (!PointIsFinite(intent.pointer)) {
-        CancelPaneDock();
-        return SessionError<void>("Workspace dock pointer must be finite");
+        CancelPaneTabGesture();
+        return SessionError<void>("Pane Tab pointer must be finite");
     }
 
-    if (interaction_.activeScope.has_value() &&
-        PointerHitsCurrentTarget(interaction_, intent.pointer)) {
-        return RefreshDockFeedback(intent, geometry);
-    }
-    const auto candidateScope = ResolveCandidateScope(accepted_, geometry, intent.pointer);
-    if (interaction_.activeScope.has_value() && candidateScope.has_value() &&
-        *interaction_.activeScope == *candidateScope) {
-        interaction_.candidateScope = interaction_.activeScope;
-        return RefreshDockFeedback(intent, geometry);
-    }
-    if (interaction_.activeScope.has_value() &&
-        ScopeReachesPointThroughHysteresis(accepted_, *interaction_.activeScope, geometry,
-                                           intent.pointer)) {
-        interaction_.candidateScope = interaction_.activeScope;
-        return RefreshDockFeedback(intent, geometry);
-    }
-    if (!candidateScope.has_value()) {
-        interaction_.candidateScope.reset();
-        interaction_.activeScope.reset();
-        interaction_.candidateSince.reset();
-        ClearDockFeedback();
-        return Result<void>::Ok();
-    }
-    if (!interaction_.candidateScope.has_value() ||
-        *interaction_.candidateScope != *candidateScope) {
-        interaction_.candidateScope = candidateScope;
-        interaction_.activeScope.reset();
-        interaction_.candidateSince = intent.observedAt;
-        ClearDockFeedback();
-        return Result<void>::Ok();
-    }
-    if (!interaction_.candidateSince.has_value() ||
-        intent.observedAt < *interaction_.candidateSince) {
-        CancelPaneDock();
-        return SessionError<void>("Workspace dock observation time must be monotonic");
-    }
-    if (!interaction_.activeScope.has_value() &&
-        intent.observedAt - *interaction_.candidateSince < kDockScopeActivationDelay) {
-        ClearDockFeedback();
-        return Result<void>::Ok();
-    }
-
-    interaction_.activeScope = interaction_.candidateScope;
-    return RefreshDockFeedback(intent, geometry);
-}
-
-auto EditorWorkspaceSession::RefreshDockFeedback(const EditorUpdatePaneDockIntent& intent,
-                                                 const EditorWorkspaceGeometry& geometry)
-    -> Result<void> {
-    if (!interaction_.activeScope.has_value()) {
-        ClearDockFeedback();
-        return Result<void>::Ok();
-    }
-
-    auto targets = BuildScopeTargets(*interaction_.activeScope);
-    std::vector<SceneDockTarget> acceptedTargets;
-    acceptedTargets.reserve(targets.size());
-    for (const auto& target : targets) {
-        if (!DockTargetCanBeOffered(accepted_, *paneRegistry_, geometry, pendingPaneDock_->pane,
-                                    pendingPaneDock_->sourcePaneGroup, target)) {
-            continue;
+    auto& feedback = *paneTabGestureFeedback_;
+    feedback.pointer = intent.pointer;
+    if (feedback.state == EditorPaneTabGestureState::Pressed) {
+        const float deltaX = intent.pointer.x - paneTabGesture_->pressPointer.x;
+        const float deltaY = intent.pointer.y - paneTabGesture_->pressPointer.y;
+        const float threshold = paneTabGesture_->dragThreshold;
+        if (deltaX * deltaX + deltaY * deltaY <= threshold * threshold) {
+            return Result<void>::Ok();
         }
-        acceptedTargets.push_back(target);
+        feedback.state = EditorPaneTabGestureState::Dragging;
     }
 
-    auto targetGeometry = ResolveWorkspaceDockTargets(geometry, acceptedTargets);
-    if (targetGeometry.IsErr()) {
-        ClearDockFeedback();
+    feedback.destinationIndex = intent.destinationIndex;
+    preparedPaneTabReorder_.reset();
+    if (!intent.destinationIndex.has_value()) {
         return Result<void>::Ok();
     }
-    interaction_.targets = std::move(targetGeometry).Unwrap();
-    interaction_.highlightedTarget.reset();
-    interaction_.previewRect.reset();
-    preparedPaneDock_.reset();
-    for (std::size_t index = 0; index < interaction_.targets.size(); ++index) {
-        if (!ContainsPoint(interaction_.targets[index].hitRect, intent.pointer)) {
-            continue;
-        }
-        auto prepared = PreparePaneDock(interaction_.targets[index].target, geometry,
-                                        intent.sizeTier, intent.geometryGeneration);
-        if (prepared.IsErr()) {
-            break;
-        }
-        interaction_.highlightedTarget = interaction_.targets[index].target;
-        interaction_.previewRect = prepared.Unwrap().exactPreviewRect;
-        preparedPaneDock_ = std::move(prepared).Unwrap();
-        break;
+    const auto* sourceNode = FindNode(accepted_.layout, feedback.sourcePaneGroup);
+    const auto* sourceGroup = sourceNode == nullptr
+                                  ? nullptr
+                                  : std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
+    if (sourceGroup == nullptr || *intent.destinationIndex >= sourceGroup->tabs.size()) {
+        CancelPaneTabGesture();
+        return SessionError<void>("Pane Tab insertion is outside its source group");
     }
-    return Result<void>::Ok();
-}
-
-auto EditorWorkspaceSession::PreparePaneDock(const SceneDockTarget& target,
-                                             const EditorWorkspaceGeometry& geometry,
-                                             EditorWorkspaceSizeTier sizeTier,
-                                             std::uint64_t geometryGeneration) const
-    -> Result<PreparedPaneDock> {
-    if (!pendingPaneDock_.has_value() || paneRegistry_ == nullptr) {
-        return SessionError<PreparedPaneDock>(
-            "Workspace dock proposal requires a current drag transaction");
+    const auto source = std::ranges::find(sourceGroup->tabs, feedback.pane);
+    if (source == sourceGroup->tabs.end()) {
+        CancelPaneTabGesture();
+        return SessionError<void>("Pane Tab insertion source is no longer available");
+    }
+    const auto sourceIndex = static_cast<std::size_t>(source - sourceGroup->tabs.begin());
+    if (sourceIndex == *intent.destinationIndex) {
+        return Result<void>::Ok();
     }
 
     EditorWorkspaceAcceptedState candidate = accepted_;
-    EditorWorkspaceNodeId movingRoot;
-    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&target);
-        paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
-        if (paneTarget->paneGroup == pendingPaneDock_->sourcePaneGroup) {
-            return SessionError<PreparedPaneDock>(
-                "Workspace dock proposal cannot transfer a Pane to its current group");
-        }
-        const auto* targetNode = FindNode(candidate.layout, paneTarget->paneGroup);
-        const auto* targetGroup = targetNode == nullptr
-                                      ? nullptr
-                                      : std::get_if<EditorWorkspacePaneGroup>(&targetNode->content);
-        if (targetGroup == nullptr) {
-            return SessionError<PreparedPaneDock>(
-                "Workspace dock Tab target must identify a Pane group");
-        }
-        const auto destinationIndex = targetGroup->tabs.size();
-        DUCT_TRY(TransferEditorWorkspacePaneTab(candidate.layout, pendingPaneDock_->sourcePaneGroup,
-                                                paneTarget->paneGroup, pendingPaneDock_->pane,
-                                                destinationIndex));
-        movingRoot = paneTarget->paneGroup;
-    } else {
-        DUCT_TRY_ASSIGN(auto split, ResolveWorkspaceDockSplit({
-                                        .layout = accepted_.layout,
-                                        .paneRegistry = *paneRegistry_,
-                                        .anchors = accepted_.anchors,
-                                        .geometry = geometry,
-                                        .movingPane = pendingPaneDock_->pane,
-                                        .target = target,
-                                    }));
-        DUCT_TRY_ASSIGN(
-            auto placement,
-            SplitPlacement(std::visit([](const auto& value) { return value.placement; }, target)));
-        DUCT_TRY_ASSIGN(auto applied, SplitEditorWorkspacePaneTab(
-                                          candidate.layout, pendingPaneDock_->sourcePaneGroup,
-                                          pendingPaneDock_->pane, split.targetNode, split.axis,
-                                          placement, split.firstChildRatio));
-        if (std::holds_alternative<SceneDockViewportTarget>(target) &&
-            candidate.anchors.mainWorkAreaRoot == split.targetNode) {
-            candidate.anchors.mainWorkAreaRoot = applied.split;
-        }
-        movingRoot = applied.paneGroup;
+    auto moved = MoveEditorWorkspacePaneTab(candidate.layout, feedback.sourcePaneGroup,
+                                            feedback.pane, *intent.destinationIndex);
+    if (moved.IsErr()) {
+        CancelPaneTabGesture();
+        return Result<void>::Err(std::move(moved).TakeError());
     }
-
-    DUCT_TRY_ASSIGN(auto remap, NormalizeEditorWorkspaceLayout(candidate.layout));
-    DUCT_TRY(ValidateEditorWorkspaceLayout(candidate.layout, *paneRegistry_));
-    DUCT_TRY(RemapAcceptedReferences(candidate, remap));
-    DUCT_TRY_ASSIGN(movingRoot, RemapRequiredNode(remap, movingRoot, "moving Pane group"));
-    DUCT_TRY_ASSIGN(auto policyTarget, RemapDockTarget(target, remap));
-    DUCT_TRY(ValidateEditorWorkspaceAcceptedState(candidate, *paneRegistry_));
-    const std::array movingPanes{pendingPaneDock_->pane};
-    DUCT_TRY(EvaluateSceneDockPolicy(candidate.layout, candidate.anchors, *paneRegistry_,
-                                     {.movingPanes = movingPanes, .target = policyTarget}));
-    DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveWorkspaceGeometry({
-                        .layout = candidate.layout,
-                        .paneRegistry = *paneRegistry_,
-                        .anchors = candidate.anchors,
-                        .toolStation = candidate.toolStation,
-                        .workspaceRect = geometry.scopes.workspace,
-                        .viewportSizeContract = geometry.scopeSizeContracts.viewport,
-                        .splitterThickness = geometry.splitterThickness,
-                        .sizeTier = sizeTier,
-                    }));
-    DUCT_TRY_ASSIGN(auto exactPreviewRect, ResolveWorkspaceDockSplitPreviewRect(
-                                               candidate.layout, candidateGeometry, movingRoot));
-    return Result<PreparedPaneDock>::Ok({
+    auto finalized = FinalizeWorkspaceCommand(candidate, *paneRegistry_);
+    if (finalized.IsErr()) {
+        CancelPaneTabGesture();
+        return Result<void>::Err(std::move(finalized).TakeError());
+    }
+    preparedPaneTabReorder_ = PreparedPaneTabReorder{
         .candidate = std::move(candidate),
-        .exactPreviewRect = exactPreviewRect,
-        .baseRevision = pendingPaneDock_->baseRevision,
-        .geometryGeneration = geometryGeneration,
-    });
+        .destinationIndex = *intent.destinationIndex,
+        .baseRevision = paneTabGesture_->baseRevision,
+    };
+    return Result<void>::Ok();
 }
 
-auto EditorWorkspaceSession::CommitPaneDock(const EditorCommitPaneDockIntent& intent)
+auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& intent)
     -> Result<void> {
-    if (!pendingPaneDock_.has_value() || !preparedPaneDock_.has_value() ||
-        intent.baseRevision != revision_ || intent.baseRevision != pendingPaneDock_->baseRevision ||
-        intent.baseRevision != preparedPaneDock_->baseRevision ||
-        intent.geometryGeneration != preparedPaneDock_->geometryGeneration) {
-        CancelPaneDock();
-        return SessionError<void>("Workspace dock commit is stale or has no prepared proposal");
+    if (!paneTabGesture_.has_value() || !paneTabGestureFeedback_.has_value() ||
+        intent.baseRevision != revision_ || intent.baseRevision != paneTabGesture_->baseRevision) {
+        CancelPaneTabGesture();
+        return Result<void>::Ok();
     }
-    return AcceptCandidate(std::move(preparedPaneDock_->candidate));
+
+    const auto feedback = *paneTabGestureFeedback_;
+    if (feedback.state == EditorPaneTabGestureState::Pressed) {
+        CancelPaneTabGesture();
+        if (!intent.releasedOverSourceTab) {
+            return Result<void>::Ok();
+        }
+        const auto* sourceNode = FindNode(accepted_.layout, feedback.sourcePaneGroup);
+        const auto* sourceGroup = sourceNode == nullptr
+                                      ? nullptr
+                                      : std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
+        if (sourceGroup != nullptr && sourceGroup->activePane == feedback.pane) {
+            return Result<void>::Ok();
+        }
+        return ActivatePaneTab({.paneGroup = feedback.sourcePaneGroup,
+                                .pane = feedback.pane,
+                                .baseRevision = intent.baseRevision});
+    }
+
+    if (!preparedPaneTabReorder_.has_value() ||
+        preparedPaneTabReorder_->baseRevision != intent.baseRevision ||
+        !feedback.destinationIndex.has_value() ||
+        preparedPaneTabReorder_->destinationIndex != *feedback.destinationIndex) {
+        CancelPaneTabGesture();
+        return Result<void>::Ok();
+    }
+    return AcceptCandidate(std::move(preparedPaneTabReorder_->candidate));
+}
+
+void EditorWorkspaceSession::CancelPaneTabGesture() noexcept {
+    paneTabGestureFeedback_.reset();
+    paneTabGesture_.reset();
+    preparedPaneTabReorder_.reset();
 }
 
 auto EditorWorkspaceSession::AcceptCandidate(EditorWorkspaceAcceptedState candidate)
     -> Result<void> {
     if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
-        CancelPaneDock();
+        CancelPaneTabGesture();
         return SessionError<void>("Workspace revision cannot advance past its maximum value");
     }
     accepted_ = std::move(candidate);
     ++revision_;
     persistenceDirty_ = true;
-    CancelPaneDock();
+    CancelPaneTabGesture();
     return Result<void>::Ok();
-}
-
-void EditorWorkspaceSession::ClearDockFeedback() noexcept {
-    interaction_.targets.clear();
-    interaction_.highlightedTarget.reset();
-    interaction_.previewRect.reset();
-    preparedPaneDock_.reset();
-}
-
-void EditorWorkspaceSession::CancelPaneDock() noexcept {
-    interaction_ = {};
-    pendingPaneDock_.reset();
-    preparedPaneDock_.reset();
 }
 
 auto EditorWorkspaceSession::CreatePersistenceSnapshot() const

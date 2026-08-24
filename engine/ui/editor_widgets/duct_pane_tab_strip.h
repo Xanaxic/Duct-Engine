@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
@@ -20,9 +21,16 @@ struct DuctPaneTabDesc {
     bool selected = false;
 };
 
+struct DuctPaneTabDragVisual {
+    std::size_t sourceIndex = 0;
+    dgui::DguiVec2 pointer{};
+};
+
 struct DuctPaneTabStripDesc {
     dgui::DguiRect availableRect{};
     std::span<const DuctPaneTabDesc> tabs{};
+    std::optional<DuctPaneTabDragVisual> drag{};
+    dgui::DguiInputState input{};
     bool interactionEnabled = true;
     float scale = 1.0F;
 };
@@ -35,17 +43,25 @@ struct DuctPaneTabLayout {
 struct DuctPaneTabStripLayout {
     dgui::DguiRect stripRect{};
     std::vector<DuctPaneTabLayout> tabs{};
+    std::optional<dgui::DguiRect> sourcePlaceholderRect{};
+    std::optional<dgui::DguiRect> ghostRect{};
+    std::optional<std::size_t> insertionIndex{};
+    std::optional<dgui::DguiRect> insertionLineRect{};
 };
 
 struct DuctPaneTabStripResult {
     DuctPaneTabStripLayout layout{};
+    std::optional<std::size_t> pressedTabIndex{};
     std::optional<std::size_t> heldTabIndex{};
+    std::optional<std::size_t> releasedTabIndex{};
 };
 
 /// Draws the complete tab strip for one Pane group. The strip owns compact Pane-tab geometry,
-/// text elision, spacing, chrome, and hit testing. Product composition retains Pane identity,
-/// activation policy, drag transactions, and layout state.
+/// text elision, spacing, chrome, hit testing, and drag visuals. The foreground canvas keeps the
+/// pointer Ghost above Pane content. Product composition retains Pane identity and translates
+/// control facts into typed intents; the Workspace Session owns gesture and layout state.
 [[nodiscard]] auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                                    dgui::DguiCanvas& foregroundCanvas,
                                     const DuctPaneTabStripDesc& desc)
     -> Result<DuctPaneTabStripResult>;
 

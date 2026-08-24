@@ -1,50 +1,50 @@
 #pragma once
 
-#include "editor_workspace_geometry.h"
 #include "editor_workspace_intent.h"
 
 #include <optional>
-#include <span>
 
 namespace duct::editor {
 
-class EditorWorkspaceSession;
+enum class EditorPaneTabGestureState : std::uint8_t {
+    Pressed,
+    Dragging,
+};
 
-class EditorWorkspaceDockFeedbackView final {
+struct EditorPaneTabGestureFeedback {
+    EditorPaneTabGestureState state = EditorPaneTabGestureState::Pressed;
+    EditorPaneStableKey pane;
+    EditorWorkspaceNodeId sourcePaneGroup;
+    EditorWorkspaceLogicalPoint pointer;
+    std::optional<std::size_t> destinationIndex;
+};
+
+class EditorWorkspaceFeedbackView final {
   public:
-    [[nodiscard]] auto IsPaneDockActive() const noexcept -> bool { return paneDockActive_; }
-    [[nodiscard]] auto ActiveScope() const noexcept
-        -> const std::optional<EditorWorkspaceDockScope>& {
-        return activeScope_;
+    [[nodiscard]] auto IsPaneTabGestureActive() const noexcept -> bool {
+        return paneTabGesture_.has_value();
     }
-    [[nodiscard]] auto Targets() const noexcept
-        -> std::span<const EditorWorkspaceDockTargetGeometry> {
-        return targets_;
+    [[nodiscard]] auto IsPaneTabPressed() const noexcept -> bool {
+        return IsPaneTabGestureActive() &&
+               paneTabGesture_->state == EditorPaneTabGestureState::Pressed;
     }
-    [[nodiscard]] auto HighlightedTarget() const noexcept -> const std::optional<SceneDockTarget>& {
-        return highlightedTarget_;
+    [[nodiscard]] auto IsPaneTabDragging() const noexcept -> bool {
+        return IsPaneTabGestureActive() &&
+               paneTabGesture_->state == EditorPaneTabGestureState::Dragging;
     }
-    [[nodiscard]] auto PreviewRect() const noexcept
-        -> const std::optional<EditorWorkspaceLogicalRect>& {
-        return previewRect_;
+    [[nodiscard]] auto PaneTabGesture() const noexcept
+        -> const std::optional<EditorPaneTabGestureFeedback>& {
+        return paneTabGesture_;
     }
 
   private:
     friend class EditorWorkspaceSession;
 
-    EditorWorkspaceDockFeedbackView(
-        bool paneDockActive, const std::optional<EditorWorkspaceDockScope>& activeScope,
-        std::span<const EditorWorkspaceDockTargetGeometry> targets,
-        const std::optional<SceneDockTarget>& highlightedTarget,
-        const std::optional<EditorWorkspaceLogicalRect>& previewRect) noexcept
-        : paneDockActive_(paneDockActive), activeScope_(activeScope), targets_(targets),
-          highlightedTarget_(highlightedTarget), previewRect_(previewRect) {}
+    explicit EditorWorkspaceFeedbackView(
+        const std::optional<EditorPaneTabGestureFeedback>& paneTabGesture) noexcept
+        : paneTabGesture_(paneTabGesture) {}
 
-    bool paneDockActive_ = false;
-    std::optional<EditorWorkspaceDockScope> activeScope_;
-    std::span<const EditorWorkspaceDockTargetGeometry> targets_;
-    std::optional<SceneDockTarget> highlightedTarget_;
-    std::optional<EditorWorkspaceLogicalRect> previewRect_;
+    const std::optional<EditorPaneTabGestureFeedback>& paneTabGesture_;
 };
 
 } // namespace duct::editor

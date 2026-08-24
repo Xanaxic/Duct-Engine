@@ -196,16 +196,23 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     }
     const TabRecipe recipe = RecipeFor(desc, paneStyle);
     DUCT_TRY_ASSIGN(auto font, ui_theme::TryFont(*context.Ui()->theme, desc.fontRole));
-    DUCT_TRY_ASSIGN(const auto selectedFill,
-                    ResolveColor(*context.Ui()->theme, recipe.selectedFill));
-    DUCT_TRY_ASSIGN(const auto hoverFill, ResolveColor(*context.Ui()->theme, recipe.hoverFill));
-    DUCT_TRY_ASSIGN(const auto idleFill, ResolveColor(*context.Ui()->theme, recipe.idleFill));
-    DUCT_TRY_ASSIGN(const auto accent,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
-    DUCT_TRY_ASSIGN(auto interaction,
-                    canvas.HitTarget({.id = desc.id,
-                                      .rect = desc.rect,
-                                      .disabled = desc.disabled || !desc.interactionEnabled}));
+    DUCT_TRY_ASSIGN(auto selectedFill, ResolveColor(*context.Ui()->theme, recipe.selectedFill));
+    DUCT_TRY_ASSIGN(auto hoverFill, ResolveColor(*context.Ui()->theme, recipe.hoverFill));
+    DUCT_TRY_ASSIGN(auto idleFill, ResolveColor(*context.Ui()->theme, recipe.idleFill));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
+    dgui::DguiInteractionResult interaction{};
+    if (!desc.ghost) {
+        DUCT_TRY_ASSIGN(interaction,
+                        canvas.HitTarget({.id = desc.id,
+                                          .rect = desc.rect,
+                                          .disabled = desc.disabled || !desc.interactionEnabled}));
+    } else {
+        constexpr std::uint8_t kGhostAlpha = 112U;
+        selectedFill = dgui::WithAlpha(selectedFill, kGhostAlpha);
+        hoverFill = dgui::WithAlpha(hoverFill, kGhostAlpha);
+        idleFill = dgui::WithAlpha(idleFill, kGhostAlpha);
+        accent = dgui::WithAlpha(accent, kGhostAlpha);
+    }
     const auto state =
         dgui::ResolveDguiButtonInteractionState(interaction, desc.disabled, desc.selected);
     if (const auto fill = FillFor(recipe, desc, state, selectedFill, hoverFill, idleFill)) {
@@ -220,8 +227,11 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
                                       desc.rect.max, accent));
     }
 
-    DUCT_TRY_ASSIGN(const auto textColor,
+    DUCT_TRY_ASSIGN(auto textColor,
                     ResolveColor(*context.Ui()->theme, TextRole(recipe, desc, interaction)));
+    if (desc.ghost) {
+        textColor = dgui::WithAlpha(textColor, 144U);
+    }
     if (recipe.leadingIcon && desc.icon.has_value()) {
         const float iconSize = ResolveRecipeMetric(desc, recipe, recipe.iconSize);
         const dgui::DguiVec2 iconMin{

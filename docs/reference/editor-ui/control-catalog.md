@@ -154,11 +154,16 @@ Workspace Composer 只解析 Pane 产品数据，并把控件返回的稳定 Tab
 
 ### 交互合同
 
-- 点击非 active Tab 只产生 typed activation intent，产品状态由 `EditorWorkspaceSession` 原子提交；
+- 按下任意 Tab 只建立 Session-owned pointer gesture；在 `6` logical px 统一阈值内放手才提交激活，
+  超过阈值后进入拖动。inactive Tab 不需要先点击激活再开始拖动；
 - Pane 内容 availability 不控制 Tab 是否可激活、移动或隐藏。Unavailable Pane 激活后必须在内容区
   显示明确原因，不得把 Tab 禁用到用户无法查看原因；
 - 拖动单个 Pane Tab 只移动该 Pane；Tab Group Drag 使用下节独立入口和状态机；
-- 产品 interaction disabled 时不产生 activation 或 Dock intent。
+- 单 Pane 拖动期间源位置保留低透明度占位，鼠标右下方持续显示同规格 Ghost；Ghost 复用 Pane Tab
+  的字体、图标、紧凑宽度和上圆角，不建立第二套视觉；
+- 同组排序只显示一个准确插入线，Preview 期间 Accepted Tab 顺序不变；在合法插入槽放手后由 Session
+  原子提交，无插入槽、按 Escape 或拖出当前 Strip 放手都取消且不修改布局；
+- 产品 interaction disabled 时不产生 Pane Tab gesture 或 activation intent。
 
 ## Tab Group Drag 入口
 

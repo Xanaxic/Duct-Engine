@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -37,6 +38,13 @@ struct MeasuredPaneTab {
     if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctPaneTabStrip requires a positive finite scale",
+                                 ErrorSubsystem::Editor);
+    }
+    if (desc.drag.has_value() &&
+        (desc.drag->sourceIndex >= desc.tabs.size() || !std::isfinite(desc.drag->pointer.x) ||
+         !std::isfinite(desc.drag->pointer.y))) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctPaneTabStrip drag requires a valid source and pointer",
                                  ErrorSubsystem::Editor);
     }
     std::size_t selectedCount = 0;
@@ -70,10 +78,59 @@ struct MeasuredPaneTab {
     return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
 }
 
+[[nodiscard]] auto Contains(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept -> bool {
+    return point.x >= rect.min.x && point.x <= rect.max.x && point.y >= rect.min.y &&
+           point.y <= rect.max.y;
+}
+
+void ResolveDragLayout(DuctPaneTabStripLayout& layout, const DuctPaneTabStripDesc& desc) {
+    if (!desc.drag.has_value()) {
+        return;
+    }
+    const auto& drag = *desc.drag;
+    const auto& sourceRect = layout.tabs[drag.sourceIndex].rect;
+    layout.sourcePlaceholderRect = sourceRect;
+    constexpr float kGhostOffsetX = 12.0F;
+    constexpr float kGhostOffsetY = 8.0F;
+    layout.ghostRect = dgui::DguiRect{
+        .min = {.x = drag.pointer.x + kGhostOffsetX * desc.scale,
+                .y = drag.pointer.y + kGhostOffsetY * desc.scale},
+        .max = {.x = drag.pointer.x + kGhostOffsetX * desc.scale + sourceRect.Width(),
+                .y = drag.pointer.y + kGhostOffsetY * desc.scale + sourceRect.Height()},
+    };
+    if (!Contains(layout.stripRect, drag.pointer)) {
+        return;
+    }
+
+    std::size_t insertion = 0;
+    float lineX = layout.tabs.front().rect.min.x;
+    for (const auto& tab : layout.tabs) {
+        const float midpoint = (tab.rect.min.x + tab.rect.max.x) * 0.5F;
+        if (drag.pointer.x < midpoint) {
+            insertion = tab.sourceIndex;
+            lineX = tab.rect.min.x;
+            break;
+        }
+        insertion = tab.sourceIndex + 1U;
+        lineX = tab.rect.max.x;
+    }
+    if (insertion > drag.sourceIndex) {
+        --insertion;
+    }
+    insertion = std::min(insertion, desc.tabs.size() - 1U);
+    const float thickness = 2.0F * desc.scale;
+    layout.insertionIndex = insertion;
+    layout.insertionLineRect = dgui::DguiRect{
+        .min = {.x = lineX - thickness * 0.5F, .y = layout.stripRect.min.y + 2.0F * desc.scale},
+        .max = {.x = lineX + thickness * 0.5F, .y = layout.stripRect.max.y - 2.0F * desc.scale},
+    };
+}
+
 } // namespace
 
 auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                      const DuctPaneTabStripDesc& desc) -> Result<DuctPaneTabStripResult> {
+                      dgui::DguiCanvas& foregroundCanvas, const DuctPaneTabStripDesc& desc)
+    -> Result<DuctPaneTabStripResult> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY(detail::ValidateContext(context, "DuctPaneTabStrip"));
     if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
@@ -158,22 +215,63 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
         const std::string_view visibleLabel =
             label.text.empty() ? std::string_view{"…"} : std::string_view{label.text};
         DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope({.min = tabRect.min, .max = tabRect.max}));
-        DUCT_TRY_ASSIGN(auto tab, DuctTab(context, canvas,
-                                          {.id = tabDesc.id,
-                                           .rect = tabRect,
-                                           .label = visibleLabel,
-                                           .kind = DuctTabKind::Pane,
-                                           .fontRole = ui_theme::UiFontRole::Body,
-                                           .icon = tabDesc.icon,
-                                           .selected = tabDesc.selected,
-                                           .interactionEnabled = desc.interactionEnabled,
-                                           .scale = desc.scale}));
+        DUCT_TRY_ASSIGN(auto tab,
+                        DuctTab(context, canvas,
+                                {.id = tabDesc.id,
+                                 .rect = tabRect,
+                                 .label = visibleLabel,
+                                 .kind = DuctTabKind::Pane,
+                                 .fontRole = ui_theme::UiFontRole::Body,
+                                 .icon = tabDesc.icon,
+                                 .selected = tabDesc.selected,
+                                 .interactionEnabled =
+                                     desc.interactionEnabled &&
+                                     (!desc.drag.has_value() || desc.drag->sourceIndex != index),
+                                 .ghost = desc.drag.has_value() && desc.drag->sourceIndex == index,
+                                 .scale = desc.scale}));
+        if (desc.input.primaryPointerPressed && tab.interaction.active) {
+            result.pressedTabIndex = index;
+        }
         if (tab.interaction.active) {
             result.heldTabIndex = index;
+        }
+        if (tab.interaction.pressed) {
+            result.releasedTabIndex = index;
         }
         DUCT_TRY(clip.End());
         result.layout.tabs.push_back({.sourceIndex = index, .rect = tabRect});
         tabX = nextTabX + interTabGap;
+    }
+    if (foregroundCanvas.HostFrameSerial() != context.HostFrameSerial() ||
+        foregroundCanvas.Layer() != dgui::DguiCanvasLayer::Foreground) {
+        return Result<DuctPaneTabStripResult>::Err(
+            ErrorCode::InvalidData,
+            "DuctPaneTabStrip requires a foreground canvas from the active DGUI frame",
+            ErrorSubsystem::Editor);
+    }
+
+    ResolveDragLayout(result.layout, desc);
+    if (result.layout.insertionLineRect.has_value()) {
+        DUCT_TRY_ASSIGN(auto accent,
+                        ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
+        DUCT_TRY(canvas.AddRectFilled(result.layout.insertionLineRect->min,
+                                      result.layout.insertionLineRect->max, accent));
+    }
+    if (result.layout.ghostRect.has_value()) {
+        const auto& source = desc.tabs[desc.drag->sourceIndex];
+        const std::string ghostId = std::string(source.id.value) + ".drag-ghost";
+        DUCT_TRY_ASSIGN(auto ghost, DuctTab(context, foregroundCanvas,
+                                            {.id = {.value = ghostId},
+                                             .rect = *result.layout.ghostRect,
+                                             .label = source.label,
+                                             .kind = DuctTabKind::Pane,
+                                             .fontRole = ui_theme::UiFontRole::Body,
+                                             .icon = source.icon,
+                                             .selected = source.selected,
+                                             .interactionEnabled = false,
+                                             .ghost = true,
+                                             .scale = desc.scale}));
+        (void)ghost;
     }
 
     return Result<DuctPaneTabStripResult>::Ok(std::move(result));

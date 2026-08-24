@@ -13,7 +13,6 @@
 #include <gtest/gtest.h>
 
 #include <array>
-#include <chrono>
 #include <concepts>
 #include <memory>
 #include <string>
@@ -238,43 +237,6 @@ struct CompositionState {
     return {.x = rect.x + rect.width * 0.5F, .y = rect.y + rect.height * 0.5F};
 }
 
-[[nodiscard]] auto FindTarget(const EditorWorkspaceSession& session, SceneDockPlacement placement)
-    -> const EditorWorkspaceDockTargetGeometry* {
-    const auto found =
-        std::ranges::find_if(session.InteractionState().targets, [&](const auto& target) {
-            const auto* viewport = std::get_if<SceneDockViewportTarget>(&target.target);
-            return viewport != nullptr && viewport->placement == placement;
-        });
-    return found == session.InteractionState().targets.end() ? nullptr : &*found;
-}
-
-void ActivateViewportDockFeedback(EditorWorkspaceSession& session,
-                                  const EditorWorkspaceGeometry& geometry,
-                                  EditorWorkspaceNodeId sourcePaneGroup) {
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = sourcePaneGroup,
-                                    .baseRevision = session.Revision()})
-                    .IsOk());
-    const auto point = RectCenter(geometry.scopes.viewport);
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = point,
-                                     .observedAt = startedAt,
-                                     .acceptedRevision = session.Revision(),
-                                     .geometryGeneration = 1U},
-                                    geometry)
-                    .IsOk());
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = point,
-                                     .observedAt = startedAt + std::chrono::milliseconds(50),
-                                     .acceptedRevision = session.Revision(),
-                                     .geometryGeneration = 1U},
-                                    geometry)
-                    .IsOk());
-    ASSERT_TRUE(session.DockFeedback().ActiveScope().has_value());
-}
-
 [[nodiscard]] auto DrawComposition(EditorWorkspaceSession& session,
                                    const FrozenEditorPaneRegistry& registry,
                                    const EditorWorkspaceGeometry& geometry,
@@ -289,8 +251,8 @@ void ActivateViewportDockFeedback(EditorWorkspaceSession& session,
         .paneRegistry = registry,
         .acceptedState = session.AcceptedState(),
         .geometry = geometry,
-        .dockFeedback = session.DockFeedback(),
         .frame = frame,
+        .feedback = session.Feedback(),
         .revision = session.Revision(),
         .geometryGeneration = 1U,
         .uiScale = 1.0F,
@@ -320,8 +282,8 @@ void ActivateViewportDockFeedback(EditorWorkspaceSession& session,
                                           .paneRegistry = registry,
                                           .acceptedState = session.AcceptedState(),
                                           .geometry = geometry,
-                                          .dockFeedback = session.DockFeedback(),
                                           .frame = frame,
+                                          .feedback = session.Feedback(),
                                           .revision = session.Revision(),
                                           .geometryGeneration = 1U,
                                           .uiScale = 1.0F,
@@ -345,11 +307,8 @@ static_assert(std::same_as<decltype(EditorWorkspaceFrameDesc::acceptedState),
                            const EditorWorkspaceAcceptedState&>);
 static_assert(
     std::same_as<decltype(EditorWorkspaceFrameDesc::geometry), const EditorWorkspaceGeometry&>);
-static_assert(std::same_as<decltype(EditorWorkspaceFrameDesc::dockFeedback),
-                           EditorWorkspaceDockFeedbackView>);
-static_assert(std::same_as<decltype(EditorWorkspaceFrameDesc::observedAt),
-                           std::chrono::steady_clock::time_point>);
-
+static_assert(
+    std::same_as<decltype(EditorWorkspaceFrameDesc::feedback), EditorWorkspaceFeedbackView>);
 TEST(EditorWorkspaceCompositionContract, PaneProviderReceivesProductContentGeometry) {
     EXPECT_TRUE((std::is_aggregate_v<EditorPaneDrawContext>));
 }
@@ -360,10 +319,10 @@ TEST(EditorWorkspaceCompositionContract, FrameInputKeepsProductStateReadOnly) {
 
 TEST(EditorWorkspaceCompositionContract, FrameResultCarriesTypedWorkspaceIntents) {
     EditorWorkspaceFrameResult result;
-    result.intents.emplace_back(EditorCancelPaneDockIntent{});
+    result.intents.emplace_back(EditorCancelPaneTabGestureIntent{});
 
     ASSERT_EQ(result.intents.size(), 1U);
-    EXPECT_NE(std::get_if<EditorCancelPaneDockIntent>(&result.intents.front()), nullptr);
+    EXPECT_NE(std::get_if<EditorCancelPaneTabGestureIntent>(&result.intents.front()), nullptr);
 }
 
 TEST(EditorWorkspaceComposition, DrawsOnlyTheActivePaneWithGeometryOwnedContentRect) {
@@ -395,7 +354,7 @@ TEST(EditorWorkspaceComposition, DrawsOnlyTheActivePaneWithGeometryOwnedContentR
                     groupRect.y + groupRect.height);
 }
 
-TEST(EditorWorkspaceComposition, PressingAnInactivePaneTabRequestsActivation) {
+TEST(EditorWorkspaceComposition, PressingAnInactivePaneTabDefersActivationUntilRelease) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
     CompositionUiFixture ui;
     dgui::DguiRuntime runtime;
@@ -418,13 +377,15 @@ TEST(EditorWorkspaceComposition, PressingAnInactivePaneTabRequestsActivation) {
     auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
-    ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
-    const auto* activation =
-        std::get_if<EditorActivatePaneTabIntent>(&composed.Unwrap().intents.front());
-    ASSERT_NE(activation, nullptr);
-    EXPECT_EQ(activation->paneGroup, state.paneGroup);
-    EXPECT_EQ(activation->pane, PaneKey("scene.inspector"));
-    EXPECT_EQ(activation->baseRevision, session.Revision());
+    ASSERT_EQ(composed.Unwrap().intents.size(), 2U);
+    const auto* press = std::get_if<EditorPressPaneTabIntent>(&composed.Unwrap().intents.front());
+    ASSERT_NE(press, nullptr);
+    EXPECT_EQ(press->sourcePaneGroup, state.paneGroup);
+    EXPECT_EQ(press->pane, PaneKey("scene.inspector"));
+    EXPECT_EQ(press->baseRevision, session.Revision());
+    const auto* move = std::get_if<EditorMovePaneTabIntent>(&composed.Unwrap().intents.back());
+    ASSERT_NE(move, nullptr);
+    EXPECT_EQ(move->acceptedRevision, session.Revision());
 }
 
 TEST(EditorWorkspaceComposition, AdjacentPaneTabsKeepAVisibleGap) {
@@ -482,7 +443,7 @@ TEST(EditorWorkspaceComposition, SinglePaneTabLeavesTheRemainingStripAvailable) 
     EXPECT_TRUE(composed.Unwrap().intents.empty());
 }
 
-TEST(EditorWorkspaceComposition, UnavailablePaneTabStillRequestsActivation) {
+TEST(EditorWorkspaceComposition, UnavailablePaneTabStillBeginsTheSameGesture) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
     CompositionUiFixture ui;
     dgui::DguiRuntime runtime;
@@ -510,11 +471,10 @@ TEST(EditorWorkspaceComposition, UnavailablePaneTabStillRequestsActivation) {
     auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
-    ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
-    const auto* activation =
-        std::get_if<EditorActivatePaneTabIntent>(&composed.Unwrap().intents.front());
-    ASSERT_NE(activation, nullptr);
-    EXPECT_EQ(activation->pane, PaneKey("scene.inspector"));
+    ASSERT_EQ(composed.Unwrap().intents.size(), 2U);
+    const auto* press = std::get_if<EditorPressPaneTabIntent>(&composed.Unwrap().intents.front());
+    ASSERT_NE(press, nullptr);
+    EXPECT_EQ(press->pane, PaneKey("scene.inspector"));
 }
 
 TEST(EditorWorkspaceComposition, ActiveUnavailablePaneKeepsItsContentProviderIdle) {
@@ -668,7 +628,7 @@ TEST(EditorWorkspaceComposition, DrawsTheSolvedDockedToolStationRectangle) {
     EXPECT_FLOAT_EQ(quad->bottomRight.y, station.y + station.height);
 }
 
-TEST(EditorWorkspaceComposition, PressingTheActivePaneTabBeginsAndUpdatesTypedDocking) {
+TEST(EditorWorkspaceComposition, PressingAnyPaneTabBeginsAThresholdedGesture) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
     CompositionUiFixture ui;
     dgui::DguiRuntime runtime;
@@ -684,7 +644,7 @@ TEST(EditorWorkspaceComposition, PressingTheActivePaneTabBeginsAndUpdatesTypedDo
         auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
         ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
     }
-    dgui::test::QueueMousePosition(groupRect.x + 32.0F, groupRect.y + 12.0F);
+    dgui::test::QueueMousePosition(groupRect.x + 112.0F, groupRect.y + 12.0F);
     dgui::test::QueuePrimaryMouseButton(true);
     dgui::test::ImGuiWindowScope window("workspace pane dock begin", 1100.0F, 760.0F);
 
@@ -692,18 +652,18 @@ TEST(EditorWorkspaceComposition, PressingTheActivePaneTabBeginsAndUpdatesTypedDo
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     ASSERT_EQ(composed.Unwrap().intents.size(), 2U);
-    const auto* begin = std::get_if<EditorBeginPaneDockIntent>(&composed.Unwrap().intents.front());
-    ASSERT_NE(begin, nullptr);
-    EXPECT_EQ(begin->pane, PaneKey("scene.hierarchy"));
-    EXPECT_EQ(begin->sourcePaneGroup, state.paneGroup);
-    EXPECT_EQ(begin->baseRevision, session.Revision());
-    const auto* update = std::get_if<EditorUpdatePaneDockIntent>(&composed.Unwrap().intents.back());
-    ASSERT_NE(update, nullptr);
-    EXPECT_EQ(update->acceptedRevision, session.Revision());
-    EXPECT_EQ(update->geometryGeneration, 1U);
+    const auto* press = std::get_if<EditorPressPaneTabIntent>(&composed.Unwrap().intents.front());
+    ASSERT_NE(press, nullptr);
+    EXPECT_EQ(press->pane, PaneKey("scene.inspector"));
+    EXPECT_EQ(press->sourcePaneGroup, state.paneGroup);
+    EXPECT_EQ(press->baseRevision, session.Revision());
+    EXPECT_FLOAT_EQ(press->dragThreshold, 6.0F);
+    const auto* move = std::get_if<EditorMovePaneTabIntent>(&composed.Unwrap().intents.back());
+    ASSERT_NE(move, nullptr);
+    EXPECT_EQ(move->acceptedRevision, session.Revision());
 }
 
-TEST(EditorWorkspaceComposition, ActivePaneDockEmitsUpdateWithoutOwningDragState) {
+TEST(EditorWorkspaceComposition, DraggingPaneTabPublishesMoveBeforeRelease) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
     CompositionUiFixture ui;
     dgui::DguiRuntime runtime;
@@ -713,108 +673,40 @@ TEST(EditorWorkspaceComposition, ActivePaneDockEmitsUpdateWithoutOwningDragState
         std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
             .Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    const auto groupRect = FindNodeRect(geometry, state.paneGroup);
     ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = state.paneGroup,
-                                    .baseRevision = 0U})
+                    .PressPaneTab({.pane = PaneKey("scene.inspector"),
+                                   .sourcePaneGroup = state.paneGroup,
+                                   .pointer = {.x = groupRect.x + 90.0F, .y = groupRect.y + 10.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
                     .IsOk());
-    dgui::test::QueueMousePosition(300.0F, 300.0F);
-    dgui::test::QueuePrimaryMouseButton(true);
-    dgui::test::ImGuiWindowScope window("workspace pane dock update", 1100.0F, 760.0F);
-
-    auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
-
-    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
-    ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
-    EXPECT_NE(std::get_if<EditorUpdatePaneDockIntent>(&composed.Unwrap().intents.front()), nullptr);
-}
-
-TEST(EditorWorkspaceComposition, DockTargetSemanticHitAreaUsesGeometryHitRect) {
-    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    dgui::test::ImGuiWindowScope window("workspace dock targets", 1100.0F, 760.0F);
-    CompositionUiFixture ui;
-    dgui::DguiRuntime runtime;
-    auto registry = MakeRegistry();
-    auto state = MakeAcceptedState();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
-            .Unwrap();
-    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
-    ActivateViewportDockFeedback(session, geometry, state.paneGroup);
-    const auto* target = FindTarget(session, SceneDockPlacement::Left);
-    ASSERT_NE(target, nullptr);
-    auto frame = std::move(dgui::test::BeginFrame(runtime, ui.ui)).Unwrap();
-    ASSERT_TRUE(frame.ObserveSemanticTarget("editor.workspace.dock_target.viewport.left").IsOk());
-
-    auto composed = ComposeEditorWorkspaceFrame({
-        .paneRegistry = registry.registry,
-        .acceptedState = session.AcceptedState(),
-        .geometry = geometry,
-        .dockFeedback = session.DockFeedback(),
-        .frame = frame,
-        .geometryGeneration = 1U,
-    });
-    auto observed = frame.ObservedSemanticTarget();
-    auto ended = frame.End();
-
-    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
-    ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    ASSERT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    EXPECT_FLOAT_EQ(observed.Unwrap().logicalRect.min.x, target->hitRect.x);
-    EXPECT_FLOAT_EQ(observed.Unwrap().logicalRect.min.y, target->hitRect.y);
-    EXPECT_FLOAT_EQ(observed.Unwrap().logicalRect.max.x, target->hitRect.x + target->hitRect.width);
-    EXPECT_FLOAT_EQ(observed.Unwrap().logicalRect.max.y,
-                    target->hitRect.y + target->hitRect.height);
-    EXPECT_FLOAT_EQ(target->visibleRect.width, 32.0F);
-    EXPECT_FLOAT_EQ(target->visibleRect.height, 32.0F);
-    EXPECT_FLOAT_EQ(target->hitRect.width, 40.0F);
-    EXPECT_FLOAT_EQ(target->hitRect.height, 40.0F);
-}
-
-TEST(EditorWorkspaceComposition, ReleasingVisiblePreparedTargetEmitsCommit) {
-    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
-    dgui::DguiRuntime runtime;
-    auto registry = MakeRegistry();
-    auto state = MakeAcceptedState();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
-            .Unwrap();
-    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
-    ActivateViewportDockFeedback(session, geometry, state.paneGroup);
-    const auto* target = FindTarget(session, SceneDockPlacement::Left);
-    ASSERT_NE(target, nullptr);
-    const auto pointer = RectCenter(target->hitRect);
     ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = pointer,
-                                     .observedAt = std::chrono::steady_clock::time_point{} +
-                                                   std::chrono::milliseconds(51),
-                                     .acceptedRevision = 0U,
-                                     .geometryGeneration = 1U},
-                                    geometry)
+                    .MovePaneTab({.pointer = {.x = groupRect.x + 10.0F, .y = groupRect.y + 10.0F},
+                                  .destinationIndex = 0U,
+                                  .acceptedRevision = 0U})
                     .IsOk());
-    ASSERT_TRUE(session.DockFeedback().PreviewRect().has_value());
-    dgui::test::QueueMousePosition(pointer.x, pointer.y);
+
+    dgui::test::QueueMousePosition(groupRect.x + 10.0F, groupRect.y + 10.0F);
     dgui::test::QueuePrimaryMouseButton(true);
     {
-        dgui::test::ImGuiWindowScope window("workspace dock commit", 1100.0F, 760.0F);
+        dgui::test::ImGuiWindowScope window("workspace pane tab drag", 1100.0F, 760.0F);
+        auto held = DrawComposition(session, registry.registry, geometry, runtime, ui);
+        ASSERT_TRUE(held.IsOk()) << held.GetError().Message();
     }
-    dgui::test::QueueMousePosition(pointer.x, pointer.y);
+    dgui::test::QueueMousePosition(groupRect.x + 10.0F, groupRect.y + 10.0F);
     dgui::test::QueuePrimaryMouseButton(false);
-    dgui::test::ImGuiWindowScope window("workspace dock commit", 1100.0F, 760.0F);
+    dgui::test::ImGuiWindowScope window("workspace pane tab drag", 1100.0F, 760.0F);
 
-    auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
+    auto released = DrawComposition(session, registry.registry, geometry, runtime, ui);
 
-    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
-    ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
-    const auto* commit =
-        std::get_if<EditorCommitPaneDockIntent>(&composed.Unwrap().intents.front());
-    ASSERT_NE(commit, nullptr);
-    EXPECT_EQ(commit->baseRevision, 0U);
-    EXPECT_EQ(commit->geometryGeneration, 1U);
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+    ASSERT_EQ(released.Unwrap().intents.size(), 2U);
+    EXPECT_NE(std::get_if<EditorMovePaneTabIntent>(&released.Unwrap().intents.front()), nullptr);
+    EXPECT_NE(std::get_if<EditorReleasePaneTabIntent>(&released.Unwrap().intents.back()), nullptr);
 }
 
-TEST(EditorWorkspaceComposition, ReleasingOutsidePreparedTargetEmitsCancel) {
+TEST(EditorWorkspaceComposition, EscapeCancelsPaneTabGestureWithoutPublishingMovement) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
     CompositionUiFixture ui;
     dgui::DguiRuntime runtime;
@@ -824,33 +716,22 @@ TEST(EditorWorkspaceComposition, ReleasingOutsidePreparedTargetEmitsCancel) {
         std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
             .Unwrap();
     const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
-    ActivateViewportDockFeedback(session, geometry, state.paneGroup);
-    const auto* target = FindTarget(session, SceneDockPlacement::Left);
-    ASSERT_NE(target, nullptr);
-    const auto preparedPointer = RectCenter(target->hitRect);
     ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = preparedPointer,
-                                     .observedAt = std::chrono::steady_clock::time_point{} +
-                                                   std::chrono::milliseconds(51),
-                                     .acceptedRevision = 0U,
-                                     .geometryGeneration = 1U},
-                                    geometry)
+                    .PressPaneTab({.pane = PaneKey("scene.hierarchy"),
+                                   .sourcePaneGroup = state.paneGroup,
+                                   .pointer = {.x = 10.0F, .y = 10.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
                     .IsOk());
-    constexpr dgui::DguiVec2 kOutsidePointer{.x = 1080.0F, .y = 740.0F};
-    dgui::test::QueueMousePosition(preparedPointer.x, preparedPointer.y);
-    dgui::test::QueuePrimaryMouseButton(true);
-    {
-        dgui::test::ImGuiWindowScope window("workspace dock cancel", 1100.0F, 760.0F);
-    }
-    dgui::test::QueueMousePosition(kOutsidePointer.x, kOutsidePointer.y);
-    dgui::test::QueuePrimaryMouseButton(false);
-    dgui::test::ImGuiWindowScope window("workspace dock cancel", 1100.0F, 760.0F);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    dgui::test::ImGuiWindowScope window("workspace pane tab cancel", 1100.0F, 760.0F);
 
     auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
-    EXPECT_NE(std::get_if<EditorCancelPaneDockIntent>(&composed.Unwrap().intents.front()), nullptr);
+    EXPECT_NE(std::get_if<EditorCancelPaneTabGestureIntent>(&composed.Unwrap().intents.front()),
+              nullptr);
 }
 
 } // namespace

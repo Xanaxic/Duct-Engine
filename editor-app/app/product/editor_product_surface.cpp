@@ -54,7 +54,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1210,9 +1209,8 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             ComposeEditorWorkspaceFrame({.paneRegistry = *impl_->paneRegistry,
                                          .acceptedState = accepted,
                                          .geometry = next.workspaceGeometry.geometry,
-                                         .dockFeedback = impl_->workspaceSession->DockFeedback(),
                                          .frame = *desc.dguiFrame,
-                                         .observedAt = std::chrono::steady_clock::now(),
+                                         .feedback = impl_->workspaceSession->Feedback(),
                                          .revision = impl_->workspaceSession->Revision(),
                                          .geometryGeneration = next.workspaceGeometry.generation,
                                          .sizeTier = next.workspaceGeometry.sizeTier,
@@ -1377,15 +1375,14 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         } else if (const auto* resize = std::get_if<EditorResizeWorkspaceSplitIntent>(&intent)) {
             DUCT_TRY(
                 impl_->workspaceSession->ResizeSplit(*resize, pending.workspaceGeometry.geometry));
-        } else if (const auto* begin = std::get_if<EditorBeginPaneDockIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->BeginPaneDock(*begin));
-        } else if (const auto* update = std::get_if<EditorUpdatePaneDockIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->UpdatePaneDock(*update,
-                                                             pending.workspaceGeometry.geometry));
-        } else if (const auto* commit = std::get_if<EditorCommitPaneDockIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->CommitPaneDock(*commit));
-        } else if (std::holds_alternative<EditorCancelPaneDockIntent>(intent)) {
-            impl_->workspaceSession->CancelPaneDock();
+        } else if (const auto* press = std::get_if<EditorPressPaneTabIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->PressPaneTab(*press));
+        } else if (const auto* move = std::get_if<EditorMovePaneTabIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->MovePaneTab(*move));
+        } else if (const auto* release = std::get_if<EditorReleasePaneTabIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->ReleasePaneTab(*release));
+        } else if (std::holds_alternative<EditorCancelPaneTabGestureIntent>(intent)) {
+            impl_->workspaceSession->CancelPaneTabGesture();
         }
     }
 

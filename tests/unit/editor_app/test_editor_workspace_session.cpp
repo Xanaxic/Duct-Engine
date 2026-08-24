@@ -7,7 +7,6 @@
 #include <gtest/gtest.h>
 
 #include <array>
-#include <chrono>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -17,7 +16,6 @@ namespace {
 
 using duct::Result;
 using namespace duct::editor;
-using namespace std::chrono_literals;
 
 class SessionPaneProvider final : public IEditorPaneProvider {
   public:
@@ -145,44 +143,6 @@ struct SessionFixtureState {
             },
     });
     return {.accepted = std::move(accepted), .viewport = viewport, .sourceGroup = sourceGroup};
-}
-
-[[nodiscard]] auto MakeTabTransferAcceptedState() -> SessionFixtureState {
-    EditorWorkspaceNodeArena nodes;
-    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
-    const auto hierarchy = PaneKey("scene.hierarchy");
-    const auto inspector = PaneKey("scene.inspector");
-    const auto sourceGroup =
-        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {hierarchy}, .activePane = hierarchy});
-    const auto targetGroup =
-        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {inspector}, .activePane = inspector});
-    const auto content = AddNode(nodes, EditorWorkspaceBinarySplit{
-                                            .axis = EditorWorkspaceSplitAxis::LeftRight,
-                                            .first = viewport,
-                                            .second = sourceGroup,
-                                            .ratio = 0.72F,
-                                        });
-    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
-                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
-                                         .first = content,
-                                         .second = targetGroup,
-                                         .ratio = 0.78F,
-                                     });
-    return {
-        .accepted =
-            {
-                .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
-                .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = viewport},
-                .toolStation =
-                    {
-                        .placement = EditorWorkspaceDockedToolStationPlacement{},
-                        .visible = false,
-                    },
-            },
-        .viewport = viewport,
-        .sourceGroup = sourceGroup,
-        .targetGroup = targetGroup,
-    };
 }
 
 [[nodiscard]] auto MakeMultiTabAcceptedState() -> SessionFixtureState {
@@ -364,47 +324,6 @@ struct SessionFixtureState {
     return std::move(solved).Unwrap();
 }
 
-[[nodiscard]] auto RectCenter(const EditorWorkspaceLogicalRect& rect)
-    -> EditorWorkspaceLogicalPoint {
-    return {.x = rect.x + rect.width * 0.5F, .y = rect.y + rect.height * 0.5F};
-}
-
-[[nodiscard]] auto FindTarget(const EditorWorkspaceInteractionState& interaction,
-                              SceneDockPlacement placement)
-    -> const EditorWorkspaceDockTargetGeometry* {
-    for (const auto& target : interaction.targets) {
-        const auto* viewport = std::get_if<SceneDockViewportTarget>(&target.target);
-        if (viewport != nullptr && viewport->placement == placement) {
-            return &target;
-        }
-    }
-    return nullptr;
-}
-
-[[nodiscard]] auto FindPaneTarget(const EditorWorkspaceInteractionState& interaction,
-                                  EditorWorkspaceNodeId paneGroup, SceneDockPlacement placement)
-    -> const EditorWorkspaceDockTargetGeometry* {
-    for (const auto& target : interaction.targets) {
-        const auto* pane = std::get_if<SceneDockPaneLeafTarget>(&target.target);
-        if (pane != nullptr && pane->paneGroup == paneGroup && pane->placement == placement) {
-            return &target;
-        }
-    }
-    return nullptr;
-}
-
-[[nodiscard]] auto FindWorkspaceTarget(const EditorWorkspaceInteractionState& interaction,
-                                       SceneDockPlacement placement)
-    -> const EditorWorkspaceDockTargetGeometry* {
-    for (const auto& target : interaction.targets) {
-        const auto* workspace = std::get_if<SceneDockWorkspaceTarget>(&target.target);
-        if (workspace != nullptr && workspace->placement == placement) {
-            return &target;
-        }
-    }
-    return nullptr;
-}
-
 [[nodiscard]] auto FindPaneGroup(const EditorWorkspaceLayout& layout,
                                  const EditorPaneStableKey& pane) -> EditorWorkspaceNodeId {
     for (const auto& node : layout.nodes.Nodes()) {
@@ -428,107 +347,6 @@ struct SessionFixtureState {
     return nullptr;
 }
 
-void ActivateViewportScope(EditorWorkspaceSession& session, const EditorWorkspaceGeometry& geometry,
-                           std::chrono::steady_clock::time_point startedAt) {
-    const auto point = RectCenter(geometry.scopes.viewport);
-    ASSERT_TRUE(
-        session
-            .UpdatePaneDock({.pointer = point, .observedAt = startedAt, .geometryGeneration = 5U},
-                            geometry)
-            .IsOk());
-    ASSERT_TRUE(
-        session
-            .UpdatePaneDock(
-                {.pointer = point, .observedAt = startedAt + 50ms, .geometryGeneration = 5U},
-                geometry)
-            .IsOk());
-}
-
-TEST(EditorWorkspaceSession, RequiresStableScopeBeforePublishingTargets) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    auto sessionResult = EditorWorkspaceSession::Create(std::move(fixture.accepted), registry);
-    ASSERT_TRUE(sessionResult.IsOk()) << sessionResult.GetError().Message();
-    auto session = std::move(sessionResult).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    const auto point = RectCenter(geometry.scopes.viewport);
-    ASSERT_TRUE(
-        session
-            .UpdatePaneDock({.pointer = point, .observedAt = startedAt, .geometryGeneration = 5U},
-                            geometry)
-            .IsOk());
-    EXPECT_FALSE(session.InteractionState().activeScope.has_value());
-    EXPECT_TRUE(session.InteractionState().targets.empty());
-
-    ASSERT_TRUE(
-        session
-            .UpdatePaneDock(
-                {.pointer = point, .observedAt = startedAt + 49ms, .geometryGeneration = 5U},
-                geometry)
-            .IsOk());
-    EXPECT_FALSE(session.InteractionState().activeScope.has_value());
-
-    ASSERT_TRUE(
-        session
-            .UpdatePaneDock(
-                {.pointer = point, .observedAt = startedAt + 50ms, .geometryGeneration = 5U},
-                geometry)
-            .IsOk());
-    ASSERT_TRUE(session.InteractionState().activeScope.has_value());
-    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceViewportDockScope>(
-        *session.InteractionState().activeScope));
-    EXPECT_FALSE(session.InteractionState().targets.empty());
-}
-
-TEST(EditorWorkspaceSession, PublishesOnlyDrawableDockFeedback) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    auto sessionResult = EditorWorkspaceSession::Create(std::move(fixture.accepted), registry);
-    ASSERT_TRUE(sessionResult.IsOk()) << sessionResult.GetError().Message();
-    auto session = std::move(sessionResult).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    ActivateViewportScope(session, geometry, std::chrono::steady_clock::time_point{});
-
-    const auto feedback = session.DockFeedback();
-    ASSERT_TRUE(feedback.ActiveScope().has_value());
-    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceViewportDockScope>(*feedback.ActiveScope()));
-    EXPECT_EQ(feedback.Targets().size(), session.InteractionState().targets.size());
-    EXPECT_FALSE(feedback.HighlightedTarget().has_value());
-    EXPECT_FALSE(feedback.PreviewRect().has_value());
-}
-
-TEST(EditorWorkspaceSession, PublishesPaneDockLifecycleWithoutDuplicatingSessionState) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    auto sessionResult = EditorWorkspaceSession::Create(std::move(fixture.accepted), registry);
-    ASSERT_TRUE(sessionResult.IsOk()) << sessionResult.GetError().Message();
-    auto session = std::move(sessionResult).Unwrap();
-
-    EXPECT_FALSE(session.DockFeedback().IsPaneDockActive());
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    EXPECT_TRUE(session.DockFeedback().IsPaneDockActive());
-
-    session.CancelPaneDock();
-    EXPECT_FALSE(session.DockFeedback().IsPaneDockActive());
-}
-
 TEST(EditorWorkspaceSession, ActivatesPaneTabThroughAtomicCommand) {
     auto registry = FreezeRegistry();
     auto fixture = MakeMultiTabAcceptedState();
@@ -544,6 +362,136 @@ TEST(EditorWorkspaceSession, ActivatesPaneTabThroughAtomicCommand) {
     EXPECT_EQ(group.activePane, PaneKey("scene.inspector"));
     EXPECT_EQ(session.Revision(), 1U);
     EXPECT_TRUE(session.PersistenceDirty());
+}
+
+TEST(EditorWorkspaceSession, ClickGestureActivatesOnlyAfterReleaseBelowDragThreshold) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeMultiTabAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.inspector"),
+                                   .sourcePaneGroup = fixture.sourceGroup,
+                                   .pointer = {.x = 10.0F, .y = 10.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(
+        session.MovePaneTab({.pointer = {.x = 14.0F, .y = 10.0F}, .acceptedRevision = 0U}).IsOk());
+    EXPECT_TRUE(session.Feedback().IsPaneTabPressed());
+    EXPECT_EQ(session.Revision(), 0U);
+
+    ASSERT_TRUE(session.ReleasePaneTab({.releasedOverSourceTab = true, .baseRevision = 0U}).IsOk());
+
+    const auto& group = std::get<EditorWorkspacePaneGroup>(
+        session.AcceptedState().layout.nodes.Nodes()[fixture.sourceGroup.Value() - 1U].content);
+    EXPECT_EQ(group.activePane, PaneKey("scene.inspector"));
+    EXPECT_EQ(session.Revision(), 1U);
+    EXPECT_FALSE(session.Feedback().IsPaneTabGestureActive());
+}
+
+TEST(EditorWorkspaceSession, DragGesturePreparesReorderWithoutMutatingAcceptedState) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeMultiTabAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.inspector"),
+                                   .sourcePaneGroup = fixture.sourceGroup,
+                                   .pointer = {.x = 10.0F, .y = 10.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = {.x = 20.0F, .y = 10.0F},
+                                  .destinationIndex = 0U,
+                                  .acceptedRevision = 0U})
+                    .IsOk());
+
+    ASSERT_TRUE(session.Feedback().IsPaneTabDragging());
+    const auto& before = std::get<EditorWorkspacePaneGroup>(
+        session.AcceptedState().layout.nodes.Nodes()[fixture.sourceGroup.Value() - 1U].content);
+    EXPECT_EQ(before.tabs[0], PaneKey("scene.hierarchy"));
+    EXPECT_EQ(before.tabs[1], PaneKey("scene.inspector"));
+    EXPECT_EQ(session.Revision(), 0U);
+
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 0U}).IsOk());
+
+    const auto& after = std::get<EditorWorkspacePaneGroup>(
+        session.AcceptedState().layout.nodes.Nodes()[fixture.sourceGroup.Value() - 1U].content);
+    EXPECT_EQ(after.tabs[0], PaneKey("scene.inspector"));
+    EXPECT_EQ(after.tabs[1], PaneKey("scene.hierarchy"));
+    EXPECT_EQ(session.Revision(), 1U);
+}
+
+TEST(EditorWorkspaceSession, DragReleaseWithoutInsertionCancelsWithoutMutation) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeMultiTabAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.hierarchy"),
+                                   .sourcePaneGroup = fixture.sourceGroup,
+                                   .pointer = {.x = 10.0F, .y = 10.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(
+        session.MovePaneTab({.pointer = {.x = 20.0F, .y = 10.0F}, .acceptedRevision = 0U}).IsOk());
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 0U}).IsOk());
+
+    const auto& group = std::get<EditorWorkspacePaneGroup>(
+        session.AcceptedState().layout.nodes.Nodes()[fixture.sourceGroup.Value() - 1U].content);
+    EXPECT_EQ(group.tabs[0], PaneKey("scene.hierarchy"));
+    EXPECT_EQ(group.tabs[1], PaneKey("scene.inspector"));
+    EXPECT_EQ(session.Revision(), 0U);
+    EXPECT_FALSE(session.PersistenceDirty());
+}
+
+TEST(EditorWorkspaceSession, SameStripReorderSupportsLastInsertionAndRejectsStaleMovement) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeMultiTabAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.hierarchy"),
+                                   .sourcePaneGroup = fixture.sourceGroup,
+                                   .pointer = {.x = 10.0F, .y = 10.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    auto stale = session.MovePaneTab(
+        {.pointer = {.x = 20.0F, .y = 10.0F}, .destinationIndex = 1U, .acceptedRevision = 1U});
+    EXPECT_TRUE(stale.IsOk());
+    EXPECT_FALSE(session.Feedback().IsPaneTabGestureActive());
+    EXPECT_EQ(session.Revision(), 0U);
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.hierarchy"),
+                                   .sourcePaneGroup = fixture.sourceGroup,
+                                   .pointer = {.x = 10.0F, .y = 10.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = {.x = 20.0F, .y = 10.0F},
+                                  .destinationIndex = 1U,
+                                  .acceptedRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 0U}).IsOk());
+
+    const auto& group = std::get<EditorWorkspacePaneGroup>(
+        session.AcceptedState().layout.nodes.Nodes()[fixture.sourceGroup.Value() - 1U].content);
+    EXPECT_EQ(group.tabs[0], PaneKey("scene.inspector"));
+    EXPECT_EQ(group.tabs[1], PaneKey("scene.hierarchy"));
+    EXPECT_EQ(session.Revision(), 1U);
 }
 
 TEST(EditorWorkspaceSession, ResizesSplitWithinSolvedMinimums) {
@@ -595,341 +543,6 @@ TEST(EditorWorkspaceSession, RejectsStaleSplitResizeAndPreservesAcceptedState) {
     EXPECT_FLOAT_EQ(ratioAfter, ratioBefore);
     EXPECT_EQ(session.Revision(), 0U);
     EXPECT_FALSE(session.PersistenceDirty());
-}
-
-TEST(EditorWorkspaceSession, KeepsActiveScopeInsideLogicalHysteresis) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    ActivateViewportScope(session, geometry, startedAt);
-
-    const EditorWorkspaceLogicalPoint insideHysteresis{
-        .x = geometry.scopes.viewport.x + geometry.scopes.viewport.width * 0.5F,
-        .y = geometry.scopes.viewport.y - 4.0F,
-    };
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = insideHysteresis,
-                                     .observedAt = startedAt + 51ms,
-                                     .geometryGeneration = 5U},
-                                    geometry)
-                    .IsOk());
-    ASSERT_TRUE(session.InteractionState().activeScope.has_value());
-    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceViewportDockScope>(
-        *session.InteractionState().activeScope));
-}
-
-TEST(EditorWorkspaceSession, TestsCurrentTargetsBeforeRecomputingLeafScope) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    const EditorWorkspaceLogicalPoint corridorPoint{
-        .x = geometry.scopeCorridors.workspace.left.x + 2.0F,
-        .y = geometry.scopeCorridors.workspace.left.y +
-             geometry.scopeCorridors.workspace.left.height * 0.5F,
-    };
-    ASSERT_TRUE(
-        session
-            .UpdatePaneDock(
-                {.pointer = corridorPoint, .observedAt = startedAt, .geometryGeneration = 7U},
-                geometry)
-            .IsOk());
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = corridorPoint,
-                                     .observedAt = startedAt + 50ms,
-                                     .geometryGeneration = 7U},
-                                    geometry)
-                    .IsOk());
-    const auto* target = FindWorkspaceTarget(session.InteractionState(), SceneDockPlacement::Left);
-    ASSERT_NE(target, nullptr);
-    const EditorWorkspaceLogicalPoint innerHitPoint{
-        .x = target->hitRect.x + target->hitRect.width - 1.0F,
-        .y = target->hitRect.y + target->hitRect.height * 0.5F,
-    };
-
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = innerHitPoint,
-                                     .observedAt = startedAt + 51ms,
-                                     .geometryGeneration = 7U},
-                                    geometry)
-                    .IsOk());
-
-    ASSERT_TRUE(session.InteractionState().activeScope.has_value());
-    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceRootDockScope>(
-        *session.InteractionState().activeScope));
-    EXPECT_TRUE(session.InteractionState().highlightedTarget.has_value());
-    EXPECT_TRUE(session.InteractionState().previewRect.has_value());
-}
-
-TEST(EditorWorkspaceSession, CommitsTheCandidateUsedForExactPreview) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    ActivateViewportScope(session, geometry, startedAt);
-    const auto* target = FindTarget(session.InteractionState(), SceneDockPlacement::Right);
-    ASSERT_NE(target, nullptr);
-
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = RectCenter(target->hitRect),
-                                     .observedAt = startedAt + 51ms,
-                                     .geometryGeneration = 5U},
-                                    geometry)
-                    .IsOk());
-    ASSERT_TRUE(session.InteractionState().previewRect.has_value());
-    const auto previewRect = *session.InteractionState().previewRect;
-
-    ASSERT_TRUE(session.CommitPaneDock({.baseRevision = 0U, .geometryGeneration = 5U}).IsOk());
-    EXPECT_EQ(session.Revision(), 1U);
-    EXPECT_TRUE(session.PersistenceDirty());
-    EXPECT_FALSE(session.InteractionState().activeScope.has_value());
-
-    auto committedGeometry = SolveGeometry(session, registry);
-    const auto movingGroup =
-        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.hierarchy"));
-    ASSERT_TRUE(movingGroup.IsValid());
-    const auto found = std::ranges::find(committedGeometry.tree.nodes, movingGroup,
-                                         &EditorWorkspaceNodeGeometry::nodeId);
-    ASSERT_NE(found, committedGeometry.tree.nodes.end());
-    EXPECT_EQ(found->rect, previewRect);
-}
-
-TEST(EditorWorkspaceSession, RejectsStaleCommitWithoutChangingAcceptedState) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto acceptedRoot = session.AcceptedState().layout.primaryRoot;
-    const auto acceptedNodeCount = session.AcceptedState().layout.nodes.Nodes().size();
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    ActivateViewportScope(session, geometry, startedAt);
-    const auto* target = FindTarget(session.InteractionState(), SceneDockPlacement::Right);
-    ASSERT_NE(target, nullptr);
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = RectCenter(target->hitRect),
-                                     .observedAt = startedAt + 51ms,
-                                     .geometryGeneration = 5U},
-                                    geometry)
-                    .IsOk());
-    ASSERT_TRUE(session.InteractionState().previewRect.has_value());
-
-    auto committed = session.CommitPaneDock({.baseRevision = 0U, .geometryGeneration = 6U});
-
-    EXPECT_TRUE(committed.IsErr());
-    EXPECT_EQ(session.AcceptedState().layout.primaryRoot, acceptedRoot);
-    EXPECT_EQ(session.AcceptedState().layout.nodes.Nodes().size(), acceptedNodeCount);
-    EXPECT_EQ(session.Revision(), 0U);
-    EXPECT_FALSE(session.PersistenceDirty());
-}
-
-TEST(EditorWorkspaceSession, RejectsGeometryFromAnotherAcceptedRevision) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto acceptedRoot = session.AcceptedState().layout.primaryRoot;
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-
-    auto updated = session.UpdatePaneDock({.pointer = RectCenter(geometry.scopes.viewport),
-                                           .observedAt = std::chrono::steady_clock::time_point{},
-                                           .acceptedRevision = 1U,
-                                           .geometryGeneration = 5U},
-                                          geometry);
-
-    EXPECT_TRUE(updated.IsErr());
-    EXPECT_EQ(session.AcceptedState().layout.primaryRoot, acceptedRoot);
-    EXPECT_EQ(session.Revision(), 0U);
-    EXPECT_FALSE(session.PersistenceDirty());
-    EXPECT_FALSE(session.InteractionState().activeScope.has_value());
-}
-
-TEST(EditorWorkspaceSession, TransfersPaneThroughTypedTabTarget) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeTabTransferAcceptedState();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto targetGeometry = std::ranges::find(geometry.tree.nodes, fixture.targetGroup,
-                                                  &EditorWorkspaceNodeGeometry::nodeId);
-    ASSERT_NE(targetGeometry, geometry.tree.nodes.end());
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    const auto point = RectCenter(targetGeometry->rect);
-    ASSERT_TRUE(
-        session
-            .UpdatePaneDock({.pointer = point, .observedAt = startedAt, .geometryGeneration = 9U},
-                            geometry)
-            .IsOk());
-    ASSERT_TRUE(
-        session
-            .UpdatePaneDock(
-                {.pointer = point, .observedAt = startedAt + 50ms, .geometryGeneration = 9U},
-                geometry)
-            .IsOk());
-    const auto* tabTarget =
-        FindPaneTarget(session.InteractionState(), fixture.targetGroup, SceneDockPlacement::Tab);
-    ASSERT_NE(tabTarget, nullptr);
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = RectCenter(tabTarget->hitRect),
-                                     .observedAt = startedAt + 51ms,
-                                     .geometryGeneration = 9U},
-                                    geometry)
-                    .IsOk());
-    ASSERT_TRUE(session.CommitPaneDock({.baseRevision = 0U, .geometryGeneration = 9U}).IsOk());
-
-    const auto mergedGroup =
-        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.hierarchy"));
-    ASSERT_TRUE(mergedGroup.IsValid());
-    EXPECT_EQ(mergedGroup,
-              FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.inspector")));
-    const auto mergedNode = std::ranges::find(session.AcceptedState().layout.nodes.Nodes(),
-                                              mergedGroup, &EditorWorkspaceNode::id);
-    ASSERT_NE(mergedNode, session.AcceptedState().layout.nodes.Nodes().end());
-    EXPECT_EQ(std::get<EditorWorkspacePaneGroup>(mergedNode->content).tabs.size(), 2U);
-}
-
-TEST(EditorWorkspaceSession, ClearsPreparedFeedbackWhenCandidateScopeChanges) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    ActivateViewportScope(session, geometry, startedAt);
-    const auto* target = FindTarget(session.InteractionState(), SceneDockPlacement::Right);
-    ASSERT_NE(target, nullptr);
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = RectCenter(target->hitRect),
-                                     .observedAt = startedAt + 51ms,
-                                     .geometryGeneration = 5U},
-                                    geometry)
-                    .IsOk());
-    ASSERT_TRUE(session.InteractionState().previewRect.has_value());
-
-    const auto sourceGeometry = std::ranges::find(geometry.tree.nodes, fixture.sourceGroup,
-                                                  &EditorWorkspaceNodeGeometry::nodeId);
-    ASSERT_NE(sourceGeometry, geometry.tree.nodes.end());
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = RectCenter(sourceGeometry->rect),
-                                     .observedAt = startedAt + 52ms,
-                                     .geometryGeneration = 5U},
-                                    geometry)
-                    .IsOk());
-
-    EXPECT_FALSE(session.InteractionState().activeScope.has_value());
-    EXPECT_TRUE(session.InteractionState().targets.empty());
-    EXPECT_FALSE(session.InteractionState().highlightedTarget.has_value());
-    EXPECT_FALSE(session.InteractionState().previewRect.has_value());
-}
-
-TEST(EditorWorkspaceSession, RejectsProposalWhenRequiredFloatingRecoveryRootDisappears) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeFloatingRecoveryAcceptedState();
-    ASSERT_TRUE(ValidateEditorWorkspaceAcceptedState(fixture.accepted, registry).IsOk());
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-
-    ActivateViewportScope(session, geometry, startedAt);
-
-    ASSERT_TRUE(session.InteractionState().activeScope.has_value());
-    const auto* target = FindTarget(session.InteractionState(), SceneDockPlacement::Right);
-    ASSERT_NE(target, nullptr);
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = RectCenter(target->hitRect),
-                                     .observedAt = startedAt + 51ms,
-                                     .geometryGeneration = 5U},
-                                    geometry)
-                    .IsOk());
-    EXPECT_FALSE(session.InteractionState().previewRect.has_value());
-    EXPECT_EQ(session.AcceptedState().layout.floatingRoots.size(), 1U);
-    EXPECT_EQ(session.Revision(), 0U);
-    EXPECT_FALSE(session.PersistenceDirty());
-}
-
-TEST(EditorWorkspaceSession, DropsOptionalRecoveryAndRemapsRequiredAnchorsAtomically) {
-    auto registry = FreezeRegistry();
-    auto fixture = MakeAcceptedState();
-    const auto originalViewport = fixture.viewport;
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
-    auto geometry = SolveGeometry(session, registry);
-    const auto startedAt = std::chrono::steady_clock::time_point{};
-    ASSERT_TRUE(session
-                    .BeginPaneDock({.pane = PaneKey("scene.hierarchy"),
-                                    .sourcePaneGroup = fixture.sourceGroup,
-                                    .baseRevision = 0U})
-                    .IsOk());
-    ActivateViewportScope(session, geometry, startedAt);
-    const auto* target = FindTarget(session.InteractionState(), SceneDockPlacement::Right);
-    ASSERT_NE(target, nullptr);
-    ASSERT_TRUE(session
-                    .UpdatePaneDock({.pointer = RectCenter(target->hitRect),
-                                     .observedAt = startedAt + 51ms,
-                                     .geometryGeneration = 5U},
-                                    geometry)
-                    .IsOk());
-    ASSERT_TRUE(session.CommitPaneDock({.baseRevision = 0U, .geometryGeneration = 5U}).IsOk());
-
-    ASSERT_EQ(session.AcceptedState().hidden.panes.size(), 1U);
-    const auto* recovery = std::get_if<EditorWorkspaceDockedPaneRecovery>(
-        &session.AcceptedState().hidden.panes.front().recovery);
-    ASSERT_NE(recovery, nullptr);
-    ASSERT_EQ(recovery->candidates.size(), 1U);
-    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceSplitRecoveryCandidate>(
-        recovery->candidates.front()));
-    EXPECT_NE(session.AcceptedState().anchors.mainWorkAreaRoot,
-              session.AcceptedState().anchors.viewportLeaf);
-    EXPECT_EQ(session.AcceptedState().anchors.viewportLeaf, originalViewport);
-    EXPECT_TRUE(ValidateEditorWorkspaceAcceptedState(session.AcceptedState(), registry).IsOk());
 }
 
 TEST(EditorWorkspaceSession, ClosesDockedPaneIntoOrderedRecoveryAtomically) {

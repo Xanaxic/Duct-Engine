@@ -4,37 +4,12 @@
 #include "editor_workspace_geometry.h"
 #include "editor_workspace_state.h"
 
-#include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <variant>
 
 namespace duct::editor {
-
-struct EditorWorkspacePaneLeafDockScope {
-    EditorWorkspaceNodeId paneGroup;
-
-    friend auto operator==(const EditorWorkspacePaneLeafDockScope&,
-                           const EditorWorkspacePaneLeafDockScope&) -> bool = default;
-};
-
-struct EditorWorkspaceViewportDockScope {
-    friend auto operator==(const EditorWorkspaceViewportDockScope&,
-                           const EditorWorkspaceViewportDockScope&) -> bool = default;
-};
-
-struct EditorWorkspaceMainWorkAreaDockScope {
-    friend auto operator==(const EditorWorkspaceMainWorkAreaDockScope&,
-                           const EditorWorkspaceMainWorkAreaDockScope&) -> bool = default;
-};
-
-struct EditorWorkspaceRootDockScope {
-    friend auto operator==(const EditorWorkspaceRootDockScope&, const EditorWorkspaceRootDockScope&)
-        -> bool = default;
-};
-
-using EditorWorkspaceDockScope =
-    std::variant<EditorWorkspacePaneLeafDockScope, EditorWorkspaceViewportDockScope,
-                 EditorWorkspaceMainWorkAreaDockScope, EditorWorkspaceRootDockScope>;
 
 struct EditorActivatePaneTabIntent {
     EditorWorkspaceNodeId paneGroup;
@@ -70,31 +45,31 @@ struct EditorResizeWorkspaceSplitIntent {
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };
 
-struct EditorBeginPaneDockIntent {
+struct EditorPressPaneTabIntent {
     EditorPaneStableKey pane;
     EditorWorkspaceNodeId sourcePaneGroup;
-    std::uint64_t baseRevision = 0;
-};
-
-struct EditorUpdatePaneDockIntent {
     EditorWorkspaceLogicalPoint pointer;
-    std::chrono::steady_clock::time_point observedAt;
-    std::uint64_t acceptedRevision = 0;
-    std::uint64_t geometryGeneration = 0;
-    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
-};
-
-struct EditorCommitPaneDockIntent {
+    float dragThreshold = 0.0F;
     std::uint64_t baseRevision = 0;
-    std::uint64_t geometryGeneration = 0;
 };
 
-struct EditorCancelPaneDockIntent {};
+struct EditorMovePaneTabIntent {
+    EditorWorkspaceLogicalPoint pointer;
+    std::optional<std::size_t> destinationIndex;
+    std::uint64_t acceptedRevision = 0;
+};
+
+struct EditorReleasePaneTabIntent {
+    bool releasedOverSourceTab = false;
+    std::uint64_t baseRevision = 0;
+};
+
+struct EditorCancelPaneTabGestureIntent {};
 
 using EditorWorkspaceIntent =
     std::variant<EditorActivatePaneTabIntent, EditorClosePaneIntent, EditorShowPaneIntent,
                  EditorResetWorkspaceIntent, EditorResizeWorkspaceSplitIntent,
-                 EditorBeginPaneDockIntent, EditorUpdatePaneDockIntent, EditorCommitPaneDockIntent,
-                 EditorCancelPaneDockIntent>;
+                 EditorPressPaneTabIntent, EditorMovePaneTabIntent, EditorReleasePaneTabIntent,
+                 EditorCancelPaneTabGestureIntent>;
 
 } // namespace duct::editor

@@ -5,25 +5,14 @@
 #include "editor_workspace_geometry.h"
 #include "editor_workspace_intent.h"
 
-#include <chrono>
 #include <cstdint>
 #include <optional>
-#include <vector>
 
 namespace duct::editor {
 
 class FrozenEditorPaneRegistry;
 struct SceneWorkspacePaneKeys;
 struct EditorSceneWorkspaceLayoutMetrics;
-
-struct EditorWorkspaceInteractionState {
-    std::optional<EditorWorkspaceDockScope> candidateScope;
-    std::optional<EditorWorkspaceDockScope> activeScope;
-    std::optional<std::chrono::steady_clock::time_point> candidateSince;
-    std::vector<EditorWorkspaceDockTargetGeometry> targets;
-    std::optional<SceneDockTarget> highlightedTarget;
-    std::optional<EditorWorkspaceLogicalRect> previewRect;
-};
 
 struct EditorWorkspacePersistenceSnapshot {
     EditorWorkspaceAcceptedState acceptedState;
@@ -44,13 +33,8 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto AcceptedState() const noexcept -> const EditorWorkspaceAcceptedState& {
         return accepted_;
     }
-    [[nodiscard]] auto InteractionState() const noexcept -> const EditorWorkspaceInteractionState& {
-        return interaction_;
-    }
-    [[nodiscard]] auto DockFeedback() const noexcept -> EditorWorkspaceDockFeedbackView {
-        return EditorWorkspaceDockFeedbackView(
-            pendingPaneDock_.has_value(), interaction_.activeScope, interaction_.targets,
-            interaction_.highlightedTarget, interaction_.previewRect);
+    [[nodiscard]] auto Feedback() const noexcept -> EditorWorkspaceFeedbackView {
+        return EditorWorkspaceFeedbackView(paneTabGestureFeedback_);
     }
     [[nodiscard]] auto Revision() const noexcept -> std::uint64_t { return revision_; }
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool { return persistenceDirty_; }
@@ -68,46 +52,37 @@ class EditorWorkspaceSession final {
         -> Result<void>;
     [[nodiscard]] auto ResizeSplit(const EditorResizeWorkspaceSplitIntent& intent,
                                    const EditorWorkspaceGeometry& geometry) -> Result<void>;
-    [[nodiscard]] auto BeginPaneDock(const EditorBeginPaneDockIntent& intent) -> Result<void>;
-    [[nodiscard]] auto UpdatePaneDock(const EditorUpdatePaneDockIntent& intent,
-                                      const EditorWorkspaceGeometry& geometry) -> Result<void>;
-    [[nodiscard]] auto CommitPaneDock(const EditorCommitPaneDockIntent& intent) -> Result<void>;
-    void CancelPaneDock() noexcept;
+    [[nodiscard]] auto PressPaneTab(const EditorPressPaneTabIntent& intent) -> Result<void>;
+    [[nodiscard]] auto MovePaneTab(const EditorMovePaneTabIntent& intent) -> Result<void>;
+    [[nodiscard]] auto ReleasePaneTab(const EditorReleasePaneTabIntent& intent) -> Result<void>;
+    void CancelPaneTabGesture() noexcept;
 
     [[nodiscard]] auto CreatePersistenceSnapshot() const -> EditorWorkspacePersistenceSnapshot;
     [[nodiscard]] auto AcknowledgePersistenceWrite(std::uint64_t persistedRevision) -> Result<void>;
 
   private:
-    struct PendingPaneDock {
-        EditorPaneStableKey pane;
-        EditorWorkspaceNodeId sourcePaneGroup;
+    struct PaneTabGesture {
+        EditorWorkspaceLogicalPoint pressPointer;
+        float dragThreshold = 0.0F;
         std::uint64_t baseRevision = 0;
     };
 
-    struct PreparedPaneDock {
+    struct PreparedPaneTabReorder {
         EditorWorkspaceAcceptedState candidate;
-        EditorWorkspaceLogicalRect exactPreviewRect;
+        std::size_t destinationIndex = 0;
         std::uint64_t baseRevision = 0;
-        std::uint64_t geometryGeneration = 0;
     };
 
     EditorWorkspaceSession(EditorWorkspaceAcceptedState accepted,
                            const FrozenEditorPaneRegistry& paneRegistry);
 
-    [[nodiscard]] auto RefreshDockFeedback(const EditorUpdatePaneDockIntent& intent,
-                                           const EditorWorkspaceGeometry& geometry) -> Result<void>;
-    [[nodiscard]] auto
-    PreparePaneDock(const SceneDockTarget& target, const EditorWorkspaceGeometry& geometry,
-                    EditorWorkspaceSizeTier sizeTier, std::uint64_t geometryGeneration) const
-        -> Result<PreparedPaneDock>;
     [[nodiscard]] auto AcceptCandidate(EditorWorkspaceAcceptedState candidate) -> Result<void>;
-    void ClearDockFeedback() noexcept;
 
     const FrozenEditorPaneRegistry* paneRegistry_ = nullptr;
     EditorWorkspaceAcceptedState accepted_;
-    EditorWorkspaceInteractionState interaction_;
-    std::optional<PendingPaneDock> pendingPaneDock_;
-    std::optional<PreparedPaneDock> preparedPaneDock_;
+    std::optional<EditorPaneTabGestureFeedback> paneTabGestureFeedback_;
+    std::optional<PaneTabGesture> paneTabGesture_;
+    std::optional<PreparedPaneTabReorder> preparedPaneTabReorder_;
     std::uint64_t revision_ = 0;
     bool persistenceDirty_ = false;
 };
