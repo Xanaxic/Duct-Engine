@@ -77,7 +77,7 @@ PreparedProposal 和 Commit 的编排权全部属于 Session；任何单项 oper
 - `editor_pane_registry.*`
 - `editor_pane_identity.*`
 - `editor_pane_provider.h`
-- `editor_scene_pane_providers.*` 和 Pane context
+- `editor_pane_context.h`
 - Pane surface、projector、theme
 
 Registry 清理目标：Descriptor 只剩 StableKey、显示信息、category、capabilities、size contract 和
@@ -92,6 +92,7 @@ Provider；删除 Region、Workspace、DefaultPlacement、DGUI identity、Instan
 - `editor_workspace_session.*`
 - `editor_workspace_intent.h`
 - `editor_scene_pane_keys.h`
+- `editor_scene_pane_providers.*`
 - `editor_scene_workspace_state.h`
 - `editor_scene_workspace_layout_defaults.*`
 - `editor_workspace_persistence.*`
@@ -162,7 +163,7 @@ Registry contract 完成；built-in 启动注册、恰好 Freeze 一次、Workbe
    source `NodeId` -> normalized `NodeId` remap。被删除且无保留代表的 source node 必须明确不可解析。
 6. remap 只表达 Layout Core 的结构身份变化；Scene anchors 与 RecoveryAnchor 的原子迁移属于 Session。
 7. 一次 Dock 只创建一个 BinarySplit；拒绝 N 叉模型和自嵌套。
-8. Hide/Show 的产品语义、隐藏状态和恢复链不属于 Layout Core；本阶段只提供后续事务所需的通用结构能力。
+8. Close/Show 的产品语义、隐藏状态和恢复链不属于 Layout Core；本阶段只提供后续事务所需的通用结构能力。
 
 Gate：pure unit tests 覆盖合法树、每条非法状态、移动不复制、空组折叠、同轴规范化、Normalize 幂等、
 remap 对保留/折叠/删除节点的行为，以及成功 operation 留给 Session 统一 Normalize 的 Candidate 状态。
@@ -270,22 +271,150 @@ DguiDockRuntime 或 topology capture。
 
 目标：默认 Editor 只剩新路径，旧实现当批消失。
 
+状态：R6-A0 合同锁定完成；正式产品代码尚未切换。下述工作允许按实现顺序逐项落盘和验证，但在自动
+Gate 与人工 Gate 通过前不得形成可合并的中间提交。R6 的生产改动最终只允许一个原子 Cutover 提交。
+
+#### R6-A0 当前仓库事实
+
+- `EditorProductSurface::Impl` 仍直接拥有 `EditorSceneWorkspaceDocking`，正式 Draw 仍调用
+  `ComposeEditorSceneWorkspace`；`ComposeEditorWorkspaceFrame` 在正式产品路径没有调用者。
+- `EditorWorkbench` 仍通过 `LoadLayoutIfNeeded` 在 DGUI context 建立后读取旧
+  `EditorWorkspaceLayoutBundle`，DPI rebuild 仍 Capture / Restore 旧布局快照。
+- Window 菜单仍从旧 `EditorPaneCatalog` / `EditorPaneRuntimeState` 投影 `EditorPaneInstanceId`。
+- `EditorWorkspaceSession` 已有 Accepted、Interaction、revision、dirty、Tab 激活、单 Pane Dock 与
+  splitter resize，但尚无 Close、Show、Reset 和持久化成功确认命令。
+- `editor_scene_pane_providers.*` 尚不存在；`IEditorPaneProvider` 只有 Availability / Draw 合同，当前
+  `EditorPaneDrawContext` 也没有正式产品帧投影和 typed Pane intent 的借用入口。
+- 旧 owner 删除清单当前覆盖 `28` 个代码/测试文件、约 `5891` 行；旧合同在 `33` 个生产文件和 `11`
+  个测试文件中仍有消费者。旧 persistence 的 header / implementation / test 共约 `1551` 行，必须整份
+  改成产品状态 codec，不能局部保留旧 Bundle、Region 或 native blob。
+
+#### R6-A0 唯一入口与 owner
+
+```text
+EditorWorkbench::Initialize
+  -> initialize domain/project owners
+  -> resolve initial product Workspace rect
+  -> RegisterEditorScenePanes(EditorPaneRegistry, EditorScenePaneFrameContext)
+  -> any already-assembled startup pane modules register before Freeze
+  -> Freeze exactly once
+  -> load layout.v1.json or build deterministic default
+  -> create the only EditorWorkspaceSession
+  -> create topology-free EditorProductSurface
+
+every product frame
+  EditorWorkbench-owned Frozen Registry + Session
+    -> EditorProductSurface snapshot + SolveWorkspaceGeometry
+    -> draw Viewport / Tool Station product units
+    -> ComposeEditorWorkspaceFrame
+    -> built-in Pane Providers draw their own content rect
+    -> finalized frame commits typed Pane intents and Workspace intents
+    -> Session is the only layout mutation boundary
+```
+
+`EditorWorkbench::Impl` 的成员销毁顺序必须保证 Pane frame context 先构造、后析构；Frozen Registry 中的
+Provider 可以借用该 context，但不能借用 `EditorProductSurface::Impl`、Session Candidate 或 native
+topology。`EditorProductSurface` 只接收 Registry / Session 引用，不拥有或复制它们。
+
+#### R6-A0 built-in Provider 合同
+
+1. 新增 `editor_scene_pane_providers.*`，注册五个普通 Pane：
+   - `scene.hierarchy`：Panel；
+   - `scene.inspector`：Panel；
+   - `scene.asset_browser`：Utility；
+   - `scene.console`：Utility；
+   - `scene.output_log`：Utility。
+2. Viewport 是唯一 `ViewportLeaf`，不进入 Registry、Window 菜单或 Close/Show；Tool Station 也是树外产品
+   单元，不伪装成 Pane。
+3. `EditorScenePaneFrameContext` 是 Workbench-owned 的借用型帧交换边界。ProductSurface 在 Draw 前安装
+   当前帧 projection、service、产品 UI state 和 typed intent collector，在 Commit / Abort 后清空；它不
+   保存布局、Provider 业务状态或第二份 pending topology。
+4. built-in Provider 只读取自己的 typed slot，调用现有 Pane surface，并把 surface 返回的 typed intent
+   追加到 ProductSurface 当前 pending frame。Draw 阶段不得执行 domain mutation；Provider/Composer 失败
+   时丢弃整帧 pending Pane / Workspace intents。
+5. 不增加 `void*`、`std::any`、ServiceLocator、通用 callback command、PaneKind switch 或新的中央 Pane
+   intent variant。当前没有真实启动插件消费者，因此 R6 不伪造 plugin ABI、hot unload 或运行期注册
+   管理器；树内启动模块仍可在同一 mutable Registry 上调用既有 `RegisterPane`，Freeze 后一律拒绝。
+   非内建 Pane 在默认 Candidate 中一律进入 hidden state，只能通过 `ShowPane` 和 category fallback 首次
+   进入可见树。
+
+#### R6-A0 Workspace 命令合同
+
+1. Window 菜单 item identity 从 `EditorPaneInstanceId` 改为 `EditorPaneStableKey`；分组和标题只读 Frozen
+   Registry，勾选状态只读 Session Accepted 的 visible / hidden 单实例事实，并保持冻结注册顺序。
+2. Close、Show、Reset 都是普通 typed command：携带 base revision，由 Session clone Accepted、Apply、
+   Normalize、Validate、原子 remap anchors / recovery、Policy、Geometry 后一次 Commit。任一步失败都保持
+   Accepted、revision 与 dirty 不变。
+3. `ClosePane` 只允许具有 Close capability 的普通 Pane；它从可见树移除 Pane、记录有序 typed recovery
+   candidates 并进入 hidden state，再立即规范化空 Tab / Split。Window 菜单取消勾选使用该命令；Viewport
+   和 Tool Station 不走该命令。
+4. Show 优先使用当前仍合法的 recovery candidates；全部失效后使用 Scene 默认落位：内建
+   Hierarchy / Inspector 恢复右侧 Panel 关系，内建 Utility 恢复 Bottom Strip Tab 顺序；未知启动 Pane
+   只按 category fallback，Panel 在 Workspace 右侧创建合法独立 PaneGroup，Utility 在 main work area
+   底部创建合法独立 PaneGroup。fallback 仍须满足 capability、Policy 和 usable minimum，失败时继续
+   hidden，不静默改投其他位置。
+5. Reset 使用 `BuildDefaultSceneWorkspaceLayout` 一次构造完整 Candidate，保留 Pane 自身业务/UI 状态，
+   默认 Pane 恢复默认可见性，非默认启动 Pane 保持 hidden；确认 modal 的 Reset 成功后才提交。Reset 不
+   复用 Close/Show recovery，也不分步骤改树。
+6. R6 不实现 Group Drag、Tab reorder/merge、Bottom Strip collapse、Tool Station redock 或 native
+   floating；这些仍属于 R7 / M4。Window 菜单、Tab 激活、splitter resize 与已实现的单 Pane Dock 必须
+   在 Cutover 后走同一个 Session。
+
+#### R6-A0 layout.v1 合同
+
+1. 项目级用户文件名改为 `layout.v1.json`；旧 `workspace_layout.duct` 不读取、不迁移、不改写，Git 和
+   用户磁盘上的旧文件都不是新 codec 的输入。
+2. JSON 顶层固定为 schema literal `duct.editor.workspace.layout`、整数 version `1` 和单个 Accepted
+   product state。节点使用 codec-local 引用重建 NodeArena；不得序列化运行时 `EditorWorkspaceNodeId`
+   数值、DGUI/native/runtime ID 或 blob。
+3. codec 保存 primary/floating 产品树、StableKey tabs/active、axis/ratio、Scene anchors、Tool Station、
+   hidden recovery、`floatingRoots[].logicalRect` 和 Tool Station floating placement 的逻辑矩形；不保存
+   Interaction、revision、dirty、求解后的 Geometry 或 Provider 状态。
+4. decode 顺序固定为 parse schema -> rebuild nodes/local references -> resolve Registry StableKey -> Validate
+   Accepted -> Validate Scene Policy -> Solve current Geometry。未知 version、损坏树、重复/缺失 key 或尺寸
+   不可解都返回明确诊断，保留原文件并由 Workbench 构造确定性默认 Session；codec 自身不做 fallback。
+5. missing file 是首次使用，直接构造默认布局；路径查询/读取失败与内容拒绝必须记录诊断后使用默认，
+   但 Registry Freeze 或默认布局构造失败必须阻止进入 Workspace，不能启动空壳。
+6. Session 暴露带 revision 的 persistence snapshot 和成功确认；只有同 revision 的 atomic write 成功后
+   才清 dirty。写失败或写入期间 revision 已前进时保留 dirty，并沿现有显式日志/错误路径报告。
+7. 新状态与 DGUI generation 无关。删除 Workbench / RenderPath 的布局 Capture / Restore DPI 路径；UI
+   rebuild 保留同一个 Session，下一帧只根据新 Workspace rect、UI scale 和 size tier 重求 Geometry。
+
+#### R6-A0 Cutover 实施顺序
+
+1. 先写 RED：built-in 注册顺序、Freeze exactly once、Provider failure frame abort、StableKey Window menu、
+   Close/Show/Reset 原子性、layout.v1 round-trip/rejection、DPI rebuild Session identity、旧符号边界；用
+   test-only Panel / Utility Provider 证明冻结前注册、默认 hidden、`ShowPane` category fallback，不把测试
+   Provider 接入产品启动路径。
+2. 抽出 ProductSurface 与 Workbench 共用的纯 product layout geometry，移除默认布局尺寸的重复来源。
+3. 实现 built-in Provider + frame context，再让 Workbench 在既有 Workspace startup gate 内完成注册、Freeze、
+   load/default 和 Session 构造；不新增 startup gate 数量或第二个 composition root。
+4. ProductSurface 一次切到新 composer/session，同时接回 Viewport、Tool Station、五个 Pane 的真实
+   projection/intent dispatch；Provider 不可用继续走现有显式 unavailable surface。
+5. Window 菜单与 Session 命令同批切 StableKey；实现 Reset confirmation 和默认 Candidate。
+6. 整份重写 persistence 与项目文件名，删除 DPI 布局快照路径。
+7. 删除 §3 旧文件、旧 composer owner、旧 frame pane identity、旧测试和 CMake 条目；保留仍由其他
+   独立消费者使用的 engine DGUI 设施。
+8. 自动 Gate 全绿后启动正式 `duct_editor`，提醒用户人工验证 Tab、Splitter、Dock target/preview、
+   隐藏/显示、Reset、重启恢复和 DPI；人工通过后才创建唯一 Cutover commit。
+
 同一个 coherent change 必须完成：
 
-1. 启动模块完成 built-in 与启动插件 Pane 注册，并恰好 Freeze 一次；任何注册或 Freeze 失败都阻止进入
-   Workspace。
+1. 启动模块完成 built-in 与当前真实存在的启动 Pane 注册，并恰好 Freeze 一次；当前没有启动插件消费
+   者时不得创建占位 plugin manager。任何注册或 Freeze 失败都阻止进入 Workspace。
 2. `EditorWorkbench` 同时接管唯一 Frozen Registry 与唯一 EditorWorkspaceSession ownership。
 3. Window menu 在同一 Cutover 中改为只从 Frozen Registry 查询可显示 Pane；不得先接到当前 Dock。
 4. 正式 `EditorProductSurface` 切到新 composer/session。
 5. `layout.v1.json` codec、原子写、未知/损坏 schema 拒绝并构造默认布局。
-6. 删除 §3 的全部旧 runtime/model/preset/region/shell/window-host 文件及旧测试。
-7. 删除正式 Editor 对 `DguiDockRuntime` 的所有调用和 CMake 引用。
+6. Close / Show / Reset 进入 Session 原子命令，Window 菜单只使用 StableKey + Frozen Registry。
+7. 删除 §3 的全部旧 runtime/model/preset/region/shell/window-host 文件及旧测试。
+8. 删除正式 Editor 对 `DguiDockRuntime` 的所有调用和 CMake 引用。
 
 禁止拆成 Frozen Registry 已接旧 Dock、Window menu 双读、Workbench 双 owner、新路径已接入但旧 owner 暂留
 或旧路径仍可回退的中间提交。
 
 Gate：`duct_editor` 构建；focused tests；built-in 注册顺序和 Freeze exactly once 的真实启动路径测试；
-Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用；正式启动、Tab、Split、Hide/Show、
+Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用；正式启动、Tab、Split、隐藏/显示、
 重启恢复人工验收。
 
 ### EW-R7：产品交互补齐
@@ -300,7 +429,7 @@ Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用
 3. Bottom Strip 收起/展开与逐 Pane 恢复；
 4. Tool Station 左右 dock、Context Deck 和 floating product state；
 5. 键盘、取消、focus、resize/DPI 边界；
-6. Reset Layout 与单 Pane “移回默认位置”。
+6. 单 Pane “移回默认位置”。
 
 每个可见小批必须进入正式 Editor，由用户人工验收后再继续。纯 Geometry / Session 批次只做自动 Gate；
 第一次接入可见 candidate scope feedback、Dock Target 与 Preview 时，必须明确停下并提醒用户介入交互
@@ -324,7 +453,7 @@ Session 仍只保存产品 floating root；Window Host Adapter 只物化 native 
 - Binary tree 全部结构不变量；
 - Tab move/merge/reorder、Split 和 normalize；
 - Layout Ops 只 Apply Candidate，Normalize 返回 NodeId remap；
-- Session 原子 remap Scene anchors/RecoveryAnchor，hide/show 不产生半提交状态；
+- Session 原子 remap Scene anchors/RecoveryAnchor，close/show 不产生半提交状态；
 - Scene Policy 的合法/非法 target scope；
 - size/depth/self-nesting；
 - exact preview = committed geometry；

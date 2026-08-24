@@ -163,6 +163,24 @@ TypeId、Instance GUID 或 Multiplicity。
 按 StableKey 决定；插件只按 category fallback。Inspector 的组件/属性扩展进入独立的
 Inspector Extension Registry，不创建 Pane、Tab 或 Dock Node。
 
+### 3.4 Provider 产品帧边界
+
+Viewport 是唯一 `ViewportLeaf`，Tool Station 是树外产品单元；二者都不进入 Pane Registry。正式
+Registry 只注册 Hierarchy、Inspector、Asset Browser、Console、Output Log 及未来完整独立 Pane。
+
+内建 Pane Provider 通过 Workbench-owned `EditorScenePaneFrameContext` 借用当前帧 projection、service、
+产品 UI state 和 typed intent collector。`EditorProductSurface` 在 Draw 前安装这些借用，在 Commit 或
+Abort 后清空；Context 不拥有布局、Provider 业务数据、Session Candidate 或 native topology。Provider
+只读取自己的 typed slot、调用现有 Pane surface，并把 surface 返回的 typed intent 追加到当前 pending
+product frame。Draw 阶段不执行 domain mutation；Composer 或任一 Provider 失败时，整帧 Pane / Workspace
+intents 一起丢弃。
+
+这条 app-private frame seam 不扩张成 `void*`、`std::any`、ServiceLocator、通用 callback command、
+PaneKind switch 或新的中央 Pane intent variant。V1 没有真实 plugin ABI、hot unload 或运行期注册 owner；
+树内启动模块只允许在同一个 mutable Registry 冻结前注册自己拥有的 Provider。真实插件 Pane 的业务状态
+和 typed intent 仍由其模块自己的 domain owner / Provider 合同负责，Workspace 不为未来插件伪造第二套
+命令系统。
+
 ## 4. 唯一状态模型
 
 ```text
@@ -241,6 +259,24 @@ Scene anchors 是 Candidate 的必需引用；任何一个无法 remap 都取消
 fallback，单个 candidate 无法 remap 时只删除该 candidate。共享 floating recovery group 的当前可见
 root 若存在则是必需引用；无法 remap 时取消事务，不能让 group 与可见 floating tree 脱节。
 
+### 4.3 Window menu 与普通 Workspace 命令
+
+Window 菜单从 Frozen Registry 按冻结顺序投影 Panel / Utility item，item identity 是 StableKey；勾选状态
+只查询 Session Accepted 中该 Pane 当前位于 visible tree 还是 hidden state。Viewport 与 Tool Station 不在
+这组菜单项中。
+
+Activate、Close、Show、Resize 和 Reset 都通过带 base revision 的 typed command 进入 Session。`ClosePane`
+只允许具有 Close capability 的普通 Pane，并在移除可见 Pane 时记录 typed recovery、进入 hidden state、
+折叠空 Tab / Split；Window 菜单取消勾选使用该命令。Show 先按当前仍合法的 recovery candidates 恢复；
+全部失效后，内建 Pane 使用 Scene 默认关系，未知启动 Pane 使用 category fallback：Panel 在 Workspace
+右侧创建合法独立 PaneGroup，Utility 在 main work area 底部创建合法独立 PaneGroup。fallback 不可通过
+Policy / usable minimum 时 Pane 继续 hidden，不改投其他位置。
+
+Reset 由 `BuildDefaultSceneWorkspaceLayout` 一次产生完整 Candidate，保留 Pane 自身业务/UI 状态；默认 Pane
+恢复默认可见性，非默认启动 Pane 保持 hidden。上述命令都必须走 clone、Apply、Normalize、Validate、
+anchor/recovery remap、Policy、Geometry 和一次 Accepted swap；失败不能部分修改 Accepted、revision 或
+dirty。
+
 ## 5. 纯核心与产品 Policy
 
 ### 5.1 Layout Core
@@ -250,7 +286,7 @@ Layout Core 只负责通用结构：
 - insert/remove/move tab；
 - merge PaneGroup；
 - binary split；
-- hide/show；
+- close/show；
 - primary/floating root 操作；
 - normalize 空组、单子分支、无意义同轴嵌套；
 - validate 树结构与 StableKey 唯一性。
@@ -372,8 +408,25 @@ preview，并调用 Pane Provider 绘制内容。它消费 Geometry 的独立 vi
 
 禁止保存 DGUI/ImGui/native/runtime ID、DockNode、ini、native topology 或 blob。
 
-Codec 无状态；写入使用原子替换。未知 schema 返回明确的 SchemaVersionMismatch，保留原文件并构造确定性
-默认布局。没有旧 schema reader、迁移器、双读、双写或运行时 fallback。
+Codec 无状态；写入使用原子替换。未知 schema 返回明确的 SchemaVersionMismatch，由 Workbench 保留原文件
+并构造确定性默认布局。没有旧 schema reader、迁移器、双读、双写或运行时 fallback。
+
+项目级用户文件名固定为 `layout.v1.json`。旧 `workspace_layout.duct` 不读取、不迁移、不改写。JSON 顶层
+只有 schema literal `duct.editor.workspace.layout`、整数 version `1` 和 Accepted product state。节点使用
+codec-local references 重建 NodeArena；运行时 `EditorWorkspaceNodeId` 数值不进入文件。产品逻辑矩形只包括
+`floatingRoots[].logicalRect` 和 Tool Station floating placement；Codec 不保存 Interaction、revision、dirty、
+求解后的 Geometry 或 Provider 状态。
+
+decode 必须先 parse schema，再重建节点与 codec-local 引用、解析 Registry StableKey、验证 Accepted / Scene
+Policy，最后用当前 Workspace rect 求解 Geometry。Codec 只返回值或明确错误，不自行选择默认布局。missing
+file 由 Workbench 解释为首次使用；未知 version、损坏树、重复/缺失 StableKey、路径查询或读取失败都保留
+原文件并记录诊断，再由 Workbench 构造确定性默认 Session。Registry Freeze 或默认布局构造失败则阻止进入
+Workspace，不能显示空壳。
+
+Session 提供带 revision 的 persistence snapshot。只有对应 revision 的 atomic write 成功后才能确认并清除
+dirty；写失败或写入期间 revision 已前进时 dirty 保持。布局不再依赖 DGUI generation，因此 DPI / UI
+backend rebuild 保留同一个 Session，只在下一帧用新矩形和 scale 重算 Geometry，不 Capture / Restore
+产品布局。
 
 ## 9. Platform 与浮窗边界
 
