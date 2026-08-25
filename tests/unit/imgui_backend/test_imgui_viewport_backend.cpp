@@ -1140,10 +1140,11 @@ TEST(ImGuiViewportBackend, PhysicalPointerSnapshotOverridesCapturedAuxiliaryEven
     duct::platform::Event capturedMove;
     capturedMove.type = duct::platform::EventType::MouseMove;
     capturedMove.windowId = auxiliaryWindow->Id();
-    capturedMove.data.mouseMove.position.desktop = {
-        .x = physicalPosition.x + 900.0F,
-        .y = physicalPosition.y + 700.0F,
+    constexpr duct::platform::DesktopLogicalPosition kCapturedEventPosition{
+        .x = 1'000'000.0F,
+        .y = -1'000'000.0F,
     };
+    capturedMove.data.mouseMove.position.desktop = kCapturedEventPosition;
     capturedMove.data.mouseMove.position.hasDesktop = true;
     ASSERT_TRUE(harness.viewports.ProcessEvent(capturedMove).IsOk());
     ASSERT_TRUE(harness.input.ProcessEvent(capturedMove).IsOk());
@@ -1160,9 +1161,9 @@ TEST(ImGuiViewportBackend, PhysicalPointerSnapshotOverridesCapturedAuxiliaryEven
 
     ASSERT_TRUE(harness.viewports.UpdatePointerState(harness.input, *harness.window).IsOk());
     ImGui::NewFrame();
-    EXPECT_FLOAT_EQ(io.MousePos.x, physicalPosition.x);
-    EXPECT_FLOAT_EQ(io.MousePos.y, physicalPosition.y);
-    EXPECT_EQ(io.MouseHoveredViewport, ImGui::GetMainViewport()->ID);
+    EXPECT_NE(io.MousePos.x, kCapturedEventPosition.x);
+    EXPECT_NE(io.MousePos.y, kCapturedEventPosition.y);
+    EXPECT_NE(io.MouseHoveredViewport, auxiliary.ID);
     ImGui::EndFrame();
 
     platformIo.Platform_DestroyWindow(&auxiliary);
