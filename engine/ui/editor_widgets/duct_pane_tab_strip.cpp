@@ -90,8 +90,9 @@ void ResolveDragLayout(DuctPaneTabStripLayout& layout, const DuctPaneTabStripDes
     const auto& drag = *desc.drag;
     const auto& sourceRect = layout.tabs[drag.sourceIndex].rect;
     layout.sourcePlaceholderRect = sourceRect;
-    constexpr float kGhostOffsetX = 12.0F;
-    constexpr float kGhostOffsetY = 8.0F;
+    // Stay below-right of the pointer hotspot without covering it.
+    constexpr float kGhostOffsetX = 6.0F;
+    constexpr float kGhostOffsetY = 4.0F;
     layout.ghostRect = dgui::DguiRect{
         .min = {.x = drag.pointer.x + kGhostOffsetX * desc.scale,
                 .y = drag.pointer.y + kGhostOffsetY * desc.scale},
@@ -118,8 +119,11 @@ void ResolveDragLayout(DuctPaneTabStripLayout& layout, const DuctPaneTabStripDes
         --insertion;
     }
     insertion = std::min(insertion, desc.tabs.size() - 1U);
-    const float thickness = 2.0F * desc.scale;
     layout.insertionIndex = insertion;
+    if (insertion == drag.sourceIndex) {
+        return;
+    }
+    const float thickness = 2.0F * desc.scale;
     layout.insertionLineRect = dgui::DguiRect{
         .min = {.x = lineX - thickness * 0.5F, .y = layout.stripRect.min.y + 2.0F * desc.scale},
         .max = {.x = lineX + thickness * 0.5F, .y = layout.stripRect.max.y - 2.0F * desc.scale},
