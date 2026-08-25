@@ -5,6 +5,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -81,6 +82,7 @@ struct SearchFixture {
         .placeholder = "Filter scene...",
         .value = value,
         .font = duct::ui_theme::UiFontRole::Body,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 
@@ -182,6 +184,7 @@ TEST(DuctSearchField, WorkTrayAndProjectManagerKindsDraw) {
         .placeholder = "Search logs...",
         .value = &logs,
         .font = duct::ui_theme::UiFontRole::Body,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     auto trayResult = DrawSearch(runtime, fixture, tray);
     ASSERT_TRUE(trayResult.IsOk()) << trayResult.GetError().Message();
@@ -194,6 +197,7 @@ TEST(DuctSearchField, WorkTrayAndProjectManagerKindsDraw) {
         .placeholder = "Search projects...",
         .buffer = buffer,
         .bufferSize = sizeof(buffer),
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     auto managerResult = DrawSearch(runtime, fixture, manager);
     ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();

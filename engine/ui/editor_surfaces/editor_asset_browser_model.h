@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
@@ -127,20 +128,18 @@ struct EditorAssetBrowserSplitLayout {
 [[nodiscard]] auto ComputeEditorAssetBrowserContentLayout(
     float availableWidth, float availableHeight, std::size_t itemCount,
     EditorAssetBrowserViewMode viewMode, EditorAssetBrowserThumbnailSize thumbnailSize,
-    float uiScale = 1.0F) -> Result<EditorAssetBrowserContentLayout>;
-[[nodiscard]] auto
-ComputeEditorAssetBrowserSourceLayout(float availableWidth, float availableHeight,
-                                      std::size_t visibleFolderCount, float uiScale = 1.0F)
+    ui_runtime::UiLayoutScale uiScale) -> Result<EditorAssetBrowserContentLayout>;
+[[nodiscard]] auto ComputeEditorAssetBrowserSourceLayout(float availableWidth,
+                                                         float availableHeight,
+                                                         std::size_t visibleFolderCount,
+                                                         ui_runtime::UiLayoutScale uiScale)
     -> Result<EditorAssetBrowserSourceLayout>;
 [[nodiscard]] auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar,
-                                                          float uiScale = 1.0F)
+                                                          ui_runtime::UiLayoutScale uiScale)
     -> Result<EditorAssetBrowserToolbarLayout>;
 [[nodiscard]] auto
-ComputeEditorAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth, bool sourcesOpen)
-    -> Result<EditorAssetBrowserSplitLayout>;
-[[nodiscard]] auto ComputeEditorAssetBrowserSplitLayout(float bodyWidth,
-                                                        float preferredSourcesWidth,
-                                                        bool sourcesOpen, float uiScale)
+ComputeEditorAssetBrowserSplitLayout(float bodyWidth, float preferredSourcesWidth, bool sourcesOpen,
+                                     ui_runtime::UiLayoutScale uiScale)
     -> Result<EditorAssetBrowserSplitLayout>;
 
 } // namespace duct::editor

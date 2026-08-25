@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -28,7 +29,7 @@ struct DuctRowDesc {
     bool alternate = false;
     std::uint8_t alternateFillAlpha = 0;
     std::uint8_t hoverFillAlpha = 255;
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
 };
 
 struct DuctRowResult {

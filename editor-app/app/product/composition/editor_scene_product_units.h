@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
@@ -40,7 +41,7 @@ struct EditorSceneProductUnitsDesc {
     EditorSceneProductUnitsStyle style{};
     dgui::DguiInputState input{};
     float toolRailScrollOffset = 0.0F;
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 

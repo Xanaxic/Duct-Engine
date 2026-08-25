@@ -1,4 +1,5 @@
 #include "editor-app/app/workspace/editor_workspace_session.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include "editor-app/app/workspace/editor_pane_registry.h"
 #include "editor-app/app/workspace/editor_scene_pane_keys.h"
@@ -319,6 +320,7 @@ struct SessionFixtureState {
                 .emergencyMinimum = {.width = 240.0F, .height = 160.0F},
             },
         .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
     });
     EXPECT_TRUE(solved.IsOk()) << solved.GetError().Message();
     return std::move(solved).Unwrap();
@@ -862,11 +864,12 @@ TEST(EditorWorkspaceSession, ExpandsAndCollapsesContextDeckWithoutChangingAccept
     const auto rootBefore = session.AcceptedState().layout.primaryRoot;
     EXPECT_FALSE(session.AcceptedState().toolStation.contextDeckExpanded);
 
-    auto expanded = session.SetContextDeckExpanded({.expanded = true,
-                                                    .baseRevision = 0U,
-                                                    .geometryGeneration = 1U,
-                                                    .sizeTier = EditorWorkspaceSizeTier::UsableMinimum},
-                                                   geometry);
+    auto expanded =
+        session.SetContextDeckExpanded({.expanded = true,
+                                        .baseRevision = 0U,
+                                        .geometryGeneration = 1U,
+                                        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum},
+                                       geometry);
     ASSERT_TRUE(expanded.IsOk()) << expanded.GetError().Message();
     EXPECT_TRUE(session.AcceptedState().toolStation.contextDeckExpanded);
     EXPECT_EQ(session.AcceptedState().layout.primaryRoot, rootBefore);
@@ -877,17 +880,13 @@ TEST(EditorWorkspaceSession, ExpandsAndCollapsesContextDeckWithoutChangingAccept
     ASSERT_TRUE(expandedGeometry.scopes.toolStation.has_value());
     EXPECT_NEAR(expandedGeometry.scopes.toolStation->width, 320.0F, 0.001F);
 
-    auto unchanged = session.SetContextDeckExpanded({.expanded = true,
-                                                     .baseRevision = 1U,
-                                                     .geometryGeneration = 2U},
-                                                    expandedGeometry);
+    auto unchanged = session.SetContextDeckExpanded(
+        {.expanded = true, .baseRevision = 1U, .geometryGeneration = 2U}, expandedGeometry);
     ASSERT_TRUE(unchanged.IsOk()) << unchanged.GetError().Message();
     EXPECT_EQ(session.Revision(), 1U);
 
-    auto collapsed = session.SetContextDeckExpanded({.expanded = false,
-                                                     .baseRevision = 1U,
-                                                     .geometryGeneration = 2U},
-                                                    expandedGeometry);
+    auto collapsed = session.SetContextDeckExpanded(
+        {.expanded = false, .baseRevision = 1U, .geometryGeneration = 2U}, expandedGeometry);
     ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
     EXPECT_FALSE(session.AcceptedState().toolStation.contextDeckExpanded);
     EXPECT_EQ(session.Revision(), 2U);

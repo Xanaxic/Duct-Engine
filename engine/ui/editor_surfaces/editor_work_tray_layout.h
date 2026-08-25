@@ -1,6 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
+
 namespace duct::editor {
 
 struct EditorWorkTrayScrollMetrics {
@@ -10,7 +12,7 @@ struct EditorWorkTrayScrollMetrics {
 };
 
 [[nodiscard]] auto ComputeEditorWorkTrayScrollMetrics(float viewportHeight, float contentHeight,
-                                                      float uiScale)
+                                                      ui_runtime::UiLayoutScale uiScale)
     -> Result<EditorWorkTrayScrollMetrics>;
 
 } // namespace duct::editor

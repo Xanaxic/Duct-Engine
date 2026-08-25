@@ -1,5 +1,6 @@
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/editor_surfaces/editor_toolbox_surface.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -42,6 +43,7 @@ TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
         .model = {.selectedTool = EditorSceneTool::Select,
                   .contextDeckOpen = true,
                   .contextDecks = ContextDecks()},
+        .uiScale = duct::test::MakeUiLayoutScale(),
     };
     EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
 
@@ -70,7 +72,7 @@ TEST(EditorPaneSurfaceContracts, ToolboxRailColumnStaysPutWhenTheContextDeckOpen
         .model = {.selectedTool = EditorSceneTool::Select,
                   .contextDeckOpen = false,
                   .contextDecks = ContextDecks()},
-        .uiScale = 1.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
     };
     const auto collapsedRail = EditorToolboxToolRailRect(desc);
     EXPECT_FLOAT_EQ(collapsedRail.min.x, 12.0F);
@@ -83,7 +85,7 @@ TEST(EditorPaneSurfaceContracts, ToolboxRailColumnStaysPutWhenTheContextDeckOpen
     EXPECT_FLOAT_EQ(expandedRail.max.x, collapsedRail.max.x);
     EXPECT_FLOAT_EQ(EditorToolboxContextDeckRect(desc).min.x, expandedRail.max.x);
 
-    desc.uiScale = 1.5F;
+    desc.uiScale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150);
     const auto scaledRail = EditorToolboxToolRailRect(desc);
     EXPECT_FLOAT_EQ(scaledRail.min.x, 12.0F);
     EXPECT_FLOAT_EQ(scaledRail.max.x, 72.0F);
@@ -97,6 +99,7 @@ TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect)
                   .stats = kStats,
                   .toolLabel = "SELECT",
                   .coordinateSummary = "OBJECT · WORLD"},
+        .uiScale = duct::test::MakeUiLayoutScale(),
     };
     EXPECT_TRUE(ValidateEditorSceneViewportPane(desc).IsOk());
 

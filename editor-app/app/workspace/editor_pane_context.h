@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor_workspace_state.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include <cstdint>
 
@@ -26,7 +27,7 @@ struct EditorPaneDrawContext {
     const dgui::DguiContext& dguiContext;
     EditorWorkspaceLogicalRect contentRect;
     EditorPanePresentationState presentation;
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 

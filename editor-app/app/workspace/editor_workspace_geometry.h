@@ -5,6 +5,7 @@
 #include "editor_workspace_accepted_state.h"
 #include "editor_workspace_size.h"
 #include "editor_workspace_state.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include <cstdint>
 #include <optional>
@@ -73,7 +74,7 @@ struct EditorWorkspaceGeometryRequest {
     EditorWorkspaceLogicalRect workspaceRect;
     EditorWorkspaceSizeContract viewportSizeContract;
     float splitterThickness = 0.0F;
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };
 
@@ -84,7 +85,7 @@ struct EditorWorkspaceGeometry {
     EditorWorkspaceScopeSizeContracts scopeSizeContracts;
     EditorWorkspaceScopeCorridors scopeCorridors;
     float splitterThickness = 0.0F;
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
 };
 
 struct EditorWorkspaceDockTargetGeometry {

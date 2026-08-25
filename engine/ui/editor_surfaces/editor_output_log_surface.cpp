@@ -58,6 +58,7 @@ struct DrawContext {
     dgui::DguiCanvas& canvas;
     const dgui::DguiContext& dguiContext;
     const EditorOutputLogDesc& desc;
+    ui_runtime::UiLayoutScale scale;
     EditorOutputLogResult result;
 };
 
@@ -93,7 +94,7 @@ constexpr std::array kSeverityControls{
     return {.min = Min(rect), .max = Max(rect)};
 }
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.desc.uiScale;
+    return value * context.scale;
 }
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
@@ -115,7 +116,7 @@ constexpr std::array kSeverityControls{
 }
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float aligned = std::floor(y / context.desc.uiScale) * context.desc.uiScale;
+    const float aligned = std::floor(y / context.scale) * context.scale;
     return context.canvas.AddLine({.x = x0, .y = aligned}, {.x = x1, .y = aligned}, color,
                                   Scaled(context, thickness));
 }
@@ -208,7 +209,7 @@ constexpr std::array kSeverityControls{
                                         .marker = semantic,
                                         .selected = active,
                                         .disabled = !context.desc.interactionEnabled,
-                                        .scale = context.desc.uiScale,
+                                        .scale = context.scale,
                                     }));
     return Result<bool>::Ok(drawn.clicked);
 }
@@ -222,7 +223,7 @@ constexpr std::array kSeverityControls{
                                      .placeholder = "Search logs...",
                                      .value = &search,
                                      .font = ui_theme::UiFontRole::Body,
-                                     .scale = context.desc.uiScale}));
+                                     .scale = context.scale}));
     if (context.desc.interactionEnabled && field.input.edited &&
         search != context.desc.model.search) {
         context.result.intents.emplace_back(
@@ -331,6 +332,7 @@ auto ValidateEditorOutputLogModel(const EditorOutputLogModel& model) -> Result<v
 
 auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                          const EditorOutputLogDesc& desc) -> Result<EditorOutputLogResult> {
+    DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
     if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.rect,
@@ -340,18 +342,17 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                                                        .background = desc.style.canvas,
                                                        .titleColor = desc.style.text,
                                                        .reasonColor = desc.style.textMuted,
-                                                       .uiScale = desc.uiScale}));
+                                                       .uiScale = layoutScale}));
         return Result<EditorOutputLogResult>::Ok(EditorOutputLogResult{});
     }
     DUCT_TRY(ValidateEditorOutputLogModel(desc.model));
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
-        !IsValidFont(desc.fonts.annotation)) {
+    if (!IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation)) {
         return Result<EditorOutputLogResult>::Err(
             ErrorCode::InvalidData, "Output Log requires valid geometry, fonts, and scale",
             ErrorSubsystem::Editor);
     }
     if (desc.rect.Width() <= 0.0F ||
-        desc.rect.Height() <= (kToolbarHeight + kColumnsHeight + kStatusHeight) * desc.uiScale) {
+        desc.rect.Height() <= (kToolbarHeight + kColumnsHeight + kStatusHeight) * layoutScale) {
         return Result<EditorOutputLogResult>::Ok(EditorOutputLogResult{});
     }
 
@@ -359,6 +360,7 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
         .canvas = canvas,
         .dguiContext = dguiContext,
         .desc = desc,
+        .scale = layoutScale,
         .result = {},
     };
     constexpr editor_widgets::DuctActionSemantics kUtilityAction{
@@ -376,7 +378,7 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                                     {.id = {.value = "editor.output_log.toolbar"},
                                      .rect = ToDguiRect(toolbar),
                                      .kind = editor_widgets::DuctToolbarKind::OutputLog,
-                                     .scale = desc.uiScale});
+                                     .scale = layoutScale});
     if (toolbarChrome.IsErr()) {
         return Result<EditorOutputLogResult>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -494,19 +496,19 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
             Scaled(context, item.entry->stableId == desc.model.expandedEntryId ? 51.0F : 27.0F);
     }
     DUCT_TRY_ASSIGN(auto scrollMetrics,
-                    ComputeEditorWorkTrayScrollMetrics(body.height, contentHeight, desc.uiScale));
+                    ComputeEditorWorkTrayScrollMetrics(body.height, contentHeight, layoutScale));
     const bool overflow = scrollMetrics.visible;
     const float gutterWidth = scrollMetrics.gutterWidth;
     const float maxScroll = scrollMetrics.maximumOffset;
     const float requestedScroll =
-        desc.model.autoScroll ? maxScroll : desc.model.scroll * desc.uiScale;
+        desc.model.autoScroll ? maxScroll : desc.model.scroll * layoutScale;
     const float scroll = std::clamp(requestedScroll, 0.0F, maxScroll);
     if (overflow && desc.interactionEnabled && Contains(body, desc.input.pointerPosition) &&
         desc.input.scrollDelta.y != 0.0F) {
         const float next =
             std::clamp(scroll - desc.input.scrollDelta.y * Scaled(context, 36.0F), 0.0F, maxScroll);
         context.result.intents.emplace_back(
-            EditorSetOutputLogScrollIntent{.offset = next / desc.uiScale});
+            EditorSetOutputLogScrollIntent{.offset = next / layoutScale});
         if (desc.model.autoScroll) {
             context.result.intents.emplace_back(
                 EditorSetOutputLogAutoScrollIntent{.autoScroll = false});
@@ -537,7 +539,7 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                                                      .alternate = index % 2 == 1,
                                                      .alternateFillAlpha = 80,
                                                      .hoverFillAlpha = 110,
-                                                     .scale = desc.uiScale}));
+                                                     .scale = layoutScale}));
             if (interaction.interaction.pressed) {
                 if (!entry.detail.empty() &&
                     entry.action == EditorOutputLogEntryAction::OpenSource) {
@@ -617,11 +619,11 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                                              .contentHeight = contentHeight,
                                              .offset = scroll,
                                              .dragDeltaY = desc.input.pointerDelta.y,
-                                             .scale = desc.uiScale,
+                                             .scale = layoutScale,
                                              .interactionEnabled = desc.interactionEnabled}));
         if (scrollbar.offsetChanged) {
             context.result.intents.emplace_back(
-                EditorSetOutputLogScrollIntent{.offset = scrollbar.offset / desc.uiScale});
+                EditorSetOutputLogScrollIntent{.offset = scrollbar.offset / layoutScale});
         }
     }
 
@@ -639,7 +641,7 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     DUCT_TRY_ASSIGN(auto autoScrollSize, Measure(context, desc.fonts.body, autoScrollLabel, 11.0F));
     DUCT_TRY(TextVerticalCenter(context, desc.fonts.body, status, autoScrollLabel,
                                 desc.style.textSecondary,
-                                (status.width - autoScrollSize.x) / desc.uiScale - 12.0F));
+                                (status.width - autoScrollSize.x) / layoutScale - 12.0F));
     return Result<EditorOutputLogResult>::Ok(std::move(context.result));
 }
 

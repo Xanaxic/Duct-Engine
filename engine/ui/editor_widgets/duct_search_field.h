@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -28,7 +29,7 @@ struct DuctSearchFieldDesc {
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
     ui_theme::UiFontRole font = ui_theme::UiFontRole::Ui;
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
 };
 
 struct DuctSearchFieldResult {

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_surfaces/project_manager_responsive.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include <string_view>
 
@@ -14,7 +15,8 @@ struct ProjectManagerRect {
     float height = 0.0F;
 };
 
-[[nodiscard]] inline auto ScaleProjectManagerRect(ProjectManagerRect rect, float scale) noexcept
+[[nodiscard]] inline auto ScaleProjectManagerRect(ProjectManagerRect rect,
+                                                  ui_runtime::UiLayoutScale scale) noexcept
     -> ProjectManagerRect {
     rect.x *= scale;
     rect.y *= scale;

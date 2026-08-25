@@ -9,6 +9,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -216,6 +217,7 @@ struct CompositionState {
                 .emergencyMinimum = {.width = 240.0F, .height = 160.0F},
             },
         .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
     });
     EXPECT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
     return std::move(geometry).Unwrap();
@@ -255,7 +257,7 @@ struct CompositionState {
         .feedback = session.Feedback(),
         .revision = session.Revision(),
         .geometryGeneration = 1U,
-        .uiScale = 1.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
     });
     auto ended = frame.End();
     if (composed.IsErr()) {
@@ -286,7 +288,7 @@ struct CompositionState {
                                           .feedback = session.Feedback(),
                                           .revision = session.Revision(),
                                           .geometryGeneration = 1U,
-                                          .uiScale = 1.0F,
+                                          .uiScale = duct::test::MakeUiLayoutScale(),
                                       }));
     static_cast<void>(composition);
     DUCT_TRY_ASSIGN(auto target, frame.ObservedSemanticTarget());

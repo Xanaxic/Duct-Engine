@@ -121,7 +121,14 @@ DrawAssetBrowser(duct::dgui::DguiRuntime& runtime, AssetBrowserFixture& fixture,
                  const duct::editor::EditorAssetBrowserModel* modelOverride = nullptr)
     -> duct::Result<duct::editor::EditorAssetBrowserResult> {
     duct::dgui::test::ImGuiWindowScope window{"asset-browser", 1024.0F, 420.0F};
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    auto ui = fixture.ui;
+    auto scaleEnvironment = duct::ui_runtime::MakeUiScaleEnvironment(1.0F, uiScale);
+    if (scaleEnvironment.IsErr()) {
+        return duct::Result<duct::editor::EditorAssetBrowserResult>::Err(
+            std::move(scaleEnvironment).TakeError());
+    }
+    ui.scale = scaleEnvironment.Unwrap();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui);
     if (frameResult.IsErr()) {
         return duct::Result<duct::editor::EditorAssetBrowserResult>::Err(
             std::move(frameResult).TakeError());
@@ -177,8 +184,7 @@ DrawAssetBrowser(duct::dgui::DguiRuntime& runtime, AssetBrowserFixture& fixture,
                                                                   .materialHighlight = 0xFF707070U,
                                                                   .textureNeutral = 0xFF403830U},
                                                         .capabilities = capabilities,
-                                                        .input = input.Unwrap(),
-                                                        .uiScale = uiScale});
+                                                        .input = input.Unwrap()});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;

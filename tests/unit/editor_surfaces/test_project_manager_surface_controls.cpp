@@ -121,12 +121,18 @@ template <typename ResultType, typename Draw>
         return duct::Result<ResultType>::Err(std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
+    auto layoutScale = frame.Context().LayoutScale();
+    if (layoutScale.IsErr()) {
+        static_cast<void>(frame.Abort());
+        return duct::Result<ResultType>::Err(std::move(layoutScale).TakeError());
+    }
     const duct::editor::ProjectManagerCanvasContext context{
         .dgui = &frame.Context(),
         .canvas = canvas,
         .icons = fixture.icons,
         .colors = fixture.colors,
         .fonts = fixture.fonts,
+        .uiScale = layoutScale.Unwrap(),
     };
     auto result = draw(context);
     if (result.IsOk()) {

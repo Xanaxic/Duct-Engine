@@ -7,6 +7,9 @@
 #include <array>
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
+
+static_assert(!std::is_default_constructible_v<duct::ui_runtime::UiLayoutScale>);
 
 namespace {
 
@@ -85,6 +88,16 @@ TEST(UiScaleEnvironment, RejectsInconsistentRasterProjection) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(UiScaleEnvironment, ResolvesLayoutScaleFromValidatedEnvironment) {
+    auto environment = duct::ui_runtime::MakeUiScaleEnvironment(2.0F, 1.5F);
+    ASSERT_TRUE(environment.IsOk()) << environment.GetError().Message();
+
+    auto layoutScale = duct::ui_runtime::ResolveUiLayoutScale(environment.Unwrap());
+
+    ASSERT_TRUE(layoutScale.IsOk()) << layoutScale.GetError().Message();
+    EXPECT_FLOAT_EQ(layoutScale.Unwrap().Value(), 1.5F);
+}
+
 TEST(UiUserScale, ResolvesEverySupportedPreference) {
     auto percent100 =
         duct::ui_runtime::ResolveUiUserScaleMultiplier(duct::ui_runtime::UiUserScale::Percent100);
@@ -107,6 +120,14 @@ TEST(UiUserScale, RejectsValuesOutsideTheClosedPreferenceSet) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(UiUserScale, ResolvesLayoutScaleFromSupportedPreference) {
+    auto layoutScale =
+        duct::ui_runtime::ResolveUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
+
+    ASSERT_TRUE(layoutScale.IsOk()) << layoutScale.GetError().Message();
+    EXPECT_FLOAT_EQ(layoutScale.Unwrap().Value(), 1.25F);
 }
 
 TEST(EditorUiRuntime, GraphiteThemeAndDrawContextResolve) {

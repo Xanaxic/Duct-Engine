@@ -13,6 +13,15 @@ auto DguiContext::IsActive() const noexcept -> bool {
     return runtime_ != nullptr && runtime_->IsFrameActive(hostFrameSerial_);
 }
 
+auto DguiContext::LayoutScale() const -> Result<ui_runtime::UiLayoutScale> {
+    if (!IsActive()) {
+        return Result<ui_runtime::UiLayoutScale>::Err(
+            ErrorCode::InvalidState, "DGUI layout scale requires an active context",
+            duct::ErrorSubsystem::Editor);
+    }
+    return ui_runtime::ResolveUiLayoutScale(ui_.scale);
+}
+
 auto DguiContext::RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
                                         std::uint8_t variant) const -> Result<std::uint64_t> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {

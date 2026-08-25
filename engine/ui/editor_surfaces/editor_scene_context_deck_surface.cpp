@@ -38,7 +38,7 @@ struct DrawContext {
     const EditorSceneContextDeckDesc& desc;
     EditorSceneContextDeckResult result;
     Rect deck;
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
     float y = 0.0F;
 };
 

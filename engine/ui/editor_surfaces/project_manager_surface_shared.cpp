@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -58,13 +59,14 @@ namespace duct::editor::detail {
     if (canvas.IsErr()) {
         return Result<DrawContext>::Err(std::move(canvas).TakeError());
     }
+    DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
 
     return Result<DrawContext>::Ok(DrawContext{
         .dgui = &context,
         .canvas = std::move(canvas).Unwrap(),
         .colors = colors.Unwrap(),
         .fonts = fonts,
-        .uiScale = context.Ui()->scale.userScale,
+        .uiScale = layoutScale,
     });
 }
 

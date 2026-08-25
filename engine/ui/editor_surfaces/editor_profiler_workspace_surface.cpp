@@ -41,7 +41,7 @@ struct DrawContext {
     const dgui::DguiContext& dguiContext;
     const EditorProfilerWorkspaceDesc& desc;
     EditorProfilerWorkspaceResult result{};
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
 };
 
 constexpr float kFontPanelTitle = 12.0F;

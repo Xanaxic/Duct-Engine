@@ -65,6 +65,10 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   scope 与键盘查询由 `dgui_controls` 提供，并返回 `Result` / typed result，不允许裸
   `void`/`bool` native-style escape。上层不得手动 Push/Pop、Begin/End 或读取 native
   last-item 状态。
+- `DguiContext::LayoutScale()` 是活动 frame 内把 `UiScaleEnvironment` 投影为 `UiLayoutScale` 的唯一
+  DGUI seam。surface 和 widget 只能向下传递这个 typed value，不得重新读取 settings、查询平台 DPI、
+  保存第二份比例或在描述对象里补 `1.0F`。不依赖活动 frame 的纯布局/codec 入口必须由产品 owner
+  显式传入同一个 `UiLayoutScale`。
 - `DguiKey` / `KeyPressed` 只暴露 backend-neutral 按键事实，并显式控制 repeat；
   `DguiInputState` / `QueryInputState` 暴露文本输入占用、修饰键、screen-space pointer
   position/delta 与单帧 scroll delta；scroll delta 是 backend-neutral 输入量，不随 DPI 缩放。

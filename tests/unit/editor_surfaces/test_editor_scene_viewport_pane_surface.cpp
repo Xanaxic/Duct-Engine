@@ -1,4 +1,5 @@
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -28,6 +29,7 @@ auto ValidDesc() -> EditorSceneViewportPaneDesc {
         .fonts = {.body = {.handle = {.slot = 1, .generation = 1}, .sizePx = 11.0F}},
         .texture = {.state = EditorSceneViewportTextureState::Unavailable,
                     .unavailableReason = "Viewport output is not ready"},
+        .uiScale = duct::test::MakeUiLayoutScale(),
     };
 }
 

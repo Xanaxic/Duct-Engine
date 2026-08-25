@@ -24,7 +24,7 @@ struct EditorWorkspaceFrameDesc {
     std::uint64_t revision = 0;
     std::uint64_t geometryGeneration = 0;
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 

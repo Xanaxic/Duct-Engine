@@ -1,4 +1,5 @@
 #include "engine/ui/editor_widgets/duct_scrollbar.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
@@ -81,7 +82,7 @@ struct ScrollbarFixture {
         .kind = duct::editor_widgets::DuctScrollbarKind::WorkTray,
         .contentHeight = 100.0F,
         .offset = 0.0F,
-        .scale = 1.0F,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 
@@ -127,13 +128,6 @@ TEST(DuctScrollbar, RejectsInvalidStaticContractsBeforeDrawing) {
     ASSERT_TRUE(missingIdResult.IsErr());
     EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    auto invalidScale = MakeDesc();
-    invalidScale.scale = 0.0F;
-    auto invalidScaleResult =
-        duct::editor_widgets::DuctScrollbar(inactiveContext, inactiveCanvas, invalidScale);
-    ASSERT_TRUE(invalidScaleResult.IsErr());
-    EXPECT_EQ(invalidScaleResult.GetError().Code(), duct::ErrorCode::InvalidData);
-
     auto invalidDomain = MakeDesc();
     invalidDomain.rect.max.y = invalidDomain.rect.min.y;
     auto invalidDomainResult =
@@ -170,7 +164,7 @@ TEST(DuctScrollbar, DrawsApprovedWorkTrayAndInspectorKinds) {
     auto inspector = MakeDesc();
     inspector.id = {.value = "test.inspector.scrollbar"};
     inspector.kind = duct::editor_widgets::DuctScrollbarKind::Inspector;
-    inspector.scale = 1.25F;
+    inspector.scale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
     inspector.rect.max.x = inspector.rect.min.x + 11.0F * inspector.scale;
     auto inspectorResult = DrawScrollbar(runtime, fixture, inspector);
     ASSERT_TRUE(inspectorResult.IsOk()) << inspectorResult.GetError().Message();

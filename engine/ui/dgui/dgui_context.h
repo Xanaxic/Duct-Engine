@@ -62,6 +62,7 @@ class DguiContext final {
     [[nodiscard]] auto Ui() const noexcept -> const ui_runtime::UiDrawContext* {
         return hostFrameSerial_ != 0 ? &ui_ : nullptr;
     }
+    [[nodiscard]] auto LayoutScale() const -> Result<ui_runtime::UiLayoutScale>;
     [[nodiscard]] auto Style() const noexcept -> const DguiStyle& { return style_; }
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;

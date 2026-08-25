@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 // Private translation-unit seam for the Project Manager surface. Product adapters must consume
 // DrawProjectManagerSurface instead of including this header.
@@ -44,7 +45,7 @@ struct DrawContext {
     mutable dgui::DguiCanvas canvas{};
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
 };
 
 [[nodiscard]] inline auto Scaled(const DrawContext& context, float value) noexcept -> float {
@@ -56,12 +57,14 @@ struct DrawContext {
     return value * context.uiScale;
 }
 
-[[nodiscard]] inline auto ScaleRect(ProjectManagerRect rect, float scale) noexcept
+[[nodiscard]] inline auto ScaleRect(ProjectManagerRect rect,
+                                    ui_runtime::UiLayoutScale scale) noexcept
     -> ProjectManagerRect {
     return ScaleProjectManagerRect(rect, scale);
 }
 
-[[nodiscard]] inline auto ScaleLayout(ProjectManagerSurfaceLayout layout, float scale) noexcept
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerSurfaceLayout layout,
+                                      ui_runtime::UiLayoutScale scale) noexcept
     -> ProjectManagerSurfaceLayout {
     layout.navigation = ScaleRect(layout.navigation, scale);
     layout.toolbar = ScaleRect(layout.toolbar, scale);
@@ -77,7 +80,8 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerTemplateToolbarLayout layout,
-                                      float scale) noexcept -> ProjectManagerTemplateToolbarLayout {
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerTemplateToolbarLayout {
     layout.allFilter = ScaleRect(layout.allFilter, scale);
     layout.builtInFilter = ScaleRect(layout.builtInFilter, scale);
     layout.customFilter = ScaleRect(layout.customFilter, scale);
@@ -86,7 +90,8 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerSettingsModalLayout layout,
-                                      float scale) noexcept -> ProjectManagerSettingsModalLayout {
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerSettingsModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
     layout.content = ScaleRect(layout.content, scale);
@@ -98,7 +103,8 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerNewProjectModalLayout layout,
-                                      float scale) noexcept -> ProjectManagerNewProjectModalLayout {
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerNewProjectModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
     layout.content = ScaleRect(layout.content, scale);
@@ -111,7 +117,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerSaveTemplateModalLayout layout,
-                                      float scale) noexcept
+                                      ui_runtime::UiLayoutScale scale) noexcept
     -> ProjectManagerSaveTemplateModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
@@ -125,7 +131,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerConfirmationModalLayout layout,
-                                      float scale) noexcept
+                                      ui_runtime::UiLayoutScale scale) noexcept
     -> ProjectManagerConfirmationModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
@@ -135,7 +141,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerStartupErrorModalLayout layout,
-                                      float scale) noexcept
+                                      ui_runtime::UiLayoutScale scale) noexcept
     -> ProjectManagerStartupErrorModalLayout {
     layout.modal = ScaleRect(layout.modal, scale);
     layout.header = ScaleRect(layout.header, scale);
@@ -147,7 +153,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] inline auto ScaleLayout(ProjectManagerTemplateDetailActionsLayout layout,
-                                      float scale) noexcept
+                                      ui_runtime::UiLayoutScale scale) noexcept
     -> ProjectManagerTemplateDetailActionsLayout {
     layout.create = ScaleRect(layout.create, scale);
     layout.openFolder = ScaleRect(layout.openFolder, scale);

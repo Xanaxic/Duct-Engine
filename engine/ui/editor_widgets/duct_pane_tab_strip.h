@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -32,7 +33,7 @@ struct DuctPaneTabStripDesc {
     std::optional<DuctPaneTabDragVisual> drag{};
     dgui::DguiInputState input{};
     bool interactionEnabled = true;
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
 };
 
 struct DuctPaneTabLayout {

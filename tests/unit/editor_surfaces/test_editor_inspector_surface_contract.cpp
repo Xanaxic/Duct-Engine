@@ -114,7 +114,14 @@ DrawInspector(duct::dgui::DguiRuntime& runtime, InspectorFixture& fixture,
               std::optional<duct::dgui::DguiInputState> inputOverride = std::nullopt,
               float uiScale = 1.0F) -> duct::Result<duct::editor::EditorInspectorResult> {
     duct::dgui::test::ImGuiWindowScope window{"inspector", 360.0F, 280.0F};
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    auto ui = fixture.ui;
+    auto scaleEnvironment = duct::ui_runtime::MakeUiScaleEnvironment(1.0F, uiScale);
+    if (scaleEnvironment.IsErr()) {
+        return duct::Result<duct::editor::EditorInspectorResult>::Err(
+            std::move(scaleEnvironment).TakeError());
+    }
+    ui.scale = scaleEnvironment.Unwrap();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui);
     if (frameResult.IsErr()) {
         return duct::Result<duct::editor::EditorInspectorResult>::Err(
             std::move(frameResult).TakeError());
@@ -136,8 +143,7 @@ DrawInspector(duct::dgui::DguiRuntime& runtime, InspectorFixture& fixture,
                                            .model = model,
                                            .fonts = fixture.fonts,
                                            .style = MakeStyle(),
-                                           .input = inputOverride.value_or(input.Unwrap()),
-                                           .uiScale = uiScale});
+                                           .input = inputOverride.value_or(input.Unwrap())});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;

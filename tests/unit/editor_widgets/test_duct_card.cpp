@@ -1,4 +1,5 @@
 #include "engine/ui/editor_widgets/duct_card.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include "tests/unit/dgui/dgui_test_frame.h"
 
@@ -109,6 +110,7 @@ TEST(DuctCard, RejectsInvalidStaticContractsBeforeDrawing) {
 
     duct::editor_widgets::DuctCardDesc missingId{
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 300.0F, .y = 210.0F}},
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     const auto missingIdResult =
         duct::editor_widgets::DuctCard(inactiveContext, inactiveCanvas, missingId);
@@ -132,6 +134,7 @@ TEST(DuctCard, ReportsTemplateCardPressWithoutOwningSelectionState) {
         .id = {.value = "test.template.card"},
         .rect = {.min = {.x = 20.0F, .y = 30.0F}, .max = {.x = 320.0F, .y = 210.0F}},
         .kind = duct::editor_widgets::DuctCardKind::ProjectManagerTemplate,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 
     auto initial = DrawCard(runtime, fixture, card);

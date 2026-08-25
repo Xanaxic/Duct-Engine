@@ -8,6 +8,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -150,36 +151,41 @@ TEST(DuctButtonSemantics, AllCatalogRoleAndEffectMappingsDraw) {
     auto canvas = std::move(canvasResult).Unwrap();
     constexpr duct::dgui::DguiRect kRect{.min = {.x = 20.0F, .y = 40.0F},
                                          .max = {.x = 160.0F, .y = 72.0F}};
-    constexpr std::array semantics{
+    const std::array semantics{
         duct::editor_widgets::DuctButtonDesc{
             .id = {.value = "primary"},
             .rect = kRect,
             .kind = duct::editor_widgets::DuctButtonKind::Dialog,
             .semantics = {.role = duct::editor_widgets::DuctActionRole::Primary},
-            .label = "Primary"},
+            .label = "Primary",
+            .scale = duct::test::MakeUiLayoutScale()},
         duct::editor_widgets::DuctButtonDesc{.id = {.value = "secondary"},
                                              .rect = kRect,
                                              .kind = duct::editor_widgets::DuctButtonKind::Dialog,
-                                             .label = "Secondary"},
+                                             .label = "Secondary",
+                                             .scale = duct::test::MakeUiLayoutScale()},
         duct::editor_widgets::DuctButtonDesc{
             .id = {.value = "destructive-entry"},
             .rect = kRect,
             .kind = duct::editor_widgets::DuctButtonKind::Dialog,
             .semantics = {.effect = duct::editor_widgets::DuctActionEffect::DestructiveEntry},
-            .label = "Destructive Entry"},
+            .label = "Destructive Entry",
+            .scale = duct::test::MakeUiLayoutScale()},
         duct::editor_widgets::DuctButtonDesc{
             .id = {.value = "destructive-commit"},
             .rect = kRect,
             .kind = duct::editor_widgets::DuctButtonKind::Dialog,
             .semantics = {.effect = duct::editor_widgets::DuctActionEffect::DestructiveCommit},
-            .label = "Destructive Commit"},
+            .label = "Destructive Commit",
+            .scale = duct::test::MakeUiLayoutScale()},
         duct::editor_widgets::DuctButtonDesc{
             .id = {.value = "utility"},
             .rect = kRect,
             .kind = duct::editor_widgets::DuctButtonKind::ConsoleToolbar,
             .semantics = {.role = duct::editor_widgets::DuctActionRole::Utility},
             .label = "Utility",
-            .fontRole = duct::ui_theme::UiFontRole::Body},
+            .fontRole = duct::ui_theme::UiFontRole::Body,
+            .scale = duct::test::MakeUiLayoutScale()},
     };
     for (const auto& desc : semantics) {
         const auto result = duct::editor_widgets::DuctButton(frame.Context(), canvas, desc);

@@ -5,6 +5,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -78,6 +79,7 @@ struct TabFixture {
         .label = "Scene",
         .kind = duct::editor_widgets::DuctTabKind::Basic,
         .fontRole = duct::ui_theme::UiFontRole::Annotation,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 
@@ -180,6 +182,7 @@ TEST(DuctTab, WorkspaceKindDrawsIdleChromeWithoutDragOrOverflow) {
         .label = "Scene",
         .kind = duct::editor_widgets::DuctTabKind::Workspace,
         .fontRole = duct::ui_theme::UiFontRole::Ui,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 
     auto result = DrawTab(runtime, fixture, desc);
@@ -199,6 +202,7 @@ TEST(DuctTab, BasicIconTabDrawsWithoutOwningProductState) {
         .fontRole = duct::ui_theme::UiFontRole::Body,
         .icon = duct::ui_theme::EditorIconRole::EditorAssetBrowser,
         .selected = true,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 
     auto result = DrawTab(runtime, fixture, desc);
@@ -219,6 +223,7 @@ TEST(DuctTab, PaneKindDrawsCompactIconTabAndReportsSelectedState) {
         .fontRole = duct::ui_theme::UiFontRole::Body,
         .icon = duct::ui_theme::EditorIconRole::EditorAssetBrowser,
         .selected = true,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 
     auto result = DrawTab(runtime, fixture, desc);

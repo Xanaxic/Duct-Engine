@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -82,7 +83,6 @@ struct EditorAssetBrowserDesc {
     EditorSurfaceAvailability availability{};
     EditorAssetBrowserCapabilities capabilities{};
     dgui::DguiInputState input{};
-    float uiScale = 1.0F;
     bool interactionEnabled = true;
 };
 

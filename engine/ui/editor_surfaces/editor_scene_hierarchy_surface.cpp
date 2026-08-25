@@ -37,7 +37,7 @@ struct DrawContext {
     const dgui::DguiContext& dguiContext;
     const EditorSceneHierarchyDesc& desc;
     EditorSceneHierarchyResult result;
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
 };
 
 constexpr float kPanelRounding = 4.0F;
@@ -279,17 +279,16 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const std::string eyeId = "editor.scene.hierarchy.visible." + key;
     const std::string lockId = "editor.scene.hierarchy.locked." + key;
 
-    auto rowDrawn = editor_widgets::DuctRow(
-        context.dguiContext, context.canvas,
-        {.id = {.value = rowId},
-         .rect = ToDguiRect(rowRect),
-         .primaryActionRect = ToDguiRect(rowContent),
-         .kind = editor_widgets::DuctRowKind::Tree,
-         .selected = row.selected,
-         .dimmed = !row.visible,
-         .disabled = !row.selectable && !row.expandable,
-         .interactionEnabled = context.desc.interactionEnabled,
-         .scale = context.scale});
+    auto rowDrawn = editor_widgets::DuctRow(context.dguiContext, context.canvas,
+                                            {.id = {.value = rowId},
+                                             .rect = ToDguiRect(rowRect),
+                                             .primaryActionRect = ToDguiRect(rowContent),
+                                             .kind = editor_widgets::DuctRowKind::Tree,
+                                             .selected = row.selected,
+                                             .dimmed = !row.visible,
+                                             .disabled = !row.selectable && !row.expandable,
+                                             .interactionEnabled = context.desc.interactionEnabled,
+                                             .scale = context.scale});
     if (rowDrawn.IsErr()) {
         return Result<void>::Err(std::move(rowDrawn).TakeError());
     }
@@ -615,15 +614,16 @@ auto ProjectEditorSceneHierarchyRows(const EditorSceneHierarchyModel& model)
 auto DrawEditorSceneHierarchy(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                               const EditorSceneHierarchyDesc& desc)
     -> Result<EditorSceneHierarchyResult> {
+    DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     auto validModel = ValidateEditorSceneHierarchyModel(desc.model);
     if (validModel.IsErr()) {
         return Result<EditorSceneHierarchyResult>::Err(std::move(validModel).TakeError());
     }
     const Rect panel = ToRect(desc.rect);
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
-        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
-        !IsValidFont(desc.fonts.annotation) || !IsFinitePoint(desc.input.pointerPosition) ||
-        !IsFinitePoint(desc.input.pointerDelta) || !IsFinitePoint(desc.input.scrollDelta)) {
+        !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation) ||
+        !IsFinitePoint(desc.input.pointerPosition) || !IsFinitePoint(desc.input.pointerDelta) ||
+        !IsFinitePoint(desc.input.scrollDelta)) {
         return Result<EditorSceneHierarchyResult>::Err(
             ErrorCode::InvalidData, "Scene hierarchy surface description is invalid",
             ErrorSubsystem::Editor);
@@ -641,7 +641,7 @@ auto DrawEditorSceneHierarchy(dgui::DguiCanvas& canvas, const dgui::DguiContext&
         .dguiContext = dguiContext,
         .desc = desc,
         .result = {},
-        .scale = desc.uiScale,
+        .scale = layoutScale,
     };
     auto panelFill = Fill(context, panel, desc.style.panel, Scaled(context, kPanelRounding));
     if (panelFill.IsErr()) {

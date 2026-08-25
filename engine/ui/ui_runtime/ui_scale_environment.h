@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/ui_runtime/ui_user_scale.h"
 
 namespace duct::ui_runtime {
 
@@ -23,10 +24,33 @@ struct UiScaleEnvironment {
         -> bool = default;
 };
 
+class UiLayoutScale final {
+  public:
+    UiLayoutScale() = delete;
+
+    [[nodiscard]] constexpr auto Value() const noexcept -> float { return value_; }
+    [[nodiscard]] constexpr operator float() const noexcept { return value_; }
+
+    friend auto operator==(const UiLayoutScale&, const UiLayoutScale&) noexcept -> bool = default;
+
+  private:
+    explicit constexpr UiLayoutScale(float value) noexcept : value_(value) {}
+
+    float value_;
+
+    friend auto ResolveUiLayoutScale(const UiScaleEnvironment&) -> Result<UiLayoutScale>;
+    friend auto ResolveUiLayoutScale(UiUserScale) -> Result<UiLayoutScale>;
+};
+
 [[nodiscard]] auto MakeUiScaleEnvironment(float framebufferScale, float userScale)
     -> Result<UiScaleEnvironment>;
 
 [[nodiscard]] auto ValidateUiScaleEnvironment(const UiScaleEnvironment& environment)
     -> Result<void>;
+
+[[nodiscard]] auto ResolveUiLayoutScale(const UiScaleEnvironment& environment)
+    -> Result<UiLayoutScale>;
+
+[[nodiscard]] auto ResolveUiLayoutScale(UiUserScale scale) -> Result<UiLayoutScale>;
 
 } // namespace duct::ui_runtime

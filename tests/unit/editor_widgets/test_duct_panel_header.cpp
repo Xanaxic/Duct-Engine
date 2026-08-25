@@ -5,6 +5,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include <gtest/gtest.h>
@@ -78,6 +79,7 @@ struct HeaderFixture {
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 67.0F}},
         .kind = duct::editor_widgets::DuctPanelHeaderKind::Inspector,
         .title = "CONTEXT INSPECTOR",
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 
@@ -136,13 +138,6 @@ TEST(DuctPanelHeader, RejectsInvalidStaticContractsBeforeDrawing) {
         duct::editor_widgets::DuctPanelHeader(inactiveContext, inactiveCanvas, missingTitle);
     ASSERT_TRUE(missingTitleResult.IsErr());
     EXPECT_EQ(missingTitleResult.GetError().Code(), duct::ErrorCode::InvalidData);
-
-    auto badScale = MakeInspectorDesc();
-    badScale.scale = 0.0F;
-    auto badScaleResult =
-        duct::editor_widgets::DuctPanelHeader(inactiveContext, inactiveCanvas, badScale);
-    ASSERT_TRUE(badScaleResult.IsErr());
-    EXPECT_EQ(badScaleResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(DuctPanelHeader, InspectorKindDrawsWithoutOwningProductState) {
@@ -161,6 +156,7 @@ TEST(DuctPanelHeader, WorkspaceKindAllowsChromeOnly) {
         .id = {.value = "editor.material.viewport.toolbar"},
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 480.0F, .y = 67.0F}},
         .kind = duct::editor_widgets::DuctPanelHeaderKind::Workspace,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     auto chromeResult = DrawHeader(runtime, fixture, chromeOnly);
     ASSERT_TRUE(chromeResult.IsOk()) << chromeResult.GetError().Message();
@@ -175,6 +171,7 @@ TEST(DuctPanelHeader, WorkspaceKindDrawsOptionalTitle) {
         .rect = {.min = {.x = 20.0F, .y = 80.0F}, .max = {.x = 280.0F, .y = 107.0F}},
         .kind = duct::editor_widgets::DuctPanelHeaderKind::Workspace,
         .title = "MATERIAL PARAMETERS",
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     auto titledResult = DrawHeader(runtime, fixture, titled);
     ASSERT_TRUE(titledResult.IsOk()) << titledResult.GetError().Message();
@@ -197,7 +194,7 @@ TEST(DuctHeaderDropShadow, DrawsOneDownwardFadeWithoutAnOpaqueSeparatorLine) {
     auto shadow = duct::editor_widgets::DrawDuctHeaderDropShadow(
         frame.Context(), canvas,
         {.headerRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 67.0F}},
-         .scale = 1.0F});
+         .scale = duct::test::MakeUiLayoutScale()});
 
     ASSERT_TRUE(shadow.IsOk()) << shadow.GetError().Message();
     const auto vertexCountAfter = duct::dgui::test::WindowDrawListVertexCount("header shadow");

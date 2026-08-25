@@ -331,19 +331,19 @@ auto EditorWorkbench::LoadWorkspaceIfNeeded(platform::Window& window) -> Result<
                                  "Editor Workspace startup ownership is inconsistent",
                                  ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(const float uiScale,
-                    ui_runtime::ResolveUiUserScaleMultiplier(impl_->settings->Settings().uiScale));
+    DUCT_TRY_ASSIGN(const auto layoutScale,
+                    ui_runtime::ResolveUiLayoutScale(impl_->settings->Settings().uiScale));
     DUCT_TRY_ASSIGN(auto logicalSize, window.GetLogicalSize());
-    DUCT_TRY_ASSIGN(auto productLayout,
-                    ResolveEditorProductLayout(static_cast<float>(logicalSize.first),
-                                               static_cast<float>(logicalSize.second), uiScale));
+    DUCT_TRY_ASSIGN(auto productLayout, ResolveEditorProductLayout(
+                                            static_cast<float>(logicalSize.first),
+                                            static_cast<float>(logicalSize.second), layoutScale));
 
     const EditorWorkspaceCodecContext codecContext{
         .paneRegistry = *impl_->paneRegistry,
         .workspaceRect = productLayout.workspace,
         .viewportSizeContract = productLayout.viewportSizeContract,
         .splitterThickness = productLayout.workspaceMetrics.splitterThickness,
-        .uiScale = uiScale,
+        .uiScale = layoutScale,
         .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
     };
     std::optional<EditorWorkspaceAcceptedState> accepted;

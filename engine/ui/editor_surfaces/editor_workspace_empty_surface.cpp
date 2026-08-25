@@ -64,7 +64,7 @@ namespace {
 [[nodiscard]] auto DrawButton(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                               dgui::DguiId id, dgui::DguiRect rect, std::string_view label,
                               editor_widgets::DuctActionSemantics semantics, bool enabled,
-                              float scale) -> Result<bool> {
+                              ui_runtime::UiLayoutScale scale) -> Result<bool> {
     auto drawn =
         editor_widgets::DuctButton(context, canvas,
                                    {

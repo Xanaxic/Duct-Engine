@@ -1,4 +1,5 @@
 #include "editor-app/app/workspace/editor_workspace_codec.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include "editor-app/app/workspace/editor_pane_registry.h"
 
@@ -147,6 +148,7 @@ class CodecPaneProvider final : public IEditorPaneProvider {
                 .emergencyMinimum = {.width = 240.0F, .height = 160.0F},
             },
         .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
     };
 }
 

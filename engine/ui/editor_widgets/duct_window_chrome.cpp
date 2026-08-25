@@ -261,6 +261,7 @@ auto DuctWindowChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
     }
 
     DUCT_TRY_ASSIGN(auto scope, dgui::DguiIdScope::Begin(context, desc.id));
+    DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
     const std::array<DuctWindowChromeRect, 3> buttonRects{{
         geometry.minimizeButtonRect,
         geometry.maximizeButtonRect,
@@ -281,6 +282,7 @@ auto DuctWindowChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
                                 .rect = OffsetRect(buttonRects[index], origin),
                                 .kind = DuctWindowChromeButtonKind::MainWindow,
                                 .role = buttonRoles[index],
+                                .scale = layoutScale,
                             }));
         if (!button.pressed) {
             continue;

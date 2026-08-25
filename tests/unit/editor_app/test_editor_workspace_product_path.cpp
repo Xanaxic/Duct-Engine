@@ -6,6 +6,7 @@
 #include "editor-app/app/workspace/editor_scene_workspace_layout_defaults.h"
 #include "editor-app/app/workspace/editor_workspace_geometry.h"
 #include "editor-app/app/workspace/editor_workspace_session.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -31,7 +32,8 @@ struct WorkspaceFixture {
         std::move(RegisterEditorScenePanes(registry, result.frameContext)).Unwrap());
     result.paneRegistry.emplace(std::move(registry.Freeze()).Unwrap());
     result.productLayout.emplace(
-        std::move(ResolveEditorProductLayout(1280.0F, 720.0F, 1.0F)).Unwrap());
+        std::move(ResolveEditorProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale()))
+            .Unwrap());
     auto defaults =
         std::move(BuildDefaultSceneWorkspaceLayout(*result.paneRegistry, *result.paneKeys,
                                                    result.productLayout->workspaceMetrics))
@@ -48,7 +50,7 @@ struct WorkspaceFixture {
 }
 
 TEST(EditorProductLayout, ResolvesWorkspaceAndSizeContractsFromProductChrome) {
-    auto layout = ResolveEditorProductLayout(1280.0F, 720.0F, 1.0F);
+    auto layout = ResolveEditorProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().workspace.x, 0.0F);
@@ -64,7 +66,8 @@ TEST(EditorProductLayout, ResolvesWorkspaceAndSizeContractsFromProductChrome) {
 }
 
 TEST(EditorProductLayout, ScalesToolStationMetricsWithUiScale) {
-    auto layout = ResolveEditorProductLayout(1280.0F, 720.0F, 1.5F);
+    auto layout = ResolveEditorProductLayout(
+        1280.0F, 720.0F, duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150));
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().workspaceMetrics.toolStationUsableMinimum.width, 390.0F);
@@ -73,7 +76,8 @@ TEST(EditorProductLayout, ScalesToolStationMetricsWithUiScale) {
 }
 
 TEST(EditorProductLayout, ResolvesResetConfirmationRegionsFromAuthoredGeometry) {
-    auto layout = ResolveEditorResetConfirmationLayout(100.0F, 80.0F, 1.0F);
+    auto layout =
+        ResolveEditorResetConfirmationLayout(100.0F, 80.0F, duct::test::MakeUiLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().modal.x, 100.0F);
@@ -100,6 +104,7 @@ TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) 
                 .workspaceRect = fixture.productLayout->workspace,
                 .viewportSizeContract = fixture.productLayout->viewportSizeContract,
                 .splitterThickness = fixture.productLayout->workspaceMetrics.splitterThickness,
+                .uiScale = duct::test::MakeUiLayoutScale(),
             }))
             .Unwrap();
     ASSERT_TRUE(

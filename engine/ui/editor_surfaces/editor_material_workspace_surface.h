@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -128,7 +129,7 @@ struct EditorMaterialWorkspaceDesc {
     EditorMaterialWorkspaceFonts fonts{};
     EditorMaterialWorkspaceStyle style{};
     EditorSurfaceAvailability availability{};
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
@@ -170,7 +171,7 @@ struct EditorMaterialPaneSurfaceDesc {
     EditorMaterialWorkspaceStyle style{};
     EditorSurfaceAvailability availability{};
     EditorMaterialPaneSurfaceMetrics metrics{};
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 

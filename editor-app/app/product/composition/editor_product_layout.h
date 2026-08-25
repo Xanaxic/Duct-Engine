@@ -3,6 +3,7 @@
 #include "editor-app/app/workspace/editor_scene_workspace_layout_defaults.h"
 #include "editor-app/app/workspace/editor_workspace_size.h"
 #include "engine/core/error/result.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 namespace duct::editor {
 
@@ -24,9 +25,11 @@ struct EditorResetConfirmationLayout {
     EditorWorkspaceLogicalRect footer;
 };
 
-[[nodiscard]] auto ResolveEditorProductLayout(float width, float height, float uiScale)
+[[nodiscard]] auto ResolveEditorProductLayout(float width, float height,
+                                              ui_runtime::UiLayoutScale uiScale)
     -> Result<EditorProductLayout>;
-[[nodiscard]] auto ResolveEditorResetConfirmationLayout(float originX, float originY, float uiScale)
+[[nodiscard]] auto ResolveEditorResetConfirmationLayout(float originX, float originY,
+                                                        ui_runtime::UiLayoutScale uiScale)
     -> Result<EditorResetConfirmationLayout>;
 
 } // namespace duct::editor

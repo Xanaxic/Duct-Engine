@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
@@ -40,7 +41,7 @@ struct DrawContext {
     const dgui::DguiContext& dguiContext;
     const EditorInspectorDesc& desc;
     EditorInspectorResult result;
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
 };
 
 struct PropertyInteraction {
@@ -1105,19 +1106,19 @@ auto ValidateEditorInspectorModel(const EditorInspectorModel& model) -> Result<v
 
 auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                          const EditorInspectorDesc& desc) -> Result<EditorInspectorResult> {
+    DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     auto modelValid = ValidateEditorInspectorModel(desc.model);
     if (modelValid.IsErr()) {
         return Result<EditorInspectorResult>::Err(std::move(modelValid).TakeError());
     }
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
-        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
-        !IsValidFont(desc.fonts.panelTitle)) {
+        !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.panelTitle)) {
         return Result<EditorInspectorResult>::Err(
             ErrorCode::InvalidData,
             "Editor Inspector requires finite geometry, scale, and valid font bindings",
             ErrorSubsystem::Editor);
     }
-    if (desc.rect.Width() <= 48.0F * desc.uiScale || desc.rect.Height() <= 59.0F * desc.uiScale) {
+    if (desc.rect.Width() <= 48.0F * layoutScale || desc.rect.Height() <= 59.0F * layoutScale) {
         return Result<EditorInspectorResult>::Ok({});
     }
 
@@ -1125,7 +1126,7 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                         .dguiContext = dguiContext,
                         .desc = desc,
                         .result = {},
-                        .scale = desc.uiScale};
+                        .scale = layoutScale};
     const Rect panel = ToRect(desc.rect);
     auto chrome = DrawPanelChrome(context, panel);
     if (chrome.IsErr()) {

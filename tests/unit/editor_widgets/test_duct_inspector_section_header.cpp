@@ -5,6 +5,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -91,6 +92,7 @@ struct InspectorHeaderFixture {
                   .accent = 0xFF0080FFU,
                   .text = 0xFFB0B0B0U,
                   .textMuted = 0xFF707070U},
+        .uiScale = duct::test::MakeUiLayoutScale(),
     };
 }
 

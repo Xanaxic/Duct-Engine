@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 
 #include <cmath>
+#include <utility>
 
 namespace duct::ui_runtime {
 
@@ -53,6 +54,22 @@ auto ValidateUiScaleEnvironment(const UiScaleEnvironment& environment) -> Result
             ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
+}
+
+auto ResolveUiLayoutScale(const UiScaleEnvironment& environment) -> Result<UiLayoutScale> {
+    auto validation = ValidateUiScaleEnvironment(environment);
+    if (validation.IsErr()) {
+        return Result<UiLayoutScale>::Err(std::move(validation).TakeError());
+    }
+    return Result<UiLayoutScale>::Ok(UiLayoutScale{environment.userScale});
+}
+
+auto ResolveUiLayoutScale(UiUserScale scale) -> Result<UiLayoutScale> {
+    auto multiplier = ResolveUiUserScaleMultiplier(scale);
+    if (multiplier.IsErr()) {
+        return Result<UiLayoutScale>::Err(std::move(multiplier).TakeError());
+    }
+    return Result<UiLayoutScale>::Ok(UiLayoutScale{multiplier.Unwrap()});
 }
 
 } // namespace duct::ui_runtime

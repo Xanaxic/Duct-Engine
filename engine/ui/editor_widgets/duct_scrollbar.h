@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -24,7 +25,7 @@ struct DuctScrollbarDesc {
     float contentHeight = 0.0F;
     float offset = 0.0F;
     float dragDeltaY = 0.0F;
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
     bool interactionEnabled = true;
 };
 

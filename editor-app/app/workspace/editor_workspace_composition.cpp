@@ -205,7 +205,7 @@ struct ResolvedPaneTab {
             "Workspace Pane group requires room below the strip for Pane content");
     }
     const float joinOverlap =
-        std::min(tabStyle.tabHeight, kPaneTabContentJoinOverlap * context.desc.uiScale);
+        std::min(tabStyle.tabHeight, kPaneTabContentJoinOverlap * context.desc.uiScale.Value());
     const EditorWorkspaceLogicalRect contentRect{
         .x = groupRect.x,
         .y = groupRect.y + tabStyle.tabHeight - joinOverlap,
@@ -254,7 +254,7 @@ struct ResolvedPaneTab {
                 .sourcePaneGroup = nodeId,
                 .pointer = {.x = context.input.pointerPosition.x,
                             .y = context.input.pointerPosition.y},
-                .dragThreshold = 6.0F * context.desc.uiScale,
+                .dragThreshold = 6.0F * context.desc.uiScale.Value(),
                 .baseRevision = context.desc.revision,
             });
             context.result.intents.emplace_back(EditorMovePaneTabIntent{
@@ -342,7 +342,7 @@ struct ResolvedPaneTab {
             DUCT_TRY(dgui::SetPointerCursorShape(context.desc.frame.Context(), cursorShape));
             const float thickness =
                 (interaction.active ? kSplitterActiveThickness : kSplitterHoverThickness) *
-                context.desc.uiScale;
+                context.desc.uiScale.Value();
             const dgui::DguiVec2 center{.x = (rect.min.x + rect.max.x) * 0.5F,
                                         .y = (rect.min.y + rect.max.y) * 0.5F};
             dgui::DguiRect line;
@@ -389,11 +389,15 @@ struct ResolvedPaneTab {
 
 auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
     -> Result<EditorWorkspaceFrameResult> {
-    if (!desc.frame.IsActive() || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        desc.uiScale > 8.0F || desc.geometryGeneration == 0 ||
+    if (!desc.frame.IsActive() || desc.geometryGeneration == 0 ||
         !IsFiniteNonEmptyRect(desc.geometry.scopes.workspace)) {
         return CompositionError<EditorWorkspaceFrameResult>(
             "Workspace composition requires an active frame, solved geometry, and valid scale");
+    }
+    DUCT_TRY_ASSIGN(auto frameLayoutScale, desc.frame.Context().LayoutScale());
+    if (frameLayoutScale != desc.uiScale || desc.geometry.uiScale != desc.uiScale) {
+        return CompositionError<EditorWorkspaceFrameResult>(
+            "Workspace composition scale must match the active DGUI frame and solved geometry");
     }
     DUCT_TRY(ValidateEditorWorkspaceAcceptedState(desc.acceptedState, desc.paneRegistry));
     const auto* ui = desc.frame.Context().Ui();

@@ -1,4 +1,5 @@
 #include "engine/ui/editor_surfaces/editor_asset_browser_model.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -135,12 +136,13 @@ TEST(EditorAssetBrowserModelContract, EqualNamesUseStableIdAsDeterministicTieBre
 }
 
 TEST(EditorAssetBrowserLayoutContract, GridScrollbarReservesWidthOnlyWhenNeeded) {
+    const auto layoutScale = duct::test::MakeUiLayoutScale();
     const auto fitting = ComputeEditorAssetBrowserContentLayout(
         1400.0F, 260.0F, 12, EditorAssetBrowserViewMode::Grid,
-        EditorAssetBrowserThumbnailSize::Medium);
+        EditorAssetBrowserThumbnailSize::Medium, layoutScale);
     const auto overflowing =
         ComputeEditorAssetBrowserContentLayout(520.0F, 120.0F, 12, EditorAssetBrowserViewMode::Grid,
-                                               EditorAssetBrowserThumbnailSize::Large);
+                                               EditorAssetBrowserThumbnailSize::Large, layoutScale);
 
     ASSERT_TRUE(fitting.IsOk()) << fitting.GetError().Message();
     ASSERT_TRUE(overflowing.IsOk()) << overflowing.GetError().Message();
@@ -152,9 +154,10 @@ TEST(EditorAssetBrowserLayoutContract, GridScrollbarReservesWidthOnlyWhenNeeded)
 }
 
 TEST(EditorAssetBrowserLayoutContract, ListScrollbarReservesARealGutter) {
-    const auto layout =
-        ComputeEditorAssetBrowserContentLayout(600.0F, 120.0F, 12, EditorAssetBrowserViewMode::List,
-                                               EditorAssetBrowserThumbnailSize::Medium);
+    const auto layoutScale = duct::test::MakeUiLayoutScale();
+    const auto layout = ComputeEditorAssetBrowserContentLayout(
+        600.0F, 120.0F, 12, EditorAssetBrowserViewMode::List,
+        EditorAssetBrowserThumbnailSize::Medium, layoutScale);
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_TRUE(layout.Unwrap().scrollbarVisible);
@@ -164,7 +167,8 @@ TEST(EditorAssetBrowserLayoutContract, ListScrollbarReservesARealGutter) {
 }
 
 TEST(EditorAssetBrowserLayoutContract, SourceScrollbarReservesARealGutter) {
-    const auto layout = ComputeEditorAssetBrowserSourceLayout(232.0F, 100.0F, 11);
+    const auto layout =
+        ComputeEditorAssetBrowserSourceLayout(232.0F, 100.0F, 11, duct::test::MakeUiLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_TRUE(layout.Unwrap().scrollbarVisible);
@@ -175,7 +179,8 @@ TEST(EditorAssetBrowserLayoutContract, SourceScrollbarReservesARealGutter) {
 
 TEST(EditorAssetBrowserLayoutContract, ToolbarPreservesApprovedRegularGeometry) {
     const auto layout = ComputeEditorAssetBrowserToolbarLayout(
-        {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1100.0F, .y = 69.0F}});
+        {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1100.0F, .y = 69.0F}},
+        duct::test::MakeUiLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FALSE(layout.Unwrap().compact);
@@ -188,7 +193,8 @@ TEST(EditorAssetBrowserLayoutContract, ToolbarPreservesApprovedRegularGeometry) 
 TEST(EditorAssetBrowserLayoutContract, TransientNarrowWidthDoesNotChangePreferredSourcesWidth) {
     constexpr float kPreferredWidth = 232.0F;
 
-    const auto layout = ComputeEditorAssetBrowserSplitLayout(420.0F, kPreferredWidth, true);
+    const auto layout = ComputeEditorAssetBrowserSplitLayout(420.0F, kPreferredWidth, true,
+                                                             duct::test::MakeUiLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().maximumSourcesWidth, 180.0F);
@@ -198,9 +204,11 @@ TEST(EditorAssetBrowserLayoutContract, TransientNarrowWidthDoesNotChangePreferre
 }
 
 TEST(EditorAssetBrowserLayoutContract, ScalesApprovedGeometryAtHighDpi) {
+    const auto layoutScale =
+        duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
     const auto toolbar = ComputeEditorAssetBrowserToolbarLayout(
-        {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1350.0F, .y = 76.25F}}, 1.25F);
-    const auto sources = ComputeEditorAssetBrowserSplitLayout(1200.0F, 290.0F, true, 1.25F);
+        {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1350.0F, .y = 76.25F}}, layoutScale);
+    const auto sources = ComputeEditorAssetBrowserSplitLayout(1200.0F, 290.0F, true, layoutScale);
 
     ASSERT_TRUE(toolbar.IsOk()) << toolbar.GetError().Message();
     ASSERT_TRUE(sources.IsOk()) << sources.GetError().Message();

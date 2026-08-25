@@ -6,6 +6,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -177,6 +178,7 @@ constexpr std::array kLongItems{
                 .inactiveIconRole = duct::ui_theme::EditorIconRole::EditorContextDeckCollapsed,
                 .activeIconRole = duct::ui_theme::EditorIconRole::EditorContextDeck,
             },
+        .scale = duct::test::MakeUiLayoutScale(),
         .style = fixture.Style(),
     };
 }
@@ -273,7 +275,7 @@ TEST(DuctToolRailLayout, ScalesLogicalMetricsAtOneHundredTwentyFivePercent) {
     ToolRailFixture fixture;
     auto desc = MakeDesc(fixture);
     desc.rect = {.min = {.x = 12.5F, .y = 25.0F}, .max = {.x = 53.75F, .y = 212.5F}};
-    desc.scale = 1.25F;
+    desc.scale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
     const auto layout = duct::editor_widgets::BuildDuctToolRailLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
 

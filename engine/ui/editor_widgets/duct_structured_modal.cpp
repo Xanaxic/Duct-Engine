@@ -136,8 +136,7 @@ auto DuctStructuredModal(const dgui::DguiContext& context, dgui::DguiCanvas& can
     DUCT_TRY_ASSIGN(auto footer, ResolveColor(context, ui_theme::UiColorRole::SurfaceModalFooter));
     DUCT_TRY_ASSIGN(auto divider, ResolveColor(context, ui_theme::UiColorRole::Divider));
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto heading,
-                    ui_theme::TryFont(*context.Ui()->theme, desc.titleFontRole));
+    DUCT_TRY_ASSIGN(auto heading, ui_theme::TryFont(*context.Ui()->theme, desc.titleFontRole));
 
     DUCT_TRY(canvas.AddRectFilled(desc.modalRect.min, desc.modalRect.max, modal, kModalRounding));
     DUCT_TRY(
@@ -173,6 +172,7 @@ auto DuctStructuredModal(const dgui::DguiContext& context, dgui::DguiCanvas& can
 
     constexpr DuctActionSemantics kCloseSemantics{.role = DuctActionRole::Utility};
     static_assert(IsValid(kCloseSemantics));
+    DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
     DUCT_TRY_ASSIGN(auto close, DuctButton(context, canvas,
                                            {
                                                .id = desc.id,
@@ -181,6 +181,7 @@ auto DuctStructuredModal(const dgui::DguiContext& context, dgui::DguiCanvas& can
                                                .semantics = kCloseSemantics,
                                                .presentation = DuctButtonPresentation::Icon,
                                                .iconRole = ui_theme::EditorIconRole::ChromeClose,
+                                               .scale = layoutScale,
                                            }));
     return Result<DuctStructuredModalResult>::Ok({
         .geometry = geometry,

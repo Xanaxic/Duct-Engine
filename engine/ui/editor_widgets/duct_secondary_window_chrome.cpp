@@ -141,6 +141,7 @@ auto DuctSecondaryWindowChrome(const dgui::DguiContext& context, dgui::DguiCanva
     }
 
     DUCT_TRY_ASSIGN(auto scope, dgui::DguiIdScope::Begin(context, desc.id));
+    DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
     DuctSecondaryWindowChromeAction action = DuctSecondaryWindowChromeAction::None;
     const auto handle = [&](dgui::DguiId id, const DuctWindowChromeRect& rect,
                             DuctWindowChromeButtonRole role,
@@ -153,6 +154,7 @@ auto DuctSecondaryWindowChrome(const dgui::DguiContext& context, dgui::DguiCanva
                                              .kind = DuctWindowChromeButtonKind::SecondaryWindow,
                                              .role = role,
                                              .maximized = desc.maximized,
+                                             .scale = layoutScale,
                                          }));
         if (button.pressed) {
             action = pressedAction;

@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -163,7 +164,7 @@ struct EditorSceneContextDeckDesc {
     EditorSceneContextDeckFonts fonts{};
     EditorSceneContextDeckStyle style{};
     dgui::DguiInputState input{};
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     // Panel chrome remains operable even when the projected tool backend does not yet own the
     // deck's content controls. Product-wide interaction freezes must disable both flags.
     bool chromeInteractionEnabled = true;

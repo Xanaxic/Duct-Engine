@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -77,7 +78,7 @@ struct EditorSceneContextToolbarDesc {
     EditorSceneContextToolbarModel model{};
     EditorContextToolbarFonts fonts{};
     EditorContextToolbarStyle style{};
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 
@@ -88,7 +89,7 @@ struct EditorPageContextToolbarDesc {
     std::string_view status{};
     EditorContextToolbarFonts fonts{};
     EditorContextToolbarStyle style{};
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };
 

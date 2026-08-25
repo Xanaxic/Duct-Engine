@@ -115,13 +115,20 @@ struct HierarchyFixture {
     }
 };
 
-[[nodiscard]] auto DrawHierarchy(
-    duct::dgui::DguiRuntime& runtime, HierarchyFixture& fixture,
-    duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 344.0F, .y = 350.0F}},
-    float uiScale = 1.0F)
+[[nodiscard]] auto DrawHierarchy(duct::dgui::DguiRuntime& runtime, HierarchyFixture& fixture,
+                                 duct::dgui::DguiRect rect = {.min = {.x = 10.0F, .y = 10.0F},
+                                                              .max = {.x = 344.0F, .y = 350.0F}},
+                                 float uiScale = 1.0F)
     -> duct::Result<duct::editor::EditorSceneHierarchyResult> {
     duct::dgui::test::ImGuiWindowScope window{"hierarchy", 420.0F, 380.0F};
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    auto ui = fixture.ui;
+    auto scaleEnvironment = duct::ui_runtime::MakeUiScaleEnvironment(1.0F, uiScale);
+    if (scaleEnvironment.IsErr()) {
+        return duct::Result<duct::editor::EditorSceneHierarchyResult>::Err(
+            std::move(scaleEnvironment).TakeError());
+    }
+    ui.scale = scaleEnvironment.Unwrap();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui);
     if (frameResult.IsErr()) {
         return duct::Result<duct::editor::EditorSceneHierarchyResult>::Err(
             std::move(frameResult).TakeError());
@@ -138,24 +145,22 @@ struct HierarchyFixture {
         return duct::Result<duct::editor::EditorSceneHierarchyResult>::Err(
             std::move(input).TakeError());
     }
-    auto result = duct::editor::DrawEditorSceneHierarchy(
-        canvas, frame.Context(),
-        {.rect = rect,
-         .model = {.rows = kSceneRows},
-         .fonts = fixture.fonts,
-         .style = {.panel = 0xFF181818U,
-                   .header = 0xFF202020U,
-                   .headerShadow = 0xFF000000U,
-                   .border = 0xFF303030U,
-                   .raisedHover = 0xFF282828U,
-                   .tabSelected = 0xFF202020U,
-                   .surfaceSelected = 0xFF3F3833U,
-                   .accent = 0xFF0080FFU,
-                   .text = 0xFFFFFFFFU,
-                   .textSecondary = 0xFFB0B0B0U,
-                   .textMuted = 0xFF707070U},
-         .input = input.Unwrap(),
-         .uiScale = uiScale});
+    auto result = duct::editor::DrawEditorSceneHierarchy(canvas, frame.Context(),
+                                                         {.rect = rect,
+                                                          .model = {.rows = kSceneRows},
+                                                          .fonts = fixture.fonts,
+                                                          .style = {.panel = 0xFF181818U,
+                                                                    .header = 0xFF202020U,
+                                                                    .headerShadow = 0xFF000000U,
+                                                                    .border = 0xFF303030U,
+                                                                    .raisedHover = 0xFF282828U,
+                                                                    .tabSelected = 0xFF202020U,
+                                                                    .surfaceSelected = 0xFF3F3833U,
+                                                                    .accent = 0xFF0080FFU,
+                                                                    .text = 0xFFFFFFFFU,
+                                                                    .textSecondary = 0xFFB0B0B0U,
+                                                                    .textMuted = 0xFF707070U},
+                                                          .input = input.Unwrap()});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -243,10 +248,9 @@ TEST(EditorSceneHierarchyContract, SkipsTransientEmptyRowsViewportAtHighScale) {
     HierarchyFixture fixture(1.5F);
     dgui::DguiRuntime runtime;
 
-    auto drawn = DrawHierarchy(runtime, fixture,
-                                {.min = {.x = 10.0F, .y = 10.0F},
-                                 .max = {.x = 344.0F, .y = 70.0F}},
-                                1.5F);
+    auto drawn =
+        DrawHierarchy(runtime, fixture,
+                      {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 344.0F, .y = 70.0F}}, 1.5F);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().intents.empty());

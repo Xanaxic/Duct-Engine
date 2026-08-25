@@ -1,4 +1,5 @@
 #include "engine/ui/editor_widgets/duct_row.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include "tests/unit/dgui/dgui_test_frame.h"
 
@@ -107,6 +108,7 @@ TEST(DuctRow, RejectsInvalidStaticContractsBeforeDrawing) {
     duct::editor_widgets::DuctRowDesc missingId{
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 63.0F}},
         .kind = duct::editor_widgets::DuctRowKind::Tree,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     auto missingIdResult =
         duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, missingId);
@@ -132,6 +134,7 @@ TEST(DuctRow, AcceptsLogSemanticKindBeforeDrawing) {
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
         .primaryActionRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
         .kind = duct::editor_widgets::DuctRowKind::Log,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 
     const auto result = duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, logRow);
@@ -149,6 +152,7 @@ TEST(DuctRow, AcceptsProjectManagerProjectKindBeforeDrawing) {
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 160.0F}},
         .primaryActionRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 280.0F, .y = 160.0F}},
         .kind = duct::editor_widgets::DuctRowKind::ProjectManagerProject,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 
     const auto result = duct::editor_widgets::DuctRow(inactiveContext, inactiveCanvas, projectRow);
@@ -165,6 +169,7 @@ TEST(DuctRow, PropertyHitReportsPressedWithoutOwningPropertyState) {
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
         .primaryActionRect = {.min = {.x = 120.0F, .y = 40.0F}, .max = {.x = 240.0F, .y = 67.0F}},
         .kind = duct::editor_widgets::DuctRowKind::Property,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 
     auto initial = DrawRow(runtime, fixture, propertyRow);

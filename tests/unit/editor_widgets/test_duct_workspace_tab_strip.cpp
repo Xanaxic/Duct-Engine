@@ -1,4 +1,5 @@
 #include "engine/ui/editor_widgets/duct_workspace_tab_strip.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -20,6 +21,7 @@ auto BaseDesc(std::span<const DuctWorkspaceTabItemDesc> tabs) -> DuctWorkspaceTa
         .tabs = tabs,
         .activeTab =
             tabs.empty() ? std::nullopt : std::optional<DuctWorkspaceTabId>{tabs.front().id},
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 

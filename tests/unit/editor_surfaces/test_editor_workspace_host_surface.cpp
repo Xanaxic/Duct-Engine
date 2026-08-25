@@ -1,5 +1,6 @@
 #include "engine/ui/editor_surfaces/editor_workspace_empty_surface.h"
 #include "engine/ui/editor_surfaces/editor_workspace_host_surface.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -15,7 +16,9 @@ TEST(EditorWorkspaceHostSurface, SeparatesTabStripFromActiveWorkspaceContent) {
     EditorWorkspaceHostSurfaceDesc desc{
         .id = {.value = "primary-workspace-host"},
         .rect = {.min = {.x = 0.0F, .y = 0.0F}, .max = {.x = 1280.0F, .y = 720.0F}},
-        .tabStrip = {.tabs = tabs, .activeTab = tabs.front().id},
+        .tabStrip = {.tabs = tabs,
+                     .activeTab = tabs.front().id,
+                     .scale = duct::test::MakeUiLayoutScale()},
         .primaryHost = true,
     };
     auto layout = BuildEditorWorkspaceHostSurfaceLayout(desc);
@@ -29,7 +32,7 @@ TEST(EditorWorkspaceHostSurface, EmptyPrimaryHostKeepsFullBackdropBelowVisibleSt
     EditorWorkspaceHostSurfaceDesc desc{
         .id = {.value = "primary-workspace-host"},
         .rect = {.min = {.x = 5.0F, .y = 7.0F}, .max = {.x = 1005.0F, .y = 707.0F}},
-        .tabStrip = {},
+        .tabStrip = {.scale = duct::test::MakeUiLayoutScale()},
         .primaryHost = true,
     };
     auto layout = BuildEditorWorkspaceHostSurfaceLayout(desc);
@@ -42,6 +45,7 @@ TEST(EditorWorkspaceEmptySurface, ProvidesLargeDropTargetAndSeparateRestoreActio
     EditorWorkspaceEmptySurfaceDesc desc{
         .id = {.value = "empty"},
         .rect = {.min = {.x = 0.0F, .y = 34.0F}, .max = {.x = 1280.0F, .y = 720.0F}},
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     auto layout = BuildEditorWorkspaceEmptySurfaceLayout(desc);
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();

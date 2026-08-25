@@ -36,6 +36,7 @@ struct DrawContext {
     dgui::DguiCanvas& canvas;
     const dgui::DguiContext& dguiContext;
     const EditorConsoleDesc& desc;
+    ui_runtime::UiLayoutScale scale;
     EditorConsoleResult result;
 };
 
@@ -56,7 +57,7 @@ constexpr float kEntryHeight = 46.0F;
     return {.min = Min(rect), .max = Max(rect)};
 }
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.desc.uiScale;
+    return value * context.scale;
 }
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
@@ -78,11 +79,11 @@ constexpr float kEntryHeight = 46.0F;
 }
 [[nodiscard]] auto Stroke(DrawContext& context, const Rect& rect, dgui::DguiColor color,
                           float rounding = 0.0F) -> Result<void> {
-    return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, context.desc.uiScale);
+    return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, context.scale);
 }
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float aligned = std::floor(y / context.desc.uiScale) * context.desc.uiScale;
+    const float aligned = std::floor(y / context.scale) * context.scale;
     return context.canvas.AddLine({.x = x0, .y = aligned}, {.x = x1, .y = aligned}, color,
                                   Scaled(context, thickness));
 }
@@ -135,7 +136,7 @@ constexpr float kEntryHeight = 46.0F;
                                         .fontRole = ui_theme::UiFontRole::Body,
                                         .selected = active,
                                         .disabled = !context.desc.interactionEnabled,
-                                        .scale = context.desc.uiScale,
+                                        .scale = context.scale,
                                     }));
     return Result<bool>::Ok(drawn.clicked);
 }
@@ -224,6 +225,7 @@ auto ValidateEditorConsoleModel(const EditorConsoleModel& model) -> Result<void>
 
 auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                        const EditorConsoleDesc& desc) -> Result<EditorConsoleResult> {
+    DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
     if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.rect,
@@ -233,18 +235,17 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                                        .background = desc.style.canvas,
                                                        .titleColor = desc.style.text,
                                                        .reasonColor = desc.style.textMuted,
-                                                       .uiScale = desc.uiScale}));
+                                                       .uiScale = layoutScale}));
         return Result<EditorConsoleResult>::Ok(EditorConsoleResult{});
     }
     DUCT_TRY(ValidateEditorConsoleModel(desc.model));
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
-        !IsValidFont(desc.fonts.annotation)) {
+    if (!IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation)) {
         return Result<EditorConsoleResult>::Err(
             ErrorCode::InvalidData, "Console surface requires valid geometry, fonts, and scale",
             ErrorSubsystem::Editor);
     }
     if (desc.rect.Width() <= 0.0F ||
-        desc.rect.Height() <= (kToolbarHeight + kInputBarHeight) * desc.uiScale) {
+        desc.rect.Height() <= (kToolbarHeight + kInputBarHeight) * layoutScale) {
         return Result<EditorConsoleResult>::Ok(EditorConsoleResult{});
     }
 
@@ -252,6 +253,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
         .canvas = canvas,
         .dguiContext = dguiContext,
         .desc = desc,
+        .scale = layoutScale,
         .result = {},
     };
     constexpr editor_widgets::DuctActionSemantics kUtilityAction{
@@ -269,7 +271,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                     {.id = {.value = "editor.console.toolbar"},
                                      .rect = ToDguiRect(toolbar),
                                      .kind = editor_widgets::DuctToolbarKind::Console,
-                                     .scale = desc.uiScale});
+                                     .scale = layoutScale});
     if (toolbarChrome.IsErr()) {
         return Result<EditorConsoleResult>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -342,7 +344,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                            .placeholder = "Search console...",
                                            .value = &searchValue,
                                            .font = ui_theme::UiFontRole::Body,
-                                           .scale = desc.uiScale}));
+                                           .scale = layoutScale}));
     if (desc.interactionEnabled && searchField.input.edited && searchValue != desc.model.search) {
         context.result.intents.emplace_back(
             EditorSetConsoleSearchIntent{.search = std::move(searchValue)});
@@ -364,17 +366,17 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     const float contentHeight =
         visible.empty() ? 0.0F : Scaled(context, 5.0F + kEntryHeight * visible.size());
     DUCT_TRY_ASSIGN(auto scrollMetrics, ComputeEditorWorkTrayScrollMetrics(
-                                            transcript.height, contentHeight, desc.uiScale));
+                                            transcript.height, contentHeight, layoutScale));
     const bool overflow = scrollMetrics.visible;
     const float gutterWidth = scrollMetrics.gutterWidth;
     const float maxScroll = scrollMetrics.maximumOffset;
-    const float scroll = std::clamp(desc.model.scroll * desc.uiScale, 0.0F, maxScroll);
+    const float scroll = std::clamp(desc.model.scroll * layoutScale, 0.0F, maxScroll);
     if (overflow && desc.interactionEnabled && Contains(transcript, desc.input.pointerPosition) &&
         desc.input.scrollDelta.y != 0.0F) {
         const float next =
             std::clamp(scroll - desc.input.scrollDelta.y * Scaled(context, 36.0F), 0.0F, maxScroll);
         context.result.intents.emplace_back(
-            EditorSetConsoleScrollIntent{.offset = next / desc.uiScale});
+            EditorSetConsoleScrollIntent{.offset = next / layoutScale});
     }
     DUCT_TRY_ASSIGN(auto clip,
                     canvas.BeginClipScope({.min = Min(transcript), .max = Max(transcript)}));
@@ -396,7 +398,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                                      .alternate = index % 2 == 1,
                                                      .alternateFillAlpha = 90,
                                                      .hoverFillAlpha = 0,
-                                                     .scale = desc.uiScale}));
+                                                     .scale = layoutScale}));
             static_cast<void>(rowChrome);
             DUCT_TRY(Text(context, desc.fonts.body,
                           {.x = row.x + Scaled(context, 8.0F), .y = row.y + Scaled(context, 5.0F)},
@@ -437,11 +439,11 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                              .contentHeight = contentHeight,
                              .offset = scroll,
                              .dragDeltaY = desc.input.pointerDelta.y,
-                             .scale = desc.uiScale,
+                             .scale = layoutScale,
                              .interactionEnabled = desc.interactionEnabled}));
         if (scrollbar.offsetChanged) {
             context.result.intents.emplace_back(
-                EditorSetConsoleScrollIntent{.offset = scrollbar.offset / desc.uiScale});
+                EditorSetConsoleScrollIntent{.offset = scrollbar.offset / layoutScale});
         }
     }
 
@@ -496,7 +498,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                                        .fontRole = ui_theme::UiFontRole::Body,
                                        .disabled = !desc.interactionEnabled,
                                        .persistentSurface = true,
-                                       .scale = desc.uiScale,
+                                       .scale = layoutScale,
                                    }));
     if (executeButton.clicked) {
         context.result.intents.emplace_back(EditorExecuteConsoleCommandIntent{});

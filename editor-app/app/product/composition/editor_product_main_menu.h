@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "editor-app/app/workspace/editor_workspace_accepted_state.h"
 #include "engine/ui/dgui/dgui_controls.h"
@@ -43,7 +44,7 @@ using EditorProductMainMenuIntent =
 
 struct EditorProductMainMenuDrawDesc {
     dgui::DguiRect triggerRect{};
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     bool openRequested = false;
     bool interactionEnabled = true;
 };

@@ -9,6 +9,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -230,6 +231,7 @@ TEST(DuctWindowChromeButton, RejectsInvalidCanvasContractBeforeDrawing) {
         .rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 56.0F, .y = 42.0F}},
         .kind = duct::editor_widgets::DuctWindowChromeButtonKind::ProjectManager,
         .role = duct::editor_widgets::DuctWindowChromeButtonRole::Minimize,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 
     auto missingId = desc;
@@ -293,6 +295,7 @@ TEST(DuctFeedbackBanner, RejectsInvalidCanvasContractBeforeDrawing) {
         .kind = duct::editor_widgets::DuctButtonKind::Dialog,
         .semantics = {.role = duct::editor_widgets::DuctActionRole::Primary},
         .label = "Primary",
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 }
 
@@ -394,6 +397,7 @@ TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
         .semantics = {.role = duct::editor_widgets::DuctActionRole::Utility},
         .presentation = duct::editor_widgets::DuctButtonPresentation::Icon,
         .iconRole = static_cast<duct::ui_theme::EditorIconRole>(255),
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     const auto result = duct::editor_widgets::DuctButton(frame.Context(), canvas, desc);
     auto aborted = frame.Abort();

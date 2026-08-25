@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -25,7 +26,7 @@ struct DuctInspectorSectionHeaderDesc {
     std::string_view label{};
     ui_theme::UiFontBinding font{};
     DuctInspectorSectionHeaderStyle style{};
-    float uiScale = 1.0F;
+    ui_runtime::UiLayoutScale uiScale;
     bool expanded = true;
     bool interactionEnabled = true;
 };

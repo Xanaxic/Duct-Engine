@@ -42,7 +42,7 @@ struct DrawContext {
     const dgui::DguiContext& dguiContext;
     const EditorAssetBrowserDesc& desc;
     EditorAssetBrowserResult result;
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
 };
 
 constexpr float kToolbarHeight = 29.0F;
@@ -263,9 +263,10 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
         {.x = thumbX, .y = trackY}, Scaled(context, interaction.hovered ? 4.0F : 3.5F),
         interaction.active ? context.desc.style.accentHigh : context.desc.style.accent, 16));
     if (interaction.pressed || interaction.active) {
-        const float mouseFraction = std::clamp((context.desc.input.pointerPosition.x - trackX0) /
-                                                   std::max(context.scale, trackX1 - trackX0),
-                                               0.0F, 1.0F);
+        const float mouseFraction =
+            std::clamp((context.desc.input.pointerPosition.x - trackX0) /
+                           std::max(context.scale.Value(), trackX1 - trackX0),
+                       0.0F, 1.0F);
         const auto next = static_cast<EditorAssetBrowserThumbnailSize>(
             static_cast<std::size_t>(std::lround(mouseFraction * 2.0F)));
         if (next != context.desc.model.thumbnailSize) {
@@ -929,8 +930,8 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
     }
     DUCT_TRY(clip.End());
     if (layout.scrollbarVisible) {
-        const float scrollbarWidth =
-            std::max(context.scale, viewport.width - layout.contentWidth - context.scale);
+        const float scrollbarWidth = std::max(
+            context.scale.Value(), viewport.width - layout.contentWidth - context.scale.Value());
         const Rect scrollbarGutter{viewport.x + layout.contentWidth, viewport.y, scrollbarWidth,
                                    viewport.height};
         DUCT_TRY_ASSIGN(auto scrollbar,
@@ -1008,6 +1009,7 @@ constexpr float kCommandMenuHorizontalBudget = 32.0F;
 auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                             const EditorAssetBrowserDesc& desc)
     -> Result<EditorAssetBrowserResult> {
+    DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
     if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.rect,
@@ -1017,13 +1019,12 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
                                                        .background = desc.style.canvas,
                                                        .titleColor = desc.style.text,
                                                        .reasonColor = desc.style.textMuted,
-                                                       .uiScale = desc.uiScale}));
+                                                       .uiScale = layoutScale}));
         return Result<EditorAssetBrowserResult>::Ok({});
     }
     DUCT_TRY(ValidateEditorAssetBrowserModel(desc.model));
     const Rect surface = ToRect(desc.rect);
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
-        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
         !std::isfinite(desc.uiState.preferredSourcesWidth) ||
         desc.uiState.preferredSourcesWidth < 0.0F || !std::isfinite(desc.uiState.sourceScroll) ||
         desc.uiState.sourceScroll < 0.0F || !std::isfinite(desc.uiState.contentScroll) ||
@@ -1048,7 +1049,7 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
         .dguiContext = dguiContext,
         .desc = desc,
         .result = {},
-        .scale = desc.uiScale,
+        .scale = layoutScale,
     };
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};
     const Rect body{surface.x, toolbar.y + toolbar.height, surface.width,

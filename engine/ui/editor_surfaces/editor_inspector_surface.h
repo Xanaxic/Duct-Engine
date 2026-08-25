@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec3.h"
@@ -197,7 +198,6 @@ struct EditorInspectorDesc {
     EditorInspectorFonts fonts{};
     EditorInspectorStyle style{};
     dgui::DguiInputState input{};
-    float uiScale = 1.0F;
     bool interactionEnabled = true;
 };
 

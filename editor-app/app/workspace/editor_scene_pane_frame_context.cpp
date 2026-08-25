@@ -151,7 +151,6 @@ auto EditorScenePaneFrameContext::DrawHierarchy(const EditorPaneDrawContext& con
     DUCT_TRY(RequireReady(pane.availability, "Hierarchy"));
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
-    desc.uiScale = context.uiScale;
     desc.interactionEnabled = context.interactionEnabled;
     DUCT_TRY_ASSIGN(auto result,
                     DrawEditorSceneHierarchy(context.canvas, context.dguiContext, desc));
@@ -169,7 +168,6 @@ auto EditorScenePaneFrameContext::DrawInspector(const EditorPaneDrawContext& con
     DUCT_TRY(RequireReady(pane.availability, "Inspector"));
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
-    desc.uiScale = context.uiScale;
     desc.interactionEnabled = context.interactionEnabled;
     DUCT_TRY_ASSIGN(auto result, DrawEditorInspector(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.inspector, std::move(result.intents));
@@ -187,7 +185,6 @@ auto EditorScenePaneFrameContext::DrawAssetBrowser(const EditorPaneDrawContext& 
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
-    desc.uiScale = context.uiScale;
     desc.interactionEnabled = context.interactionEnabled;
     DUCT_TRY_ASSIGN(auto result, DrawEditorAssetBrowser(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.assetBrowser, std::move(result.intents));
@@ -205,7 +202,6 @@ auto EditorScenePaneFrameContext::DrawConsole(const EditorPaneDrawContext& conte
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
-    desc.uiScale = context.uiScale;
     desc.interactionEnabled = context.interactionEnabled;
     DUCT_TRY_ASSIGN(auto result, DrawEditorConsole(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.console, std::move(result.intents));
@@ -223,7 +219,6 @@ auto EditorScenePaneFrameContext::DrawOutputLog(const EditorPaneDrawContext& con
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
-    desc.uiScale = context.uiScale;
     desc.interactionEnabled = context.interactionEnabled;
     DUCT_TRY_ASSIGN(auto result, DrawEditorOutputLog(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.outputLog, std::move(result.intents));

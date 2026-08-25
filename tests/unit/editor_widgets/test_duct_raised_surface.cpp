@@ -1,4 +1,5 @@
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
@@ -80,23 +81,7 @@ TEST(DuctInsetSurface, RejectsInvalidGeometryBeforeDrawing) {
     const duct::editor_widgets::DuctInsetSurfaceDesc desc{
         .rect = {.min = {.x = 12.0F, .y = 18.0F}, .max = {.x = 12.0F, .y = 42.0F}},
         .rounding = 2.0F,
-        .scale = 1.0F,
-    };
-    const duct::dgui::DguiFrame inactiveFrame;
-
-    const auto result =
-        duct::editor_widgets::DrawDuctInsetSurface(inactiveFrame.Context(), inactiveCanvas, desc);
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-}
-
-TEST(DuctInsetSurface, RejectsNonPositiveScaleBeforeDrawing) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-    const duct::editor_widgets::DuctInsetSurfaceDesc desc{
-        .rect = {.min = {.x = 12.0F, .y = 18.0F}, .max = {.x = 80.0F, .y = 42.0F}},
-        .rounding = 2.0F,
-        .scale = 0.0F,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     const duct::dgui::DguiFrame inactiveFrame;
 
@@ -121,16 +106,17 @@ TEST(DuctInsetSurface, DrawsWithActiveThemeAtSupportedScales) {
     const duct::editor_widgets::DuctInsetSurfaceDesc scaleOneDesc{
         .rect = {.min = {.x = 20.0F, .y = 30.0F}, .max = {.x = 120.0F, .y = 70.0F}},
         .rounding = 0.0F,
-        .scale = 1.0F,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
 
     const auto scaleOneDrawn =
         duct::editor_widgets::DrawDuctInsetSurface(frame.Context(), canvas, scaleOneDesc);
     ASSERT_TRUE(scaleOneDrawn.IsOk()) << scaleOneDrawn.GetError().Message();
-    auto scaleTwoDesc = scaleOneDesc;
-    scaleTwoDesc.scale = 2.0F;
-    const auto scaleTwoDrawn =
-        duct::editor_widgets::DrawDuctInsetSurface(frame.Context(), canvas, scaleTwoDesc);
-    ASSERT_TRUE(scaleTwoDrawn.IsOk()) << scaleTwoDrawn.GetError().Message();
+    auto largerScaleDesc = scaleOneDesc;
+    largerScaleDesc.scale =
+        duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150);
+    const auto largerScaleDrawn =
+        duct::editor_widgets::DrawDuctInsetSurface(frame.Context(), canvas, largerScaleDesc);
+    ASSERT_TRUE(largerScaleDrawn.IsOk()) << largerScaleDrawn.GetError().Message();
     EXPECT_TRUE(frame.End().IsOk());
 }

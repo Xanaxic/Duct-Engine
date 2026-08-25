@@ -186,63 +186,67 @@ struct ToolStationGeometry {
     return false;
 }
 
-[[nodiscard]] constexpr auto CenteredDockTargetRect(float centerX, float centerY) noexcept
+[[nodiscard]] constexpr auto CenteredDockTargetRect(float centerX, float centerY,
+                                                    float uiScale) noexcept
     -> EditorWorkspaceLogicalRect {
-    constexpr float kHalfVisibleExtent = kDockTargetVisibleExtent * 0.5F;
+    const float visibleExtent = kDockTargetVisibleExtent * uiScale;
+    const float halfVisibleExtent = visibleExtent * 0.5F;
     return {
-        .x = centerX - kHalfVisibleExtent,
-        .y = centerY - kHalfVisibleExtent,
-        .width = kDockTargetVisibleExtent,
-        .height = kDockTargetVisibleExtent,
+        .x = centerX - halfVisibleExtent,
+        .y = centerY - halfVisibleExtent,
+        .width = visibleExtent,
+        .height = visibleExtent,
     };
 }
 
 [[nodiscard]] auto ResolveLocalDockTargetRect(const DockTargetScopeGeometry& scope,
-                                              SceneDockPlacement placement)
+                                              SceneDockPlacement placement, float uiScale)
     -> EditorWorkspaceLogicalRect {
     float centerX = scope.rect.x + scope.rect.width * 0.5F;
     float centerY = scope.rect.y + scope.rect.height * 0.5F;
+    const float slotCenterDistance = kDockTargetSlotCenterDistance * uiScale;
     switch (placement) {
     case SceneDockPlacement::Left:
-        centerX -= kDockTargetSlotCenterDistance;
+        centerX -= slotCenterDistance;
         break;
     case SceneDockPlacement::Right:
-        centerX += kDockTargetSlotCenterDistance;
+        centerX += slotCenterDistance;
         break;
     case SceneDockPlacement::Top:
-        centerY -= kDockTargetSlotCenterDistance;
+        centerY -= slotCenterDistance;
         break;
     case SceneDockPlacement::Bottom:
-        centerY += kDockTargetSlotCenterDistance;
+        centerY += slotCenterDistance;
         break;
     case SceneDockPlacement::Tab:
         break;
     }
-    return CenteredDockTargetRect(centerX, centerY);
+    return CenteredDockTargetRect(centerX, centerY, uiScale);
 }
 
 [[nodiscard]] auto ResolveOuterDockTargetRect(const DockTargetScopeGeometry& scope,
-                                              SceneDockPlacement placement)
+                                              SceneDockPlacement placement, float uiScale)
     -> EditorWorkspaceLogicalRect {
     const auto& corridors = *scope.corridors;
     const float centerX = scope.rect.x + scope.rect.width * 0.5F;
     const float centerY = scope.rect.y + scope.rect.height * 0.5F;
+    const float visibleExtent = kDockTargetVisibleExtent * uiScale;
     switch (placement) {
     case SceneDockPlacement::Left:
         return {.x = RectRight(corridors.left),
-                .y = centerY - kDockTargetVisibleExtent * 0.5F,
-                .width = kDockTargetVisibleExtent,
-                .height = kDockTargetVisibleExtent};
+                .y = centerY - visibleExtent * 0.5F,
+                .width = visibleExtent,
+                .height = visibleExtent};
     case SceneDockPlacement::Right:
-        return {.x = corridors.right.x - kDockTargetVisibleExtent,
-                .y = centerY - kDockTargetVisibleExtent * 0.5F,
-                .width = kDockTargetVisibleExtent,
-                .height = kDockTargetVisibleExtent};
+        return {.x = corridors.right.x - visibleExtent,
+                .y = centerY - visibleExtent * 0.5F,
+                .width = visibleExtent,
+                .height = visibleExtent};
     case SceneDockPlacement::Bottom:
-        return {.x = centerX - kDockTargetVisibleExtent * 0.5F,
-                .y = corridors.bottom.y - kDockTargetVisibleExtent,
-                .width = kDockTargetVisibleExtent,
-                .height = kDockTargetVisibleExtent};
+        return {.x = centerX - visibleExtent * 0.5F,
+                .y = corridors.bottom.y - visibleExtent,
+                .width = visibleExtent,
+                .height = visibleExtent};
     case SceneDockPlacement::Tab:
     case SceneDockPlacement::Top:
         break;
@@ -375,6 +379,21 @@ ValidateToolStationGeometryInput(const EditorWorkspaceToolStationState& toolStat
     -> EditorWorkspaceLogicalExtent {
     return {.width = std::max(first.width, second.width),
             .height = std::max(first.height, second.height)};
+}
+
+[[nodiscard]] constexpr auto ScaleExtent(EditorWorkspaceLogicalExtent extent,
+                                         float uiScale) noexcept -> EditorWorkspaceLogicalExtent {
+    return {.width = extent.width * uiScale, .height = extent.height * uiScale};
+}
+
+[[nodiscard]] constexpr auto ScaleSizeContract(const EditorWorkspaceSizeContract& contract,
+                                               float uiScale) noexcept
+    -> EditorWorkspaceSizeContract {
+    return {
+        .ideal = ScaleExtent(contract.ideal, uiScale),
+        .usableMinimum = ScaleExtent(contract.usableMinimum, uiScale),
+        .emergencyMinimum = ScaleExtent(contract.emergencyMinimum, uiScale),
+    };
 }
 
 [[nodiscard]] auto CombineSplitExtent(EditorWorkspaceSplitAxis axis,
@@ -637,7 +656,8 @@ ResolveToolStationSizeContract(const EditorWorkspaceToolStationState& toolStatio
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveWorkspaceScopeCorridors(const EditorWorkspaceScopeGeometry& scopes)
+[[nodiscard]] auto ResolveWorkspaceScopeCorridors(const EditorWorkspaceScopeGeometry& scopes,
+                                                  float uiScale)
     -> Result<EditorWorkspaceScopeCorridors> {
     if (!RectHasPositiveSize(scopes.workspace) || !RectHasPositiveSize(scopes.mainWorkArea) ||
         !RectContains(scopes.workspace, scopes.mainWorkArea)) {
@@ -645,8 +665,10 @@ ResolveToolStationSizeContract(const EditorWorkspaceToolStationState& toolStatio
             "Workspace scope corridors require a positive main work area inside the workspace");
     }
 
-    if (scopes.workspace.width < 2.0F * kWorkspaceScopeCorridorThickness ||
-        scopes.workspace.height < kWorkspaceScopeCorridorThickness) {
+    const float workspaceCorridorThickness = kWorkspaceScopeCorridorThickness * uiScale;
+    const float mainWorkAreaCorridorThickness = kMainWorkAreaScopeCorridorThickness * uiScale;
+    if (scopes.workspace.width < 2.0F * workspaceCorridorThickness ||
+        scopes.workspace.height < workspaceCorridorThickness) {
         return InvalidGeometry<EditorWorkspaceScopeCorridors>(
             "Workspace rectangle cannot fit its scope corridors");
     }
@@ -656,28 +678,28 @@ ResolveToolStationSizeContract(const EditorWorkspaceToolStationState& toolStatio
     const EditorWorkspaceEdgeCorridors workspaceCorridors{
         .left = {.x = scopes.workspace.x,
                  .y = scopes.workspace.y,
-                 .width = kWorkspaceScopeCorridorThickness,
+                 .width = workspaceCorridorThickness,
                  .height = scopes.workspace.height},
-        .right = {.x = workspaceRight - kWorkspaceScopeCorridorThickness,
+        .right = {.x = workspaceRight - workspaceCorridorThickness,
                   .y = scopes.workspace.y,
-                  .width = kWorkspaceScopeCorridorThickness,
+                  .width = workspaceCorridorThickness,
                   .height = scopes.workspace.height},
         .bottom = {.x = scopes.workspace.x,
-                   .y = workspaceBottom - kWorkspaceScopeCorridorThickness,
+                   .y = workspaceBottom - workspaceCorridorThickness,
                    .width = scopes.workspace.width,
-                   .height = kWorkspaceScopeCorridorThickness},
+                   .height = workspaceCorridorThickness},
     };
 
     const float mainWorkAreaRight = RectRight(scopes.mainWorkArea);
     const float mainWorkAreaBottom = RectBottom(scopes.mainWorkArea);
     const float mainCorridorLeft =
-        std::max(scopes.mainWorkArea.x, scopes.workspace.x + kWorkspaceScopeCorridorThickness);
+        std::max(scopes.mainWorkArea.x, scopes.workspace.x + workspaceCorridorThickness);
     const float mainCorridorRightEdge =
-        std::min(mainWorkAreaRight, workspaceRight - kWorkspaceScopeCorridorThickness);
+        std::min(mainWorkAreaRight, workspaceRight - workspaceCorridorThickness);
     const float mainCorridorBottomEdge =
-        std::min(mainWorkAreaBottom, workspaceBottom - kWorkspaceScopeCorridorThickness);
-    if (mainCorridorRightEdge - mainCorridorLeft < 2.0F * kMainWorkAreaScopeCorridorThickness ||
-        mainCorridorBottomEdge - scopes.mainWorkArea.y < kMainWorkAreaScopeCorridorThickness) {
+        std::min(mainWorkAreaBottom, workspaceBottom - workspaceCorridorThickness);
+    if (mainCorridorRightEdge - mainCorridorLeft < 2.0F * mainWorkAreaCorridorThickness ||
+        mainCorridorBottomEdge - scopes.mainWorkArea.y < mainWorkAreaCorridorThickness) {
         return InvalidGeometry<EditorWorkspaceScopeCorridors>(
             "Main work area cannot fit disjoint scope corridors at full thickness");
     }
@@ -685,16 +707,16 @@ ResolveToolStationSizeContract(const EditorWorkspaceToolStationState& toolStatio
     const EditorWorkspaceEdgeCorridors mainWorkAreaCorridors{
         .left = {.x = mainCorridorLeft,
                  .y = scopes.mainWorkArea.y,
-                 .width = kMainWorkAreaScopeCorridorThickness,
+                 .width = mainWorkAreaCorridorThickness,
                  .height = scopes.mainWorkArea.height},
-        .right = {.x = mainCorridorRightEdge - kMainWorkAreaScopeCorridorThickness,
+        .right = {.x = mainCorridorRightEdge - mainWorkAreaCorridorThickness,
                   .y = scopes.mainWorkArea.y,
-                  .width = kMainWorkAreaScopeCorridorThickness,
+                  .width = mainWorkAreaCorridorThickness,
                   .height = scopes.mainWorkArea.height},
         .bottom = {.x = scopes.mainWorkArea.x,
-                   .y = mainCorridorBottomEdge - kMainWorkAreaScopeCorridorThickness,
+                   .y = mainCorridorBottomEdge - mainWorkAreaCorridorThickness,
                    .width = scopes.mainWorkArea.width,
-                   .height = kMainWorkAreaScopeCorridorThickness},
+                   .height = mainWorkAreaCorridorThickness},
     };
 
     return Result<EditorWorkspaceScopeCorridors>::Ok({
@@ -707,7 +729,7 @@ ResolveToolStationSizeContract(const EditorWorkspaceToolStationState& toolStatio
 ResolveNodeSizeContract(std::span<const EditorWorkspaceNode> nodes, EditorWorkspaceNodeId nodeId,
                         const FrozenEditorPaneRegistry& paneRegistry,
                         const EditorWorkspaceSizeContract& viewportSizeContract,
-                        float splitterThickness, std::vector<bool>& resolving,
+                        float splitterThickness, float uiScale, std::vector<bool>& resolving,
                         std::vector<std::optional<EditorWorkspaceSizeContract>>& nodeContracts)
     -> Result<EditorWorkspaceSizeContract> {
     auto nodeResult = ResolveNode(nodeId, nodes);
@@ -727,7 +749,7 @@ ResolveNodeSizeContract(std::span<const EditorWorkspaceNode> nodes, EditorWorksp
     EditorWorkspaceSizeContract resolved;
     const auto& content = nodeResult.Unwrap().get().content;
     if (std::holds_alternative<EditorWorkspaceViewportLeaf>(content)) {
-        resolved = viewportSizeContract;
+        resolved = ScaleSizeContract(viewportSizeContract, uiScale);
     } else if (const auto* group = std::get_if<EditorWorkspacePaneGroup>(&content)) {
         if (group->tabs.empty()) {
             return InvalidGeometry<EditorWorkspaceSizeContract>(
@@ -739,7 +761,8 @@ ResolveNodeSizeContract(std::span<const EditorWorkspaceNode> nodes, EditorWorksp
             if (descriptor.IsErr()) {
                 return Result<EditorWorkspaceSizeContract>::Err(std::move(descriptor).TakeError());
             }
-            const auto& paneContract = descriptor.Unwrap().get().sizeContract;
+            const auto paneContract =
+                ScaleSizeContract(descriptor.Unwrap().get().sizeContract, uiScale);
             if (!hasContract) {
                 resolved = paneContract;
                 hasContract = true;
@@ -754,13 +777,13 @@ ResolveNodeSizeContract(std::span<const EditorWorkspaceNode> nodes, EditorWorksp
     } else {
         const auto& split = std::get<EditorWorkspaceBinarySplit>(content);
         auto first = ResolveNodeSizeContract(nodes, split.first, paneRegistry, viewportSizeContract,
-                                             splitterThickness, resolving, nodeContracts);
+                                             splitterThickness, uiScale, resolving, nodeContracts);
         if (first.IsErr()) {
             return Result<EditorWorkspaceSizeContract>::Err(std::move(first).TakeError());
         }
         auto second =
             ResolveNodeSizeContract(nodes, split.second, paneRegistry, viewportSizeContract,
-                                    splitterThickness, resolving, nodeContracts);
+                                    splitterThickness, uiScale, resolving, nodeContracts);
         if (second.IsErr()) {
             return Result<EditorWorkspaceSizeContract>::Err(std::move(second).TakeError());
         }
@@ -944,10 +967,7 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
     if (!SizeTierIsValid(request.sizeTier)) {
         return InvalidGeometry<EditorWorkspaceGeometry>("Workspace geometry size tier is invalid");
     }
-    if (!std::isfinite(request.uiScale) || request.uiScale <= 0.0F || request.uiScale > 8.0F) {
-        return InvalidGeometry<EditorWorkspaceGeometry>(
-            "Workspace geometry uiScale must be finite and in (0, 8]");
-    }
+    const float uiScale = request.uiScale.Value();
     if (!IsValidEditorWorkspaceSizeContract(request.viewportSizeContract)) {
         return InvalidGeometry<EditorWorkspaceGeometry>(
             "Workspace viewport size contract requires finite positive emergency, usable, and "
@@ -958,9 +978,10 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
     const auto nodeCount = request.layout.nodes.Nodes().size();
     std::vector<bool> resolving(nodeCount, false);
     std::vector<std::optional<EditorWorkspaceSizeContract>> rawNodeContracts(nodeCount);
-    auto rawRootContract = ResolveNodeSizeContract(
-        request.layout.nodes.Nodes(), request.layout.primaryRoot, request.paneRegistry,
-        request.viewportSizeContract, request.splitterThickness, resolving, rawNodeContracts);
+    auto rawRootContract =
+        ResolveNodeSizeContract(request.layout.nodes.Nodes(), request.layout.primaryRoot,
+                                request.paneRegistry, request.viewportSizeContract,
+                                request.splitterThickness, uiScale, resolving, rawNodeContracts);
     if (rawRootContract.IsErr()) {
         return Result<EditorWorkspaceGeometry>::Err(std::move(rawRootContract).TakeError());
     }
@@ -982,9 +1003,9 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         rawNodeContracts;
     EditorWorkspaceSizeContract rootContract = rawRootContract.Unwrap();
     if (hasDockedToolStation) {
-        DUCT_TRY_ASSIGN(toolStationContract,
-                        ResolveToolStationSizeContract(request.toolStation, request.workspaceRect,
-                                                       request.uiScale));
+        DUCT_TRY_ASSIGN(
+            toolStationContract,
+            ResolveToolStationSizeContract(request.toolStation, request.workspaceRect, uiScale));
         DUCT_TRY_ASSIGN(mainWorkAreaContract,
                         CombineToolStationContract(mainWorkAreaContentContract.Unwrap().get(),
                                                    *toolStationContract));
@@ -1044,7 +1065,7 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         return Result<EditorWorkspaceGeometry>::Err(std::move(scopes).TakeError());
     }
 
-    auto scopeCorridors = ResolveWorkspaceScopeCorridors(scopes.Unwrap());
+    auto scopeCorridors = ResolveWorkspaceScopeCorridors(scopes.Unwrap(), uiScale);
     if (scopeCorridors.IsErr()) {
         return Result<EditorWorkspaceGeometry>::Err(std::move(scopeCorridors).TakeError());
     }
@@ -1055,7 +1076,7 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         .scopeSizeContracts =
             {
                 .workspace = rootContract,
-                .viewport = request.viewportSizeContract,
+                .viewport = ScaleSizeContract(request.viewportSizeContract, uiScale),
                 .mainWorkArea = mainWorkAreaContract,
             },
         .scopeCorridors = std::move(scopeCorridors).Unwrap(),
@@ -1087,7 +1108,8 @@ auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
     resolvedTargets.reserve(policyApprovedTargets.size());
     resolvedPlacements.reserve(policyApprovedTargets.size());
 
-    constexpr float kHitOutset = (kDockTargetHitExtent - kDockTargetVisibleExtent) * 0.5F;
+    const float hitOutset =
+        (kDockTargetHitExtent - kDockTargetVisibleExtent) * geometry.uiScale.Value() * 0.5F;
     for (const auto& target : policyApprovedTargets) {
         auto scopeResult = ResolveDockTargetScope(geometry, target);
         if (scopeResult.IsErr()) {
@@ -1119,9 +1141,10 @@ auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
 
         const bool usesLocalSlots = scope.kind == DockTargetScopeKind::PaneLeaf ||
                                     scope.kind == DockTargetScopeKind::Viewport;
-        const auto visibleRect = usesLocalSlots ? ResolveLocalDockTargetRect(scope, placement)
-                                                : ResolveOuterDockTargetRect(scope, placement);
-        const auto hitRect = ExpandRect(visibleRect, kHitOutset);
+        const auto visibleRect =
+            usesLocalSlots ? ResolveLocalDockTargetRect(scope, placement, geometry.uiScale.Value())
+                           : ResolveOuterDockTargetRect(scope, placement, geometry.uiScale.Value());
+        const auto hitRect = ExpandRect(visibleRect, hitOutset);
         if (!RectContains(scope.rect, hitRect)) {
             return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok({});
         }
@@ -1132,11 +1155,11 @@ auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
         });
     }
 
-    constexpr float kGapOutset = kDockTargetMinimumHitGap * 0.5F;
+    const float gapOutset = kDockTargetMinimumHitGap * geometry.uiScale.Value() * 0.5F;
     for (std::size_t first = 0; first < resolvedTargets.size(); ++first) {
-        const auto expandedFirst = ExpandRect(resolvedTargets[first].hitRect, kGapOutset);
+        const auto expandedFirst = ExpandRect(resolvedTargets[first].hitRect, gapOutset);
         for (std::size_t second = first + 1; second < resolvedTargets.size(); ++second) {
-            const auto expandedSecond = ExpandRect(resolvedTargets[second].hitRect, kGapOutset);
+            const auto expandedSecond = ExpandRect(resolvedTargets[second].hitRect, gapOutset);
             if (RectsOverlap(expandedFirst, expandedSecond)) {
                 return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok({});
             }

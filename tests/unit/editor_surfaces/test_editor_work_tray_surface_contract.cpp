@@ -7,6 +7,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -196,8 +197,10 @@ struct OutputLogFixture {
 }
 
 TEST(EditorWorkTrayLayout, ReservesANonOverlayGutterOnlyForOverflow) {
-    auto fitting = ComputeEditorWorkTrayScrollMetrics(180.0F, 180.0F, 1.25F);
-    auto overflowing = ComputeEditorWorkTrayScrollMetrics(180.0F, 224.0F, 1.25F);
+    const auto layoutScale =
+        duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
+    auto fitting = ComputeEditorWorkTrayScrollMetrics(180.0F, 180.0F, layoutScale);
+    auto overflowing = ComputeEditorWorkTrayScrollMetrics(180.0F, 224.0F, layoutScale);
 
     ASSERT_TRUE(fitting.IsOk());
     ASSERT_TRUE(overflowing.IsOk());
@@ -206,7 +209,8 @@ TEST(EditorWorkTrayLayout, ReservesANonOverlayGutterOnlyForOverflow) {
     EXPECT_TRUE(overflowing.Unwrap().visible);
     EXPECT_FLOAT_EQ(overflowing.Unwrap().gutterWidth, 13.75F);
     EXPECT_FLOAT_EQ(overflowing.Unwrap().maximumOffset, 44.0F);
-    EXPECT_TRUE(ComputeEditorWorkTrayScrollMetrics(0.0F, 10.0F, 1.0F).IsErr());
+    EXPECT_TRUE(
+        ComputeEditorWorkTrayScrollMetrics(0.0F, 10.0F, duct::test::MakeUiLayoutScale()).IsErr());
 }
 
 TEST(EditorConsoleContract, RequiresStableUniqueContextsAndTranscriptEntries) {

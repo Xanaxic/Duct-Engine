@@ -5,6 +5,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -138,7 +139,8 @@ TEST(DuctPaneTabStrip, OwnsCompactGeometryAndVisibleSpacing) {
     auto result = DrawPaneTabStrip(
         runtime, fixture,
         {.availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
-         .tabs = items});
+         .tabs = items,
+         .scale = duct::test::MakeUiLayoutScale()});
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& layout = result.Unwrap().layout;
@@ -163,6 +165,7 @@ TEST(DuctPaneTabStrip, ReportsTheHeldItemBySourceIndex) {
     duct::editor_widgets::DuctPaneTabStripDesc desc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     auto initial = DrawPaneTabStrip(runtime, fixture, desc);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
@@ -201,6 +204,7 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
     const duct::editor_widgets::DuctPaneTabStripDesc baseDesc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     auto initial = DrawPaneTabStrip(runtime, fixture, baseDesc);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
@@ -213,10 +217,12 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
     auto dragging = DrawPaneTabStrip(runtime, fixture,
                                      {.availableRect = baseDesc.availableRect,
                                       .tabs = items,
-                                      .drag = duct::editor_widgets::DuctPaneTabDragVisual{
-                                          .sourceIndex = 0U,
-                                          .pointer = pointer,
-                                      }});
+                                      .drag =
+                                          duct::editor_widgets::DuctPaneTabDragVisual{
+                                              .sourceIndex = 0U,
+                                              .pointer = pointer,
+                                          },
+                                      .scale = duct::test::MakeUiLayoutScale()});
 
     ASSERT_TRUE(dragging.IsOk()) << dragging.GetError().Message();
     const auto& layout = dragging.Unwrap().layout;
@@ -236,10 +242,12 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
     auto insertAtEnd = DrawPaneTabStrip(runtime, fixture,
                                         {.availableRect = baseDesc.availableRect,
                                          .tabs = items,
-                                         .drag = duct::editor_widgets::DuctPaneTabDragVisual{
-                                             .sourceIndex = 0U,
-                                             .pointer = afterLast,
-                                         }});
+                                         .drag =
+                                             duct::editor_widgets::DuctPaneTabDragVisual{
+                                                 .sourceIndex = 0U,
+                                                 .pointer = afterLast,
+                                             },
+                                         .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(insertAtEnd.IsOk()) << insertAtEnd.GetError().Message();
     ASSERT_TRUE(insertAtEnd.Unwrap().layout.insertionIndex.has_value());
     EXPECT_EQ(*insertAtEnd.Unwrap().layout.insertionIndex, 2U);
@@ -254,34 +262,40 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
     const duct::editor_widgets::DuctPaneTabStripDesc baseDesc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
+        .scale = duct::test::MakeUiLayoutScale(),
     };
     auto initial = DrawPaneTabStrip(runtime, fixture, baseDesc);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
     const auto firstTab = initial.Unwrap().layout.tabs.front().rect;
     const auto lastTab = initial.Unwrap().layout.tabs.back().rect;
 
-    auto firstUnchanged = DrawPaneTabStrip(
-        runtime, fixture,
-        {.availableRect = baseDesc.availableRect,
-         .tabs = items,
-         .drag = duct::editor_widgets::DuctPaneTabDragVisual{
-             .sourceIndex = 0U,
-             .pointer = {.x = firstTab.min.x + 2.0F,
-                         .y = (firstTab.min.y + firstTab.max.y) * 0.5F},
-         }});
+    auto firstUnchanged =
+        DrawPaneTabStrip(runtime, fixture,
+                         {.availableRect = baseDesc.availableRect,
+                          .tabs = items,
+                          .drag =
+                              duct::editor_widgets::DuctPaneTabDragVisual{
+                                  .sourceIndex = 0U,
+                                  .pointer = {.x = firstTab.min.x + 2.0F,
+                                              .y = (firstTab.min.y + firstTab.max.y) * 0.5F},
+                              },
+                          .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(firstUnchanged.IsOk()) << firstUnchanged.GetError().Message();
     ASSERT_TRUE(firstUnchanged.Unwrap().layout.insertionIndex.has_value());
     EXPECT_EQ(*firstUnchanged.Unwrap().layout.insertionIndex, 0U);
     EXPECT_FALSE(firstUnchanged.Unwrap().layout.insertionLineRect.has_value());
 
-    auto lastUnchanged = DrawPaneTabStrip(
-        runtime, fixture,
-        {.availableRect = baseDesc.availableRect,
-         .tabs = items,
-         .drag = duct::editor_widgets::DuctPaneTabDragVisual{
-             .sourceIndex = 2U,
-             .pointer = {.x = lastTab.max.x - 2.0F, .y = (lastTab.min.y + lastTab.max.y) * 0.5F},
-         }});
+    auto lastUnchanged =
+        DrawPaneTabStrip(runtime, fixture,
+                         {.availableRect = baseDesc.availableRect,
+                          .tabs = items,
+                          .drag =
+                              duct::editor_widgets::DuctPaneTabDragVisual{
+                                  .sourceIndex = 2U,
+                                  .pointer = {.x = lastTab.max.x - 2.0F,
+                                              .y = (lastTab.min.y + lastTab.max.y) * 0.5F},
+                              },
+                          .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(lastUnchanged.IsOk()) << lastUnchanged.GetError().Message();
     ASSERT_TRUE(lastUnchanged.Unwrap().layout.insertionIndex.has_value());
     EXPECT_EQ(*lastUnchanged.Unwrap().layout.insertionIndex, 2U);
@@ -297,7 +311,8 @@ TEST(DuctPaneTabStrip, RejectsAmbiguousSelectionAndControlIdentity) {
     auto missingSelection = DrawPaneTabStrip(
         runtime, fixture,
         {.availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
-         .tabs = items});
+         .tabs = items,
+         .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(missingSelection.IsErr());
     EXPECT_EQ(missingSelection.GetError().Code(), duct::ErrorCode::InvalidData);
 
@@ -306,7 +321,8 @@ TEST(DuctPaneTabStrip, RejectsAmbiguousSelectionAndControlIdentity) {
     auto duplicateIdentity = DrawPaneTabStrip(
         runtime, fixture,
         {.availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
-         .tabs = items});
+         .tabs = items,
+         .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(duplicateIdentity.IsErr());
     EXPECT_EQ(duplicateIdentity.GetError().Code(), duct::ErrorCode::InvalidData);
 }

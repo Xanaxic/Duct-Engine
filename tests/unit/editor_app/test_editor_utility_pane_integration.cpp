@@ -8,6 +8,7 @@
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
 
 #include "tests/shared/temp_dir.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -102,11 +103,13 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserVisualReviewOwnsOverflowAndScroll
     ASSERT_TRUE(validModel.IsOk()) << validModel.GetError().Message();
     EXPECT_GE(model.folders.size(), 33U);
     EXPECT_GE(model.assets.size(), 64U);
-    auto sourceLayout = ComputeEditorAssetBrowserSourceLayout(232.0F, 200.0F, model.folders.size());
+    const auto layoutScale = duct::test::MakeUiLayoutScale();
+    auto sourceLayout =
+        ComputeEditorAssetBrowserSourceLayout(232.0F, 200.0F, model.folders.size(), layoutScale);
     ASSERT_TRUE(sourceLayout.IsOk()) << sourceLayout.GetError().Message();
     EXPECT_TRUE(sourceLayout.Unwrap().scrollbarVisible);
     auto contentLayout = ComputeEditorAssetBrowserContentLayout(
-        500.0F, 200.0F, model.assets.size(), model.viewMode, model.thumbnailSize);
+        500.0F, 200.0F, model.assets.size(), model.viewMode, model.thumbnailSize, layoutScale);
     ASSERT_TRUE(contentLayout.IsOk()) << contentLayout.GetError().Message();
     EXPECT_TRUE(contentLayout.Unwrap().scrollbarVisible);
     EXPECT_FALSE(review.Capabilities().importAssets);

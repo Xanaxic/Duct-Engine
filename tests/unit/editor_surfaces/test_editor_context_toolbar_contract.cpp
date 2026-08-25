@@ -1,4 +1,5 @@
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -23,7 +24,9 @@ TEST(EditorContextToolbarContract, DefaultsToTheSceneSelectModel) {
 }
 
 TEST(EditorContextToolbarContract, DefaultsPageToolbarToMaterialsGraph) {
-    const EditorPageContextToolbarDesc desc{};
+    const EditorPageContextToolbarDesc desc{
+        .uiScale = duct::test::MakeUiLayoutScale(),
+    };
 
     EXPECT_EQ(desc.page, EditorWorkspacePage::Materials);
     EXPECT_EQ(desc.activeMode, 0U);

@@ -37,14 +37,14 @@ constexpr float kResetConfirmationFooterHeight = 56.0F;
 
 } // namespace
 
-auto ResolveEditorProductLayout(float width, float height, float uiScale)
+auto ResolveEditorProductLayout(float width, float height, ui_runtime::UiLayoutScale layoutScale)
     -> Result<EditorProductLayout> {
-    if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0F || height <= 0.0F ||
-        !std::isfinite(uiScale) || uiScale <= 0.0F) {
+    if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0F || height <= 0.0F) {
         return Result<EditorProductLayout>::Err(
             ErrorCode::InvalidData, "Editor product layout requires positive finite dimensions",
             ErrorSubsystem::Editor);
     }
+    const float uiScale = layoutScale.Value();
 
     const float statusHeight = std::min(height, kStatusBarHeight * uiScale);
     const float statusTop = height - statusHeight;
@@ -94,15 +94,16 @@ auto ResolveEditorProductLayout(float width, float height, float uiScale)
     return Result<EditorProductLayout>::Ok(std::move(result));
 }
 
-auto ResolveEditorResetConfirmationLayout(float originX, float originY, float uiScale)
+auto ResolveEditorResetConfirmationLayout(float originX, float originY,
+                                          ui_runtime::UiLayoutScale layoutScale)
     -> Result<EditorResetConfirmationLayout> {
-    if (!std::isfinite(originX) || !std::isfinite(originY) || !std::isfinite(uiScale) ||
-        uiScale <= 0.0F) {
+    if (!std::isfinite(originX) || !std::isfinite(originY)) {
         return Result<EditorResetConfirmationLayout>::Err(
             ErrorCode::InvalidData,
             "Editor reset confirmation layout requires finite origin and positive scale",
             ErrorSubsystem::Editor);
     }
+    const float uiScale = layoutScale.Value();
 
     const float width = kResetConfirmationWidth * uiScale;
     const float height = kResetConfirmationHeight * uiScale;

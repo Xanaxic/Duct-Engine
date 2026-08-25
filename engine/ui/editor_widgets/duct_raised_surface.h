@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -25,7 +26,7 @@ struct DuctRaisedSurfaceDesc {
 struct DuctInsetSurfaceDesc {
     dgui::DguiRect rect{};
     float rounding = 0.0F;
-    float scale = 1.0F;
+    ui_runtime::UiLayoutScale scale;
 };
 
 [[nodiscard]] auto DrawDuctRaisedSurface(dgui::DguiCanvas& canvas,
