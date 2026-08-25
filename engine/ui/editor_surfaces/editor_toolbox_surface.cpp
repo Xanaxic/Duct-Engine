@@ -6,6 +6,7 @@
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -107,39 +108,19 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     };
 }
 
-[[nodiscard]] auto ToolRailRect(const EditorToolboxSurfaceDesc& desc) noexcept -> dgui::DguiRect {
-    if (!desc.model.contextDeckOpen) {
-        return desc.contentRect;
-    }
-    return {
-        .min = desc.contentRect.min,
-        .max = {.x = std::min(desc.contentRect.max.x,
-                              desc.contentRect.min.x + desc.metrics.toolRailWidth * desc.uiScale),
-                .y = desc.contentRect.max.y}};
+[[nodiscard]] auto ToolRailColumnWidth(const EditorToolboxSurfaceDesc& desc) noexcept -> float {
+    return desc.metrics.toolRailWidth * desc.uiScale;
 }
 
-[[nodiscard]] auto ToolRailMetrics(const EditorToolboxSurfaceDesc& desc,
-                                   const dgui::DguiRect& railRect) noexcept
+[[nodiscard]] auto CenteredToolRailMetrics(const EditorToolboxSurfaceDesc& desc) noexcept
     -> editor_widgets::DuctToolRailMetrics {
     editor_widgets::DuctToolRailMetrics metrics{};
-    if (desc.model.contextDeckOpen) {
-        return metrics;
-    }
-
-    const float logicalWidth = railRect.Width() / desc.uiScale;
-    const float centeredOffset = std::max(0.0F, (logicalWidth - desc.metrics.toolRailWidth) * 0.5F);
+    const float innerPack = metrics.sideInset * 2.0F + metrics.buttonSize;
+    const float centeredOffset = std::max(0.0F, (desc.metrics.toolRailWidth - innerPack) * 0.5F);
     metrics.sideInset += centeredOffset;
     metrics.dividerStartInset += centeredOffset;
     metrics.dividerEndInset += centeredOffset;
     return metrics;
-}
-
-[[nodiscard]] auto ContextDeckRect(const EditorToolboxSurfaceDesc& desc) noexcept
-    -> dgui::DguiRect {
-    return {.min = {.x = desc.contentRect.min.x +
-                         (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale,
-                    .y = desc.contentRect.min.y},
-            .max = desc.contentRect.max};
 }
 
 } // namespace
@@ -151,6 +132,21 @@ auto EditorToolboxToolLabel(EditorSceneTool tool) -> Result<std::string_view> {
             ErrorCode::InvalidData, "Toolbox tool is outside its domain", ErrorSubsystem::Editor);
     }
     return Result<std::string_view>::Ok(kSceneTools[index].label);
+}
+
+auto EditorToolboxToolRailRect(const EditorToolboxSurfaceDesc& desc) noexcept -> dgui::DguiRect {
+    const float width = std::min(desc.contentRect.Width(), ToolRailColumnWidth(desc));
+    return {
+        .min = desc.contentRect.min,
+        .max = {.x = desc.contentRect.min.x + std::max(0.0F, width), .y = desc.contentRect.max.y},
+    };
+}
+
+auto EditorToolboxContextDeckRect(const EditorToolboxSurfaceDesc& desc) noexcept -> dgui::DguiRect {
+    return {.min = {.x = desc.contentRect.min.x +
+                         (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale,
+                    .y = desc.contentRect.min.y},
+            .max = desc.contentRect.max};
 }
 
 auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void> {
@@ -199,7 +195,7 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
         result.intents.emplace_back(EditorSelectToolboxToolIntent{effectiveTool});
     }
 
-    const dgui::DguiRect railRect = ToolRailRect(desc);
+    const dgui::DguiRect railRect = EditorToolboxToolRailRect(desc);
     const editor_widgets::DuctToolRailDesc railDesc{
         .id = {.value = "scene-tool-rail"},
         .rect = railRect,
@@ -215,7 +211,7 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
         .interactionEnabled = desc.interactionEnabled,
         .scrollOffset = desc.toolRailScrollOffset,
         .scale = desc.uiScale,
-        .metrics = ToolRailMetrics(desc, railRect),
+        .metrics = CenteredToolRailMetrics(desc),
         .style = BuildToolRailStyle(desc),
     };
     DUCT_TRY_ASSIGN(auto rail,
@@ -238,7 +234,7 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
             EditorSetToolboxContextDeckOpenIntent{!desc.model.contextDeckOpen});
     }
 
-    const dgui::DguiRect contextDeckRect = ContextDeckRect(desc);
+    const dgui::DguiRect contextDeckRect = EditorToolboxContextDeckRect(desc);
     const bool contextDeckMaterialized =
         contextDeckRect.Width() >= desc.metrics.minimumContextDeckWidth * desc.uiScale;
     if (desc.model.contextDeckOpen && contextDeckMaterialized) {

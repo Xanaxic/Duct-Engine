@@ -852,4 +852,61 @@ TEST(EditorWorkspaceSession, PreservesAcceptedStateWhenResetDefaultsCannotFit) {
     EXPECT_FALSE(session.PersistenceDirty());
 }
 
+TEST(EditorWorkspaceSession, ExpandsAndCollapsesContextDeckWithoutChangingAcceptedTree) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    fixture.accepted.toolStation.visible = true;
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+    const auto rootBefore = session.AcceptedState().layout.primaryRoot;
+    EXPECT_FALSE(session.AcceptedState().toolStation.contextDeckExpanded);
+
+    auto expanded = session.SetContextDeckExpanded({.expanded = true,
+                                                    .baseRevision = 0U,
+                                                    .geometryGeneration = 1U,
+                                                    .sizeTier = EditorWorkspaceSizeTier::UsableMinimum},
+                                                   geometry);
+    ASSERT_TRUE(expanded.IsOk()) << expanded.GetError().Message();
+    EXPECT_TRUE(session.AcceptedState().toolStation.contextDeckExpanded);
+    EXPECT_EQ(session.AcceptedState().layout.primaryRoot, rootBefore);
+    EXPECT_EQ(session.Revision(), 1U);
+    EXPECT_TRUE(session.PersistenceDirty());
+
+    const auto expandedGeometry = SolveGeometry(session, registry);
+    ASSERT_TRUE(expandedGeometry.scopes.toolStation.has_value());
+    EXPECT_NEAR(expandedGeometry.scopes.toolStation->width, 320.0F, 0.001F);
+
+    auto unchanged = session.SetContextDeckExpanded({.expanded = true,
+                                                     .baseRevision = 1U,
+                                                     .geometryGeneration = 2U},
+                                                    expandedGeometry);
+    ASSERT_TRUE(unchanged.IsOk()) << unchanged.GetError().Message();
+    EXPECT_EQ(session.Revision(), 1U);
+
+    auto collapsed = session.SetContextDeckExpanded({.expanded = false,
+                                                     .baseRevision = 1U,
+                                                     .geometryGeneration = 2U},
+                                                    expandedGeometry);
+    ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
+    EXPECT_FALSE(session.AcceptedState().toolStation.contextDeckExpanded);
+    EXPECT_EQ(session.Revision(), 2U);
+}
+
+TEST(EditorWorkspaceSession, RejectsStaleContextDeckExpandAndPreservesAcceptedState) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    const auto geometry = SolveGeometry(session, registry);
+
+    auto expanded = session.SetContextDeckExpanded(
+        {.expanded = true, .baseRevision = 1U, .geometryGeneration = 1U}, geometry);
+
+    EXPECT_TRUE(expanded.IsErr());
+    EXPECT_FALSE(session.AcceptedState().toolStation.contextDeckExpanded);
+    EXPECT_EQ(session.Revision(), 0U);
+    EXPECT_FALSE(session.PersistenceDirty());
+}
+
 } // namespace

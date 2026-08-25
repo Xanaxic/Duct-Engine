@@ -63,6 +63,15 @@ TEST(EditorProductLayout, ResolvesWorkspaceAndSizeContractsFromProductChrome) {
     EXPECT_FLOAT_EQ(layout.Unwrap().workspaceMetrics.splitterThickness, 4.0F);
 }
 
+TEST(EditorProductLayout, ScalesToolStationMetricsWithUiScale) {
+    auto layout = ResolveEditorProductLayout(1280.0F, 720.0F, 1.5F);
+
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    EXPECT_FLOAT_EQ(layout.Unwrap().workspaceMetrics.toolStationUsableMinimum.width, 390.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().workspaceMetrics.toolStationUsableMinimum.height, 480.0F);
+    EXPECT_FLOAT_EQ(layout.Unwrap().workspaceMetrics.splitterThickness, 6.0F);
+}
+
 TEST(EditorProductLayout, ResolvesResetConfirmationRegionsFromAuthoredGeometry) {
     auto layout = ResolveEditorResetConfirmationLayout(100.0F, 80.0F, 1.0F);
 

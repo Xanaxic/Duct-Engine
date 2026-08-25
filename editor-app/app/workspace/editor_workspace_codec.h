@@ -14,6 +14,7 @@ struct EditorWorkspaceCodecContext {
     EditorWorkspaceLogicalRect workspaceRect;
     EditorWorkspaceSizeContract viewportSizeContract;
     float splitterThickness = 0.0F;
+    float uiScale = 1.0F;
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };
 

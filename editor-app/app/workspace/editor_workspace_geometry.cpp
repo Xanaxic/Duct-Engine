@@ -485,24 +485,25 @@ CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeCon
 
 [[nodiscard]] auto
 ResolveToolStationSizeContract(const EditorWorkspaceToolStationState& toolStation,
-                               const EditorWorkspaceLogicalRect& workspaceRect)
+                               const EditorWorkspaceLogicalRect& workspaceRect, float uiScale)
     -> Result<EditorWorkspaceSizeContract> {
     if (!toolStation.visible || std::holds_alternative<EditorWorkspaceFloatingToolStationPlacement>(
                                     toolStation.placement)) {
         return InvalidGeometry<EditorWorkspaceSizeContract>(
             "Workspace geometry requested a size contract for an undocked Tool Station");
     }
-
+    const float railWidth = kToolRailWidth * uiScale;
     const float idealWidth =
-        toolStation.contextDeckExpanded ? kExpandedToolStationIdealWidth : kToolRailWidth;
+        toolStation.contextDeckExpanded ? kExpandedToolStationIdealWidth * uiScale : railWidth;
     const float usableWidth =
-        toolStation.contextDeckExpanded ? kExpandedToolStationUsableWidth : kToolRailWidth;
+        toolStation.contextDeckExpanded ? kExpandedToolStationUsableWidth * uiScale : railWidth;
     const float emergencyWidth =
-        toolStation.contextDeckExpanded ? kExpandedToolStationEmergencyWidth : kToolRailWidth;
+        toolStation.contextDeckExpanded ? kExpandedToolStationEmergencyWidth * uiScale : railWidth;
     EditorWorkspaceSizeContract contract{
         .ideal = {.width = idealWidth, .height = workspaceRect.height},
-        .usableMinimum = {.width = usableWidth, .height = kToolStationUsableHeight},
-        .emergencyMinimum = {.width = emergencyWidth, .height = kToolStationEmergencyHeight},
+        .usableMinimum = {.width = usableWidth, .height = kToolStationUsableHeight * uiScale},
+        .emergencyMinimum = {.width = emergencyWidth,
+                             .height = kToolStationEmergencyHeight * uiScale},
     };
     if (!IsValidEditorWorkspaceSizeContract(contract)) {
         return InvalidGeometry<EditorWorkspaceSizeContract>(
@@ -943,6 +944,10 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
     if (!SizeTierIsValid(request.sizeTier)) {
         return InvalidGeometry<EditorWorkspaceGeometry>("Workspace geometry size tier is invalid");
     }
+    if (!std::isfinite(request.uiScale) || request.uiScale <= 0.0F || request.uiScale > 8.0F) {
+        return InvalidGeometry<EditorWorkspaceGeometry>(
+            "Workspace geometry uiScale must be finite and in (0, 8]");
+    }
     if (!IsValidEditorWorkspaceSizeContract(request.viewportSizeContract)) {
         return InvalidGeometry<EditorWorkspaceGeometry>(
             "Workspace viewport size contract requires finite positive emergency, usable, and "
@@ -978,7 +983,8 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
     EditorWorkspaceSizeContract rootContract = rawRootContract.Unwrap();
     if (hasDockedToolStation) {
         DUCT_TRY_ASSIGN(toolStationContract,
-                        ResolveToolStationSizeContract(request.toolStation, request.workspaceRect));
+                        ResolveToolStationSizeContract(request.toolStation, request.workspaceRect,
+                                                       request.uiScale));
         DUCT_TRY_ASSIGN(mainWorkAreaContract,
                         CombineToolStationContract(mainWorkAreaContentContract.Unwrap().get(),
                                                    *toolStationContract));
@@ -1054,6 +1060,7 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
             },
         .scopeCorridors = std::move(scopeCorridors).Unwrap(),
         .splitterThickness = request.splitterThickness,
+        .uiScale = request.uiScale,
     };
     geometry.nodeSizeContracts.reserve(geometry.tree.nodes.size());
     for (const auto& nodeGeometry : geometry.tree.nodes) {

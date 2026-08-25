@@ -199,7 +199,6 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
     }
 
     DUCT_TRY_ASSIGN(auto backdrop, ResolveColor(*context.Ui()->theme, style.backdropRole));
-    DUCT_TRY(canvas.AddRectFilled(stripRect.min, stripRect.max, backdrop));
 
     DuctPaneTabStripResult result{.layout = {.stripRect = stripRect}};
     result.layout.tabs.reserve(desc.tabs.size());
@@ -245,6 +244,22 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
         DUCT_TRY(clip.End());
         result.layout.tabs.push_back({.sourceIndex = index, .rect = tabRect});
         tabX = nextTabX + interTabGap;
+    }
+    for (std::size_t index = 1; index < result.layout.tabs.size(); ++index) {
+        const auto& previous = result.layout.tabs[index - 1U].rect;
+        const auto& current = result.layout.tabs[index].rect;
+        if (previous.max.x < current.min.x) {
+            DUCT_TRY(canvas.AddRectFilled({.x = previous.max.x, .y = stripRect.min.y},
+                                          {.x = current.min.x, .y = stripRect.max.y}, backdrop));
+        }
+    }
+    if (!result.layout.tabs.empty() && result.layout.tabs.back().rect.max.x < stripRect.max.x) {
+        result.layout.unusedBackdropRect = dgui::DguiRect{
+            .min = {.x = result.layout.tabs.back().rect.max.x, .y = stripRect.min.y},
+            .max = stripRect.max,
+        };
+        DUCT_TRY(canvas.AddRectFilled(result.layout.unusedBackdropRect->min,
+                                      result.layout.unusedBackdropRect->max, backdrop));
     }
     if (foregroundCanvas.HostFrameSerial() != context.HostFrameSerial() ||
         foregroundCanvas.Layer() != dgui::DguiCanvasLayer::Foreground) {

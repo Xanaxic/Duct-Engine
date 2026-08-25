@@ -9,6 +9,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/editor_widgets/duct_pane_tab_strip.h"
+#include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
@@ -24,6 +25,7 @@ namespace {
 
 constexpr float kSplitterHoverThickness = 1.0F;
 constexpr float kSplitterActiveThickness = 2.0F;
+constexpr float kPaneTabContentJoinOverlap = 1.0F;
 
 template <typename T> [[nodiscard]] auto CompositionError(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
@@ -193,6 +195,24 @@ struct ResolvedPaneTab {
     if (activeDescriptor == nullptr) {
         return CompositionError<void>("Workspace Pane group has no active Pane descriptor");
     }
+    if (context.theme.Current() == nullptr) {
+        return CompositionError<void>("Workspace Pane group requires an active theme");
+    }
+    DUCT_TRY_ASSIGN(const auto tabStyle,
+                    editor_widgets::ResolveDuctPaneTabStyle(*context.theme.Current()));
+    if (groupRect.height <= tabStyle.tabHeight) {
+        return CompositionError<void>(
+            "Workspace Pane group requires room below the strip for Pane content");
+    }
+    const float joinOverlap =
+        std::min(tabStyle.tabHeight, kPaneTabContentJoinOverlap * context.desc.uiScale);
+    const EditorWorkspaceLogicalRect contentRect{
+        .x = groupRect.x,
+        .y = groupRect.y + tabStyle.tabHeight - joinOverlap,
+        .width = groupRect.width,
+        .height = groupRect.height - tabStyle.tabHeight + joinOverlap,
+    };
+    DUCT_TRY(DrawPaneContent(context, *activeDescriptor, contentRect, activeAvailability));
 
     std::optional<editor_widgets::DuctPaneTabDragVisual> dragVisual;
     std::optional<std::size_t> gestureSourceIndex;
@@ -264,14 +284,7 @@ struct ResolvedPaneTab {
             .baseRevision = context.desc.revision,
         });
     }
-    const float stripHeight = tabStrip.layout.stripRect.Height();
-    const EditorWorkspaceLogicalRect contentRect{
-        .x = groupRect.x,
-        .y = groupRect.y + stripHeight,
-        .width = groupRect.width,
-        .height = groupRect.height - stripHeight,
-    };
-    return DrawPaneContent(context, *activeDescriptor, contentRect, activeAvailability);
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawWorkspaceNode(const CompositionContext& context,

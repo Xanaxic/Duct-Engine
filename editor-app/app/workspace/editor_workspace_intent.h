@@ -66,10 +66,17 @@ struct EditorReleasePaneTabIntent {
 
 struct EditorCancelPaneTabGestureIntent {};
 
+struct EditorSetContextDeckExpandedIntent {
+    bool expanded = false;
+    std::uint64_t baseRevision = 0;
+    std::uint64_t geometryGeneration = 0;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
 using EditorWorkspaceIntent =
     std::variant<EditorActivatePaneTabIntent, EditorClosePaneIntent, EditorShowPaneIntent,
                  EditorResetWorkspaceIntent, EditorResizeWorkspaceSplitIntent,
                  EditorPressPaneTabIntent, EditorMovePaneTabIntent, EditorReleasePaneTabIntent,
-                 EditorCancelPaneTabGestureIntent>;
+                 EditorCancelPaneTabGestureIntent, EditorSetContextDeckExpandedIntent>;
 
 } // namespace duct::editor

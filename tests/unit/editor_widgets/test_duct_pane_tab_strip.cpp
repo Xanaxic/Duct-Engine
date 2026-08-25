@@ -148,6 +148,11 @@ TEST(DuctPaneTabStrip, OwnsCompactGeometryAndVisibleSpacing) {
     EXPECT_FLOAT_EQ(layout.stripRect.max.y, 59.0F);
     EXPECT_FLOAT_EQ(layout.tabs[1].rect.min.x - layout.tabs[0].rect.max.x, 4.0F);
     EXPECT_LT(layout.tabs.back().rect.max.x, layout.stripRect.max.x);
+    ASSERT_TRUE(layout.unusedBackdropRect.has_value());
+    EXPECT_FLOAT_EQ(layout.unusedBackdropRect->min.x, layout.tabs.back().rect.max.x);
+    EXPECT_FLOAT_EQ(layout.unusedBackdropRect->min.y, layout.stripRect.min.y);
+    EXPECT_FLOAT_EQ(layout.unusedBackdropRect->max.x, layout.stripRect.max.x);
+    EXPECT_FLOAT_EQ(layout.unusedBackdropRect->max.y, layout.stripRect.max.y);
 }
 
 TEST(DuctPaneTabStrip, ReportsTheHeldItemBySourceIndex) {

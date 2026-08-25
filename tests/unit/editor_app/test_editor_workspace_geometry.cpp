@@ -176,6 +176,66 @@ TEST(EditorWorkspaceGeometry, DockedToolStationReservesOnlyMainWorkAreaContent) 
                {.x = 0.0F, .y = 561.2F, .width = 1200.0F, .height = 238.8F});
 }
 
+TEST(EditorWorkspaceGeometry, ScalesDockedToolRailColumnWithUiScale) {
+    EditorPaneRegistry registry;
+    auto frozen = registry.Freeze();
+    ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
+    auto paneRegistry = std::move(frozen).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewport.IsOk());
+    layout.primaryRoot = viewport.Unwrap();
+    const SceneWorkspaceAnchors anchors{
+        .viewportLeaf = layout.primaryRoot,
+        .mainWorkAreaRoot = layout.primaryRoot,
+    };
+    EditorWorkspaceToolStationState toolStation{
+        .placement =
+            EditorWorkspaceDockedToolStationPlacement{
+                .side = EditorWorkspaceToolStationSide::Left,
+            },
+        .visible = true,
+    };
+    const EditorWorkspaceSizeContract viewportSize{
+        .ideal = {.width = 640.0F, .height = 480.0F},
+        .usableMinimum = {.width = 320.0F, .height = 240.0F},
+        .emergencyMinimum = {.width = 240.0F, .height = 160.0F},
+    };
+
+    auto collapsed = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = anchors,
+        .toolStation = toolStation,
+        .workspaceRect = {.width = 1000.0F, .height = 700.0F},
+        .viewportSizeContract = viewportSize,
+        .splitterThickness = 6.0F,
+        .uiScale = 1.5F,
+    });
+    ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
+    ASSERT_TRUE(collapsed.Unwrap().scopes.toolStation.has_value());
+    EXPECT_FLOAT_EQ(collapsed.Unwrap().scopes.toolStation->width, 60.0F);
+    EXPECT_FLOAT_EQ(collapsed.Unwrap().uiScale, 1.5F);
+
+    toolStation.contextDeckExpanded = true;
+    auto expanded = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = anchors,
+        .toolStation = toolStation,
+        .workspaceRect = {.width = 1000.0F, .height = 700.0F},
+        .viewportSizeContract = viewportSize,
+        .splitterThickness = 6.0F,
+        .uiScale = 1.5F,
+    });
+    ASSERT_TRUE(expanded.IsOk()) << expanded.GetError().Message();
+    ASSERT_TRUE(expanded.Unwrap().scopes.toolStation.has_value());
+    EXPECT_FLOAT_EQ(expanded.Unwrap().scopes.toolStation->width, 480.0F);
+    EXPECT_FLOAT_EQ(expanded.Unwrap().scopes.toolStation->x,
+                    collapsed.Unwrap().scopes.toolStation->x);
+}
+
 TEST(EditorWorkspaceGeometry, RejectsUnknownDockedToolStationSide) {
     EditorPaneRegistry registry;
     auto frozen = registry.Freeze();

@@ -43,6 +43,7 @@ struct DuctPaneTabLayout {
 struct DuctPaneTabStripLayout {
     dgui::DguiRect stripRect{};
     std::vector<DuctPaneTabLayout> tabs{};
+    std::optional<dgui::DguiRect> unusedBackdropRect{};
     std::optional<dgui::DguiRect> sourcePlaceholderRect{};
     std::optional<dgui::DguiRect> ghostRect{};
     std::optional<std::size_t> insertionIndex{};

@@ -1159,6 +1159,7 @@ auto DecodeEditorWorkspace(std::string_view json, const EditorWorkspaceCodecCont
                                        .workspaceRect = context.workspaceRect,
                                        .viewportSizeContract = context.viewportSizeContract,
                                        .splitterThickness = context.splitterThickness,
+                                       .uiScale = context.uiScale,
                                        .sizeTier = context.sizeTier,
                                    }));
     (void)geometry;

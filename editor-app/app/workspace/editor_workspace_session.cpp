@@ -488,6 +488,7 @@ void RemoveHiddenPane(EditorWorkspaceAcceptedState& candidate, std::size_t hidde
                         .workspaceRect = geometry.scopes.workspace,
                         .viewportSizeContract = geometry.scopeSizeContracts.viewport,
                         .splitterThickness = geometry.splitterThickness,
+                        .uiScale = geometry.uiScale,
                         .sizeTier = sizeTier,
                     }));
     (void)candidateGeometry;
@@ -947,6 +948,7 @@ auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent&
                         .workspaceRect = geometry.scopes.workspace,
                         .viewportSizeContract = geometry.scopeSizeContracts.viewport,
                         .splitterThickness = geometry.splitterThickness,
+                        .uiScale = geometry.uiScale,
                         .sizeTier = intent.sizeTier,
                     }));
     (void)resizedGeometry;
@@ -1094,6 +1096,26 @@ void EditorWorkspaceSession::CancelPaneTabGesture() noexcept {
     paneTabGestureFeedback_.reset();
     paneTabGesture_.reset();
     preparedPaneTabReorder_.reset();
+}
+
+auto EditorWorkspaceSession::SetContextDeckExpanded(
+    const EditorSetContextDeckExpandedIntent& intent, const EditorWorkspaceGeometry& geometry)
+    -> Result<void> {
+    if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
+        return SessionError<void>("Context Deck expand is based on stale geometry");
+    }
+    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
+        return SessionError<void>("Context Deck expand requires an idle initialized Session");
+    }
+    if (accepted_.toolStation.contextDeckExpanded == intent.expanded) {
+        return Result<void>::Ok();
+    }
+
+    EditorWorkspaceAcceptedState candidate = accepted_;
+    candidate.toolStation.contextDeckExpanded = intent.expanded;
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY(ValidateCommandGeometry(candidate, *paneRegistry_, geometry, intent.sizeTier));
+    return AcceptCandidate(std::move(candidate));
 }
 
 auto EditorWorkspaceSession::AcceptCandidate(EditorWorkspaceAcceptedState candidate)

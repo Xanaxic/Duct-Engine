@@ -178,6 +178,18 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
+[[nodiscard]] auto RequestedContextDeckExpansion(const EditorToolboxIntent& intent) noexcept
+    -> std::optional<bool> {
+    if (const auto* open = std::get_if<EditorSetToolboxContextDeckOpenIntent>(&intent)) {
+        return open->open;
+    }
+    const auto* deck = std::get_if<EditorSceneContextDeckIntent>(&intent);
+    if (deck != nullptr && std::holds_alternative<EditorCollapseSceneContextDeckIntent>(*deck)) {
+        return false;
+    }
+    return std::nullopt;
+}
+
 [[nodiscard]] auto Srgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue,
                         std::uint8_t alpha = 255) noexcept -> dgui::DguiColor {
     return dgui::PackColor(
@@ -1093,6 +1105,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                  .workspaceRect = layout.workspace,
                  .viewportSizeContract = layout.viewportSizeContract,
                  .splitterThickness = layout.workspaceMetrics.splitterThickness,
+                 .uiScale = uiScale,
                  .sizeTier = sizeTier});
         };
         auto geometry = solveGeometry(EditorWorkspaceSizeTier::UsableMinimum);
@@ -1244,8 +1257,25 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             return Result<void>::Err(std::move(units).TakeError());
         }
         DUCT_TRY(impl_->paneFrameContext->FinishFrame(paneFrameSerial));
-        next.workspaceIntents = std::move(workspace).Unwrap().intents;
-        next.sceneUnits.emplace(std::move(units).Unwrap());
+        auto workspaceResult = std::move(workspace).Unwrap();
+        auto unitsResult = std::move(units).Unwrap();
+        std::vector<EditorToolboxIntent> remainingToolboxIntents;
+        remainingToolboxIntents.reserve(unitsResult.toolboxIntents.size());
+        for (auto& intent : unitsResult.toolboxIntents) {
+            if (const auto expanded = RequestedContextDeckExpansion(intent); expanded.has_value()) {
+                workspaceResult.intents.push_back(EditorSetContextDeckExpandedIntent{
+                    .expanded = *expanded,
+                    .baseRevision = impl_->workspaceSession->Revision(),
+                    .geometryGeneration = next.workspaceGeometry.generation,
+                    .sizeTier = next.workspaceGeometry.sizeTier,
+                });
+                continue;
+            }
+            remainingToolboxIntents.push_back(std::move(intent));
+        }
+        unitsResult.toolboxIntents = std::move(remainingToolboxIntents);
+        next.workspaceIntents = std::move(workspaceResult.intents);
+        next.sceneUnits.emplace(std::move(unitsResult));
     } else {
         DUCT_TRY_ASSIGN(auto reason, UnavailablePageReason(impl_->state.activePage));
         DUCT_TRY(DrawUnavailable(canvas, ToDguiRect(layout.workspace), reason,
@@ -1383,6 +1413,9 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             DUCT_TRY(impl_->workspaceSession->ReleasePaneTab(*release));
         } else if (std::holds_alternative<EditorCancelPaneTabGestureIntent>(intent)) {
             impl_->workspaceSession->CancelPaneTabGesture();
+        } else if (const auto* deck = std::get_if<EditorSetContextDeckExpandedIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->SetContextDeckExpanded(
+                *deck, pending.workspaceGeometry.geometry));
         }
     }
 

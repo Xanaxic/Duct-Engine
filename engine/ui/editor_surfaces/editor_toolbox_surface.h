@@ -15,8 +15,8 @@
 namespace duct::editor {
 
 struct EditorToolboxMetrics {
-    float toolRailWidth = 33.0F;
-    float paneGap = 4.0F;
+    float toolRailWidth = 40.0F;
+    float paneGap = 0.0F;
     float minimumContextDeckWidth = 100.0F;
     float contextDeckHeaderHeight = 28.0F;
 };
@@ -83,6 +83,10 @@ struct EditorToolboxSurfaceResult {
 };
 
 [[nodiscard]] auto EditorToolboxToolLabel(EditorSceneTool tool) -> Result<std::string_view>;
+[[nodiscard]] auto EditorToolboxToolRailRect(const EditorToolboxSurfaceDesc& desc) noexcept
+    -> dgui::DguiRect;
+[[nodiscard]] auto EditorToolboxContextDeckRect(const EditorToolboxSurfaceDesc& desc) noexcept
+    -> dgui::DguiRect;
 [[nodiscard]] auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void>;
 [[nodiscard]] auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCanvas,
                                      const dgui::DguiContext& dguiContext,

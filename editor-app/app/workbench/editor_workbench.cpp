@@ -343,6 +343,7 @@ auto EditorWorkbench::LoadWorkspaceIfNeeded(platform::Window& window) -> Result<
         .workspaceRect = productLayout.workspace,
         .viewportSizeContract = productLayout.viewportSizeContract,
         .splitterThickness = productLayout.workspaceMetrics.splitterThickness,
+        .uiScale = uiScale,
         .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
     };
     std::optional<EditorWorkspaceAcceptedState> accepted;

@@ -56,6 +56,9 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto MovePaneTab(const EditorMovePaneTabIntent& intent) -> Result<void>;
     [[nodiscard]] auto ReleasePaneTab(const EditorReleasePaneTabIntent& intent) -> Result<void>;
     void CancelPaneTabGesture() noexcept;
+    [[nodiscard]] auto SetContextDeckExpanded(const EditorSetContextDeckExpandedIntent& intent,
+                                              const EditorWorkspaceGeometry& geometry)
+        -> Result<void>;
 
     [[nodiscard]] auto CreatePersistenceSnapshot() const -> EditorWorkspacePersistenceSnapshot;
     [[nodiscard]] auto AcknowledgePersistenceWrite(std::uint64_t persistedRevision) -> Result<void>;

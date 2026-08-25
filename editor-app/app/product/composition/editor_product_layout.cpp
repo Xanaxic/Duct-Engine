@@ -88,8 +88,8 @@ auto ResolveEditorProductLayout(float width, float height, float uiScale)
     result.workspaceMetrics = {
         .workspaceExtent = {.width = result.workspace.width, .height = result.workspace.height},
         .viewportUsableMinimum = result.viewportSizeContract.usableMinimum,
-        .toolStationUsableMinimum = {.width = 260.0F, .height = 320.0F},
-        .splitterThickness = kWorkspaceSplitterThickness,
+        .toolStationUsableMinimum = {.width = 260.0F * uiScale, .height = 320.0F * uiScale},
+        .splitterThickness = kWorkspaceSplitterThickness * uiScale,
     };
     return Result<EditorProductLayout>::Ok(std::move(result));
 }

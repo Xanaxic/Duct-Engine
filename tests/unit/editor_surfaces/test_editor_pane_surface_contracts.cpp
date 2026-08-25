@@ -38,7 +38,7 @@ constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,12
 
 TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
     EditorToolboxSurfaceDesc desc{
-        .contentRect = {{0.0F, 0.0F}, {263.0F, 700.0F}},
+        .contentRect = {{0.0F, 0.0F}, {320.0F, 700.0F}},
         .model = {.selectedTool = EditorSceneTool::Select,
                   .contextDeckOpen = true,
                   .contextDecks = ContextDecks()},
@@ -46,7 +46,7 @@ TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
     EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
 
     desc.model.contextDeckOpen = false;
-    desc.contentRect.max.x = 33.0F;
+    desc.contentRect.max.x = 40.0F;
     EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
 
     desc.contentRect.max.x = 32.5F;
@@ -62,6 +62,31 @@ TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
 
     desc.metrics.minimumContextDeckWidth = 0.0F;
     EXPECT_TRUE(ValidateEditorToolbox(desc).IsErr());
+}
+
+TEST(EditorPaneSurfaceContracts, ToolboxRailColumnStaysPutWhenTheContextDeckOpens) {
+    EditorToolboxSurfaceDesc desc{
+        .contentRect = {{12.0F, 8.0F}, {52.0F, 708.0F}},
+        .model = {.selectedTool = EditorSceneTool::Select,
+                  .contextDeckOpen = false,
+                  .contextDecks = ContextDecks()},
+        .uiScale = 1.0F,
+    };
+    const auto collapsedRail = EditorToolboxToolRailRect(desc);
+    EXPECT_FLOAT_EQ(collapsedRail.min.x, 12.0F);
+    EXPECT_FLOAT_EQ(collapsedRail.max.x, 52.0F);
+
+    desc.model.contextDeckOpen = true;
+    desc.contentRect.max.x = 332.0F;
+    const auto expandedRail = EditorToolboxToolRailRect(desc);
+    EXPECT_FLOAT_EQ(expandedRail.min.x, collapsedRail.min.x);
+    EXPECT_FLOAT_EQ(expandedRail.max.x, collapsedRail.max.x);
+    EXPECT_FLOAT_EQ(EditorToolboxContextDeckRect(desc).min.x, expandedRail.max.x);
+
+    desc.uiScale = 1.5F;
+    const auto scaledRail = EditorToolboxToolRailRect(desc);
+    EXPECT_FLOAT_EQ(scaledRail.min.x, 12.0F);
+    EXPECT_FLOAT_EQ(scaledRail.max.x, 72.0F);
 }
 
 TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect) {
