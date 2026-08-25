@@ -4,6 +4,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,6 +28,10 @@ namespace {
 constexpr float kSplitterHoverThickness = 1.0F;
 constexpr float kSplitterActiveThickness = 2.0F;
 constexpr float kPaneTabContentJoinOverlap = 1.0F;
+constexpr float kDockTargetRounding = 5.0F;
+constexpr float kDockTargetInnerInset = 7.0F;
+constexpr float kDockTargetDirectionBar = 5.0F;
+constexpr std::uint8_t kDockPreviewFillAlpha = 48;
 
 template <typename T> [[nodiscard]] auto CompositionError(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
@@ -371,6 +377,122 @@ struct ResolvedPaneTab {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto DockPlacement(const SceneDockTarget& target) -> std::optional<SceneDockPlacement> {
+    return std::visit(
+        [](const auto& typed) -> std::optional<SceneDockPlacement> { return typed.placement; },
+        target);
+}
+
+[[nodiscard]] auto DrawDockDirectionBar(dgui::DguiCanvas& canvas, const dgui::DguiRect& inner,
+                                        SceneDockPlacement placement, dgui::DguiColor color,
+                                        float bar) -> Result<void> {
+    dgui::DguiRect barRect = inner;
+    switch (placement) {
+    case SceneDockPlacement::Left:
+        barRect.max.x = inner.min.x + bar;
+        break;
+    case SceneDockPlacement::Right:
+        barRect.min.x = inner.max.x - bar;
+        break;
+    case SceneDockPlacement::Top:
+        barRect.max.y = inner.min.y + bar;
+        break;
+    case SceneDockPlacement::Bottom:
+        barRect.min.y = inner.max.y - bar;
+        break;
+    case SceneDockPlacement::Tab:
+        return Result<void>::Ok();
+    }
+    if (barRect.max.x <= barRect.min.x || barRect.max.y <= barRect.min.y) {
+        return Result<void>::Ok();
+    }
+    return canvas.AddRectFilled(barRect.min, barRect.max, color);
+}
+
+[[nodiscard]] auto DrawDockTargets(const CompositionContext& context) -> Result<void> {
+    const auto& gesture = context.desc.feedback.PaneTabGesture();
+    if (!gesture.has_value() || gesture->state != EditorPaneTabGestureState::Dragging) {
+        return Result<void>::Ok();
+    }
+    const float scale = context.desc.uiScale.Value();
+    const float rounding = kDockTargetRounding * scale;
+    const float inset = kDockTargetInnerInset * scale;
+    const float bar = kDockTargetDirectionBar * scale;
+    const float border = 1.0F * scale;
+    DUCT_TRY_ASSIGN(const auto raised,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceRaised));
+    DUCT_TRY_ASSIGN(const auto idleBorder,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(const auto accent,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
+    DUCT_TRY_ASSIGN(const auto primary,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(const auto secondary,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+
+    for (const auto& target : gesture->dockTargets) {
+        if (!IsFiniteNonEmptyRect(target.visibleRect)) {
+            return CompositionError<void>("Workspace dock target geometry is invalid");
+        }
+        const bool highlighted =
+            gesture->highlightedTarget.has_value() && *gesture->highlightedTarget == target.target;
+        const auto rect = ToDguiRect(target.visibleRect);
+        const auto fill = highlighted ? dgui::WithAlpha(accent, kDockPreviewFillAlpha) : raised;
+        const auto stroke = highlighted ? accent : idleBorder;
+        const auto glyph = highlighted ? primary : secondary;
+        DUCT_TRY(context.foregroundCanvas.AddRectFilled(rect.min, rect.max, fill, rounding));
+        DUCT_TRY(context.foregroundCanvas.AddRect(rect.min, rect.max, stroke, rounding, border));
+        const dgui::DguiRect inner{
+            .min = {.x = rect.min.x + inset, .y = rect.min.y + inset},
+            .max = {.x = rect.max.x - inset, .y = rect.max.y - inset},
+        };
+        if (inner.max.x > inner.min.x && inner.max.y > inner.min.y) {
+            DUCT_TRY(context.foregroundCanvas.AddRect(inner.min, inner.max, glyph, 0.0F, border));
+            const auto placement = DockPlacement(target.target);
+            if (placement.has_value()) {
+                DUCT_TRY(DrawDockDirectionBar(context.foregroundCanvas, inner, *placement, glyph,
+                                              bar));
+            }
+        }
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawDockPreview(const CompositionContext& context) -> Result<void> {
+    const auto& gesture = context.desc.feedback.PaneTabGesture();
+    if (!gesture.has_value() || !gesture->preview.has_value()) {
+        return Result<void>::Ok();
+    }
+    const auto& preview = *gesture->preview;
+    const float scale = context.desc.uiScale.Value();
+    const float border = 1.0F * scale;
+    DUCT_TRY_ASSIGN(const auto accent,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
+    const auto fill = dgui::WithAlpha(accent, kDockPreviewFillAlpha);
+
+    if (!IsFiniteNonEmptyRect(preview.incomingRect)) {
+        return CompositionError<void>("Workspace dock preview incoming rectangle is invalid");
+    }
+    const auto incoming = ToDguiRect(preview.incomingRect);
+    DUCT_TRY(context.foregroundCanvas.AddRectFilled(incoming.min, incoming.max, fill));
+    DUCT_TRY(context.foregroundCanvas.AddRect(incoming.min, incoming.max, accent, 0.0F, border));
+    for (const auto& neighbor : preview.neighborRects) {
+        if (!IsFiniteNonEmptyRect(neighbor)) {
+            return CompositionError<void>("Workspace dock preview neighbor rectangle is invalid");
+        }
+        const auto rect = ToDguiRect(neighbor);
+        DUCT_TRY(context.foregroundCanvas.AddRect(rect.min, rect.max, accent, 0.0F, border));
+    }
+    for (const auto& splitter : preview.splitterRects) {
+        if (!IsFiniteNonEmptyRect(splitter)) {
+            return CompositionError<void>("Workspace dock preview splitter rectangle is invalid");
+        }
+        const auto rect = ToDguiRect(splitter);
+        DUCT_TRY(context.foregroundCanvas.AddRectFilled(rect.min, rect.max, accent));
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto DrawToolStationBackdrop(const CompositionContext& context) -> Result<void> {
     if (!context.desc.geometry.scopes.toolStation.has_value()) {
         return Result<void>::Ok();
@@ -425,6 +547,8 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
     DUCT_TRY(DrawToolStationBackdrop(context));
     DUCT_TRY(DrawWorkspaceNode(context, desc.acceptedState.layout.primaryRoot));
     DUCT_TRY(DrawSplitters(context));
+    DUCT_TRY(DrawDockPreview(context));
+    DUCT_TRY(DrawDockTargets(context));
     if (cancelPaneTabGesture) {
         result.intents.emplace_back(EditorCancelPaneTabGestureIntent{});
     }

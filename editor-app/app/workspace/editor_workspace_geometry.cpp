@@ -1,6 +1,7 @@
 #include "editor_workspace_geometry.h"
 
 #include "editor_pane_registry.h"
+#include "editor_workspace_layout_ops.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 
@@ -1339,6 +1340,283 @@ auto ResolveWorkspaceDockSplitPreviewRect(const EditorWorkspaceLayout& candidate
             "Dock split preview requires a finite positive solved rectangle");
     }
     return Result<EditorWorkspaceLogicalRect>::Ok(previewRect);
+}
+
+namespace {
+
+[[nodiscard]] auto DockAxis(SceneDockPlacement placement) -> Result<EditorWorkspaceSplitAxis> {
+    if (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Right) {
+        return Result<EditorWorkspaceSplitAxis>::Ok(EditorWorkspaceSplitAxis::LeftRight);
+    }
+    if (placement == SceneDockPlacement::Top || placement == SceneDockPlacement::Bottom) {
+        return Result<EditorWorkspaceSplitAxis>::Ok(EditorWorkspaceSplitAxis::TopBottom);
+    }
+    return InvalidGeometry<EditorWorkspaceSplitAxis>(
+        "Equal pane split requires a directional dock placement");
+}
+
+[[nodiscard]] auto DockLeafPlacement(SceneDockPlacement placement)
+    -> Result<EditorWorkspaceSplitPlacement> {
+    if (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top) {
+        return Result<EditorWorkspaceSplitPlacement>::Ok(EditorWorkspaceSplitPlacement::Before);
+    }
+    if (placement == SceneDockPlacement::Right || placement == SceneDockPlacement::Bottom) {
+        return Result<EditorWorkspaceSplitPlacement>::Ok(EditorWorkspaceSplitPlacement::After);
+    }
+    return InvalidGeometry<EditorWorkspaceSplitPlacement>(
+        "Equal pane split requires a directional dock placement");
+}
+
+[[nodiscard]] auto FindGroupContainingPane(const EditorWorkspaceLayout& layout,
+                                           const EditorPaneStableKey& pane)
+    -> const EditorWorkspaceNode* {
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node.content);
+        if (group != nullptr && std::ranges::find(group->tabs, pane) != group->tabs.end()) {
+            return &node;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto TileRemainsOccupied(EditorWorkspaceNodeId tile, EditorWorkspaceNodeId sourceGroup,
+                                       bool sourceWillBeEmpty) -> bool {
+    return tile != sourceGroup || !sourceWillBeEmpty;
+}
+
+[[nodiscard]] auto AxisMinimum(const EditorWorkspaceSizeContract& contract,
+                               EditorWorkspaceSplitAxis axis) noexcept -> float {
+    return axis == EditorWorkspaceSplitAxis::LeftRight ? contract.usableMinimum.width
+                                                       : contract.usableMinimum.height;
+}
+
+[[nodiscard]] auto AxisCrossMinimum(const EditorWorkspaceSizeContract& contract,
+                                    EditorWorkspaceSplitAxis axis) noexcept -> float {
+    return axis == EditorWorkspaceSplitAxis::LeftRight ? contract.usableMinimum.height
+                                                       : contract.usableMinimum.width;
+}
+
+[[nodiscard]] auto AxisLength(const EditorWorkspaceLogicalRect& rect,
+                              EditorWorkspaceSplitAxis axis) noexcept -> float {
+    return axis == EditorWorkspaceSplitAxis::LeftRight ? rect.width : rect.height;
+}
+
+[[nodiscard]] auto AxisCrossLength(const EditorWorkspaceLogicalRect& rect,
+                                   EditorWorkspaceSplitAxis axis) noexcept -> float {
+    return axis == EditorWorkspaceSplitAxis::LeftRight ? rect.height : rect.width;
+}
+
+struct WorkspaceParentSplit {
+    EditorWorkspaceNodeId id;
+    const EditorWorkspaceBinarySplit* split = nullptr;
+};
+
+[[nodiscard]] auto FindParentSplit(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId node)
+    -> std::optional<WorkspaceParentSplit> {
+    for (const auto& candidate : layout.nodes.Nodes()) {
+        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&candidate.content);
+        if (split != nullptr && (split->first == node || split->second == node)) {
+            return WorkspaceParentSplit{.id = candidate.id, .split = split};
+        }
+    }
+    return std::nullopt;
+}
+
+void CollectSameAxisTiles(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId node,
+                          EditorWorkspaceSplitAxis axis, std::vector<EditorWorkspaceNodeId>& tiles) {
+    auto resolved = ResolveNode(node, layout.nodes.Nodes());
+    if (resolved.IsErr()) {
+        return;
+    }
+    const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&resolved.Unwrap().get().content);
+    if (split != nullptr && split->axis == axis) {
+        CollectSameAxisTiles(layout, split->first, axis, tiles);
+        CollectSameAxisTiles(layout, split->second, axis, tiles);
+        return;
+    }
+    tiles.push_back(node);
+}
+
+void CollectSameAxisSplits(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId node,
+                           EditorWorkspaceSplitAxis axis, std::vector<EditorWorkspaceNodeId>& splits) {
+    auto resolved = ResolveNode(node, layout.nodes.Nodes());
+    if (resolved.IsErr()) {
+        return;
+    }
+    const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&resolved.Unwrap().get().content);
+    if (split == nullptr || split->axis != axis) {
+        return;
+    }
+    splits.push_back(node);
+    CollectSameAxisSplits(layout, split->first, axis, splits);
+    CollectSameAxisSplits(layout, split->second, axis, splits);
+}
+
+} // namespace
+
+auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
+                                    const EditorWorkspaceGeometry& geometry,
+                                    const FrozenEditorPaneRegistry& paneRegistry,
+                                    const EditorPaneStableKey& movingPane,
+                                    EditorWorkspaceNodeId targetGroup,
+                                    SceneDockPlacement placement)
+    -> Result<EditorWorkspaceEqualPaneSplit> {
+    DUCT_TRY_ASSIGN(const auto axis, DockAxis(placement));
+    DUCT_TRY_ASSIGN(const auto leafPlacement, DockLeafPlacement(placement));
+    auto movingDescriptor = paneRegistry.Find(movingPane);
+    if (movingDescriptor.IsErr()) {
+        return Result<EditorWorkspaceEqualPaneSplit>::Err(std::move(movingDescriptor).TakeError());
+    }
+    const auto* sourceNode = FindGroupContainingPane(layout, movingPane);
+    if (sourceNode == nullptr) {
+        return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
+            "Equal pane split requires the moving pane to belong to a group");
+    }
+    const auto* sourceGroup = std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
+    if (sourceGroup == nullptr) {
+        return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
+            "Equal pane split source must be a pane group");
+    }
+    const bool sourceWillBeEmpty = sourceGroup->tabs.size() == 1U;
+
+    DUCT_TRY_ASSIGN(auto pair, FindSameAxisTilePair(layout, targetGroup, axis));
+    const bool insertsIntoExistingRun =
+        pair.has_value() &&
+        TileRemainsOccupied(pair->leading, sourceNode->id, sourceWillBeEmpty) &&
+        TileRemainsOccupied(pair->trailing, sourceNode->id, sourceWillBeEmpty);
+
+    EditorWorkspaceEqualPaneSplit plan{
+        .axis = axis,
+        .insertsIntoExistingRun = insertsIntoExistingRun,
+        .leafPlacement = leafPlacement,
+        .leafTarget = targetGroup,
+    };
+
+    const auto& movingContract = movingDescriptor.Unwrap().get().sizeContract;
+    const float movingMin = AxisMinimum(movingContract, axis);
+    const float movingCross = AxisCrossMinimum(movingContract, axis);
+
+    if (!insertsIntoExistingRun) {
+        DUCT_TRY_ASSIGN(auto targetGeometry,
+                        ResolveNodeGeometry(geometry.tree.nodes, targetGroup));
+        DUCT_TRY_ASSIGN(auto targetContract, ResolveNodeSizeContract(geometry, targetGroup));
+        const auto& targetRect = targetGeometry.get().rect;
+        const float available = AxisLength(targetRect, axis) - geometry.splitterThickness;
+        const float targetMin = AxisMinimum(targetContract.get(), axis);
+        const float targetCross = AxisCrossMinimum(targetContract.get(), axis);
+        if (!std::isfinite(available) || available <= 0.0F ||
+            available < 2.0F * std::max(movingMin, targetMin) ||
+            AxisCrossLength(targetRect, axis) < std::max(movingCross, targetCross)) {
+            return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
+                "Equal pane split cannot satisfy usable minimums");
+        }
+        plan.firstChildRatio = 0.5F;
+        return Result<EditorWorkspaceEqualPaneSplit>::Ok(plan);
+    }
+
+    plan.leadingTile = pair->leading;
+    plan.trailingTile = pair->trailing;
+    if (targetGroup == pair->leading) {
+        plan.runSlot = (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top)
+                           ? EditorWorkspaceSameAxisRunSlot::Leading
+                           : EditorWorkspaceSameAxisRunSlot::Middle;
+    } else if (targetGroup == pair->trailing) {
+        plan.runSlot = (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top)
+                           ? EditorWorkspaceSameAxisRunSlot::Middle
+                           : EditorWorkspaceSameAxisRunSlot::Trailing;
+    } else {
+        return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
+            "Equal pane split run insertion must hit a tile of the aligned run");
+    }
+
+    DUCT_TRY_ASSIGN(auto runGeometry, ResolveNodeGeometry(geometry.tree.nodes, pair->split));
+    DUCT_TRY_ASSIGN(auto leadingContract, ResolveNodeSizeContract(geometry, pair->leading));
+    DUCT_TRY_ASSIGN(auto trailingContract, ResolveNodeSizeContract(geometry, pair->trailing));
+    const auto& runRect = runGeometry.get().rect;
+    const float splitter = geometry.splitterThickness;
+    const float axisLength = AxisLength(runRect, axis);
+    const float availableThree = axisLength - 2.0F * splitter;
+    const float region = availableThree / 3.0F;
+    const float leadingMin = AxisMinimum(leadingContract.get(), axis);
+    const float trailingMin = AxisMinimum(trailingContract.get(), axis);
+    const float leadingCross = AxisCrossMinimum(leadingContract.get(), axis);
+    const float trailingCross = AxisCrossMinimum(trailingContract.get(), axis);
+    if (!std::isfinite(availableThree) || availableThree <= 0.0F || !std::isfinite(region) ||
+        region < std::max({movingMin, leadingMin, trailingMin}) ||
+        AxisCrossLength(runRect, axis) < std::max({movingCross, leadingCross, trailingCross})) {
+        return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
+            "Equal three-region split cannot satisfy usable minimums");
+    }
+    const float parentAvailable = axisLength - splitter;
+    plan.firstChildRatio = region / parentAvailable;
+    plan.nestedChildRatio = 0.5F;
+    if (!std::isfinite(plan.firstChildRatio) || plan.firstChildRatio <= 0.0F ||
+        plan.firstChildRatio >= 1.0F) {
+        return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
+            "Equal three-region split produced an invalid parent ratio");
+    }
+    return Result<EditorWorkspaceEqualPaneSplit>::Ok(plan);
+}
+
+auto ResolveWorkspaceDockPreviewGeometry(const EditorWorkspaceLayout& candidate,
+                                         const EditorWorkspaceGeometry& candidateGeometry,
+                                         EditorWorkspaceNodeId incomingGroup)
+    -> Result<EditorWorkspaceDockPreviewGeometry> {
+    DUCT_TRY_ASSIGN(auto incomingGeometry,
+                    ResolveNodeGeometry(candidateGeometry.tree.nodes, incomingGroup));
+    if (!RectHasPositiveSize(incomingGeometry.get().rect)) {
+        return InvalidGeometry<EditorWorkspaceDockPreviewGeometry>(
+            "Dock preview requires a finite positive incoming rectangle");
+    }
+
+    EditorWorkspaceNodeId runRoot = incomingGroup;
+    std::optional<EditorWorkspaceSplitAxis> runAxis;
+    while (true) {
+        const auto parent = FindParentSplit(candidate, runRoot);
+        if (!parent.has_value()) {
+            break;
+        }
+        if (!runAxis.has_value()) {
+            runAxis = parent->split->axis;
+        } else if (parent->split->axis != *runAxis) {
+            break;
+        }
+        runRoot = parent->id;
+    }
+
+    EditorWorkspaceDockPreviewGeometry preview{
+        .incomingRect = incomingGeometry.get().rect,
+    };
+    if (!runAxis.has_value() || runRoot == incomingGroup) {
+        return Result<EditorWorkspaceDockPreviewGeometry>::Ok(std::move(preview));
+    }
+
+    std::vector<EditorWorkspaceNodeId> tiles;
+    CollectSameAxisTiles(candidate, runRoot, *runAxis, tiles);
+    for (const auto tile : tiles) {
+        if (tile == incomingGroup) {
+            continue;
+        }
+        DUCT_TRY_ASSIGN(auto tileGeometry, ResolveNodeGeometry(candidateGeometry.tree.nodes, tile));
+        if (!RectHasPositiveSize(tileGeometry.get().rect)) {
+            return InvalidGeometry<EditorWorkspaceDockPreviewGeometry>(
+                "Dock preview requires finite positive neighbor rectangles");
+        }
+        preview.neighborRects.push_back(tileGeometry.get().rect);
+    }
+
+    std::vector<EditorWorkspaceNodeId> splits;
+    CollectSameAxisSplits(candidate, runRoot, *runAxis, splits);
+    for (const auto splitId : splits) {
+        const auto found = std::ranges::find(candidateGeometry.tree.splitters, splitId,
+                                             &EditorWorkspaceSplitterGeometry::splitNodeId);
+        if (found == candidateGeometry.tree.splitters.end() || !RectIsFinite(found->rect)) {
+            return InvalidGeometry<EditorWorkspaceDockPreviewGeometry>(
+                "Dock preview requires solved splitter rectangles for the aligned run");
+        }
+        preview.splitterRects.push_back(found->rect);
+    }
+    return Result<EditorWorkspaceDockPreviewGeometry>::Ok(std::move(preview));
 }
 
 } // namespace duct::editor

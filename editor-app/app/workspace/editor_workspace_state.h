@@ -39,6 +39,12 @@ enum class EditorWorkspaceSplitPlacement : std::uint8_t {
     After,
 };
 
+enum class EditorWorkspaceSameAxisRunSlot : std::uint8_t {
+    Leading,
+    Middle,
+    Trailing,
+};
+
 struct EditorWorkspaceLogicalPoint {
     float x = 0.0F;
     float y = 0.0F;
@@ -138,6 +144,12 @@ class EditorWorkspaceNodeArena final {
                                 const EditorPaneStableKey& pane, EditorWorkspaceNodeId targetNode,
                                 EditorWorkspaceSplitAxis axis,
                                 EditorWorkspaceSplitPlacement placement, float firstChildRatio)
+        -> Result<EditorWorkspacePaneTabSplit>;
+    friend auto InsertEditorWorkspacePaneIntoSameAxisRun(
+        EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
+        const EditorPaneStableKey& pane, EditorWorkspaceNodeId leadingTile,
+        EditorWorkspaceNodeId trailingTile, EditorWorkspaceSameAxisRunSlot slot,
+        EditorWorkspaceSplitAxis axis, float firstChildRatio, float nestedChildRatio)
         -> Result<EditorWorkspacePaneTabSplit>;
 
     [[nodiscard]] auto ResolveNode(EditorWorkspaceNodeId id)

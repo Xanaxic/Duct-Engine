@@ -117,6 +117,24 @@ struct EditorWorkspaceDockSplit {
     float firstChildRatio = 0.5F;
 };
 
+struct EditorWorkspaceEqualPaneSplit {
+    EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
+    bool insertsIntoExistingRun = false;
+    EditorWorkspaceSplitPlacement leafPlacement = EditorWorkspaceSplitPlacement::After;
+    EditorWorkspaceSameAxisRunSlot runSlot = EditorWorkspaceSameAxisRunSlot::Trailing;
+    EditorWorkspaceNodeId leafTarget;
+    EditorWorkspaceNodeId leadingTile;
+    EditorWorkspaceNodeId trailingTile;
+    float firstChildRatio = 0.5F;
+    float nestedChildRatio = 0.5F;
+};
+
+struct EditorWorkspaceDockPreviewGeometry {
+    EditorWorkspaceLogicalRect incomingRect;
+    std::vector<EditorWorkspaceLogicalRect> neighborRects;
+    std::vector<EditorWorkspaceLogicalRect> splitterRects;
+};
+
 [[nodiscard]] auto
 SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
                            EditorWorkspaceLogicalRect rootRect, float splitterThickness)
@@ -139,5 +157,15 @@ ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
 [[nodiscard]] auto ResolveWorkspaceDockSplitPreviewRect(
     const EditorWorkspaceLayout& candidate, const EditorWorkspaceGeometry& candidateGeometry,
     EditorWorkspaceNodeId movingRoot) -> Result<EditorWorkspaceLogicalRect>;
+
+[[nodiscard]] auto ResolveWorkspaceEqualPaneSplit(
+    const EditorWorkspaceLayout& layout, const EditorWorkspaceGeometry& geometry,
+    const FrozenEditorPaneRegistry& paneRegistry, const EditorPaneStableKey& movingPane,
+    EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement)
+    -> Result<EditorWorkspaceEqualPaneSplit>;
+
+[[nodiscard]] auto ResolveWorkspaceDockPreviewGeometry(
+    const EditorWorkspaceLayout& candidate, const EditorWorkspaceGeometry& candidateGeometry,
+    EditorWorkspaceNodeId incomingGroup) -> Result<EditorWorkspaceDockPreviewGeometry>;
 
 } // namespace duct::editor

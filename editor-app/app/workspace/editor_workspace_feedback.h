@@ -3,6 +3,7 @@
 #include "editor_workspace_intent.h"
 
 #include <optional>
+#include <vector>
 
 namespace duct::editor {
 
@@ -17,6 +18,9 @@ struct EditorPaneTabGestureFeedback {
     EditorWorkspaceNodeId sourcePaneGroup;
     EditorWorkspaceLogicalPoint pointer;
     std::optional<std::size_t> destinationIndex;
+    std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
+    std::optional<SceneDockTarget> highlightedTarget;
+    std::optional<EditorWorkspaceDockPreviewGeometry> preview;
 };
 
 class EditorWorkspaceFeedbackView final {

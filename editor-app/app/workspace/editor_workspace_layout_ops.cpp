@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -285,6 +286,15 @@ struct CanonicalWorkspaceSplitRatios {
 
 [[nodiscard]] auto PaneGroupContainsActivePane(const EditorWorkspacePaneGroup& group) -> bool {
     return std::ranges::find(group.tabs, group.activePane) != group.tabs.end();
+}
+
+[[nodiscard]] auto FindNodeContent(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId id)
+    -> const EditorWorkspaceNodeContent* {
+    if (!id.IsValid() || static_cast<std::size_t>(id.Value()) > layout.nodes.Nodes().size()) {
+        return nullptr;
+    }
+    const auto& node = layout.nodes.Nodes()[static_cast<std::size_t>(id.Value() - 1U)];
+    return node.id == id ? &node.content : nullptr;
 }
 
 } // namespace
@@ -928,6 +938,163 @@ auto SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceN
     return Result<EditorWorkspacePaneTabSplit>::Ok({
         .paneGroup = detachedGroup,
         .split = split,
+    });
+}
+
+auto FindSameAxisTilePair(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId tile,
+                          EditorWorkspaceSplitAxis axis)
+    -> Result<std::optional<EditorWorkspaceSameAxisTilePair>> {
+    if (!SplitAxisIsKnown(axis)) {
+        return InvalidLayoutOperation<std::optional<EditorWorkspaceSameAxisTilePair>>(
+            "Same-axis tile pair requires a valid split axis");
+    }
+    if (!tile.IsValid()) {
+        return InvalidLayoutOperation<std::optional<EditorWorkspaceSameAxisTilePair>>(
+            "Same-axis tile pair requires a valid tile");
+    }
+
+    std::optional<EditorWorkspaceSameAxisTilePair> pair;
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+        if (split == nullptr || split->axis != axis ||
+            (split->first != tile && split->second != tile)) {
+            continue;
+        }
+        const auto* first = FindNodeContent(layout, split->first);
+        const auto* second = FindNodeContent(layout, split->second);
+        if (first == nullptr || second == nullptr) {
+            return InvalidLayoutOperation<std::optional<EditorWorkspaceSameAxisTilePair>>(
+                "Same-axis tile pair references an unknown child");
+        }
+        if (std::holds_alternative<EditorWorkspaceViewportLeaf>(*first) ||
+            std::holds_alternative<EditorWorkspaceViewportLeaf>(*second)) {
+            continue;
+        }
+        const auto* firstSplit = std::get_if<EditorWorkspaceBinarySplit>(first);
+        const auto* secondSplit = std::get_if<EditorWorkspaceBinarySplit>(second);
+        if ((firstSplit != nullptr && firstSplit->axis == axis) ||
+            (secondSplit != nullptr && secondSplit->axis == axis)) {
+            continue;
+        }
+        if (pair.has_value()) {
+            return InvalidLayoutOperation<std::optional<EditorWorkspaceSameAxisTilePair>>(
+                "Same-axis tile pair must have exactly one parent split");
+        }
+        pair = EditorWorkspaceSameAxisTilePair{
+            .split = node.id,
+            .leading = split->first,
+            .trailing = split->second,
+        };
+    }
+    return Result<std::optional<EditorWorkspaceSameAxisTilePair>>::Ok(std::move(pair));
+}
+
+auto InsertEditorWorkspacePaneIntoSameAxisRun(
+    EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
+    const EditorPaneStableKey& pane, EditorWorkspaceNodeId leadingTile,
+    EditorWorkspaceNodeId trailingTile, EditorWorkspaceSameAxisRunSlot slot,
+    EditorWorkspaceSplitAxis axis, float firstChildRatio, float nestedChildRatio)
+    -> Result<EditorWorkspacePaneTabSplit> {
+    if (!SplitAxisIsKnown(axis)) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            "Same-axis run insertion requires a valid split axis");
+    }
+    if (slot != EditorWorkspaceSameAxisRunSlot::Leading &&
+        slot != EditorWorkspaceSameAxisRunSlot::Middle &&
+        slot != EditorWorkspaceSameAxisRunSlot::Trailing) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            "Same-axis run insertion slot is invalid");
+    }
+    if (!std::isfinite(firstChildRatio) || firstChildRatio <= 0.0F || firstChildRatio >= 1.0F ||
+        !std::isfinite(nestedChildRatio) || nestedChildRatio <= 0.0F || nestedChildRatio >= 1.0F) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            "Same-axis run insertion ratios must be finite and strictly between zero and one");
+    }
+    if (leadingTile == trailingTile) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            "Same-axis run insertion requires two distinct tiles");
+    }
+
+    DUCT_TRY_ASSIGN(auto pair, FindSameAxisTilePair(layout, leadingTile, axis));
+    if (!pair.has_value() || pair->leading != leadingTile || pair->trailing != trailingTile) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            "Same-axis run insertion tiles must be the two children of one split");
+    }
+
+    auto sourceNodeResult = layout.nodes.ResolveNode(sourceGroup);
+    if (sourceNodeResult.IsErr()) {
+        return Result<EditorWorkspacePaneTabSplit>::Err(std::move(sourceNodeResult).TakeError());
+    }
+    auto* source = std::get_if<EditorWorkspacePaneGroup>(&sourceNodeResult.Unwrap().get().content);
+    if (source == nullptr) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            "Same-axis run insertion source must be a workspace pane group");
+    }
+    const auto sourcePane = std::ranges::find(source->tabs, pane);
+    if (sourcePane == source->tabs.end()) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            "Same-axis run insertion requires a pane contained by the source group");
+    }
+    const auto sourceIndex = static_cast<std::size_t>(sourcePane - source->tabs.begin());
+    const bool sourceWillBeEmpty = source->tabs.size() == 1U;
+    if ((sourceGroup == leadingTile || sourceGroup == trailingTile) && sourceWillBeEmpty) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            "Same-axis run insertion requires both existing tiles to remain occupied");
+    }
+
+    source->activePane = sourceWillBeEmpty ? EditorPaneStableKey{}
+                                           : ResolvePaneGroupActivePaneAfterRemoval(*source,
+                                                                                    sourceIndex);
+    source->tabs.erase(source->tabs.begin() + static_cast<std::ptrdiff_t>(sourceIndex));
+
+    auto detachedGroupResult =
+        layout.nodes.AddNode(EditorWorkspacePaneGroup{.tabs = {pane}, .activePane = pane});
+    if (detachedGroupResult.IsErr()) {
+        return Result<EditorWorkspacePaneTabSplit>::Err(std::move(detachedGroupResult).TakeError());
+    }
+    const auto detachedGroup = detachedGroupResult.Unwrap();
+
+    std::array<EditorWorkspaceNodeId, 3> ordered{};
+    switch (slot) {
+    case EditorWorkspaceSameAxisRunSlot::Leading:
+        ordered = {detachedGroup, leadingTile, trailingTile};
+        break;
+    case EditorWorkspaceSameAxisRunSlot::Middle:
+        ordered = {leadingTile, detachedGroup, trailingTile};
+        break;
+    case EditorWorkspaceSameAxisRunSlot::Trailing:
+        ordered = {leadingTile, trailingTile, detachedGroup};
+        break;
+    }
+
+    auto nestedResult = layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = axis,
+        .first = ordered[1],
+        .second = ordered[2],
+        .ratio = nestedChildRatio,
+    });
+    if (nestedResult.IsErr()) {
+        return Result<EditorWorkspacePaneTabSplit>::Err(std::move(nestedResult).TakeError());
+    }
+    const auto nestedSplit = nestedResult.Unwrap();
+
+    auto parentResult = layout.nodes.ResolveNode(pair->split);
+    if (parentResult.IsErr()) {
+        return Result<EditorWorkspacePaneTabSplit>::Err(std::move(parentResult).TakeError());
+    }
+    auto* parent = std::get_if<EditorWorkspaceBinarySplit>(&parentResult.Unwrap().get().content);
+    if (parent == nullptr) {
+        return InvalidLayoutOperation<EditorWorkspacePaneTabSplit>(
+            "Same-axis run insertion parent must remain a workspace binary split");
+    }
+    parent->axis = axis;
+    parent->first = ordered[0];
+    parent->second = nestedSplit;
+    parent->ratio = firstChildRatio;
+
+    return Result<EditorWorkspacePaneTabSplit>::Ok({
+        .paneGroup = detachedGroup,
+        .split = pair->split,
     });
 }
 

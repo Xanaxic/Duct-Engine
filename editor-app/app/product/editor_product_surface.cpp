@@ -1427,7 +1427,11 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         } else if (const auto* press = std::get_if<EditorPressPaneTabIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->PressPaneTab(*press));
         } else if (const auto* move = std::get_if<EditorMovePaneTabIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->MovePaneTab(*move));
+            const EditorWorkspaceGeometry* geometry =
+                pending.workspaceGeometry.geometry.has_value()
+                    ? &*pending.workspaceGeometry.geometry
+                    : nullptr;
+            DUCT_TRY(impl_->workspaceSession->MovePaneTab(*move, geometry));
         } else if (const auto* release = std::get_if<EditorReleasePaneTabIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->ReleasePaneTab(*release));
         } else if (std::holds_alternative<EditorCancelPaneTabGestureIntent>(intent)) {

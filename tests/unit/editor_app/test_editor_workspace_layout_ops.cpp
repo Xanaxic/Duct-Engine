@@ -1471,4 +1471,54 @@ TEST(EditorWorkspaceSplitRatio, UpdatesOnlyTheRequestedBinarySplit) {
     EXPECT_EQ(PaneGroup(fixture.layout, fixture.paneGroup).activePane, PaneKey("scene.inspector"));
 }
 
+TEST(EditorWorkspaceSameAxisRun, InsertsPaneAtEachSlotWithoutEmptyingExistingTiles) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto hierarchy = PaneKey("scene.hierarchy");
+
+    auto leading = InsertEditorWorkspacePaneIntoSameAxisRun(
+        fixture.layout, fixture.sourceGroup, hierarchy, fixture.sourceGroup,
+        fixture.destinationGroup, EditorWorkspaceSameAxisRunSlot::Leading,
+        EditorWorkspaceSplitAxis::TopBottom, 0.34F, 0.5F);
+    ASSERT_TRUE(leading.IsOk()) << leading.GetError().Message();
+    const auto& parent = BinarySplit(fixture.layout, fixture.groupSplit);
+    EXPECT_EQ(parent.first, leading.Unwrap().paneGroup);
+    EXPECT_EQ(parent.axis, EditorWorkspaceSplitAxis::TopBottom);
+    EXPECT_FLOAT_EQ(parent.ratio, 0.34F);
+    const auto& nested = BinarySplit(fixture.layout, parent.second);
+    EXPECT_EQ(nested.first, fixture.sourceGroup);
+    EXPECT_EQ(nested.second, fixture.destinationGroup);
+    EXPECT_EQ(PaneGroup(fixture.layout, leading.Unwrap().paneGroup).tabs, (std::vector{hierarchy}));
+    EXPECT_EQ(PaneGroup(fixture.layout, fixture.sourceGroup).tabs.size(), 2U);
+}
+
+TEST(EditorWorkspaceSameAxisRun, InsertsPaneInTheMiddleSlot) {
+    auto fixture = MakePaneTabTransferFixture();
+    const auto hierarchy = PaneKey("scene.hierarchy");
+
+    auto middle = InsertEditorWorkspacePaneIntoSameAxisRun(
+        fixture.layout, fixture.sourceGroup, hierarchy, fixture.sourceGroup,
+        fixture.destinationGroup, EditorWorkspaceSameAxisRunSlot::Middle,
+        EditorWorkspaceSplitAxis::TopBottom, 0.34F, 0.5F);
+    ASSERT_TRUE(middle.IsOk()) << middle.GetError().Message();
+    const auto& parent = BinarySplit(fixture.layout, fixture.groupSplit);
+    EXPECT_EQ(parent.first, fixture.sourceGroup);
+    const auto& nested = BinarySplit(fixture.layout, parent.second);
+    EXPECT_EQ(nested.first, middle.Unwrap().paneGroup);
+    EXPECT_EQ(nested.second, fixture.destinationGroup);
+}
+
+TEST(EditorWorkspaceSameAxisRun, RejectsInsertionThatWouldEmptyAnExistingTile) {
+    auto fixture = MakePaneTabTransferFixture({PaneKey("scene.hierarchy")}, PaneKey("scene.hierarchy"));
+    const auto before = CaptureLayout(fixture.layout);
+
+    auto result = InsertEditorWorkspacePaneIntoSameAxisRun(
+        fixture.layout, fixture.sourceGroup, PaneKey("scene.hierarchy"), fixture.sourceGroup,
+        fixture.destinationGroup, EditorWorkspaceSameAxisRunSlot::Trailing,
+        EditorWorkspaceSplitAxis::TopBottom, 0.34F, 0.5F);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
 } // namespace

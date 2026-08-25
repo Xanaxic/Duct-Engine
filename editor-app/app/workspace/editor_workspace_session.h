@@ -53,7 +53,9 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto ResizeSplit(const EditorResizeWorkspaceSplitIntent& intent,
                                    const EditorWorkspaceGeometry& geometry) -> Result<void>;
     [[nodiscard]] auto PressPaneTab(const EditorPressPaneTabIntent& intent) -> Result<void>;
-    [[nodiscard]] auto MovePaneTab(const EditorMovePaneTabIntent& intent) -> Result<void>;
+    [[nodiscard]] auto MovePaneTab(const EditorMovePaneTabIntent& intent,
+                                   const EditorWorkspaceGeometry* geometry = nullptr)
+        -> Result<void>;
     [[nodiscard]] auto ReleasePaneTab(const EditorReleasePaneTabIntent& intent) -> Result<void>;
     void CancelPaneTabGesture() noexcept;
     [[nodiscard]] auto SetContextDeckExpanded(const EditorSetContextDeckExpandedIntent& intent,
@@ -76,6 +78,13 @@ class EditorWorkspaceSession final {
         std::uint64_t baseRevision = 0;
     };
 
+    struct PreparedPaneTabSplit {
+        EditorWorkspaceAcceptedState candidate;
+        SceneDockTarget target;
+        EditorWorkspaceDockPreviewGeometry preview;
+        std::uint64_t baseRevision = 0;
+    };
+
     EditorWorkspaceSession(EditorWorkspaceAcceptedState accepted,
                            const FrozenEditorPaneRegistry& paneRegistry);
 
@@ -86,6 +95,7 @@ class EditorWorkspaceSession final {
     std::optional<EditorPaneTabGestureFeedback> paneTabGestureFeedback_;
     std::optional<PaneTabGesture> paneTabGesture_;
     std::optional<PreparedPaneTabReorder> preparedPaneTabReorder_;
+    std::optional<PreparedPaneTabSplit> preparedPaneTabSplit_;
     std::uint64_t revision_ = 0;
     bool persistenceDirty_ = false;
 };

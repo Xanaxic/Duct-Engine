@@ -3,6 +3,7 @@
 #include "editor_pane_registry.h"
 #include "editor_scene_pane_keys.h"
 #include "editor_scene_workspace_layout_defaults.h"
+#include "editor_scene_workspace_policy.h"
 #include "editor_workspace_layout_ops.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -14,6 +15,7 @@
 #include <string>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace duct::editor {
 
@@ -27,10 +29,118 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
+[[nodiscard]] auto PointInRect(const EditorWorkspaceLogicalRect& rect,
+                               EditorWorkspaceLogicalPoint point) noexcept -> bool {
+    return point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y &&
+           point.y <= rect.y + rect.height;
+}
+
 [[nodiscard]] auto FindNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId nodeId)
     -> const EditorWorkspaceNode* {
     const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &EditorWorkspaceNode::id);
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
+}
+
+[[nodiscard]] auto FindPaneGroupAtPoint(const EditorWorkspaceLayout& layout,
+                                        const EditorWorkspaceGeometry& geometry,
+                                        EditorWorkspaceLogicalPoint point)
+    -> std::optional<EditorWorkspaceNodeId> {
+    std::optional<EditorWorkspaceNodeId> found;
+    float foundArea = 0.0F;
+    for (const auto& nodeGeometry : geometry.tree.nodes) {
+        const auto* node = FindNode(layout, nodeGeometry.nodeId);
+        if (node == nullptr || !std::holds_alternative<EditorWorkspacePaneGroup>(node->content) ||
+            !PointInRect(nodeGeometry.rect, point)) {
+            continue;
+        }
+        const float area = nodeGeometry.rect.width * nodeGeometry.rect.height;
+        if (!found.has_value() || area < foundArea) {
+            found = nodeGeometry.nodeId;
+            foundArea = area;
+        }
+    }
+    return found;
+}
+
+constexpr std::array kPaneLeafSplitPlacements{
+    SceneDockPlacement::Left,
+    SceneDockPlacement::Right,
+    SceneDockPlacement::Top,
+    SceneDockPlacement::Bottom,
+};
+
+struct PreparedPaneLeafSplit {
+    EditorWorkspaceAcceptedState candidate;
+    SceneDockTarget target;
+    EditorWorkspaceDockPreviewGeometry preview;
+};
+
+[[nodiscard]] auto FinalizeWorkspaceCommand(EditorWorkspaceAcceptedState& candidate,
+                                            const FrozenEditorPaneRegistry& paneRegistry)
+    -> Result<void>;
+
+[[nodiscard]] auto PreparePaneLeafSplit(const EditorWorkspaceAcceptedState& accepted,
+                                        const FrozenEditorPaneRegistry& paneRegistry,
+                                        const EditorWorkspaceGeometry& geometry,
+                                        EditorWorkspaceNodeId sourceGroup,
+                                        const EditorPaneStableKey& pane,
+                                        const SceneDockTarget& target)
+    -> Result<PreparedPaneLeafSplit> {
+    const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&target);
+    if (paneTarget == nullptr || paneTarget->placement == SceneDockPlacement::Tab) {
+        return SessionError<PreparedPaneLeafSplit>(
+            "Pane split requires a directional pane-leaf target");
+    }
+    const std::array movingPanes{pane};
+    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
+                                     {.movingPanes = movingPanes, .target = target}));
+    DUCT_TRY_ASSIGN(auto plan, ResolveWorkspaceEqualPaneSplit(accepted.layout, geometry, paneRegistry,
+                                                              pane, paneTarget->paneGroup,
+                                                              paneTarget->placement));
+
+    EditorWorkspaceAcceptedState candidate = accepted;
+    Result<EditorWorkspacePaneTabSplit> applied =
+        plan.insertsIntoExistingRun
+            ? InsertEditorWorkspacePaneIntoSameAxisRun(
+                  candidate.layout, sourceGroup, pane, plan.leadingTile, plan.trailingTile,
+                  plan.runSlot, plan.axis, plan.firstChildRatio, plan.nestedChildRatio)
+            : SplitEditorWorkspacePaneTab(candidate.layout, sourceGroup, pane, plan.leafTarget,
+                                          plan.axis, plan.leafPlacement, plan.firstChildRatio);
+    if (applied.IsErr()) {
+        return Result<PreparedPaneLeafSplit>::Err(std::move(applied).TakeError());
+    }
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
+    DUCT_TRY_ASSIGN(auto candidateGeometry,
+                    SolveWorkspaceGeometry({
+                        .layout = candidate.layout,
+                        .paneRegistry = paneRegistry,
+                        .anchors = candidate.anchors,
+                        .toolStation = candidate.toolStation,
+                        .workspaceRect = geometry.scopes.workspace,
+                        .viewportSizeContract = geometry.scopeSizeContracts.viewport,
+                        .splitterThickness = geometry.splitterThickness,
+                        .uiScale = geometry.uiScale,
+                        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+                    }));
+    EditorWorkspaceNodeId incomingGroup{};
+    for (const auto& node : candidate.layout.nodes.Nodes()) {
+        const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node.content);
+        if (group != nullptr && std::ranges::find(group->tabs, pane) != group->tabs.end()) {
+            incomingGroup = node.id;
+            break;
+        }
+    }
+    if (!incomingGroup.IsValid()) {
+        return SessionError<PreparedPaneLeafSplit>(
+            "Pane split lost the moving pane after normalization");
+    }
+    DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
+                                      candidate.layout, candidateGeometry, incomingGroup));
+    return Result<PreparedPaneLeafSplit>::Ok({
+        .candidate = std::move(candidate),
+        .target = target,
+        .preview = std::move(preview),
+    });
 }
 
 [[nodiscard]] auto RemapRequiredNode(const EditorWorkspaceNodeRemap& remap,
@@ -990,7 +1100,8 @@ auto EditorWorkspaceSession::PressPaneTab(const EditorPressPaneTabIntent& intent
     return Result<void>::Ok();
 }
 
-auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent) -> Result<void> {
+auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent,
+                                         const EditorWorkspaceGeometry* geometry) -> Result<void> {
     if (!paneTabGesture_.has_value() || !paneTabGestureFeedback_.has_value() ||
         paneTabGesture_->baseRevision != revision_ || intent.acceptedRevision != revision_) {
         CancelPaneTabGesture();
@@ -1014,8 +1125,84 @@ auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent) 
     }
 
     feedback.destinationIndex = intent.destinationIndex;
+    feedback.dockTargets.clear();
+    feedback.highlightedTarget.reset();
+    feedback.preview.reset();
     preparedPaneTabReorder_.reset();
+    preparedPaneTabSplit_.reset();
     if (!intent.destinationIndex.has_value()) {
+        if (geometry == nullptr || paneRegistry_ == nullptr ||
+            feedback.state != EditorPaneTabGestureState::Dragging) {
+            return Result<void>::Ok();
+        }
+
+        const auto hoveredGroup =
+            FindPaneGroupAtPoint(accepted_.layout, *geometry, intent.pointer);
+        if (!hoveredGroup.has_value()) {
+            return Result<void>::Ok();
+        }
+        const auto* hoveredNode = FindNode(accepted_.layout, *hoveredGroup);
+        const auto* hovered = hoveredNode == nullptr
+                                  ? nullptr
+                                  : std::get_if<EditorWorkspacePaneGroup>(&hoveredNode->content);
+        if (hovered == nullptr) {
+            return Result<void>::Ok();
+        }
+        if (*hoveredGroup == feedback.sourcePaneGroup && hovered->tabs.size() <= 1U) {
+            return Result<void>::Ok();
+        }
+
+        std::vector<SceneDockTarget> approved;
+        approved.reserve(kPaneLeafSplitPlacements.size());
+        for (const auto placement : kPaneLeafSplitPlacements) {
+            const SceneDockTarget target{SceneDockPaneLeafTarget{
+                .paneGroup = *hoveredGroup,
+                .placement = placement,
+            }};
+            const std::array movingPanes{feedback.pane};
+            if (EvaluateSceneDockPolicy(accepted_.layout, accepted_.anchors, *paneRegistry_,
+                                        {.movingPanes = movingPanes, .target = target})
+                    .IsErr()) {
+                continue;
+            }
+            if (ResolveWorkspaceEqualPaneSplit(accepted_.layout, *geometry, *paneRegistry_,
+                                               feedback.pane, *hoveredGroup, placement)
+                    .IsErr()) {
+                continue;
+            }
+            approved.push_back(target);
+        }
+        auto resolved = ResolveWorkspaceDockTargets(*geometry, approved);
+        if (resolved.IsErr()) {
+            return Result<void>::Ok();
+        }
+        feedback.dockTargets = std::move(resolved).Unwrap();
+
+        std::optional<SceneDockTarget> hitTarget;
+        for (const auto& dockTarget : feedback.dockTargets) {
+            if (PointInRect(dockTarget.hitRect, intent.pointer)) {
+                hitTarget = dockTarget.target;
+                break;
+            }
+        }
+        if (!hitTarget.has_value()) {
+            return Result<void>::Ok();
+        }
+
+        auto prepared = PreparePaneLeafSplit(accepted_, *paneRegistry_, *geometry,
+                                             feedback.sourcePaneGroup, feedback.pane, *hitTarget);
+        if (prepared.IsErr()) {
+            return Result<void>::Ok();
+        }
+        auto split = std::move(prepared).Unwrap();
+        feedback.highlightedTarget = split.target;
+        feedback.preview = split.preview;
+        preparedPaneTabSplit_ = PreparedPaneTabSplit{
+            .candidate = std::move(split.candidate),
+            .target = split.target,
+            .preview = split.preview,
+            .baseRevision = paneTabGesture_->baseRevision,
+        };
         return Result<void>::Ok();
     }
     const auto* sourceNode = FindNode(accepted_.layout, feedback.sourcePaneGroup);
@@ -1082,6 +1269,12 @@ auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& in
                                 .baseRevision = intent.baseRevision});
     }
 
+    if (preparedPaneTabSplit_.has_value() &&
+        preparedPaneTabSplit_->baseRevision == intent.baseRevision &&
+        feedback.highlightedTarget.has_value() &&
+        preparedPaneTabSplit_->target == *feedback.highlightedTarget) {
+        return AcceptCandidate(std::move(preparedPaneTabSplit_->candidate));
+    }
     if (!preparedPaneTabReorder_.has_value() ||
         preparedPaneTabReorder_->baseRevision != intent.baseRevision ||
         !feedback.destinationIndex.has_value() ||
@@ -1096,6 +1289,7 @@ void EditorWorkspaceSession::CancelPaneTabGesture() noexcept {
     paneTabGestureFeedback_.reset();
     paneTabGesture_.reset();
     preparedPaneTabReorder_.reset();
+    preparedPaneTabSplit_.reset();
 }
 
 auto EditorWorkspaceSession::SetContextDeckExpanded(

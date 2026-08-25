@@ -404,4 +404,30 @@ TEST(EditorSceneWorkspacePolicy, AllowsPanelAtMainWorkAreaRight) {
     EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
 }
 
+TEST(EditorSceneWorkspacePolicy, AllowsSameCategoryPaneLeafSplit) {
+    auto fixture = MakePolicyFixture();
+    const std::array movingPanes{fixture.console};
+
+    auto evaluated = EvaluateSceneDockPolicy(
+        fixture.layout, fixture.anchors, fixture.paneRegistry,
+        {.movingPanes = movingPanes,
+         .target = SceneDockPaneLeafTarget{.paneGroup = fixture.utilityGroup,
+                                           .placement = SceneDockPlacement::Right}});
+
+    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
+}
+
+TEST(EditorSceneWorkspacePolicy, RejectsCrossCategoryPaneLeafSplit) {
+    auto fixture = MakePolicyFixture();
+    const std::array movingPanes{fixture.hierarchy};
+
+    auto evaluated = EvaluateSceneDockPolicy(
+        fixture.layout, fixture.anchors, fixture.paneRegistry,
+        {.movingPanes = movingPanes,
+         .target = SceneDockPaneLeafTarget{.paneGroup = fixture.utilityGroup,
+                                           .placement = SceneDockPlacement::Left}});
+
+    EXPECT_TRUE(evaluated.IsErr());
+}
+
 } // namespace

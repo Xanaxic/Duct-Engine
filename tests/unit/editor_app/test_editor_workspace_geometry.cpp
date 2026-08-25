@@ -1645,5 +1645,173 @@ TEST(EditorWorkspaceGeometry, RejectsSplitterThatConsumesSplitAxis) {
     EXPECT_TRUE(geometryResult.IsErr());
 }
 
+TEST(EditorWorkspaceGeometry, ResolvesEqualTwoRegionPaneSplit) {
+    const EditorPaneStableKey moving{"test.geometry.equal.moving"};
+    const EditorPaneStableKey sibling{"test.geometry.equal.sibling"};
+    const EditorWorkspaceSizeContract sizeContract{
+        .ideal = {.width = 200.0F, .height = 180.0F},
+        .usableMinimum = {.width = 80.0F, .height = 80.0F},
+        .emergencyMinimum = {.width = 40.0F, .height = 40.0F},
+    };
+    EditorPaneRegistry registry;
+    RegisterGeometryPane(registry, moving, sizeContract);
+    RegisterGeometryPane(registry, sibling, sizeContract);
+    auto paneRegistry = std::move(registry.Freeze()).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    const auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{}).Unwrap();
+    const auto group = layout.nodes
+                           .AddNode(EditorWorkspacePaneGroup{.tabs = {moving, sibling},
+                                                             .activePane = moving})
+                           .Unwrap();
+    layout.primaryRoot =
+        layout.nodes
+            .AddNode(EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                .first = viewport,
+                                                .second = group,
+                                                .ratio = 0.7F})
+            .Unwrap();
+    auto geometry = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = layout.primaryRoot},
+        .toolStation = kHiddenToolStation,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 800.0F, .height = 600.0F},
+        .viewportSizeContract = sizeContract,
+        .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
+    });
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+
+    auto plan = ResolveWorkspaceEqualPaneSplit(layout, geometry.Unwrap(), paneRegistry, moving,
+                                               group, SceneDockPlacement::Right);
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+    EXPECT_FALSE(plan.Unwrap().insertsIntoExistingRun);
+    EXPECT_EQ(plan.Unwrap().axis, EditorWorkspaceSplitAxis::LeftRight);
+    EXPECT_EQ(plan.Unwrap().leafPlacement, EditorWorkspaceSplitPlacement::After);
+    EXPECT_FLOAT_EQ(plan.Unwrap().firstChildRatio, 0.5F);
+}
+
+TEST(EditorWorkspaceGeometry, ResolvesEqualThreeRegionSlotsOnAnAlignedRun) {
+    const EditorPaneStableKey moving{"test.geometry.three.moving"};
+    const EditorPaneStableKey leading{"test.geometry.three.leading"};
+    const EditorPaneStableKey trailing{"test.geometry.three.trailing"};
+    const EditorWorkspaceSizeContract sizeContract{
+        .ideal = {.width = 200.0F, .height = 180.0F},
+        .usableMinimum = {.width = 80.0F, .height = 80.0F},
+        .emergencyMinimum = {.width = 40.0F, .height = 40.0F},
+    };
+    EditorPaneRegistry registry;
+    RegisterGeometryPane(registry, moving, sizeContract);
+    RegisterGeometryPane(registry, leading, sizeContract);
+    RegisterGeometryPane(registry, trailing, sizeContract);
+    auto paneRegistry = std::move(registry.Freeze()).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    const auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{}).Unwrap();
+    const auto leadingGroup =
+        layout.nodes
+            .AddNode(EditorWorkspacePaneGroup{.tabs = {leading, moving}, .activePane = leading})
+            .Unwrap();
+    const auto trailingGroup =
+        layout.nodes.AddNode(EditorWorkspacePaneGroup{.tabs = {trailing}, .activePane = trailing})
+            .Unwrap();
+    const auto run =
+        layout.nodes
+            .AddNode(EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                .first = leadingGroup,
+                                                .second = trailingGroup,
+                                                .ratio = 0.5F})
+            .Unwrap();
+    layout.primaryRoot =
+        layout.nodes
+            .AddNode(EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                .first = viewport,
+                                                .second = run,
+                                                .ratio = 0.65F})
+            .Unwrap();
+    auto geometry = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = layout.primaryRoot},
+        .toolStation = kHiddenToolStation,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 900.0F, .height = 600.0F},
+        .viewportSizeContract = sizeContract,
+        .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
+    });
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+
+    auto left = ResolveWorkspaceEqualPaneSplit(layout, geometry.Unwrap(), paneRegistry, moving,
+                                               leadingGroup, SceneDockPlacement::Left);
+    ASSERT_TRUE(left.IsOk()) << left.GetError().Message();
+    EXPECT_TRUE(left.Unwrap().insertsIntoExistingRun);
+    EXPECT_EQ(left.Unwrap().runSlot, EditorWorkspaceSameAxisRunSlot::Leading);
+
+    auto middle = ResolveWorkspaceEqualPaneSplit(layout, geometry.Unwrap(), paneRegistry, moving,
+                                                 leadingGroup, SceneDockPlacement::Right);
+    ASSERT_TRUE(middle.IsOk()) << middle.GetError().Message();
+    EXPECT_EQ(middle.Unwrap().runSlot, EditorWorkspaceSameAxisRunSlot::Middle);
+
+    auto trailingSlot = ResolveWorkspaceEqualPaneSplit(
+        layout, geometry.Unwrap(), paneRegistry, moving, trailingGroup, SceneDockPlacement::Right);
+    ASSERT_TRUE(trailingSlot.IsOk()) << trailingSlot.GetError().Message();
+    EXPECT_EQ(trailingSlot.Unwrap().runSlot, EditorWorkspaceSameAxisRunSlot::Trailing);
+
+    auto perpendicular = ResolveWorkspaceEqualPaneSplit(
+        layout, geometry.Unwrap(), paneRegistry, moving, trailingGroup, SceneDockPlacement::Top);
+    ASSERT_TRUE(perpendicular.IsOk()) << perpendicular.GetError().Message();
+    EXPECT_FALSE(perpendicular.Unwrap().insertsIntoExistingRun);
+    EXPECT_EQ(perpendicular.Unwrap().axis, EditorWorkspaceSplitAxis::TopBottom);
+}
+
+TEST(EditorWorkspaceGeometry, RejectsEqualSplitWhenUsableMinimumsDoNotFit) {
+    const EditorPaneStableKey moving{"test.geometry.equal.tight.moving"};
+    const EditorPaneStableKey sibling{"test.geometry.equal.tight.sibling"};
+    const EditorWorkspaceSizeContract sizeContract{
+        .ideal = {.width = 400.0F, .height = 180.0F},
+        .usableMinimum = {.width = 300.0F, .height = 80.0F},
+        .emergencyMinimum = {.width = 200.0F, .height = 40.0F},
+    };
+    EditorPaneRegistry registry;
+    RegisterGeometryPane(registry, moving, sizeContract);
+    RegisterGeometryPane(registry, sibling, sizeContract);
+    auto paneRegistry = std::move(registry.Freeze()).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    const auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{}).Unwrap();
+    const auto group = layout.nodes
+                           .AddNode(EditorWorkspacePaneGroup{.tabs = {moving, sibling},
+                                                             .activePane = moving})
+                           .Unwrap();
+    layout.primaryRoot =
+        layout.nodes
+            .AddNode(EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                .first = viewport,
+                                                .second = group,
+                                                .ratio = 0.8F})
+            .Unwrap();
+    auto geometry = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = layout.primaryRoot},
+        .toolStation = kHiddenToolStation,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 500.0F, .height = 400.0F},
+        .viewportSizeContract =
+            {
+                .ideal = {.width = 400.0F, .height = 240.0F},
+                .usableMinimum = {.width = 200.0F, .height = 120.0F},
+                .emergencyMinimum = {.width = 100.0F, .height = 80.0F},
+            },
+        .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
+    });
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+
+    auto plan = ResolveWorkspaceEqualPaneSplit(layout, geometry.Unwrap(), paneRegistry, moving,
+                                               group, SceneDockPlacement::Right);
+    EXPECT_TRUE(plan.IsErr());
+}
+
 } // namespace
 } // namespace duct::editor

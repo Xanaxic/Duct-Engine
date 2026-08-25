@@ -99,4 +99,21 @@ SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId
                             EditorWorkspaceSplitAxis axis, EditorWorkspaceSplitPlacement placement,
                             float firstChildRatio) -> Result<EditorWorkspacePaneTabSplit>;
 
+struct EditorWorkspaceSameAxisTilePair {
+    EditorWorkspaceNodeId split;
+    EditorWorkspaceNodeId leading;
+    EditorWorkspaceNodeId trailing;
+};
+
+[[nodiscard]] auto FindSameAxisTilePair(const EditorWorkspaceLayout& layout,
+                                        EditorWorkspaceNodeId tile, EditorWorkspaceSplitAxis axis)
+    -> Result<std::optional<EditorWorkspaceSameAxisTilePair>>;
+
+[[nodiscard]] auto InsertEditorWorkspacePaneIntoSameAxisRun(
+    EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
+    const EditorPaneStableKey& pane, EditorWorkspaceNodeId leadingTile,
+    EditorWorkspaceNodeId trailingTile, EditorWorkspaceSameAxisRunSlot slot,
+    EditorWorkspaceSplitAxis axis, float firstChildRatio, float nestedChildRatio)
+    -> Result<EditorWorkspacePaneTabSplit>;
+
 } // namespace duct::editor
