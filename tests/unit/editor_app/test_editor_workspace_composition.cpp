@@ -239,6 +239,18 @@ struct CompositionState {
     return {.x = rect.x + rect.width * 0.5F, .y = rect.y + rect.height * 0.5F};
 }
 
+[[nodiscard]] auto DockTargetHitPoint(const EditorWorkspaceGeometry& geometry,
+                                      EditorWorkspaceNodeId paneGroup, SceneDockPlacement placement)
+    -> EditorWorkspaceLogicalPoint {
+    const SceneDockTarget target{
+        SceneDockPaneLeafTarget{.paneGroup = paneGroup, .placement = placement}};
+    const std::array targets{target};
+    auto resolved = ResolveWorkspaceDockTargets(geometry, targets);
+    EXPECT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+    EXPECT_EQ(resolved.Unwrap().size(), 1U);
+    return RectCenter(resolved.Unwrap().front().hitRect);
+}
+
 [[nodiscard]] auto DrawComposition(EditorWorkspaceSession& session,
                                    const FrozenEditorPaneRegistry& registry,
                                    const EditorWorkspaceGeometry& geometry,
@@ -706,6 +718,179 @@ TEST(EditorWorkspaceComposition, DraggingPaneTabPublishesMoveBeforeRelease) {
     ASSERT_EQ(released.Unwrap().intents.size(), 2U);
     EXPECT_NE(std::get_if<EditorMovePaneTabIntent>(&released.Unwrap().intents.front()), nullptr);
     EXPECT_NE(std::get_if<EditorReleasePaneTabIntent>(&released.Unwrap().intents.back()), nullptr);
+}
+
+TEST(EditorWorkspaceComposition, CrossGroupPaneTabDropPublishesDestinationIntentBeforeRelease) {
+    dgui::test::ImGuiContextGuard context(1400.0F, 900.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto sourceGroup =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {PaneKey("scene.hierarchy")},
+                                                .activePane = PaneKey("scene.hierarchy")});
+    const auto destinationGroup =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {PaneKey("scene.inspector")},
+                                                .activePane = PaneKey("scene.inspector")});
+    const auto tabRun = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                           .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                           .first = sourceGroup,
+                                           .second = destinationGroup,
+                                           .ratio = 0.5F,
+                                       });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                         .first = viewport,
+                                         .second = tabRun,
+                                         .ratio = 0.45F,
+                                     });
+    EditorWorkspaceAcceptedState accepted{
+        .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
+        .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = viewport},
+        .toolStation =
+            {
+                .placement = EditorWorkspaceDockedToolStationPlacement{},
+                .visible = false,
+            },
+    };
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(accepted), registry.registry)).Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    const auto sourceRect = FindNodeRect(geometry, sourceGroup);
+    const auto destinationRect = FindNodeRect(geometry, destinationGroup);
+
+    ASSERT_TRUE(
+        session
+            .PressPaneTab({.pane = PaneKey("scene.hierarchy"),
+                           .sourcePaneGroup = sourceGroup,
+                           .pointer = {.x = sourceRect.x + 20.0F, .y = sourceRect.y + 10.0F},
+                           .dragThreshold = 6.0F,
+                           .baseRevision = session.Revision()})
+            .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = {.x = sourceRect.x + 40.0F, .y = sourceRect.y + 10.0F},
+                                  .destinationIndex = 0U,
+                                  .acceptedRevision = session.Revision()})
+                    .IsOk());
+
+    {
+        dgui::test::QueueMousePosition(sourceRect.x + 20.0F, sourceRect.y + 10.0F);
+        dgui::test::QueuePrimaryMouseButton(true);
+        dgui::test::ImGuiWindowScope window("workspace cross-group pane tab drop", 1300.0F, 860.0F);
+        auto held = DrawComposition(session, registry.registry, geometry, runtime, ui);
+        ASSERT_TRUE(held.IsOk()) << held.GetError().Message();
+    }
+
+    dgui::test::QueueMousePosition(destinationRect.x + destinationRect.width * 0.5F,
+                                   destinationRect.y + 12.0F);
+    dgui::test::QueuePrimaryMouseButton(false);
+    dgui::test::ImGuiWindowScope window("workspace cross-group pane tab drop", 1300.0F, 860.0F);
+    auto released = DrawComposition(session, registry.registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+    ASSERT_EQ(released.Unwrap().intents.size(), 2U);
+    const auto* move = std::get_if<EditorMovePaneTabIntent>(&released.Unwrap().intents[0]);
+    ASSERT_NE(move, nullptr);
+    ASSERT_TRUE(move->destinationPaneGroup.has_value());
+    EXPECT_EQ(*move->destinationPaneGroup, destinationGroup);
+    ASSERT_TRUE(move->destinationIndex.has_value());
+    EXPECT_EQ(*move->destinationIndex, 1U);
+    EXPECT_EQ(move->acceptedRevision, session.Revision());
+    const auto* release = std::get_if<EditorReleasePaneTabIntent>(&released.Unwrap().intents[1]);
+    ASSERT_NE(release, nullptr);
+    EXPECT_FALSE(release->releasedOverSourceTab);
+    EXPECT_EQ(release->baseRevision, session.Revision());
+}
+
+TEST(EditorWorkspaceComposition, MovingPastTabTargetSelectsTheCurrentDockTarget) {
+    dgui::test::ImGuiContextGuard context(1400.0F, 900.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto sourceGroup =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {PaneKey("scene.hierarchy")},
+                                                .activePane = PaneKey("scene.hierarchy")});
+    const auto destinationGroup =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {PaneKey("scene.inspector")},
+                                                .activePane = PaneKey("scene.inspector")});
+    const auto tabRun = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                           .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                           .first = sourceGroup,
+                                           .second = destinationGroup,
+                                           .ratio = 0.5F,
+                                       });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                         .first = viewport,
+                                         .second = tabRun,
+                                         .ratio = 0.45F,
+                                     });
+    EditorWorkspaceAcceptedState accepted{
+        .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
+        .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = viewport},
+        .toolStation =
+            {
+                .placement = EditorWorkspaceDockedToolStationPlacement{},
+                .visible = false,
+            },
+    };
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(accepted), registry.registry)).Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    const auto sourceRect = FindNodeRect(geometry, sourceGroup);
+    const auto tabTarget = DockTargetHitPoint(geometry, destinationGroup, SceneDockPlacement::Tab);
+    const auto rightTarget =
+        DockTargetHitPoint(geometry, destinationGroup, SceneDockPlacement::Right);
+
+    ASSERT_TRUE(
+        session
+            .PressPaneTab({.pane = PaneKey("scene.hierarchy"),
+                           .sourcePaneGroup = sourceGroup,
+                           .pointer = {.x = sourceRect.x + 20.0F, .y = sourceRect.y + 10.0F},
+                           .dragThreshold = 6.0F,
+                           .baseRevision = session.Revision()})
+            .IsOk());
+    ASSERT_TRUE(
+        session
+            .MovePaneTab({.pointer = tabTarget, .acceptedRevision = session.Revision()}, &geometry)
+            .IsOk());
+    const auto* tabFeedback = session.Feedback().PaneTabGesture();
+    ASSERT_NE(tabFeedback, nullptr);
+    ASSERT_TRUE(tabFeedback->highlightedTarget.has_value());
+    const SceneDockTarget expectedTabTarget{SceneDockPaneLeafTarget{
+        .paneGroup = destinationGroup,
+        .placement = SceneDockPlacement::Tab,
+    }};
+    EXPECT_EQ(*tabFeedback->highlightedTarget, expectedTabTarget);
+
+    dgui::test::QueueMousePosition(rightTarget.x, rightTarget.y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("workspace dock target transition", 1300.0F, 860.0F);
+    auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
+    const auto* move = std::get_if<EditorMovePaneTabIntent>(&composed.Unwrap().intents.front());
+    ASSERT_NE(move, nullptr);
+    EXPECT_FALSE(move->destinationPaneGroup.has_value());
+    EXPECT_FALSE(move->destinationIndex.has_value());
+    EXPECT_NEAR(move->pointer.x, rightTarget.x, 1.0F);
+    EXPECT_NEAR(move->pointer.y, rightTarget.y, 1.0F);
+
+    ASSERT_TRUE(session.MovePaneTab(*move, &geometry).IsOk());
+    const auto* rightFeedback = session.Feedback().PaneTabGesture();
+    ASSERT_NE(rightFeedback, nullptr);
+    ASSERT_TRUE(rightFeedback->highlightedTarget.has_value());
+    const SceneDockTarget expectedRightTarget{SceneDockPaneLeafTarget{
+        .paneGroup = destinationGroup,
+        .placement = SceneDockPlacement::Right,
+    }};
+    EXPECT_EQ(*rightFeedback->highlightedTarget, expectedRightTarget);
 }
 
 TEST(EditorWorkspaceComposition, EscapeCancelsPaneTabGestureWithoutPublishingMovement) {

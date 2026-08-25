@@ -242,6 +242,7 @@ struct ResolvedPaneTab {
     std::optional<editor_widgets::DuctPaneTabDragVisual> dragVisual;
     std::optional<editor_widgets::DuctPaneTabDropVisual> dropVisual;
     std::optional<std::size_t> gestureSourceIndex;
+    bool pointerOverDestinationTabStrip = false;
     std::string incomingTabId;
     if (const auto* gesture = context.desc.feedback.PaneTabGesture(); gesture != nullptr) {
         if (gesture->sourcePaneGroup == nodeId) {
@@ -268,6 +269,7 @@ struct ResolvedPaneTab {
             };
             const bool pointerOverStrip = ContainsPoint(stripRect, context.input.pointerPosition);
             const bool insertDestination = gesture->destinationPaneGroup == nodeId;
+            pointerOverDestinationTabStrip = pointerOverStrip;
             if ((pointerOverStrip || insertDestination) &&
                 EvaluateSceneDockPolicy(
                     context.desc.acceptedState.layout, context.desc.acceptedState.anchors,
@@ -337,8 +339,8 @@ struct ResolvedPaneTab {
                                      .acceptedRevision = context.desc.revision,
                                  });
     }
-    if (dropVisual.has_value() && tabStrip.layout.insertionIndex.has_value() &&
-        !context.cancelPaneTabGesture &&
+    if (pointerOverDestinationTabStrip && dropVisual.has_value() &&
+        tabStrip.layout.insertionIndex.has_value() && !context.cancelPaneTabGesture &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
         NotePaneTabMove(context, EditorMovePaneTabIntent{
                                      .pointer = {.x = context.input.pointerPosition.x,
