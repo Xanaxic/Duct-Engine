@@ -27,7 +27,7 @@ struct EditorPaneTabGestureFeedback {
 class EditorWorkspaceFeedbackView final {
   public:
     [[nodiscard]] auto IsPaneTabGestureActive() const noexcept -> bool {
-        return paneTabGesture_.has_value();
+        return paneTabGesture_ != nullptr;
     }
     [[nodiscard]] auto IsPaneTabPressed() const noexcept -> bool {
         return IsPaneTabGestureActive() &&
@@ -37,8 +37,7 @@ class EditorWorkspaceFeedbackView final {
         return IsPaneTabGestureActive() &&
                paneTabGesture_->state == EditorPaneTabGestureState::Dragging;
     }
-    [[nodiscard]] auto PaneTabGesture() const noexcept
-        -> const std::optional<EditorPaneTabGestureFeedback>& {
+    [[nodiscard]] auto PaneTabGesture() const noexcept -> const EditorPaneTabGestureFeedback* {
         return paneTabGesture_;
     }
 
@@ -46,10 +45,10 @@ class EditorWorkspaceFeedbackView final {
     friend class EditorWorkspaceSession;
 
     explicit EditorWorkspaceFeedbackView(
-        const std::optional<EditorPaneTabGestureFeedback>& paneTabGesture) noexcept
+        const EditorPaneTabGestureFeedback* paneTabGesture) noexcept
         : paneTabGesture_(paneTabGesture) {}
 
-    const std::optional<EditorPaneTabGestureFeedback>& paneTabGesture_;
+    const EditorPaneTabGestureFeedback* paneTabGesture_ = nullptr;
 };
 
 } // namespace duct::editor

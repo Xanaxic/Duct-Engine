@@ -48,7 +48,8 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
     };
 }
 
-[[nodiscard]] auto ContainsPoint(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept -> bool {
+[[nodiscard]] auto ContainsPoint(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept
+    -> bool {
     return point.x >= rect.min.x && point.x <= rect.max.x && point.y >= rect.min.y &&
            point.y <= rect.max.y;
 }
@@ -242,7 +243,7 @@ struct ResolvedPaneTab {
     std::optional<editor_widgets::DuctPaneTabDropVisual> dropVisual;
     std::optional<std::size_t> gestureSourceIndex;
     std::string incomingTabId;
-    if (const auto& gesture = context.desc.feedback.PaneTabGesture(); gesture.has_value()) {
+    if (const auto* gesture = context.desc.feedback.PaneTabGesture(); gesture != nullptr) {
         if (gesture->sourcePaneGroup == nodeId) {
             const auto source = std::ranges::find(group.tabs, gesture->pane);
             if (source == group.tabs.end()) {
@@ -263,19 +264,18 @@ struct ResolvedPaneTab {
             const std::array movingPanes{gesture->pane};
             const dgui::DguiRect stripRect{
                 .min = {.x = groupRect.x, .y = groupRect.y},
-                .max = {.x = groupRect.x + groupRect.width,
-                        .y = groupRect.y + tabStyle.tabHeight},
+                .max = {.x = groupRect.x + groupRect.width, .y = groupRect.y + tabStyle.tabHeight},
             };
             const bool pointerOverStrip = ContainsPoint(stripRect, context.input.pointerPosition);
             const bool insertDestination = gesture->destinationPaneGroup == nodeId;
             if ((pointerOverStrip || insertDestination) &&
-                EvaluateSceneDockPolicy(context.desc.acceptedState.layout,
-                                        context.desc.acceptedState.anchors,
-                                        context.desc.paneRegistry,
-                                        {.movingPanes = movingPanes, .target = tabTarget})
+                EvaluateSceneDockPolicy(
+                    context.desc.acceptedState.layout, context.desc.acceptedState.anchors,
+                    context.desc.paneRegistry, {.movingPanes = movingPanes, .target = tabTarget})
                     .IsOk()) {
                 std::optional<editor_widgets::DuctPaneTabDesc> incomingTab;
-                if (auto incoming = context.desc.paneRegistry.Find(gesture->pane); incoming.IsOk()) {
+                if (auto incoming = context.desc.paneRegistry.Find(gesture->pane);
+                    incoming.IsOk()) {
                     incomingTabId = "editor.workspace.incoming_tab." + gesture->pane.value;
                     incomingTab = editor_widgets::DuctPaneTabDesc{
                         .id = {.value = incomingTabId},
@@ -451,7 +451,8 @@ struct ResolvedPaneTab {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DockPlacement(const SceneDockTarget& target) -> std::optional<SceneDockPlacement> {
+[[nodiscard]] auto DockPlacement(const SceneDockTarget& target)
+    -> std::optional<SceneDockPlacement> {
     return std::visit(
         [](const auto& typed) -> std::optional<SceneDockPlacement> { return typed.placement; },
         target);
@@ -491,8 +492,8 @@ struct ResolvedPaneTab {
 }
 
 [[nodiscard]] auto DrawDockTargets(const CompositionContext& context) -> Result<void> {
-    const auto& gesture = context.desc.feedback.PaneTabGesture();
-    if (!gesture.has_value() || gesture->state != EditorPaneTabGestureState::Dragging) {
+    const auto* gesture = context.desc.feedback.PaneTabGesture();
+    if (gesture == nullptr || gesture->state != EditorPaneTabGestureState::Dragging) {
         return Result<void>::Ok();
     }
     const float scale = context.desc.uiScale.Value();
@@ -531,8 +532,8 @@ struct ResolvedPaneTab {
             DUCT_TRY(context.foregroundCanvas.AddRect(inner.min, inner.max, glyph, 0.0F, border));
             const auto placement = DockPlacement(target.target);
             if (placement.has_value()) {
-                DUCT_TRY(DrawDockDirectionBar(context.foregroundCanvas, inner, *placement, glyph,
-                                              bar));
+                DUCT_TRY(
+                    DrawDockDirectionBar(context.foregroundCanvas, inner, *placement, glyph, bar));
             }
         }
     }
@@ -540,8 +541,8 @@ struct ResolvedPaneTab {
 }
 
 [[nodiscard]] auto DrawDockPreview(const CompositionContext& context) -> Result<void> {
-    const auto& gesture = context.desc.feedback.PaneTabGesture();
-    if (!gesture.has_value() || !gesture->preview.has_value()) {
+    const auto* gesture = context.desc.feedback.PaneTabGesture();
+    if (gesture == nullptr || !gesture->preview.has_value()) {
         return Result<void>::Ok();
     }
     const auto& preview = *gesture->preview;

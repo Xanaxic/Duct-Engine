@@ -5,8 +5,11 @@
 #include "editor_workspace_geometry.h"
 #include "editor_workspace_intent.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <variant>
+#include <vector>
 
 namespace duct::editor {
 
@@ -34,7 +37,8 @@ class EditorWorkspaceSession final {
         return accepted_;
     }
     [[nodiscard]] auto Feedback() const noexcept -> EditorWorkspaceFeedbackView {
-        return EditorWorkspaceFeedbackView(paneTabGestureFeedback_);
+        return EditorWorkspaceFeedbackView(paneTabGesture_.has_value() ? &paneTabGesture_->feedback
+                                                                       : nullptr);
     }
     [[nodiscard]] auto Revision() const noexcept -> std::uint64_t { return revision_; }
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool { return persistenceDirty_; }
@@ -66,31 +70,46 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto AcknowledgePersistenceWrite(std::uint64_t persistedRevision) -> Result<void>;
 
   private:
-    struct PaneTabGesture {
-        EditorWorkspaceLogicalPoint pressPointer;
-        float dragThreshold = 0.0F;
-        std::uint64_t baseRevision = 0;
-    };
-
     struct PreparedPaneTabReorder {
         EditorWorkspaceAcceptedState candidate;
         std::size_t destinationIndex = 0;
-        std::uint64_t baseRevision = 0;
     };
 
     struct PreparedPaneTabSplit {
         EditorWorkspaceAcceptedState candidate;
         SceneDockTarget target;
-        EditorWorkspaceDockPreviewGeometry preview;
-        std::uint64_t baseRevision = 0;
     };
 
     struct PreparedPaneTabInsert {
         EditorWorkspaceAcceptedState candidate;
         EditorWorkspaceNodeId destinationPaneGroup;
         std::size_t destinationIndex = 0;
-        std::uint64_t baseRevision = 0;
     };
+
+    using PreparedPaneTabAction =
+        std::variant<PreparedPaneTabReorder, PreparedPaneTabInsert, PreparedPaneTabSplit>;
+
+    struct PaneTabGesture {
+        EditorPaneTabGestureFeedback feedback;
+        EditorWorkspaceLogicalPoint pressPointer;
+        float dragThreshold = 0.0F;
+        std::uint64_t baseRevision = 0;
+        std::optional<PreparedPaneTabAction> preparedAction;
+    };
+
+    struct PaneTabProposal {
+        std::optional<std::size_t> destinationIndex;
+        std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
+        std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
+        std::optional<SceneDockTarget> highlightedTarget;
+        std::optional<EditorWorkspaceDockPreviewGeometry> preview;
+        std::optional<PreparedPaneTabAction> preparedAction;
+    };
+
+    [[nodiscard]] auto ResolvePaneTabProposal(const EditorMovePaneTabIntent& intent,
+                                              const EditorWorkspaceGeometry* geometry,
+                                              const PaneTabGesture& gesture) const
+        -> Result<PaneTabProposal>;
 
     EditorWorkspaceSession(EditorWorkspaceAcceptedState accepted,
                            const FrozenEditorPaneRegistry& paneRegistry);
@@ -99,11 +118,7 @@ class EditorWorkspaceSession final {
 
     const FrozenEditorPaneRegistry* paneRegistry_ = nullptr;
     EditorWorkspaceAcceptedState accepted_;
-    std::optional<EditorPaneTabGestureFeedback> paneTabGestureFeedback_;
     std::optional<PaneTabGesture> paneTabGesture_;
-    std::optional<PreparedPaneTabReorder> preparedPaneTabReorder_;
-    std::optional<PreparedPaneTabSplit> preparedPaneTabSplit_;
-    std::optional<PreparedPaneTabInsert> preparedPaneTabInsert_;
     std::uint64_t revision_ = 0;
     bool persistenceDirty_ = false;
 };

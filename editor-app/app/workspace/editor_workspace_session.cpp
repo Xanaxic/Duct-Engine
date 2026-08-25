@@ -79,12 +79,11 @@ struct PreparedPaneLeafSplit {
                                             const FrozenEditorPaneRegistry& paneRegistry)
     -> Result<void>;
 
-[[nodiscard]] auto PreparePaneLeafSplit(const EditorWorkspaceAcceptedState& accepted,
-                                        const FrozenEditorPaneRegistry& paneRegistry,
-                                        const EditorWorkspaceGeometry& geometry,
-                                        EditorWorkspaceNodeId sourceGroup,
-                                        const EditorPaneStableKey& pane,
-                                        const SceneDockTarget& target)
+[[nodiscard]] auto
+PreparePaneLeafSplit(const EditorWorkspaceAcceptedState& accepted,
+                     const FrozenEditorPaneRegistry& paneRegistry,
+                     const EditorWorkspaceGeometry& geometry, EditorWorkspaceNodeId sourceGroup,
+                     const EditorPaneStableKey& pane, const SceneDockTarget& target)
     -> Result<PreparedPaneLeafSplit> {
     const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&target);
     if (paneTarget == nullptr || paneTarget->placement == SceneDockPlacement::Tab) {
@@ -94,9 +93,9 @@ struct PreparedPaneLeafSplit {
     const std::array movingPanes{pane};
     DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
                                      {.movingPanes = movingPanes, .target = target}));
-    DUCT_TRY_ASSIGN(auto plan, ResolveWorkspaceEqualPaneSplit(accepted.layout, geometry, paneRegistry,
-                                                              pane, paneTarget->paneGroup,
-                                                              paneTarget->placement));
+    DUCT_TRY_ASSIGN(auto plan,
+                    ResolveWorkspaceEqualPaneSplit(accepted.layout, geometry, paneRegistry, pane,
+                                                   paneTarget->paneGroup, paneTarget->placement));
 
     EditorWorkspaceAcceptedState candidate = accepted;
     Result<EditorWorkspacePaneTabSplit> applied =
@@ -146,9 +145,12 @@ struct PreparedPaneLeafSplit {
     });
 }
 
-[[nodiscard]] auto TabInsertionIndex(const EditorWorkspaceLogicalRect& hitRect,
-                                     EditorWorkspaceLogicalPoint pointer, std::size_t tabCount)
-    -> std::size_t {
+// Dock target geometry has no measured tab rectangles, so this normalized center-slot rule is
+// deliberately separate from DuctPaneTabStrip insertion resolution.
+[[nodiscard]] auto
+ResolveGeometryOnlyDockTargetTabInsertionIndex(const EditorWorkspaceLogicalRect& hitRect,
+                                               EditorWorkspaceLogicalPoint pointer,
+                                               std::size_t tabCount) -> std::size_t {
     if (tabCount == 0U || hitRect.width <= 0.0F) {
         return 0U;
     }
@@ -167,12 +169,11 @@ struct PreparedPaneTabInsertState {
     std::size_t destinationIndex = 0;
 };
 
-[[nodiscard]] auto PreparePaneTabInsert(const EditorWorkspaceAcceptedState& accepted,
-                                        const FrozenEditorPaneRegistry& paneRegistry,
-                                        EditorWorkspaceNodeId sourceGroup,
-                                        EditorWorkspaceNodeId destinationGroup,
-                                        const EditorPaneStableKey& pane,
-                                        std::size_t destinationIndex)
+[[nodiscard]] auto
+PreparePaneTabInsert(const EditorWorkspaceAcceptedState& accepted,
+                     const FrozenEditorPaneRegistry& paneRegistry,
+                     EditorWorkspaceNodeId sourceGroup, EditorWorkspaceNodeId destinationGroup,
+                     const EditorPaneStableKey& pane, std::size_t destinationIndex)
     -> Result<PreparedPaneTabInsertState> {
     if (sourceGroup == destinationGroup) {
         return SessionError<PreparedPaneTabInsertState>(
@@ -1140,104 +1141,77 @@ auto EditorWorkspaceSession::PressPaneTab(const EditorPressPaneTabIntent& intent
 
     CancelPaneTabGesture();
     paneTabGesture_ = PaneTabGesture{
+        .feedback =
+            {
+                .state = EditorPaneTabGestureState::Pressed,
+                .pane = intent.pane,
+                .sourcePaneGroup = intent.sourcePaneGroup,
+                .pointer = intent.pointer,
+            },
         .pressPointer = intent.pointer,
         .dragThreshold = intent.dragThreshold,
         .baseRevision = intent.baseRevision,
     };
-    paneTabGestureFeedback_ = EditorPaneTabGestureFeedback{
-        .state = EditorPaneTabGestureState::Pressed,
-        .pane = intent.pane,
-        .sourcePaneGroup = intent.sourcePaneGroup,
-        .pointer = intent.pointer,
-    };
     return Result<void>::Ok();
 }
 
-auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent,
-                                         const EditorWorkspaceGeometry* geometry) -> Result<void> {
-    if (!paneTabGesture_.has_value() || !paneTabGestureFeedback_.has_value() ||
-        paneTabGesture_->baseRevision != revision_ || intent.acceptedRevision != revision_) {
-        CancelPaneTabGesture();
-        return Result<void>::Ok();
-    }
-    if (!PointIsFinite(intent.pointer)) {
-        CancelPaneTabGesture();
-        return SessionError<void>("Pane Tab pointer must be finite");
-    }
+auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabIntent& intent,
+                                                    const EditorWorkspaceGeometry* geometry,
+                                                    const PaneTabGesture& gesture) const
+    -> Result<PaneTabProposal> {
+    PaneTabProposal proposal{.destinationIndex = intent.destinationIndex};
 
-    auto& feedback = *paneTabGestureFeedback_;
-    feedback.pointer = intent.pointer;
-    if (feedback.state == EditorPaneTabGestureState::Pressed) {
-        const float deltaX = intent.pointer.x - paneTabGesture_->pressPointer.x;
-        const float deltaY = intent.pointer.y - paneTabGesture_->pressPointer.y;
-        const float threshold = paneTabGesture_->dragThreshold;
-        if (deltaX * deltaX + deltaY * deltaY <= threshold * threshold) {
-            return Result<void>::Ok();
-        }
-        feedback.state = EditorPaneTabGestureState::Dragging;
-    }
-
-    feedback.destinationIndex = intent.destinationIndex;
-    feedback.destinationPaneGroup.reset();
-    feedback.dockTargets.clear();
-    feedback.highlightedTarget.reset();
-    feedback.preview.reset();
-    preparedPaneTabReorder_.reset();
-    preparedPaneTabSplit_.reset();
-    preparedPaneTabInsert_.reset();
     if (intent.destinationPaneGroup.has_value()) {
         if (!intent.destinationIndex.has_value() || paneRegistry_ == nullptr ||
-            feedback.state != EditorPaneTabGestureState::Dragging) {
-            return Result<void>::Ok();
+            gesture.feedback.state != EditorPaneTabGestureState::Dragging) {
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
-        auto prepared =
-            PreparePaneTabInsert(accepted_, *paneRegistry_, feedback.sourcePaneGroup,
-                                 *intent.destinationPaneGroup, feedback.pane,
-                                 *intent.destinationIndex);
+        auto prepared = PreparePaneTabInsert(
+            accepted_, *paneRegistry_, gesture.feedback.sourcePaneGroup,
+            *intent.destinationPaneGroup, gesture.feedback.pane, *intent.destinationIndex);
         if (prepared.IsErr()) {
-            return Result<void>::Ok();
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
         auto insert = std::move(prepared).Unwrap();
-        feedback.destinationPaneGroup = insert.destinationPaneGroup;
-        feedback.destinationIndex = insert.destinationIndex;
-        preparedPaneTabInsert_ = PreparedPaneTabInsert{
+        proposal.destinationPaneGroup = insert.destinationPaneGroup;
+        proposal.destinationIndex = insert.destinationIndex;
+        proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabInsert{
             .candidate = std::move(insert.candidate),
             .destinationPaneGroup = insert.destinationPaneGroup,
             .destinationIndex = insert.destinationIndex,
-            .baseRevision = paneTabGesture_->baseRevision,
-        };
-        return Result<void>::Ok();
+        }};
+        return Result<PaneTabProposal>::Ok(std::move(proposal));
     }
+
     if (!intent.destinationIndex.has_value()) {
         if (geometry == nullptr || paneRegistry_ == nullptr ||
-            feedback.state != EditorPaneTabGestureState::Dragging) {
-            return Result<void>::Ok();
+            gesture.feedback.state != EditorPaneTabGestureState::Dragging) {
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
 
-        const auto hoveredGroup =
-            FindPaneGroupAtPoint(accepted_.layout, *geometry, intent.pointer);
+        const auto hoveredGroup = FindPaneGroupAtPoint(accepted_.layout, *geometry, intent.pointer);
         if (!hoveredGroup.has_value()) {
-            return Result<void>::Ok();
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
         const auto* hoveredNode = FindNode(accepted_.layout, *hoveredGroup);
         const auto* hovered = hoveredNode == nullptr
                                   ? nullptr
                                   : std::get_if<EditorWorkspacePaneGroup>(&hoveredNode->content);
         if (hovered == nullptr) {
-            return Result<void>::Ok();
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
-        if (*hoveredGroup == feedback.sourcePaneGroup && hovered->tabs.size() <= 1U) {
-            return Result<void>::Ok();
+        if (*hoveredGroup == gesture.feedback.sourcePaneGroup && hovered->tabs.size() <= 1U) {
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
 
         std::vector<SceneDockTarget> approved;
         approved.reserve(kPaneLeafSplitPlacements.size() + 1U);
-        if (*hoveredGroup != feedback.sourcePaneGroup) {
+        if (*hoveredGroup != gesture.feedback.sourcePaneGroup) {
             const SceneDockTarget tabTarget{SceneDockPaneLeafTarget{
                 .paneGroup = *hoveredGroup,
                 .placement = SceneDockPlacement::Tab,
             }};
-            const std::array movingPanes{feedback.pane};
+            const std::array movingPanes{gesture.feedback.pane};
             if (EvaluateSceneDockPolicy(accepted_.layout, accepted_.anchors, *paneRegistry_,
                                         {.movingPanes = movingPanes, .target = tabTarget})
                     .IsOk()) {
@@ -1249,14 +1223,14 @@ auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent,
                 .paneGroup = *hoveredGroup,
                 .placement = placement,
             }};
-            const std::array movingPanes{feedback.pane};
+            const std::array movingPanes{gesture.feedback.pane};
             if (EvaluateSceneDockPolicy(accepted_.layout, accepted_.anchors, *paneRegistry_,
                                         {.movingPanes = movingPanes, .target = target})
                     .IsErr()) {
                 continue;
             }
             if (ResolveWorkspaceEqualPaneSplit(accepted_.layout, *geometry, *paneRegistry_,
-                                               feedback.pane, *hoveredGroup, placement)
+                                               gesture.feedback.pane, *hoveredGroup, placement)
                     .IsErr()) {
                 continue;
             }
@@ -1264,113 +1238,148 @@ auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent,
         }
         auto resolved = ResolveWorkspaceDockTargets(*geometry, approved);
         if (resolved.IsErr()) {
-            return Result<void>::Ok();
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
-        feedback.dockTargets = std::move(resolved).Unwrap();
+        proposal.dockTargets = std::move(resolved).Unwrap();
 
         std::optional<SceneDockTarget> hitTarget;
-        for (const auto& dockTarget : feedback.dockTargets) {
+        for (const auto& dockTarget : proposal.dockTargets) {
             if (PointInRect(dockTarget.hitRect, intent.pointer)) {
                 hitTarget = dockTarget.target;
                 break;
             }
         }
         if (!hitTarget.has_value()) {
-            return Result<void>::Ok();
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
 
         if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&*hitTarget);
             paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
             EditorWorkspaceLogicalRect hitRect{};
-            for (const auto& dockTarget : feedback.dockTargets) {
+            for (const auto& dockTarget : proposal.dockTargets) {
                 if (dockTarget.target == *hitTarget) {
                     hitRect = dockTarget.hitRect;
                     break;
                 }
             }
-            const auto insertion = TabInsertionIndex(hitRect, intent.pointer, hovered->tabs.size());
+            const auto insertion = ResolveGeometryOnlyDockTargetTabInsertionIndex(
+                hitRect, intent.pointer, hovered->tabs.size());
             auto prepared =
-                PreparePaneTabInsert(accepted_, *paneRegistry_, feedback.sourcePaneGroup,
-                                     *hoveredGroup, feedback.pane, insertion);
+                PreparePaneTabInsert(accepted_, *paneRegistry_, gesture.feedback.sourcePaneGroup,
+                                     *hoveredGroup, gesture.feedback.pane, insertion);
             if (prepared.IsErr()) {
-                return Result<void>::Ok();
+                return Result<PaneTabProposal>::Ok(std::move(proposal));
             }
             auto insert = std::move(prepared).Unwrap();
-            feedback.destinationPaneGroup = insert.destinationPaneGroup;
-            feedback.destinationIndex = insert.destinationIndex;
-            feedback.highlightedTarget = *hitTarget;
-            preparedPaneTabInsert_ = PreparedPaneTabInsert{
+            proposal.destinationPaneGroup = insert.destinationPaneGroup;
+            proposal.destinationIndex = insert.destinationIndex;
+            proposal.highlightedTarget = *hitTarget;
+            proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabInsert{
                 .candidate = std::move(insert.candidate),
                 .destinationPaneGroup = insert.destinationPaneGroup,
                 .destinationIndex = insert.destinationIndex,
-                .baseRevision = paneTabGesture_->baseRevision,
-            };
-            return Result<void>::Ok();
+            }};
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
 
         auto prepared = PreparePaneLeafSplit(accepted_, *paneRegistry_, *geometry,
-                                             feedback.sourcePaneGroup, feedback.pane, *hitTarget);
+                                             gesture.feedback.sourcePaneGroup,
+                                             gesture.feedback.pane, *hitTarget);
         if (prepared.IsErr()) {
-            return Result<void>::Ok();
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
         auto split = std::move(prepared).Unwrap();
-        feedback.highlightedTarget = split.target;
-        feedback.preview = split.preview;
-        preparedPaneTabSplit_ = PreparedPaneTabSplit{
+        proposal.highlightedTarget = split.target;
+        proposal.preview = split.preview;
+        proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabSplit{
             .candidate = std::move(split.candidate),
             .target = split.target,
-            .preview = split.preview,
-            .baseRevision = paneTabGesture_->baseRevision,
-        };
-        return Result<void>::Ok();
+        }};
+        return Result<PaneTabProposal>::Ok(std::move(proposal));
     }
-    const auto* sourceNode = FindNode(accepted_.layout, feedback.sourcePaneGroup);
+
+    const auto* sourceNode = FindNode(accepted_.layout, gesture.feedback.sourcePaneGroup);
     const auto* sourceGroup = sourceNode == nullptr
                                   ? nullptr
                                   : std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
     if (sourceGroup == nullptr || *intent.destinationIndex >= sourceGroup->tabs.size()) {
-        CancelPaneTabGesture();
-        return SessionError<void>("Pane Tab insertion is outside its source group");
+        return SessionError<PaneTabProposal>("Pane Tab insertion is outside its source group");
     }
-    const auto source = std::ranges::find(sourceGroup->tabs, feedback.pane);
+    const auto source = std::ranges::find(sourceGroup->tabs, gesture.feedback.pane);
     if (source == sourceGroup->tabs.end()) {
-        CancelPaneTabGesture();
-        return SessionError<void>("Pane Tab insertion source is no longer available");
+        return SessionError<PaneTabProposal>("Pane Tab insertion source is no longer available");
     }
     const auto sourceIndex = static_cast<std::size_t>(source - sourceGroup->tabs.begin());
     if (sourceIndex == *intent.destinationIndex) {
-        return Result<void>::Ok();
+        return Result<PaneTabProposal>::Ok(std::move(proposal));
     }
 
     EditorWorkspaceAcceptedState candidate = accepted_;
-    auto moved = MoveEditorWorkspacePaneTab(candidate.layout, feedback.sourcePaneGroup,
-                                            feedback.pane, *intent.destinationIndex);
+    auto moved = MoveEditorWorkspacePaneTab(candidate.layout, gesture.feedback.sourcePaneGroup,
+                                            gesture.feedback.pane, *intent.destinationIndex);
     if (moved.IsErr()) {
-        CancelPaneTabGesture();
-        return Result<void>::Err(std::move(moved).TakeError());
+        return Result<PaneTabProposal>::Err(std::move(moved).TakeError());
     }
     auto finalized = FinalizeWorkspaceCommand(candidate, *paneRegistry_);
     if (finalized.IsErr()) {
-        CancelPaneTabGesture();
-        return Result<void>::Err(std::move(finalized).TakeError());
+        return Result<PaneTabProposal>::Err(std::move(finalized).TakeError());
     }
-    preparedPaneTabReorder_ = PreparedPaneTabReorder{
+    proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabReorder{
         .candidate = std::move(candidate),
         .destinationIndex = *intent.destinationIndex,
-        .baseRevision = paneTabGesture_->baseRevision,
-    };
+    }};
+    return Result<PaneTabProposal>::Ok(std::move(proposal));
+}
+
+auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent,
+                                         const EditorWorkspaceGeometry* geometry) -> Result<void> {
+    if (!paneTabGesture_.has_value() || paneTabGesture_->baseRevision != revision_ ||
+        intent.acceptedRevision != revision_) {
+        CancelPaneTabGesture();
+        return Result<void>::Ok();
+    }
+    if (!PointIsFinite(intent.pointer)) {
+        CancelPaneTabGesture();
+        return SessionError<void>("Pane Tab pointer must be finite");
+    }
+
+    auto& gesture = *paneTabGesture_;
+    gesture.feedback.pointer = intent.pointer;
+    if (gesture.feedback.state == EditorPaneTabGestureState::Pressed) {
+        const float deltaX = intent.pointer.x - gesture.pressPointer.x;
+        const float deltaY = intent.pointer.y - gesture.pressPointer.y;
+        const float threshold = gesture.dragThreshold;
+        if (deltaX * deltaX + deltaY * deltaY <= threshold * threshold) {
+            return Result<void>::Ok();
+        }
+        gesture.feedback.state = EditorPaneTabGestureState::Dragging;
+    }
+
+    auto proposal = ResolvePaneTabProposal(intent, geometry, gesture);
+    if (proposal.IsErr()) {
+        CancelPaneTabGesture();
+        return Result<void>::Err(std::move(proposal).TakeError());
+    }
+    auto resolved = std::move(proposal).Unwrap();
+    gesture.feedback.destinationIndex = resolved.destinationIndex;
+    gesture.feedback.destinationPaneGroup = resolved.destinationPaneGroup;
+    gesture.feedback.dockTargets = std::move(resolved.dockTargets);
+    gesture.feedback.highlightedTarget = resolved.highlightedTarget;
+    gesture.feedback.preview = std::move(resolved.preview);
+    gesture.preparedAction = std::move(resolved.preparedAction);
     return Result<void>::Ok();
 }
 
 auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& intent)
     -> Result<void> {
-    if (!paneTabGesture_.has_value() || !paneTabGestureFeedback_.has_value() ||
-        intent.baseRevision != revision_ || intent.baseRevision != paneTabGesture_->baseRevision) {
+    if (!paneTabGesture_.has_value() || intent.baseRevision != revision_ ||
+        intent.baseRevision != paneTabGesture_->baseRevision) {
         CancelPaneTabGesture();
         return Result<void>::Ok();
     }
 
-    const auto feedback = *paneTabGestureFeedback_;
+    auto& gesture = *paneTabGesture_;
+    const auto feedback = gesture.feedback;
     if (feedback.state == EditorPaneTabGestureState::Pressed) {
         CancelPaneTabGesture();
         if (!intent.releasedOverSourceTab) {
@@ -1388,36 +1397,33 @@ auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& in
                                 .baseRevision = intent.baseRevision});
     }
 
-    if (preparedPaneTabInsert_.has_value() &&
-        preparedPaneTabInsert_->baseRevision == intent.baseRevision &&
-        feedback.destinationPaneGroup.has_value() &&
-        preparedPaneTabInsert_->destinationPaneGroup == *feedback.destinationPaneGroup &&
-        feedback.destinationIndex.has_value() &&
-        preparedPaneTabInsert_->destinationIndex == *feedback.destinationIndex) {
-        return AcceptCandidate(std::move(preparedPaneTabInsert_->candidate));
+    if (gesture.preparedAction.has_value()) {
+        if (const auto* insert = std::get_if<PreparedPaneTabInsert>(&*gesture.preparedAction);
+            insert != nullptr && feedback.destinationPaneGroup.has_value() &&
+            insert->destinationPaneGroup == *feedback.destinationPaneGroup &&
+            feedback.destinationIndex.has_value() &&
+            insert->destinationIndex == *feedback.destinationIndex) {
+            return AcceptCandidate(std::move(insert->candidate));
+        }
+        if (const auto* split = std::get_if<PreparedPaneTabSplit>(&*gesture.preparedAction);
+            split != nullptr && feedback.highlightedTarget.has_value() &&
+            split->target == *feedback.highlightedTarget) {
+            return AcceptCandidate(std::move(split->candidate));
+        }
     }
-    if (preparedPaneTabSplit_.has_value() &&
-        preparedPaneTabSplit_->baseRevision == intent.baseRevision &&
-        feedback.highlightedTarget.has_value() &&
-        preparedPaneTabSplit_->target == *feedback.highlightedTarget) {
-        return AcceptCandidate(std::move(preparedPaneTabSplit_->candidate));
-    }
-    if (!preparedPaneTabReorder_.has_value() ||
-        preparedPaneTabReorder_->baseRevision != intent.baseRevision ||
-        !feedback.destinationIndex.has_value() ||
-        preparedPaneTabReorder_->destinationIndex != *feedback.destinationIndex) {
+    const auto* reorder = gesture.preparedAction.has_value()
+                              ? std::get_if<PreparedPaneTabReorder>(&*gesture.preparedAction)
+                              : nullptr;
+    if (reorder == nullptr || !feedback.destinationIndex.has_value() ||
+        reorder->destinationIndex != *feedback.destinationIndex) {
         CancelPaneTabGesture();
         return Result<void>::Ok();
     }
-    return AcceptCandidate(std::move(preparedPaneTabReorder_->candidate));
+    return AcceptCandidate(std::move(reorder->candidate));
 }
 
 void EditorWorkspaceSession::CancelPaneTabGesture() noexcept {
-    paneTabGestureFeedback_.reset();
     paneTabGesture_.reset();
-    preparedPaneTabReorder_.reset();
-    preparedPaneTabSplit_.reset();
-    preparedPaneTabInsert_.reset();
 }
 
 auto EditorWorkspaceSession::SetContextDeckExpanded(

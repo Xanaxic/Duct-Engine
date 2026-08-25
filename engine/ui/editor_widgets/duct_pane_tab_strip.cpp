@@ -12,8 +12,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace duct::editor_widgets {
@@ -23,6 +25,11 @@ namespace {
 struct MeasuredPaneTab {
     float width = 0.0F;
     std::optional<std::size_t> destIndex{};
+};
+
+struct MeasuredTabInsertion {
+    std::size_t index = 0;
+    float lineX = 0.0F;
 };
 
 [[nodiscard]] auto ValidateDesc(const DuctPaneTabStripDesc& desc) -> Result<void> {
@@ -97,6 +104,64 @@ struct MeasuredPaneTab {
            point.y <= rect.max.y;
 }
 
+[[nodiscard]] auto ResolveMeasuredTabInsertion(std::span<const DuctPaneTabLayout> tabs,
+                                               float pointerX) -> MeasuredTabInsertion {
+    if (tabs.empty()) {
+        return {};
+    }
+
+    MeasuredTabInsertion insertion{
+        .index = 0U,
+        .lineX = tabs.front().rect.min.x,
+    };
+    for (const auto& tab : tabs) {
+        const float midpoint = (tab.rect.min.x + tab.rect.max.x) * 0.5F;
+        if (pointerX < midpoint) {
+            insertion.index = tab.sourceIndex;
+            insertion.lineX = tab.rect.min.x;
+            return insertion;
+        }
+        insertion.index = tab.sourceIndex + 1U;
+        insertion.lineX = tab.rect.max.x;
+    }
+    return insertion;
+}
+
+[[nodiscard]] auto MeasurePaneTabWidth(dgui::DguiCanvas& canvas, const DuctPaneTabStyle& style,
+                                       std::string_view label, float fixedContentWidth)
+    -> Result<float> {
+    DUCT_TRY_ASSIGN(auto titleSize, canvas.MeasureText(style.font, label));
+    return Result<float>::Ok(std::ceil(fixedContentWidth + titleSize.x));
+}
+
+[[nodiscard]] auto DrawMeasuredPaneTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                                       const DuctPaneTabStyle& style,
+                                       const DuctPaneTabDesc& tabDesc,
+                                       const dgui::DguiRect& tabRect, float tabWidth,
+                                       bool interactionEnabled, bool ghost,
+                                       ui_runtime::UiLayoutScale scale) -> Result<DuctTabResult> {
+    const float labelWidth = std::max(0.0F, tabWidth - style.horizontalPadding * 2.0F -
+                                                style.iconSize - style.iconLabelGap);
+    DUCT_TRY_ASSIGN(auto label, canvas.ElideText(style.font, tabDesc.label, labelWidth,
+                                                 dgui::DguiTextElideMode::End));
+    const std::string_view visibleLabel =
+        label.text.empty() ? std::string_view{"…"} : std::string_view{label.text};
+    DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope({.min = tabRect.min, .max = tabRect.max}));
+    DUCT_TRY_ASSIGN(auto tab, DuctTab(context, canvas,
+                                      {.id = tabDesc.id,
+                                       .rect = tabRect,
+                                       .label = visibleLabel,
+                                       .kind = DuctTabKind::Pane,
+                                       .fontRole = ui_theme::UiFontRole::Body,
+                                       .icon = tabDesc.icon,
+                                       .selected = tabDesc.selected,
+                                       .interactionEnabled = interactionEnabled,
+                                       .ghost = ghost,
+                                       .scale = scale}));
+    DUCT_TRY(clip.End());
+    return Result<DuctTabResult>::Ok(std::move(tab));
+}
+
 void ResolveDragLayout(DuctPaneTabStripLayout& layout, const DuctPaneTabStripDesc& desc) {
     if (!desc.drag.has_value()) {
         return;
@@ -117,18 +182,9 @@ void ResolveDragLayout(DuctPaneTabStripLayout& layout, const DuctPaneTabStripDes
         return;
     }
 
-    std::size_t insertion = 0;
-    float lineX = layout.tabs.front().rect.min.x;
-    for (const auto& tab : layout.tabs) {
-        const float midpoint = (tab.rect.min.x + tab.rect.max.x) * 0.5F;
-        if (drag.pointer.x < midpoint) {
-            insertion = tab.sourceIndex;
-            lineX = tab.rect.min.x;
-            break;
-        }
-        insertion = tab.sourceIndex + 1U;
-        lineX = tab.rect.max.x;
-    }
+    const auto measuredInsertion = ResolveMeasuredTabInsertion(layout.tabs, drag.pointer.x);
+    std::size_t insertion = measuredInsertion.index;
+    const float lineX = measuredInsertion.lineX;
     if (insertion > drag.sourceIndex) {
         --insertion;
     }
@@ -167,15 +223,7 @@ void ResolveDropLayout(DuctPaneTabStripLayout& layout, const DuctPaneTabStripDes
     const auto& drop = *desc.drop;
     std::optional<std::size_t> insertion = drop.insertionIndex;
     if (Contains(layout.stripRect, drop.pointer)) {
-        insertion = 0U;
-        for (const auto& tab : layout.tabs) {
-            const float midpoint = (tab.rect.min.x + tab.rect.max.x) * 0.5F;
-            if (drop.pointer.x < midpoint) {
-                insertion = tab.sourceIndex;
-                break;
-            }
-            insertion = tab.sourceIndex + 1U;
-        }
+        insertion = ResolveMeasuredTabInsertion(layout.tabs, drop.pointer.x).index;
     }
     if (!insertion.has_value()) {
         return;
@@ -259,9 +307,10 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
     std::vector<MeasuredPaneTab> measuredTabs;
     measuredTabs.reserve(desc.tabs.size() + 1U);
     for (std::size_t index = 0; index < desc.tabs.size(); ++index) {
-        DUCT_TRY_ASSIGN(auto titleSize, canvas.MeasureText(style.font, desc.tabs[index].label));
-        measuredTabs.push_back(
-            {.width = std::ceil(fixedContentWidth + titleSize.x), .destIndex = index});
+        DUCT_TRY_ASSIGN(
+            const auto preferredWidth,
+            MeasurePaneTabWidth(canvas, style, desc.tabs[index].label, fixedContentWidth));
+        measuredTabs.push_back({.width = preferredWidth, .destIndex = index});
     }
 
     const bool pointerOverDestinationStrip =
@@ -273,10 +322,10 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
     if (occupyIncomingSlot) {
         const auto& incoming = *desc.drop->incomingTab;
         const auto incomingSlot = std::min(*desc.drop->insertionIndex, desc.tabs.size());
-        DUCT_TRY_ASSIGN(auto incomingTitle, canvas.MeasureText(style.font, incoming.label));
+        DUCT_TRY_ASSIGN(const auto incomingWidth,
+                        MeasurePaneTabWidth(canvas, style, incoming.label, fixedContentWidth));
         measuredTabs.insert(measuredTabs.begin() + static_cast<std::ptrdiff_t>(incomingSlot),
-                            MeasuredPaneTab{.width = std::ceil(fixedContentWidth + incomingTitle.x),
-                                            .destIndex = std::nullopt});
+                            MeasuredPaneTab{.width = incomingWidth, .destIndex = std::nullopt});
     }
 
     float interTabGap = 0.0F;
@@ -303,28 +352,10 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
             if (!dgui::IsFiniteNonEmptyRect(tabRect)) {
                 continue;
             }
-            const float labelWidth =
-                std::max(0.0F, measured.width - style.horizontalPadding * 2.0F - style.iconSize -
-                                   style.iconLabelGap);
-            DUCT_TRY_ASSIGN(auto label, canvas.ElideText(style.font, incoming.label, labelWidth,
-                                                         dgui::DguiTextElideMode::End));
-            const std::string_view visibleLabel =
-                label.text.empty() ? std::string_view{"…"} : std::string_view{label.text};
-            DUCT_TRY_ASSIGN(auto clip,
-                            canvas.BeginClipScope({.min = tabRect.min, .max = tabRect.max}));
-            DUCT_TRY_ASSIGN(auto incomingTab, DuctTab(context, canvas,
-                                                      {.id = incoming.id,
-                                                       .rect = tabRect,
-                                                       .label = visibleLabel,
-                                                       .kind = DuctTabKind::Pane,
-                                                       .fontRole = ui_theme::UiFontRole::Body,
-                                                       .icon = incoming.icon,
-                                                       .selected = incoming.selected,
-                                                       .interactionEnabled = false,
-                                                       .ghost = true,
-                                                       .scale = desc.scale}));
+            DUCT_TRY_ASSIGN(auto incomingTab,
+                            DrawMeasuredPaneTab(context, canvas, style, incoming, tabRect,
+                                                measured.width, false, true, desc.scale));
             (void)incomingTab;
-            DUCT_TRY(clip.End());
             result.layout.incomingRect = tabRect;
             continue;
         }
@@ -334,27 +365,10 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
             result.layout.tabs.push_back({.sourceIndex = index, .rect = tabRect});
             continue;
         }
-        const float labelWidth = std::max(0.0F, measured.width - style.horizontalPadding * 2.0F -
-                                                    style.iconSize - style.iconLabelGap);
-        DUCT_TRY_ASSIGN(auto label, canvas.ElideText(style.font, tabDesc.label, labelWidth,
-                                                     dgui::DguiTextElideMode::End));
-        const std::string_view visibleLabel =
-            label.text.empty() ? std::string_view{"…"} : std::string_view{label.text};
-        DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope({.min = tabRect.min, .max = tabRect.max}));
-        DUCT_TRY_ASSIGN(auto tab,
-                        DuctTab(context, canvas,
-                                {.id = tabDesc.id,
-                                 .rect = tabRect,
-                                 .label = visibleLabel,
-                                 .kind = DuctTabKind::Pane,
-                                 .fontRole = ui_theme::UiFontRole::Body,
-                                 .icon = tabDesc.icon,
-                                 .selected = tabDesc.selected,
-                                 .interactionEnabled =
-                                     desc.interactionEnabled &&
-                                     (!desc.drag.has_value() || desc.drag->sourceIndex != index),
-                                 .ghost = desc.drag.has_value() && desc.drag->sourceIndex == index,
-                                 .scale = desc.scale}));
+        const bool isSource = desc.drag.has_value() && desc.drag->sourceIndex == index;
+        DUCT_TRY_ASSIGN(auto tab, DrawMeasuredPaneTab(
+                                      context, canvas, style, tabDesc, tabRect, measured.width,
+                                      desc.interactionEnabled && !isSource, isSource, desc.scale));
         if (desc.input.primaryPointerPressed && tab.interaction.active) {
             result.pressedTabIndex = index;
         }
@@ -364,7 +378,6 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
         if (tab.interaction.pressed) {
             result.releasedTabIndex = index;
         }
-        DUCT_TRY(clip.End());
         result.layout.tabs.push_back({.sourceIndex = index, .rect = tabRect});
     }
     for (std::size_t index = 1; index < visualRects.size(); ++index) {
