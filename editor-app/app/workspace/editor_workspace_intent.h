@@ -56,6 +56,7 @@ struct EditorPressPaneTabIntent {
 struct EditorMovePaneTabIntent {
     EditorWorkspaceLogicalPoint pointer;
     std::optional<std::size_t> destinationIndex;
+    std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
     std::uint64_t acceptedRevision = 0;
 };
 

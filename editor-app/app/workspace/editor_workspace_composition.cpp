@@ -1,6 +1,7 @@
 #include "editor_workspace_composition.h"
 
 #include "editor_pane_context.h"
+#include "editor_scene_workspace_policy.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -14,12 +15,15 @@
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 
 namespace duct::editor {
 
@@ -42,6 +46,11 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
         .min = {.x = rect.x, .y = rect.y},
         .max = {.x = rect.x + rect.width, .y = rect.y + rect.height},
     };
+}
+
+[[nodiscard]] auto ContainsPoint(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept -> bool {
+    return point.x >= rect.min.x && point.x <= rect.max.x && point.y >= rect.min.y &&
+           point.y <= rect.max.y;
 }
 
 [[nodiscard]] auto IsFiniteNonEmptyRect(const EditorWorkspaceLogicalRect& rect) noexcept -> bool {
@@ -82,7 +91,20 @@ struct CompositionContext {
     bool cancelPaneTabGesture = false;
     EditorWorkspaceFrameResult& result;
     dgui::DguiColor workspaceBackdrop = 0;
+    std::optional<EditorMovePaneTabIntent> paneTabMove;
+    std::optional<EditorReleasePaneTabIntent> paneTabRelease;
 };
+
+void NotePaneTabMove(CompositionContext& context, EditorMovePaneTabIntent intent) {
+    if (intent.destinationPaneGroup.has_value()) {
+        context.paneTabMove = std::move(intent);
+        return;
+    }
+    if (context.paneTabMove.has_value() && context.paneTabMove->destinationPaneGroup.has_value()) {
+        return;
+    }
+    context.paneTabMove = std::move(intent);
+}
 
 struct ResolvedPaneTab {
     const EditorPaneDescriptor* descriptor = nullptr;
@@ -170,7 +192,7 @@ struct ResolvedPaneTab {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawPaneGroup(const CompositionContext& context, EditorWorkspaceNodeId nodeId,
+[[nodiscard]] auto DrawPaneGroup(CompositionContext& context, EditorWorkspaceNodeId nodeId,
                                  const EditorWorkspacePaneGroup& group,
                                  const EditorWorkspaceLogicalRect& groupRect) -> Result<void> {
     if (group.tabs.empty()) {
@@ -217,19 +239,58 @@ struct ResolvedPaneTab {
     DUCT_TRY(DrawPaneContent(context, *activeDescriptor, contentRect, activeAvailability));
 
     std::optional<editor_widgets::DuctPaneTabDragVisual> dragVisual;
+    std::optional<editor_widgets::DuctPaneTabDropVisual> dropVisual;
     std::optional<std::size_t> gestureSourceIndex;
-    if (const auto& gesture = context.desc.feedback.PaneTabGesture();
-        gesture.has_value() && gesture->sourcePaneGroup == nodeId) {
-        const auto source = std::ranges::find(group.tabs, gesture->pane);
-        if (source == group.tabs.end()) {
-            return CompositionError<void>("Pane Tab gesture source is not in its source group");
-        }
-        gestureSourceIndex = static_cast<std::size_t>(source - group.tabs.begin());
-        if (gesture->state == EditorPaneTabGestureState::Dragging) {
-            dragVisual = editor_widgets::DuctPaneTabDragVisual{
-                .sourceIndex = *gestureSourceIndex,
-                .pointer = context.input.pointerPosition,
+    std::string incomingTabId;
+    if (const auto& gesture = context.desc.feedback.PaneTabGesture(); gesture.has_value()) {
+        if (gesture->sourcePaneGroup == nodeId) {
+            const auto source = std::ranges::find(group.tabs, gesture->pane);
+            if (source == group.tabs.end()) {
+                return CompositionError<void>("Pane Tab gesture source is not in its source group");
+            }
+            gestureSourceIndex = static_cast<std::size_t>(source - group.tabs.begin());
+            if (gesture->state == EditorPaneTabGestureState::Dragging) {
+                dragVisual = editor_widgets::DuctPaneTabDragVisual{
+                    .sourceIndex = *gestureSourceIndex,
+                    .pointer = context.input.pointerPosition,
+                };
+            }
+        } else if (gesture->state == EditorPaneTabGestureState::Dragging) {
+            const SceneDockTarget tabTarget{SceneDockPaneLeafTarget{
+                .paneGroup = nodeId,
+                .placement = SceneDockPlacement::Tab,
+            }};
+            const std::array movingPanes{gesture->pane};
+            const dgui::DguiRect stripRect{
+                .min = {.x = groupRect.x, .y = groupRect.y},
+                .max = {.x = groupRect.x + groupRect.width,
+                        .y = groupRect.y + tabStyle.tabHeight},
             };
+            const bool pointerOverStrip = ContainsPoint(stripRect, context.input.pointerPosition);
+            const bool insertDestination = gesture->destinationPaneGroup == nodeId;
+            if ((pointerOverStrip || insertDestination) &&
+                EvaluateSceneDockPolicy(context.desc.acceptedState.layout,
+                                        context.desc.acceptedState.anchors,
+                                        context.desc.paneRegistry,
+                                        {.movingPanes = movingPanes, .target = tabTarget})
+                    .IsOk()) {
+                std::optional<editor_widgets::DuctPaneTabDesc> incomingTab;
+                if (auto incoming = context.desc.paneRegistry.Find(gesture->pane); incoming.IsOk()) {
+                    incomingTabId = "editor.workspace.incoming_tab." + gesture->pane.value;
+                    incomingTab = editor_widgets::DuctPaneTabDesc{
+                        .id = {.value = incomingTabId},
+                        .label = incoming.Unwrap().get().title,
+                        .icon = incoming.Unwrap().get().icon,
+                        .selected = true,
+                    };
+                }
+                dropVisual = editor_widgets::DuctPaneTabDropVisual{
+                    .pointer = context.input.pointerPosition,
+                    .insertionIndex = insertDestination ? gesture->destinationIndex
+                                                        : std::optional<std::size_t>{},
+                    .incomingTab = incomingTab,
+                };
+            }
         }
     }
 
@@ -239,6 +300,7 @@ struct ResolvedPaneTab {
                         {.availableRect = ToDguiRect(groupRect),
                          .tabs = tabDescs,
                          .drag = dragVisual,
+                         .drop = dropVisual,
                          .input = context.input,
                          .interactionEnabled = context.desc.interactionEnabled &&
                                                !context.desc.feedback.IsPaneTabGestureActive(),
@@ -259,20 +321,32 @@ struct ResolvedPaneTab {
                 .dragThreshold = 6.0F * context.desc.uiScale.Value(),
                 .baseRevision = context.desc.revision,
             });
-            context.result.intents.emplace_back(EditorMovePaneTabIntent{
-                .pointer = {.x = context.input.pointerPosition.x,
-                            .y = context.input.pointerPosition.y},
-                .acceptedRevision = context.desc.revision,
-            });
+            NotePaneTabMove(context, EditorMovePaneTabIntent{
+                                         .pointer = {.x = context.input.pointerPosition.x,
+                                                     .y = context.input.pointerPosition.y},
+                                         .acceptedRevision = context.desc.revision,
+                                     });
         }
     }
     if (gestureSourceIndex.has_value() && !context.cancelPaneTabGesture &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
-        context.result.intents.emplace_back(EditorMovePaneTabIntent{
-            .pointer = {.x = context.input.pointerPosition.x, .y = context.input.pointerPosition.y},
-            .destinationIndex = tabStrip.layout.insertionIndex,
-            .acceptedRevision = context.desc.revision,
-        });
+        NotePaneTabMove(context, EditorMovePaneTabIntent{
+                                     .pointer = {.x = context.input.pointerPosition.x,
+                                                 .y = context.input.pointerPosition.y},
+                                     .destinationIndex = tabStrip.layout.insertionIndex,
+                                     .acceptedRevision = context.desc.revision,
+                                 });
+    }
+    if (dropVisual.has_value() && tabStrip.layout.insertionIndex.has_value() &&
+        !context.cancelPaneTabGesture &&
+        (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
+        NotePaneTabMove(context, EditorMovePaneTabIntent{
+                                     .pointer = {.x = context.input.pointerPosition.x,
+                                                 .y = context.input.pointerPosition.y},
+                                     .destinationIndex = tabStrip.layout.insertionIndex,
+                                     .destinationPaneGroup = nodeId,
+                                     .acceptedRevision = context.desc.revision,
+                                 });
     }
     if (gestureSourceIndex.has_value() && !context.cancelPaneTabGesture &&
         context.input.primaryPointerReleased) {
@@ -281,16 +355,16 @@ struct ResolvedPaneTab {
                                         context.input.pointerPosition.x <= sourceRect.max.x &&
                                         context.input.pointerPosition.y >= sourceRect.min.y &&
                                         context.input.pointerPosition.y <= sourceRect.max.y;
-        context.result.intents.emplace_back(EditorReleasePaneTabIntent{
+        context.paneTabRelease = EditorReleasePaneTabIntent{
             .releasedOverSourceTab = releasedOverSource,
             .baseRevision = context.desc.revision,
-        });
+        };
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawWorkspaceNode(const CompositionContext& context,
-                                     EditorWorkspaceNodeId nodeId) -> Result<void> {
+[[nodiscard]] auto DrawWorkspaceNode(CompositionContext& context, EditorWorkspaceNodeId nodeId)
+    -> Result<void> {
     const auto* node = FindNode(context.desc.acceptedState.layout, nodeId);
     const auto* geometry = FindNodeGeometry(context.desc.geometry, nodeId);
     if (node == nullptr || geometry == nullptr || !IsFiniteNonEmptyRect(geometry->rect)) {
@@ -400,8 +474,15 @@ struct ResolvedPaneTab {
     case SceneDockPlacement::Bottom:
         barRect.min.y = inner.max.y - bar;
         break;
-    case SceneDockPlacement::Tab:
-        return Result<void>::Ok();
+    case SceneDockPlacement::Tab: {
+        const float centerX = (inner.min.x + inner.max.x) * 0.5F;
+        const float centerY = (inner.min.y + inner.max.y) * 0.5F;
+        barRect = {
+            .min = {.x = centerX - bar * 0.5F, .y = centerY - bar * 0.5F},
+            .max = {.x = centerX + bar * 0.5F, .y = centerY + bar * 0.5F},
+        };
+        break;
+    }
     }
     if (barRect.max.x <= barRect.min.x || barRect.max.y <= barRect.min.y) {
         return Result<void>::Ok();
@@ -534,7 +615,7 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
     DUCT_TRY_ASSIGN(auto foregroundCanvas,
                     dgui::DguiCanvas::Create(desc.frame, dgui::DguiCanvasLayer::Foreground));
     EditorWorkspaceFrameResult result;
-    const CompositionContext context{
+    CompositionContext context{
         .desc = desc,
         .canvas = canvas,
         .foregroundCanvas = foregroundCanvas,
@@ -549,6 +630,12 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
     DUCT_TRY(DrawSplitters(context));
     DUCT_TRY(DrawDockPreview(context));
     DUCT_TRY(DrawDockTargets(context));
+    if (context.paneTabMove.has_value()) {
+        result.intents.emplace_back(*context.paneTabMove);
+    }
+    if (context.paneTabRelease.has_value()) {
+        result.intents.emplace_back(*context.paneTabRelease);
+    }
     if (cancelPaneTabGesture) {
         result.intents.emplace_back(EditorCancelPaneTabGestureIntent{});
     }

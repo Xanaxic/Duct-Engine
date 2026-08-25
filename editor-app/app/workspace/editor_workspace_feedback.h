@@ -18,6 +18,7 @@ struct EditorPaneTabGestureFeedback {
     EditorWorkspaceNodeId sourcePaneGroup;
     EditorWorkspaceLogicalPoint pointer;
     std::optional<std::size_t> destinationIndex;
+    std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
     std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
     std::optional<SceneDockTarget> highlightedTarget;
     std::optional<EditorWorkspaceDockPreviewGeometry> preview;

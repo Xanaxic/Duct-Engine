@@ -302,6 +302,167 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
     EXPECT_FALSE(lastUnchanged.Unwrap().layout.insertionLineRect.has_value());
 }
 
+TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
+    duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
+    PaneTabStripFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const auto items = MakeItems();
+    const duct::editor_widgets::DuctPaneTabStripDesc baseDesc{
+        .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
+        .tabs = items,
+        .scale = duct::test::MakeUiLayoutScale(),
+    };
+    auto initial = DrawPaneTabStrip(runtime, fixture, baseDesc);
+    ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    const auto firstTab = initial.Unwrap().layout.tabs.front().rect;
+    const auto lastTab = initial.Unwrap().layout.tabs.back().rect;
+
+    auto beforeFirst =
+        DrawPaneTabStrip(runtime, fixture,
+                         {.availableRect = baseDesc.availableRect,
+                          .tabs = items,
+                          .drop =
+                              duct::editor_widgets::DuctPaneTabDropVisual{
+                                  .pointer = {.x = firstTab.min.x + 2.0F,
+                                              .y = (firstTab.min.y + firstTab.max.y) * 0.5F},
+                              },
+                          .scale = duct::test::MakeUiLayoutScale()});
+    ASSERT_TRUE(beforeFirst.IsOk()) << beforeFirst.GetError().Message();
+    ASSERT_TRUE(beforeFirst.Unwrap().layout.insertionIndex.has_value());
+    EXPECT_EQ(*beforeFirst.Unwrap().layout.insertionIndex, 0U);
+    EXPECT_TRUE(beforeFirst.Unwrap().layout.insertionLineRect.has_value());
+    EXPECT_FALSE(beforeFirst.Unwrap().layout.ghostRect.has_value());
+
+    auto afterLast =
+        DrawPaneTabStrip(runtime, fixture,
+                         {.availableRect = baseDesc.availableRect,
+                          .tabs = items,
+                          .drop =
+                              duct::editor_widgets::DuctPaneTabDropVisual{
+                                  .pointer = {.x = lastTab.max.x + 2.0F,
+                                              .y = (lastTab.min.y + lastTab.max.y) * 0.5F},
+                              },
+                          .scale = duct::test::MakeUiLayoutScale()});
+    ASSERT_TRUE(afterLast.IsOk()) << afterLast.GetError().Message();
+    ASSERT_TRUE(afterLast.Unwrap().layout.insertionIndex.has_value());
+    EXPECT_EQ(*afterLast.Unwrap().layout.insertionIndex, 3U);
+    EXPECT_TRUE(afterLast.Unwrap().layout.insertionLineRect.has_value());
+}
+
+TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
+    duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
+    PaneTabStripFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const std::array destTabs{
+        duct::editor_widgets::DuctPaneTabDesc{
+            .id = {.value = "pane-tab-output"},
+            .label = "Output Log",
+            .icon = duct::ui_theme::EditorIconRole::EditorOutput,
+            .selected = true,
+        },
+    };
+    const duct::editor_widgets::DuctPaneTabDesc incoming{
+        .id = {.value = "editor.workspace.incoming_tab.console"},
+        .label = "Console",
+        .icon = duct::ui_theme::EditorIconRole::EditorPanel,
+        .selected = true,
+    };
+    const duct::dgui::DguiRect available{
+        .min = {.x = 20.0F, .y = 40.0F},
+        .max = {.x = 400.0F, .y = 200.0F},
+    };
+    auto idle = DrawPaneTabStrip(
+        runtime, fixture,
+        {.availableRect = available, .tabs = destTabs, .scale = duct::test::MakeUiLayoutScale()});
+    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
+    const auto idleDest = idle.Unwrap().layout.tabs.front().rect;
+    const duct::dgui::DguiVec2 paneTargetPointer{
+        .x = 210.0F,
+        .y = 120.0F,
+    };
+
+    auto atFront = DrawPaneTabStrip(runtime, fixture,
+                                    {.availableRect = available,
+                                     .tabs = destTabs,
+                                     .drop =
+                                         duct::editor_widgets::DuctPaneTabDropVisual{
+                                             .pointer = paneTargetPointer,
+                                             .insertionIndex = 0U,
+                                             .incomingTab = incoming,
+                                         },
+                                     .scale = duct::test::MakeUiLayoutScale()});
+    ASSERT_TRUE(atFront.IsOk()) << atFront.GetError().Message();
+    const auto& frontLayout = atFront.Unwrap().layout;
+    ASSERT_TRUE(frontLayout.incomingRect.has_value());
+    ASSERT_EQ(frontLayout.tabs.size(), 1U);
+    EXPECT_FLOAT_EQ(frontLayout.incomingRect->min.x, frontLayout.stripRect.min.x);
+    EXPECT_LE(frontLayout.incomingRect->max.x, frontLayout.tabs.front().rect.min.x);
+    EXPECT_GT(frontLayout.tabs.front().rect.min.x, idleDest.min.x);
+    EXPECT_FALSE(frontLayout.insertionLineRect.has_value());
+    ASSERT_TRUE(frontLayout.insertionIndex.has_value());
+    EXPECT_EQ(*frontLayout.insertionIndex, 0U);
+
+    auto atEnd = DrawPaneTabStrip(runtime, fixture,
+                                  {.availableRect = available,
+                                   .tabs = destTabs,
+                                   .drop =
+                                       duct::editor_widgets::DuctPaneTabDropVisual{
+                                           .pointer = paneTargetPointer,
+                                           .insertionIndex = 1U,
+                                           .incomingTab = incoming,
+                                       },
+                                   .scale = duct::test::MakeUiLayoutScale()});
+    ASSERT_TRUE(atEnd.IsOk()) << atEnd.GetError().Message();
+    const auto& endLayout = atEnd.Unwrap().layout;
+    ASSERT_TRUE(endLayout.incomingRect.has_value());
+    ASSERT_EQ(endLayout.tabs.size(), 1U);
+    EXPECT_FLOAT_EQ(endLayout.tabs.front().rect.min.x, endLayout.stripRect.min.x);
+    EXPECT_LE(endLayout.tabs.front().rect.max.x, endLayout.incomingRect->min.x);
+    EXPECT_FALSE(endLayout.insertionLineRect.has_value());
+}
+
+TEST(DuctPaneTabStrip, LeavesDestinationTabsUnmovedWhenPointerIsOnTheStrip) {
+    duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
+    PaneTabStripFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const auto items = MakeItems();
+    const duct::dgui::DguiRect available{
+        .min = {.x = 20.0F, .y = 40.0F},
+        .max = {.x = 400.0F, .y = 200.0F},
+    };
+    auto idle = DrawPaneTabStrip(
+        runtime, fixture,
+        {.availableRect = available, .tabs = items, .scale = duct::test::MakeUiLayoutScale()});
+    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
+    const auto idleFirst = idle.Unwrap().layout.tabs.front().rect;
+    const duct::editor_widgets::DuctPaneTabDesc incoming{
+        .id = {.value = "editor.workspace.incoming_tab.console"},
+        .label = "Console",
+        .icon = duct::ui_theme::EditorIconRole::EditorPanel,
+        .selected = true,
+    };
+
+    auto onStrip =
+        DrawPaneTabStrip(runtime, fixture,
+                         {.availableRect = available,
+                          .tabs = items,
+                          .drop =
+                              duct::editor_widgets::DuctPaneTabDropVisual{
+                                  .pointer = {.x = idleFirst.min.x + 2.0F,
+                                              .y = (idleFirst.min.y + idleFirst.max.y) * 0.5F},
+                                  .insertionIndex = 0U,
+                                  .incomingTab = incoming,
+                              },
+                          .scale = duct::test::MakeUiLayoutScale()});
+    ASSERT_TRUE(onStrip.IsOk()) << onStrip.GetError().Message();
+    const auto& layout = onStrip.Unwrap().layout;
+    EXPECT_FALSE(layout.incomingRect.has_value());
+    ASSERT_EQ(layout.tabs.size(), items.size());
+    EXPECT_FLOAT_EQ(layout.tabs.front().rect.min.x, idleFirst.min.x);
+    EXPECT_FLOAT_EQ(layout.tabs.front().rect.max.x, idleFirst.max.x);
+    EXPECT_TRUE(layout.insertionLineRect.has_value());
+}
+
 TEST(DuctPaneTabStrip, RejectsAmbiguousSelectionAndControlIdentity) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;

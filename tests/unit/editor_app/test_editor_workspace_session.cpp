@@ -1054,6 +1054,33 @@ TEST(EditorWorkspaceSession, SecondAlignedInsertEqualizesThreeRegions) {
     EXPECT_NEAR(widths[1], widths[2], 1.0F);
 }
 
+TEST(EditorWorkspaceSession, BottomPlacementSplitsBottomStripTheSameAsTop) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeThreeUtilityAcceptedState();
+    const auto sourceGroup = fixture.sourceGroup;
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    auto geometry = SolveGeometry(session, registry);
+    auto bottomHit = DockTargetHitPoint(geometry, sourceGroup, SceneDockPlacement::Bottom);
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.console"),
+                                   .sourcePaneGroup = sourceGroup,
+                                   .pointer = {.x = bottomHit.x, .y = bottomHit.y + 8.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(
+        session.MovePaneTab({.pointer = bottomHit, .acceptedRevision = 0U}, &geometry).IsOk());
+    ASSERT_TRUE(session.Feedback().PaneTabGesture()->preview.has_value());
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 0U}).IsOk());
+
+    EXPECT_EQ(session.Revision(), 1U);
+    EXPECT_EQ(CountPaneGroups(session.AcceptedState().layout), 2U);
+    ASSERT_TRUE(session.AcceptedState().anchors.bottomStripRoot.has_value());
+    EXPECT_TRUE(ValidateEditorWorkspaceAcceptedState(session.AcceptedState(), registry).IsOk());
+}
+
 TEST(EditorWorkspaceSession, PerpendicularHitSplitsOnlyTheLeaf) {
     auto registry = FreezeRegistry();
     auto fixture = MakeThreeUtilityAcceptedState();
@@ -1127,6 +1154,176 @@ TEST(EditorWorkspaceSession, DragReleaseWithoutDockTargetKeepsAcceptedLayout) {
 
     EXPECT_EQ(session.Revision(), 0U);
     EXPECT_EQ(CountPaneGroups(session.AcceptedState().layout), 1U);
+}
+
+TEST(EditorWorkspaceSession, InsertsTransferredPaneAtEachDestinationIndex) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeThreeUtilityAcceptedState();
+    const auto sourceGroup = fixture.sourceGroup;
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    auto geometry = SolveGeometry(session, registry);
+    auto rightHit = DockTargetHitPoint(geometry, sourceGroup, SceneDockPlacement::Right);
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.console"),
+                                   .sourcePaneGroup = sourceGroup,
+                                   .pointer = {.x = rightHit.x - 8.0F, .y = rightHit.y},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(session.MovePaneTab({.pointer = rightHit, .acceptedRevision = 0U}, &geometry).IsOk());
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 0U}).IsOk());
+
+    geometry = SolveGeometry(session, registry);
+    const auto remainingGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.asset_browser"));
+    const auto consoleGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.console"));
+    ASSERT_TRUE(remainingGroup.IsValid());
+    ASSERT_TRUE(consoleGroup.IsValid());
+    ASSERT_NE(remainingGroup, consoleGroup);
+
+    auto tabHit = DockTargetHitPoint(geometry, remainingGroup, SceneDockPlacement::Tab);
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.console"),
+                                   .sourcePaneGroup = consoleGroup,
+                                   .pointer = {.x = tabHit.x - 18.0F, .y = tabHit.y + 8.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 1U})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = {.x = tabHit.x - 18.0F, .y = tabHit.y},
+                                  .acceptedRevision = 1U},
+                                 &geometry)
+                    .IsOk());
+    ASSERT_TRUE(session.Feedback().PaneTabGesture()->destinationPaneGroup.has_value());
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 1U}).IsOk());
+
+    EXPECT_EQ(session.Revision(), 2U);
+    EXPECT_EQ(CountPaneGroups(session.AcceptedState().layout), 1U);
+    const auto merged = FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.asset_browser"));
+    ASSERT_TRUE(merged.IsValid());
+    const auto groupNode = std::ranges::find(session.AcceptedState().layout.nodes.Nodes(), merged,
+                                             &EditorWorkspaceNode::id);
+    ASSERT_NE(groupNode, session.AcceptedState().layout.nodes.Nodes().end());
+    const auto* group = std::get_if<EditorWorkspacePaneGroup>(&groupNode->content);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->tabs.size(), 3U);
+    EXPECT_EQ(group->tabs[0], PaneKey("scene.console"));
+    EXPECT_EQ(group->activePane, PaneKey("scene.console"));
+}
+
+TEST(EditorWorkspaceSession, InsertsTransferredPaneAfterExistingTabs) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeThreeUtilityAcceptedState();
+    const auto sourceGroup = fixture.sourceGroup;
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    auto geometry = SolveGeometry(session, registry);
+    auto rightHit = DockTargetHitPoint(geometry, sourceGroup, SceneDockPlacement::Right);
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.console"),
+                                   .sourcePaneGroup = sourceGroup,
+                                   .pointer = {.x = rightHit.x - 8.0F, .y = rightHit.y},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(session.MovePaneTab({.pointer = rightHit, .acceptedRevision = 0U}, &geometry).IsOk());
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 0U}).IsOk());
+
+    geometry = SolveGeometry(session, registry);
+    const auto remainingGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.asset_browser"));
+    const auto consoleGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.console"));
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.console"),
+                                   .sourcePaneGroup = consoleGroup,
+                                   .pointer = {.x = 20.0F, .y = 20.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 1U})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = {.x = 40.0F, .y = 20.0F},
+                                  .destinationIndex = 2U,
+                                  .destinationPaneGroup = remainingGroup,
+                                  .acceptedRevision = 1U},
+                                 &geometry)
+                    .IsOk());
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 1U}).IsOk());
+
+    const auto merged = FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.asset_browser"));
+    const auto groupNode = std::ranges::find(session.AcceptedState().layout.nodes.Nodes(), merged,
+                                             &EditorWorkspaceNode::id);
+    ASSERT_NE(groupNode, session.AcceptedState().layout.nodes.Nodes().end());
+    const auto* group = std::get_if<EditorWorkspacePaneGroup>(&groupNode->content);
+    ASSERT_NE(group, nullptr);
+    ASSERT_EQ(group->tabs.size(), 3U);
+    EXPECT_EQ(group->tabs.back(), PaneKey("scene.console"));
+}
+
+TEST(EditorWorkspaceSession, RejectsCrossCategoryTabInsertWithoutMutation) {
+    auto registry = FreezeRegistry();
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto hierarchy = PaneKey("scene.hierarchy");
+    const auto panelGroup =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {hierarchy}, .activePane = hierarchy});
+    const auto asset = PaneKey("scene.asset_browser");
+    const auto console = PaneKey("scene.console");
+    const auto utilityGroup = AddNode(
+        nodes, EditorWorkspacePaneGroup{.tabs = {asset, console}, .activePane = asset});
+    const auto column = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                           .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                           .first = viewport,
+                                           .second = panelGroup,
+                                           .ratio = 0.7F,
+                                       });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                         .first = column,
+                                         .second = utilityGroup,
+                                         .ratio = 0.55F,
+                                     });
+    EditorWorkspaceAcceptedState accepted{
+        .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
+        .anchors = {.viewportLeaf = viewport,
+                    .mainWorkAreaRoot = viewport,
+                    .bottomStripRoot = utilityGroup},
+        .toolStation =
+            {
+                .placement = EditorWorkspaceDockedToolStationPlacement{},
+                .visible = false,
+            },
+    };
+    auto session = std::move(EditorWorkspaceSession::Create(std::move(accepted), registry)).Unwrap();
+    auto geometry = SolveGeometry(session, registry);
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = console,
+                                   .sourcePaneGroup = utilityGroup,
+                                   .pointer = {.x = 20.0F, .y = 20.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = {.x = 40.0F, .y = 20.0F},
+                                  .destinationIndex = 0U,
+                                  .destinationPaneGroup = panelGroup,
+                                  .acceptedRevision = 0U},
+                                 &geometry)
+                    .IsOk());
+    EXPECT_FALSE(session.Feedback().PaneTabGesture()->destinationPaneGroup.has_value());
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 0U}).IsOk());
+    EXPECT_EQ(session.Revision(), 0U);
+    EXPECT_TRUE(FindPaneGroup(session.AcceptedState().layout, console).IsValid());
+    EXPECT_EQ(FindPaneGroup(session.AcceptedState().layout, asset),
+              FindPaneGroup(session.AcceptedState().layout, console));
 }
 
 } // namespace

@@ -27,10 +27,17 @@ struct DuctPaneTabDragVisual {
     dgui::DguiVec2 pointer{};
 };
 
+struct DuctPaneTabDropVisual {
+    dgui::DguiVec2 pointer{};
+    std::optional<std::size_t> insertionIndex;
+    std::optional<DuctPaneTabDesc> incomingTab;
+};
+
 struct DuctPaneTabStripDesc {
     dgui::DguiRect availableRect{};
     std::span<const DuctPaneTabDesc> tabs{};
     std::optional<DuctPaneTabDragVisual> drag{};
+    std::optional<DuctPaneTabDropVisual> drop{};
     dgui::DguiInputState input{};
     bool interactionEnabled = true;
     ui_runtime::UiLayoutScale scale;
@@ -47,6 +54,7 @@ struct DuctPaneTabStripLayout {
     std::optional<dgui::DguiRect> unusedBackdropRect{};
     std::optional<dgui::DguiRect> sourcePlaceholderRect{};
     std::optional<dgui::DguiRect> ghostRect{};
+    std::optional<dgui::DguiRect> incomingRect{};
     std::optional<std::size_t> insertionIndex{};
     std::optional<dgui::DguiRect> insertionLineRect{};
 };

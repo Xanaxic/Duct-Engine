@@ -85,6 +85,13 @@ class EditorWorkspaceSession final {
         std::uint64_t baseRevision = 0;
     };
 
+    struct PreparedPaneTabInsert {
+        EditorWorkspaceAcceptedState candidate;
+        EditorWorkspaceNodeId destinationPaneGroup;
+        std::size_t destinationIndex = 0;
+        std::uint64_t baseRevision = 0;
+    };
+
     EditorWorkspaceSession(EditorWorkspaceAcceptedState accepted,
                            const FrozenEditorPaneRegistry& paneRegistry);
 
@@ -96,6 +103,7 @@ class EditorWorkspaceSession final {
     std::optional<PaneTabGesture> paneTabGesture_;
     std::optional<PreparedPaneTabReorder> preparedPaneTabReorder_;
     std::optional<PreparedPaneTabSplit> preparedPaneTabSplit_;
+    std::optional<PreparedPaneTabInsert> preparedPaneTabInsert_;
     std::uint64_t revision_ = 0;
     bool persistenceDirty_ = false;
 };
