@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <concepts>
 #include <memory>
 #include <string>
@@ -168,8 +169,8 @@ struct CompositionState {
     return std::move(nodes.AddNode(std::move(content))).Unwrap();
 }
 
-[[nodiscard]] auto MakeAcceptedState(bool includeInspector = true, bool showToolStation = false)
-    -> CompositionState {
+[[nodiscard]] auto MakeAcceptedState(bool includeInspector = true, bool showToolStation = false,
+                                     float viewportRatio = 0.68F) -> CompositionState {
     EditorWorkspaceNodeArena nodes;
     const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
     const auto hierarchy = PaneKey("scene.hierarchy");
@@ -184,7 +185,7 @@ struct CompositionState {
                                          .axis = EditorWorkspaceSplitAxis::LeftRight,
                                          .first = viewport,
                                          .second = paneGroup,
-                                         .ratio = 0.68F,
+                                         .ratio = viewportRatio,
                                      });
     return {
         .accepted =
@@ -249,6 +250,30 @@ struct CompositionState {
     EXPECT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
     EXPECT_EQ(resolved.Unwrap().size(), 1U);
     return RectCenter(resolved.Unwrap().front().hitRect);
+}
+
+[[nodiscard]] auto ForegroundDrawListContainsFilledRect(EditorWorkspaceLogicalRect rect,
+                                                        std::size_t firstVertex) -> bool {
+    const ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    if (drawList == nullptr || firstVertex > static_cast<std::size_t>(drawList->VtxBuffer.Size)) {
+        return false;
+    }
+    constexpr float kTolerance = 0.01F;
+    const auto matches = [&](const ImDrawVert& vertex, float x, float y) {
+        return std::fabs(vertex.pos.x - x) <= kTolerance &&
+               std::fabs(vertex.pos.y - y) <= kTolerance;
+    };
+    const std::size_t vertexCount = static_cast<std::size_t>(drawList->VtxBuffer.Size);
+    for (std::size_t index = firstVertex; index + 3U < vertexCount; ++index) {
+        const ImDrawVert* vertices = drawList->VtxBuffer.Data + index;
+        if (matches(vertices[0], rect.x, rect.y) &&
+            matches(vertices[1], rect.x + rect.width, rect.y) &&
+            matches(vertices[2], rect.x + rect.width, rect.y + rect.height) &&
+            matches(vertices[3], rect.x, rect.y + rect.height)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 [[nodiscard]] auto DrawComposition(EditorWorkspaceSession& session,
@@ -891,6 +916,56 @@ TEST(EditorWorkspaceComposition, MovingPastTabTargetSelectsTheCurrentDockTarget)
         .placement = SceneDockPlacement::Right,
     }};
     EXPECT_EQ(*rightFeedback->highlightedTarget, expectedRightTarget);
+}
+
+TEST(EditorWorkspaceComposition, DockPreviewDrawsThinLinesThroughTheSplitters) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+    auto state = MakeAcceptedState(true, false, 0.5F);
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
+            .Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    const auto groupRect = FindNodeRect(geometry, state.paneGroup);
+    const auto rightTarget =
+        DockTargetHitPoint(geometry, state.paneGroup, SceneDockPlacement::Right);
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.inspector"),
+                                   .sourcePaneGroup = state.paneGroup,
+                                   .pointer = {.x = groupRect.x + 90.0F, .y = groupRect.y + 10.0F},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = session.Revision()})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = rightTarget, .acceptedRevision = session.Revision()},
+                                 &geometry)
+                    .IsOk());
+    const auto* feedback = session.Feedback().PaneTabGesture();
+    ASSERT_NE(feedback, nullptr);
+    ASSERT_TRUE(feedback->preview.has_value());
+    ASSERT_EQ(feedback->preview->splitterRects.size(), 2U);
+
+    dgui::test::QueueMousePosition(rightTarget.x, rightTarget.y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("workspace thin dock preview splitter", 1100.0F, 760.0F);
+    const std::size_t firstVertex =
+        static_cast<std::size_t>(ImGui::GetForegroundDrawList()->VtxBuffer.Size);
+    auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    for (const auto& splitter : feedback->preview->splitterRects) {
+        const EditorWorkspaceLogicalRect centerLine{
+            .x = splitter.x + (splitter.width - 1.0F) * 0.5F,
+            .y = splitter.y,
+            .width = 1.0F,
+            .height = splitter.height,
+        };
+        EXPECT_FALSE(ForegroundDrawListContainsFilledRect(splitter, firstVertex));
+        EXPECT_TRUE(ForegroundDrawListContainsFilledRect(centerLine, firstVertex));
+    }
 }
 
 TEST(EditorWorkspaceComposition, EscapeCancelsPaneTabGestureWithoutPublishingMovement) {

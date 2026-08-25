@@ -130,9 +130,11 @@ struct EditorWorkspaceEqualPaneSplit {
 };
 
 struct EditorWorkspaceDockPreviewGeometry {
+    EditorWorkspaceLogicalRect affectedRect;
     EditorWorkspaceLogicalRect incomingRect;
     std::vector<EditorWorkspaceLogicalRect> neighborRects;
     std::vector<EditorWorkspaceLogicalRect> splitterRects;
+    std::optional<EditorWorkspaceSplitAxis> splitterAxis;
 };
 
 [[nodiscard]] auto
@@ -158,10 +160,12 @@ ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
     const EditorWorkspaceLayout& candidate, const EditorWorkspaceGeometry& candidateGeometry,
     EditorWorkspaceNodeId movingRoot) -> Result<EditorWorkspaceLogicalRect>;
 
-[[nodiscard]] auto ResolveWorkspaceEqualPaneSplit(
-    const EditorWorkspaceLayout& layout, const EditorWorkspaceGeometry& geometry,
-    const FrozenEditorPaneRegistry& paneRegistry, const EditorPaneStableKey& movingPane,
-    EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement)
+[[nodiscard]] auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
+                                                  const EditorWorkspaceGeometry& geometry,
+                                                  const FrozenEditorPaneRegistry& paneRegistry,
+                                                  const EditorPaneStableKey& movingPane,
+                                                  EditorWorkspaceNodeId targetGroup,
+                                                  SceneDockPlacement placement)
     -> Result<EditorWorkspaceEqualPaneSplit>;
 
 [[nodiscard]] auto ResolveWorkspaceDockPreviewGeometry(

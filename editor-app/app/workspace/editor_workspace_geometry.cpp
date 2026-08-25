@@ -1379,8 +1379,9 @@ namespace {
     return nullptr;
 }
 
-[[nodiscard]] auto TileRemainsOccupied(EditorWorkspaceNodeId tile, EditorWorkspaceNodeId sourceGroup,
-                                       bool sourceWillBeEmpty) -> bool {
+[[nodiscard]] auto TileRemainsOccupied(EditorWorkspaceNodeId tile,
+                                       EditorWorkspaceNodeId sourceGroup, bool sourceWillBeEmpty)
+    -> bool {
     return tile != sourceGroup || !sourceWillBeEmpty;
 }
 
@@ -1423,7 +1424,8 @@ struct WorkspaceParentSplit {
 }
 
 void CollectSameAxisTiles(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId node,
-                          EditorWorkspaceSplitAxis axis, std::vector<EditorWorkspaceNodeId>& tiles) {
+                          EditorWorkspaceSplitAxis axis,
+                          std::vector<EditorWorkspaceNodeId>& tiles) {
     auto resolved = ResolveNode(node, layout.nodes.Nodes());
     if (resolved.IsErr()) {
         return;
@@ -1438,7 +1440,8 @@ void CollectSameAxisTiles(const EditorWorkspaceLayout& layout, EditorWorkspaceNo
 }
 
 void CollectSameAxisSplits(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId node,
-                           EditorWorkspaceSplitAxis axis, std::vector<EditorWorkspaceNodeId>& splits) {
+                           EditorWorkspaceSplitAxis axis,
+                           std::vector<EditorWorkspaceNodeId>& splits) {
     auto resolved = ResolveNode(node, layout.nodes.Nodes());
     if (resolved.IsErr()) {
         return;
@@ -1458,8 +1461,7 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
                                     const EditorWorkspaceGeometry& geometry,
                                     const FrozenEditorPaneRegistry& paneRegistry,
                                     const EditorPaneStableKey& movingPane,
-                                    EditorWorkspaceNodeId targetGroup,
-                                    SceneDockPlacement placement)
+                                    EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement)
     -> Result<EditorWorkspaceEqualPaneSplit> {
     DUCT_TRY_ASSIGN(const auto axis, DockAxis(placement));
     DUCT_TRY_ASSIGN(const auto leafPlacement, DockLeafPlacement(placement));
@@ -1481,8 +1483,7 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
 
     DUCT_TRY_ASSIGN(auto pair, FindSameAxisTilePair(layout, targetGroup, axis));
     const bool insertsIntoExistingRun =
-        pair.has_value() &&
-        TileRemainsOccupied(pair->leading, sourceNode->id, sourceWillBeEmpty) &&
+        pair.has_value() && TileRemainsOccupied(pair->leading, sourceNode->id, sourceWillBeEmpty) &&
         TileRemainsOccupied(pair->trailing, sourceNode->id, sourceWillBeEmpty);
 
     EditorWorkspaceEqualPaneSplit plan{
@@ -1497,8 +1498,7 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
     const float movingCross = AxisCrossMinimum(movingContract, axis);
 
     if (!insertsIntoExistingRun) {
-        DUCT_TRY_ASSIGN(auto targetGeometry,
-                        ResolveNodeGeometry(geometry.tree.nodes, targetGroup));
+        DUCT_TRY_ASSIGN(auto targetGeometry, ResolveNodeGeometry(geometry.tree.nodes, targetGroup));
         DUCT_TRY_ASSIGN(auto targetContract, ResolveNodeSizeContract(geometry, targetGroup));
         const auto& targetRect = targetGeometry.get().rect;
         const float available = AxisLength(targetRect, axis) - geometry.splitterThickness;
@@ -1517,13 +1517,15 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
     plan.leadingTile = pair->leading;
     plan.trailingTile = pair->trailing;
     if (targetGroup == pair->leading) {
-        plan.runSlot = (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top)
-                           ? EditorWorkspaceSameAxisRunSlot::Leading
-                           : EditorWorkspaceSameAxisRunSlot::Middle;
+        plan.runSlot =
+            (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top)
+                ? EditorWorkspaceSameAxisRunSlot::Leading
+                : EditorWorkspaceSameAxisRunSlot::Middle;
     } else if (targetGroup == pair->trailing) {
-        plan.runSlot = (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top)
-                           ? EditorWorkspaceSameAxisRunSlot::Middle
-                           : EditorWorkspaceSameAxisRunSlot::Trailing;
+        plan.runSlot =
+            (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top)
+                ? EditorWorkspaceSameAxisRunSlot::Middle
+                : EditorWorkspaceSameAxisRunSlot::Trailing;
     } else {
         return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
             "Equal pane split run insertion must hit a tile of the aligned run");
@@ -1585,11 +1587,21 @@ auto ResolveWorkspaceDockPreviewGeometry(const EditorWorkspaceLayout& candidate,
     }
 
     EditorWorkspaceDockPreviewGeometry preview{
+        .affectedRect = incomingGeometry.get().rect,
         .incomingRect = incomingGeometry.get().rect,
     };
     if (!runAxis.has_value() || runRoot == incomingGroup) {
         return Result<EditorWorkspaceDockPreviewGeometry>::Ok(std::move(preview));
     }
+
+    DUCT_TRY_ASSIGN(auto affectedGeometry,
+                    ResolveNodeGeometry(candidateGeometry.tree.nodes, runRoot));
+    if (!RectHasPositiveSize(affectedGeometry.get().rect)) {
+        return InvalidGeometry<EditorWorkspaceDockPreviewGeometry>(
+            "Dock preview requires a finite positive affected rectangle");
+    }
+    preview.affectedRect = affectedGeometry.get().rect;
+    preview.splitterAxis = runAxis;
 
     std::vector<EditorWorkspaceNodeId> tiles;
     CollectSameAxisTiles(candidate, runRoot, *runAxis, tiles);

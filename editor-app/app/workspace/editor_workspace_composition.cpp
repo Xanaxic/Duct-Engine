@@ -557,22 +557,36 @@ struct ResolvedPaneTab {
     if (!IsFiniteNonEmptyRect(preview.incomingRect)) {
         return CompositionError<void>("Workspace dock preview incoming rectangle is invalid");
     }
+    if (!IsFiniteNonEmptyRect(preview.affectedRect)) {
+        return CompositionError<void>("Workspace dock preview affected rectangle is invalid");
+    }
     const auto incoming = ToDguiRect(preview.incomingRect);
     DUCT_TRY(context.foregroundCanvas.AddRectFilled(incoming.min, incoming.max, fill));
-    DUCT_TRY(context.foregroundCanvas.AddRect(incoming.min, incoming.max, accent, 0.0F, border));
     for (const auto& neighbor : preview.neighborRects) {
         if (!IsFiniteNonEmptyRect(neighbor)) {
             return CompositionError<void>("Workspace dock preview neighbor rectangle is invalid");
         }
-        const auto rect = ToDguiRect(neighbor);
-        DUCT_TRY(context.foregroundCanvas.AddRect(rect.min, rect.max, accent, 0.0F, border));
+    }
+    const auto affected = ToDguiRect(preview.affectedRect);
+    DUCT_TRY(context.foregroundCanvas.AddRect(affected.min, affected.max, accent, 0.0F, border));
+    if (!preview.splitterRects.empty() && !preview.splitterAxis.has_value()) {
+        return CompositionError<void>("Workspace dock preview splitter axis is missing");
     }
     for (const auto& splitter : preview.splitterRects) {
         if (!IsFiniteNonEmptyRect(splitter)) {
             return CompositionError<void>("Workspace dock preview splitter rectangle is invalid");
         }
-        const auto rect = ToDguiRect(splitter);
-        DUCT_TRY(context.foregroundCanvas.AddRectFilled(rect.min, rect.max, accent));
+        auto line = ToDguiRect(splitter);
+        if (*preview.splitterAxis == EditorWorkspaceSplitAxis::LeftRight) {
+            const float center = (line.min.x + line.max.x) * 0.5F;
+            line.min.x = center - border * 0.5F;
+            line.max.x = center + border * 0.5F;
+        } else {
+            const float center = (line.min.y + line.max.y) * 0.5F;
+            line.min.y = center - border * 0.5F;
+            line.max.y = center + border * 0.5F;
+        }
+        DUCT_TRY(context.foregroundCanvas.AddRectFilled(line.min, line.max, accent));
     }
     return Result<void>::Ok();
 }
