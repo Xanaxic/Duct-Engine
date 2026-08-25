@@ -6,6 +6,7 @@
 #include "engine/ui/imgui_backend/imgui_context.h"
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 #include "engine/ui/imgui_backend/imgui_viewport_backend.h"
+#include "engine/ui/imgui_backend/imgui_viewport_pointer_state_internal.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <imgui.h>
@@ -31,6 +32,7 @@ using duct::imgui_backend::ImGuiPlatformViewportKind;
 using duct::imgui_backend::ImGuiViewportBackend;
 using duct::imgui_backend::MultiViewportBudgetDesc;
 using duct::imgui_backend::MultiViewportPolicy;
+using duct::imgui_backend::detail::ImGuiViewportPointerStateAccess;
 using duct::platform::Platform;
 using duct::platform::PlatformInitDesc;
 using duct::platform::PointerRoutingPolicy;
@@ -113,6 +115,17 @@ void ConfigureAuxiliaryViewport(ImGuiViewport& viewport, ImGuiID id) {
     viewport.Pos = ImVec2(80.0F, 90.0F);
     viewport.Size = ImVec2(400.0F, 260.0F);
     viewport.ParentViewportId = ImGui::GetMainViewport()->ID;
+}
+
+void PrepareMouseSnapshotFrame(ImGuiIO& io) {
+    io.DisplaySize = ImVec2(640.0F, 480.0F);
+    io.DeltaTime = 1.0F / 60.0F;
+    io.ConfigInputTrickleEventQueue = false;
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
 }
 
 } // namespace
@@ -1098,6 +1111,67 @@ TEST(ImGuiViewportBackend, AuxiliaryEventsSetOnlyTheirOwningViewportRequests) {
     EXPECT_TRUE(harness.viewports.ProcessEvent(closed).IsErr());
 
     platformIo.Renderer_DestroyWindow(&auxiliary);
+    platformIo.Platform_DestroyWindow(&auxiliary);
+}
+
+TEST(ImGuiViewportBackend, SampledPrimaryPointerPositionAndWindowSelectPrimaryViewport) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    ImGuiIO& io = ImGui::GetIO();
+    PrepareMouseSnapshotFrame(io);
+    constexpr duct::platform::DesktopLogicalPosition kPosition{.x = 321.0F, .y = 654.0F};
+    ASSERT_TRUE(
+        ImGuiViewportPointerStateAccess::ApplySampledPointerState(
+            harness.viewports, harness.input, *harness.window, kPosition, harness.window->Id())
+            .IsOk());
+    ImGui::NewFrame();
+    EXPECT_EQ(io.MousePos.x, kPosition.x);
+    EXPECT_EQ(io.MousePos.y, kPosition.y);
+    EXPECT_EQ(io.MouseHoveredViewport, ImGui::GetMainViewport()->ID);
+    ImGui::EndFrame();
+}
+
+TEST(ImGuiViewportBackend, SampledAuxiliaryPointerPositionAndWindowSelectAuxiliaryViewport) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0xEA01U);
+    platformIo.Platform_CreateWindow(&auxiliary);
+    ASSERT_NE(auxiliary.PlatformHandle, nullptr);
+    const auto* auxiliaryWindow = static_cast<const Window*>(auxiliary.PlatformHandle);
+
+    ImGuiIO& io = ImGui::GetIO();
+    PrepareMouseSnapshotFrame(io);
+    constexpr duct::platform::DesktopLogicalPosition kPosition{.x = -77.0F, .y = 1088.0F};
+    ASSERT_TRUE(
+        ImGuiViewportPointerStateAccess::ApplySampledPointerState(
+            harness.viewports, harness.input, *harness.window, kPosition, auxiliaryWindow->Id())
+            .IsOk());
+    ImGui::NewFrame();
+    EXPECT_EQ(io.MousePos.x, kPosition.x);
+    EXPECT_EQ(io.MousePos.y, kPosition.y);
+    EXPECT_EQ(io.MouseHoveredViewport, auxiliary.ID);
+    ImGui::EndFrame();
+
     platformIo.Platform_DestroyWindow(&auxiliary);
 }
 

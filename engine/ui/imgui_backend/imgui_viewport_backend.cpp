@@ -2,6 +2,7 @@
 
 #include "imgui_backend_fault_injection_internal.h"
 #include "imgui_viewport_owner_internal.h"
+#include "imgui_viewport_pointer_state_internal.h"
 
 #include <utility>
 
@@ -83,6 +84,13 @@ auto ImGuiViewportBackend::ProcessEvent(const platform::Event& event) -> Result<
 auto ImGuiViewportBackend::UpdatePointerState(ImGuiPlatformInput& input,
                                               platform::Window& primaryWindow) -> Result<void> {
     return owner_->UpdatePointerState(input, primaryWindow);
+}
+
+auto detail::ImGuiViewportPointerStateAccess::ApplySampledPointerState(
+    ImGuiViewportBackend& backend, ImGuiPlatformInput& input, platform::Window& primaryWindow,
+    platform::DesktopLogicalPosition position, std::optional<platform::WindowId> hoveredWindow)
+    -> Result<void> {
+    return backend.owner_->ApplySampledPointerState(input, primaryWindow, position, hoveredWindow);
 }
 
 auto ImGuiViewportBackend::UpdateImeState(platform::Window& primaryWindow) -> Result<void> {

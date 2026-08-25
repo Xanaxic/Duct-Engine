@@ -1,9 +1,11 @@
 #pragma once
 
+#include "engine/platform/display.h"
 #include "imgui_viewport_backend.h"
 #include "imgui_viewport_callbacks_internal.h"
 
 #include <memory>
+#include <optional>
 
 namespace duct::imgui_backend {
 
@@ -42,6 +44,11 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
                                           platform::Window& primaryWindow) -> Result<void>;
+    [[nodiscard]] auto ApplySampledPointerState(ImGuiPlatformInput& input,
+                                                platform::Window& primaryWindow,
+                                                platform::DesktopLogicalPosition position,
+                                                std::optional<platform::WindowId> hoveredWindow)
+        -> Result<void>;
     [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
     [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
 

@@ -115,6 +115,10 @@ Required 路径在 queued event 处理完成后、`ImGui::NewFrame()` 前重新�
 Win32 hit-test 忽略 `NoInputs` dragged viewport，保证 restore 后和跨窗口拖拽期间 docking target 仍由鼠标
 实际下方 viewport 决定。一个 ImGui context 的 mixed-DPI 字体锐度仍是未来 UI owner 的产品策略；当前
 contract 保证坐标、framebuffer scale、candidate rect 和 target extent 事实真实，不冒充视觉 polish。
+生产路径先从 Platform 获取 position 与 hovered `WindowId` snapshot，再调用同一个 private/internal
+pointer-state apply seam；该 seam 不扩大 public `ImGuiViewportBackend` API。primary 与已注册 auxiliary
+window 的固定 position/`WindowId` 映射由确定性测试直接断言 `io.MousePos` 与
+`MouseHoveredViewport`，另保留真实 OS/window snapshot smoke 覆盖 captured auxiliary event。
 
 默认 UI texture budget 是固定值；超限返回显式错误，禁止隐式扩容、每帧 reset descriptor 或
 固定 texture ceiling 由初始化描述显式提供；backend 不会静默扩容，也不拥有任何视觉 quality/effect tier。

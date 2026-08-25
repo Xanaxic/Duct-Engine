@@ -1597,15 +1597,21 @@ auto ImGuiViewportOwner::UpdatePointerState(ImGuiPlatformInput& input,
     if (position.IsErr()) {
         return Result<void>::Err(std::move(position).TakeError());
     }
-    ImGui::GetIO().AddMousePosEvent(position.Unwrap().x, position.Unwrap().y);
-
     auto hovered = impl_->platform->GetPointerFocusWindowId();
     if (hovered.IsErr()) {
         return Result<void>::Err(std::move(hovered).TakeError());
     }
+    return ApplySampledPointerState(input, primaryWindow, position.Unwrap(), hovered.Unwrap());
+}
+
+auto ImGuiViewportOwner::ApplySampledPointerState(ImGuiPlatformInput& input,
+                                                  platform::Window& primaryWindow,
+                                                  platform::DesktopLogicalPosition position,
+                                                  std::optional<platform::WindowId> hoveredWindow)
+    -> Result<void> {
+    ImGui::GetIO().AddMousePosEvent(position.x, position.y);
     platform::Window* cursorWindow = &primaryWindow;
     ImGuiID hoveredViewportId = 0;
-    const auto hoveredWindow = hovered.Unwrap();
     if (hoveredWindow.has_value()) {
         auto* record = impl_->FindRecord(*hoveredWindow);
         if (record != nullptr && record->WindowRef() != nullptr) {
