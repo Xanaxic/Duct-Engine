@@ -55,7 +55,7 @@ struct ResolvedSearchStyle {
 };
 
 [[nodiscard]] auto Scale(const DuctSearchFieldDesc& desc, float value) noexcept -> float {
-    return value * desc.scale;
+    return value * desc.scale.Value();
 }
 
 [[nodiscard]] auto RecipeFor(DuctSearchFieldKind kind) noexcept -> SearchRecipe {
@@ -120,7 +120,8 @@ struct ResolvedSearchStyle {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctSearchField requires a placeholder",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctSearchField requires a positive finite scale",
                                  ErrorSubsystem::Editor);
@@ -144,35 +145,24 @@ struct ResolvedSearchStyle {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context, const DuctSearchFieldDesc& desc)
     -> Result<ResolvedSearchStyle> {
     DUCT_TRY(detail::ValidateContext(context, "DuctSearchField"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<ResolvedSearchStyle>::Err(ErrorCode::InvalidData,
-                                                "DuctSearchField requires an active theme",
-                                                ErrorSubsystem::Editor);
-    }
     const SearchRecipe recipe = RecipeFor(desc.kind);
     DUCT_TRY(detail::ValidateIconRole(context, recipe.icon, "DuctSearchField"));
-    DUCT_TRY_ASSIGN(auto font, ui_theme::TryFont(*context.Ui()->theme, desc.font));
-    DUCT_TRY_ASSIGN(auto inset,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceInset));
-    DUCT_TRY_ASSIGN(auto search,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceSearch));
-    DUCT_TRY_ASSIGN(auto border, ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Border));
-    DUCT_TRY_ASSIGN(auto text,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto muted,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::TextDisabled));
-    DUCT_TRY_ASSIGN(auto accent, ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
-    DUCT_TRY_ASSIGN(auto overlay,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::OverlayTransparent));
+    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(desc.font));
+    DUCT_TRY_ASSIGN(auto inset, ResolveColor(context, ui_theme::UiColorRole::SurfaceInset));
+    DUCT_TRY_ASSIGN(auto search, ResolveColor(context, ui_theme::UiColorRole::SurfaceSearch));
+    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto muted, ResolveColor(context, ui_theme::UiColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto overlay, ResolveColor(context, ui_theme::UiColorRole::OverlayTransparent));
     return Result<ResolvedSearchStyle>::Ok({
         .font = font,
         .inset = inset,
@@ -193,7 +183,7 @@ struct ResolvedSearchStyle {
     DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, rounding));
     const auto stroke =
         recipe.filledChrome ? style.border : dgui::WithAlpha(style.border, kBorderAlpha);
-    return canvas.AddRect(desc.rect.min, desc.rect.max, stroke, rounding, desc.scale);
+    return canvas.AddRect(desc.rect.min, desc.rect.max, stroke, rounding, desc.scale.Value());
 }
 
 [[nodiscard]] auto IconRect(const DuctSearchFieldDesc& desc, const SearchRecipe& recipe) noexcept
@@ -255,9 +245,11 @@ struct ResolvedSearchStyle {
 
 [[nodiscard]] auto DrawFocusLine(dgui::DguiCanvas& canvas, const DuctSearchFieldDesc& desc,
                                  dgui::DguiColor accent) -> Result<void> {
-    const float y = std::floor((desc.rect.max.y - Scale(desc, 2.0F)) / desc.scale) * desc.scale;
+    const float y =
+        std::floor((desc.rect.max.y - Scale(desc, 2.0F)) / desc.scale.Value()) * desc.scale.Value();
     return canvas.AddLine({.x = desc.rect.min.x + Scale(desc, 3.0F), .y = y},
-                          {.x = desc.rect.max.x - Scale(desc, 3.0F), .y = y}, accent, desc.scale);
+                          {.x = desc.rect.max.x - Scale(desc, 3.0F), .y = y}, accent,
+                          desc.scale.Value());
 }
 
 } // namespace

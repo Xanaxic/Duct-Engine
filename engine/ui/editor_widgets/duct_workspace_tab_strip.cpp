@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_workspace_tab_strip.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_tab.h"
@@ -30,7 +31,7 @@ namespace {
 }
 
 [[nodiscard]] auto Scale(float value, const DuctWorkspaceTabStripDesc& desc) noexcept -> float {
-    return value * desc.scale;
+    return value * desc.scale.Value();
 }
 
 [[nodiscard]] auto FindTabIndex(std::span<const DuctWorkspaceTabItemDesc> tabs,
@@ -68,8 +69,9 @@ namespace {
 
 [[nodiscard]] auto ValidateDesc(const DuctWorkspaceTabStripDesc& desc) -> Result<void> {
     if (!desc.id.IsValid() || !dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F ||
-        desc.rect.Height() < 0.0F || !std::isfinite(desc.scale) || desc.scale <= 0.0F ||
-        desc.scale > 8.0F || !IsFinite(desc.input.pointerPosition)) {
+        desc.rect.Height() < 0.0F || !std::isfinite(desc.scale.Value()) ||
+        desc.scale.Value() <= 0.0F || desc.scale.Value() > 8.0F ||
+        !IsFinite(desc.input.pointerPosition)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Duct workspace tab strip requires valid identity and geometry",
                                  ErrorSubsystem::Editor);
@@ -113,9 +115,9 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto Color(const dgui::DguiContext& context, ui_theme::UiColorRole role) noexcept
-    -> dgui::DguiColor {
-    return dgui::PackColor(context.Ui()->theme->Current()->colors[static_cast<std::size_t>(role)]);
+[[nodiscard]] auto Color(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto ContextPopupId(const DuctWorkspaceTabStripDesc& desc) -> std::string {
@@ -238,8 +240,8 @@ auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
     const float thickness = Scale(desc.metrics.insertionLineThickness, desc);
     layout.insertionIndex = insertion;
     layout.insertionLineRect = dgui::DguiRect{
-        .min = {.x = lineX - thickness * 0.5F, .y = dropRect.min.y + 2.0F * desc.scale},
-        .max = {.x = lineX + thickness * 0.5F, .y = dropRect.max.y - 2.0F * desc.scale},
+        .min = {.x = lineX - thickness * 0.5F, .y = dropRect.min.y + 2.0F * desc.scale.Value()},
+        .max = {.x = lineX + thickness * 0.5F, .y = dropRect.max.y - 2.0F * desc.scale.Value()},
     };
     return Result<DuctWorkspaceTabStripLayout>::Ok(std::move(layout));
 }
@@ -264,9 +266,7 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
                            const DuctWorkspaceTabStripDesc& desc)
     -> Result<DuctWorkspaceTabStripResult> {
     auto validContext = detail::ValidateContext(context, "DuctWorkspaceTabStrip");
-    if (validContext.IsErr() || context.Ui()->theme == nullptr ||
-        context.Ui()->theme->Current() == nullptr ||
-        canvas.Layer() != dgui::DguiCanvasLayer::Window ||
+    if (validContext.IsErr() || canvas.Layer() != dgui::DguiCanvasLayer::Window ||
         canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<DuctWorkspaceTabStripResult>::Err(
             ErrorCode::InvalidState,
@@ -278,8 +278,7 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
         return Result<DuctWorkspaceTabStripResult>::Err(std::move(layoutResult).TakeError());
     }
     DuctWorkspaceTabStripResult result{.layout = std::move(layoutResult).Unwrap()};
-    const auto& tokens = *context.Ui()->theme->Current();
-    const auto& font = tokens.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Ui)];
+    DUCT_TRY_ASSIGN(const auto font, context.ResolveFont(ui_theme::UiFontRole::Ui));
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
         return Result<DuctWorkspaceTabStripResult>::Err(
             ErrorCode::InvalidData, "Duct workspace tab strip requires the UI font",
@@ -289,8 +288,9 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
         return Result<DuctWorkspaceTabStripResult>::Ok(std::move(result));
     }
 
-    auto stripFill = canvas.AddRectFilled(result.layout.stripRect.min, result.layout.stripRect.max,
-                                          Color(context, ui_theme::UiColorRole::SurfaceChrome));
+    DUCT_TRY_ASSIGN(const auto stripColor, Color(context, ui_theme::UiColorRole::SurfaceChrome));
+    auto stripFill =
+        canvas.AddRectFilled(result.layout.stripRect.min, result.layout.stripRect.max, stripColor);
     if (stripFill.IsErr()) {
         return Result<DuctWorkspaceTabStripResult>::Err(std::move(stripFill).TakeError());
     }
@@ -323,8 +323,9 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
             return Result<DuctWorkspaceTabStripResult>::Err(std::move(drawn).TakeError());
         }
         if (ghost) {
-            auto outline = canvas.AddRect(itemLayout.rect.min, itemLayout.rect.max,
-                                          Color(context, ui_theme::UiColorRole::Divider));
+            DUCT_TRY_ASSIGN(const auto outlineColor,
+                            Color(context, ui_theme::UiColorRole::Divider));
+            auto outline = canvas.AddRect(itemLayout.rect.min, itemLayout.rect.max, outlineColor);
             if (outline.IsErr()) {
                 return Result<DuctWorkspaceTabStripResult>::Err(std::move(outline).TakeError());
             }
@@ -352,11 +353,11 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
                 std::move(overflowInteraction).TakeError());
         }
         const auto& rect = *result.layout.overflowButtonRect;
-        auto fill =
-            canvas.AddRectFilled(rect.min, rect.max,
-                                 Color(context, overflowInteraction.Unwrap().hovered
-                                                    ? ui_theme::UiColorRole::SurfaceRaisedHover
-                                                    : ui_theme::UiColorRole::SurfaceChrome));
+        DUCT_TRY_ASSIGN(const auto overflowColor,
+                        Color(context, overflowInteraction.Unwrap().hovered
+                                           ? ui_theme::UiColorRole::SurfaceRaisedHover
+                                           : ui_theme::UiColorRole::SurfaceChrome));
+        auto fill = canvas.AddRectFilled(rect.min, rect.max, overflowColor);
         auto textSize = canvas.MeasureText(font, "...");
         if (fill.IsErr()) {
             return Result<DuctWorkspaceTabStripResult>::Err(std::move(fill).TakeError());
@@ -364,10 +365,11 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
         if (textSize.IsErr()) {
             return Result<DuctWorkspaceTabStripResult>::Err(std::move(textSize).TakeError());
         }
+        DUCT_TRY_ASSIGN(const auto textColor, Color(context, ui_theme::UiColorRole::TextSecondary));
         auto text = canvas.AddText(font,
                                    {.x = rect.min.x + (rect.Width() - textSize.Unwrap().x) * 0.5F,
                                     .y = rect.min.y + (rect.Height() - font.sizePx) * 0.5F},
-                                   Color(context, ui_theme::UiColorRole::TextSecondary), "...");
+                                   textColor, "...");
         if (text.IsErr()) {
             return Result<DuctWorkspaceTabStripResult>::Err(std::move(text).TakeError());
         }
@@ -375,9 +377,9 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
     }
 
     if (result.layout.insertionLineRect.has_value()) {
+        DUCT_TRY_ASSIGN(const auto lineColor, Color(context, ui_theme::UiColorRole::Accent));
         auto line = canvas.AddRectFilled(result.layout.insertionLineRect->min,
-                                         result.layout.insertionLineRect->max,
-                                         Color(context, ui_theme::UiColorRole::Accent));
+                                         result.layout.insertionLineRect->max, lineColor);
         if (line.IsErr()) {
             return Result<DuctWorkspaceTabStripResult>::Err(std::move(line).TakeError());
         }

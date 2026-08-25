@@ -81,7 +81,7 @@ constexpr float kScrollbarGutterWidth = 11.0F;
 }
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.scale;
+    return value * context.scale.Value();
 }
 
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
@@ -161,7 +161,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float logicalThickness = 1.0F)
     -> Result<void> {
-    const float snappedY = std::floor(y / context.scale) * context.scale;
+    const float snappedY = std::floor(y / context.scale.Value()) * context.scale.Value();
     return context.canvas.AddLine({.x = x0, .y = snappedY}, {.x = x1, .y = snappedY}, color,
                                   Scaled(context, logicalThickness));
 }
@@ -169,7 +169,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
 [[nodiscard]] auto VerticalLine(DrawContext& context, float x, float y0, float y1,
                                 dgui::DguiColor color, float logicalThickness = 1.0F)
     -> Result<void> {
-    const float snappedX = std::floor(x / context.scale) * context.scale;
+    const float snappedX = std::floor(x / context.scale.Value()) * context.scale.Value();
     return context.canvas.AddLine({.x = snappedX, .y = y0}, {.x = snappedX, .y = y1}, color,
                                   Scaled(context, logicalThickness));
 }
@@ -1107,6 +1107,7 @@ auto ValidateEditorInspectorModel(const EditorInspectorModel& model) -> Result<v
 auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                          const EditorInspectorDesc& desc) -> Result<EditorInspectorResult> {
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
+    const float scale = layoutScale.Value();
     auto modelValid = ValidateEditorInspectorModel(desc.model);
     if (modelValid.IsErr()) {
         return Result<EditorInspectorResult>::Err(std::move(modelValid).TakeError());
@@ -1118,7 +1119,7 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
             "Editor Inspector requires finite geometry, scale, and valid font bindings",
             ErrorSubsystem::Editor);
     }
-    if (desc.rect.Width() <= 48.0F * layoutScale || desc.rect.Height() <= 59.0F * layoutScale) {
+    if (desc.rect.Width() <= 48.0F * scale || desc.rect.Height() <= 59.0F * scale) {
         return Result<EditorInspectorResult>::Ok({});
     }
 
@@ -1163,7 +1164,8 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
         expanded.push_back(section.expanded);
         logicalContentHeight += SectionAdvance(section);
     }
-    float maxScroll = std::max(0.0F, logicalContentHeight - viewport.height / context.scale);
+    float maxScroll =
+        std::max(0.0F, logicalContentHeight - viewport.height / context.scale.Value());
     float scrollOffset = std::clamp(desc.model.scrollOffset, 0.0F, maxScroll);
     if (desc.interactionEnabled && maxScroll > 0.0F &&
         Contains(viewport, desc.input.pointerPosition)) {
@@ -1253,7 +1255,7 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
             }
         }
     }
-    maxScroll = std::max(0.0F, logicalContentHeight - viewport.height / context.scale);
+    maxScroll = std::max(0.0F, logicalContentHeight - viewport.height / context.scale.Value());
     scrollOffset = std::clamp(scrollOffset, 0.0F, maxScroll);
     if (maxScroll > 0.0F) {
         auto scrollbar = editor_widgets::DuctScrollbar(
@@ -1271,7 +1273,7 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
         if (scrollbar.IsErr()) {
             return Result<EditorInspectorResult>::Err(std::move(scrollbar).TakeError());
         }
-        scrollOffset = scrollbar.Unwrap().offset / context.scale;
+        scrollOffset = scrollbar.Unwrap().offset / context.scale.Value();
     } else {
         scrollOffset = 0.0F;
     }

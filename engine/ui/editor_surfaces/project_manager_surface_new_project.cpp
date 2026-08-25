@@ -38,8 +38,8 @@ namespace duct::editor::detail {
                      TextSize(context.fonts.small, include).x + Scaled(context, 21.0F));
     }
     auto layoutResult = ResolveProjectManagerNewProjectModalLayout(
-        canvasSize.x / context.uiScale, canvasSize.y / context.uiScale,
-        preferredRightColumnWidth / context.uiScale);
+        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value(),
+        preferredRightColumnWidth / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }

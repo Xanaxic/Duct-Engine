@@ -65,6 +65,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   scope 与键盘查询由 `dgui_controls` 提供，并返回 `Result` / typed result，不允许裸
   `void`/`bool` native-style escape。上层不得手动 Push/Pop、Begin/End 或读取 native
   last-item 状态。
+- `DguiContext` 的 public semantic seam 只提供颜色、字体、metric 和 icon-role 校验；完整
+  `UiDrawContext` 只能由 `engine/ui/dgui/internal/` 的 DGUI access seam 读取。产品、surface、
+  widget 和 public facade 不取得 raw theme/icon/texture-policy 资源，也不存在 public `Ui()`
+  逃生口。`BuildDguiContext()` 在 context/frame 激活前验证完整 `UiScaleEnvironment`，失败时
+  显式返回带 DGUI context/frame 语义的错误，并留下 no active frame。
 - `DguiContext::LayoutScale()` 是活动 frame 内把 `UiScaleEnvironment` 投影为 `UiLayoutScale` 的唯一
   DGUI seam。surface 和 widget 只能向下传递这个 typed value，不得重新读取 settings、查询平台 DPI、
   保存第二份比例或在描述对象里补 `1.0F`。不依赖活动 frame 的纯布局/codec 入口必须由产品 owner

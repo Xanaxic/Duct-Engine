@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_workspace_host_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -14,16 +15,16 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto Color(const dgui::DguiContext& context, ui_theme::UiColorRole role) noexcept
-    -> dgui::DguiColor {
-    return dgui::PackColor(context.Ui()->theme->Current()->colors[static_cast<std::size_t>(role)]);
+[[nodiscard]] auto Color(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 } // namespace
 
 auto BuildEditorWorkspaceHostSurfaceLayout(const EditorWorkspaceHostSurfaceDesc& desc)
     -> Result<EditorWorkspaceHostSurfaceLayout> {
-    const float stripHeight = desc.tabStrip.metrics.height * desc.tabStrip.scale;
+    const float stripHeight = desc.tabStrip.metrics.height * desc.tabStrip.scale.Value();
     if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.rect) ||
         !std::isfinite(stripHeight) || stripHeight <= 0.0F || stripHeight >= desc.rect.Height()) {
         return Result<EditorWorkspaceHostSurfaceLayout>::Err(
@@ -63,9 +64,7 @@ auto BuildEditorWorkspaceHostSurfaceLayout(const EditorWorkspaceHostSurfaceDesc&
 auto DrawEditorWorkspaceHostSurface(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                     const EditorWorkspaceHostSurfaceDesc& desc)
     -> Result<EditorWorkspaceHostSurfaceResult> {
-    if (!context.IsActive() || context.Ui() == nullptr || context.Ui()->theme == nullptr ||
-        context.Ui()->theme->Current() == nullptr ||
-        canvas.Layer() != dgui::DguiCanvasLayer::Window ||
+    if (!context.IsActive() || canvas.Layer() != dgui::DguiCanvasLayer::Window ||
         canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<EditorWorkspaceHostSurfaceResult>::Err(
             ErrorCode::InvalidState,
@@ -77,8 +76,9 @@ auto DrawEditorWorkspaceHostSurface(const dgui::DguiContext& context, dgui::Dgui
         return Result<EditorWorkspaceHostSurfaceResult>::Err(std::move(layoutResult).TakeError());
     }
     EditorWorkspaceHostSurfaceResult result{.layout = layoutResult.Unwrap()};
+    DUCT_TRY_ASSIGN(const auto fillColor, Color(context, ui_theme::UiColorRole::SurfaceCanvas));
     auto fill = canvas.AddRectFilled(result.layout.contentRect.min, result.layout.contentRect.max,
-                                     Color(context, ui_theme::UiColorRole::SurfaceCanvas));
+                                     fillColor);
     if (fill.IsErr()) {
         return Result<EditorWorkspaceHostSurfaceResult>::Err(std::move(fill).TakeError());
     }

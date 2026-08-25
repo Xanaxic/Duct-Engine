@@ -20,7 +20,7 @@ namespace duct::editor_widgets {
 namespace {
 
 [[nodiscard]] auto Scale(float value, const DuctToolRailDesc& desc) noexcept -> float {
-    return value * desc.scale;
+    return value * desc.scale.Value();
 }
 
 [[nodiscard]] auto Intersects(const dgui::DguiRect& first, const dgui::DguiRect& second) noexcept
@@ -164,8 +164,9 @@ auto BuildDuctToolRailLayout(const DuctToolRailDesc& desc) -> Result<DuctToolRai
             ErrorCode::InvalidData, "DuctToolRail requires a stable ID", ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
-        !std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F ||
-        !std::isfinite(desc.scrollOffset) || desc.scrollOffset < 0.0F) {
+        !std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F || !std::isfinite(desc.scrollOffset) ||
+        desc.scrollOffset < 0.0F) {
         return Result<DuctToolRailLayout>::Err(
             ErrorCode::InvalidData,
             "DuctToolRail requires finite non-reversed geometry, scale in (0,8], and scroll",
@@ -507,22 +508,20 @@ auto DuctToolRail(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
         if (interaction.IsErr()) {
             return Result<DuctToolRailResult>::Err(std::move(interaction).TakeError());
         }
-        const auto state = dgui::ResolveDguiButtonInteractionState(
-            interaction.Unwrap(), !desc.interactionEnabled, false);
+        const auto state = dgui::ResolveDguiButtonInteractionState(interaction.Unwrap(),
+                                                                   !desc.interactionEnabled, false);
         if (state == dgui::DguiButtonInteractionState::Pressed) {
-            auto pressedFill =
-                canvas.AddRectFilled(button.min, button.max,
-                                     PackedSurface(context, dgui::DguiSurfaceRole::Inset),
-                                     Scale(desc.metrics.auxiliaryPressedRounding, desc));
+            auto pressedFill = canvas.AddRectFilled(
+                button.min, button.max, PackedSurface(context, dgui::DguiSurfaceRole::Inset),
+                Scale(desc.metrics.auxiliaryPressedRounding, desc));
             if (pressedFill.IsErr()) {
                 return Result<DuctToolRailResult>::Err(std::move(pressedFill).TakeError());
             }
             const dgui::DguiColor pressedBorderColor =
                 dgui::WithAlpha(PackedStroke(context, dgui::DguiStrokeRole::Subtle), 96);
-            auto pressedBorder =
-                canvas.AddRect(button.min, button.max, pressedBorderColor,
-                               Scale(desc.metrics.auxiliaryPressedRounding, desc),
-                               Scale(1.0F, desc));
+            auto pressedBorder = canvas.AddRect(button.min, button.max, pressedBorderColor,
+                                                Scale(desc.metrics.auxiliaryPressedRounding, desc),
+                                                Scale(1.0F, desc));
             if (pressedBorder.IsErr()) {
                 return Result<DuctToolRailResult>::Err(std::move(pressedBorder).TakeError());
             }

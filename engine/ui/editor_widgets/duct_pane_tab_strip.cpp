@@ -35,7 +35,8 @@ struct MeasuredPaneTab {
                                  "DuctPaneTabStrip requires at least one Pane tab",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctPaneTabStrip requires a positive finite scale",
                                  ErrorSubsystem::Editor);
@@ -72,10 +73,9 @@ struct MeasuredPaneTab {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto Contains(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept -> bool {
@@ -94,10 +94,10 @@ void ResolveDragLayout(DuctPaneTabStripLayout& layout, const DuctPaneTabStripDes
     constexpr float kGhostOffsetX = 6.0F;
     constexpr float kGhostOffsetY = 4.0F;
     layout.ghostRect = dgui::DguiRect{
-        .min = {.x = drag.pointer.x + kGhostOffsetX * desc.scale,
-                .y = drag.pointer.y + kGhostOffsetY * desc.scale},
-        .max = {.x = drag.pointer.x + kGhostOffsetX * desc.scale + sourceRect.Width(),
-                .y = drag.pointer.y + kGhostOffsetY * desc.scale + sourceRect.Height()},
+        .min = {.x = drag.pointer.x + kGhostOffsetX * desc.scale.Value(),
+                .y = drag.pointer.y + kGhostOffsetY * desc.scale.Value()},
+        .max = {.x = drag.pointer.x + kGhostOffsetX * desc.scale.Value() + sourceRect.Width(),
+                .y = drag.pointer.y + kGhostOffsetY * desc.scale.Value() + sourceRect.Height()},
     };
     if (!Contains(layout.stripRect, drag.pointer)) {
         return;
@@ -123,10 +123,12 @@ void ResolveDragLayout(DuctPaneTabStripLayout& layout, const DuctPaneTabStripDes
     if (insertion == drag.sourceIndex) {
         return;
     }
-    const float thickness = 2.0F * desc.scale;
+    const float thickness = 2.0F * desc.scale.Value();
     layout.insertionLineRect = dgui::DguiRect{
-        .min = {.x = lineX - thickness * 0.5F, .y = layout.stripRect.min.y + 2.0F * desc.scale},
-        .max = {.x = lineX + thickness * 0.5F, .y = layout.stripRect.max.y - 2.0F * desc.scale},
+        .min = {.x = lineX - thickness * 0.5F,
+                .y = layout.stripRect.min.y + 2.0F * desc.scale.Value()},
+        .max = {.x = lineX + thickness * 0.5F,
+                .y = layout.stripRect.max.y - 2.0F * desc.scale.Value()},
     };
 }
 
@@ -137,18 +139,13 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
     -> Result<DuctPaneTabStripResult> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY(detail::ValidateContext(context, "DuctPaneTabStrip"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<DuctPaneTabStripResult>::Err(ErrorCode::InvalidData,
-                                                   "DuctPaneTabStrip requires an active theme",
-                                                   ErrorSubsystem::Editor);
-    }
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<DuctPaneTabStripResult>::Err(
             ErrorCode::InvalidData, "DuctPaneTabStrip requires a canvas from the active DGUI frame",
             ErrorSubsystem::Editor);
     }
 
-    DUCT_TRY_ASSIGN(const auto style, ResolveDuctPaneTabStyle(*context.Ui()->theme->Current()));
+    DUCT_TRY_ASSIGN(const auto style, ResolveDuctPaneTabStyle(context));
     if (desc.availableRect.Height() <= style.tabHeight) {
         return Result<DuctPaneTabStripResult>::Err(
             ErrorCode::InvalidData,
@@ -198,7 +195,7 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
         }
     }
 
-    DUCT_TRY_ASSIGN(auto backdrop, ResolveColor(*context.Ui()->theme, style.backdropRole));
+    DUCT_TRY_ASSIGN(auto backdrop, ResolveColor(context, style.backdropRole));
 
     DuctPaneTabStripResult result{.layout = {.stripRect = stripRect}};
     result.layout.tabs.reserve(desc.tabs.size());
@@ -271,8 +268,7 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
 
     ResolveDragLayout(result.layout, desc);
     if (result.layout.insertionLineRect.has_value()) {
-        DUCT_TRY_ASSIGN(auto accent,
-                        ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
+        DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
         DUCT_TRY(canvas.AddRectFilled(result.layout.insertionLineRect->min,
                                       result.layout.insertionLineRect->max, accent));
     }

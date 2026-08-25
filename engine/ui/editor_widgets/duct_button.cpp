@@ -79,7 +79,7 @@ struct ChromeColors {
 };
 
 [[nodiscard]] auto Scale(const DuctButtonDesc& desc, float value) noexcept -> float {
-    return value * desc.scale;
+    return value * desc.scale.Value();
 }
 
 [[nodiscard]] auto KindInRange(DuctButtonKind kind) noexcept -> bool {
@@ -218,7 +218,8 @@ struct ChromeColors {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctButton semantics are invalid",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctButton requires a positive finite scale",
                                  ErrorSubsystem::Editor);
@@ -231,44 +232,40 @@ struct ChromeColors {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context, const DuctButtonDesc& desc)
     -> Result<ResolvedButtonStyle> {
     DUCT_TRY(detail::ValidateContext(context, "DuctButton"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<ResolvedButtonStyle>::Err(
-            ErrorCode::InvalidData, "DuctButton requires an active theme", ErrorSubsystem::Editor);
-    }
     if (HasIcon(desc)) {
         DUCT_TRY(detail::ValidateIconRole(context, desc.iconRole, "DuctButton"));
     }
-    const auto& theme = *context.Ui()->theme;
-    DUCT_TRY_ASSIGN(auto font, ui_theme::TryFont(theme, desc.fontRole));
-    DUCT_TRY_ASSIGN(auto raised, ResolveColor(theme, ui_theme::UiColorRole::SurfaceRaised));
+    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(desc.fontRole));
+    DUCT_TRY_ASSIGN(auto raised, ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
     DUCT_TRY_ASSIGN(auto raisedHover,
-                    ResolveColor(theme, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(auto control, ResolveColor(theme, ui_theme::UiColorRole::SurfaceControl));
+                    ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(auto control, ResolveColor(context, ui_theme::UiColorRole::SurfaceControl));
     DUCT_TRY_ASSIGN(auto controlHover,
-                    ResolveColor(theme, ui_theme::UiColorRole::SurfaceControlHover));
-    DUCT_TRY_ASSIGN(auto controlActive, ResolveColor(theme, ui_theme::UiColorRole::SurfaceActive));
-    DUCT_TRY_ASSIGN(auto selected, ResolveColor(theme, ui_theme::UiColorRole::SurfaceSelected));
-    DUCT_TRY_ASSIGN(auto popup, ResolveColor(theme, ui_theme::UiColorRole::SurfacePopup));
-    DUCT_TRY_ASSIGN(auto border, ResolveColor(theme, ui_theme::UiColorRole::Border));
-    DUCT_TRY_ASSIGN(auto borderStrong, ResolveColor(theme, ui_theme::UiColorRole::BorderStrong));
-    DUCT_TRY_ASSIGN(auto text, ResolveColor(theme, ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(theme, ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto muted, ResolveColor(theme, ui_theme::UiColorRole::TextDisabled));
-    DUCT_TRY_ASSIGN(auto textOnAccent, ResolveColor(theme, ui_theme::UiColorRole::TextOnAccent));
-    DUCT_TRY_ASSIGN(auto accent, ResolveColor(theme, ui_theme::UiColorRole::Accent));
-    DUCT_TRY_ASSIGN(auto accentHover, ResolveColor(theme, ui_theme::UiColorRole::AccentHovered));
-    DUCT_TRY_ASSIGN(auto error, ResolveColor(theme, ui_theme::UiColorRole::Error));
-    DUCT_TRY_ASSIGN(auto danger, ResolveColor(theme, ui_theme::UiColorRole::Danger));
-    DUCT_TRY_ASSIGN(auto dangerHover, ResolveColor(theme, ui_theme::UiColorRole::DangerHovered));
+                    ResolveColor(context, ui_theme::UiColorRole::SurfaceControlHover));
+    DUCT_TRY_ASSIGN(auto controlActive,
+                    ResolveColor(context, ui_theme::UiColorRole::SurfaceActive));
+    DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::UiColorRole::SurfaceSelected));
+    DUCT_TRY_ASSIGN(auto popup, ResolveColor(context, ui_theme::UiColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(auto borderStrong, ResolveColor(context, ui_theme::UiColorRole::BorderStrong));
+    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto textSecondary,
+                    ResolveColor(context, ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto muted, ResolveColor(context, ui_theme::UiColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto textOnAccent, ResolveColor(context, ui_theme::UiColorRole::TextOnAccent));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto accentHover, ResolveColor(context, ui_theme::UiColorRole::AccentHovered));
+    DUCT_TRY_ASSIGN(auto error, ResolveColor(context, ui_theme::UiColorRole::Error));
+    DUCT_TRY_ASSIGN(auto danger, ResolveColor(context, ui_theme::UiColorRole::Danger));
+    DUCT_TRY_ASSIGN(auto dangerHover, ResolveColor(context, ui_theme::UiColorRole::DangerHovered));
     return Result<ResolvedButtonStyle>::Ok({
         .font = font,
         .raised = raised,
@@ -436,7 +433,7 @@ struct ChromeColors {
         .foreground = foreground,
         .icon = foreground,
         .drawFill = true,
-        .rounding = kWorkspaceEmptyRounding / desc.scale,
+        .rounding = kWorkspaceEmptyRounding / desc.scale.Value(),
     };
 }
 
@@ -449,7 +446,7 @@ struct ChromeColors {
         .foreground = foreground,
         .icon = foreground,
         .drawFill = hit.hovered,
-        .rounding = kModalCloseRounding / desc.scale,
+        .rounding = kModalCloseRounding / desc.scale.Value(),
     };
 }
 
@@ -610,12 +607,12 @@ struct ContentPlacement {
     }
     if (chrome.drawBorder) {
         DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, chrome.border,
-                                Scale(desc, chrome.rounding), desc.scale));
+                                Scale(desc, chrome.rounding), desc.scale.Value()));
     }
     if (chrome.drawMarker) {
         const float y =
             desc.rect.max.y - Scale(desc, desc.kind == DuctButtonKind::AssetToolbar ? 2.0F : 1.0F);
-        const float snappedY = std::floor(y / desc.scale) * desc.scale;
+        const float snappedY = std::floor(y / desc.scale.Value()) * desc.scale.Value();
         const float inset = Scale(desc, chrome.markerInset);
         const dgui::DguiColor marker = desc.marker != 0 ? desc.marker : chrome.foreground;
         DUCT_TRY(canvas.AddLine({.x = desc.rect.min.x + inset, .y = snappedY},

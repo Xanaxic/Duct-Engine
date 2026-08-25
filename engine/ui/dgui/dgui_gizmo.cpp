@@ -40,7 +40,7 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateContext(const DguiContext& ctx, const char* owner) -> Result<void> {
-    if (!ctx.IsActive() || ctx.Ui() == nullptr) {
+    if (!ctx.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " requires a DguiContext",
                                  duct::ErrorSubsystem::Editor);

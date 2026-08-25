@@ -28,20 +28,21 @@ namespace {
            point.y < rect.max.y;
 }
 
-[[nodiscard]] auto Color(const dgui::DguiContext& context, ui_theme::UiColorRole role) noexcept
-    -> dgui::DguiColor {
-    return dgui::PackColor(context.Ui()->theme->Current()->colors[static_cast<std::size_t>(role)]);
+[[nodiscard]] auto Color(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto Scale(float value, const EditorWorkspaceEmptySurfaceDesc& desc) noexcept
     -> float {
-    return value * desc.scale;
+    return value * desc.scale.Value();
 }
 
 [[nodiscard]] auto Validate(const EditorWorkspaceEmptySurfaceDesc& desc) -> Result<void> {
     if (!desc.id.IsValid() || !dgui::IsFiniteRect(desc.rect) || desc.rect.max.x < desc.rect.min.x ||
         desc.rect.max.y < desc.rect.min.y || !IsFinite(desc.input.pointerPosition) ||
-        !std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+        !std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Empty workspace surface requires valid identity and geometry",
                                  ErrorSubsystem::Editor);
@@ -127,9 +128,7 @@ auto BuildEditorWorkspaceEmptySurfaceLayout(const EditorWorkspaceEmptySurfaceDes
 auto DrawEditorWorkspaceEmptySurface(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                      const EditorWorkspaceEmptySurfaceDesc& desc)
     -> Result<EditorWorkspaceEmptySurfaceResult> {
-    if (!context.IsActive() || context.Ui() == nullptr || context.Ui()->theme == nullptr ||
-        context.Ui()->theme->Current() == nullptr ||
-        canvas.Layer() != dgui::DguiCanvasLayer::Window ||
+    if (!context.IsActive() || canvas.Layer() != dgui::DguiCanvasLayer::Window ||
         canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<EditorWorkspaceEmptySurfaceResult>::Err(
             ErrorCode::InvalidState,
@@ -155,12 +154,14 @@ auto DrawEditorWorkspaceEmptySurface(const dgui::DguiContext& context, dgui::Dgu
         canvas.BeginClipScope({.min = desc.rect.min, .max = desc.rect.max, .intersect = true}));
 
     if (desc.workspaceDragActive) {
+        DUCT_TRY_ASSIGN(const auto highlightColor,
+                        Color(context, ui_theme::UiColorRole::SurfaceRaised));
+        DUCT_TRY_ASSIGN(const auto borderColor, Color(context, ui_theme::UiColorRole::Accent));
         auto highlight =
             canvas.AddRectFilled(result.layout.dropTargetRect.min, result.layout.dropTargetRect.max,
-                                 Color(context, ui_theme::UiColorRole::SurfaceRaised), 3.0F);
-        auto border =
-            canvas.AddRect(result.layout.dropTargetRect.min, result.layout.dropTargetRect.max,
-                           Color(context, ui_theme::UiColorRole::Accent), 3.0F, 2.0F);
+                                 highlightColor, 3.0F);
+        auto border = canvas.AddRect(result.layout.dropTargetRect.min,
+                                     result.layout.dropTargetRect.max, borderColor, 3.0F, 2.0F);
         if (highlight.IsErr()) {
             return Result<EditorWorkspaceEmptySurfaceResult>::Err(std::move(highlight).TakeError());
         }
@@ -172,21 +173,22 @@ auto DrawEditorWorkspaceEmptySurface(const dgui::DguiContext& context, dgui::Dgu
             Contains(result.layout.dropTargetRect, desc.input.pointerPosition);
     }
 
-    const auto& font =
-        context.Ui()->theme->Current()->fonts[static_cast<std::size_t>(ui_theme::UiFontRole::Ui)];
+    DUCT_TRY_ASSIGN(const auto font, context.ResolveFont(ui_theme::UiFontRole::Ui));
     constexpr std::string_view kMessage = "Drop a workspace here or restore one";
     if (result.layout.messageRect.Width() > 0.0F && result.layout.messageRect.Height() > 0.0F) {
         DUCT_TRY_ASSIGN(auto message,
                         canvas.ElideText(font, kMessage, result.layout.messageRect.Width(),
                                          dgui::DguiTextElideMode::End));
         DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, message.text));
+        DUCT_TRY_ASSIGN(const auto messageColor,
+                        Color(context, ui_theme::UiColorRole::TextSecondary));
         DUCT_TRY(canvas.AddText(
             font,
             {.x = result.layout.messageRect.min.x +
                   std::max(0.0F, (result.layout.messageRect.Width() - measured.x) * 0.5F),
              .y = result.layout.messageRect.min.y +
                   std::max(0.0F, (result.layout.messageRect.Height() - font.sizePx) * 0.5F)},
-            Color(context, ui_theme::UiColorRole::TextSecondary), message.text));
+            messageColor, message.text));
     }
     auto scene =
         DrawButton(context, canvas, {.value = "restore-scene"}, result.layout.restoreSceneRect,

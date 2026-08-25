@@ -94,7 +94,7 @@ constexpr std::array kSeverityControls{
     return {.min = Min(rect), .max = Max(rect)};
 }
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.scale;
+    return value * context.scale.Value();
 }
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
@@ -116,7 +116,7 @@ constexpr std::array kSeverityControls{
 }
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float aligned = std::floor(y / context.scale) * context.scale;
+    const float aligned = std::floor(y / context.scale.Value()) * context.scale.Value();
     return context.canvas.AddLine({.x = x0, .y = aligned}, {.x = x1, .y = aligned}, color,
                                   Scaled(context, thickness));
 }
@@ -333,6 +333,7 @@ auto ValidateEditorOutputLogModel(const EditorOutputLogModel& model) -> Result<v
 auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                          const EditorOutputLogDesc& desc) -> Result<EditorOutputLogResult> {
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
+    const float scale = layoutScale.Value();
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
     if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.rect,
@@ -352,7 +353,7 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
             ErrorSubsystem::Editor);
     }
     if (desc.rect.Width() <= 0.0F ||
-        desc.rect.Height() <= (kToolbarHeight + kColumnsHeight + kStatusHeight) * layoutScale) {
+        desc.rect.Height() <= (kToolbarHeight + kColumnsHeight + kStatusHeight) * scale) {
         return Result<EditorOutputLogResult>::Ok(EditorOutputLogResult{});
     }
 
@@ -500,15 +501,13 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     const bool overflow = scrollMetrics.visible;
     const float gutterWidth = scrollMetrics.gutterWidth;
     const float maxScroll = scrollMetrics.maximumOffset;
-    const float requestedScroll =
-        desc.model.autoScroll ? maxScroll : desc.model.scroll * layoutScale;
+    const float requestedScroll = desc.model.autoScroll ? maxScroll : desc.model.scroll * scale;
     const float scroll = std::clamp(requestedScroll, 0.0F, maxScroll);
     if (overflow && desc.interactionEnabled && Contains(body, desc.input.pointerPosition) &&
         desc.input.scrollDelta.y != 0.0F) {
         const float next =
             std::clamp(scroll - desc.input.scrollDelta.y * Scaled(context, 36.0F), 0.0F, maxScroll);
-        context.result.intents.emplace_back(
-            EditorSetOutputLogScrollIntent{.offset = next / layoutScale});
+        context.result.intents.emplace_back(EditorSetOutputLogScrollIntent{.offset = next / scale});
         if (desc.model.autoScroll) {
             context.result.intents.emplace_back(
                 EditorSetOutputLogAutoScrollIntent{.autoScroll = false});
@@ -623,7 +622,7 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                                              .interactionEnabled = desc.interactionEnabled}));
         if (scrollbar.offsetChanged) {
             context.result.intents.emplace_back(
-                EditorSetOutputLogScrollIntent{.offset = scrollbar.offset / layoutScale});
+                EditorSetOutputLogScrollIntent{.offset = scrollbar.offset / scale});
         }
     }
 
@@ -641,7 +640,7 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     DUCT_TRY_ASSIGN(auto autoScrollSize, Measure(context, desc.fonts.body, autoScrollLabel, 11.0F));
     DUCT_TRY(TextVerticalCenter(context, desc.fonts.body, status, autoScrollLabel,
                                 desc.style.textSecondary,
-                                (status.width - autoScrollSize.x) / layoutScale - 12.0F));
+                                (status.width - autoScrollSize.x) / scale - 12.0F));
     return Result<EditorOutputLogResult>::Ok(std::move(context.result));
 }
 

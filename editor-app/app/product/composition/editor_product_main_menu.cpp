@@ -95,7 +95,7 @@ auto DrawEditorProductMainMenu(const dgui::DguiContext& context,
                                const EditorProductMainMenuDrawDesc& desc)
     -> Result<EditorProductMainMenuResult> {
     EditorProductMainMenuResult result;
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
+    if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F) {
         return InvalidState<EditorProductMainMenuResult>(
             "Product main menu requires a positive finite UI scale");
     }
@@ -107,7 +107,7 @@ auto DrawEditorProductMainMenu(const dgui::DguiContext& context,
     DUCT_TRY_ASSIGN(auto rootLabelSize,
                     dgui::MeasureText(context, rootLabel.data(), ui_theme::UiFontRole::PanelTitle));
     const float rootMenuWidth =
-        std::ceil(rootLabelSize.x + kRootMenuHorizontalBudget * desc.uiScale);
+        std::ceil(rootLabelSize.x + kRootMenuHorizontalBudget * desc.uiScale.Value());
     DUCT_TRY(dgui::SetNextWindowPosition(
         context, {.x = desc.triggerRect.min.x, .y = desc.triggerRect.max.y}));
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = rootMenuWidth, .y = 0.0F}));

@@ -103,7 +103,7 @@ constexpr std::array kProfilerTools{
 }
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.scale;
+    return value * context.scale.Value();
 }
 
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
@@ -123,14 +123,14 @@ constexpr std::array kProfilerTools{
 
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float snappedY = std::floor(y / context.scale) * context.scale;
+    const float snappedY = std::floor(y / context.scale.Value()) * context.scale.Value();
     return Line(context, {.x = x0, .y = snappedY}, {.x = x1, .y = snappedY}, color,
                 Scaled(context, thickness));
 }
 
 [[nodiscard]] auto VerticalLine(DrawContext& context, float x, float y0, float y1,
                                 dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float snappedX = std::floor(x / context.scale) * context.scale;
+    const float snappedX = std::floor(x / context.scale.Value()) * context.scale.Value();
     return Line(context, {.x = snappedX, .y = y0}, {.x = snappedX, .y = y1}, color,
                 Scaled(context, thickness));
 }
@@ -551,8 +551,9 @@ constexpr std::array kProfilerTools{
     for (std::size_t index = 0; index < context.desc.model.frames.size(); ++index) {
         const auto& sample = context.desc.model.frames[index];
         const float x = graph.x + Scaled(context, 10.0F) + static_cast<float>(index) * frameWidth;
-        const Rect hitRect{
-            x, plotTop, (std::max)(Scaled(context, 3.0F), frameWidth - context.scale), plotHeight};
+        const Rect hitRect{x, plotTop,
+                           (std::max)(Scaled(context, 3.0F), frameWidth - context.scale.Value()),
+                           plotHeight};
         const std::string stableId = "profiler-frame-" + std::to_string(sample.frameId);
         auto interaction = Hit(context, stableId, hitRect);
         if (interaction.IsErr()) {
@@ -917,8 +918,8 @@ constexpr std::array kProfilerTools{
 [[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorProfilerPaneSurfaceDesc& desc)
     -> Result<void> {
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
-    if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale) ||
-        desc.uiScale <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale.Value()) ||
+        desc.uiScale.Value() <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
         desc.metrics.toolRailWidth <= 0.0F || !std::isfinite(desc.metrics.paneGap) ||
         desc.metrics.paneGap < 0.0F || !std::isfinite(desc.metrics.documentToolbarHeight) ||
         desc.metrics.documentToolbarHeight <= 0.0F) {
@@ -1088,8 +1089,8 @@ auto DrawEditorProfilerToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
     if (unavailable) {
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
-    const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
-    const float gap = desc.metrics.paneGap * desc.uiScale;
+    const float railWidth = desc.metrics.toolRailWidth * desc.uiScale.Value();
+    const float gap = desc.metrics.paneGap * desc.uiScale.Value();
     if (desc.contentRect.Width() < railWidth) {
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
@@ -1109,7 +1110,7 @@ auto DrawEditorProfilerToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
                         .scale = desc.uiScale};
     DUCT_TRY(DrawToolRail(context));
     const float deckWidth = desc.contentRect.Width() - railWidth - gap;
-    if (deckWidth < kContextDeckMinimumWidth * desc.uiScale) {
+    if (deckWidth < kContextDeckMinimumWidth * desc.uiScale.Value()) {
         return Result<EditorProfilerWorkspaceResult>::Ok(std::move(context.result));
     }
     DUCT_TRY(DrawDeck(context));
@@ -1125,11 +1126,11 @@ auto DrawEditorProfilerFrameGraphPane(dgui::DguiCanvas& canvas,
     if (unavailable) {
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
-    const float horizontalInset = 10.0F * desc.uiScale;
-    const float topInset = 14.0F * desc.uiScale;
-    const float bottomInset = 10.0F * desc.uiScale;
+    const float horizontalInset = 10.0F * desc.uiScale.Value();
+    const float topInset = 14.0F * desc.uiScale.Value();
+    const float bottomInset = 10.0F * desc.uiScale.Value();
     if (desc.contentRect.Width() <= horizontalInset * 2.0F ||
-        desc.contentRect.Height() <= topInset + bottomInset + 48.0F * desc.uiScale) {
+        desc.contentRect.Height() <= topInset + bottomInset + 48.0F * desc.uiScale.Value()) {
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
@@ -1155,9 +1156,9 @@ auto DrawEditorProfilerThreadTimelinePane(dgui::DguiCanvas& canvas,
     if (unavailable) {
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
-    const float inset = 10.0F * desc.uiScale;
+    const float inset = 10.0F * desc.uiScale.Value();
     if (desc.contentRect.Width() <= inset * 2.0F ||
-        desc.contentRect.Height() <= inset * 2.0F + 28.0F * desc.uiScale) {
+        desc.contentRect.Height() <= inset * 2.0F + 28.0F * desc.uiScale.Value()) {
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
     auto workspace = BuildPaneWorkspaceDesc(desc);
@@ -1183,7 +1184,7 @@ auto DrawEditorProfilerHotspotsPane(dgui::DguiCanvas& canvas, const dgui::DguiCo
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
     const float requiredHeight =
-        desc.uiScale * (34.0F + 28.0F * static_cast<float>(desc.model.hotspots.size()));
+        desc.uiScale.Value() * (34.0F + 28.0F * static_cast<float>(desc.model.hotspots.size()));
     if (desc.contentRect.Height() < requiredHeight) {
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
@@ -1208,7 +1209,7 @@ auto DrawEditorProfilerFrameInspectorPane(dgui::DguiCanvas& canvas,
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
     const float requiredHeight =
-        desc.uiScale * (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()));
+        desc.uiScale.Value() * (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()));
     if (desc.contentRect.Height() < requiredHeight) {
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
@@ -1243,7 +1244,7 @@ auto DrawEditorProfilerWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& for
     if (model.IsErr()) {
         return Result<EditorProfilerWorkspaceResult>::Err(std::move(model).TakeError());
     }
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
+    if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.toolRail) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextDeck) ||
@@ -1266,12 +1267,14 @@ auto DrawEditorProfilerWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& for
             ErrorSubsystem::Editor);
     }
     const float lanesHeight = desc.layout.viewport.Height() - desc.layout.viewportToolbar.Height() -
-                              desc.uiScale * 282.0F;
-    if (lanesHeight <= desc.uiScale * 28.0F ||
+                              desc.uiScale.Value() * 282.0F;
+    if (lanesHeight <= desc.uiScale.Value() * 28.0F ||
         desc.layout.hotspots.Height() <
-            desc.uiScale * (34.0F + 28.0F * static_cast<float>(desc.model.hotspots.size())) ||
+            desc.uiScale.Value() *
+                (34.0F + 28.0F * static_cast<float>(desc.model.hotspots.size())) ||
         desc.layout.inspector.Height() <
-            desc.uiScale * (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()))) {
+            desc.uiScale.Value() *
+                (116.0F + 29.0F * static_cast<float>(desc.model.frameTotals.size()))) {
         return Result<EditorProfilerWorkspaceResult>::Ok(EditorProfilerWorkspaceResult{});
     }
 

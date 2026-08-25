@@ -255,21 +255,22 @@ auto ComputeEditorAssetBrowserContentLayout(float availableWidth, float availabl
             ErrorCode::InvalidData, "Asset browser content layout input is invalid",
             ErrorSubsystem::Editor);
     }
-    if (uiScale != 1.0F) {
+    const float scale = uiScale.Value();
+    if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
                         ui_runtime::ResolveUiLayoutScale(ui_runtime::UiUserScale::Percent100));
-        auto logical = ComputeEditorAssetBrowserContentLayout(availableWidth / uiScale,
-                                                              availableHeight / uiScale, itemCount,
-                                                              viewMode, thumbnailSize, unitScale);
+        auto logical =
+            ComputeEditorAssetBrowserContentLayout(availableWidth / scale, availableHeight / scale,
+                                                   itemCount, viewMode, thumbnailSize, unitScale);
         if (logical.IsErr()) {
             return logical;
         }
         auto scaled = logical.Unwrap();
-        scaled.contentWidth *= uiScale;
-        scaled.contentHeight *= uiScale;
-        scaled.itemWidth *= uiScale;
-        scaled.itemHeight *= uiScale;
-        scaled.maxScroll *= uiScale;
+        scaled.contentWidth *= scale;
+        scaled.contentHeight *= scale;
+        scaled.itemWidth *= scale;
+        scaled.itemHeight *= scale;
+        scaled.maxScroll *= scale;
         return Result<EditorAssetBrowserContentLayout>::Ok(scaled);
     }
 
@@ -277,22 +278,21 @@ auto ComputeEditorAssetBrowserContentLayout(float availableWidth, float availabl
     if (viewMode == EditorAssetBrowserViewMode::List) {
         layout.contentWidth = availableWidth;
         layout.itemWidth = availableWidth;
-        layout.itemHeight = kListRowHeight * uiScale;
+        layout.itemHeight = kListRowHeight * scale;
         layout.contentHeight = static_cast<float>(itemCount) * layout.itemHeight;
         layout.columns = 1;
     } else {
-        layout = ComputeGridMetrics(availableWidth, itemCount, thumbnailSize, uiScale);
+        layout = ComputeGridMetrics(availableWidth, itemCount, thumbnailSize, scale);
     }
 
     layout.scrollbarVisible = layout.contentHeight > availableHeight;
     if (layout.scrollbarVisible) {
-        const float reservedWidth =
-            std::max(uiScale.Value(), availableWidth - kScrollbarWidth * uiScale);
+        const float reservedWidth = std::max(scale, availableWidth - kScrollbarWidth * scale);
         if (viewMode == EditorAssetBrowserViewMode::List) {
             layout.contentWidth = reservedWidth;
             layout.itemWidth = reservedWidth;
         } else {
-            layout = ComputeGridMetrics(reservedWidth, itemCount, thumbnailSize, uiScale);
+            layout = ComputeGridMetrics(reservedWidth, itemCount, thumbnailSize, scale);
             layout.scrollbarVisible = true;
         }
     }
@@ -310,26 +310,26 @@ auto ComputeEditorAssetBrowserSourceLayout(float availableWidth, float available
             ErrorCode::InvalidData, "Asset browser source layout input is invalid",
             ErrorSubsystem::Editor);
     }
-    if (uiScale != 1.0F) {
+    const float scale = uiScale.Value();
+    if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
                         ui_runtime::ResolveUiLayoutScale(ui_runtime::UiUserScale::Percent100));
         auto logical = ComputeEditorAssetBrowserSourceLayout(
-            availableWidth / uiScale, availableHeight / uiScale, visibleFolderCount, unitScale);
+            availableWidth / scale, availableHeight / scale, visibleFolderCount, unitScale);
         if (logical.IsErr()) {
             return logical;
         }
         auto scaled = logical.Unwrap();
-        scaled.contentHeight *= uiScale;
-        scaled.rowWidth *= uiScale;
-        scaled.maxScroll *= uiScale;
+        scaled.contentHeight *= scale;
+        scaled.rowWidth *= scale;
+        scaled.maxScroll *= scale;
         return Result<EditorAssetBrowserSourceLayout>::Ok(scaled);
     }
     EditorAssetBrowserSourceLayout layout{};
-    layout.contentHeight = static_cast<float>(visibleFolderCount) * kSourceRowHeight * uiScale;
+    layout.contentHeight = static_cast<float>(visibleFolderCount) * kSourceRowHeight * scale;
     layout.scrollbarVisible = layout.contentHeight > availableHeight;
-    layout.rowWidth =
-        std::max(uiScale.Value(), availableWidth - uiScale -
-                                      (layout.scrollbarVisible ? kScrollbarWidth * uiScale : 0.0F));
+    layout.rowWidth = std::max(
+        scale, availableWidth - scale - (layout.scrollbarVisible ? kScrollbarWidth * scale : 0.0F));
     layout.maxScroll = std::max(0.0F, layout.contentHeight - availableHeight);
     return Result<EditorAssetBrowserSourceLayout>::Ok(layout);
 }
@@ -342,22 +342,23 @@ auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar,
             ErrorCode::InvalidData, "Asset browser toolbar layout input is invalid",
             ErrorSubsystem::Editor);
     }
-    if (uiScale != 1.0F) {
+    const float scale = uiScale.Value();
+    if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
                         ui_runtime::ResolveUiLayoutScale(ui_runtime::UiUserScale::Percent100));
         auto logical = ComputeEditorAssetBrowserToolbarLayout(
-            {.min = {.x = toolbar.min.x / uiScale, .y = toolbar.min.y / uiScale},
-             .max = {.x = toolbar.max.x / uiScale, .y = toolbar.max.y / uiScale}},
+            {.min = {.x = toolbar.min.x / scale, .y = toolbar.min.y / scale},
+             .max = {.x = toolbar.max.x / scale, .y = toolbar.max.y / scale}},
             unitScale);
         if (logical.IsErr()) {
             return logical;
         }
         auto scaled = logical.Unwrap();
-        const auto scaleRect = [uiScale](dgui::DguiRect& rect) {
-            rect.min.x *= uiScale;
-            rect.min.y *= uiScale;
-            rect.max.x *= uiScale;
-            rect.max.y *= uiScale;
+        const auto scaleRect = [scale](dgui::DguiRect& rect) {
+            rect.min.x *= scale;
+            rect.min.y *= scale;
+            rect.max.x *= scale;
+            rect.max.y *= scale;
         };
         scaleRect(scaled.search);
         scaleRect(scaled.filter);
@@ -368,19 +369,18 @@ auto ComputeEditorAssetBrowserToolbarLayout(const dgui::DguiRect& toolbar,
         return Result<EditorAssetBrowserToolbarLayout>::Ok(scaled);
     }
 
-    const float height = 24.0F * uiScale;
-    const float gap = 4.0F * uiScale;
-    const bool compact = toolbar.Width() < 850.0F * uiScale;
-    const float searchWidth = (compact ? 100.0F : 150.0F) * uiScale;
-    const float filterWidth = 30.0F * uiScale;
-    const float sortWidth = (compact ? 82.0F : 98.0F) * uiScale;
-    const float viewWidth = (compact ? 26.0F : 28.0F) * uiScale;
-    const float sizeWidth = (compact ? 58.0F : 74.0F) * uiScale;
+    const float height = 24.0F * scale;
+    const float gap = 4.0F * scale;
+    const bool compact = toolbar.Width() < 850.0F * scale;
+    const float searchWidth = (compact ? 100.0F : 150.0F) * scale;
+    const float filterWidth = 30.0F * scale;
+    const float sortWidth = (compact ? 82.0F : 98.0F) * scale;
+    const float viewWidth = (compact ? 26.0F : 28.0F) * scale;
+    const float sizeWidth = (compact ? 58.0F : 74.0F) * scale;
     const float controlsWidth =
         searchWidth + filterWidth + sortWidth + viewWidth * 2.0F + sizeWidth + gap * 5.0F;
-    float x =
-        std::max(toolbar.min.x + 6.0F * uiScale, toolbar.max.x - controlsWidth - 6.0F * uiScale);
-    const float y = toolbar.min.y + 3.0F * uiScale;
+    float x = std::max(toolbar.min.x + 6.0F * scale, toolbar.max.x - controlsWidth - 6.0F * scale);
+    const float y = toolbar.min.y + 3.0F * scale;
 
     EditorAssetBrowserToolbarLayout layout{};
     layout.compact = compact;
@@ -407,25 +407,26 @@ auto ComputeEditorAssetBrowserSplitLayout(float bodyWidth, float preferredSource
             ErrorCode::InvalidData, "Asset browser split layout input is invalid",
             ErrorSubsystem::Editor);
     }
-    if (uiScale != 1.0F) {
+    const float scale = uiScale.Value();
+    if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
                         ui_runtime::ResolveUiLayoutScale(ui_runtime::UiUserScale::Percent100));
         auto logical = ComputeEditorAssetBrowserSplitLayout(
-            bodyWidth / uiScale, preferredSourcesWidth / uiScale, sourcesOpen, unitScale);
+            bodyWidth / scale, preferredSourcesWidth / scale, sourcesOpen, unitScale);
         if (logical.IsErr()) {
             return logical;
         }
         auto scaled = logical.Unwrap();
-        scaled.maximumSourcesWidth *= uiScale;
-        scaled.effectiveSourcesWidth *= uiScale;
-        scaled.sourcesWidth *= uiScale;
-        scaled.contentWidth *= uiScale;
+        scaled.maximumSourcesWidth *= scale;
+        scaled.effectiveSourcesWidth *= scale;
+        scaled.sourcesWidth *= scale;
+        scaled.contentWidth *= scale;
         return Result<EditorAssetBrowserSplitLayout>::Ok(scaled);
     }
     EditorAssetBrowserSplitLayout layout{};
-    const float minimumSourcesWidth = 180.0F * uiScale;
+    const float minimumSourcesWidth = 180.0F * scale;
     layout.maximumSourcesWidth =
-        std::max(minimumSourcesWidth, std::min(360.0F * uiScale, bodyWidth - 260.0F * uiScale));
+        std::max(minimumSourcesWidth, std::min(360.0F * scale, bodyWidth - 260.0F * scale));
     layout.effectiveSourcesWidth =
         std::clamp(preferredSourcesWidth, minimumSourcesWidth, layout.maximumSourcesWidth);
     layout.sourcesWidth = sourcesOpen ? layout.effectiveSourcesWidth : 0.0F;

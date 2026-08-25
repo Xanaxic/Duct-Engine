@@ -129,7 +129,6 @@ template <typename ResultType, typename Draw>
     const duct::editor::ProjectManagerCanvasContext context{
         .dgui = &frame.Context(),
         .canvas = canvas,
-        .icons = fixture.icons,
         .colors = fixture.colors,
         .fonts = fixture.fonts,
         .uiScale = layoutScale.Unwrap(),

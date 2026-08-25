@@ -49,12 +49,12 @@ struct DrawContext {
 };
 
 [[nodiscard]] inline auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.uiScale;
+    return value * context.uiScale.Value();
 }
 
 [[nodiscard]] inline auto Scaled(const ProjectManagerCanvasContext& context, float value) noexcept
     -> float {
-    return value * context.uiScale;
+    return value * context.uiScale.Value();
 }
 
 [[nodiscard]] inline auto ScaleRect(ProjectManagerRect rect,
@@ -71,11 +71,11 @@ struct DrawContext {
     layout.projectList = ScaleRect(layout.projectList, scale);
     layout.detailPanel = ScaleRect(layout.detailPanel, scale);
     layout.statusBar = ScaleRect(layout.statusBar, scale);
-    layout.outerMargin *= scale;
-    layout.panelGap *= scale;
-    layout.projectRowHeight *= scale;
-    layout.projectRowGap *= scale;
-    layout.thumbnailSize *= scale;
+    layout.outerMargin *= scale.Value();
+    layout.panelGap *= scale.Value();
+    layout.projectRowHeight *= scale.Value();
+    layout.projectRowGap *= scale.Value();
+    layout.thumbnailSize *= scale.Value();
     return layout;
 }
 
@@ -96,9 +96,9 @@ struct DrawContext {
     layout.header = ScaleRect(layout.header, scale);
     layout.content = ScaleRect(layout.content, scale);
     layout.footer = ScaleRect(layout.footer, scale);
-    layout.contentPadding *= scale;
-    layout.controlWidth *= scale;
-    layout.rowHeight *= scale;
+    layout.contentPadding *= scale.Value();
+    layout.controlWidth *= scale.Value();
+    layout.rowHeight *= scale.Value();
     return layout;
 }
 
@@ -111,8 +111,8 @@ struct DrawContext {
     layout.footer = ScaleRect(layout.footer, scale);
     layout.leftColumn = ScaleRect(layout.leftColumn, scale);
     layout.rightColumn = ScaleRect(layout.rightColumn, scale);
-    layout.dividerX *= scale;
-    layout.contentPadding *= scale;
+    layout.dividerX *= scale.Value();
+    layout.contentPadding *= scale.Value();
     return layout;
 }
 
@@ -125,8 +125,8 @@ struct DrawContext {
     layout.footer = ScaleRect(layout.footer, scale);
     layout.leftColumn = ScaleRect(layout.leftColumn, scale);
     layout.rightColumn = ScaleRect(layout.rightColumn, scale);
-    layout.dividerX *= scale;
-    layout.contentPadding *= scale;
+    layout.dividerX *= scale.Value();
+    layout.contentPadding *= scale.Value();
     return layout;
 }
 
@@ -158,7 +158,7 @@ struct DrawContext {
     layout.create = ScaleRect(layout.create, scale);
     layout.openFolder = ScaleRect(layout.openFolder, scale);
     layout.deleteTemplate = ScaleRect(layout.deleteTemplate, scale);
-    layout.compatibleEngineY *= scale;
+    layout.compatibleEngineY *= scale.Value();
     return layout;
 }
 

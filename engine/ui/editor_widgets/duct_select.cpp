@@ -83,39 +83,29 @@ struct ResolvedSelectStyle {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context, ui_theme::UiFontRole fontRole)
     -> Result<ResolvedSelectStyle> {
     DUCT_TRY(detail::ValidateContext(context, "DuctSelect"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<ResolvedSelectStyle>::Err(
-            ErrorCode::InvalidData, "DuctSelect requires an active theme", ErrorSubsystem::Editor);
-    }
     DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronDown,
                                       "DuctSelect"));
-    DUCT_TRY_ASSIGN(auto font, ui_theme::TryFont(*context.Ui()->theme, fontRole));
-    DUCT_TRY_ASSIGN(auto surface,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceControl));
+    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(fontRole));
+    DUCT_TRY_ASSIGN(auto surface, ResolveColor(context, ui_theme::UiColorRole::SurfaceControl));
     DUCT_TRY_ASSIGN(auto surfaceHover,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceControlHover));
-    DUCT_TRY_ASSIGN(auto border, ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Border));
-    DUCT_TRY_ASSIGN(auto borderStrong,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::BorderStrong));
-    DUCT_TRY_ASSIGN(auto text,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::TextPrimary));
+                    ResolveColor(context, ui_theme::UiColorRole::SurfaceControlHover));
+    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(auto borderStrong, ResolveColor(context, ui_theme::UiColorRole::BorderStrong));
+    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto textSecondary,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto textDisabled,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::TextDisabled));
-    DUCT_TRY_ASSIGN(auto popup,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfacePopup));
+                    ResolveColor(context, ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto textDisabled, ResolveColor(context, ui_theme::UiColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto popup, ResolveColor(context, ui_theme::UiColorRole::SurfacePopup));
     DUCT_TRY_ASSIGN(auto popupBorder,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfacePopupBorder));
+                    ResolveColor(context, ui_theme::UiColorRole::SurfacePopupBorder));
     return Result<ResolvedSelectStyle>::Ok({
         .font = font,
         .surface = surface,

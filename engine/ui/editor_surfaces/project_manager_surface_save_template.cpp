@@ -22,7 +22,7 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
                       ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& surfaceResult)
     -> Result<void> {
     auto layoutResult = ResolveProjectManagerSaveTemplateModalLayout(
-        canvasSize.x / context.uiScale, canvasSize.y / context.uiScale);
+        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }

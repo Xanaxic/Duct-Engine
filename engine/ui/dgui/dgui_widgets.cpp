@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
@@ -62,7 +63,7 @@ struct ButtonRoles {
 }
 
 [[nodiscard]] auto ValidateContext(const DguiContext& ctx, const char* owner) -> Result<void> {
-    if (!ctx.IsActive() || ctx.Ui() == nullptr) {
+    if (!ctx.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " requires a DguiContext",
                                  duct::ErrorSubsystem::Editor);
@@ -125,16 +126,17 @@ struct ButtonRoles {
     if (!requireIcon && !desc.hasIcon) {
         return Result<void>::Ok();
     }
-    if (!ctx.IsActive() || ctx.Ui() == nullptr) {
+    if (!ctx.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI button requires a DguiContext",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (ctx.Ui()->icons == nullptr) {
+    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    if (ui == nullptr || ui->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI button icon registry is unavailable",
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto icon = ctx.Ui()->icons->Icon(desc.iconRole, ctx.Ui()->scale.fontRasterScale);
+    auto icon = ui->icons->Icon(desc.iconRole, ui->scale.fontRasterScale);
     if (icon.IsErr()) {
         return duct::PropagateError(std::move(icon).TakeError(),
                                     "DGUI button icon role unavailable");

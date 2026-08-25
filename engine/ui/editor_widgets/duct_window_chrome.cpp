@@ -76,7 +76,7 @@ namespace {
                                  "DuctWindowChromeButton ReturnAll requires SecondaryWindow",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctWindowChromeButton requires a positive finite scale",
                                  ErrorSubsystem::Editor);
@@ -101,8 +101,7 @@ namespace {
 
 [[nodiscard]] auto ResolveThemeColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
     -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(*context.Ui()->theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+    return context.ResolveColor(role);
 }
 
 } // namespace
@@ -156,11 +155,6 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
             ErrorCode::InvalidState, "DuctWindowChromeButton canvas belongs to another frame",
             ErrorSubsystem::Editor);
     }
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<DuctWindowChromeButtonResult>::Err(
-            ErrorCode::InvalidData, "DuctWindowChromeButton requires an active theme",
-            ErrorSubsystem::Editor);
-    }
 
     const bool iconButton = desc.role != DuctWindowChromeButtonRole::ReturnAll;
     if (iconButton) {
@@ -182,7 +176,8 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
         }
         DUCT_TRY(dgui::DrawIcon(
             context, IconForRole(desc),
-            dgui::CenterInRect(desc.rect, {.x = 20.0F * desc.scale, .y = 20.0F * desc.scale}),
+            dgui::CenterInRect(desc.rect,
+                               {.x = 20.0F * desc.scale.Value(), .y = 20.0F * desc.scale.Value()}),
             interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
     } else if (desc.kind == DuctWindowChromeButtonKind::MainWindow) {
         if (interaction.hovered) {
@@ -194,7 +189,8 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
         }
         DUCT_TRY(dgui::DrawIcon(
             context, IconForRole(desc),
-            dgui::CenterInRect(desc.rect, {.x = 20.0F * desc.scale, .y = 20.0F * desc.scale}),
+            dgui::CenterInRect(desc.rect,
+                               {.x = 20.0F * desc.scale.Value(), .y = 20.0F * desc.scale.Value()}),
             interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
     } else if (desc.role == DuctWindowChromeButtonRole::ReturnAll) {
         DUCT_TRY(dgui::DrawThemeSurface(context, desc.rect,

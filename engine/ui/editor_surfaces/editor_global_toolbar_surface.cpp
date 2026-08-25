@@ -1,6 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
@@ -92,12 +93,7 @@ constexpr float kCommandButtonRounding = 1.5F;
 [[nodiscard]] auto DrawAtlasIcon(dgui::DguiCanvas& canvas, const dgui::DguiContext& context,
                                  ui_theme::EditorIconRole role, const Rect& rect,
                                  dgui::DguiColor tint) -> Result<void> {
-    const auto* ui = context.Ui();
-    if (ui == nullptr || ui->icons == nullptr || !ui->icons->IsInitialized()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor global toolbar requires the icon registry",
-                                 ErrorSubsystem::Editor);
-    }
+    DUCT_TRY(context.ValidateIconRole(role));
     return canvas.AddIcon(role, ToMin(rect), ToMax(rect), tint);
 }
 
@@ -126,8 +122,8 @@ constexpr float kCommandButtonRounding = 1.5F;
 }
 
 [[nodiscard]] auto ValidateDesc(const EditorGlobalToolbarDesc& desc) -> Result<void> {
-    if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.uiScale) ||
-        desc.uiScale <= 0.0F || !desc.fonts.label.handle.IsValid() ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.uiScale.Value()) ||
+        desc.uiScale.Value() <= 0.0F || !desc.fonts.label.handle.IsValid() ||
         !std::isfinite(desc.fonts.label.sizePx) || desc.fonts.label.sizePx <= 0.0F ||
         !desc.fonts.body.handle.IsValid() || !std::isfinite(desc.fonts.body.sizePx) ||
         desc.fonts.body.sizePx <= 0.0F ||
@@ -161,6 +157,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
 
     EditorGlobalToolbarResult result{};
     EditorGlobalToolbarModel model = desc.model;
+    const float scale = desc.uiScale.Value();
     const auto& context = frame.Context();
     const Rect toolbar = ToRect(desc.rect);
     auto toolbarChrome =
@@ -172,7 +169,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     if (toolbarChrome.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(toolbarChrome).TakeError());
     }
-    const auto scaled = [uiScale = desc.uiScale](float value) noexcept { return value * uiScale; };
+    const auto scaled = [scale](float value) noexcept { return value * scale; };
     const float buttonSize = scaled(28.0F);
     const float buttonGap = scaled(2.0F);
     const float groupGap = scaled(9.0F);
@@ -301,7 +298,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
             active ? desc.style.accent : (hovered ? desc.style.text : desc.style.secondary);
         const float iconSize = scaled(21.0F);
         const float iconGap = scaled(6.0F);
-        auto textSize = MeasureText(canvas, desc.fonts.label, tab.label, kFontLabel, desc.uiScale);
+        auto textSize = MeasureText(canvas, desc.fonts.label, tab.label, kFontLabel, scale);
         if (textSize.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(textSize).TakeError());
         }
@@ -319,7 +316,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
             canvas, desc.fonts.label,
             {.x = contentX + iconSize + iconGap,
              .y = tabRect.y + (tabRect.height - textSize.Unwrap().y) * 0.5F + pressedOffset},
-            tab.label, tabText, kFontLabel, desc.uiScale);
+            tab.label, tabText, kFontLabel, scale);
         if (label.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(label).TakeError());
         }
@@ -402,7 +399,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                                 {debugTarget.x + scaled(8.0F), debugTarget.y + debugPressedOffset,
                                  scaled(78.0F), debugTarget.height},
                                 kDebugConfigurations[configurationIndex], desc.style.text,
-                                kFontLabel, desc.uiScale, 0.0F);
+                                kFontLabel, scale, 0.0F);
     if (debugLabel.IsErr()) {
         return Result<EditorGlobalToolbarResult>::Err(std::move(debugLabel).TakeError());
     }
@@ -486,7 +483,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
             auto label = DrawLabel(canvas, desc.fonts.body, row, kDebugConfigurations[index],
                                    selected ? desc.style.accent
                                             : (hovered ? desc.style.text : desc.style.secondary),
-                                   kFontBody, desc.uiScale, 12.0F);
+                                   kFontBody, scale, 12.0F);
             if (label.IsErr()) {
                 return Result<EditorGlobalToolbarResult>::Err(std::move(label).TakeError());
             }
@@ -510,7 +507,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
         }
         auto label = DrawLabel(canvas, desc.fonts.body,
                                {statusX + scaled(11.0F), toolbar.y, scaled(84.0F), toolbar.height},
-                               "RUNNING", desc.style.success, kFontBody, desc.uiScale, 0.0F);
+                               "RUNNING", desc.style.success, kFontBody, scale, 0.0F);
         if (label.IsErr()) {
             return Result<EditorGlobalToolbarResult>::Err(std::move(label).TakeError());
         }
@@ -629,7 +626,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
             auto label = DrawLabel(canvas, desc.fonts.body, row, kScaleLabels[index],
                                    selected ? desc.style.accent
                                             : (hovered ? desc.style.text : desc.style.secondary),
-                                   kFontBody, desc.uiScale, 12.0F);
+                                   kFontBody, scale, 12.0F);
             if (label.IsErr()) {
                 return Result<EditorGlobalToolbarResult>::Err(std::move(label).TakeError());
             }

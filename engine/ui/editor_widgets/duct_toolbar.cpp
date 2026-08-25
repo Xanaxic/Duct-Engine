@@ -115,8 +115,7 @@ struct ResolvedToolbarItemStyle {
 
 [[nodiscard]] auto ValidateDesc(const DuctToolbarDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctToolbar requires a stable control id",
+        return Result<void>::Err(ErrorCode::InvalidData, "DuctToolbar requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
@@ -128,7 +127,8 @@ struct ResolvedToolbarItemStyle {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctToolbar kind is out of range",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctToolbar requires a positive finite scale",
                                  ErrorSubsystem::Editor);
@@ -151,7 +151,8 @@ struct ResolvedToolbarItemStyle {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctToolbar item kind is out of range",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctToolbar item requires a positive finite scale",
                                  ErrorSubsystem::Editor);
@@ -170,83 +171,68 @@ struct ResolvedToolbarItemStyle {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto ResolveChrome(const dgui::DguiContext& context, const DuctToolbarDesc& desc)
     -> Result<ResolvedToolbarChrome> {
     DUCT_TRY(detail::ValidateContext(context, "DuctToolbar"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<ResolvedToolbarChrome>::Err(ErrorCode::InvalidData,
-                                                  "DuctToolbar requires an active theme",
-                                                  ErrorSubsystem::Editor);
-    }
-
-    const auto& theme = *context.Ui()->theme;
     switch (desc.kind) {
     case DuctToolbarKind::AssetBrowser: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(theme, ui_theme::UiColorRole::SurfaceRaised));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
         return Result<ResolvedToolbarChrome>::Ok({.fill = fill});
     }
     case DuctToolbarKind::Console:
     case DuctToolbarKind::OutputLog: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(theme, ui_theme::UiColorRole::SurfaceToolbar));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfaceToolbar));
         DUCT_TRY_ASSIGN(auto divider,
-                        ResolveColor(theme, ui_theme::UiColorRole::NavigationShadow));
+                        ResolveColor(context, ui_theme::UiColorRole::NavigationShadow));
         return Result<ResolvedToolbarChrome>::Ok(
             {.fill = fill,
              .divider = dgui::WithAlpha(divider, kConsoleToolbarDividerAlpha),
-             .rounding = kConsoleToolbarRounding * desc.scale,
+             .rounding = kConsoleToolbarRounding * desc.scale.Value(),
              .drawsBottomDivider = true});
     }
     case DuctToolbarKind::Global: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(theme, ui_theme::UiColorRole::SurfacePanel));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfacePanel));
         return Result<ResolvedToolbarChrome>::Ok({.fill = fill});
     }
     case DuctToolbarKind::Context: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(theme, ui_theme::UiColorRole::SurfaceMetadata));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfaceMetadata));
         return Result<ResolvedToolbarChrome>::Ok({.fill = fill});
     }
     case DuctToolbarKind::ContextSegmentedGroup: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(theme, ui_theme::UiColorRole::SurfaceInset));
-        DUCT_TRY_ASSIGN(auto border, ResolveColor(theme, ui_theme::UiColorRole::Border));
+        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::UiColorRole::SurfaceInset));
+        DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
         return Result<ResolvedToolbarChrome>::Ok(
             {.fill = fill,
              .border = dgui::WithAlpha(border, 96),
-             .rounding = kContextPressedRounding * desc.scale,
-             .borderThickness = desc.scale,
+             .rounding = kContextPressedRounding * desc.scale.Value(),
+             .borderThickness = desc.scale.Value(),
              .drawsBorder = true});
     }
     }
-    return Result<ResolvedToolbarChrome>::Err(ErrorCode::InvalidData,
-                                              "DuctToolbar kind is out of range",
-                                              ErrorSubsystem::Editor);
+    return Result<ResolvedToolbarChrome>::Err(
+        ErrorCode::InvalidData, "DuctToolbar kind is out of range", ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ResolveItemStyle(const dgui::DguiContext& context)
     -> Result<ResolvedToolbarItemStyle> {
     DUCT_TRY(detail::ValidateContext(context, "DuctToolbar item"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<ResolvedToolbarItemStyle>::Err(
-            ErrorCode::InvalidData, "DuctToolbar item requires an active theme",
-            ErrorSubsystem::Editor);
-    }
-
-    const auto& theme = *context.Ui()->theme;
-    DUCT_TRY_ASSIGN(auto body, ui_theme::TryFont(theme, ui_theme::UiFontRole::Body));
+    DUCT_TRY_ASSIGN(auto body, context.ResolveFont(ui_theme::UiFontRole::Body));
     DUCT_TRY_ASSIGN(auto raisedHover,
-                    ResolveColor(theme, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(auto inset, ResolveColor(theme, ui_theme::UiColorRole::SurfaceInset));
-    DUCT_TRY_ASSIGN(auto border, ResolveColor(theme, ui_theme::UiColorRole::Border));
-    DUCT_TRY_ASSIGN(auto text, ResolveColor(theme, ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(theme, ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto textMuted, ResolveColor(theme, ui_theme::UiColorRole::TextDisabled));
-    DUCT_TRY_ASSIGN(auto accent, ResolveColor(theme, ui_theme::UiColorRole::Accent));
-    DUCT_TRY_ASSIGN(auto selected, ResolveColor(theme, ui_theme::UiColorRole::SurfaceSelected));
-    DUCT_TRY_ASSIGN(auto error, ResolveColor(theme, ui_theme::UiColorRole::Error));
+                    ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(auto inset, ResolveColor(context, ui_theme::UiColorRole::SurfaceInset));
+    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto textSecondary,
+                    ResolveColor(context, ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto textMuted, ResolveColor(context, ui_theme::UiColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::UiColorRole::SurfaceSelected));
+    DUCT_TRY_ASSIGN(auto error, ResolveColor(context, ui_theme::UiColorRole::Error));
     return Result<ResolvedToolbarItemStyle>::Ok({.body = body,
                                                  .raisedHover = raisedHover,
                                                  .inset = inset,
@@ -260,7 +246,7 @@ struct ResolvedToolbarItemStyle {
 }
 
 [[nodiscard]] auto Scale(const DuctToolbarItemDesc& desc, float value) noexcept -> float {
-    return value * desc.scale;
+    return value * desc.scale.Value();
 }
 
 [[nodiscard]] auto PackSrgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue,
@@ -269,10 +255,10 @@ struct ResolvedToolbarItemStyle {
         ui_theme::MakeLinearColorFromSrgb8(red, green, blue, static_cast<float>(alpha) / 255.0F));
 }
 
-[[nodiscard]] auto DrawGlobalCommandBackground(dgui::DguiCanvas& canvas,
-                                                const dgui::DguiInteractionResult& hit,
-                                                const DuctToolbarItemDesc& desc,
-                                                const ResolvedToolbarItemStyle& style) -> Result<void> {
+[[nodiscard]] auto
+DrawGlobalCommandBackground(dgui::DguiCanvas& canvas, const dgui::DguiInteractionResult& hit,
+                            const DuctToolbarItemDesc& desc, const ResolvedToolbarItemStyle& style)
+    -> Result<void> {
     if (hit.active) {
         return canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.inset,
                                     kGlobalCommandRounding);
@@ -287,21 +273,22 @@ struct ResolvedToolbarItemStyle {
 [[nodiscard]] auto DrawContextMarker(dgui::DguiCanvas& canvas, const DuctToolbarItemDesc& desc,
                                      const ResolvedToolbarItemStyle& style) -> Result<void> {
     const float y = std::floor((desc.rect.max.y - Scale(desc, kContextSelectedMarkerOffset)) /
-                               desc.scale) *
-                    desc.scale;
+                               desc.scale.Value()) *
+                    desc.scale.Value();
     return canvas.AddLine({.x = desc.rect.min.x + Scale(desc, kContextSelectedMarkerInset), .y = y},
                           {.x = desc.rect.max.x - Scale(desc, kContextSelectedMarkerInset), .y = y},
                           style.accent, Scale(desc, kContextSelectedMarkerThickness));
 }
 
-[[nodiscard]] auto DrawContextSegmentBackground(
-    dgui::DguiCanvas& canvas, const dgui::DguiInteractionResult& hit,
-    const DuctToolbarItemDesc& desc, const ResolvedToolbarItemStyle& style) -> Result<void> {
+[[nodiscard]] auto
+DrawContextSegmentBackground(dgui::DguiCanvas& canvas, const dgui::DguiInteractionResult& hit,
+                             const DuctToolbarItemDesc& desc, const ResolvedToolbarItemStyle& style)
+    -> Result<void> {
     if (hit.active) {
         DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.inset,
                                       Scale(desc, kContextPressedRounding)));
         DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, dgui::WithAlpha(style.border, 96),
-                                Scale(desc, kContextPressedRounding), desc.scale));
+                                Scale(desc, kContextPressedRounding), desc.scale.Value()));
         if (desc.selected) {
             DUCT_TRY(DrawContextMarker(canvas, desc, style));
         }
@@ -354,31 +341,33 @@ struct ResolvedToolbarItemStyle {
                                        : 0xFFFFFFFFU);
     const dgui::DguiColor labelColor =
         desc.selected ? style.text : (desc.disabled ? style.textMuted : style.textSecondary);
-    DUCT_TRY(canvas.AddIcon(desc.iconRole,
-                            {.x = contentX,
-                             .y = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F},
-                            {.x = contentX + iconSize,
-                             .y = desc.rect.min.y + (desc.rect.Height() + iconSize) * 0.5F},
-                            iconColor));
+    DUCT_TRY(canvas.AddIcon(
+        desc.iconRole,
+        {.x = contentX, .y = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F},
+        {.x = contentX + iconSize, .y = desc.rect.min.y + (desc.rect.Height() + iconSize) * 0.5F},
+        iconColor));
     return canvas.AddText(style.body, Scale(desc, kContextBodySize),
                           {.x = contentX + iconSize + Scale(desc, kContextObjectIconGap),
                            .y = desc.rect.min.y + (desc.rect.Height() - labelSize.y) * 0.5F},
                           labelColor, desc.label);
 }
 
-[[nodiscard]] auto DrawContextLeadingIconText(
-    dgui::DguiCanvas& canvas, const DuctToolbarItemDesc& desc,
-    const dgui::DguiInteractionResult& hit, const ResolvedToolbarItemStyle& style) -> Result<void> {
+[[nodiscard]] auto DrawContextLeadingIconText(dgui::DguiCanvas& canvas,
+                                              const DuctToolbarItemDesc& desc,
+                                              const dgui::DguiInteractionResult& hit,
+                                              const ResolvedToolbarItemStyle& style)
+    -> Result<void> {
     DUCT_TRY(DrawContextSegmentBackground(canvas, hit, desc, style));
     const dgui::DguiColor color =
         desc.selected ? style.text : (desc.disabled ? style.textMuted : style.textSecondary);
     const float iconSize = Scale(desc, kContextLeadingIconSize);
-    DUCT_TRY(canvas.AddIcon(desc.iconRole,
-                            {.x = desc.rect.min.x + Scale(desc, kContextLeadingIconInsetX),
-                             .y = desc.rect.min.y + Scale(desc, kContextLeadingIconInsetY)},
-                            {.x = desc.rect.min.x + Scale(desc, kContextLeadingIconInsetX) + iconSize,
-                             .y = desc.rect.min.y + Scale(desc, kContextLeadingIconInsetY) + iconSize},
-                            color));
+    DUCT_TRY(
+        canvas.AddIcon(desc.iconRole,
+                       {.x = desc.rect.min.x + Scale(desc, kContextLeadingIconInsetX),
+                        .y = desc.rect.min.y + Scale(desc, kContextLeadingIconInsetY)},
+                       {.x = desc.rect.min.x + Scale(desc, kContextLeadingIconInsetX) + iconSize,
+                        .y = desc.rect.min.y + Scale(desc, kContextLeadingIconInsetY) + iconSize},
+                       color));
     DUCT_TRY_ASSIGN(auto labelSize,
                     canvas.MeasureText(style.body, Scale(desc, kContextBodySize), desc.label));
     return canvas.AddText(style.body, Scale(desc, kContextBodySize),
@@ -387,8 +376,7 @@ struct ResolvedToolbarItemStyle {
                           color, desc.label);
 }
 
-[[nodiscard]] auto DrawContextToggleIcon(dgui::DguiCanvas& canvas,
-                                         const DuctToolbarItemDesc& desc,
+[[nodiscard]] auto DrawContextToggleIcon(dgui::DguiCanvas& canvas, const DuctToolbarItemDesc& desc,
                                          const dgui::DguiInteractionResult& hit,
                                          const ResolvedToolbarItemStyle& style) -> Result<void> {
     DUCT_TRY(DrawContextSegmentBackground(canvas, hit, desc, style));
@@ -397,10 +385,10 @@ struct ResolvedToolbarItemStyle {
             ? dgui::WithAlpha(style.textMuted, kContextMutedIconAlpha)
             : style.textSecondary;
     const dgui::DguiColor iconColor =
-        desc.selected ? style.text
-                      : (desc.disabled ? dgui::WithAlpha(style.textMuted,
-                                                         kContextDisabledToggleIconAlpha)
-                                       : restingColor);
+        desc.selected
+            ? style.text
+            : (desc.disabled ? dgui::WithAlpha(style.textMuted, kContextDisabledToggleIconAlpha)
+                             : restingColor);
     const float iconSize = Scale(desc, kContextToggleIconSize);
     const float iconX = desc.rect.min.x + (desc.rect.Width() - iconSize) * 0.5F;
     const float iconY = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F;
@@ -420,9 +408,10 @@ auto DuctToolbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                 chrome.borderThickness));
     }
     if (chrome.drawsBottomDivider) {
-        const float y = std::floor((desc.rect.max.y - desc.scale) / desc.scale) * desc.scale;
+        const float y = std::floor((desc.rect.max.y - desc.scale.Value()) / desc.scale.Value()) *
+                        desc.scale.Value();
         DUCT_TRY(canvas.AddLine({.x = desc.rect.min.x, .y = y}, {.x = desc.rect.max.x, .y = y},
-                                chrome.divider, desc.scale));
+                                chrome.divider, desc.scale.Value()));
     }
     return Result<DuctToolbarResult>::Ok({});
 }
@@ -434,21 +423,20 @@ auto DuctToolbarItem(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
     if (ItemHasIcon(desc.kind)) {
         DUCT_TRY(detail::ValidateIconRole(context, desc.iconRole, "DuctToolbar item"));
     }
-    DUCT_TRY_ASSIGN(auto hit,
-                    canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
+    DUCT_TRY_ASSIGN(
+        auto hit, canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
 
     switch (desc.kind) {
     case DuctToolbarItemKind::GlobalFileCommand:
     case DuctToolbarItemKind::GlobalHistoryCommand: {
         DUCT_TRY(DrawGlobalCommandBackground(canvas, hit, desc, style));
-        const float iconSize = Scale(desc, desc.kind == DuctToolbarItemKind::GlobalFileCommand
-                                               ? 15.0F
-                                               : 16.0F);
+        const float iconSize =
+            Scale(desc, desc.kind == DuctToolbarItemKind::GlobalFileCommand ? 15.0F : 16.0F);
         const dgui::DguiColor rest = PackSrgb(154, 158, 157);
         const dgui::DguiColor hovered = PackSrgb(218, 220, 216);
-        const dgui::DguiColor iconColor =
-            desc.disabled ? dgui::WithAlpha(rest, kGlobalDisabledIconAlpha)
-                          : (hit.hovered ? hovered : rest);
+        const dgui::DguiColor iconColor = desc.disabled
+                                              ? dgui::WithAlpha(rest, kGlobalDisabledIconAlpha)
+                                              : (hit.hovered ? hovered : rest);
         const float iconX = desc.rect.min.x + (desc.rect.Width() - iconSize) * 0.5F;
         const float iconY = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F;
         DUCT_TRY(canvas.AddIcon(desc.iconRole, {.x = iconX, .y = iconY},
@@ -488,7 +476,8 @@ auto DuctToolbarItem(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
 
     return Result<DuctToolbarItemResult>::Ok(
         {.interaction = hit,
-         .interactionState = dgui::ResolveDguiButtonInteractionState(hit, desc.disabled, desc.selected),
+         .interactionState =
+             dgui::ResolveDguiButtonInteractionState(hit, desc.disabled, desc.selected),
          .clicked = !desc.disabled && hit.pressed});
 }
 

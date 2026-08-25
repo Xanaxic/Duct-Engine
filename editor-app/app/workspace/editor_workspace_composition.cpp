@@ -62,17 +62,16 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
     return found == geometry.tree.nodes.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 struct CompositionContext {
     const EditorWorkspaceFrameDesc& desc;
     dgui::DguiCanvas& canvas;
     dgui::DguiCanvas& foregroundCanvas;
-    const ui_theme::UiThemeRuntimeStore& theme;
+    const dgui::DguiContext& dguiContext;
     const dgui::DguiInputState& input;
     bool cancelPaneTabGesture = false;
     EditorWorkspaceFrameResult& result;
@@ -111,14 +110,14 @@ struct ResolvedPaneTab {
                                        const EditorWorkspaceLogicalRect& contentRect,
                                        EditorSurfaceAvailability availability) -> Result<void> {
     DUCT_TRY_ASSIGN(auto titleFont,
-                    ui_theme::TryFont(context.theme, ui_theme::UiFontRole::PanelTitle));
-    DUCT_TRY_ASSIGN(auto bodyFont, ui_theme::TryFont(context.theme, ui_theme::UiFontRole::Body));
+                    context.dguiContext.ResolveFont(ui_theme::UiFontRole::PanelTitle));
+    DUCT_TRY_ASSIGN(auto bodyFont, context.dguiContext.ResolveFont(ui_theme::UiFontRole::Body));
     DUCT_TRY_ASSIGN(auto background,
-                    ResolveColor(context.theme, ui_theme::UiColorRole::SurfaceInset));
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceInset));
     DUCT_TRY_ASSIGN(auto titleColor,
-                    ResolveColor(context.theme, ui_theme::UiColorRole::TextPrimary));
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto reasonColor,
-                    ResolveColor(context.theme, ui_theme::UiColorRole::TextSecondary));
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
     return DrawEditorUnavailableSurface(context.canvas, {.rect = ToDguiRect(contentRect),
                                                          .availability = availability,
                                                          .titleFont = titleFont,
@@ -195,11 +194,8 @@ struct ResolvedPaneTab {
     if (activeDescriptor == nullptr) {
         return CompositionError<void>("Workspace Pane group has no active Pane descriptor");
     }
-    if (context.theme.Current() == nullptr) {
-        return CompositionError<void>("Workspace Pane group requires an active theme");
-    }
     DUCT_TRY_ASSIGN(const auto tabStyle,
-                    editor_widgets::ResolveDuctPaneTabStyle(*context.theme.Current()));
+                    editor_widgets::ResolveDuctPaneTabStyle(context.dguiContext));
     if (groupRect.height <= tabStyle.tabHeight) {
         return CompositionError<void>(
             "Workspace Pane group requires room below the strip for Pane content");
@@ -311,8 +307,9 @@ struct ResolvedPaneTab {
 
 [[nodiscard]] auto DrawSplitters(const CompositionContext& context) -> Result<void> {
     DUCT_TRY_ASSIGN(auto hoverColor,
-                    ResolveColor(context.theme, ui_theme::UiColorRole::BorderStrong));
-    DUCT_TRY_ASSIGN(auto activeColor, ResolveColor(context.theme, ui_theme::UiColorRole::Accent));
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::BorderStrong));
+    DUCT_TRY_ASSIGN(auto activeColor,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
     for (const auto& splitter : context.desc.geometry.tree.splitters) {
         if (!IsFiniteNonEmptyRect(splitter.rect)) {
             return CompositionError<void>("Workspace splitter geometry is invalid");
@@ -400,8 +397,8 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
             "Workspace composition scale must match the active DGUI frame and solved geometry");
     }
     DUCT_TRY(ValidateEditorWorkspaceAcceptedState(desc.acceptedState, desc.paneRegistry));
-    const auto* ui = desc.frame.Context().Ui();
-    if (ui == nullptr || ui->theme == nullptr || ui->theme->Current() == nullptr) {
+    const auto& dguiContext = desc.frame.Context();
+    if (!dguiContext.IsActive()) {
         return CompositionError<EditorWorkspaceFrameResult>(
             "Workspace composition requires an active UI theme");
     }
@@ -410,7 +407,7 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
                     dgui::KeyPressed(desc.frame.Context(), dgui::DguiKey::Escape, false));
     const bool cancelPaneTabGesture = escape.pressed && desc.feedback.IsPaneTabGestureActive();
     DUCT_TRY_ASSIGN(auto workspaceBackdrop,
-                    ResolveColor(*ui->theme, ui_theme::UiColorRole::SurfaceCanvas));
+                    dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceCanvas));
     DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(desc.frame));
     DUCT_TRY_ASSIGN(auto foregroundCanvas,
                     dgui::DguiCanvas::Create(desc.frame, dgui::DguiCanvasLayer::Foreground));
@@ -419,7 +416,7 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
         .desc = desc,
         .canvas = canvas,
         .foregroundCanvas = foregroundCanvas,
-        .theme = *ui->theme,
+        .dguiContext = dguiContext,
         .input = input,
         .cancelPaneTabGesture = cancelPaneTabGesture,
         .result = result,

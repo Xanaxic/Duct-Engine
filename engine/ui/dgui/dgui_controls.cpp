@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
@@ -156,12 +157,13 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
 
 [[nodiscard]] auto ResolveControlFont(const DguiContext& context, ui_theme::UiFontRole role,
                                       std::string_view owner) -> Result<ResolvedControlFont> {
-    if (context.Ui() == nullptr || context.Ui()->theme == nullptr) {
+    const auto* ui = detail::DguiContextAccess::DrawContext(context);
+    if (ui == nullptr || ui->theme == nullptr) {
         return Result<ResolvedControlFont>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + " requires a theme store",
                                                 duct::ErrorSubsystem::Editor);
     }
-    auto font = ui_theme::TryFont(*context.Ui()->theme, role);
+    auto font = ui_theme::TryFont(*ui->theme, role);
     if (font.IsErr()) {
         return Result<ResolvedControlFont>::Err(std::move(font).TakeError());
     }
@@ -370,7 +372,13 @@ auto CurrentFramebufferScale(const DguiContext& context) -> Result<float> {
     auto valid = ValidateContext(context, false);
     if (valid.IsErr())
         return Result<float>::Err(std::move(valid).TakeError());
-    const float scale = context.Ui()->scale.framebufferScale;
+    const auto* ui = detail::DguiContextAccess::DrawContext(context);
+    if (ui == nullptr) {
+        return Result<float>::Err(ErrorCode::InvalidState,
+                                  "DGUI current framebuffer scale requires an active context",
+                                  duct::ErrorSubsystem::Editor);
+    }
+    const float scale = ui->scale.framebufferScale;
     if (!std::isfinite(scale) || scale <= 0.0F) {
         return Result<float>::Err(ErrorCode::InvalidData,
                                   "DGUI framebuffer scale must be positive and finite",

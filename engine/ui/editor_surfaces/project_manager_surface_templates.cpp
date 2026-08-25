@@ -98,7 +98,7 @@ namespace duct::editor::detail {
         const dgui::DguiVec2 gridOrigin = context.canvas.CursorScreenPosition();
         const float availableWidth = context.canvas.ContentRegionAvailable().x;
         auto columnCount = ResolveProjectManagerTemplateColumnCount(
-            availableWidth / context.uiScale, layout.responsiveClass);
+            availableWidth / context.uiScale.Value(), layout.responsiveClass);
         if (columnCount.IsErr()) {
             result = Result<void>::Err(std::move(columnCount).TakeError());
         } else {

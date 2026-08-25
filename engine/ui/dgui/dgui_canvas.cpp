@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
@@ -314,7 +315,7 @@ void DguiCanvasClipScope::Reset() noexcept {
 
 auto DguiCanvas::Create(DguiFrame& frame, DguiCanvasLayer layer) -> Result<DguiCanvas> {
     const DguiContext& context = frame.Context();
-    if (!frame.IsActive() || !context.IsActive() || context.Ui() == nullptr) {
+    if (!frame.IsActive() || !context.IsActive()) {
         return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
                                        "DguiCanvas requires an active DguiFrame",
                                        duct::ErrorSubsystem::Editor);
@@ -445,7 +446,8 @@ auto DguiCanvas::ElideText(const ui_theme::UiFontBinding& font, std::string_view
 }
 
 auto DguiCanvas::FramebufferScale() const noexcept -> float {
-    const ui_runtime::UiDrawContext* ui = frame_ != nullptr ? frame_->Context().Ui() : nullptr;
+    const ui_runtime::UiDrawContext* ui =
+        frame_ != nullptr ? detail::DguiContextAccess::DrawContext(frame_->Context()) : nullptr;
     const float scale = ui != nullptr ? ui->scale.framebufferScale : 1.0F;
     return std::isfinite(scale) && scale > 0.0F ? scale : 1.0F;
 }
@@ -765,7 +767,7 @@ auto DguiCanvas::AddIcon(ui_theme::EditorIconRole role, DguiVec2 min, DguiVec2 m
     if (active.IsErr()) {
         return active;
     }
-    const ui_runtime::UiDrawContext* ui = frame_->Context().Ui();
+    const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(frame_->Context());
     if (ui == nullptr || ui->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas icon registry is unavailable",
                                  duct::ErrorSubsystem::Editor);

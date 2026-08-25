@@ -496,8 +496,8 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         return servicesResult;
     }
 
-    const auto* ui = frame.dguiFrame->Context().Ui();
-    if (ui == nullptr || ui->theme != frame.theme) {
+    const auto& dguiContext = frame.dguiFrame->Context();
+    if (!dguiContext.IsActive() || frame.theme == nullptr) {
         auto aborted = abortFrame();
         if (aborted.IsErr()) {
             return Result<void>::Err(std::move(aborted).TakeError());
@@ -506,9 +506,37 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
                                  "EditorWorkbench requires one consistent DGUI theme context",
                                  duct::ErrorSubsystem::Editor);
     }
+    auto framebufferScale = dgui::CurrentFramebufferScale(dguiContext);
+    if (framebufferScale.IsErr()) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return duct::PropagateError(std::move(framebufferScale).TakeError(),
+                                    "EditorWorkbench framebuffer scale");
+    }
+    auto layoutScale = dguiContext.LayoutScale();
+    if (layoutScale.IsErr()) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return duct::PropagateError(std::move(layoutScale).TakeError(),
+                                    "EditorWorkbench layout scale");
+    }
+    auto scaleEnvironment =
+        ui_runtime::MakeUiScaleEnvironment(framebufferScale.Unwrap(), layoutScale.Unwrap().Value());
+    if (scaleEnvironment.IsErr()) {
+        auto aborted = abortFrame();
+        if (aborted.IsErr()) {
+            return Result<void>::Err(std::move(aborted).TakeError());
+        }
+        return duct::PropagateError(std::move(scaleEnvironment).TakeError(),
+                                    "EditorWorkbench scale environment");
+    }
     auto style = impl_->styleSheet.Resolve(EditorProductStyleSheetDesc{
         .theme = frame.theme,
-        .scale = ui->scale,
+        .scale = scaleEnvironment.Unwrap(),
         .dpiGeneration = frame.dguiFrame->Context().RuntimeGeneration(),
     });
     if (style.IsErr()) {

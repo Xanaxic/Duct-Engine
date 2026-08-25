@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -50,7 +51,7 @@ constexpr std::uint8_t kColorShift = 4U;
 
 [[nodiscard]] auto ResolvedTheme(const DguiContext& context, const char* owner)
     -> Result<const ui_theme::UiThemeRuntimeTokens*> {
-    const ui_runtime::UiDrawContext* ui = context.Ui();
+    const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(context);
     if (!context.IsActive() || ui == nullptr || ui->theme == nullptr ||
         ui->theme->Current() == nullptr) {
         return Result<const ui_theme::UiThemeRuntimeTokens*>::Err(
@@ -109,7 +110,7 @@ auto PushNativeStylePreset(const DguiContext& context, const DguiStyleScopeDesc&
         if (themeResult.IsErr()) {
             return Result<DguiNativeStyleToken>::Err(std::move(themeResult).TakeError());
         }
-        const auto* ui = context.Ui();
+        const auto* ui = detail::DguiContextAccess::DrawContext(context);
         const auto& theme = *themeResult.Unwrap();
         const auto& font = theme.fonts[static_cast<std::size_t>(ui_theme::UiFontRole::PanelTitle)];
         if (ui == nullptr || !std::isfinite(ui->scale.userScale) || ui->scale.userScale <= 0.0F ||
@@ -176,7 +177,7 @@ auto PushNativeStylePreset(const DguiContext& context, const DguiStyleScopeDesc&
 }
 
 auto PushNativeModalPopupStyle(const DguiContext& context) -> Result<DguiNativeStyleToken> {
-    const ui_runtime::UiDrawContext* ui = context.Ui();
+    const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(context);
     if (ui == nullptr || ui->theme == nullptr || ui->theme->Current() == nullptr) {
         return Result<DguiNativeStyleToken>::Err(ErrorCode::InvalidData,
                                                  "DGUI modal popup requires resolved theme tokens",
@@ -237,7 +238,7 @@ auto PushNativeDockHostStyle(const DguiContext& context,
     const ImVec4 selected = ThemeColor(theme, ui_theme::UiColorRole::SurfaceSelected);
     ImVec2 minimumPaneExtent{ImGui::GetStyle().WindowMinSize.x, tabBarHeight};
     if (splitResize.has_value()) {
-        const auto* ui = context.Ui();
+        const auto* ui = detail::DguiContextAccess::DrawContext(context);
         if (ui == nullptr) {
             return Result<DguiNativeDockStyleToken>::Err(
                 ErrorCode::InvalidState,

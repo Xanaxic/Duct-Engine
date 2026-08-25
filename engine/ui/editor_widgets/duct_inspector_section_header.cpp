@@ -31,8 +31,8 @@ struct GradientRect {
     }
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !dgui::IsFiniteRect(desc.interactionClip) || desc.interactionClip.Width() < 0.0F ||
-        desc.interactionClip.Height() < 0.0F || !std::isfinite(desc.uiScale) ||
-        desc.uiScale <= 0.0F) {
+        desc.interactionClip.Height() < 0.0F || !std::isfinite(desc.uiScale.Value()) ||
+        desc.uiScale.Value() <= 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "DuctInspectorSectionHeader requires finite non-empty scaled geometry",
@@ -69,11 +69,12 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
     if (valid.IsErr()) {
         return Result<DuctInspectorSectionHeaderResult>::Err(std::move(valid).TakeError());
     }
-    if (desc.rect.Width() <= 6.0F * desc.uiScale || desc.rect.Height() < 24.0F * desc.uiScale) {
+    if (desc.rect.Width() <= 6.0F * desc.uiScale.Value() ||
+        desc.rect.Height() < 24.0F * desc.uiScale.Value()) {
         return Result<DuctInspectorSectionHeaderResult>::Ok({});
     }
 
-    const float scale = desc.uiScale;
+    const float scale = desc.uiScale.Value();
     const auto scaled = [scale](float value) { return value * scale; };
     dgui::DguiInteractionResult interaction{};
     const dgui::DguiRect hitRect{

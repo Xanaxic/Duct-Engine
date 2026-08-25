@@ -18,10 +18,10 @@ struct ProjectManagerRect {
 [[nodiscard]] inline auto ScaleProjectManagerRect(ProjectManagerRect rect,
                                                   ui_runtime::UiLayoutScale scale) noexcept
     -> ProjectManagerRect {
-    rect.x *= scale;
-    rect.y *= scale;
-    rect.width *= scale;
-    rect.height *= scale;
+    rect.x *= scale.Value();
+    rect.y *= scale.Value();
+    rect.width *= scale.Value();
+    rect.height *= scale.Value();
     return rect;
 }
 

@@ -36,8 +36,8 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
     -> Result<EditorSceneProductUnitsResult> {
     if (desc.engine == nullptr || desc.engine->window == nullptr || desc.domain == nullptr ||
         desc.frame == nullptr || desc.typography == nullptr || desc.geometry == nullptr ||
-        desc.scene == nullptr || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
-        !IsFiniteNonEmptyRect(desc.geometry->scopes.viewport)) {
+        desc.scene == nullptr || !std::isfinite(desc.uiScale.Value()) ||
+        desc.uiScale.Value() <= 0.0F || !IsFiniteNonEmptyRect(desc.geometry->scopes.viewport)) {
         return CompositionError<EditorSceneProductUnitsResult>(
             "Scene product units require a window, solved geometry, and live projections");
     }

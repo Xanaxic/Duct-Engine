@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstdint>
@@ -73,6 +74,8 @@ struct ProjectManagerSurfaceColors {
 };
 
 [[nodiscard]] auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& theme)
+    -> Result<ProjectManagerSurfaceColors>;
+[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const dgui::DguiContext& context)
     -> Result<ProjectManagerSurfaceColors>;
 
 } // namespace duct::editor

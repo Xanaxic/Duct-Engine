@@ -84,9 +84,9 @@ struct Rect {
                                const EditorStatusBarDesc& desc) -> Result<void> {
     return editor_widgets::DrawDuctCompactDivider(
         canvas, {.orientation = editor_widgets::DuctCompactDividerOrientation::Vertical,
-                 .position = logicalX * desc.uiScale,
-                 .start = (logicalRect.y + 4.0F) * desc.uiScale,
-                 .end = (logicalRect.y + logicalRect.height - 4.0F) * desc.uiScale,
+                 .position = logicalX * desc.uiScale.Value(),
+                 .start = (logicalRect.y + 4.0F) * desc.uiScale.Value(),
+                 .end = (logicalRect.y + logicalRect.height - 4.0F) * desc.uiScale.Value(),
                  .baseColor = desc.style.chrome});
 }
 
@@ -94,14 +94,15 @@ struct Rect {
                                    const EditorStatusBarSegmentModel& segment,
                                    const Rect& logicalRect, const EditorStatusBarDesc& desc)
     -> Result<void> {
-    const float drawSize = kAnnotationFontSize * desc.uiScale;
+    const float drawSize = kAnnotationFontSize * desc.uiScale.Value();
     DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(desc.fonts.annotation, drawSize, segment.label));
     DUCT_TRY(canvas.AddText(
         desc.fonts.annotation, drawSize,
-        {.x = (logicalX + 8.0F) * desc.uiScale,
-         .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale) * 0.5F) * desc.uiScale},
+        {.x = (logicalX + 8.0F) * desc.uiScale.Value(),
+         .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale.Value()) * 0.5F) *
+              desc.uiScale.Value()},
         TextColor(desc.style, segment.tone), segment.label));
-    logicalX += size.x / desc.uiScale + 16.0F;
+    logicalX += size.x / desc.uiScale.Value() + 16.0F;
     return DrawDivider(canvas, logicalX, logicalRect, desc);
 }
 
@@ -160,9 +161,9 @@ auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& de
     -> Result<void> {
     DUCT_TRY(ValidateEditorStatusBarModel(desc.model));
     if (!dgui::IsFiniteNonEmptyRect(desc.layout.rect) || !std::isfinite(desc.layout.topBorderY) ||
-        desc.layout.topBorderY < desc.layout.rect.min.y - desc.uiScale ||
-        desc.layout.topBorderY > desc.layout.rect.max.y || !std::isfinite(desc.uiScale) ||
-        desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body) ||
+        desc.layout.topBorderY < desc.layout.rect.min.y - desc.uiScale.Value() ||
+        desc.layout.topBorderY > desc.layout.rect.max.y || !std::isfinite(desc.uiScale.Value()) ||
+        desc.uiScale.Value() <= 0.0F || !IsValidFont(desc.fonts.body) ||
         !IsValidFont(desc.fonts.annotation)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor Status Bar requires valid geometry, scale, and fonts",
@@ -172,48 +173,48 @@ auto DrawEditorStatusBar(dgui::DguiCanvas& canvas, const EditorStatusBarDesc& de
     DUCT_TRY(canvas.AddRectFilled(desc.layout.rect.min, desc.layout.rect.max, desc.style.chrome));
     DUCT_TRY(canvas.AddLine({.x = desc.layout.rect.min.x, .y = desc.layout.topBorderY},
                             {.x = desc.layout.rect.max.x, .y = desc.layout.topBorderY},
-                            dgui::WithAlpha(desc.style.borderStrong, 105), desc.uiScale));
+                            dgui::WithAlpha(desc.style.borderStrong, 105), desc.uiScale.Value()));
 
     const Rect logicalRect{
-        .x = desc.layout.rect.min.x / desc.uiScale,
-        .y = desc.layout.rect.min.y / desc.uiScale,
-        .width = desc.layout.rect.Width() / desc.uiScale,
-        .height = desc.layout.rect.Height() / desc.uiScale,
+        .x = desc.layout.rect.min.x / desc.uiScale.Value(),
+        .y = desc.layout.rect.min.y / desc.uiScale.Value(),
+        .width = desc.layout.rect.Width() / desc.uiScale.Value(),
+        .height = desc.layout.rect.Height() / desc.uiScale.Value(),
     };
     float leftX = logicalRect.x;
     for (const EditorStatusBarSegmentModel& segment : desc.model.leftSegments) {
         DUCT_TRY(DrawLeftSegment(canvas, leftX, segment, logicalRect, desc));
     }
 
-    const float bodyDrawSize = kBodyFontSize * desc.uiScale;
+    const float bodyDrawSize = kBodyFontSize * desc.uiScale.Value();
     float rightX = logicalRect.x + logicalRect.width;
     for (std::size_t reverseIndex = desc.model.rightSegments.size(); reverseIndex > 0;
          --reverseIndex) {
         const EditorStatusBarSegmentModel& segment = desc.model.rightSegments[reverseIndex - 1U];
         DUCT_TRY_ASSIGN(auto size,
                         canvas.MeasureText(desc.fonts.body, bodyDrawSize, segment.label));
-        rightX -= size.x / desc.uiScale + 16.0F;
+        rightX -= size.x / desc.uiScale.Value() + 16.0F;
         DUCT_TRY(DrawDivider(canvas, rightX, logicalRect, desc));
         DUCT_TRY(canvas.AddText(
             desc.fonts.body, bodyDrawSize,
-            {.x = (rightX + 8.0F) * desc.uiScale,
-             .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale) * 0.5F) *
-                  desc.uiScale},
+            {.x = (rightX + 8.0F) * desc.uiScale.Value(),
+             .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale.Value()) * 0.5F) *
+                  desc.uiScale.Value()},
             TextColor(desc.style, segment.tone), segment.label));
     }
 
     DUCT_TRY_ASSIGN(auto readySize,
                     canvas.MeasureText(desc.fonts.body, bodyDrawSize, desc.model.readinessLabel));
-    const float readyX = rightX - readySize.x / desc.uiScale - 26.0F;
+    const float readyX = rightX - readySize.x / desc.uiScale.Value() - 26.0F;
     DUCT_TRY(canvas.AddCircleFilled(
-        {.x = (readyX + 9.0F) * desc.uiScale,
-         .y = (logicalRect.y + logicalRect.height * 0.5F) * desc.uiScale},
-        3.0F * desc.uiScale, ReadinessColor(desc.style, desc.model.readinessTone)));
+        {.x = (readyX + 9.0F) * desc.uiScale.Value(),
+         .y = (logicalRect.y + logicalRect.height * 0.5F) * desc.uiScale.Value()},
+        3.0F * desc.uiScale.Value(), ReadinessColor(desc.style, desc.model.readinessTone)));
     return canvas.AddText(
         desc.fonts.body, bodyDrawSize,
-        {.x = (readyX + 17.0F) * desc.uiScale,
-         .y = (logicalRect.y + (logicalRect.height - readySize.y / desc.uiScale) * 0.5F) *
-              desc.uiScale},
+        {.x = (readyX + 17.0F) * desc.uiScale.Value(),
+         .y = (logicalRect.y + (logicalRect.height - readySize.y / desc.uiScale.Value()) * 0.5F) *
+              desc.uiScale.Value()},
         desc.style.textSecondary, desc.model.readinessLabel);
 }
 

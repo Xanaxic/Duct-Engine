@@ -33,7 +33,7 @@ struct ResolvedHeaderStyle {
 };
 
 [[nodiscard]] auto Scale(const DuctPanelHeaderDesc& desc, float value) noexcept -> float {
-    return value * desc.scale;
+    return value * desc.scale.Value();
 }
 
 [[nodiscard]] auto ValidateDesc(const DuctPanelHeaderDesc& desc) -> Result<void> {
@@ -52,7 +52,8 @@ struct ResolvedHeaderStyle {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctPanelHeader kind is out of range",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctPanelHeader requires a positive finite scale",
                                  ErrorSubsystem::Editor);
@@ -65,26 +66,19 @@ struct ResolvedHeaderStyle {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context) -> Result<ResolvedHeaderStyle> {
     DUCT_TRY(detail::ValidateContext(context, "DuctPanelHeader"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<ResolvedHeaderStyle>::Err(ErrorCode::InvalidData,
-                                                "DuctPanelHeader requires an active theme",
-                                                ErrorSubsystem::Editor);
-    }
-    const auto& theme = *context.Ui()->theme;
     DUCT_TRY(
         detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorMore, "DuctPanelHeader"));
-    DUCT_TRY_ASSIGN(auto titleFont, ui_theme::TryFont(theme, ui_theme::UiFontRole::PanelTitle));
-    DUCT_TRY_ASSIGN(auto toolbar, ResolveColor(theme, ui_theme::UiColorRole::SurfaceToolbar));
-    DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(theme, ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto muted, ResolveColor(theme, ui_theme::UiColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto titleFont, context.ResolveFont(ui_theme::UiFontRole::PanelTitle));
+    DUCT_TRY_ASSIGN(auto toolbar, context.ResolveColor(ui_theme::UiColorRole::SurfaceToolbar));
+    DUCT_TRY_ASSIGN(auto textSecondary, context.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto muted, context.ResolveColor(ui_theme::UiColorRole::TextDisabled));
     return Result<ResolvedHeaderStyle>::Ok({
         .titleFont = titleFont,
         .toolbar = toolbar,
@@ -126,24 +120,18 @@ struct ResolvedHeaderStyle {
 auto DrawDuctHeaderDropShadow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                               const DuctHeaderDropShadowDesc& desc) -> Result<void> {
     DUCT_TRY(detail::ValidateContext(context, "DuctHeaderDropShadow"));
-    if (!dgui::IsFiniteNonEmptyRect(desc.headerRect) || !std::isfinite(desc.scale) ||
-        desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!dgui::IsFiniteNonEmptyRect(desc.headerRect) || !std::isfinite(desc.scale.Value()) ||
+        desc.scale.Value() <= 0.0F || desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctHeaderDropShadow requires finite ordered geometry and scale",
                                  ErrorSubsystem::Editor);
     }
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctHeaderDropShadow requires an active theme",
-                                 ErrorSubsystem::Editor);
-    }
-    DUCT_TRY_ASSIGN(auto shadow,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::NavigationShadow));
+    DUCT_TRY_ASSIGN(auto shadow, context.ResolveColor(ui_theme::UiColorRole::NavigationShadow));
     const auto rect = dgui::SnapRectToFramebufferPixelGrid(
         {.min = {.x = desc.headerRect.min.x, .y = desc.headerRect.max.y},
          .max = {.x = desc.headerRect.max.x,
-                 .y = desc.headerRect.max.y + desc.scale * kHeaderShadowHeight}},
-        context.Ui()->scale.framebufferScale);
+                 .y = desc.headerRect.max.y + desc.scale.Value() * kHeaderShadowHeight}},
+        canvas.FramebufferScale());
     const dgui::DguiColor near = dgui::WithAlpha(shadow, kHeaderShadowAlpha);
     const dgui::DguiColor transparent = dgui::WithAlpha(shadow, 0);
     return canvas.AddRectFilledMultiColor(rect.min, rect.max, near, near, transparent, transparent);

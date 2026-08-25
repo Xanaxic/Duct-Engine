@@ -103,8 +103,8 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                           footerButtonGap + dangerWidthResult.Unwrap() +
                                           confirmationHorizontalPadding);
     auto layoutResult = ResolveProjectManagerConfirmationModalLayout(
-        canvasSize.x / context.uiScale, canvasSize.y / context.uiScale,
-        preferredModalWidth / context.uiScale);
+        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value(),
+        preferredModalWidth / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }

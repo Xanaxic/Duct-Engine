@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
@@ -203,7 +204,7 @@ template <typename T>
 [[nodiscard]] auto DrawNativeDockTabIcon(const DguiContext& context, ImGuiWindow* window,
                                          ui_theme::EditorIconRole role, bool centered)
     -> Result<void> {
-    const ui_runtime::UiDrawContext* ui = context.Ui();
+    const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(context);
     if (ui == nullptr || ui->icons == nullptr || ui->theme == nullptr ||
         ui->theme->Current() == nullptr) {
         return DockError<void>(ErrorCode::InvalidData,
@@ -1408,7 +1409,7 @@ auto DguiDockRuntime::SubmitTabWellLeadingAccessory(const DguiContext& context,
             ErrorCode::InvalidData,
             "DGUI dock leading accessory requires valid identity and finite geometry");
     }
-    const ui_runtime::UiDrawContext* ui = context.Ui();
+    const ui_runtime::UiDrawContext* ui = detail::DguiContextAccess::DrawContext(context);
     if (ui == nullptr || ui->icons == nullptr || ui->theme == nullptr ||
         ui->theme->Current() == nullptr) {
         return DockError<DguiDockTabWellLeadingAccessoryResult>(

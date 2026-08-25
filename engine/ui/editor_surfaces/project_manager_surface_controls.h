@@ -32,7 +32,6 @@ enum class ProjectManagerButtonIconTone : std::uint8_t {
 struct ProjectManagerCanvasContext {
     const dgui::DguiContext* dgui = nullptr;
     dgui::DguiCanvas& canvas;
-    const ui_runtime::UiIconRegistry& icons;
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
     ui_runtime::UiLayoutScale uiScale;

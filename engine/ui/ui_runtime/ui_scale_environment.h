@@ -29,7 +29,6 @@ class UiLayoutScale final {
     UiLayoutScale() = delete;
 
     [[nodiscard]] constexpr auto Value() const noexcept -> float { return value_; }
-    [[nodiscard]] constexpr operator float() const noexcept { return value_; }
 
     friend auto operator==(const UiLayoutScale&, const UiLayoutScale&) noexcept -> bool = default;
 

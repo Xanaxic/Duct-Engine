@@ -53,7 +53,7 @@ struct DrawContext {
 }
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.desc.uiScale;
+    return value * context.desc.uiScale.Value();
 }
 
 [[nodiscard]] auto Intersects(const Rect& a, const Rect& b) noexcept -> bool {
@@ -353,7 +353,8 @@ auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewport
     -> Result<EditorSceneViewportResult> {
     DUCT_TRY(ValidateEditorSceneViewportModel(desc.model));
     DUCT_TRY(ValidateEditorSceneViewportLayout(desc.layout));
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || !IsValidFont(desc.fonts.body)) {
+    if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
+        !IsValidFont(desc.fonts.body)) {
         return Result<EditorSceneViewportResult>::Err(
             ErrorCode::InvalidData, "Scene Viewport requires a valid scale and body font",
             ErrorSubsystem::Editor);

@@ -184,7 +184,7 @@ constexpr std::array<Availability, 7> kAvailability{
 auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                                    const EditorSceneContextToolbarDesc& desc)
     -> Result<EditorContextToolbarResult> {
-    auto valid = ValidateCommon(desc.rect, desc.fonts, desc.uiScale);
+    auto valid = ValidateCommon(desc.rect, desc.fonts, desc.uiScale.Value());
     if (valid.IsErr() ||
         static_cast<std::uint8_t>(desc.model.selectedTool) >
             static_cast<std::uint8_t>(EditorSceneTool::Create) ||
@@ -201,16 +201,18 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
     EditorContextToolbarResult result{};
     EditorSceneContextToolbarModel model = desc.model;
     const Rect toolbar = ToRect(desc.rect);
-    auto toolbarChrome = editor_widgets::DuctToolbar(
-        dguiContext, canvas,
-        {.id = {.value = "editor.context.scene.toolbar"},
-         .rect = desc.rect,
-         .kind = editor_widgets::DuctToolbarKind::Context,
-         .scale = desc.uiScale});
+    auto toolbarChrome =
+        editor_widgets::DuctToolbar(dguiContext, canvas,
+                                    {.id = {.value = "editor.context.scene.toolbar"},
+                                     .rect = desc.rect,
+                                     .kind = editor_widgets::DuctToolbarKind::Context,
+                                     .scale = desc.uiScale});
     if (toolbarChrome.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(toolbarChrome).TakeError());
     }
-    const auto scaled = [scale = desc.uiScale](float value) noexcept { return value * scale; };
+    const auto scaled = [scale = desc.uiScale.Value()](float value) noexcept {
+        return value * scale;
+    };
     const Availability availability = kAvailability[static_cast<std::size_t>(model.selectedTool)];
     float x = toolbar.x + scaled(4.0F);
     const float y = toolbar.y + scaled(1.5F);
@@ -220,7 +222,7 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
         if (!dividerPending) {
             return Result<void>::Ok();
         }
-        auto divider = DrawDivider(canvas, x, toolbar, desc.style, desc.uiScale);
+        auto divider = DrawDivider(canvas, x, toolbar, desc.style, desc.uiScale.Value());
         if (divider.IsErr()) {
             return divider;
         }
@@ -283,7 +285,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
         auto local = editor_widgets::DuctToolbarItem(
             dguiContext, canvas,
             {.id = {.value = "editor.context.scene.space.local"},
-             .rect = ToDguiRect({x + scaled(45.0F), y + scaled(4.0F), scaled(45.0F), scaled(20.0F)}),
+             .rect =
+                 ToDguiRect({x + scaled(45.0F), y + scaled(4.0F), scaled(45.0F), scaled(20.0F)}),
              .kind = editor_widgets::DuctToolbarItemKind::ContextText,
              .label = "Local",
              .selected = model.coordinateSpace == EditorCoordinateSpace::Local,
@@ -335,7 +338,8 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
         auto center = editor_widgets::DuctToolbarItem(
             dguiContext, canvas,
             {.id = {.value = "editor.context.scene.pivot.center"},
-             .rect = ToDguiRect({x + scaled(49.0F), y + scaled(4.0F), scaled(47.0F), scaled(20.0F)}),
+             .rect =
+                 ToDguiRect({x + scaled(49.0F), y + scaled(4.0F), scaled(47.0F), scaled(20.0F)}),
              .kind = editor_widgets::DuctToolbarItemKind::ContextText,
              .label = "Center",
              .selected = model.pivotMode == EditorPivotMode::Center,
@@ -354,10 +358,11 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
         separate();
     }
 
-    auto drawToggleIcon = [&](std::string_view id, ui_theme::EditorIconRole role, bool active,
-                              EditorSceneContextOption option,
-                              editor_widgets::DuctToolbarItemIconTone iconTone =
-                                  editor_widgets::DuctToolbarItemIconTone::Default) -> Result<void> {
+    auto drawToggleIcon =
+        [&](std::string_view id, ui_theme::EditorIconRole role, bool active,
+            EditorSceneContextOption option,
+            editor_widgets::DuctToolbarItemIconTone iconTone =
+                editor_widgets::DuctToolbarItemIconTone::Default) -> Result<void> {
         const Rect rect{x, y + scaled(2.0F), scaled(27.0F), scaled(25.0F)};
         const bool enabled = model.optionEnabled[OptionIndex(option)];
         auto item = editor_widgets::DuctToolbarItem(
@@ -506,14 +511,14 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
     const std::string status =
         std::string("OBJECT · ") +
         (model.coordinateSpace == EditorCoordinateSpace::Local ? "LOCAL" : "WORLD");
-    auto statusSize = Measure(canvas, desc.fonts.body, status, kFontBody, desc.uiScale);
+    auto statusSize = Measure(canvas, desc.fonts.body, status, kFontBody, desc.uiScale.Value());
     if (statusSize.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(statusSize).TakeError());
     }
     auto statusText = Text(canvas, desc.fonts.annotation,
                            {.x = toolbar.x + toolbar.width - statusSize.Unwrap().x - scaled(10.0F),
                             .y = toolbar.y + (toolbar.height - statusSize.Unwrap().y) * 0.5F},
-                           status, desc.style.textMuted, kFontAnnotation, desc.uiScale);
+                           status, desc.style.textMuted, kFontAnnotation, desc.uiScale.Value());
     if (statusText.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(statusText).TakeError());
     }
@@ -523,7 +528,7 @@ auto DrawEditorSceneContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCon
 auto DrawEditorPageContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                                   const EditorPageContextToolbarDesc& desc)
     -> Result<EditorContextToolbarResult> {
-    auto valid = ValidateCommon(desc.rect, desc.fonts, desc.uiScale);
+    auto valid = ValidateCommon(desc.rect, desc.fonts, desc.uiScale.Value());
     if (valid.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(valid).TakeError());
     }
@@ -543,16 +548,18 @@ auto DrawEditorPageContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCont
 
     EditorContextToolbarResult result{};
     const Rect toolbar = ToRect(desc.rect);
-    auto toolbarChrome = editor_widgets::DuctToolbar(
-        dguiContext, canvas,
-        {.id = {.value = "editor.context.page.toolbar"},
-         .rect = desc.rect,
-         .kind = editor_widgets::DuctToolbarKind::Context,
-         .scale = desc.uiScale});
+    auto toolbarChrome =
+        editor_widgets::DuctToolbar(dguiContext, canvas,
+                                    {.id = {.value = "editor.context.page.toolbar"},
+                                     .rect = desc.rect,
+                                     .kind = editor_widgets::DuctToolbarKind::Context,
+                                     .scale = desc.uiScale});
     if (toolbarChrome.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(toolbarChrome).TakeError());
     }
-    const auto scaled = [scale = desc.uiScale](float value) noexcept { return value * scale; };
+    const auto scaled = [scale = desc.uiScale.Value()](float value) noexcept {
+        return value * scale;
+    };
     auto icon = canvas.AddIcon(presentation.Unwrap().second,
                                {.x = toolbar.x + scaled(8.0F), .y = toolbar.y + scaled(6.0F)},
                                {.x = toolbar.x + scaled(26.0F), .y = toolbar.y + scaled(24.0F)},
@@ -563,12 +570,12 @@ auto DrawEditorPageContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCont
     auto pageLabel = TextVerticalCenter(
         canvas, desc.fonts.body,
         {toolbar.x + scaled(31.0F), toolbar.y, scaled(116.0F), toolbar.height},
-        presentation.Unwrap().first, desc.style.text, 0.0F, kFontBody, desc.uiScale);
+        presentation.Unwrap().first, desc.style.text, 0.0F, kFontBody, desc.uiScale.Value());
     if (pageLabel.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(pageLabel).TakeError());
     }
     auto divider =
-        DrawDivider(canvas, toolbar.x + scaled(142.0F), toolbar, desc.style, desc.uiScale);
+        DrawDivider(canvas, toolbar.x + scaled(142.0F), toolbar, desc.style, desc.uiScale.Value());
     if (divider.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(divider).TakeError());
     }
@@ -586,8 +593,8 @@ auto DrawEditorPageContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCont
             : (desc.page == EditorWorkspacePage::Animation ? animationIds : profilerIds);
     float x = toolbar.x + scaled(151.0F);
     for (std::size_t index = 0; index < modes.Unwrap().size(); ++index) {
-        auto measured =
-            Measure(canvas, desc.fonts.body, modes.Unwrap()[index], kFontBody, desc.uiScale);
+        auto measured = Measure(canvas, desc.fonts.body, modes.Unwrap()[index], kFontBody,
+                                desc.uiScale.Value());
         if (measured.IsErr()) {
             return Result<EditorContextToolbarResult>::Err(std::move(measured).TakeError());
         }
@@ -610,14 +617,15 @@ auto DrawEditorPageContextToolbar(dgui::DguiCanvas& canvas, const dgui::DguiCont
         x += width + scaled(4.0F);
     }
 
-    auto statusSize = Measure(canvas, desc.fonts.body, desc.status, kFontBody, desc.uiScale);
+    auto statusSize =
+        Measure(canvas, desc.fonts.body, desc.status, kFontBody, desc.uiScale.Value());
     if (statusSize.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(statusSize).TakeError());
     }
     auto status = Text(canvas, desc.fonts.annotation,
                        {.x = toolbar.x + toolbar.width - statusSize.Unwrap().x - scaled(10.0F),
                         .y = toolbar.y + (toolbar.height - statusSize.Unwrap().y) * 0.5F},
-                       desc.status, desc.style.textMuted, kFontAnnotation, desc.uiScale);
+                       desc.status, desc.style.textMuted, kFontAnnotation, desc.uiScale.Value());
     if (status.IsErr()) {
         return Result<EditorContextToolbarResult>::Err(std::move(status).TakeError());
     }

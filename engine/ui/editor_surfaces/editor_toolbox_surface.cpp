@@ -109,7 +109,7 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
 }
 
 [[nodiscard]] auto ToolRailColumnWidth(const EditorToolboxSurfaceDesc& desc) noexcept -> float {
-    return desc.metrics.toolRailWidth * desc.uiScale;
+    return desc.metrics.toolRailWidth * desc.uiScale.Value();
 }
 
 [[nodiscard]] auto CenteredToolRailMetrics(const EditorToolboxSurfaceDesc& desc) noexcept
@@ -144,7 +144,7 @@ auto EditorToolboxToolRailRect(const EditorToolboxSurfaceDesc& desc) noexcept ->
 
 auto EditorToolboxContextDeckRect(const EditorToolboxSurfaceDesc& desc) noexcept -> dgui::DguiRect {
     return {.min = {.x = desc.contentRect.min.x +
-                         (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale,
+                         (desc.metrics.toolRailWidth + desc.metrics.paneGap) * desc.uiScale.Value(),
                     .y = desc.contentRect.min.y},
             .max = desc.contentRect.max};
 }
@@ -153,7 +153,7 @@ auto ValidateEditorToolbox(const EditorToolboxSurfaceDesc& desc) -> Result<void>
     if (!dgui::IsFiniteRect(desc.contentRect) || desc.contentRect.Width() < 0.0F ||
         desc.contentRect.Height() < 0.0F || !IsValidEditorSceneTool(desc.model.selectedTool) ||
         !desc.model.toolEnabled[EditorSceneToolIndex(desc.model.selectedTool)] ||
-        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
+        !std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
         !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||
         !std::isfinite(desc.metrics.minimumContextDeckWidth) ||
@@ -236,7 +236,7 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
 
     const dgui::DguiRect contextDeckRect = EditorToolboxContextDeckRect(desc);
     const bool contextDeckMaterialized =
-        contextDeckRect.Width() >= desc.metrics.minimumContextDeckWidth * desc.uiScale;
+        contextDeckRect.Width() >= desc.metrics.minimumContextDeckWidth * desc.uiScale.Value();
     if (desc.model.contextDeckOpen && contextDeckMaterialized) {
         const std::size_t toolIndex = EditorSceneToolIndex(effectiveTool);
         const auto& tool = kSceneTools[toolIndex];
@@ -245,7 +245,7 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
             DrawEditorSceneContextDeck(
                 canvas, dguiContext,
                 {.rect = contextDeckRect,
-                 .headerHeight = desc.metrics.contextDeckHeaderHeight * desc.uiScale,
+                 .headerHeight = desc.metrics.contextDeckHeaderHeight * desc.uiScale.Value(),
                  .title = tool.label,
                  .shortcut = tool.tooltip.has_value() ? tool.tooltip->shortcut : std::string_view{},
                  .model = desc.model.contextDecks[toolIndex],

@@ -37,13 +37,7 @@ constexpr float kGeometryTolerance = 0.5F;
 
 [[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
     -> Result<dgui::DguiColor> {
-    if (context.Ui() == nullptr || context.Ui()->theme == nullptr) {
-        return Result<dgui::DguiColor>::Err(ErrorCode::InvalidData,
-                                            "DuctStructuredModal requires theme tokens",
-                                            ErrorSubsystem::Editor);
-    }
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(*context.Ui()->theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto ValidateRegions(const DuctStructuredModalDesc& desc) -> Result<void> {
@@ -136,7 +130,7 @@ auto DuctStructuredModal(const dgui::DguiContext& context, dgui::DguiCanvas& can
     DUCT_TRY_ASSIGN(auto footer, ResolveColor(context, ui_theme::UiColorRole::SurfaceModalFooter));
     DUCT_TRY_ASSIGN(auto divider, ResolveColor(context, ui_theme::UiColorRole::Divider));
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto heading, ui_theme::TryFont(*context.Ui()->theme, desc.titleFontRole));
+    DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(desc.titleFontRole));
 
     DUCT_TRY(canvas.AddRectFilled(desc.modalRect.min, desc.modalRect.max, modal, kModalRounding));
     DUCT_TRY(

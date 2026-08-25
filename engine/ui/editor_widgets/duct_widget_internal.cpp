@@ -20,10 +20,9 @@ constexpr float kProjectManagerSelectableRounding = 5.0F;
 constexpr float kProjectManagerSelectableStrokeWidth = 1.0F;
 constexpr float kProjectManagerSelectableSelectedStrokeWidth = 1.5F;
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 } // namespace
@@ -47,7 +46,7 @@ auto ValidateNonNegativeSize(float width, const char* owner) -> Result<void> {
 }
 
 auto ValidateContext(const dgui::DguiContext& context, const char* owner) -> Result<void> {
-    if (!context.IsActive() || context.Ui() == nullptr) {
+    if (!context.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " requires an active DGUI context",
                                  duct::ErrorSubsystem::Editor);
@@ -60,12 +59,7 @@ auto ValidateIconRole(const dgui::DguiContext& context, ui_theme::EditorIconRole
     auto valid = ValidateContext(context, owner);
     if (valid.IsErr())
         return valid;
-    if (context.Ui()->icons == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " icon registry is unavailable",
-                                 duct::ErrorSubsystem::Editor);
-    }
-    auto icon = context.Ui()->icons->Icon(role, context.Ui()->scale.fontRasterScale);
+    auto icon = context.ValidateIconRole(role);
     if (icon.IsErr()) {
         return duct::PropagateError(std::move(icon).TakeError(),
                                     std::string(owner) + " icon role unavailable");
@@ -172,14 +166,11 @@ auto DrawProjectManagerSelectableChrome(const dgui::DguiContext& context, dgui::
                                         const dgui::DguiRect& rect,
                                         const dgui::DguiInteractionResult& interaction,
                                         bool selected, float scale) -> Result<void> {
-    DUCT_TRY_ASSIGN(const auto raised,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaised));
+    DUCT_TRY_ASSIGN(const auto raised, ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
     DUCT_TRY_ASSIGN(const auto raisedHover,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(const auto border,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Border));
-    DUCT_TRY_ASSIGN(const auto accent,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
+                    ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(const auto border, ResolveColor(context, ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(const auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
     DUCT_TRY(canvas.AddRectFilled(rect.min, rect.max, interaction.hovered ? raisedHover : raised,
                                   kProjectManagerSelectableRounding * scale));
     return canvas.AddRect(rect.min, rect.max, selected ? accent : border,

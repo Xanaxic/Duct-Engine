@@ -475,7 +475,7 @@ auto DguiFrame::DrawMainViewportResizePresentation(
             duct::ErrorSubsystem::Editor);
     }
 
-    const auto* ui = context_.Ui();
+    const auto* ui = detail::DguiContextAccess::DrawContext(context_);
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DguiFrame resize presentation requires a theme store",

@@ -57,7 +57,7 @@ constexpr float kEntryHeight = 46.0F;
     return {.min = Min(rect), .max = Max(rect)};
 }
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.scale;
+    return value * context.scale.Value();
 }
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
@@ -79,11 +79,11 @@ constexpr float kEntryHeight = 46.0F;
 }
 [[nodiscard]] auto Stroke(DrawContext& context, const Rect& rect, dgui::DguiColor color,
                           float rounding = 0.0F) -> Result<void> {
-    return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, context.scale);
+    return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, context.scale.Value());
 }
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float aligned = std::floor(y / context.scale) * context.scale;
+    const float aligned = std::floor(y / context.scale.Value()) * context.scale.Value();
     return context.canvas.AddLine({.x = x0, .y = aligned}, {.x = x1, .y = aligned}, color,
                                   Scaled(context, thickness));
 }
@@ -226,6 +226,7 @@ auto ValidateEditorConsoleModel(const EditorConsoleModel& model) -> Result<void>
 auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
                        const EditorConsoleDesc& desc) -> Result<EditorConsoleResult> {
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
+    const float scale = layoutScale.Value();
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
     if (desc.availability.state == EditorSurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawEditorUnavailableSurface(canvas, {.rect = desc.rect,
@@ -245,7 +246,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
             ErrorSubsystem::Editor);
     }
     if (desc.rect.Width() <= 0.0F ||
-        desc.rect.Height() <= (kToolbarHeight + kInputBarHeight) * layoutScale) {
+        desc.rect.Height() <= (kToolbarHeight + kInputBarHeight) * scale) {
         return Result<EditorConsoleResult>::Ok(EditorConsoleResult{});
     }
 
@@ -370,13 +371,12 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
     const bool overflow = scrollMetrics.visible;
     const float gutterWidth = scrollMetrics.gutterWidth;
     const float maxScroll = scrollMetrics.maximumOffset;
-    const float scroll = std::clamp(desc.model.scroll * layoutScale, 0.0F, maxScroll);
+    const float scroll = std::clamp(desc.model.scroll * scale, 0.0F, maxScroll);
     if (overflow && desc.interactionEnabled && Contains(transcript, desc.input.pointerPosition) &&
         desc.input.scrollDelta.y != 0.0F) {
         const float next =
             std::clamp(scroll - desc.input.scrollDelta.y * Scaled(context, 36.0F), 0.0F, maxScroll);
-        context.result.intents.emplace_back(
-            EditorSetConsoleScrollIntent{.offset = next / layoutScale});
+        context.result.intents.emplace_back(EditorSetConsoleScrollIntent{.offset = next / scale});
     }
     DUCT_TRY_ASSIGN(auto clip,
                     canvas.BeginClipScope({.min = Min(transcript), .max = Max(transcript)}));
@@ -443,7 +443,7 @@ auto DrawEditorConsole(dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiCo
                              .interactionEnabled = desc.interactionEnabled}));
         if (scrollbar.offsetChanged) {
             context.result.intents.emplace_back(
-                EditorSetConsoleScrollIntent{.offset = scrollbar.offset / layoutScale});
+                EditorSetConsoleScrollIntent{.offset = scrollbar.offset / scale});
         }
     }
 

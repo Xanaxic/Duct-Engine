@@ -16,7 +16,7 @@ inline constexpr float kProjectManagerToolbarActionHorizontalPadding = 12.0F;
 
 [[nodiscard]] inline auto Scaled(const ProjectManagerCanvasContext& context, float value) noexcept
     -> float {
-    return value * context.uiScale;
+    return value * context.uiScale.Value();
 }
 
 [[nodiscard]] auto TextSize(const ui_theme::UiFontBinding& font, std::string_view text) noexcept

@@ -420,13 +420,13 @@ auto ProjectManagerSurfaceRoute::CreateFormal(
 auto ProjectManagerSurfaceRoute::Draw(app::EngineContext& engine, dgui::DguiFrame& frame,
                                       EditorChromeController& chromeController, float chromeHeight,
                                       bool executeWindowChromeCommands) -> Result<void> {
-    const auto* ui = frame.Context().Ui();
-    if (ui == nullptr || ui->theme == nullptr) {
+    const auto& dguiContext = frame.Context();
+    if (!dguiContext.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager surface route requires an active theme",
+                                 "ProjectManager surface route requires an active DGUI context",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto fontsResult = ResolveProjectManagerSurfaceFonts(*ui->theme);
+    auto fontsResult = ResolveProjectManagerSurfaceFonts(dguiContext);
     if (fontsResult.IsErr()) {
         return duct::PropagateError(std::move(fontsResult).TakeError(),
                                     "ProjectManager surface route fonts");

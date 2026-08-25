@@ -102,7 +102,7 @@ constexpr std::array kMaterialTools{
 }
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.scale;
+    return value * context.scale.Value();
 }
 
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
@@ -122,14 +122,14 @@ constexpr std::array kMaterialTools{
 
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float snappedY = std::floor(y / context.scale) * context.scale;
+    const float snappedY = std::floor(y / context.scale.Value()) * context.scale.Value();
     return Line(context, {.x = x0, .y = snappedY}, {.x = x1, .y = snappedY}, color,
                 Scaled(context, thickness));
 }
 
 [[nodiscard]] auto VerticalLine(DrawContext& context, float x, float y0, float y1,
                                 dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float snappedX = std::floor(x / context.scale) * context.scale;
+    const float snappedX = std::floor(x / context.scale.Value()) * context.scale.Value();
     return Line(context, {.x = snappedX, .y = y0}, {.x = snappedX, .y = y1}, color,
                 Scaled(context, thickness));
 }
@@ -423,7 +423,7 @@ constexpr std::array kMaterialTools{
         }
         auto count = TextVerticalCenter(context, context.desc.fonts.body, row, category.count,
                                         context.desc.style.textMuted,
-                                        row.width / context.scale - 18.0F, kFontBody);
+                                        row.width / context.scale.Value() - 18.0F, kFontBody);
         if (count.IsErr()) {
             return count;
         }
@@ -946,8 +946,8 @@ constexpr std::array kMaterialTools{
 [[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorMaterialPaneSurfaceDesc& desc)
     -> Result<void> {
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
-    if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale) ||
-        desc.uiScale <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale.Value()) ||
+        desc.uiScale.Value() <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
         desc.metrics.toolRailWidth <= 0.0F || !std::isfinite(desc.metrics.paneGap) ||
         desc.metrics.paneGap < 0.0F || !std::isfinite(desc.metrics.documentToolbarHeight) ||
         desc.metrics.documentToolbarHeight <= 0.0F) {
@@ -1098,8 +1098,8 @@ auto DrawEditorMaterialToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
     if (unavailable) {
         return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
     }
-    const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
-    const float gap = desc.metrics.paneGap * desc.uiScale;
+    const float railWidth = desc.metrics.toolRailWidth * desc.uiScale.Value();
+    const float gap = desc.metrics.paneGap * desc.uiScale.Value();
     if (desc.contentRect.Width() < railWidth) {
         return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
     }
@@ -1119,7 +1119,7 @@ auto DrawEditorMaterialToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& f
                         .scale = desc.uiScale};
     DUCT_TRY(DrawToolRail(context));
     const float deckWidth = desc.contentRect.Width() - railWidth - gap;
-    if (deckWidth < kContextDeckMinimumWidth * desc.uiScale) {
+    if (deckWidth < kContextDeckMinimumWidth * desc.uiScale.Value()) {
         return Result<EditorMaterialWorkspaceResult>::Ok(std::move(context.result));
     }
     DUCT_TRY(DrawDeck(context));
@@ -1138,7 +1138,7 @@ namespace {
     if (unavailable) {
         return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
     }
-    const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale;
+    const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale.Value();
     if (desc.contentRect.Height() <= toolbarHeight) {
         return Result<EditorMaterialWorkspaceResult>::Ok(EditorMaterialWorkspaceResult{});
     }
@@ -1233,7 +1233,7 @@ auto DrawEditorMaterialWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& for
     if (model.IsErr()) {
         return Result<EditorMaterialWorkspaceResult>::Err(std::move(model).TakeError());
     }
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
+    if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.toolRail) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextDeck) ||

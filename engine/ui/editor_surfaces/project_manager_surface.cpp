@@ -129,8 +129,8 @@ auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfa
     }
     const dgui::DguiVec2 origin{windowOrigin.x, windowOrigin.y + contentTopInset};
     const dgui::DguiVec2 size{windowSize.x, windowSize.y - contentTopInset};
-    auto layoutResult =
-        ResolveProjectManagerSurfaceLayout(size.x / context.uiScale, size.y / context.uiScale);
+    auto layoutResult = ResolveProjectManagerSurfaceLayout(size.x / context.uiScale.Value(),
+                                                           size.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<ProjectManagerSurfaceResult>::Err(std::move(layoutResult).TakeError());
     }

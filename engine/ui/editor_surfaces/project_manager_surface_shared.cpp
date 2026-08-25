@@ -2,7 +2,6 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -20,7 +19,6 @@ namespace duct::editor::detail {
     return ProjectManagerCanvasContext{
         .dgui = context.dgui,
         .canvas = context.canvas,
-        .icons = *context.dgui->Ui()->icons,
         .colors = context.colors,
         .fonts = context.fonts,
         .uiScale = context.uiScale,
@@ -35,14 +33,7 @@ namespace duct::editor::detail {
                                         "ProjectManager surface requires a DGUI window",
                                         duct::ErrorSubsystem::Editor);
     }
-    if (context.Ui() == nullptr || context.Ui()->icons == nullptr ||
-        !context.Ui()->icons->IsInitialized()) {
-        return Result<DrawContext>::Err(ErrorCode::InvalidData,
-                                        "ProjectManager surface requires icon registry",
-                                        duct::ErrorSubsystem::Editor);
-    }
-
-    auto colors = ResolveProjectManagerSurfaceColors(*context.Ui()->theme);
+    auto colors = ResolveProjectManagerSurfaceColors(context);
     if (colors.IsErr()) {
         return Result<DrawContext>::Err(std::move(colors).TakeError());
     }

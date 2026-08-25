@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
@@ -32,7 +33,7 @@ constexpr float kInsetBorderThickness = 1.0F;
 
 [[nodiscard]] auto ValidateDesc(const DuctInsetSurfaceDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.rounding) ||
-        desc.rounding < 0.0F || !std::isfinite(desc.scale) || desc.scale <= 0.0F) {
+        desc.rounding < 0.0F || !std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctInsetSurface requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
@@ -133,29 +134,16 @@ auto DrawDuctInsetSurface(const dgui::DguiContext& context, dgui::DguiCanvas& ca
     if (contextValid.IsErr()) {
         return contextValid;
     }
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctInsetSurface requires an active theme",
-                                 ErrorSubsystem::Editor);
-    }
-
-    auto fillColor = ui_theme::TryColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceInset);
-    if (fillColor.IsErr()) {
-        return Result<void>::Err(std::move(fillColor).TakeError());
-    }
-    auto borderColor = ui_theme::TryColor(*context.Ui()->theme, ui_theme::UiColorRole::Border);
-    if (borderColor.IsErr()) {
-        return Result<void>::Err(std::move(borderColor).TakeError());
-    }
-    const auto fill = dgui::PackColor(fillColor.Unwrap());
-    const auto border = dgui::WithAlpha(dgui::PackColor(borderColor.Unwrap()), kInsetBorderAlpha);
+    DUCT_TRY_ASSIGN(const auto fill, context.ResolveColor(ui_theme::UiColorRole::SurfaceInset));
+    DUCT_TRY_ASSIGN(const auto borderColor, context.ResolveColor(ui_theme::UiColorRole::Border));
+    const auto border = dgui::WithAlpha(borderColor, kInsetBorderAlpha);
 
     auto background = canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, desc.rounding);
     if (background.IsErr()) {
         return background;
     }
     return canvas.AddRect(desc.rect.min, desc.rect.max, border, desc.rounding,
-                          kInsetBorderThickness * desc.scale);
+                          kInsetBorderThickness * desc.scale.Value());
 }
 
 } // namespace duct::editor_widgets

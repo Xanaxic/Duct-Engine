@@ -20,7 +20,7 @@ constexpr std::uint8_t kDimmedBackgroundAlpha = 144;
 constexpr std::uint8_t kDimmedAccentAlpha = 128;
 
 [[nodiscard]] auto Scale(const DuctRowDesc& desc, float value) noexcept -> float {
-    return value * desc.scale;
+    return value * desc.scale.Value();
 }
 
 [[nodiscard]] auto ValidateDesc(const DuctRowDesc& desc) -> Result<void> {
@@ -43,17 +43,17 @@ constexpr std::uint8_t kDimmedAccentAlpha = 128;
         return Result<void>::Err(ErrorCode::InvalidData, "DuctRow kind is out of range",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctRow requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 } // namespace
@@ -62,10 +62,6 @@ auto DuctRow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     -> Result<DuctRowResult> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY(detail::ValidateContext(context, "DuctRow"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<DuctRowResult>::Err(
-            ErrorCode::InvalidData, "DuctRow requires an active theme", ErrorSubsystem::Editor);
-    }
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<DuctRowResult>::Err(ErrorCode::InvalidData,
                                           "DuctRow requires a canvas from the active DGUI frame",
@@ -86,10 +82,9 @@ auto DuctRow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     }
     if (desc.kind == DuctRowKind::Log) {
         DUCT_TRY_ASSIGN(const auto raised,
-                        ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaised));
-        DUCT_TRY_ASSIGN(
-            const auto raisedHover,
-            ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaisedHover));
+                        ResolveColor(context, ui_theme::UiColorRole::SurfaceRaised));
+        DUCT_TRY_ASSIGN(const auto raisedHover,
+                        ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
         if (interaction.hovered) {
             DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max,
                                           dgui::WithAlpha(raisedHover, desc.hoverFillAlpha)));
@@ -104,7 +99,7 @@ auto DuctRow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     }
     if (desc.kind == DuctRowKind::ProjectManagerProject) {
         DUCT_TRY(detail::DrawProjectManagerSelectableChrome(context, canvas, desc.rect, interaction,
-                                                            desc.selected, desc.scale));
+                                                            desc.selected, desc.scale.Value()));
         return Result<DuctRowResult>::Ok({
             .interaction = interaction,
             .interactionState = interactionState,
@@ -112,11 +107,10 @@ auto DuctRow(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     }
 
     DUCT_TRY_ASSIGN(const auto selectedFill,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceSelected));
+                    ResolveColor(context, ui_theme::UiColorRole::SurfaceSelected));
     DUCT_TRY_ASSIGN(const auto hoverFill,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(const auto accent,
-                    ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
+                    ResolveColor(context, ui_theme::UiColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(const auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
     if (desc.selected || interactionState == dgui::DguiButtonInteractionState::Hovered ||
         interactionState == dgui::DguiButtonInteractionState::Pressed) {
         const auto fill = desc.selected ? selectedFill : hoverFill;

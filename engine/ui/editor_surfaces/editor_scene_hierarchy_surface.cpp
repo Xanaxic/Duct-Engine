@@ -130,7 +130,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
 }
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.scale;
+    return value * context.scale.Value();
 }
 
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
@@ -145,7 +145,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
 
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float snappedY = std::floor(y / context.scale) * context.scale;
+    const float snappedY = std::floor(y / context.scale.Value()) * context.scale.Value();
     return context.canvas.AddLine({.x = x0, .y = snappedY}, {.x = x1, .y = snappedY}, color,
                                   thickness);
 }
@@ -351,8 +351,9 @@ constexpr std::array<std::string_view, 3> kTabIds{
     if (icon.IsErr()) {
         return icon;
     }
-    auto label = TextVerticalCenter(context, context.desc.fonts.body, rowRect, row.label,
-                                    rowForeground, (indent / context.scale) + 35.0F, kFontBody);
+    auto label =
+        TextVerticalCenter(context, context.desc.fonts.body, rowRect, row.label, rowForeground,
+                           (indent / context.scale.Value()) + 35.0F, kFontBody);
     if (label.IsErr()) {
         return label;
     }

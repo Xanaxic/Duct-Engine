@@ -46,7 +46,7 @@ struct TabRecipe {
 };
 
 [[nodiscard]] auto Scale(const DuctTabDesc& desc, float value) noexcept -> float {
-    return value * desc.scale;
+    return value * desc.scale.Value();
 }
 
 [[nodiscard]] auto RecipeFor(const DuctTabDesc& desc,
@@ -115,7 +115,8 @@ struct TabRecipe {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctTab font role is out of range",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctTab requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
@@ -134,10 +135,9 @@ struct TabRecipe {
                                 recipe.roundedCorners);
 }
 
-[[nodiscard]] auto ResolveColor(const ui_theme::UiThemeRuntimeStore& theme,
-                                ui_theme::UiColorRole role) -> Result<dgui::DguiColor> {
-    DUCT_TRY_ASSIGN(auto color, ui_theme::TryColor(theme, role));
-    return Result<dgui::DguiColor>::Ok(dgui::PackColor(color));
+[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
+    -> Result<dgui::DguiColor> {
+    return context.ResolveColor(role);
 }
 
 [[nodiscard]] auto FillFor(const TabRecipe& recipe, const DuctTabDesc& desc,
@@ -176,10 +176,6 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
     -> Result<DuctTabResult> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY(detail::ValidateContext(context, "DuctTab"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<DuctTabResult>::Err(
-            ErrorCode::InvalidData, "DuctTab requires an active theme", ErrorSubsystem::Editor);
-    }
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<DuctTabResult>::Err(ErrorCode::InvalidData,
                                           "DuctTab requires a canvas from the active DGUI frame",
@@ -191,15 +187,15 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
 
     std::optional<DuctPaneTabStyle> paneStyle;
     if (desc.kind == DuctTabKind::Pane) {
-        DUCT_TRY_ASSIGN(auto resolved, ResolveDuctPaneTabStyle(*context.Ui()->theme->Current()));
+        DUCT_TRY_ASSIGN(auto resolved, ResolveDuctPaneTabStyle(context));
         paneStyle = resolved;
     }
     const TabRecipe recipe = RecipeFor(desc, paneStyle);
-    DUCT_TRY_ASSIGN(auto font, ui_theme::TryFont(*context.Ui()->theme, desc.fontRole));
-    DUCT_TRY_ASSIGN(auto selectedFill, ResolveColor(*context.Ui()->theme, recipe.selectedFill));
-    DUCT_TRY_ASSIGN(auto hoverFill, ResolveColor(*context.Ui()->theme, recipe.hoverFill));
-    DUCT_TRY_ASSIGN(auto idleFill, ResolveColor(*context.Ui()->theme, recipe.idleFill));
-    DUCT_TRY_ASSIGN(auto accent, ResolveColor(*context.Ui()->theme, ui_theme::UiColorRole::Accent));
+    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(desc.fontRole));
+    DUCT_TRY_ASSIGN(auto selectedFill, ResolveColor(context, recipe.selectedFill));
+    DUCT_TRY_ASSIGN(auto hoverFill, ResolveColor(context, recipe.hoverFill));
+    DUCT_TRY_ASSIGN(auto idleFill, ResolveColor(context, recipe.idleFill));
+    DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::UiColorRole::Accent));
     dgui::DguiInteractionResult interaction{};
     if (!desc.ghost) {
         DUCT_TRY_ASSIGN(interaction,
@@ -227,8 +223,7 @@ auto DuctTab(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const D
                                       desc.rect.max, accent));
     }
 
-    DUCT_TRY_ASSIGN(auto textColor,
-                    ResolveColor(*context.Ui()->theme, TextRole(recipe, desc, interaction)));
+    DUCT_TRY_ASSIGN(auto textColor, ResolveColor(context, TextRole(recipe, desc, interaction)));
     if (desc.ghost) {
         textColor = dgui::WithAlpha(textColor, 144U);
     }

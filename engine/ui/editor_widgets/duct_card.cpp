@@ -27,7 +27,8 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData, "DuctCard kind is out of range",
                                  ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(desc.scale) || desc.scale <= 0.0F || desc.scale > 8.0F) {
+    if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
+        desc.scale.Value() > 8.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctCard requires a positive finite scale",
                                  ErrorSubsystem::Editor);
@@ -41,10 +42,6 @@ auto DuctCard(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const 
     -> Result<DuctCardResult> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY(detail::ValidateContext(context, "DuctCard"));
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<DuctCardResult>::Err(
-            ErrorCode::InvalidData, "DuctCard requires an active theme", ErrorSubsystem::Editor);
-    }
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<DuctCardResult>::Err(ErrorCode::InvalidData,
                                            "DuctCard requires a canvas from the active DGUI frame",
@@ -57,7 +54,7 @@ auto DuctCard(const dgui::DguiContext& context, dgui::DguiCanvas& canvas, const 
     const auto interactionState =
         dgui::ResolveDguiButtonInteractionState(interaction, desc.disabled, desc.selected);
     DUCT_TRY(detail::DrawProjectManagerSelectableChrome(context, canvas, desc.rect, interaction,
-                                                        desc.selected, desc.scale));
+                                                        desc.selected, desc.scale.Value()));
     return Result<DuctCardResult>::Ok({
         .interaction = interaction,
         .interactionState = interactionState,

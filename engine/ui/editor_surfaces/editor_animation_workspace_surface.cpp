@@ -103,7 +103,7 @@ constexpr std::array kAnimationTools{
 }
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.scale;
+    return value * context.scale.Value();
 }
 
 [[nodiscard]] auto ScaleRect(const DrawContext& context, const Rect& rect) noexcept -> Rect {
@@ -114,10 +114,10 @@ constexpr std::array kAnimationTools{
 }
 
 [[nodiscard]] auto UnscaleRect(const DrawContext& context, const Rect& rect) noexcept -> Rect {
-    return {.x = rect.x / context.scale,
-            .y = rect.y / context.scale,
-            .width = rect.width / context.scale,
-            .height = rect.height / context.scale};
+    return {.x = rect.x / context.scale.Value(),
+            .y = rect.y / context.scale.Value(),
+            .width = rect.width / context.scale.Value(),
+            .height = rect.height / context.scale.Value()};
 }
 
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
@@ -137,14 +137,14 @@ constexpr std::array kAnimationTools{
 
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float snappedY = std::floor(y / context.scale) * context.scale;
+    const float snappedY = std::floor(y / context.scale.Value()) * context.scale.Value();
     return Line(context, {.x = x0, .y = snappedY}, {.x = x1, .y = snappedY}, color,
                 Scaled(context, thickness));
 }
 
 [[nodiscard]] auto VerticalLine(DrawContext& context, float x, float y0, float y1,
                                 dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float snappedX = std::floor(x / context.scale) * context.scale;
+    const float snappedX = std::floor(x / context.scale.Value()) * context.scale.Value();
     return Line(context, {.x = snappedX, .y = y0}, {.x = snappedX, .y = y1}, color,
                 Scaled(context, thickness));
 }
@@ -1106,8 +1106,8 @@ constexpr std::array kAnimationTools{
 [[nodiscard]] auto ValidatePaneSurfaceDesc(const EditorAnimationPaneSurfaceDesc& desc)
     -> Result<void> {
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
-    if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale) ||
-        desc.uiScale <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
+    if (!dgui::IsFiniteNonEmptyRect(desc.contentRect) || !std::isfinite(desc.uiScale.Value()) ||
+        desc.uiScale.Value() <= 0.0F || !std::isfinite(desc.metrics.toolRailWidth) ||
         desc.metrics.toolRailWidth <= 0.0F || !std::isfinite(desc.metrics.paneGap) ||
         desc.metrics.paneGap < 0.0F || !std::isfinite(desc.metrics.documentToolbarHeight) ||
         desc.metrics.documentToolbarHeight <= 0.0F) {
@@ -1263,8 +1263,8 @@ auto DrawEditorAnimationToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& 
     if (unavailable) {
         return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }
-    const float railWidth = desc.metrics.toolRailWidth * desc.uiScale;
-    const float gap = desc.metrics.paneGap * desc.uiScale;
+    const float railWidth = desc.metrics.toolRailWidth * desc.uiScale.Value();
+    const float gap = desc.metrics.paneGap * desc.uiScale.Value();
     if (desc.contentRect.Width() < railWidth) {
         return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }
@@ -1284,7 +1284,7 @@ auto DrawEditorAnimationToolboxPane(dgui::DguiCanvas& canvas, dgui::DguiCanvas& 
                         .scale = desc.uiScale};
     DUCT_TRY(DrawToolRail(context));
     const float deckWidth = desc.contentRect.Width() - railWidth - gap;
-    if (deckWidth < kContextDeckMinimumWidth * desc.uiScale) {
+    if (deckWidth < kContextDeckMinimumWidth * desc.uiScale.Value()) {
         return Result<EditorAnimationWorkspaceResult>::Ok(std::move(context.result));
     }
     DUCT_TRY(DrawDeck(context));
@@ -1300,7 +1300,7 @@ auto DrawEditorAnimationRigPreviewPane(dgui::DguiCanvas& canvas,
     if (unavailable) {
         return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }
-    const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale;
+    const float toolbarHeight = desc.metrics.documentToolbarHeight * desc.uiScale.Value();
     if (desc.contentRect.Height() <= toolbarHeight) {
         return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }
@@ -1439,7 +1439,7 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
     if (model.IsErr()) {
         return Result<EditorAnimationWorkspaceResult>::Err(std::move(model).TakeError());
     }
-    if (!std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F ||
+    if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextToolbar) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.toolRail) ||
         !dgui::IsFiniteNonEmptyRect(desc.layout.contextDeck) ||
@@ -1454,16 +1454,16 @@ auto DrawEditorAnimationWorkspace(dgui::DguiCanvas& canvas, dgui::DguiCanvas& fo
     }
 
     const float tracksRequired =
-        desc.uiScale * (34.0F + 26.0F * static_cast<float>(desc.model.tracks.size()));
+        desc.uiScale.Value() * (34.0F + 26.0F * static_cast<float>(desc.model.tracks.size()));
     if (desc.layout.tracks.Height() < tracksRequired) {
         return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }
     const float contentHeight =
         desc.layout.viewport.Height() - desc.layout.viewportToolbar.Height();
-    const float previewHeight = (std::max)(desc.uiScale * 250.0F, contentHeight * 0.48F);
-    const float timelineHeight = contentHeight - previewHeight - desc.uiScale * 3.0F;
+    const float previewHeight = (std::max)(desc.uiScale.Value() * 250.0F, contentHeight * 0.48F);
+    const float timelineHeight = contentHeight - previewHeight - desc.uiScale.Value() * 3.0F;
     const float timelineRequired =
-        desc.uiScale * (24.0F + 25.0F * static_cast<float>(desc.model.tracks.size()));
+        desc.uiScale.Value() * (24.0F + 25.0F * static_cast<float>(desc.model.tracks.size()));
     if (timelineHeight < timelineRequired) {
         return Result<EditorAnimationWorkspaceResult>::Ok(EditorAnimationWorkspaceResult{});
     }

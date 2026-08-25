@@ -75,7 +75,8 @@ auto DrawEditorUnavailableSurface(dgui::DguiCanvas& canvas,
     DUCT_TRY(ValidateEditorSurfaceAvailability(desc.availability));
     if (desc.availability.state != EditorSurfaceAvailabilityState::Unavailable ||
         !dgui::IsFiniteNonEmptyRect(desc.rect) || !IsValidFont(desc.titleFont) ||
-        !IsValidFont(desc.bodyFont) || !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F) {
+        !IsValidFont(desc.bodyFont) || !std::isfinite(desc.uiScale.Value()) ||
+        desc.uiScale.Value() <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Unavailable Editor surface description is invalid",
                                  ErrorSubsystem::Editor);
@@ -84,22 +85,22 @@ auto DrawEditorUnavailableSurface(dgui::DguiCanvas& canvas,
     DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, desc.background));
     constexpr std::string_view kTitle = "Unavailable";
     DUCT_TRY_ASSIGN(const auto titleSize, canvas.MeasureText(desc.titleFont, kTitle));
-    const float horizontalInset = 12.0F * desc.uiScale;
+    const float horizontalInset = 12.0F * desc.uiScale.Value();
     DUCT_TRY_ASSIGN(auto reasonLines,
                     WrapText(canvas, desc.bodyFont, desc.availability.reason,
                              std::max(1.0F, desc.rect.Width() - horizontalInset * 2.0F)));
     DUCT_TRY_ASSIGN(const auto bodyLineSize, canvas.MeasureText(desc.bodyFont, "Ag"));
-    const float gap = 8.0F * desc.uiScale;
+    const float gap = 8.0F * desc.uiScale.Value();
     const float reasonHeight = bodyLineSize.y * static_cast<float>(reasonLines.size());
     const float totalHeight = titleSize.y + gap + reasonHeight;
     const float centerX = (desc.rect.min.x + desc.rect.max.x) * 0.5F;
-    if (desc.rect.Height() < totalHeight + 24.0F * desc.uiScale) {
+    if (desc.rect.Height() < totalHeight + 24.0F * desc.uiScale.Value()) {
         return canvas.AddText(desc.titleFont,
                               {.x = centerX - titleSize.x * 0.5F,
                                .y = (desc.rect.min.y + desc.rect.max.y - titleSize.y) * 0.5F},
                               desc.titleColor, kTitle);
     }
-    const float top = std::max(desc.rect.min.y + 12.0F * desc.uiScale,
+    const float top = std::max(desc.rect.min.y + 12.0F * desc.uiScale.Value(),
                                (desc.rect.min.y + desc.rect.max.y - totalHeight) * 0.5F);
     DUCT_TRY(canvas.AddText(desc.titleFont, {.x = centerX - titleSize.x * 0.5F, .y = top},
                             desc.titleColor, kTitle));

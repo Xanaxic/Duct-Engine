@@ -156,7 +156,7 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 }
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
-    return value * context.scale;
+    return value * context.scale.Value();
 }
 
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
@@ -176,7 +176,7 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 
 [[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
                                   dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float logicalPixelY = std::floor(y / context.scale) * context.scale;
+    const float logicalPixelY = std::floor(y / context.scale.Value()) * context.scale.Value();
     return Line(context, {.x = x0, .y = logicalPixelY}, {.x = x1, .y = logicalPixelY}, color,
                 thickness);
 }
@@ -1245,9 +1245,10 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 [[nodiscard]] auto ValidateDesc(const EditorSceneContextDeckDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !std::isfinite(desc.headerHeight) || desc.headerHeight <= 0.0F ||
-        !std::isfinite(desc.uiScale) || desc.uiScale <= 0.0F || desc.title.empty() ||
-        !ValidFont(desc.fonts.panelTitle) || !ValidFont(desc.fonts.sectionTitle) ||
-        !ValidFont(desc.fonts.body) || !ValidFont(desc.fonts.annotation)) {
+        !std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
+        desc.title.empty() || !ValidFont(desc.fonts.panelTitle) ||
+        !ValidFont(desc.fonts.sectionTitle) || !ValidFont(desc.fonts.body) ||
+        !ValidFont(desc.fonts.annotation)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "Scene context deck requires valid geometry, scale, title, and font bindings",
@@ -1337,7 +1338,7 @@ auto DrawEditorSceneContextDeck(dgui::DguiCanvas& canvas, const dgui::DguiContex
     const float contentTop = context.deck.y + desc.headerHeight;
     const Rect viewport{context.deck.x, contentTop, context.deck.width,
                         context.deck.y + context.deck.height - contentTop};
-    context.y = contentTop - desc.model.scrollOffset * context.scale;
+    context.y = contentTop - desc.model.scrollOffset * context.scale.Value();
     auto clip =
         canvas.BeginClipScope({.min = Min(viewport), .max = Max(viewport), .intersect = true});
     if (clip.IsErr()) {
@@ -1361,9 +1362,10 @@ auto DrawEditorSceneContextDeck(dgui::DguiCanvas& canvas, const dgui::DguiContex
         return Result<EditorSceneContextDeckResult>::Err(std::move(ended).TakeError());
     }
 
-    const float contentHeight = std::max(
-        0.0F, (context.y + desc.model.scrollOffset * context.scale - contentTop) / context.scale);
-    const float viewportHeight = viewport.height / context.scale;
+    const float contentHeight =
+        std::max(0.0F, (context.y + desc.model.scrollOffset * context.scale.Value() - contentTop) /
+                           context.scale.Value());
+    const float viewportHeight = viewport.height / context.scale.Value();
     const float maxScroll = std::max(0.0F, contentHeight - viewportHeight);
     float nextScroll = desc.model.scrollOffset;
     if (desc.interactionEnabled && Contains(viewport, desc.input.pointerPosition)) {

@@ -55,9 +55,12 @@ DGUI 始终使用 binding 携带的逻辑字号绘制；surface 传入的 expect
   唯一转换。surface 只能消费 frame 中已解析的 user scale，不得保存另一套比例枚举。
 - `UiLayoutScale` 是布局、surface 与 widget 公共合同唯一允许携带的 logical scale 类型。它不能默认
   构造，也不能从裸 `float` 构造；只能通过经过验证的 `UiScaleEnvironment` 或 `UiUserScale` 解析。
+  读取数值必须显式调用 `Value()`；该类型不提供到 `float` 的隐式转换或算术便利运算符。
   Workspace、Project Manager、future page 和共享 widget 的描述对象不得把 `1.0F` 作为局部默认值。
   已进入活动 DGUI frame 的页面必须从 `DguiContext::LayoutScale()` 取得同一份只读值；产品 projection
   不保存 DPI 副本。这样漏传 scale 会成为编译错误，非法环境会返回 `Err`，不会静默退回 100%。
+- `BuildDguiContext()` 在建立活动 DGUI frame/context 前统一调用 `ValidateUiScaleEnvironment()`；
+  不一致、非有限或越界 scale 在此边界显式失败，失败路径不留下 active frame。
 - `Reset()` 清空 runtime-owned 状态，不销毁 backend/native context、atlas 或 sampler。
 - `UiTextureHandle` 是 Duct-owned opaque packed handle；public runtime API 不暴露 `ImTextureID`。
 - `UiIconRegistry::Icon(EditorIconRole, rasterScale)` 只返回语义 role 对应密度档的 texture handle、

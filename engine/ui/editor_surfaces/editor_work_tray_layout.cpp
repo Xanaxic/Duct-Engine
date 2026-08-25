@@ -10,14 +10,14 @@ auto ComputeEditorWorkTrayScrollMetrics(float viewportHeight, float contentHeigh
                                         ui_runtime::UiLayoutScale uiScale)
     -> Result<EditorWorkTrayScrollMetrics> {
     if (!std::isfinite(viewportHeight) || viewportHeight <= 0.0F || !std::isfinite(contentHeight) ||
-        contentHeight < 0.0F || !std::isfinite(uiScale) || uiScale <= 0.0F) {
+        contentHeight < 0.0F || !std::isfinite(uiScale.Value()) || uiScale.Value() <= 0.0F) {
         return Result<EditorWorkTrayScrollMetrics>::Err(
             ErrorCode::InvalidData, "Work Tray scroll metrics require a finite positive domain",
             ErrorSubsystem::Editor);
     }
     const float maximumOffset = std::max(0.0F, contentHeight - viewportHeight);
     return Result<EditorWorkTrayScrollMetrics>::Ok({
-        .gutterWidth = maximumOffset > 0.0F ? 11.0F * uiScale : 0.0F,
+        .gutterWidth = maximumOffset > 0.0F ? 11.0F * uiScale.Value() : 0.0F,
         .maximumOffset = maximumOffset,
         .visible = maximumOffset > 0.0F,
     });

@@ -77,7 +77,7 @@ auto DrawProjectManagerTemplateToolbar(const ProjectManagerCanvasContext& contex
     context.canvas.AddRectFilled(desc.min, desc.max, context.colors.toolbar).Unwrap();
 
     auto toolbar = ResolveProjectManagerTemplateToolbarLayout(
-        (desc.max.x - desc.min.x) / context.uiScale, desc.responsiveClass);
+        (desc.max.x - desc.min.x) / context.uiScale.Value(), desc.responsiveClass);
     if (toolbar.IsErr()) {
         return Result<ProjectManagerTemplateToolbarResult>::Err(std::move(toolbar).TakeError());
     }
@@ -196,8 +196,8 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     }
 
     auto actionsResult = ResolveProjectManagerTemplateDetailActionsLayout(
-        (desc.max.x - desc.min.x) / context.uiScale, (desc.max.y - desc.min.y) / context.uiScale,
-        desc.customTemplate);
+        (desc.max.x - desc.min.x) / context.uiScale.Value(),
+        (desc.max.y - desc.min.y) / context.uiScale.Value(), desc.customTemplate);
     if (actionsResult.IsErr()) {
         return Result<ProjectManagerTemplateDetailResult>::Err(
             std::move(actionsResult).TakeError());
@@ -206,7 +206,7 @@ auto DrawProjectManagerTemplateDetail(const ProjectManagerCanvasContext& context
     actions.create = ScaleProjectManagerRect(actions.create, context.uiScale);
     actions.openFolder = ScaleProjectManagerRect(actions.openFolder, context.uiScale);
     actions.deleteTemplate = ScaleProjectManagerRect(actions.deleteTemplate, context.uiScale);
-    actions.compatibleEngineY *= context.uiScale;
+    actions.compatibleEngineY *= context.uiScale.Value();
     const auto actionMin = [desc](const ProjectManagerRect& rect) {
         return dgui::DguiVec2{desc.min.x + rect.x, desc.min.y + rect.y};
     };

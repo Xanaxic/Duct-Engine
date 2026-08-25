@@ -218,7 +218,7 @@ TEST(EditorWorkspaceGeometry, ScalesDockedToolRailColumnWithUiScale) {
     ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
     ASSERT_TRUE(collapsed.Unwrap().scopes.toolStation.has_value());
     EXPECT_FLOAT_EQ(collapsed.Unwrap().scopes.toolStation->width, 60.0F);
-    EXPECT_FLOAT_EQ(collapsed.Unwrap().uiScale, 1.5F);
+    EXPECT_FLOAT_EQ(collapsed.Unwrap().uiScale.Value(), 1.5F);
 
     toolStation.contextDeckExpanded = true;
     auto expanded = SolveWorkspaceGeometry({

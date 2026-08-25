@@ -10,6 +10,8 @@
 #include <type_traits>
 
 static_assert(!std::is_default_constructible_v<duct::ui_runtime::UiLayoutScale>);
+static_assert(!std::is_constructible_v<duct::ui_runtime::UiLayoutScale, float>);
+static_assert(!std::is_convertible_v<duct::ui_runtime::UiLayoutScale, float>);
 
 namespace {
 

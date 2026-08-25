@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 namespace duct::editor_widgets {
@@ -17,6 +18,8 @@ struct DuctPaneTabStyle {
 };
 
 [[nodiscard]] auto ResolveDuctPaneTabStyle(const ui_theme::UiThemeRuntimeTokens& tokens)
+    -> Result<DuctPaneTabStyle>;
+[[nodiscard]] auto ResolveDuctPaneTabStyle(const dgui::DguiContext& context)
     -> Result<DuctPaneTabStyle>;
 
 } // namespace duct::editor_widgets

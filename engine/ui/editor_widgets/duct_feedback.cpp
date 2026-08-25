@@ -104,38 +104,27 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canv
                                  "DuctFeedbackBanner canvas belongs to another frame",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (context.Ui()->theme == nullptr || context.Ui()->theme->Current() == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctFeedbackBanner requires an active theme",
-                                 duct::ErrorSubsystem::Editor);
-    }
-
-    const auto& theme = *context.Ui()->theme;
-    DUCT_TRY_ASSIGN(auto background,
-                    ui_theme::TryColor(theme, ui_theme::UiColorRole::SurfacePopup));
-    DUCT_TRY_ASSIGN(auto error, ui_theme::TryColor(theme, ui_theme::UiColorRole::Error));
-    DUCT_TRY_ASSIGN(auto primary, ui_theme::TryColor(theme, ui_theme::UiColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto secondary,
-                    ui_theme::TryColor(theme, ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto heading, ui_theme::TryFont(theme, ui_theme::UiFontRole::Heading));
-    DUCT_TRY_ASSIGN(auto body, ui_theme::TryFont(theme, ui_theme::UiFontRole::Ui));
+    DUCT_TRY_ASSIGN(auto background, context.ResolveColor(ui_theme::UiColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto error, context.ResolveColor(ui_theme::UiColorRole::Error));
+    DUCT_TRY_ASSIGN(auto primary, context.ResolveColor(ui_theme::UiColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto secondary, context.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(ui_theme::UiFontRole::Heading));
+    DUCT_TRY_ASSIGN(auto body, context.ResolveFont(ui_theme::UiFontRole::Ui));
     DUCT_TRY_ASSIGN(auto scope, dgui::DguiIdScope::Begin(context, desc.id));
 
     constexpr float kRadius = 6.0F;
-    DUCT_TRY(
-        canvas.AddRectFilled(desc.rect.min, desc.rect.max, dgui::PackColor(background), kRadius));
-    DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, dgui::PackColor(error), kRadius, 1.0F));
-    DUCT_TRY(canvas.AddRectFilled(desc.rect.min, {desc.rect.min.x + 4.0F, desc.rect.max.y},
-                                  dgui::PackColor(error), kRadius));
+    DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, background, kRadius));
+    DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, error, kRadius, 1.0F));
+    DUCT_TRY(canvas.AddRectFilled(desc.rect.min, {desc.rect.min.x + 4.0F, desc.rect.max.y}, error,
+                                  kRadius));
     const float contentLeft = desc.rect.min.x + 20.0F;
     const float contentRight = std::max(contentLeft, desc.rect.max.x - 20.0F);
-    DUCT_TRY(canvas.AddTextClipped(heading, {contentLeft, desc.rect.min.y + 18.0F},
-                                   dgui::PackColor(primary), "Editor UI frame recovered",
-                                   {contentLeft, desc.rect.min.y},
+    DUCT_TRY(canvas.AddTextClipped(heading, {contentLeft, desc.rect.min.y + 18.0F}, primary,
+                                   "Editor UI frame recovered", {contentLeft, desc.rect.min.y},
                                    {contentRight, desc.rect.max.y}));
-    DUCT_TRY(canvas.AddTextClipped(
-        body, {contentLeft, desc.rect.min.y + 55.0F}, dgui::PackColor(secondary), desc.diagnostic,
-        {contentLeft, desc.rect.min.y + 45.0F}, {contentRight, desc.rect.max.y - 16.0F}));
+    DUCT_TRY(canvas.AddTextClipped(body, {contentLeft, desc.rect.min.y + 55.0F}, secondary,
+                                   desc.diagnostic, {contentLeft, desc.rect.min.y + 45.0F},
+                                   {contentRight, desc.rect.max.y - 16.0F}));
     return scope.End();
 }
 

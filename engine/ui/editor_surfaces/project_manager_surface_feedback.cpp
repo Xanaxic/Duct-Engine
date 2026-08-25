@@ -29,7 +29,7 @@ namespace duct::editor::detail {
     bool& open = startup ? state.startupErrorOpen : state.operationFeedbackOpen;
     const char* popupId = startup ? kStartupErrorModalId : kOperationFeedbackModalId;
     auto layoutResult = ResolveProjectManagerStartupErrorModalLayout(
-        canvasSize.x / context.uiScale, canvasSize.y / context.uiScale);
+        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }

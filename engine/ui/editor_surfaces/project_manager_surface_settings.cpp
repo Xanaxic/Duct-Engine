@@ -20,8 +20,8 @@ namespace duct::editor::detail {
                                      const dgui::DguiVec2& canvasSize,
                                      ProjectManagerSurfaceState& state,
                                      ProjectManagerSurfaceResult& surfaceResult) -> Result<void> {
-    auto layoutResult = ResolveProjectManagerSettingsModalLayout(canvasSize.x / context.uiScale,
-                                                                 canvasSize.y / context.uiScale);
+    auto layoutResult = ResolveProjectManagerSettingsModalLayout(
+        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }

@@ -165,7 +165,7 @@ TEST(DuctScrollbar, DrawsApprovedWorkTrayAndInspectorKinds) {
     inspector.id = {.value = "test.inspector.scrollbar"};
     inspector.kind = duct::editor_widgets::DuctScrollbarKind::Inspector;
     inspector.scale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent125);
-    inspector.rect.max.x = inspector.rect.min.x + 11.0F * inspector.scale;
+    inspector.rect.max.x = inspector.rect.min.x + 11.0F * inspector.scale.Value();
     auto inspectorResult = DrawScrollbar(runtime, fixture, inspector);
     ASSERT_TRUE(inspectorResult.IsOk()) << inspectorResult.GetError().Message();
     EXPECT_TRUE(inspectorResult.Unwrap().visible);

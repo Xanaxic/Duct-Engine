@@ -19,7 +19,7 @@ namespace {
 
 [[nodiscard]] auto BuildLayout(const EditorSceneViewportPaneDesc& desc)
     -> Result<EditorSceneViewportLayout> {
-    const float gap = desc.metrics.quadCellGap * desc.uiScale;
+    const float gap = desc.metrics.quadCellGap * desc.uiScale.Value();
     const float width = desc.contentRect.Width();
     const float height = desc.contentRect.Height();
     const float horizontalGap = std::min(gap, width);
@@ -50,8 +50,8 @@ auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc) ->
     const bool textureValid = desc.texture.state == EditorSceneViewportTextureState::Valid;
     const bool textureUnavailable =
         desc.texture.state == EditorSceneViewportTextureState::Unavailable;
-    if (!IsFiniteNonInverted(desc.contentRect) || !std::isfinite(desc.uiScale) ||
-        desc.uiScale <= 0.0F || !std::isfinite(desc.metrics.quadCellGap) ||
+    if (!IsFiniteNonInverted(desc.contentRect) || !std::isfinite(desc.uiScale.Value()) ||
+        desc.uiScale.Value() <= 0.0F || !std::isfinite(desc.metrics.quadCellGap) ||
         desc.metrics.quadCellGap < 0.0F || (!product && !harness) ||
         (!textureValid && !textureUnavailable) ||
         (textureValid && (!desc.texture.texture.IsValid() || !desc.imageId.IsValid() ||
@@ -107,8 +107,8 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
         DUCT_TRY(
             canvas.AddRectFilled(desc.contentRect.min, desc.contentRect.max, desc.style.canvas));
         DUCT_TRY(canvas.AddText(desc.fonts.body,
-                                {.x = desc.contentRect.min.x + 12.0F * desc.uiScale,
-                                 .y = desc.contentRect.min.y + 12.0F * desc.uiScale},
+                                {.x = desc.contentRect.min.x + 12.0F * desc.uiScale.Value(),
+                                 .y = desc.contentRect.min.y + 12.0F * desc.uiScale.Value()},
                                 desc.style.textMuted, desc.texture.unavailableReason));
         DUCT_TRY_ASSIGN(auto geometry,
                         BuildEditorSceneViewportPaneGeometry(desc, imageInteraction));
