@@ -633,7 +633,6 @@ struct ResolvedPaneTab {
     DUCT_TRY_ASSIGN(const auto pressedGlyph,
                     context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
     const float rounding = kBottomStripSpanGripRounding * scale;
-    const float stroke = 1.0F * scale;
     if (pressed) {
         DUCT_TRY(context.canvas.AddRectFilled(grip.min, grip.max, accent, rounding,
                                               dgui::DguiRectRoundedCorners::Top));
@@ -645,15 +644,9 @@ struct ResolvedPaneTab {
     const float canvas = kBottomStripSpanGripIconCanvas * scale;
     const float canvasX = (grip.min.x + grip.max.x - canvas) * 0.5F;
     const float canvasY = (grip.min.y + grip.max.y - canvas) * 0.5F;
-    const float left = canvasX + 3.0F * scale;
-    const float right = canvasX + 13.0F * scale;
-    const float top = canvasY + 7.0F * scale;
-    const float bottom = canvasY + 11.0F * scale;
-    DUCT_TRY(context.canvas.AddLine({.x = left, .y = top}, {.x = left, .y = bottom}, glyph, stroke));
-    DUCT_TRY(
-        context.canvas.AddLine({.x = right, .y = top}, {.x = right, .y = bottom}, glyph, stroke));
-    DUCT_TRY(context.canvas.AddLine({.x = left, .y = bottom}, {.x = right, .y = bottom}, glyph,
-                                    stroke));
+    DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::EditorBottomStripSpan,
+                                    {.x = canvasX, .y = canvasY},
+                                    {.x = canvasX + canvas, .y = canvasY + canvas}, glyph));
 
     if (interaction.active && context.input.primaryPointerPressed) {
         context.result.intents.emplace_back(EditorPressBottomStripSpanGripIntent{

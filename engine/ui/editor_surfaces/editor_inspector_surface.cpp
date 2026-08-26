@@ -237,19 +237,15 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
     if (field.IsErr()) {
         return field;
     }
-    const float chevronX = rect.x + rect.width - Scaled(context, 10.0F);
-    const float chevronY = rect.y + rect.height * 0.5F;
-    auto left = context.canvas.AddLine(
-        {.x = chevronX - Scaled(context, 3.0F), .y = chevronY - Scaled(context, 1.0F)},
-        {.x = chevronX, .y = chevronY + Scaled(context, 2.0F)}, context.desc.style.textMuted,
-        Scaled(context, 1.0F));
-    if (left.IsErr()) {
-        return left;
-    }
-    return context.canvas.AddLine(
-        {.x = chevronX, .y = chevronY + Scaled(context, 2.0F)},
-        {.x = chevronX + Scaled(context, 3.0F), .y = chevronY - Scaled(context, 1.0F)},
-        context.desc.style.textMuted, Scaled(context, 1.0F));
+    const float chevronSize = Scaled(context, 11.0F);
+    const dgui::DguiVec2 chevronMin{
+        .x = rect.x + rect.width - Scaled(context, 6.0F) - chevronSize,
+        .y = rect.y + (rect.height - chevronSize) * 0.5F,
+    };
+    return context.canvas.AddIcon(
+        ui_theme::EditorIconRole::EditorChevronDown, chevronMin,
+        {.x = chevronMin.x + chevronSize, .y = chevronMin.y + chevronSize},
+        context.desc.style.textMuted);
 }
 
 [[nodiscard]] auto DrawCheckbox(DrawContext& context, const Rect& rect, bool checked,

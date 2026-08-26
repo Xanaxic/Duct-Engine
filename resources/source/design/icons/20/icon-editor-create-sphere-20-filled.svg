@@ -1,7 +1,7 @@
 <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-  <circle cx="10" cy="10" r="7.3" fill="none" stroke="#fff" stroke-opacity=".86"
+  <circle cx="10" cy="10" r="7.3" fill="none" stroke="#FFFFFF"
           stroke-width="1.35"/>
   <path d="M2.7 10h14.6M10 2.7c-2.5 2.9-2.5 11.7 0 14.6M10 2.7c2.5 2.9 2.5 11.7 0 14.6"
-        fill="none" stroke="#fff" stroke-opacity=".46" stroke-width="1.15"
+        fill="none" stroke="#FFFFFF" stroke-width="1.15"
         stroke-linecap="square"/>
 </svg>

@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <algorithm>
 #include <array>
@@ -229,29 +230,18 @@ auto DrawDuctInspectorSectionHeader(dgui::DguiCanvas& canvas,
         }
     }
 
-    const float chevronY = headerY + desc.rect.Height() * 0.5F;
-    Result<void> firstChevron = Result<void>::Ok();
-    Result<void> secondChevron = Result<void>::Ok();
-    if (desc.expanded) {
-        firstChevron = canvas.AddLine({headerX + scaled(14.0F), chevronY - scaled(2.0F)},
-                                      {headerX + scaled(17.0F), chevronY + scaled(1.0F)},
-                                      desc.style.textMuted, scaled(1.0F));
-        secondChevron = canvas.AddLine({headerX + scaled(17.0F), chevronY + scaled(1.0F)},
-                                       {headerX + scaled(20.0F), chevronY - scaled(2.0F)},
-                                       desc.style.textMuted, scaled(1.0F));
-    } else {
-        firstChevron =
-            canvas.AddLine({headerX + scaled(15.0F), chevronY - scaled(3.0F)},
-                           {headerX + scaled(18.0F), chevronY}, desc.style.textMuted, scaled(1.0F));
-        secondChevron = canvas.AddLine({headerX + scaled(18.0F), chevronY},
-                                       {headerX + scaled(15.0F), chevronY + scaled(3.0F)},
-                                       desc.style.textMuted, scaled(1.0F));
-    }
-    if (firstChevron.IsErr()) {
-        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(firstChevron).TakeError());
-    }
-    if (secondChevron.IsErr()) {
-        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(secondChevron).TakeError());
+    const float chevronSize = scaled(11.0F);
+    const dgui::DguiVec2 chevronMin{
+        .x = headerX + scaled(12.0F),
+        .y = headerY + (desc.rect.Height() - chevronSize) * 0.5F,
+    };
+    auto chevron = canvas.AddIcon(desc.expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                                                : ui_theme::EditorIconRole::EditorChevronRight,
+                                  chevronMin,
+                                  {.x = chevronMin.x + chevronSize, .y = chevronMin.y + chevronSize},
+                                  desc.style.textMuted);
+    if (chevron.IsErr()) {
+        return Result<DuctInspectorSectionHeaderResult>::Err(std::move(chevron).TakeError());
     }
 
     constexpr float kLabelSize = 12.0F;

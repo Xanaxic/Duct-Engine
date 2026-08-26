@@ -56,11 +56,11 @@ never derived from the filename.
 | `brand` | 24, 32, 48, 128, 256, 512 | optional; may have an opaque designed background |
 | `icon` | 16, 20, 24, 32, 48 | required; must contain transparent pixels |
 
-`icon` sources should use a neutral, near-white stroke/fill (not a themed
-color). The runtime tints the rasterized glyph per-draw (see `DrawIcon` /
-`TextColor` in `engine/ui/dgui/dgui_draw.cpp`), which is the raster-atlas
-equivalent of SVG `currentColor` — baking a specific gray/orange/red into the
-source defeats that.
+`icon` sources use neutral white `#FFFFFF` stroke/fill. The runtime tints the
+rasterized glyph per-draw (see `DrawIcon` / `TextColor` in
+`engine/ui/dgui/dgui_draw.cpp`). Workspace identity illustrations (`Scene`,
+`Materials`, `Animation`, `Profiler`) keep authored color. The Debug Run mark
+keeps signal green `#57D879`.
 
 ## Source Format — SVG
 

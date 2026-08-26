@@ -1142,6 +1142,22 @@
       ]
     },
     {
+      "role": "EditorBottomStripSpan",
+      "displayName": "Editor Bottom Strip Span",
+      "class": "icon",
+      "source": "icons/20/icon-editor-bottom-strip-span-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
       "role": "EditorAssetBrowser",
       "displayName": "Editor Asset Browser",
       "class": "icon",

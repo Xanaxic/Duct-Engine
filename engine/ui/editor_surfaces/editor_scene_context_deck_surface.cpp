@@ -363,53 +363,30 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     const dgui::DguiColor collapseColor = interaction.Unwrap().hovered
                                               ? context.desc.style.textSecondary
                                               : context.desc.style.textMuted;
-    const dgui::DguiVec2 center{context.deck.x + context.deck.width - Scaled(context, 13.0F),
-                                context.deck.y + Scaled(context, 13.0F)};
-    auto upper = Line(
-        context, {.x = center.x + Scaled(context, 2.0F), .y = center.y - Scaled(context, 4.0F)},
-        {.x = center.x - Scaled(context, 2.0F), .y = center.y}, collapseColor,
-        Scaled(context, 1.0F));
-    if (upper.IsErr()) {
-        return upper;
-    }
-    return Line(context, {.x = center.x - Scaled(context, 2.0F), .y = center.y},
-                {.x = center.x + Scaled(context, 2.0F), .y = center.y + Scaled(context, 4.0F)},
-                collapseColor, Scaled(context, 1.0F));
+    const float collapseSize = Scaled(context, 11.0F);
+    const dgui::DguiVec2 collapseMin{
+        .x = context.deck.x + context.deck.width - Scaled(context, 18.0F),
+        .y = context.deck.y + (context.desc.headerHeight - collapseSize) * 0.5F,
+    };
+    return context.canvas.AddIcon(
+        ui_theme::EditorIconRole::EditorChevronLeft, collapseMin,
+        {.x = collapseMin.x + collapseSize, .y = collapseMin.y + collapseSize}, collapseColor);
 }
 
 [[nodiscard]] auto DrawSectionHeader(DrawContext& context, const Rect& header,
                                      std::string_view label, bool expanded) -> Result<void> {
-    const float chevronX = header.x + Scaled(context, 12.0F);
-    const float chevronY = header.y + header.height * 0.5F;
-    Result<void> first = Result<void>::Ok();
-    Result<void> second = Result<void>::Ok();
-    if (expanded) {
-        first = Line(context,
-                     {.x = chevronX - Scaled(context, 3.0F), .y = chevronY - Scaled(context, 2.0F)},
-                     {.x = chevronX, .y = chevronY + Scaled(context, 1.0F)},
-                     context.desc.style.textMuted, Scaled(context, 1.0F));
-        if (first.IsErr()) {
-            return first;
-        }
-        second =
-            Line(context, {.x = chevronX, .y = chevronY + Scaled(context, 1.0F)},
-                 {.x = chevronX + Scaled(context, 3.0F), .y = chevronY - Scaled(context, 2.0F)},
-                 context.desc.style.textMuted, Scaled(context, 1.0F));
-    } else {
-        first = Line(context,
-                     {.x = chevronX - Scaled(context, 1.0F), .y = chevronY - Scaled(context, 3.0F)},
-                     {.x = chevronX + Scaled(context, 2.0F), .y = chevronY},
-                     context.desc.style.textMuted, Scaled(context, 1.0F));
-        if (first.IsErr()) {
-            return first;
-        }
-        second =
-            Line(context, {.x = chevronX + Scaled(context, 2.0F), .y = chevronY},
-                 {.x = chevronX - Scaled(context, 1.0F), .y = chevronY + Scaled(context, 3.0F)},
-                 context.desc.style.textMuted, Scaled(context, 1.0F));
-    }
-    if (second.IsErr()) {
-        return second;
+    const float chevronSize = Scaled(context, 11.0F);
+    const dgui::DguiVec2 chevronMin{
+        .x = header.x + Scaled(context, 6.0F),
+        .y = header.y + (header.height - chevronSize) * 0.5F,
+    };
+    auto chevron = context.canvas.AddIcon(
+        expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                 : ui_theme::EditorIconRole::EditorChevronRight,
+        chevronMin, {.x = chevronMin.x + chevronSize, .y = chevronMin.y + chevronSize},
+        context.desc.style.textMuted);
+    if (chevron.IsErr()) {
+        return chevron;
     }
     return TextVerticalCenter(context, context.desc.fonts.sectionTitle, header, label,
                               context.desc.style.textSecondary, 22.0F, kFontPanelTitle);

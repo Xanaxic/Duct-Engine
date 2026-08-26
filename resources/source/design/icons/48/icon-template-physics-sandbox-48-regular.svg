@@ -3,5 +3,5 @@
   <rect x="10" y="25" width="10" height="10" rx="1" stroke="#FFFFFF" stroke-width="2.4"/>
   <path d="M27 10L36 14.5L31.5 23.5L22.5 19L27 10Z" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>
   <circle cx="31" cy="30" r="5" stroke="#FFFFFF" stroke-width="2.4"/>
-  <path d="M12 17C16 10 22 7 29 7M34.5 8.5L29 7L30.5 12.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.6"/>
+  <path d="M12 17C16 10 22 7 29 7M34.5 8.5L29 7L30.5 12.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

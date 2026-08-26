@@ -208,9 +208,8 @@ PaneGroup。无论 Bottom Strip 内部是一个 Tab Group、左右 Split 还是�
 - Bottom Strip 收起/展开入口正式接入后，右上角形成一个容器级控制组：Span Grip 紧邻收起/展开入口
   左侧，收起/展开入口固定最右。两个入口拥有独立图形、命中、状态和 typed intent，不把单击与长按
   复用成同一按钮的两种产品动作；
-- 图形使用 `16` logical px 画布上的宽度记号：一条 `1` logical px 底边，两端各一条短竖笔，组成
-  开口朝上的底边支架。禁止工作区外框、窗口、标题栏、加粗实心底边，也禁止复用 Tab Group Drag
-  的六点图标；
+- 图形使用 `EditorBottomStripSpan`：`16` logical px 画布上的开口朝上底边支架。禁止工作区外框、
+  窗口、标题栏、加粗实心底边，也禁止复用 Tab Group Drag 的六点图标；
 - rest 和 hover 的图标使用 `TextSecondary`；按下或手势进行中图标改用 `TextPrimary`，不得把图标
   刷成 Accent；
 - 未来 Bottom Strip 收起后仍复用这一个容器入口。本批不据此发明第二个 collapsed Grip。

@@ -1,7 +1,5 @@
 <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-  <path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6Z" fill="none" stroke="#c2c9c7"
-        stroke-opacity=".84" stroke-width="1.35" stroke-linejoin="miter"/>
-  <path d="m10 6.2 3.2 1.8v4L10 13.8 6.8 12V8Z" fill="none" stroke="#c2c9c7"
-        stroke-opacity=".48" stroke-width="1.2" stroke-linejoin="miter"/>
-  <rect x="9" y="9" width="2" height="2" fill="#f58020"/>
+  <path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6Z" fill="none" stroke="#FFFFFF" stroke-width="1.35" stroke-linejoin="miter"/>
+  <path d="m10 6.2 3.2 1.8v4L10 13.8 6.8 12V8Z" fill="none" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="miter"/>
+  <rect x="9" y="9" width="2" height="2" fill="#FFFFFF"/>
 </svg>
