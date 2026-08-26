@@ -1092,7 +1092,7 @@ TEST(EditorWorkspaceGeometry, ResolvesBottomStripSpanGripAndFourFixedTargets) {
                         .x = 10.0F, .y = 420.0F, .width = 640.0F, .height = 200.0F},
                 .bottomStripSpanGrip =
                     EditorWorkspaceLogicalRect{
-                        .x = 626.0F, .y = 420.0F, .width = 24.0F, .height = 19.0F},
+                        .x = 628.0F, .y = 420.0F, .width = 22.0F, .height = 19.0F},
             },
         .uiScale = duct::test::MakeUiLayoutScale(),
     };

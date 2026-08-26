@@ -36,8 +36,9 @@ constexpr float kDockTargetRounding = 5.0F;
 constexpr float kDockTargetInnerInset = 7.0F;
 constexpr float kDockTargetDirectionBar = 5.0F;
 constexpr std::uint8_t kDockPreviewFillAlpha = 48;
+constexpr float kBottomStripSpanGripWidth = 22.0F;
 constexpr float kBottomStripSpanGripRounding = 3.0F;
-constexpr float kBottomStripSpanGripInset = 5.0F;
+constexpr float kBottomStripSpanGripIconCanvas = 16.0F;
 
 template <typename T> [[nodiscard]] auto CompositionError(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
@@ -597,10 +598,23 @@ struct ResolvedPaneTab {
 }
 
 [[nodiscard]] auto DrawBottomStripSpanGrip(CompositionContext& context) -> Result<void> {
-    if (!context.desc.geometry.scopes.bottomStripSpanGrip.has_value()) {
+    if (!context.desc.geometry.scopes.bottomStrip.has_value() ||
+        !context.desc.geometry.scopes.bottomStripSpanGrip.has_value()) {
         return Result<void>::Ok();
     }
-    const auto grip = ToDguiRect(*context.desc.geometry.scopes.bottomStripSpanGrip);
+    DUCT_TRY_ASSIGN(const auto tabStyle,
+                    editor_widgets::ResolveDuctPaneTabStyle(context.dguiContext));
+    const float scale = context.desc.uiScale.Value();
+    const float width = kBottomStripSpanGripWidth * scale;
+    const float height = tabStyle.tabHeight;
+    if (width <= 0.0F || height <= 0.0F) {
+        return CompositionError<void>("Bottom Strip span grip requires a positive Tab-row size");
+    }
+    const auto& strip = *context.desc.geometry.scopes.bottomStrip;
+    const dgui::DguiRect grip{
+        .min = {.x = strip.x + strip.width - width, .y = strip.y},
+        .max = {.x = strip.x + strip.width, .y = strip.y + height},
+    };
     DUCT_TRY_ASSIGN(auto interaction,
                     context.canvas.HitTarget({
                         .id = {.value = "editor.workspace.bottom_strip.span_grip"},
@@ -609,32 +623,37 @@ struct ResolvedPaneTab {
                                     context.desc.feedback.IsPaneTabGestureActive(),
                     }));
     const bool gestureActive = context.desc.feedback.IsBottomStripSpanGestureActive();
-    DUCT_TRY_ASSIGN(const auto raised,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceRaised));
-    DUCT_TRY_ASSIGN(const auto border,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Border));
+    const bool pressed = interaction.active || gestureActive;
+    DUCT_TRY_ASSIGN(const auto raisedHover,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceRaisedHover));
     DUCT_TRY_ASSIGN(const auto accent,
                     context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
     DUCT_TRY_ASSIGN(const auto idleGlyph,
                     context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
-    const float scale = context.desc.uiScale.Value();
+    DUCT_TRY_ASSIGN(const auto pressedGlyph,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
     const float rounding = kBottomStripSpanGripRounding * scale;
     const float stroke = 1.0F * scale;
-    const bool emphasized = interaction.hovered || interaction.active || gestureActive;
-    DUCT_TRY(context.canvas.AddRectFilled(
-        grip.min, grip.max, emphasized ? dgui::WithAlpha(accent, kDockPreviewFillAlpha) : raised,
-        rounding));
+    if (pressed) {
+        DUCT_TRY(context.canvas.AddRectFilled(grip.min, grip.max, accent, rounding,
+                                              dgui::DguiRectRoundedCorners::Top));
+    } else if (interaction.hovered) {
+        DUCT_TRY(context.canvas.AddRectFilled(grip.min, grip.max, raisedHover, rounding,
+                                              dgui::DguiRectRoundedCorners::Top));
+    }
+    const auto glyph = pressed ? pressedGlyph : idleGlyph;
+    const float canvas = kBottomStripSpanGripIconCanvas * scale;
+    const float canvasX = (grip.min.x + grip.max.x - canvas) * 0.5F;
+    const float canvasY = (grip.min.y + grip.max.y - canvas) * 0.5F;
+    const float left = canvasX + 3.0F * scale;
+    const float right = canvasX + 13.0F * scale;
+    const float top = canvasY + 7.0F * scale;
+    const float bottom = canvasY + 11.0F * scale;
+    DUCT_TRY(context.canvas.AddLine({.x = left, .y = top}, {.x = left, .y = bottom}, glyph, stroke));
     DUCT_TRY(
-        context.canvas.AddRect(grip.min, grip.max, emphasized ? accent : border, rounding, stroke));
-    const float inset = kBottomStripSpanGripInset * scale;
-    const dgui::DguiRect glyphRect{
-        .min = {.x = grip.min.x + inset, .y = grip.min.y + inset - scale},
-        .max = {.x = grip.max.x - inset, .y = grip.max.y - inset + scale},
-    };
-    const auto glyph = emphasized ? accent : idleGlyph;
-    DUCT_TRY(context.canvas.AddRect(glyphRect.min, glyphRect.max, glyph, 0.0F, stroke));
-    DUCT_TRY(context.canvas.AddRectFilled(
-        {.x = glyphRect.min.x, .y = glyphRect.max.y - 2.0F * scale}, glyphRect.max, glyph));
+        context.canvas.AddLine({.x = right, .y = top}, {.x = right, .y = bottom}, glyph, stroke));
+    DUCT_TRY(context.canvas.AddLine({.x = left, .y = bottom}, {.x = right, .y = bottom}, glyph,
+                                    stroke));
 
     if (interaction.active && context.input.primaryPointerPressed) {
         context.result.intents.emplace_back(EditorPressBottomStripSpanGripIntent{

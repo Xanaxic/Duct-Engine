@@ -198,15 +198,21 @@ PaneGroup。无论 Bottom Strip 内部是一个 Tab Group、左右 Split 还是�
 
 ### 视觉合同
 
-- Grip 固定贴住完整 Bottom Strip 外框的右上角，尺寸为 `24 x 19` logical px；不跟随某个内部叶子，
-  不因内部 Split 数量重复绘制；
+- Grip 固定贴住完整 Bottom Strip 外框的右上角，属于该容器 Tab 行最右侧的工具入口，不跟随某个内部
+  叶子，不因内部 Split 数量重复绘制；
+- 宽度为 `22` logical px；高度必须使用当前 Pane Tab 条的实际高度，顶边、底边与相邻 Tab 对齐，
+  不得写死独立高度或用经验像素做纵向补偿；
+- 命中矩形仍为 Tab 行最右侧 `22` logical px 宽的整段高度；rest 不画底板和描边，图标直接坐在 Tab
+  条画布上。hover 才铺 `SurfaceRaisedHover`，按下或手势进行中才铺 `Accent`；这两态底板只在左上、
+  右上使用 `3` logical px 圆角，左下、右下保持直角，底边与 Tab / 内容交界齐平；
 - Bottom Strip 收起/展开入口正式接入后，右上角形成一个容器级控制组：Span Grip 紧邻收起/展开入口
   左侧，收起/展开入口固定最右。两个入口拥有独立图形、命中、状态和 typed intent，不把单击与长按
   复用成同一按钮的两种产品动作；
-- 图形使用“工作区外框 + 底边覆盖条”的 DGUI primitive glyph，禁止复用 Tab Group Drag 的六点图标，
-  让“改变整条底栏宽度”和“移动一组 Tab”在第一眼就可区分；
-- rest 使用 `SurfaceRaised`、`Border` 与 `TextSecondary`；hover / active 只使用主题 `Accent`
-  （Duct Orange）及其透明度变体；
+- 图形使用 `16` logical px 画布上的宽度记号：一条 `1` logical px 底边，两端各一条短竖笔，组成
+  开口朝上的底边支架。禁止工作区外框、窗口、标题栏、加粗实心底边，也禁止复用 Tab Group Drag
+  的六点图标；
+- rest 和 hover 的图标使用 `TextSecondary`；按下或手势进行中图标改用 `TextPrimary`，不得把图标
+  刷成 Accent；
 - 未来 Bottom Strip 收起后仍复用这一个容器入口。本批不据此发明第二个 collapsed Grip。
 
 ### 交互合同
