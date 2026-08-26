@@ -65,7 +65,23 @@ struct EditorReleasePaneTabIntent {
     std::uint64_t baseRevision = 0;
 };
 
-struct EditorCancelPaneTabGestureIntent {};
+struct EditorPressBottomStripSpanGripIntent {
+    EditorWorkspaceLogicalPoint pointer;
+    float dragThreshold = 0.0F;
+    std::uint64_t baseRevision = 0;
+};
+
+struct EditorMoveBottomStripSpanGripIntent {
+    EditorWorkspaceLogicalPoint pointer;
+    std::uint64_t acceptedRevision = 0;
+    float frameDeltaSeconds = 0.0F;
+};
+
+struct EditorReleaseBottomStripSpanGripIntent {
+    std::uint64_t baseRevision = 0;
+};
+
+struct EditorCancelWorkspaceGestureIntent {};
 
 struct EditorSetContextDeckExpandedIntent {
     bool expanded = false;
@@ -78,6 +94,8 @@ using EditorWorkspaceIntent =
     std::variant<EditorActivatePaneTabIntent, EditorClosePaneIntent, EditorShowPaneIntent,
                  EditorResetWorkspaceIntent, EditorResizeWorkspaceSplitIntent,
                  EditorPressPaneTabIntent, EditorMovePaneTabIntent, EditorReleasePaneTabIntent,
-                 EditorCancelPaneTabGestureIntent, EditorSetContextDeckExpandedIntent>;
+                 EditorPressBottomStripSpanGripIntent, EditorMoveBottomStripSpanGripIntent,
+                 EditorReleaseBottomStripSpanGripIntent, EditorCancelWorkspaceGestureIntent,
+                 EditorSetContextDeckExpandedIntent>;
 
 } // namespace duct::editor

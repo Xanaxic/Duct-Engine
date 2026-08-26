@@ -128,8 +128,12 @@ TEST(EditorSceneWorkspaceLayoutDefaults, BuildsProductTopologyFromCurrentWorkspa
     EXPECT_EQ(mainWorkArea->axis, EditorWorkspaceSplitAxis::TopBottom);
     EXPECT_EQ(mainWorkArea->first, sceneWorkspace.anchors.viewportLeaf);
     EXPECT_EQ(mainWorkArea->first, sceneWorkspace.anchors.mainWorkAreaRoot);
-    ASSERT_TRUE(sceneWorkspace.anchors.bottomStripRoot.has_value());
-    EXPECT_EQ(mainWorkArea->second, *sceneWorkspace.anchors.bottomStripRoot);
+    ASSERT_TRUE(sceneWorkspace.anchors.bottomStrip.has_value());
+    EXPECT_EQ(mainWorkArea->second, sceneWorkspace.anchors.bottomStrip->root);
+    EXPECT_EQ(sceneWorkspace.anchors.bottomStrip->span.left,
+              EditorBottomStripLeftBoundary::Workspace);
+    EXPECT_EQ(sceneWorkspace.anchors.bottomStrip->span.right,
+              EditorBottomStripRightBoundary::Viewport);
     EXPECT_NEAR(mainWorkArea->ratio, 576.0F / 896.0F, 0.0001F);
 
     const auto* utilityNode = FindNode(layout, mainWorkArea->second);

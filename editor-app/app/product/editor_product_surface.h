@@ -54,6 +54,7 @@ struct EditorProductSurfaceDrawDesc {
     dgui::DguiFrame* dguiFrame = nullptr;
     const EditorProductResolvedStyle* style = nullptr;
     EditorProductFrameView frame{};
+    float frameDeltaSeconds = 0.0F;
     ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
     bool interactionEnabled = true;

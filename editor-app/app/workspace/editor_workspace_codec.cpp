@@ -28,7 +28,7 @@ namespace duct::editor {
 namespace {
 
 constexpr std::string_view kSchema = "duct.editor.workspace.layout";
-constexpr std::uint32_t kSchemaVersion = 1U;
+constexpr std::uint32_t kSchemaVersion = 2U;
 constexpr std::size_t kMaximumJsonDepth = 128U;
 constexpr std::size_t kMaximumJsonValues = 65'536U;
 constexpr std::uintmax_t kMaximumFileBytes = 16U * 1024U * 1024U;
@@ -820,9 +820,19 @@ struct DecodedGraph {
     DUCT_TRY_ASSIGN(auto viewport, LocalIndex(graph, state.anchors.viewportLeaf));
     DUCT_TRY_ASSIGN(auto mainWorkArea, LocalIndex(graph, state.anchors.mainWorkAreaRoot));
     JsonValue bottomStrip;
-    if (state.anchors.bottomStripRoot.has_value()) {
-        DUCT_TRY_ASSIGN(auto root, LocalIndex(graph, *state.anchors.bottomStripRoot));
-        bottomStrip = JsonNumber(static_cast<double>(root));
+    if (state.anchors.bottomStrip.has_value()) {
+        DUCT_TRY_ASSIGN(auto root, LocalIndex(graph, state.anchors.bottomStrip->root));
+        bottomStrip = JsonObjectValue({
+            {"root", JsonNumber(static_cast<double>(root))},
+            {"left", JsonString(state.anchors.bottomStrip->span.left ==
+                                        EditorBottomStripLeftBoundary::Workspace
+                                    ? "workspace"
+                                    : "viewport")},
+            {"right", JsonString(state.anchors.bottomStrip->span.right ==
+                                         EditorBottomStripRightBoundary::Viewport
+                                     ? "viewport"
+                                     : "workspace")},
+        });
     }
 
     JsonArray hiddenPanes;
@@ -909,7 +919,7 @@ struct DecodedGraph {
         {"anchors", JsonObjectValue({
                         {"viewportLeaf", JsonNumber(static_cast<double>(viewport))},
                         {"mainWorkAreaRoot", JsonNumber(static_cast<double>(mainWorkArea))},
-                        {"bottomStripRoot", std::move(bottomStrip)},
+                        {"bottomStrip", std::move(bottomStrip)},
                     })},
         {"toolStation", EncodeToolStation(state.toolStation)},
         {"hidden", JsonObjectValue({
@@ -948,16 +958,41 @@ struct DecodedGraph {
     DUCT_TRY_ASSIGN(auto anchorsField, Field(stateObject, "anchors"));
     DUCT_TRY_ASSIGN(auto anchorsObjectRef, Object(anchorsField.get(), "anchors"));
     const auto& anchorsObject = anchorsObjectRef.get();
-    DUCT_TRY(RequireFields(anchorsObject, {"viewportLeaf", "mainWorkAreaRoot", "bottomStripRoot"}));
+    DUCT_TRY(RequireFields(anchorsObject, {"viewportLeaf", "mainWorkAreaRoot", "bottomStrip"}));
     DUCT_TRY_ASSIGN(auto viewportField, Field(anchorsObject, "viewportLeaf"));
     DUCT_TRY_ASSIGN(auto mainField, Field(anchorsObject, "mainWorkAreaRoot"));
-    DUCT_TRY_ASSIGN(auto bottomField, Field(anchorsObject, "bottomStripRoot"));
+    DUCT_TRY_ASSIGN(auto bottomField, Field(anchorsObject, "bottomStrip"));
     DUCT_TRY_ASSIGN(auto viewport, GraphNode(graph, viewportField.get(), "viewportLeaf"));
     DUCT_TRY_ASSIGN(auto mainWorkArea, GraphNode(graph, mainField.get(), "mainWorkAreaRoot"));
-    std::optional<EditorWorkspaceNodeId> bottomStrip;
+    std::optional<SceneWorkspaceBottomStrip> bottomStrip;
     if (!std::holds_alternative<std::nullptr_t>(bottomField.get().data)) {
-        DUCT_TRY_ASSIGN(auto bottom, GraphNode(graph, bottomField.get(), "bottomStripRoot"));
-        bottomStrip = bottom;
+        DUCT_TRY_ASSIGN(auto bottomObjectRef, Object(bottomField.get(), "bottomStrip"));
+        const auto& bottomObject = bottomObjectRef.get();
+        DUCT_TRY(RequireFields(bottomObject, {"root", "left", "right"}));
+        DUCT_TRY_ASSIGN(auto rootField, Field(bottomObject, "root"));
+        DUCT_TRY_ASSIGN(auto leftField, Field(bottomObject, "left"));
+        DUCT_TRY_ASSIGN(auto rightField, Field(bottomObject, "right"));
+        DUCT_TRY_ASSIGN(auto bottomRoot, GraphNode(graph, rootField.get(), "bottomStrip.root"));
+        DUCT_TRY_ASSIGN(auto left, String(leftField.get(), "bottomStrip.left"));
+        DUCT_TRY_ASSIGN(auto right, String(rightField.get(), "bottomStrip.right"));
+        if (left != "workspace" && left != "viewport") {
+            return CodecError<EditorWorkspaceAcceptedState>(
+                "Editor Workspace bottom strip left boundary is unsupported");
+        }
+        if (right != "viewport" && right != "workspace") {
+            return CodecError<EditorWorkspaceAcceptedState>(
+                "Editor Workspace bottom strip right boundary is unsupported");
+        }
+        bottomStrip = SceneWorkspaceBottomStrip{
+            .root = bottomRoot,
+            .span =
+                {
+                    .left = left == "workspace" ? EditorBottomStripLeftBoundary::Workspace
+                                                : EditorBottomStripLeftBoundary::Viewport,
+                    .right = right == "viewport" ? EditorBottomStripRightBoundary::Viewport
+                                                 : EditorBottomStripRightBoundary::Workspace,
+                },
+        };
     }
 
     DUCT_TRY_ASSIGN(auto toolStationField, Field(stateObject, "toolStation"));
@@ -966,7 +1001,7 @@ struct DecodedGraph {
         .layout = std::move(layout),
         .anchors = {.viewportLeaf = viewport,
                     .mainWorkAreaRoot = mainWorkArea,
-                    .bottomStripRoot = bottomStrip},
+                    .bottomStrip = bottomStrip},
         .toolStation = std::move(toolStation),
     };
 

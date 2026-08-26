@@ -21,6 +21,8 @@ namespace duct::editor {
 
 namespace {
 
+constexpr float kBottomStripSpanHoldDurationSeconds = 0.25F;
+
 template <typename Value> [[nodiscard]] auto SessionError(std::string message) -> Result<Value> {
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
@@ -108,8 +110,9 @@ PreparePaneLeafSplit(const EditorWorkspaceAcceptedState& accepted,
     if (applied.IsErr()) {
         return Result<PreparedPaneLeafSplit>::Err(std::move(applied).TakeError());
     }
-    if (candidate.anchors.bottomStripRoot == paneTarget->paneGroup) {
-        candidate.anchors.bottomStripRoot = applied.Unwrap().split;
+    if (candidate.anchors.bottomStrip.has_value() &&
+        candidate.anchors.bottomStrip->root == paneTarget->paneGroup) {
+        candidate.anchors.bottomStrip->root = applied.Unwrap().split;
     }
     DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
     DUCT_TRY_ASSIGN(auto candidateGeometry,
@@ -216,10 +219,10 @@ PreparePaneTabInsert(const EditorWorkspaceAcceptedState& accepted,
     DUCT_TRY_ASSIGN(
         candidate.anchors.mainWorkAreaRoot,
         RemapRequiredNode(remap, candidate.anchors.mainWorkAreaRoot, "main work area anchor"));
-    if (candidate.anchors.bottomStripRoot.has_value()) {
+    if (candidate.anchors.bottomStrip.has_value()) {
         DUCT_TRY_ASSIGN(
-            *candidate.anchors.bottomStripRoot,
-            RemapRequiredNode(remap, *candidate.anchors.bottomStripRoot, "bottom strip anchor"));
+            candidate.anchors.bottomStrip->root,
+            RemapRequiredNode(remap, candidate.anchors.bottomStrip->root, "bottom strip anchor"));
     }
 
     for (auto& hiddenPane : candidate.hidden.panes) {
@@ -714,7 +717,7 @@ PrepareSplitShowCandidate(const EditorWorkspaceAcceptedState& accepted, std::siz
                     SplitEditorWorkspacePane(candidate.layout, pane, split.targetNode, split.axis,
                                              splitPlacement, split.firstChildRatio));
     if (establishesBottomStrip) {
-        candidate.anchors.bottomStripRoot = applied.paneGroup;
+        candidate.anchors.bottomStrip = SceneWorkspaceBottomStrip{.root = applied.paneGroup};
     }
     return FinalizeShowCandidate(std::move(candidate), paneRegistry, geometry, sizeTier);
 }
@@ -753,7 +756,7 @@ auto EditorWorkspaceSession::ActivatePaneTab(const EditorActivatePaneTabIntent& 
     if (intent.baseRevision != revision_) {
         return SessionError<void>("Workspace Pane activation is based on a stale revision");
     }
-    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
+    if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace Pane activation requires an idle initialized Session");
     }
     EditorWorkspaceAcceptedState candidate = accepted_;
@@ -767,7 +770,7 @@ auto EditorWorkspaceSession::ClosePane(const EditorClosePaneIntent& intent,
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace Pane close is based on stale geometry");
     }
-    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
+    if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace Pane close requires an idle initialized Session");
     }
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry_->Find(intent.pane));
@@ -778,16 +781,17 @@ auto EditorWorkspaceSession::ClosePane(const EditorClosePaneIntent& intent,
 
     EditorWorkspaceAcceptedState candidate = accepted_;
     bool closesBottomStrip = false;
-    if (candidate.anchors.bottomStripRoot.has_value()) {
+    if (candidate.anchors.bottomStrip.has_value()) {
         DUCT_TRY_ASSIGN(auto paneBelongsToBottomStrip,
-                        TreeContainsNode(candidate.layout, *candidate.anchors.bottomStripRoot,
+                        TreeContainsNode(candidate.layout, candidate.anchors.bottomStrip->root,
                                          location.paneGroup));
         if (paneBelongsToBottomStrip) {
-            DUCT_TRY_ASSIGN(auto bottomStripPaneCount,
-                            CountPanesInTree(candidate.layout, *candidate.anchors.bottomStripRoot));
+            DUCT_TRY_ASSIGN(
+                auto bottomStripPaneCount,
+                CountPanesInTree(candidate.layout, candidate.anchors.bottomStrip->root));
             if (bottomStripPaneCount == 1U) {
                 closesBottomStrip = true;
-                candidate.anchors.bottomStripRoot.reset();
+                candidate.anchors.bottomStrip.reset();
             }
         }
     }
@@ -857,7 +861,7 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace Pane show is based on stale geometry");
     }
-    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
+    if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace Pane show requires an idle initialized Session");
     }
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry_->Find(intent.pane));
@@ -898,7 +902,8 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
                                             typedRecovery.axis, typedRecovery.placement,
                                             typedRecovery.firstChildRatio));
                         if (typedRecovery.restoresBottomStrip) {
-                            candidate.anchors.bottomStripRoot = applied.paneGroup;
+                            candidate.anchors.bottomStrip =
+                                SceneWorkspaceBottomStrip{.root = applied.paneGroup};
                         }
                     }
                     return FinalizeShowCandidate(std::move(candidate), *paneRegistry_, geometry,
@@ -1003,9 +1008,9 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
     }
 
     if (descriptor.get().category == EditorPaneCategory::Utility &&
-        accepted_.anchors.bottomStripRoot.has_value()) {
+        accepted_.anchors.bottomStrip.has_value()) {
         auto targetGroup =
-            FindFirstPaneGroupInTree(accepted_.layout, *accepted_.anchors.bottomStripRoot);
+            FindFirstPaneGroupInTree(accepted_.layout, accepted_.anchors.bottomStrip->root);
         if (targetGroup.IsOk()) {
             const auto* targetNode = FindNode(accepted_.layout, targetGroup.Unwrap());
             const auto& target = std::get<EditorWorkspacePaneGroup>(targetNode->content);
@@ -1031,7 +1036,7 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
                                                      .placement = SceneDockPlacement::Right,
                                                  }};
     const bool establishesBottomStrip = descriptor.get().category == EditorPaneCategory::Utility &&
-                                        !accepted_.anchors.bottomStripRoot.has_value();
+                                        !accepted_.anchors.bottomStrip.has_value();
     auto prepared = PrepareSplitShowCandidate(accepted_, *hiddenPaneIndex, intent.pane,
                                               categoryTarget, establishesBottomStrip,
                                               *paneRegistry_, geometry, intent.sizeTier);
@@ -1049,7 +1054,7 @@ auto EditorWorkspaceSession::ResetWorkspace(const EditorResetWorkspaceIntent& in
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace reset is based on stale geometry");
     }
-    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
+    if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace reset requires an idle initialized Session");
     }
     const auto& workspaceRect = geometry.scopes.workspace;
@@ -1090,7 +1095,7 @@ auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent&
     if (intent.acceptedRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Workspace split resize is based on stale geometry");
     }
-    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
+    if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace split resize requires an idle initialized Session");
     }
     DUCT_TRY_ASSIGN(auto ratio, ResolveWorkspaceSplitRatio({
@@ -1139,11 +1144,11 @@ auto EditorWorkspaceSession::PressPaneTab(const EditorPressPaneTabIntent& intent
         return SessionError<void>("Pane Tab press Pane does not belong to its source group");
     }
 
-    CancelPaneTabGesture();
-    paneTabGesture_ = PaneTabGesture{
+    CancelWorkspaceGesture();
+    gesture_ = PaneTabGesture{
         .feedback =
             {
-                .state = EditorPaneTabGestureState::Pressed,
+                .state = EditorWorkspaceGestureState::Pressed,
                 .pane = intent.pane,
                 .sourcePaneGroup = intent.sourcePaneGroup,
                 .pointer = intent.pointer,
@@ -1163,7 +1168,7 @@ auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabInten
 
     if (intent.destinationPaneGroup.has_value()) {
         if (!intent.destinationIndex.has_value() || paneRegistry_ == nullptr ||
-            gesture.feedback.state != EditorPaneTabGestureState::Dragging) {
+            gesture.feedback.state != EditorWorkspaceGestureState::Dragging) {
             return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
         auto prepared = PreparePaneTabInsert(
@@ -1185,7 +1190,7 @@ auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabInten
 
     if (!intent.destinationIndex.has_value()) {
         if (geometry == nullptr || paneRegistry_ == nullptr ||
-            gesture.feedback.state != EditorPaneTabGestureState::Dragging) {
+            gesture.feedback.state != EditorWorkspaceGestureState::Dragging) {
             return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
 
@@ -1333,31 +1338,32 @@ auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabInten
 
 auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent,
                                          const EditorWorkspaceGeometry* geometry) -> Result<void> {
-    if (!paneTabGesture_.has_value() || paneTabGesture_->baseRevision != revision_ ||
+    auto* paneTabGesture = std::get_if<PaneTabGesture>(&gesture_);
+    if (paneTabGesture == nullptr || paneTabGesture->baseRevision != revision_ ||
         intent.acceptedRevision != revision_) {
-        CancelPaneTabGesture();
+        CancelWorkspaceGesture();
         return Result<void>::Ok();
     }
     if (!PointIsFinite(intent.pointer)) {
-        CancelPaneTabGesture();
+        CancelWorkspaceGesture();
         return SessionError<void>("Pane Tab pointer must be finite");
     }
 
-    auto& gesture = *paneTabGesture_;
+    auto& gesture = *paneTabGesture;
     gesture.feedback.pointer = intent.pointer;
-    if (gesture.feedback.state == EditorPaneTabGestureState::Pressed) {
+    if (gesture.feedback.state == EditorWorkspaceGestureState::Pressed) {
         const float deltaX = intent.pointer.x - gesture.pressPointer.x;
         const float deltaY = intent.pointer.y - gesture.pressPointer.y;
         const float threshold = gesture.dragThreshold;
         if (deltaX * deltaX + deltaY * deltaY <= threshold * threshold) {
             return Result<void>::Ok();
         }
-        gesture.feedback.state = EditorPaneTabGestureState::Dragging;
+        gesture.feedback.state = EditorWorkspaceGestureState::Dragging;
     }
 
     auto proposal = ResolvePaneTabProposal(intent, geometry, gesture);
     if (proposal.IsErr()) {
-        CancelPaneTabGesture();
+        CancelWorkspaceGesture();
         return Result<void>::Err(std::move(proposal).TakeError());
     }
     auto resolved = std::move(proposal).Unwrap();
@@ -1372,16 +1378,17 @@ auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent,
 
 auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& intent)
     -> Result<void> {
-    if (!paneTabGesture_.has_value() || intent.baseRevision != revision_ ||
-        intent.baseRevision != paneTabGesture_->baseRevision) {
-        CancelPaneTabGesture();
+    auto* paneTabGesture = std::get_if<PaneTabGesture>(&gesture_);
+    if (paneTabGesture == nullptr || intent.baseRevision != revision_ ||
+        intent.baseRevision != paneTabGesture->baseRevision) {
+        CancelWorkspaceGesture();
         return Result<void>::Ok();
     }
 
-    auto& gesture = *paneTabGesture_;
+    auto& gesture = *paneTabGesture;
     const auto feedback = gesture.feedback;
-    if (feedback.state == EditorPaneTabGestureState::Pressed) {
-        CancelPaneTabGesture();
+    if (feedback.state == EditorWorkspaceGestureState::Pressed) {
+        CancelWorkspaceGesture();
         if (!intent.releasedOverSourceTab) {
             return Result<void>::Ok();
         }
@@ -1416,14 +1423,169 @@ auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& in
                               : nullptr;
     if (reorder == nullptr || !feedback.destinationIndex.has_value() ||
         reorder->destinationIndex != *feedback.destinationIndex) {
-        CancelPaneTabGesture();
+        CancelWorkspaceGesture();
         return Result<void>::Ok();
     }
     return AcceptCandidate(std::move(reorder->candidate));
 }
 
-void EditorWorkspaceSession::CancelPaneTabGesture() noexcept {
-    paneTabGesture_.reset();
+auto EditorWorkspaceSession::PrepareBottomStripSpan(EditorBottomStripSpan span,
+                                                    const EditorWorkspaceGeometry& geometry) const
+    -> Result<PreparedBottomStripSpan> {
+    if (paneRegistry_ == nullptr || !accepted_.anchors.bottomStrip.has_value()) {
+        return SessionError<PreparedBottomStripSpan>(
+            "Bottom Strip span requires an initialized visible Bottom Strip");
+    }
+
+    EditorWorkspaceAcceptedState candidate = accepted_;
+    auto& bottomStrip = *candidate.anchors.bottomStrip;
+    if (bottomStrip.span.right != span.right) {
+        const EditorWorkspaceNodeId targetRoot =
+            span.right == EditorBottomStripRightBoundary::Workspace
+                ? candidate.layout.primaryRoot
+                : candidate.anchors.mainWorkAreaRoot;
+        DUCT_TRY(
+            RelocateEditorWorkspaceBottomStrip(candidate.layout, bottomStrip.root, targetRoot));
+    }
+    bottomStrip.span = span;
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
+    DUCT_TRY_ASSIGN(auto candidateGeometry,
+                    SolveWorkspaceGeometry({
+                        .layout = candidate.layout,
+                        .paneRegistry = *paneRegistry_,
+                        .anchors = candidate.anchors,
+                        .toolStation = candidate.toolStation,
+                        .workspaceRect = geometry.scopes.workspace,
+                        .viewportSizeContract = geometry.viewportSizeContract,
+                        .splitterThickness = geometry.splitterThickness,
+                        .uiScale = geometry.uiScale,
+                        .sizeTier = geometry.sizeTier,
+                    }));
+    if (!candidateGeometry.scopes.bottomStrip.has_value()) {
+        return SessionError<PreparedBottomStripSpan>(
+            "Bottom Strip span candidate requires solved container geometry");
+    }
+    const auto bottomStripRect = *candidateGeometry.scopes.bottomStrip;
+    EditorWorkspaceDockPreviewGeometry preview{
+        .affectedRect = bottomStripRect,
+        .incomingRect = bottomStripRect,
+    };
+    return Result<PreparedBottomStripSpan>::Ok({
+        .span = span,
+        .candidate = std::move(candidate),
+        .preview = std::move(preview),
+    });
+}
+
+auto EditorWorkspaceSession::PressBottomStripSpanGrip(
+    const EditorPressBottomStripSpanGripIntent& intent) -> Result<void> {
+    if (intent.baseRevision != revision_) {
+        return SessionError<void>("Bottom Strip span press is based on stale Workspace state");
+    }
+    if (!accepted_.anchors.bottomStrip.has_value() || !PointIsFinite(intent.pointer) ||
+        !std::isfinite(intent.dragThreshold) || intent.dragThreshold <= 0.0F) {
+        return SessionError<void>(
+            "Bottom Strip span press requires a visible strip and finite input");
+    }
+    CancelWorkspaceGesture();
+    gesture_ = BottomStripSpanGesture{
+        .feedback = {.state = EditorWorkspaceGestureState::Pressed, .pointer = intent.pointer},
+        .pressPointer = intent.pointer,
+        .dragThreshold = intent.dragThreshold,
+        .baseRevision = intent.baseRevision,
+    };
+    return Result<void>::Ok();
+}
+
+auto EditorWorkspaceSession::MoveBottomStripSpanGrip(
+    const EditorMoveBottomStripSpanGripIntent& intent, const EditorWorkspaceGeometry& geometry)
+    -> Result<void> {
+    auto* gesture = std::get_if<BottomStripSpanGesture>(&gesture_);
+    if (gesture == nullptr || gesture->baseRevision != revision_ ||
+        intent.acceptedRevision != revision_) {
+        CancelWorkspaceGesture();
+        return Result<void>::Ok();
+    }
+    if (!PointIsFinite(intent.pointer) || !std::isfinite(intent.frameDeltaSeconds) ||
+        intent.frameDeltaSeconds <= 0.0F) {
+        CancelWorkspaceGesture();
+        return SessionError<void>("Bottom Strip span movement requires finite frame input");
+    }
+
+    gesture->feedback.pointer = intent.pointer;
+    gesture->holdDurationSeconds += intent.frameDeltaSeconds;
+    if (gesture->feedback.state == EditorWorkspaceGestureState::Pressed) {
+        const float deltaX = intent.pointer.x - gesture->pressPointer.x;
+        const float deltaY = intent.pointer.y - gesture->pressPointer.y;
+        const bool movedPastThreshold =
+            deltaX * deltaX + deltaY * deltaY > gesture->dragThreshold * gesture->dragThreshold;
+        const bool heldLongEnough =
+            gesture->holdDurationSeconds >= kBottomStripSpanHoldDurationSeconds;
+        if (!movedPastThreshold && !heldLongEnough) {
+            return Result<void>::Ok();
+        }
+        gesture->feedback.state = EditorWorkspaceGestureState::Dragging;
+    }
+
+    std::vector<PreparedBottomStripSpan> prepared;
+    std::vector<EditorBottomStripSpan> approved;
+    const auto currentSpan = accepted_.anchors.bottomStrip->span;
+    approved.reserve(kEditorBottomStripSpans.size());
+    prepared.reserve(kEditorBottomStripSpans.size() - 1U);
+    for (const auto span : kEditorBottomStripSpans) {
+        if (span == currentSpan) {
+            approved.push_back(span);
+            continue;
+        }
+        auto candidate = PrepareBottomStripSpan(span, geometry);
+        if (candidate.IsErr()) {
+            continue;
+        }
+        approved.push_back(span);
+        prepared.push_back(std::move(candidate).Unwrap());
+    }
+    DUCT_TRY_ASSIGN(gesture->feedback.targets, ResolveBottomStripSpanTargets(geometry, approved));
+    gesture->feedback.highlightedSpan.reset();
+    gesture->feedback.preview.reset();
+    gesture->preparedSpan.reset();
+    for (const auto& target : gesture->feedback.targets) {
+        if (!PointInRect(target.hitRect, intent.pointer)) {
+            continue;
+        }
+        gesture->feedback.highlightedSpan = target.span;
+        if (target.span == currentSpan) {
+            break;
+        }
+        const auto candidate =
+            std::ranges::find(prepared, target.span, &PreparedBottomStripSpan::span);
+        if (candidate != prepared.end()) {
+            gesture->feedback.preview = candidate->preview;
+            gesture->preparedSpan = std::move(*candidate);
+        }
+        break;
+    }
+    return Result<void>::Ok();
+}
+
+auto EditorWorkspaceSession::ReleaseBottomStripSpanGrip(
+    const EditorReleaseBottomStripSpanGripIntent& intent) -> Result<void> {
+    auto* gesture = std::get_if<BottomStripSpanGesture>(&gesture_);
+    if (gesture == nullptr || intent.baseRevision != revision_ ||
+        gesture->baseRevision != revision_) {
+        CancelWorkspaceGesture();
+        return Result<void>::Ok();
+    }
+    if (gesture->feedback.state != EditorWorkspaceGestureState::Dragging ||
+        !gesture->feedback.highlightedSpan.has_value() || !gesture->preparedSpan.has_value() ||
+        gesture->preparedSpan->span != *gesture->feedback.highlightedSpan) {
+        CancelWorkspaceGesture();
+        return Result<void>::Ok();
+    }
+    return AcceptCandidate(std::move(gesture->preparedSpan->candidate));
+}
+
+void EditorWorkspaceSession::CancelWorkspaceGesture() noexcept {
+    gesture_ = std::monostate{};
 }
 
 auto EditorWorkspaceSession::SetContextDeckExpanded(
@@ -1432,7 +1594,7 @@ auto EditorWorkspaceSession::SetContextDeckExpanded(
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
         return SessionError<void>("Context Deck expand is based on stale geometry");
     }
-    if (paneTabGesture_.has_value() || paneRegistry_ == nullptr) {
+    if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
         return SessionError<void>("Context Deck expand requires an idle initialized Session");
     }
     if (accepted_.toolStation.contextDeckExpanded == intent.expanded) {
@@ -1449,13 +1611,13 @@ auto EditorWorkspaceSession::SetContextDeckExpanded(
 auto EditorWorkspaceSession::AcceptCandidate(EditorWorkspaceAcceptedState candidate)
     -> Result<void> {
     if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
-        CancelPaneTabGesture();
+        CancelWorkspaceGesture();
         return SessionError<void>("Workspace revision cannot advance past its maximum value");
     }
     accepted_ = std::move(candidate);
     ++revision_;
     persistenceDirty_ = true;
-    CancelPaneTabGesture();
+    CancelWorkspaceGesture();
     return Result<void>::Ok();
 }
 

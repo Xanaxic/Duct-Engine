@@ -47,6 +47,7 @@ struct EditorWorkspaceScopeGeometry {
     EditorWorkspaceLogicalRect mainWorkArea;
     std::optional<EditorWorkspaceLogicalRect> toolStation;
     std::optional<EditorWorkspaceLogicalRect> bottomStrip;
+    std::optional<EditorWorkspaceLogicalRect> bottomStripSpanGrip;
 };
 
 struct EditorWorkspaceScopeSizeContracts {
@@ -84,12 +85,20 @@ struct EditorWorkspaceGeometry {
     EditorWorkspaceScopeGeometry scopes;
     EditorWorkspaceScopeSizeContracts scopeSizeContracts;
     EditorWorkspaceScopeCorridors scopeCorridors;
+    EditorWorkspaceSizeContract viewportSizeContract;
     float splitterThickness = 0.0F;
     ui_runtime::UiLayoutScale uiScale;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };
 
 struct EditorWorkspaceDockTargetGeometry {
     SceneDockTarget target;
+    EditorWorkspaceLogicalRect visibleRect;
+    EditorWorkspaceLogicalRect hitRect;
+};
+
+struct EditorBottomStripSpanTargetGeometry {
+    EditorBottomStripSpan span;
     EditorWorkspaceLogicalRect visibleRect;
     EditorWorkspaceLogicalRect hitRect;
 };
@@ -149,6 +158,11 @@ SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceN
 ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
                             std::span<const SceneDockTarget> policyApprovedTargets)
     -> Result<std::vector<EditorWorkspaceDockTargetGeometry>>;
+
+[[nodiscard]] auto
+ResolveBottomStripSpanTargets(const EditorWorkspaceGeometry& geometry,
+                              std::span<const EditorBottomStripSpan> policyApprovedSpans)
+    -> Result<std::vector<EditorBottomStripSpanTargetGeometry>>;
 
 [[nodiscard]] auto ResolveWorkspaceSplitRatio(const EditorWorkspaceSplitRatioRequest& request)
     -> Result<float>;

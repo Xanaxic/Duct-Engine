@@ -121,20 +121,23 @@ struct CompositionRegistry {
     FrozenEditorPaneRegistry registry;
     std::shared_ptr<PaneProviderProbe> hierarchy;
     std::shared_ptr<PaneProviderProbe> inspector;
+    std::shared_ptr<PaneProviderProbe> assetBrowser;
 };
 
 [[nodiscard]] auto MakeRegistry() -> CompositionRegistry {
     auto hierarchy = std::make_shared<PaneProviderProbe>();
     auto inspector = std::make_shared<PaneProviderProbe>();
+    auto assetBrowser = std::make_shared<PaneProviderProbe>();
     EditorPaneRegistry registry;
     const auto registerPane = [&](std::string_view key, std::string_view title,
                                   ui_theme::EditorIconRole icon,
-                                  std::shared_ptr<PaneProviderProbe> probe) {
+                                  std::shared_ptr<PaneProviderProbe> probe,
+                                  EditorPaneCategory category = EditorPaneCategory::Panel) {
         return registry.RegisterPane({
             .stableKey = PaneKey(key),
             .title = std::string(title),
             .icon = icon,
-            .category = EditorPaneCategory::Panel,
+            .category = category,
             .capabilities = EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab |
                             EditorPaneCapabilities::Split | EditorPaneCapabilities::Float,
             .sizeContract =
@@ -152,11 +155,16 @@ struct CompositionRegistry {
     EXPECT_TRUE(registerPane("scene.inspector", "Inspector", ui_theme::EditorIconRole::EditorPanel,
                              inspector)
                     .IsOk());
+    EXPECT_TRUE(registerPane("scene.asset_browser", "Asset Browser",
+                             ui_theme::EditorIconRole::EditorAssetBrowser, assetBrowser,
+                             EditorPaneCategory::Utility)
+                    .IsOk());
     auto frozen = registry.Freeze();
     EXPECT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
     return {.registry = std::move(frozen).Unwrap(),
             .hierarchy = std::move(hierarchy),
-            .inspector = std::move(inspector)};
+            .inspector = std::move(inspector),
+            .assetBrowser = std::move(assetBrowser)};
 }
 
 struct CompositionState {
@@ -199,6 +207,32 @@ struct CompositionState {
                     },
             },
         .paneGroup = paneGroup,
+    };
+}
+
+[[nodiscard]] auto MakeBottomStripAcceptedState() -> CompositionState {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto asset = PaneKey("scene.asset_browser");
+    const auto bottomStrip =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {asset}, .activePane = asset});
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                         .first = viewport,
+                                         .second = bottomStrip,
+                                         .ratio = 0.7F,
+                                     });
+    return {
+        .accepted =
+            {
+                .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
+                .anchors = {.viewportLeaf = viewport,
+                            .mainWorkAreaRoot = viewport,
+                            .bottomStrip = SceneWorkspaceBottomStrip{.root = bottomStrip}},
+                .toolStation = {.placement = EditorWorkspaceDockedToolStationPlacement{},
+                                .visible = false},
+            },
+        .paneGroup = bottomStrip,
     };
 }
 
@@ -294,6 +328,7 @@ struct CompositionState {
         .feedback = session.Feedback(),
         .revision = session.Revision(),
         .geometryGeneration = 1U,
+        .frameDeltaSeconds = 1.0F / 60.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
     });
     auto ended = frame.End();
@@ -325,6 +360,7 @@ struct CompositionState {
                                           .feedback = session.Feedback(),
                                           .revision = session.Revision(),
                                           .geometryGeneration = 1U,
+                                          .frameDeltaSeconds = 1.0F / 60.0F,
                                           .uiScale = duct::test::MakeUiLayoutScale(),
                                       }));
     static_cast<void>(composition);
@@ -358,10 +394,10 @@ TEST(EditorWorkspaceCompositionContract, FrameInputKeepsProductStateReadOnly) {
 
 TEST(EditorWorkspaceCompositionContract, FrameResultCarriesTypedWorkspaceIntents) {
     EditorWorkspaceFrameResult result;
-    result.intents.emplace_back(EditorCancelPaneTabGestureIntent{});
+    result.intents.emplace_back(EditorCancelWorkspaceGestureIntent{});
 
     ASSERT_EQ(result.intents.size(), 1U);
-    EXPECT_NE(std::get_if<EditorCancelPaneTabGestureIntent>(&result.intents.front()), nullptr);
+    EXPECT_NE(std::get_if<EditorCancelWorkspaceGestureIntent>(&result.intents.front()), nullptr);
 }
 
 TEST(EditorWorkspaceComposition, DrawsOnlyTheActivePaneWithGeometryOwnedContentRect) {
@@ -425,6 +461,77 @@ TEST(EditorWorkspaceComposition, PressingAnInactivePaneTabDefersActivationUntilR
     const auto* move = std::get_if<EditorMovePaneTabIntent>(&composed.Unwrap().intents.back());
     ASSERT_NE(move, nullptr);
     EXPECT_EQ(move->acceptedRevision, session.Revision());
+}
+
+TEST(EditorWorkspaceComposition, BottomStripSpanGripPublishesPressOnPointerDown) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+    auto state = MakeBottomStripAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
+            .Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    ASSERT_TRUE(geometry.scopes.bottomStripSpanGrip.has_value());
+    {
+        dgui::test::ImGuiWindowScope window("bottom strip span grip initial", 1100.0F, 760.0F);
+        auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
+        ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    }
+    const auto gripCenter = RectCenter(*geometry.scopes.bottomStripSpanGrip);
+    dgui::test::QueueMousePosition(gripCenter.x, gripCenter.y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("bottom strip span grip initial", 1100.0F, 760.0F);
+
+    auto held = DrawComposition(session, registry.registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(held.IsOk()) << held.GetError().Message();
+    ASSERT_EQ(held.Unwrap().intents.size(), 1U);
+    const auto* press =
+        std::get_if<EditorPressBottomStripSpanGripIntent>(&held.Unwrap().intents.front());
+    ASSERT_NE(press, nullptr);
+    EXPECT_EQ(press->baseRevision, session.Revision());
+}
+
+TEST(EditorWorkspaceComposition, BottomStripSpanGestureBlocksCompetingSplitterResize) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+    auto state = MakeBottomStripAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
+            .Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    ASSERT_TRUE(geometry.scopes.bottomStripSpanGrip.has_value());
+    ASSERT_EQ(geometry.tree.splitters.size(), 1U);
+    const auto gripCenter = RectCenter(*geometry.scopes.bottomStripSpanGrip);
+    ASSERT_TRUE(
+        session
+            .PressBottomStripSpanGrip(
+                {.pointer = gripCenter, .dragThreshold = 6.0F, .baseRevision = session.Revision()})
+            .IsOk());
+    {
+        dgui::test::ImGuiWindowScope window("bottom strip span blocks splitter initial", 1100.0F,
+                                            760.0F);
+        auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
+        ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    }
+    const auto splitterCenter = RectCenter(geometry.tree.splitters.front().rect);
+    dgui::test::QueueMousePosition(splitterCenter.x, splitterCenter.y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("bottom strip span blocks splitter initial", 1100.0F,
+                                        760.0F);
+
+    auto held = DrawComposition(session, registry.registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(held.IsOk()) << held.GetError().Message();
+    ASSERT_EQ(held.Unwrap().intents.size(), 1U);
+    const auto* move =
+        std::get_if<EditorMoveBottomStripSpanGripIntent>(&held.Unwrap().intents.front());
+    ASSERT_NE(move, nullptr);
+    EXPECT_FLOAT_EQ(move->frameDeltaSeconds, 1.0F / 60.0F);
 }
 
 TEST(EditorWorkspaceComposition, AdjacentPaneTabsKeepAVisibleGap) {
@@ -992,7 +1099,7 @@ TEST(EditorWorkspaceComposition, EscapeCancelsPaneTabGestureWithoutPublishingMov
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
     ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
-    EXPECT_NE(std::get_if<EditorCancelPaneTabGestureIntent>(&composed.Unwrap().intents.front()),
+    EXPECT_NE(std::get_if<EditorCancelWorkspaceGestureIntent>(&composed.Unwrap().intents.front()),
               nullptr);
 }
 

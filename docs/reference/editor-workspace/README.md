@@ -4,8 +4,8 @@
 
 [`duct-editor-dock-architecture.svg`](duct-editor-dock-architecture.svg) 是 Editor Dock 的最终架构总图。
 
-- 裁决日期：2026-08-21
-- SHA-256：`F590E0044A86E7071EA7D66A951FC37FA95C7B672450D420D9E88F5A7BB6EC34`
+- 裁决日期：2026-08-21；Bottom Strip span 状态补充裁决：2026-08-26
+- SHA-256：`271D606606B7AFD553BA9EFE44164046B533B58F6975759806E48E24F16A6B62`
 - 状态：Approved
 
 当旧代码、旧计划、旧测试或历史提交与该图冲突时，以该图为准。不得为冲突的旧实现建立兼容层、迁移器、

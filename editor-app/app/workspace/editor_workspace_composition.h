@@ -23,6 +23,7 @@ struct EditorWorkspaceFrameDesc {
     EditorWorkspaceFeedbackView feedback;
     std::uint64_t revision = 0;
     std::uint64_t geometryGeneration = 0;
+    float frameDeltaSeconds = 0.0F;
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;

@@ -4,7 +4,7 @@
 >
 > 最高裁决：
 > [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)，
-> SHA-256：`F590E0044A86E7071EA7D66A951FC37FA95C7B672450D420D9E88F5A7BB6EC34`。
+> SHA-256：`271D606606B7AFD553BA9EFE44164046B533B58F6975759806E48E24F16A6B62`。
 >
 > 次级合同：`../architecture/04-editor/editor-workspace-runtime.md`；产品行为合同：
 > `editor-workspace-product-logic-plan.md`。
@@ -363,9 +363,9 @@ topology。`EditorProductSurface` 只接收 Registry / Session 引用，不拥�
 
 #### R6-A0 Editor Workspace 持久化合同
 
-1. 项目级用户文件名固定为 `editor_workspace.json`，JSON 内部 schema version 为整数 `1`；旧
+1. 项目级用户文件名固定为 `editor_workspace.json`，JSON 内部 schema version 为整数 `2`；旧
    `workspace_layout.duct` 不读取、不迁移、不改写，Git 和用户磁盘上的旧文件都不是新 codec 的输入。
-2. JSON 顶层固定为 schema literal `duct.editor.workspace.layout`、整数 version `1` 和单个 Accepted
+2. JSON 顶层固定为 schema literal `duct.editor.workspace.layout`、整数 version `2` 和单个 Accepted
    product state。节点使用 codec-local 引用重建 NodeArena；不得序列化运行时 `EditorWorkspaceNodeId`
    数值、DGUI/native/runtime ID 或 blob。
 3. codec 保存 primary/floating 产品树、StableKey tabs/active、axis/ratio、Scene anchors、Tool Station、
@@ -541,12 +541,18 @@ Asset Browser 前/中/后；顺序、active Tab、内容和布局不能丢失，
 
 #### Bottom Strip 四范围一次拖动
 
-**用户获得什么**：一次拖动直接选择 `[V]`、`[L + V]`、`[V + R]` 或 `[L + V + R]`，不需要二次修正。
+**用户获得什么**：拖动 Bottom Strip 专用 Grip，一次直接选择 `[V]`、`[L + V]`、`[V + R]` 或
+`[L + V + R]`，不需要二次修正；Pane Tab 的重排、合并和 Split 语义保持不变。
 
 **实现范围**：
 
 - 将 Bottom Strip anchor 收敛为 `root + horizontal span`；span 的左右边界分别在 Workspace 与 Viewport
   语义边界中选择，恰好产生四种连续范围；
+- 增加与 Pane Tab Gesture 互斥的 Session-owned Bottom Strip Span Gesture；唯一入口是 Bottom Strip
+  专用 Grip，payload 始终是 `bottomStrip.root` 所代表的完整子树，不得复用 Pane Tab 或 Group Drag payload；
+- 原地持续按住 `250 ms` 或超过统一拖动阈值后立即发布四个离散范围 Target；真实帧时间由正式产品路径
+  传入并只由 Session-owned Span Gesture 累计，不使用 Pane 范围走廊、`50` ms Scope 计时或 release
+  位置猜测；目标组在 Drag 内保持稳定并限制在 Workspace 内；
 - Session 必须先从 Accepted clone 出 Candidate，移除 drag payload、Normalize，再按目标 span 重组
   primary BinarySplit；span 不是 Geometry 的节点矩形覆盖指令；
 - Geometry 组合普通二叉树与固定 Tool Station，求出四种最终矩形；Tool Station placement 本阶段不变；
@@ -554,13 +560,14 @@ Asset Browser 前/中/后；顺序、active Tab、内容和布局不能丢失，
 - 四个选择都由同一次 Drag 中的离散 Target 产生完整 PreparedProposal，不能在 release 时猜测范围；
 - codec 同步保存 span；不增加旧形状兼容读取或第二份布局状态。
 
-**视觉前置 Gate**：四个离散 Target 的排列与内部范围图形必须先写入
+**视觉前置 Gate**：Bottom Strip Grip、四个离散 Target 的排列与内部范围图形必须先写入
 `docs/reference/editor-ui/control-catalog.md` 并由用户批准；未经批准不得实现本阶段可见 UI。
 
 **自动 Gate**：四种 span 的结构、几何、Policy、Preview=Commit、round-trip、坏 span 拒绝和 Pane singleton。
 
-**人工 Gate**：从同一个 Utility Tab 一次拖动分别完成四种底部结果；每种结果 Reset、重启恢复、再次拖动
-回默认 `[L + V]`，Tool Station 与右侧 Panel 的延伸关系必须与 Preview 一致。
+**人工 Gate**：从同一个 Bottom Strip Grip 一次拖动分别完成四种底部结果；每种结果中内部 Tab 顺序、
+active Pane 和 Split 结构保持不变。随后 Reset、重启恢复、再次拖动回默认 `[L + V]`，Tool Station 与
+右侧 Panel 的延伸关系必须与 Preview 一致。Pane Tab 重排、合并和局部 Split 必须继续通过既有人工 Gate。
 
 #### Tab Group Drag
 

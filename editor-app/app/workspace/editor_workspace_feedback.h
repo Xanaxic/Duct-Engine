@@ -7,13 +7,13 @@
 
 namespace duct::editor {
 
-enum class EditorPaneTabGestureState : std::uint8_t {
+enum class EditorWorkspaceGestureState : std::uint8_t {
     Pressed,
     Dragging,
 };
 
 struct EditorPaneTabGestureFeedback {
-    EditorPaneTabGestureState state = EditorPaneTabGestureState::Pressed;
+    EditorWorkspaceGestureState state = EditorWorkspaceGestureState::Pressed;
     EditorPaneStableKey pane;
     EditorWorkspaceNodeId sourcePaneGroup;
     EditorWorkspaceLogicalPoint pointer;
@@ -24,6 +24,14 @@ struct EditorPaneTabGestureFeedback {
     std::optional<EditorWorkspaceDockPreviewGeometry> preview;
 };
 
+struct EditorBottomStripSpanGestureFeedback {
+    EditorWorkspaceGestureState state = EditorWorkspaceGestureState::Pressed;
+    EditorWorkspaceLogicalPoint pointer;
+    std::vector<EditorBottomStripSpanTargetGeometry> targets;
+    std::optional<EditorBottomStripSpan> highlightedSpan;
+    std::optional<EditorWorkspaceDockPreviewGeometry> preview;
+};
+
 class EditorWorkspaceFeedbackView final {
   public:
     [[nodiscard]] auto IsPaneTabGestureActive() const noexcept -> bool {
@@ -31,24 +39,36 @@ class EditorWorkspaceFeedbackView final {
     }
     [[nodiscard]] auto IsPaneTabPressed() const noexcept -> bool {
         return IsPaneTabGestureActive() &&
-               paneTabGesture_->state == EditorPaneTabGestureState::Pressed;
+               paneTabGesture_->state == EditorWorkspaceGestureState::Pressed;
     }
     [[nodiscard]] auto IsPaneTabDragging() const noexcept -> bool {
         return IsPaneTabGestureActive() &&
-               paneTabGesture_->state == EditorPaneTabGestureState::Dragging;
+               paneTabGesture_->state == EditorWorkspaceGestureState::Dragging;
     }
     [[nodiscard]] auto PaneTabGesture() const noexcept -> const EditorPaneTabGestureFeedback* {
         return paneTabGesture_;
+    }
+    [[nodiscard]] auto BottomStripSpanGesture() const noexcept
+        -> const EditorBottomStripSpanGestureFeedback* {
+        return bottomStripSpanGesture_;
+    }
+    [[nodiscard]] auto IsBottomStripSpanGestureActive() const noexcept -> bool {
+        return bottomStripSpanGesture_ != nullptr;
+    }
+    [[nodiscard]] auto IsWorkspaceGestureActive() const noexcept -> bool {
+        return paneTabGesture_ != nullptr || bottomStripSpanGesture_ != nullptr;
     }
 
   private:
     friend class EditorWorkspaceSession;
 
     explicit EditorWorkspaceFeedbackView(
-        const EditorPaneTabGestureFeedback* paneTabGesture) noexcept
-        : paneTabGesture_(paneTabGesture) {}
+        const EditorPaneTabGestureFeedback* paneTabGesture,
+        const EditorBottomStripSpanGestureFeedback* bottomStripSpanGesture) noexcept
+        : paneTabGesture_(paneTabGesture), bottomStripSpanGesture_(bottomStripSpanGesture) {}
 
     const EditorPaneTabGestureFeedback* paneTabGesture_ = nullptr;
+    const EditorBottomStripSpanGestureFeedback* bottomStripSpanGesture_ = nullptr;
 };
 
 } // namespace duct::editor

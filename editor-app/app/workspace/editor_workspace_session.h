@@ -37,8 +37,11 @@ class EditorWorkspaceSession final {
         return accepted_;
     }
     [[nodiscard]] auto Feedback() const noexcept -> EditorWorkspaceFeedbackView {
-        return EditorWorkspaceFeedbackView(paneTabGesture_.has_value() ? &paneTabGesture_->feedback
-                                                                       : nullptr);
+        const auto* paneTab = std::get_if<PaneTabGesture>(&gesture_);
+        const auto* bottomStrip = std::get_if<BottomStripSpanGesture>(&gesture_);
+        return EditorWorkspaceFeedbackView(paneTab == nullptr ? nullptr : &paneTab->feedback,
+                                           bottomStrip == nullptr ? nullptr
+                                                                  : &bottomStrip->feedback);
     }
     [[nodiscard]] auto Revision() const noexcept -> std::uint64_t { return revision_; }
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool { return persistenceDirty_; }
@@ -61,7 +64,15 @@ class EditorWorkspaceSession final {
                                    const EditorWorkspaceGeometry* geometry = nullptr)
         -> Result<void>;
     [[nodiscard]] auto ReleasePaneTab(const EditorReleasePaneTabIntent& intent) -> Result<void>;
-    void CancelPaneTabGesture() noexcept;
+    [[nodiscard]] auto PressBottomStripSpanGrip(const EditorPressBottomStripSpanGripIntent& intent)
+        -> Result<void>;
+    [[nodiscard]] auto MoveBottomStripSpanGrip(const EditorMoveBottomStripSpanGripIntent& intent,
+                                               const EditorWorkspaceGeometry& geometry)
+        -> Result<void>;
+    [[nodiscard]] auto
+    ReleaseBottomStripSpanGrip(const EditorReleaseBottomStripSpanGripIntent& intent)
+        -> Result<void>;
+    void CancelWorkspaceGesture() noexcept;
     [[nodiscard]] auto SetContextDeckExpanded(const EditorSetContextDeckExpandedIntent& intent,
                                               const EditorWorkspaceGeometry& geometry)
         -> Result<void>;
@@ -97,6 +108,21 @@ class EditorWorkspaceSession final {
         std::optional<PreparedPaneTabAction> preparedAction;
     };
 
+    struct PreparedBottomStripSpan {
+        EditorBottomStripSpan span;
+        EditorWorkspaceAcceptedState candidate;
+        EditorWorkspaceDockPreviewGeometry preview;
+    };
+
+    struct BottomStripSpanGesture {
+        EditorBottomStripSpanGestureFeedback feedback;
+        EditorWorkspaceLogicalPoint pressPointer;
+        float dragThreshold = 0.0F;
+        float holdDurationSeconds = 0.0F;
+        std::uint64_t baseRevision = 0;
+        std::optional<PreparedBottomStripSpan> preparedSpan;
+    };
+
     struct PaneTabProposal {
         std::optional<std::size_t> destinationIndex;
         std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
@@ -111,6 +137,10 @@ class EditorWorkspaceSession final {
                                               const PaneTabGesture& gesture) const
         -> Result<PaneTabProposal>;
 
+    [[nodiscard]] auto PrepareBottomStripSpan(EditorBottomStripSpan span,
+                                              const EditorWorkspaceGeometry& geometry) const
+        -> Result<PreparedBottomStripSpan>;
+
     EditorWorkspaceSession(EditorWorkspaceAcceptedState accepted,
                            const FrozenEditorPaneRegistry& paneRegistry);
 
@@ -118,7 +148,7 @@ class EditorWorkspaceSession final {
 
     const FrozenEditorPaneRegistry* paneRegistry_ = nullptr;
     EditorWorkspaceAcceptedState accepted_;
-    std::optional<PaneTabGesture> paneTabGesture_;
+    std::variant<std::monostate, PaneTabGesture, BottomStripSpanGesture> gesture_;
     std::uint64_t revision_ = 0;
     bool persistenceDirty_ = false;
 };

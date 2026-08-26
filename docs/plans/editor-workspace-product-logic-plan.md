@@ -153,6 +153,8 @@ Viewport | Context Deck | Tool Rail | Hierarchy / Inspector
 ### 2.2 Tab、Group Drag 与合并
 
 - 拖动单个 Tab，只移动对应的 Pane。
+- Pane Tab Drag 永远只表达 Pane 级操作：同组重排、跨组合并、局部或外层 Split、以及后续浮动；
+  它不能改变整个 Bottom Strip 的横向覆盖范围。
 - 拖动 Group，则整个 Tab Group 一起移动，保留内部 Tab 和顺序。
 - Pane 或 Group 拖到另一个 Group 中间时，与目标合并成一个 Tab Group。
 - 两个浮动窗口也可以通过中间合并目标变成同一个 Tab 窗口；合并完成后只保留一个外层窗口。
@@ -228,9 +230,16 @@ Viewport + right-side Panels     -> [V + R]
 entire Workspace                 -> [L + V + R]
 ```
 
-这四个结果必须在同一次 Drag 中完成选择，不能要求用户先停靠一次、再通过第二次拖动修正范围。
-四个选项都是范围 Target，不是四套硬编码布局模板；命中后仍由同一个 Candidate、Policy 和 Geometry
-事务生成二叉产品树。目标必须让用户在放手前看清覆盖范围，无法完整生成 Candidate 的选项直接缺席。
+这四个结果由 Bottom Strip 自己的专用 Drag Grip 在同一次 Drag 中完成选择，不能要求用户先改变内部
+Pane 布局、再通过第二次拖动修正范围。Grip 操作的是唯一 Bottom Strip 整体；无论底栏内部当前是单
+Pane、Tab Group 还是递归 Split，都只改变底栏横向范围，不改变内部 Tab 顺序、active Pane 或 Split
+结构。Pane Tab、Tab Group Drag 和内部 Split 入口均不能代替该 Grip。
+
+Grip Drag 开始后立即显示一组四个离散范围 Target，固定顺序为 `[V]`、`[L + V]`、`[V + R]`、
+`[L + V + R]`。它们不是上、下、左、右方向，也不是四套硬编码布局模板；每个 Target 都绑定同一个
+Accepted clone 经 Policy、Geometry 完整验证得到的 Candidate。命中前只显示目标，不显示最终 Preview；
+命中后 Preview 必须让用户在放手前看清整个 Bottom Strip 的最终覆盖范围。当前范围仍作为可识别目标
+显示，放手属于无变化操作；无法完整生成 Candidate 的其他选项直接缺席。
 
 放到左侧或右侧时使用相同的范围规则。因此 Utility Pane 可以位于 Tool Station 外侧、Viewport 与
 右侧区域之间，或者整个 Workspace 的最外侧；这些不是不同的硬编码布局模板。
@@ -437,8 +446,8 @@ Asset Browser
 
 - Reset Layout 只重置当前项目、当前 Scene Workspace 的排版，不重置整个 Editor，也不影响其他未来
   Workspace 的独立布局。
-- 重置范围包括 Pane 的 Dock/Tab/Split 拓扑、Tab 顺序、激活项、Split 比例、Bottom Strip 的
-  收起状态与记忆高度，以及当前 Workspace 关联的 Floating Window 布局。
+- 重置范围包括 Pane 的 Dock/Tab/Split 拓扑、Tab 顺序、激活项、Split 比例、Bottom Strip 的默认
+  `[L + V]` 横向范围、收起状态与记忆高度，以及当前 Workspace 关联的 Floating Window 布局。
 - 重置后，产品默认 Pane 按本文规定的默认布局和默认可见性重新出现；当前 Workspace 的 Floating
   Window 被解除，默认 Pane 回到默认 Dock 位置。不属于产品默认布局的 Pane（包括插件 Pane）不强行
   塞入默认布局，重置后保持隐藏，但其 Pane 自身状态和插件数据必须保留。
@@ -543,8 +552,12 @@ Asset Browser
 ### 4.4 只有 Bottom Strip 可以收起
 
 - 收起/展开是 Bottom Strip 的位置能力，不是 Pane、Tab Group 或任意 Split 节点的通用能力。
+- Bottom Strip 横向范围同样是位置能力，由 Bottom Strip 专用 Drag Grip 操作；该 Grip 的 payload 是
+  `bottomStrip.root` 所代表的完整子树，不是当前激活 Pane、某个 Tab Group 或内部 Split 叶子。
 - 只有贴住 Workspace 底边的完整 Dock 子树显示一个收起/展开按钮；左侧、右侧、内部 Split 和
   浮动窗口都不显示该按钮。
+- Bottom Strip 右上角的容器级控制组固定把横向范围入口放在左、收起/展开入口放在最右；两个入口
+  使用独立命中、状态和产品动作，不能把单击与长按复用成同一按钮的两种语义。
 - 底部子树无论当前是单 Pane、Tab Group，还是由多个 Pane 组成的递归 Split，点击收起都作为整体
   收起，不能只折叠其中一个内部叶子。
 - 收起后释放底部区域的实际高度给上方相邻区域，并保留一条紧凑的底部恢复条；这不是关闭 Pane，
@@ -585,6 +598,8 @@ Asset Browser
 - 用户按下 Docked Pane Tab、Tab Group 的拖动入口、浮动 Split 叶子的 Pane Header，或允许拖动的
   Window Chrome 时，不能立即进入 Dock Drag。
 - 鼠标移动超过拖动阈值后才开始拖动，普通点击不能误触 Dock。
+- Bottom Strip 专用 Drag Grip 使用同一拖动阈值，但进入独立的 Bottom Strip Span Drag；它不建立
+  Pane Tab、Group Drag、Floating Preview 或普通范围 Scope 状态。
 - 拖动开始后，源布局保持最后一次有效状态，在放手前不提前拆除 Pane 或 Split。
 - 鼠标旁显示低透明度 Drag Ghost；Ghost 表达正在移动的单 Pane、Tab Group 或浮动布局整体。
 - Drag Ghost 不能遮住鼠标、Dock Target 或最终区域 Preview；目标和 Preview 始终绘制在其上方。
@@ -598,9 +613,11 @@ Asset Browser
 
 - Dock Drag 同一时刻只显示一个产品范围的目标，不能把当前叶子、主工作区和整个 Workspace 三套
   目标同时铺在界面上。范围由鼠标当前所在的内容区或边缘命中带决定。
-- 底部四范围选择是本条的唯一例外。指针进入底部选择区域后，可以在同一组离散 Target 中直接选择
-  `[V]`、`[L + V]`、`[V + R]` 或 `[L + V + R]`；每个 Target 必须绑定一个已通过完整事务验证的
-  Candidate。它们不能依靠 release 后的位置猜测，也不能要求第二次拖动修正。
+- 底部四范围选择是本条的唯一例外，但它不从 Pane Tab 的鼠标位置推断。用户拖动 Bottom Strip 专用
+  Grip 后，立即进入独立 Span Drag，并在 Grip 附近显示同一组离散 Target：`[V]`、`[L + V]`、
+  `[V + R]`、`[L + V + R]`。目标组在本次 Drag 内保持稳定并限制在 Workspace 内，不能跟随指针
+  追逐；每个 Target 必须绑定一个已通过完整事务验证的 Candidate。它们不能依靠 release 后的位置
+  猜测，也不能要求第二次拖动修正。
 - 鼠标位于一个可接收停靠的普通 Pane 叶子内部、且未进入更外层边缘命中带时，只显示该叶子的局部
   目标：中心合并目标和上、下、左、右四个 Split 目标。
 - 普通 Pane 叶子的局部目标必须先通过类别兼容性判断：Utility 只向 Utility 显示局部目标，Panel 只向
@@ -631,6 +648,9 @@ Asset Browser
 - 进入不同的候选范围时，旧目标高亮和旧 Preview 立即清除，并立即给出候选范围反馈；候选范围持续
   命中 `50` ms 后成为激活范围。计时使用真实时间，不按帧数解释；同一激活范围内切换方向目标不再
   重复等待。
+- 上述 `50` ms 与范围滞回只属于 Pane / Group / Window 的局部、主工作区和 Workspace Scope 切换。
+  Bottom Strip Span Drag 由专用 Grip 显式进入，不使用范围走廊、稳定计时或 Scope 猜测；四个范围
+  Target 在超过拖动阈值后立即可见。
 - 激活范围使用 `6` logical px 的边界滞回。指针在边界附近小幅往返时保持当前范围；只有离开当前
   范围的滞回区域并让新候选范围持续 `50` ms，才完成范围切换。滞回只稳定范围，不锁定方向目标。
 - Dock Target 的可见矩形固定为 `32 x 32` logical px，实际 hit rect 固定为同中心的
@@ -691,6 +711,14 @@ Asset Browser
 - Group Drag 保留内部 Tab、当前激活 Tab 和 Tab 顺序。
 - Preview 代表整个 Group，不能只画当前激活 Pane。
 
+#### Bottom Strip Span Grip
+
+- payload 始终是唯一 `bottomStrip.root` 及其内部完整结构，不能降级为当前 Pane 或第一个 PaneGroup。
+- 只显示四个横向范围 Target，不显示 Tab 合并、局部 Split、主工作区方向或 Workspace 方向目标。
+- 命中 Target 后，Preview 表达整个 Bottom Strip、所有受影响相邻区域和最终 Splitter；内部 Tab/Split
+  结构保持不变。
+- 当前范围 Target 保持可见并显示当前状态；在它上面放手不修改 Accepted、revision 或 dirty。
+
 #### 包含 Split 的浮动窗口
 
 - 可以作为完整浮动布局停靠到某个有效边缘，保留其内部 Tab/Split 结构。
@@ -722,6 +750,9 @@ Pane 太窄，无法容纳完整局部目标时：
 ### 5.7 放手、取消与浮动
 
 - 在有效目标上放手：一次性提交与 Preview 相同的 Dock 结果。
+- Bottom Strip Span Grip 在有效范围 Target 上放手时，只提交 `bottomStripSpan` 与为兑现该 span 所需的
+  等价 BinarySplit 重组；内部 Pane、Tab、active 和 Split 结构不得改变。在当前范围 Target 上放手是
+  无变化操作。
 - 在原 Pane 或原 Tab Group 范围内放手且没有产生新的合法 Tab 顺序时：取消本次拖动并恢复原位置。
 - Drag Ghost 已明显离开原区域、当前没有命中 Dock Target 且正在显示 Floating Preview 时放手：按
   Preview 创建或移动浮动窗口。鼠标是否仍在 Editor 主窗口内部不改变该结果。
@@ -881,8 +912,8 @@ Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺�
   不进入项目仓库，也不要求同一项目的不同用户共享。
 - 当前产品范围只保存该项目的单个 Scene Workspace 布局；切换项目时恢复该用户上次在该项目 Scene
   Workspace 中的布局。未来多 Workspace 的独立布局方向遵守 §8，但不在当前合同中提前定义存储结构。
-- 保存内容包括主窗口中的 Pane/Tab/Split 结构、顺序、激活项、比例、可见状态、Bottom Strip 的收起
-  状态及记忆高度，以及浮动窗口内部的 Tab/Split 结构。
+- 保存内容包括主窗口中的 Pane/Tab/Split 结构、顺序、激活项、比例、可见状态、Bottom Strip 的横向
+  span、收起状态及记忆高度，以及浮动窗口内部的 Tab/Split 结构。
 
 ### 7.2 浮动窗口状态（M4）
 
@@ -906,7 +937,7 @@ Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺�
 
 ### 7.3 版本、缺失 Pane 与损坏恢复
 
-- 当前持久化合同只有 `editor_workspace.json`（内部 schema version `1`）。加载必须按一个原子验证流程完成：解析文件、校验
+- 当前持久化合同只有 `editor_workspace.json`（内部 schema version `2`）。加载必须按一个原子验证流程完成：解析文件、校验
   schema、解析全部 StableKey、验证二叉树结构与单实例约束，并确认 Scene Policy 和 Geometry 能接受
   最终布局。
 - JSON 损坏、schema 不匹配、StableKey 不存在、单实例重复、树结构非法或最终布局无法通过产品约束时，

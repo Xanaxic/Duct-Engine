@@ -143,7 +143,7 @@ TEST(EditorWorkspaceGeometry, DockedToolStationReservesOnlyMainWorkAreaContent) 
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = viewport,
         .mainWorkAreaRoot = viewport,
-        .bottomStripRoot = utility,
+        .bottomStrip = SceneWorkspaceBottomStrip{.root = utility},
     };
     const EditorWorkspaceToolStationState toolStation{
         .placement =
@@ -176,6 +176,29 @@ TEST(EditorWorkspaceGeometry, DockedToolStationReservesOnlyMainWorkAreaContent) 
     ASSERT_TRUE(geometry.scopes.bottomStrip.has_value());
     ExpectRect(*geometry.scopes.bottomStrip,
                {.x = 0.0F, .y = 561.2F, .width = 1200.0F, .height = 238.8F});
+
+    auto viewportOnlyAnchors = anchors;
+    viewportOnlyAnchors.bottomStrip->span.left = EditorBottomStripLeftBoundary::Viewport;
+    auto viewportOnlyResult = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = viewportOnlyAnchors,
+        .toolStation = toolStation,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1200.0F, .height = 800.0F},
+        .viewportSizeContract = {.ideal = {.width = 800.0F, .height = 500.0F},
+                                 .usableMinimum = {.width = 400.0F, .height = 320.0F},
+                                 .emergencyMinimum = {.width = 280.0F, .height = 180.0F}},
+        .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
+    });
+    ASSERT_TRUE(viewportOnlyResult.IsOk()) << viewportOnlyResult.GetError().Message();
+    const auto& viewportOnly = viewportOnlyResult.Unwrap();
+    ASSERT_TRUE(viewportOnly.scopes.toolStation.has_value());
+    ExpectRect(*viewportOnly.scopes.toolStation,
+               {.x = 0.0F, .y = 0.0F, .width = 320.0F, .height = 800.0F});
+    ASSERT_TRUE(viewportOnly.scopes.bottomStrip.has_value());
+    ExpectRect(*viewportOnly.scopes.bottomStrip,
+               {.x = 320.0F, .y = 561.2F, .width = 880.0F, .height = 238.8F});
 }
 
 TEST(EditorWorkspaceGeometry, ScalesDockedToolRailColumnWithUiScale) {
@@ -604,7 +627,7 @@ TEST(EditorWorkspaceGeometry, ClampsSplitToUsableMinimum) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = viewport,
         .mainWorkAreaRoot = layout.primaryRoot,
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
 
     auto geometryResult = SolveWorkspaceGeometry({
@@ -670,7 +693,7 @@ TEST(EditorWorkspaceGeometry, UsesEmergencyMinimumForConstrainedWorkspace) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = viewport,
         .mainWorkAreaRoot = layout.primaryRoot,
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
 
     auto usableResult = SolveWorkspaceGeometry({
@@ -742,7 +765,7 @@ TEST(EditorWorkspaceGeometry, PaneGroupUsesLargestTabSizeContract) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = viewport,
         .mainWorkAreaRoot = layout.primaryRoot,
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
 
     auto geometryResult = SolveWorkspaceGeometry({
@@ -819,7 +842,7 @@ TEST(EditorWorkspaceGeometry, AggregatesNestedSplitSizeContracts) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = viewport,
         .mainWorkAreaRoot = topResult.Unwrap(),
-        .bottomStripRoot = bottomResult.Unwrap(),
+        .bottomStrip = SceneWorkspaceBottomStrip{.root = bottomResult.Unwrap()},
     };
 
     auto geometryResult = SolveWorkspaceGeometry({
@@ -896,7 +919,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSceneWorkspaceScopeRectangles) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = viewport,
         .mainWorkAreaRoot = mainWorkArea,
-        .bottomStripRoot = bottom,
+        .bottomStrip = SceneWorkspaceBottomStrip{.root = bottom},
     };
     auto geometryResult = SolveWorkspaceGeometry({
         .layout = layout,
@@ -961,7 +984,7 @@ TEST(EditorWorkspaceGeometry, KeepsCoincidentScopeCorridorsAdjacentAtFullThickne
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = layout.primaryRoot,
         .mainWorkAreaRoot = layout.primaryRoot,
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
 
     auto geometryResult = SolveWorkspaceGeometry({
@@ -1000,7 +1023,7 @@ TEST(EditorWorkspaceGeometry, RejectsWorkspaceThatCannotFitScopeCorridors) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = layout.primaryRoot,
         .mainWorkAreaRoot = layout.primaryRoot,
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
 
     auto geometryResult = SolveWorkspaceGeometry({
@@ -1057,6 +1080,44 @@ TEST(EditorWorkspaceGeometry, ResolvesPaneLeafDockTargetsAtFixedSlots) {
     ExpectRect(right->visibleRect, {.x = 228.0F, .y = 134.0F, .width = 32.0F, .height = 32.0F});
     ExpectRect(top->visibleRect, {.x = 184.0F, .y = 90.0F, .width = 32.0F, .height = 32.0F});
     ExpectRect(bottom->visibleRect, {.x = 184.0F, .y = 178.0F, .width = 32.0F, .height = 32.0F});
+}
+
+TEST(EditorWorkspaceGeometry, ResolvesBottomStripSpanGripAndFourFixedTargets) {
+    const EditorWorkspaceGeometry geometry{
+        .scopes =
+            {
+                .workspace = {.x = 10.0F, .y = 20.0F, .width = 800.0F, .height = 600.0F},
+                .bottomStrip =
+                    EditorWorkspaceLogicalRect{
+                        .x = 10.0F, .y = 420.0F, .width = 640.0F, .height = 200.0F},
+                .bottomStripSpanGrip =
+                    EditorWorkspaceLogicalRect{
+                        .x = 626.0F, .y = 420.0F, .width = 24.0F, .height = 19.0F},
+            },
+        .uiScale = duct::test::MakeUiLayoutScale(),
+    };
+    const std::array spans{
+        EditorBottomStripSpan{.left = EditorBottomStripLeftBoundary::Viewport,
+                              .right = EditorBottomStripRightBoundary::Viewport},
+        EditorBottomStripSpan{},
+        EditorBottomStripSpan{.left = EditorBottomStripLeftBoundary::Viewport,
+                              .right = EditorBottomStripRightBoundary::Workspace},
+        EditorBottomStripSpan{.left = EditorBottomStripLeftBoundary::Workspace,
+                              .right = EditorBottomStripRightBoundary::Workspace},
+    };
+
+    auto result = ResolveBottomStripSpanTargets(geometry, spans);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& targets = result.Unwrap();
+    ASSERT_EQ(targets.size(), 4U);
+    EXPECT_EQ(targets[0].span, spans[0]);
+    EXPECT_EQ(targets[3].span, spans[3]);
+    EXPECT_FLOAT_EQ(targets[3].visibleRect.x + targets[3].visibleRect.width, 650.0F);
+    EXPECT_FLOAT_EQ(targets[3].visibleRect.y + targets[3].visibleRect.height, 412.0F);
+    for (std::size_t index = 1; index < targets.size(); ++index) {
+        EXPECT_FLOAT_EQ(targets[index].hitRect.x - targets[index - 1U].hitRect.x, 44.0F);
+    }
 }
 
 TEST(EditorWorkspaceGeometry, ResolvesWorkspaceDockTargetsFromCorridorInnerEdges) {
@@ -1278,7 +1339,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSinglePaneDockSplitFromIdealExtent) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = layout.primaryRoot,
         .mainWorkAreaRoot = layout.primaryRoot,
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
     const EditorWorkspaceGeometry geometry{
         .tree = {.nodes = {{.nodeId = layout.primaryRoot,
@@ -1344,7 +1405,7 @@ TEST(EditorWorkspaceGeometry, RejectsDockSplitThatCannotFitUsableMinimums) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = layout.primaryRoot,
         .mainWorkAreaRoot = layout.primaryRoot,
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
     const EditorWorkspaceGeometry geometry{
         .tree = {.nodes = {{.nodeId = layout.primaryRoot,
@@ -1413,7 +1474,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSplitPreviewFromCandidateGeometry) {
     const SceneWorkspaceAnchors acceptedAnchors{
         .viewportLeaf = viewport,
         .mainWorkAreaRoot = accepted.primaryRoot,
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
     const EditorWorkspaceSizeContract viewportSize{
         .ideal = {.width = 800.0F, .height = 400.0F},
@@ -1466,7 +1527,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSplitPreviewFromCandidateGeometry) {
     const SceneWorkspaceAnchors candidateAnchors{
         .viewportLeaf = viewportAnchor.Unwrap(),
         .mainWorkAreaRoot = mainWorkAreaAnchor.Unwrap(),
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
     ASSERT_TRUE(ValidateEditorWorkspaceLayout(candidate, paneRegistry).IsOk());
     const std::array movingPanes{movingPane};
@@ -1521,7 +1582,7 @@ TEST(EditorWorkspaceGeometry, RejectsUnknownSceneWorkspaceAnchor) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = layout.primaryRoot,
         .mainWorkAreaRoot = EditorWorkspaceNodeId{2U},
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
 
     auto geometryResult = SolveWorkspaceGeometry({
@@ -1567,7 +1628,7 @@ TEST(EditorWorkspaceGeometry, RejectsNonViewportSceneWorkspaceAnchor) {
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = paneGroupResult.Unwrap(),
         .mainWorkAreaRoot = layout.primaryRoot,
-        .bottomStripRoot = std::nullopt,
+        .bottomStrip = std::nullopt,
     };
 
     auto geometryResult = SolveWorkspaceGeometry({
@@ -1660,10 +1721,10 @@ TEST(EditorWorkspaceGeometry, ResolvesEqualTwoRegionPaneSplit) {
 
     EditorWorkspaceLayout layout;
     const auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{}).Unwrap();
-    const auto group = layout.nodes
-                           .AddNode(EditorWorkspacePaneGroup{.tabs = {moving, sibling},
-                                                             .activePane = moving})
-                           .Unwrap();
+    const auto group =
+        layout.nodes
+            .AddNode(EditorWorkspacePaneGroup{.tabs = {moving, sibling}, .activePane = moving})
+            .Unwrap();
     layout.primaryRoot =
         layout.nodes
             .AddNode(EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
@@ -1780,10 +1841,10 @@ TEST(EditorWorkspaceGeometry, RejectsEqualSplitWhenUsableMinimumsDoNotFit) {
 
     EditorWorkspaceLayout layout;
     const auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{}).Unwrap();
-    const auto group = layout.nodes
-                           .AddNode(EditorWorkspacePaneGroup{.tabs = {moving, sibling},
-                                                             .activePane = moving})
-                           .Unwrap();
+    const auto group =
+        layout.nodes
+            .AddNode(EditorWorkspacePaneGroup{.tabs = {moving, sibling}, .activePane = moving})
+            .Unwrap();
     layout.primaryRoot =
         layout.nodes
             .AddNode(EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,

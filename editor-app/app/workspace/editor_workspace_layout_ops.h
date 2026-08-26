@@ -116,4 +116,11 @@ struct EditorWorkspaceSameAxisTilePair {
     EditorWorkspaceSplitAxis axis, float firstChildRatio, float nestedChildRatio)
     -> Result<EditorWorkspacePaneTabSplit>;
 
+// Moves one intact, bottom-aligned subtree beneath another primary-tree root. The existing
+// TopBottom parent is reused so the Bottom Strip height and internal subtree remain unchanged.
+[[nodiscard]] auto RelocateEditorWorkspaceBottomStrip(EditorWorkspaceLayout& layout,
+                                                      EditorWorkspaceNodeId bottomStripRoot,
+                                                      EditorWorkspaceNodeId targetRoot)
+    -> Result<void>;
+
 } // namespace duct::editor

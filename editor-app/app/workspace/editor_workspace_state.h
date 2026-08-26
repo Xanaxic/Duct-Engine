@@ -151,6 +151,10 @@ class EditorWorkspaceNodeArena final {
         EditorWorkspaceNodeId trailingTile, EditorWorkspaceSameAxisRunSlot slot,
         EditorWorkspaceSplitAxis axis, float firstChildRatio, float nestedChildRatio)
         -> Result<EditorWorkspacePaneTabSplit>;
+    friend auto RelocateEditorWorkspaceBottomStrip(EditorWorkspaceLayout& layout,
+                                                   EditorWorkspaceNodeId bottomStripRoot,
+                                                   EditorWorkspaceNodeId targetRoot)
+        -> Result<void>;
 
     [[nodiscard]] auto ResolveNode(EditorWorkspaceNodeId id)
         -> Result<std::reference_wrapper<EditorWorkspaceNode>>;

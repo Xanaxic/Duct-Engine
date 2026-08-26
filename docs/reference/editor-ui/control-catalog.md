@@ -190,6 +190,39 @@ Preview、Session 事务和持久化同批接入，禁止只恢复一个没有�
 - 正式接入后必须移动整个 PaneGroup，保留内部 Tab、active Tab 和顺序；具体阈值、目标与 Preview
   遵守 Editor Workspace 产品交互合同。
 
+## Bottom Strip Span Grip
+
+Bottom Strip Span Grip 是唯一底栏容器自己的宽度选择入口，不属于任何 Pane、Pane Tab 或内部
+PaneGroup。无论 Bottom Strip 内部是一个 Tab Group、左右 Split 还是更多合法 Split，外层右上角始终只
+显示一个 Grip；Bottom Strip 不存在时该控件完全缺席。
+
+### 视觉合同
+
+- Grip 固定贴住完整 Bottom Strip 外框的右上角，尺寸为 `24 x 19` logical px；不跟随某个内部叶子，
+  不因内部 Split 数量重复绘制；
+- Bottom Strip 收起/展开入口正式接入后，右上角形成一个容器级控制组：Span Grip 紧邻收起/展开入口
+  左侧，收起/展开入口固定最右。两个入口拥有独立图形、命中、状态和 typed intent，不把单击与长按
+  复用成同一按钮的两种产品动作；
+- 图形使用“工作区外框 + 底边覆盖条”的 DGUI primitive glyph，禁止复用 Tab Group Drag 的六点图标，
+  让“改变整条底栏宽度”和“移动一组 Tab”在第一眼就可区分；
+- rest 使用 `SurfaceRaised`、`Border` 与 `TextSecondary`；hover / active 只使用主题 `Accent`
+  （Duct Orange）及其透明度变体；
+- 未来 Bottom Strip 收起后仍复用这一个容器入口。本批不据此发明第二个 collapsed Grip。
+
+### 交互合同
+
+- pointer 按下立即建立 Session-owned Span Gesture 并显示 active 反馈；原地持续按住 `250 ms`，或在此之前
+  移动超过 `6` logical px，都会立即显示四个固定 Target。长按不要求任何移动方向；该计时只属于 Span
+  Gesture 的显式激活，不复用普通 Pane 的范围走廊、Scope 稳定计时或 Pane Tab payload；
+- Target 固定在 Grip 上方并按右边缘对齐，不追随 pointer。顺序固定为 `[V]`、`[L + V]`、
+  `[V + R]`、`[L + V + R]`；图形中的底边覆盖条必须直接表达各自范围；
+- 当前范围保留为中性 no-op Target。Policy 或 Geometry 无法兑现的候选直接缺席，其余候选仍占自己的
+  固定槽位，不重排；
+- 只有命中 Target 才显示精确 Candidate Preview；Preview 必须等于 release 后提交的完整 Bottom Strip
+  最终矩形，并保留底栏内部 Tab、active Tab、Split 树和比例；
+- 空白处放手、Escape 或 revision 变化都取消。release 不做邻近猜测；
+- Pane Tab、Tab Group Drag 和普通 Dock Gesture 均不得修改 Bottom Strip span。
+
 ## Dock Target、范围反馈与 Dock Preview
 
 Dock Target 和 Dock Preview 使用 Editor Graphite 的克制工业风格。Target 外壳使用暗色抬升表面、
@@ -198,9 +231,6 @@ Dock Target 和 Dock Preview 使用 Editor Graphite 的克制工业风格。Targ
 只使用主题 `Accent`（Duct Orange）及其透明度变体，内部图形使用主文字色。不得引入第二种暖橙、
 ImGui 蓝色或局部硬编码品牌色。Dock Preview 使用同一 `Accent` 的低透明度填充和 `1` logical px
 实线边框，并严格覆盖 Session 发布的最终 Preview 矩形。
-
-候选范围反馈的具体画法尚未裁定；在用户补充批准前，不绘制临时候选范围反馈，也不得用 Dock Target
-或 Preview 代替它。
 
 ### 交互几何合同
 
@@ -235,7 +265,8 @@ ImGui 蓝色或局部硬编码品牌色。Dock Preview 使用同一 `Accent` 的
   交互真值。
 
 本条的交互合同与 Target / Preview 视觉由用户于 2026-08-24 明确批准；未在本条裁定的候选范围视觉
-仍保持未批准状态。
+仍保持未批准状态。Bottom Strip Span Grip 与四个宽度 Target 由用户于 2026-08-26 单独批准，遵守上节
+独立合同，不套用普通 Pane 的范围走廊和 `50 ms` 激活规则。
 
 ## Editor Global Toolbar 临时 Settings 入口
 

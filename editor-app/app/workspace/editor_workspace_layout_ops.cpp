@@ -225,7 +225,8 @@ struct CanonicalWorkspaceSplitRatios {
 }
 
 [[nodiscard]] auto FindUniqueWorkspaceNodeAttachment(const EditorWorkspaceLayout& layout,
-                                                     EditorWorkspaceNodeId node)
+                                                     EditorWorkspaceNodeId node,
+                                                     EditorWorkspaceNodeId excludedParent = {})
     -> Result<WorkspaceNodeAttachment> {
     std::optional<WorkspaceNodeAttachment> attachment;
     bool hasMultipleAttachments = false;
@@ -248,6 +249,9 @@ struct CanonicalWorkspaceSplitRatios {
         record({.kind = WorkspaceNodeAttachmentKind::FloatingRoot, .floatingRootIndex = index});
     }
     for (const auto& candidate : layout.nodes.Nodes()) {
+        if (candidate.id == excludedParent) {
+            continue;
+        }
         const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&candidate.content);
         if (split == nullptr) {
             continue;
@@ -1042,9 +1046,9 @@ auto InsertEditorWorkspacePaneIntoSameAxisRun(
             "Same-axis run insertion requires both existing tiles to remain occupied");
     }
 
-    source->activePane = sourceWillBeEmpty ? EditorPaneStableKey{}
-                                           : ResolvePaneGroupActivePaneAfterRemoval(*source,
-                                                                                    sourceIndex);
+    source->activePane = sourceWillBeEmpty
+                             ? EditorPaneStableKey{}
+                             : ResolvePaneGroupActivePaneAfterRemoval(*source, sourceIndex);
     source->tabs.erase(source->tabs.begin() + static_cast<std::ptrdiff_t>(sourceIndex));
 
     auto detachedGroupResult =
@@ -1096,6 +1100,75 @@ auto InsertEditorWorkspacePaneIntoSameAxisRun(
         .paneGroup = detachedGroup,
         .split = pair->split,
     });
+}
+
+auto RelocateEditorWorkspaceBottomStrip(EditorWorkspaceLayout& layout,
+                                        EditorWorkspaceNodeId bottomStripRoot,
+                                        EditorWorkspaceNodeId targetRoot) -> Result<void> {
+    const auto setAttachment = [&](const WorkspaceNodeAttachment& attachment,
+                                   EditorWorkspaceNodeId node) -> Result<void> {
+        switch (attachment.kind) {
+        case WorkspaceNodeAttachmentKind::PrimaryRoot:
+            layout.primaryRoot = node;
+            return Result<void>::Ok();
+        case WorkspaceNodeAttachmentKind::FloatingRoot:
+            layout.floatingRoots[attachment.floatingRootIndex].root = node;
+            return Result<void>::Ok();
+        case WorkspaceNodeAttachmentKind::FirstChild:
+        case WorkspaceNodeAttachmentKind::SecondChild: {
+            DUCT_TRY_ASSIGN(auto attachmentParent, layout.nodes.ResolveNode(attachment.parent));
+            auto* split = std::get_if<EditorWorkspaceBinarySplit>(&attachmentParent.get().content);
+            if (split == nullptr) {
+                return InvalidLayoutOperation<void>(
+                    "Workspace node attachment parent must remain a binary split");
+            }
+            if (attachment.kind == WorkspaceNodeAttachmentKind::FirstChild) {
+                split->first = node;
+            } else {
+                split->second = node;
+            }
+            return Result<void>::Ok();
+        }
+        }
+        return InvalidLayoutOperation<void>("Workspace node attachment kind is invalid");
+    };
+
+    if (!bottomStripRoot.IsValid() || !targetRoot.IsValid() || bottomStripRoot == targetRoot) {
+        return InvalidLayoutOperation<void>(
+            "Bottom Strip relocation requires distinct valid roots");
+    }
+
+    DUCT_TRY_ASSIGN(auto bottomAttachment,
+                    FindUniqueWorkspaceNodeAttachment(layout, bottomStripRoot));
+    if (bottomAttachment.kind != WorkspaceNodeAttachmentKind::SecondChild) {
+        return InvalidLayoutOperation<void>(
+            "Bottom Strip must be the trailing child of a TopBottom split");
+    }
+    DUCT_TRY_ASSIGN(auto parentNode, layout.nodes.ResolveNode(bottomAttachment.parent));
+    auto* bottomParent = std::get_if<EditorWorkspaceBinarySplit>(&parentNode.get().content);
+    if (bottomParent == nullptr || bottomParent->axis != EditorWorkspaceSplitAxis::TopBottom ||
+        bottomParent->second != bottomStripRoot) {
+        return InvalidLayoutOperation<void>(
+            "Bottom Strip must be bottom-aligned beneath a TopBottom split");
+    }
+
+    const EditorWorkspaceNodeId bottomParentId = bottomAttachment.parent;
+    const EditorWorkspaceNodeId previousContentRoot = bottomParent->first;
+    const float contentRatio = bottomParent->ratio;
+    DUCT_TRY_ASSIGN(auto parentAttachment,
+                    FindUniqueWorkspaceNodeAttachment(layout, bottomParentId));
+    DUCT_TRY(setAttachment(parentAttachment, previousContentRoot));
+
+    auto targetAttachment = FindUniqueWorkspaceNodeAttachment(layout, targetRoot, bottomParentId);
+    if (targetAttachment.IsErr()) {
+        return Result<void>::Err(std::move(targetAttachment).TakeError());
+    }
+    DUCT_TRY(setAttachment(targetAttachment.Unwrap(), bottomParentId));
+    bottomParent->first = targetRoot;
+    bottomParent->second = bottomStripRoot;
+    bottomParent->ratio = contentRatio;
+
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor

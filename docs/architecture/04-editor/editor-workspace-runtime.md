@@ -23,7 +23,7 @@ standards:
 本文定义 Duct Editor Dock 的唯一目标架构。配套总图：
 
 - [`duct-editor-dock-architecture.svg`](../../reference/editor-workspace/duct-editor-dock-architecture.svg)
-- SHA-256：`F590E0044A86E7071EA7D66A951FC37FA95C7B672450D420D9E88F5A7BB6EC34`
+- SHA-256：`271D606606B7AFD553BA9EFE44164046B533B58F6975759806E48E24F16A6B62`
 
 裁决优先级如下：
 
@@ -248,6 +248,11 @@ Session Accepted state，与 root NodeId 一起 Normalize/remap 和持久化；�
 Dock 操作必须先重组合法 BinarySplit Candidate 再求解该组合；禁止只覆盖求解后的某个 node rect、制造
 不受产品树拥有的空洞或让普通 Pane 子树彼此重叠。
 
+Bottom Strip 横向 span 是完整底栏容器的产品状态，不是任一 Pane Tab、PaneGroup 或内部 Split 的属性。
+它只由 Bottom Strip 专用 Drag Grip 发起的 Session-owned Span Gesture 修改。该 Gesture 与 Pane Tab、
+PaneGroup 和普通 Dock Gesture 互斥，payload 始终引用 `bottomStrip.root` 所代表的完整子树；Pane Tab 路径不得通过指针
+位置、停留时间或 release fallback 间接改写 span。
+
 Tool Station 是独立产品单元，不进入普通 Pane 树。其状态只保存用户选择的 placement、可见性和
 Context Deck 展开状态。placement 是 typed variant：docked placement 只允许主工作区左/右；floating
 placement 只保存 Duct 逻辑矩形。当前工具、Provider 业务数据、宽高合同、求解后矩形和 native window
@@ -333,6 +338,10 @@ Pane Descriptor 不承载这些约束。换产品 Workspace 时替换 Policy，�
 Composer 只画并发出 typed intents。DGUI/ImGui 不直接改树，也不存在 capture native topology、反向映射、
 失败再 rollback 的路径。
 
+Pane Tab Gesture 与 Bottom Strip Span Gesture 是 Session Interaction 中两个互斥的 typed 状态机。前者
+只处理 Pane 级重排、合并和 Split；后者只能由 Bottom Strip Grip 建立，并只发布四个横向 span Target。
+Span Gesture 不进入 Pane 的局部 / main-work-area / Workspace Scope 计时，也不复用 Pane Tab payload。
+
 ```text
 Begin drag
   payload + baseRevision
@@ -406,6 +415,12 @@ active scope、`50` ms 稳定计时和 `6` logical px 滞回。它还以互斥�
 事务链构造 PreparedProposal。指针位于任一当前 target hit rect 时 active scope 保持有效，Session 必须
 先检查当前 target hit rect，再重新计算叶子候选。所有时间使用真实时间，不按帧数保存或持久化。
 
+上述 candidate scope、`50` ms 稳定计时和滞回只服务普通 Pane / Group / Window Dock 的范围切换。
+Bottom Strip Span Gesture 由专用 Grip 显式进入；Session 累计正式产品帧提供的真实时间，原地持续按住
+`250 ms` 或超过统一拖动阈值后，Geometry 直接输出一组稳定的四个 span Target，Session 为每个合法
+Target 准备完整 Candidate。目标组必须限制在 Workspace 内，并在本次 Gesture 中保持固定，不能根据
+当前指针逐帧追逐。
+
 `ComposeEditorWorkspaceFrame` 使用 DGUI primitive 自己绘制 Tab、Tab Strip、splitter、drop target 和
 preview，并调用 Pane Provider 绘制内容。它消费 Geometry 的独立 visible rect / hit rect，绘制时不
 放大 target 图形来伪装 hit area，也不持有 candidate / active scope 或计时状态。它不调用正式 Editor
@@ -430,7 +445,7 @@ Codec 无状态；写入使用原子替换。未知 schema 返回明确的 Schem
 并构造确定性默认布局。没有旧 schema reader、迁移器、双读、双写或运行时 fallback。
 
 项目级用户文件名固定为 `editor_workspace.json`。旧 `workspace_layout.duct` 不读取、不迁移、不改写。JSON 顶层
-只有 schema literal `duct.editor.workspace.layout`、整数 version `1` 和 Accepted product state。节点使用
+只有 schema literal `duct.editor.workspace.layout`、整数 version `2` 和 Accepted product state。节点使用
 codec-local references 重建 NodeArena；运行时 `EditorWorkspaceNodeId` 数值不进入文件。产品逻辑矩形只包括
 `floatingRoots[].logicalRect` 和 Tool Station floating placement；Codec 不保存 Interaction、revision、dirty、
 求解后的 Geometry 或 Provider 状态。

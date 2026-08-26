@@ -56,9 +56,9 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
         return PolicyError(
             "Scene workspace main work area anchor must contain the viewport in the primary tree");
     }
-    if (anchors.bottomStripRoot.has_value() &&
-        (FindNode(layout, *anchors.bottomStripRoot) == nullptr ||
-         !ContainsNode(layout, layout.primaryRoot, *anchors.bottomStripRoot))) {
+    if (anchors.bottomStrip.has_value() &&
+        (FindNode(layout, anchors.bottomStrip->root) == nullptr ||
+         !ContainsNode(layout, layout.primaryRoot, anchors.bottomStrip->root))) {
         return PolicyError("Scene workspace bottom strip anchor must belong to the primary tree");
     }
     return Result<void>::Ok();
@@ -107,6 +107,40 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
     }
     return ContainsNode(layout, split->second, bottomStripRoot) &&
            IsBottomAligned(layout, split->second, bottomStripRoot);
+}
+
+[[nodiscard]] auto ValidateBottomStripSpanPlacement(const EditorWorkspaceLayout& layout,
+                                                    const SceneWorkspaceAnchors& anchors)
+    -> Result<void> {
+    const auto& bottomStrip = *anchors.bottomStrip;
+    const bool leftKnown = bottomStrip.span.left == EditorBottomStripLeftBoundary::Workspace ||
+                           bottomStrip.span.left == EditorBottomStripLeftBoundary::Viewport;
+    const bool rightKnown = bottomStrip.span.right == EditorBottomStripRightBoundary::Viewport ||
+                            bottomStrip.span.right == EditorBottomStripRightBoundary::Workspace;
+    if (!leftKnown || !rightKnown) {
+        return PolicyError("Scene workspace Bottom Strip span boundary is invalid");
+    }
+
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+        if (split == nullptr || split->second != bottomStrip.root) {
+            continue;
+        }
+        if (split->axis != EditorWorkspaceSplitAxis::TopBottom) {
+            return PolicyError("Scene workspace Bottom Strip requires a TopBottom parent");
+        }
+        if (bottomStrip.span.right == EditorBottomStripRightBoundary::Workspace) {
+            return node.id == layout.primaryRoot
+                       ? Result<void>::Ok()
+                       : PolicyError(
+                             "Workspace-width Bottom Strip must be attached at the primary root");
+        }
+        return split->first == anchors.mainWorkAreaRoot
+                   ? Result<void>::Ok()
+                   : PolicyError(
+                         "Viewport-width Bottom Strip must be attached below the main work area");
+    }
+    return PolicyError("Scene workspace Bottom Strip has no direct parent split");
 }
 
 [[nodiscard]] auto ValidateSplitDepth(const EditorWorkspaceLayout& layout,
@@ -181,11 +215,12 @@ auto ValidateSceneWorkspacePolicy(const EditorWorkspaceLayout& candidate,
     for (const auto& floatingRoot : candidate.floatingRoots) {
         DUCT_TRY(ValidateSplitDepth(candidate, floatingRoot.root, 0U));
     }
-    if (anchors.bottomStripRoot.has_value()) {
-        DUCT_TRY(ValidateBottomStripSubtree(candidate, *anchors.bottomStripRoot, paneRegistry));
-        if (!IsBottomAligned(candidate, candidate.primaryRoot, *anchors.bottomStripRoot)) {
+    if (anchors.bottomStrip.has_value()) {
+        DUCT_TRY(ValidateBottomStripSubtree(candidate, anchors.bottomStrip->root, paneRegistry));
+        if (!IsBottomAligned(candidate, candidate.primaryRoot, anchors.bottomStrip->root)) {
             return PolicyError("Scene workspace bottom strip must stay on the bottom edge");
         }
+        DUCT_TRY(ValidateBottomStripSpanPlacement(candidate, anchors));
     }
     return Result<void>::Ok();
 }

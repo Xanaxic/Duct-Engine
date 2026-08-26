@@ -628,6 +628,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
          .dguiFrame = servicesValue.dguiFrame,
          .style = impl_->frameStyle,
          .frame = impl_->frameSnapshot->View(),
+         .frameDeltaSeconds = impl_->frameDeltaSeconds,
          .viewportTexture = drawContext.viewportTexture,
          .viewportTextureAvailable = drawContext.viewportTextureAvailable,
          .interactionEnabled = !impl_->HasPendingInteraction()});

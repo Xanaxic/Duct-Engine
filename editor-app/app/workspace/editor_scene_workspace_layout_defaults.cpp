@@ -144,7 +144,7 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenEditorPaneRegistry& paneRegist
         .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
         .anchors = {.viewportLeaf = viewport,
                     .mainWorkAreaRoot = viewport,
-                    .bottomStripRoot = utilityGroup},
+                    .bottomStrip = SceneWorkspaceBottomStrip{.root = utilityGroup}},
     };
     DUCT_TRY(ValidateEditorWorkspaceLayout(result.layout, paneRegistry));
     return Result<EditorSceneWorkspaceDefaultLayout>::Ok(std::move(result));

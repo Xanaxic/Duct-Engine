@@ -26,6 +26,9 @@ constexpr float kDockTargetVisibleExtent = 32.0F;
 constexpr float kDockTargetHitExtent = 40.0F;
 constexpr float kDockTargetMinimumHitGap = 4.0F;
 constexpr float kDockTargetSlotCenterDistance = kDockTargetHitExtent + kDockTargetMinimumHitGap;
+constexpr float kBottomStripSpanGripWidth = 24.0F;
+constexpr float kBottomStripSpanGripHeight = 19.0F;
+constexpr float kBottomStripSpanTargetGap = 8.0F;
 constexpr float kToolRailWidth = 40.0F;
 constexpr float kExpandedToolStationIdealWidth = 320.0F;
 constexpr float kExpandedToolStationUsableWidth = 260.0F;
@@ -470,7 +473,7 @@ CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeCon
     const EditorWorkspaceLayout& layout, const SceneWorkspaceAnchors& anchors,
     const EditorWorkspaceTreeGeometry& tree, EditorWorkspaceLogicalRect workspaceRect,
     EditorWorkspaceLogicalRect mainWorkAreaRect,
-    std::optional<EditorWorkspaceLogicalRect> toolStationRect)
+    std::optional<EditorWorkspaceLogicalRect> toolStationRect, float uiScale)
     -> Result<EditorWorkspaceScopeGeometry> {
     auto viewportNode = ResolveNode(anchors.viewportLeaf, layout.nodes.Nodes());
     if (viewportNode.IsErr()) {
@@ -486,12 +489,23 @@ CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeCon
         return Result<EditorWorkspaceScopeGeometry>::Err(std::move(viewport).TakeError());
     }
     std::optional<EditorWorkspaceLogicalRect> bottomStrip;
-    if (anchors.bottomStripRoot.has_value()) {
-        auto resolved = ResolveNodeGeometry(tree.nodes, *anchors.bottomStripRoot);
+    std::optional<EditorWorkspaceLogicalRect> bottomStripSpanGrip;
+    if (anchors.bottomStrip.has_value()) {
+        auto resolved = ResolveNodeGeometry(tree.nodes, anchors.bottomStrip->root);
         if (resolved.IsErr()) {
             return Result<EditorWorkspaceScopeGeometry>::Err(std::move(resolved).TakeError());
         }
         bottomStrip = resolved.Unwrap().get().rect;
+        const float gripWidth = kBottomStripSpanGripWidth * uiScale;
+        const float gripHeight = kBottomStripSpanGripHeight * uiScale;
+        if (bottomStrip->width >= gripWidth && bottomStrip->height >= gripHeight) {
+            bottomStripSpanGrip = EditorWorkspaceLogicalRect{
+                .x = RectRight(*bottomStrip) - gripWidth,
+                .y = bottomStrip->y,
+                .width = gripWidth,
+                .height = gripHeight,
+            };
+        }
     }
 
     return Result<EditorWorkspaceScopeGeometry>::Ok({
@@ -500,6 +514,7 @@ CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeCon
         .mainWorkArea = mainWorkAreaRect,
         .toolStation = toolStationRect,
         .bottomStrip = bottomStrip,
+        .bottomStripSpanGrip = bottomStripSpanGrip,
     });
 }
 
@@ -998,6 +1013,13 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         request.toolStation.visible &&
         std::holds_alternative<EditorWorkspaceDockedToolStationPlacement>(
             request.toolStation.placement);
+    const bool toolStationSpansBottomStrip =
+        !request.anchors.bottomStrip.has_value() ||
+        request.anchors.bottomStrip->span.left == EditorBottomStripLeftBoundary::Viewport;
+    const EditorWorkspaceNodeId toolStationContentRoot =
+        toolStationSpansBottomStrip ? request.layout.primaryRoot : request.anchors.mainWorkAreaRoot;
+    DUCT_TRY_ASSIGN(auto toolStationContentContract,
+                    ResolveNodeContract(toolStationContentRoot, rawNodeContracts));
     std::optional<EditorWorkspaceSizeContract> toolStationContract;
     EditorWorkspaceSizeContract mainWorkAreaContract = mainWorkAreaContentContract.Unwrap().get();
     std::vector<std::optional<EditorWorkspaceSizeContract>> constrainedNodeContracts =
@@ -1008,14 +1030,28 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
             toolStationContract,
             ResolveToolStationSizeContract(request.toolStation, request.workspaceRect, uiScale));
         DUCT_TRY_ASSIGN(mainWorkAreaContract,
-                        CombineToolStationContract(mainWorkAreaContentContract.Unwrap().get(),
-                                                   *toolStationContract));
-        constrainedNodeContracts.assign(nodeCount, std::nullopt);
-        DUCT_TRY_ASSIGN(rootContract,
-                        ResolveConstrainedNodeSizeContract(
-                            request.layout.nodes.Nodes(), request.layout.primaryRoot,
-                            request.anchors.mainWorkAreaRoot, mainWorkAreaContract,
-                            request.splitterThickness, rawNodeContracts, constrainedNodeContracts));
+                        toolStationContentRoot == request.anchors.mainWorkAreaRoot
+                            ? CombineToolStationContract(mainWorkAreaContentContract.Unwrap().get(),
+                                                         *toolStationContract)
+                            : Result<EditorWorkspaceSizeContract>::Ok(
+                                  mainWorkAreaContentContract.Unwrap().get()));
+        DUCT_TRY_ASSIGN(
+            auto constrainedToolStationContentContract,
+            CombineToolStationContract(toolStationContentContract.get(), *toolStationContract));
+        if (toolStationContentRoot == request.layout.primaryRoot) {
+            constrainedNodeContracts = rawNodeContracts;
+            constrainedNodeContracts[static_cast<std::size_t>(
+                toolStationContentRoot.Value() - 1U)] = constrainedToolStationContentContract;
+            rootContract = constrainedToolStationContentContract;
+        } else {
+            constrainedNodeContracts.assign(nodeCount, std::nullopt);
+            DUCT_TRY_ASSIGN(rootContract,
+                            ResolveConstrainedNodeSizeContract(
+                                request.layout.nodes.Nodes(), request.layout.primaryRoot,
+                                toolStationContentRoot, constrainedToolStationContentContract,
+                                request.splitterThickness, rawNodeContracts,
+                                constrainedNodeContracts));
+        }
     }
 
     const auto& rootMinimum = MinimumExtent(rootContract, request.sizeTier);
@@ -1044,16 +1080,18 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
     const auto mainWorkAreaRect = mainWorkAreaNodeGeometry.Unwrap().get().rect;
     ToolStationGeometry toolStationGeometry{.contentRect = mainWorkAreaRect};
     if (hasDockedToolStation) {
+        DUCT_TRY_ASSIGN(auto toolStationContentGeometry,
+                        ResolveNodeGeometry(tree.Unwrap().nodes, toolStationContentRoot));
         DUCT_TRY_ASSIGN(toolStationGeometry,
-                        ResolveToolStationGeometry(request.toolStation, request.sizeTier,
-                                                   mainWorkAreaContentContract.Unwrap().get(),
-                                                   *toolStationContract, mainWorkAreaRect));
+                        ResolveToolStationGeometry(
+                            request.toolStation, request.sizeTier, toolStationContentContract.get(),
+                            *toolStationContract, toolStationContentGeometry.get().rect));
         const TreeSizeConstraints contentSizeConstraints{
             .nodeContracts = rawNodeContracts,
             .sizeTier = request.sizeTier,
         };
         DUCT_TRY_ASSIGN(auto contentTree,
-                        SolveTreeGeometry(request.layout, request.anchors.mainWorkAreaRoot,
+                        SolveTreeGeometry(request.layout, toolStationContentRoot,
                                           toolStationGeometry.contentRect,
                                           request.splitterThickness, &contentSizeConstraints));
         DUCT_TRY(ReplaceSubtreeGeometry(tree.Unwrap(), contentTree));
@@ -1061,7 +1099,7 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
 
     auto scopes = ResolveWorkspaceScopeGeometry(request.layout, request.anchors, tree.Unwrap(),
                                                 request.workspaceRect, mainWorkAreaRect,
-                                                toolStationGeometry.toolStationRect);
+                                                toolStationGeometry.toolStationRect, uiScale);
     if (scopes.IsErr()) {
         return Result<EditorWorkspaceGeometry>::Err(std::move(scopes).TakeError());
     }
@@ -1081,8 +1119,10 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
                 .mainWorkArea = mainWorkAreaContract,
             },
         .scopeCorridors = std::move(scopeCorridors).Unwrap(),
+        .viewportSizeContract = request.viewportSizeContract,
         .splitterThickness = request.splitterThickness,
         .uiScale = request.uiScale,
+        .sizeTier = request.sizeTier,
     };
     geometry.nodeSizeContracts.reserve(geometry.tree.nodes.size());
     for (const auto& nodeGeometry : geometry.tree.nodes) {
@@ -1168,6 +1208,56 @@ auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
     }
 
     return Result<std::vector<EditorWorkspaceDockTargetGeometry>>::Ok(std::move(resolvedTargets));
+}
+
+auto ResolveBottomStripSpanTargets(const EditorWorkspaceGeometry& geometry,
+                                   std::span<const EditorBottomStripSpan> policyApprovedSpans)
+    -> Result<std::vector<EditorBottomStripSpanTargetGeometry>> {
+    std::vector<EditorBottomStripSpanTargetGeometry> targets;
+    if (policyApprovedSpans.empty() || !geometry.scopes.bottomStripSpanGrip.has_value()) {
+        return Result<std::vector<EditorBottomStripSpanTargetGeometry>>::Ok(std::move(targets));
+    }
+
+    const float scale = geometry.uiScale.Value();
+    const float visibleExtent = kDockTargetVisibleExtent * scale;
+    const float hitExtent = kDockTargetHitExtent * scale;
+    const float centerDistance = kDockTargetSlotCenterDistance * scale;
+    const float targetGap = kBottomStripSpanTargetGap * scale;
+    const auto& grip = *geometry.scopes.bottomStripSpanGrip;
+    const float right = RectRight(grip);
+    const float bottom = grip.y - targetGap;
+    const float top = bottom - visibleExtent;
+    const float firstCenter =
+        right - visibleExtent * 0.5F -
+        centerDistance * static_cast<float>(kEditorBottomStripSpans.size() - 1U);
+    if (top < geometry.scopes.workspace.y ||
+        firstCenter - hitExtent * 0.5F < geometry.scopes.workspace.x ||
+        right > RectRight(geometry.scopes.workspace)) {
+        return Result<std::vector<EditorBottomStripSpanTargetGeometry>>::Ok(std::move(targets));
+    }
+
+    targets.reserve(policyApprovedSpans.size());
+    for (const auto span : policyApprovedSpans) {
+        const auto slot = std::ranges::find(kEditorBottomStripSpans, span);
+        if (slot == kEditorBottomStripSpans.end()) {
+            return InvalidGeometry<std::vector<EditorBottomStripSpanTargetGeometry>>(
+                "Bottom Strip span target is not one of the four product widths");
+        }
+        const auto index = static_cast<std::size_t>(slot - kEditorBottomStripSpans.begin());
+        const float centerX = firstCenter + centerDistance * static_cast<float>(index);
+        targets.push_back({
+            .span = span,
+            .visibleRect = {.x = centerX - visibleExtent * 0.5F,
+                            .y = top,
+                            .width = visibleExtent,
+                            .height = visibleExtent},
+            .hitRect = {.x = centerX - hitExtent * 0.5F,
+                        .y = top - (hitExtent - visibleExtent) * 0.5F,
+                        .width = hitExtent,
+                        .height = hitExtent},
+        });
+    }
+    return Result<std::vector<EditorBottomStripSpanTargetGeometry>>::Ok(std::move(targets));
 }
 
 auto ResolveWorkspaceSplitRatio(const EditorWorkspaceSplitRatioRequest& request) -> Result<float> {

@@ -133,8 +133,8 @@ MakePolicyFixture(UtilityFixtureLocation utilityLocation = UtilityFixtureLocatio
         .paneRegistry = std::move(frozen).Unwrap(),
         .layout = {.primaryRoot = root.Unwrap(), .nodes = std::move(nodes)},
         .anchors = {.viewportLeaf = viewport.Unwrap(),
-                    .mainWorkAreaRoot = mainWorkArea.Unwrap(),
-                    .bottomStripRoot = utilityGroup.Unwrap()},
+                    .mainWorkAreaRoot = viewport.Unwrap(),
+                    .bottomStrip = SceneWorkspaceBottomStrip{.root = utilityGroup.Unwrap()}},
         .utilityGroup = utilityGroup.Unwrap(),
         .hierarchyGroup = hierarchyGroup.Unwrap(),
         .assetBrowser = assetBrowser,
@@ -295,7 +295,7 @@ TEST(EditorSceneWorkspacePolicy, RejectsViewportAnchorThatDoesNotReferenceViewpo
 
 TEST(EditorSceneWorkspacePolicy, RejectsPanelSubtreeAsBottomStrip) {
     auto fixture = MakePolicyFixture();
-    fixture.anchors.bottomStripRoot = fixture.hierarchyGroup;
+    fixture.anchors.bottomStrip = SceneWorkspaceBottomStrip{.root = fixture.hierarchyGroup};
 
     auto validated =
         ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);

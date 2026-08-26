@@ -160,7 +160,7 @@ TEST(EditorWorkspaceCodec, RoundTripsAcceptedProductStateDeterministically) {
     ASSERT_TRUE(encoded.IsOk()) << encoded.GetError().Message();
     EXPECT_NE(encoded.Unwrap().find("\"schema\": \"duct.editor.workspace.layout\""),
               std::string::npos);
-    EXPECT_NE(encoded.Unwrap().find("\"version\": 1"), std::string::npos);
+    EXPECT_NE(encoded.Unwrap().find("\"version\": 2"), std::string::npos);
     auto decoded = DecodeEditorWorkspace(encoded.Unwrap(), CodecContext(registry));
     ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
     auto reencoded = EncodeEditorWorkspace(decoded.Unwrap(), registry);
@@ -168,12 +168,48 @@ TEST(EditorWorkspaceCodec, RoundTripsAcceptedProductStateDeterministically) {
     EXPECT_EQ(reencoded.Unwrap(), encoded.Unwrap());
 }
 
+TEST(EditorWorkspaceCodec, RoundTripsBottomStripRootAndSpanAsOneAnchor) {
+    auto registry = MakeRegistry();
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto asset = PaneKey("scene.asset_browser");
+    const auto bottom =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {asset}, .activePane = asset});
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                         .first = viewport,
+                                         .second = bottom,
+                                         .ratio = 0.7F,
+                                     });
+    const EditorBottomStripSpan span{
+        .left = EditorBottomStripLeftBoundary::Viewport,
+        .right = EditorBottomStripRightBoundary::Workspace,
+    };
+    const EditorWorkspaceAcceptedState accepted{
+        .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
+        .anchors = {.viewportLeaf = viewport,
+                    .mainWorkAreaRoot = viewport,
+                    .bottomStrip = SceneWorkspaceBottomStrip{.root = bottom, .span = span}},
+        .toolStation = {.placement = EditorWorkspaceDockedToolStationPlacement{}, .visible = false},
+    };
+
+    auto encoded = EncodeEditorWorkspace(accepted, registry);
+    ASSERT_TRUE(encoded.IsOk()) << encoded.GetError().Message();
+    EXPECT_NE(encoded.Unwrap().find("\"bottomStrip\""), std::string::npos);
+    EXPECT_NE(encoded.Unwrap().find("\"left\": \"viewport\""), std::string::npos);
+    EXPECT_NE(encoded.Unwrap().find("\"right\": \"workspace\""), std::string::npos);
+    auto decoded = DecodeEditorWorkspace(encoded.Unwrap(), CodecContext(registry));
+    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
+    ASSERT_TRUE(decoded.Unwrap().anchors.bottomStrip.has_value());
+    EXPECT_EQ(decoded.Unwrap().anchors.bottomStrip->span, span);
+}
+
 TEST(EditorWorkspaceCodec, RejectsUnknownSchemaVersionWithoutPartialState) {
     auto registry = MakeRegistry();
     auto encoded = std::move(EncodeEditorWorkspace(MakeAcceptedState(), registry)).Unwrap();
-    const auto version = encoded.find("\"version\": 1");
+    const auto version = encoded.find("\"version\": 2");
     ASSERT_NE(version, std::string::npos);
-    encoded.replace(version, std::string_view{"\"version\": 1"}.size(), "\"version\": 2");
+    encoded.replace(version, std::string_view{"\"version\": 2"}.size(), "\"version\": 3");
 
     auto decoded = DecodeEditorWorkspace(encoded, CodecContext(registry));
 

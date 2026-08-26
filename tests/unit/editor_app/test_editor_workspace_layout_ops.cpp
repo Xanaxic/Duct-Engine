@@ -1508,7 +1508,8 @@ TEST(EditorWorkspaceSameAxisRun, InsertsPaneInTheMiddleSlot) {
 }
 
 TEST(EditorWorkspaceSameAxisRun, RejectsInsertionThatWouldEmptyAnExistingTile) {
-    auto fixture = MakePaneTabTransferFixture({PaneKey("scene.hierarchy")}, PaneKey("scene.hierarchy"));
+    auto fixture =
+        MakePaneTabTransferFixture({PaneKey("scene.hierarchy")}, PaneKey("scene.hierarchy"));
     const auto before = CaptureLayout(fixture.layout);
 
     auto result = InsertEditorWorkspacePaneIntoSameAxisRun(
@@ -1519,6 +1520,69 @@ TEST(EditorWorkspaceSameAxisRun, RejectsInsertionThatWouldEmptyAnExistingTile) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(CaptureLayout(fixture.layout), before);
+}
+
+TEST(EditorWorkspaceBottomStrip, MovesIntactSubtreeBetweenMainWorkAreaAndWorkspaceWidth) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto bottomLeft = AddSinglePaneGroupNode(nodes, PaneKey("scene.assets"));
+    const auto bottomRight = AddSinglePaneGroupNode(nodes, PaneKey("scene.console"));
+    const auto bottomRoot = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                               .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                               .first = bottomLeft,
+                                               .second = bottomRight,
+                                               .ratio = 0.4F,
+                                           });
+    const auto bottomParent = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                                 .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                 .first = viewport,
+                                                 .second = bottomRoot,
+                                                 .ratio = 0.7F,
+                                             });
+    const auto inspector = AddSinglePaneGroupNode(nodes, PaneKey("scene.inspector"));
+    const auto workspaceRoot = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                                  .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                  .first = bottomParent,
+                                                  .second = inspector,
+                                                  .ratio = 0.8F,
+                                              });
+    EditorWorkspaceLayout layout{.primaryRoot = workspaceRoot, .nodes = std::move(nodes)};
+
+    ASSERT_TRUE(RelocateEditorWorkspaceBottomStrip(layout, bottomRoot, workspaceRoot).IsOk());
+    const auto& fullWidth = BinarySplit(layout, bottomParent);
+    EXPECT_EQ(layout.primaryRoot, bottomParent);
+    EXPECT_EQ(fullWidth.first, workspaceRoot);
+    EXPECT_EQ(fullWidth.second, bottomRoot);
+    EXPECT_FLOAT_EQ(fullWidth.ratio, 0.7F);
+    const auto& preservedBottom = BinarySplit(layout, bottomRoot);
+    EXPECT_EQ(preservedBottom.first, bottomLeft);
+    EXPECT_EQ(preservedBottom.second, bottomRight);
+    EXPECT_FLOAT_EQ(preservedBottom.ratio, 0.4F);
+
+    ASSERT_TRUE(RelocateEditorWorkspaceBottomStrip(layout, bottomRoot, viewport).IsOk());
+    const auto& viewportWidth = BinarySplit(layout, bottomParent);
+    EXPECT_EQ(layout.primaryRoot, workspaceRoot);
+    EXPECT_EQ(BinarySplit(layout, workspaceRoot).first, bottomParent);
+    EXPECT_EQ(viewportWidth.first, viewport);
+    EXPECT_EQ(viewportWidth.second, bottomRoot);
+    EXPECT_FLOAT_EQ(viewportWidth.ratio, 0.7F);
+    EXPECT_EQ(BinarySplit(layout, bottomRoot).first, bottomLeft);
+    EXPECT_EQ(BinarySplit(layout, bottomRoot).second, bottomRight);
+}
+
+TEST(EditorWorkspaceBottomStrip, RejectsAParentThatIsNotBottomAligned) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto bottom = AddSinglePaneGroupNode(nodes, PaneKey("scene.console"));
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = viewport,
+                                         .second = bottom,
+                                         .ratio = 0.7F,
+                                     });
+    EditorWorkspaceLayout layout{.primaryRoot = root, .nodes = std::move(nodes)};
+
+    EXPECT_TRUE(RelocateEditorWorkspaceBottomStrip(layout, bottom, viewport).IsErr());
 }
 
 } // namespace

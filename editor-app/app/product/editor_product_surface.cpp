@@ -969,6 +969,11 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                  "Editor product surface requires live frame dependencies",
                                  ErrorSubsystem::Editor);
     }
+    if (!std::isfinite(desc.frameDeltaSeconds) || desc.frameDeltaSeconds <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Editor product surface requires finite frame timing",
+                                 ErrorSubsystem::Editor);
+    }
     DUCT_TRY_ASSIGN(auto logicalSize, desc.engine->window->GetLogicalSize());
     const float width = static_cast<float>(logicalSize.first);
     const float height = static_cast<float>(logicalSize.second);
@@ -1236,6 +1241,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                          .feedback = impl_->workspaceSession->Feedback(),
                                          .revision = impl_->workspaceSession->Revision(),
                                          .geometryGeneration = next.workspaceGeometry.generation,
+                                         .frameDeltaSeconds = desc.frameDeltaSeconds,
                                          .sizeTier = next.workspaceGeometry.sizeTier,
                                          .uiScale = layoutScale,
                                          .interactionEnabled = productInteractionEnabled});
@@ -1427,15 +1433,24 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         } else if (const auto* press = std::get_if<EditorPressPaneTabIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->PressPaneTab(*press));
         } else if (const auto* move = std::get_if<EditorMovePaneTabIntent>(&intent)) {
-            const EditorWorkspaceGeometry* geometry =
-                pending.workspaceGeometry.geometry.has_value()
-                    ? &*pending.workspaceGeometry.geometry
-                    : nullptr;
+            const EditorWorkspaceGeometry* geometry = pending.workspaceGeometry.geometry.has_value()
+                                                          ? &*pending.workspaceGeometry.geometry
+                                                          : nullptr;
             DUCT_TRY(impl_->workspaceSession->MovePaneTab(*move, geometry));
         } else if (const auto* release = std::get_if<EditorReleasePaneTabIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->ReleasePaneTab(*release));
-        } else if (std::holds_alternative<EditorCancelPaneTabGestureIntent>(intent)) {
-            impl_->workspaceSession->CancelPaneTabGesture();
+        } else if (const auto* spanPress =
+                       std::get_if<EditorPressBottomStripSpanGripIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->PressBottomStripSpanGrip(*spanPress));
+        } else if (const auto* spanMove =
+                       std::get_if<EditorMoveBottomStripSpanGripIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->MoveBottomStripSpanGrip(
+                *spanMove, *pending.workspaceGeometry.geometry));
+        } else if (const auto* spanRelease =
+                       std::get_if<EditorReleaseBottomStripSpanGripIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->ReleaseBottomStripSpanGrip(*spanRelease));
+        } else if (std::holds_alternative<EditorCancelWorkspaceGestureIntent>(intent)) {
+            impl_->workspaceSession->CancelWorkspaceGesture();
         } else if (const auto* deck = std::get_if<EditorSetContextDeckExpandedIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->SetContextDeckExpanded(
                 *deck, *pending.workspaceGeometry.geometry));
