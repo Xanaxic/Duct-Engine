@@ -445,7 +445,7 @@ TEST(EditorWorkspaceComposition, PressingAnInactivePaneTabDefersActivationUntilR
         auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
         ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
     }
-    dgui::test::QueueMousePosition(groupRect.x + 90.0F, groupRect.y + 12.0F);
+    dgui::test::QueueMousePosition(groupRect.x + 116.0F, groupRect.y + 12.0F);
     dgui::test::QueuePrimaryMouseButton(true);
     dgui::test::ImGuiWindowScope window("workspace pane activation", 1100.0F, 760.0F);
 
@@ -610,7 +610,7 @@ TEST(EditorWorkspaceComposition, UnavailablePaneTabStillBeginsTheSameGesture) {
         auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
         ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
     }
-    dgui::test::QueueMousePosition(groupRect.x + 90.0F, groupRect.y + 12.0F);
+    dgui::test::QueueMousePosition(groupRect.x + 116.0F, groupRect.y + 12.0F);
     dgui::test::QueuePrimaryMouseButton(true);
     dgui::test::ImGuiWindowScope window("workspace unavailable pane activation", 1100.0F, 760.0F);
 
@@ -790,7 +790,7 @@ TEST(EditorWorkspaceComposition, PressingAnyPaneTabBeginsAThresholdedGesture) {
         auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
         ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
     }
-    dgui::test::QueueMousePosition(groupRect.x + 112.0F, groupRect.y + 12.0F);
+    dgui::test::QueueMousePosition(groupRect.x + 138.0F, groupRect.y + 12.0F);
     dgui::test::QueuePrimaryMouseButton(true);
     dgui::test::ImGuiWindowScope window("workspace pane dock begin", 1100.0F, 760.0F);
 

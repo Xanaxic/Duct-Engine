@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace {
 
@@ -1568,6 +1569,88 @@ TEST(EditorWorkspaceSession, RejectsCrossCategoryTabInsertWithoutMutation) {
     EXPECT_TRUE(FindPaneGroup(session.AcceptedState().layout, console).IsValid());
     EXPECT_EQ(FindPaneGroup(session.AcceptedState().layout, asset),
               FindPaneGroup(session.AcceptedState().layout, console));
+}
+
+TEST(EditorWorkspaceSession, GroupDragPressBelowThresholdDoesNotMutateAcceptedState) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeMultiTabAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    ASSERT_TRUE(session
+                    .PressPaneGroupDrag({.sourcePaneGroup = fixture.sourceGroup,
+                                         .pointer = {.x = 20.0F, .y = 20.0F},
+                                         .dragThreshold = 6.0F,
+                                         .baseRevision = 0U})
+                    .IsOk());
+    EXPECT_TRUE(session.Feedback().IsPaneGroupDragGestureActive());
+    ASSERT_TRUE(session
+                    .MovePaneGroupDrag({.pointer = {.x = 22.0F, .y = 20.0F}, .acceptedRevision = 0U})
+                    .IsOk());
+    EXPECT_FALSE(session.Feedback().IsPaneGroupDragDragging());
+    ASSERT_TRUE(session.ReleasePaneGroupDrag({.baseRevision = 0U}).IsOk());
+    EXPECT_EQ(session.Revision(), 0U);
+    EXPECT_FALSE(session.Feedback().IsWorkspaceGestureActive());
+}
+
+TEST(EditorWorkspaceSession, GroupDragMergeKeepsSourceActivePane) {
+    auto registry = FreezeRegistry();
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto asset = PaneKey("scene.asset_browser");
+    const auto console = PaneKey("scene.console");
+    const auto sourceGroup =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {asset, console}, .activePane = console});
+    const auto output = PaneKey("scene.output_log");
+    const auto metrics = PaneKey("plugin.metrics");
+    const auto destinationGroup =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {output, metrics}, .activePane = output});
+    const auto split = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                          .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                          .first = sourceGroup,
+                                          .second = destinationGroup,
+                                          .ratio = 0.5F,
+                                      });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                         .first = viewport,
+                                         .second = split,
+                                         .ratio = 0.7F,
+                                     });
+    EditorWorkspaceAcceptedState accepted{
+        .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
+        .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = viewport},
+        .toolStation = {.placement = EditorWorkspaceDockedToolStationPlacement{}, .visible = false},
+    };
+    auto session = std::move(EditorWorkspaceSession::Create(std::move(accepted), registry)).Unwrap();
+    ASSERT_TRUE(session
+                    .PressPaneGroupDrag({.sourcePaneGroup = sourceGroup,
+                                         .pointer = {.x = 20.0F, .y = 20.0F},
+                                         .dragThreshold = 6.0F,
+                                         .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneGroupDrag({.pointer = {.x = 80.0F, .y = 20.0F},
+                                        .destinationIndex = 1U,
+                                        .destinationPaneGroup = destinationGroup,
+                                        .acceptedRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(session.Feedback().IsPaneGroupDragDragging());
+    ASSERT_TRUE(session.Feedback().PaneGroupDragGesture()->destinationPaneGroup.has_value());
+    ASSERT_TRUE(session.ReleasePaneGroupDrag({.baseRevision = 0U}).IsOk());
+    EXPECT_EQ(session.Revision(), 1U);
+    const auto dest = FindPaneGroup(session.AcceptedState().layout, console);
+    EXPECT_TRUE(dest.IsValid());
+    const auto* destNode = [&]() -> const EditorWorkspacePaneGroup* {
+        for (const auto& node : session.AcceptedState().layout.nodes.Nodes()) {
+            if (node.id != dest) {
+                continue;
+            }
+            return std::get_if<EditorWorkspacePaneGroup>(&node.content);
+        }
+        return nullptr;
+    }();
+    ASSERT_NE(destNode, nullptr);
+    EXPECT_EQ(destNode->activePane, console);
 }
 
 } // namespace

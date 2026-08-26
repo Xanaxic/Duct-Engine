@@ -30,7 +30,11 @@ struct DuctPaneTabDragVisual {
 struct DuctPaneTabDropVisual {
     dgui::DguiVec2 pointer{};
     std::optional<std::size_t> insertionIndex;
-    std::optional<DuctPaneTabDesc> incomingTab;
+    std::vector<DuctPaneTabDesc> incomingTabs{};
+};
+
+struct DuctPaneGroupDragVisual {
+    dgui::DguiVec2 pointer{};
 };
 
 struct DuctPaneTabStripDesc {
@@ -38,8 +42,11 @@ struct DuctPaneTabStripDesc {
     std::span<const DuctPaneTabDesc> tabs{};
     std::optional<DuctPaneTabDragVisual> drag{};
     std::optional<DuctPaneTabDropVisual> drop{};
+    std::optional<DuctPaneGroupDragVisual> groupDrag{};
     dgui::DguiInputState input{};
     bool interactionEnabled = true;
+    bool groupDragHandlePressed = false;
+    dgui::DguiId groupDragHandleId{};
     ui_runtime::UiLayoutScale scale;
 };
 
@@ -54,9 +61,11 @@ struct DuctPaneTabStripLayout {
     std::optional<dgui::DguiRect> unusedBackdropRect{};
     std::optional<dgui::DguiRect> sourcePlaceholderRect{};
     std::optional<dgui::DguiRect> ghostRect{};
+    std::vector<dgui::DguiRect> ghostRects{};
     std::optional<dgui::DguiRect> incomingRect{};
     std::optional<std::size_t> insertionIndex{};
     std::optional<dgui::DguiRect> insertionLineRect{};
+    std::optional<dgui::DguiRect> groupDragHandleRect{};
 };
 
 struct DuctPaneTabStripResult {
@@ -64,6 +73,9 @@ struct DuctPaneTabStripResult {
     std::optional<std::size_t> pressedTabIndex{};
     std::optional<std::size_t> heldTabIndex{};
     std::optional<std::size_t> releasedTabIndex{};
+    bool pressedGroupDragHandle = false;
+    bool heldGroupDragHandle = false;
+    bool releasedGroupDragHandle = false;
 };
 
 /// Draws the complete tab strip for one Pane group. The strip owns compact Pane-tab geometry,

@@ -123,4 +123,18 @@ struct EditorWorkspaceSameAxisTilePair {
                                                       EditorWorkspaceNodeId targetRoot)
     -> Result<void>;
 
+[[nodiscard]] auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
+                                                 EditorWorkspaceNodeId sourceGroup,
+                                                 EditorWorkspaceNodeId targetNode,
+                                                 EditorWorkspaceSplitAxis axis,
+                                                 EditorWorkspaceSplitPlacement placement,
+                                                 float firstChildRatio)
+    -> Result<EditorWorkspacePaneSplit>;
+
+[[nodiscard]] auto InsertEditorWorkspacePaneGroupIntoSameAxisRun(
+    EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
+    EditorWorkspaceNodeId leadingTile, EditorWorkspaceNodeId trailingTile,
+    EditorWorkspaceSameAxisRunSlot slot, EditorWorkspaceSplitAxis axis, float firstChildRatio,
+    float nestedChildRatio) -> Result<EditorWorkspacePaneSplit>;
+
 } // namespace duct::editor

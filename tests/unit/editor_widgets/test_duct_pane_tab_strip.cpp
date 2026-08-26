@@ -107,6 +107,8 @@ struct PaneTabStripFixture {
     return result;
 }
 
+constexpr duct::dgui::DguiId kGroupDragHandleId{.value = "pane-tab-group-drag"};
+
 constexpr auto MakeItems() {
     return std::array{
         duct::editor_widgets::DuctPaneTabDesc{
@@ -140,7 +142,7 @@ TEST(DuctPaneTabStrip, OwnsCompactGeometryAndVisibleSpacing) {
         runtime, fixture,
         {.availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
          .tabs = items,
-         .scale = duct::test::MakeUiLayoutScale()});
+         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& layout = result.Unwrap().layout;
@@ -148,6 +150,10 @@ TEST(DuctPaneTabStrip, OwnsCompactGeometryAndVisibleSpacing) {
     EXPECT_FLOAT_EQ(layout.stripRect.min.x, 20.0F);
     EXPECT_FLOAT_EQ(layout.stripRect.min.y, 40.0F);
     EXPECT_FLOAT_EQ(layout.stripRect.max.y, 59.0F);
+    ASSERT_TRUE(layout.groupDragHandleRect.has_value());
+    EXPECT_FLOAT_EQ(layout.groupDragHandleRect->min.x, 20.0F);
+    EXPECT_FLOAT_EQ(layout.groupDragHandleRect->max.x, 42.0F);
+    EXPECT_FLOAT_EQ(layout.tabs[0].rect.min.x, 46.0F);
     EXPECT_FLOAT_EQ(layout.tabs[1].rect.min.x - layout.tabs[0].rect.max.x, 4.0F);
     EXPECT_LT(layout.tabs.back().rect.max.x, layout.stripRect.max.x);
     ASSERT_TRUE(layout.unusedBackdropRect.has_value());
@@ -165,7 +171,7 @@ TEST(DuctPaneTabStrip, ReportsTheHeldItemBySourceIndex) {
     duct::editor_widgets::DuctPaneTabStripDesc desc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
     };
     auto initial = DrawPaneTabStrip(runtime, fixture, desc);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
@@ -204,7 +210,7 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
     const duct::editor_widgets::DuctPaneTabStripDesc baseDesc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
     };
     auto initial = DrawPaneTabStrip(runtime, fixture, baseDesc);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
@@ -222,7 +228,7 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
                                               .sourceIndex = 0U,
                                               .pointer = pointer,
                                           },
-                                      .scale = duct::test::MakeUiLayoutScale()});
+                                      .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
 
     ASSERT_TRUE(dragging.IsOk()) << dragging.GetError().Message();
     const auto& layout = dragging.Unwrap().layout;
@@ -247,7 +253,7 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
                                                  .sourceIndex = 0U,
                                                  .pointer = afterLast,
                                              },
-                                         .scale = duct::test::MakeUiLayoutScale()});
+                                         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(insertAtEnd.IsOk()) << insertAtEnd.GetError().Message();
     ASSERT_TRUE(insertAtEnd.Unwrap().layout.insertionIndex.has_value());
     EXPECT_EQ(*insertAtEnd.Unwrap().layout.insertionIndex, 2U);
@@ -262,7 +268,7 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
     const duct::editor_widgets::DuctPaneTabStripDesc baseDesc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
     };
     auto initial = DrawPaneTabStrip(runtime, fixture, baseDesc);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
@@ -279,7 +285,7 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
                                   .pointer = {.x = firstTab.min.x + 2.0F,
                                               .y = (firstTab.min.y + firstTab.max.y) * 0.5F},
                               },
-                          .scale = duct::test::MakeUiLayoutScale()});
+                          .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(firstUnchanged.IsOk()) << firstUnchanged.GetError().Message();
     ASSERT_TRUE(firstUnchanged.Unwrap().layout.insertionIndex.has_value());
     EXPECT_EQ(*firstUnchanged.Unwrap().layout.insertionIndex, 0U);
@@ -295,7 +301,7 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
                                   .pointer = {.x = lastTab.max.x - 2.0F,
                                               .y = (lastTab.min.y + lastTab.max.y) * 0.5F},
                               },
-                          .scale = duct::test::MakeUiLayoutScale()});
+                          .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(lastUnchanged.IsOk()) << lastUnchanged.GetError().Message();
     ASSERT_TRUE(lastUnchanged.Unwrap().layout.insertionIndex.has_value());
     EXPECT_EQ(*lastUnchanged.Unwrap().layout.insertionIndex, 2U);
@@ -310,7 +316,7 @@ TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
     const duct::editor_widgets::DuctPaneTabStripDesc baseDesc{
         .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
         .tabs = items,
-        .scale = duct::test::MakeUiLayoutScale(),
+        .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
     };
     auto initial = DrawPaneTabStrip(runtime, fixture, baseDesc);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
@@ -326,7 +332,7 @@ TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
                                   .pointer = {.x = firstTab.min.x + 2.0F,
                                               .y = (firstTab.min.y + firstTab.max.y) * 0.5F},
                               },
-                          .scale = duct::test::MakeUiLayoutScale()});
+                          .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(beforeFirst.IsOk()) << beforeFirst.GetError().Message();
     ASSERT_TRUE(beforeFirst.Unwrap().layout.insertionIndex.has_value());
     EXPECT_EQ(*beforeFirst.Unwrap().layout.insertionIndex, 0U);
@@ -342,7 +348,7 @@ TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
                                   .pointer = {.x = lastTab.max.x + 2.0F,
                                               .y = (lastTab.min.y + lastTab.max.y) * 0.5F},
                               },
-                          .scale = duct::test::MakeUiLayoutScale()});
+                          .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(afterLast.IsOk()) << afterLast.GetError().Message();
     ASSERT_TRUE(afterLast.Unwrap().layout.insertionIndex.has_value());
     EXPECT_EQ(*afterLast.Unwrap().layout.insertionIndex, 3U);
@@ -373,7 +379,7 @@ TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
     };
     auto idle = DrawPaneTabStrip(
         runtime, fixture,
-        {.availableRect = available, .tabs = destTabs, .scale = duct::test::MakeUiLayoutScale()});
+        {.availableRect = available, .tabs = destTabs, .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
     const auto idleDest = idle.Unwrap().layout.tabs.front().rect;
     const duct::dgui::DguiVec2 paneTargetPointer{
@@ -388,9 +394,9 @@ TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
                                          duct::editor_widgets::DuctPaneTabDropVisual{
                                              .pointer = paneTargetPointer,
                                              .insertionIndex = 0U,
-                                             .incomingTab = incoming,
+                                             .incomingTabs = {incoming},
                                          },
-                                     .scale = duct::test::MakeUiLayoutScale()});
+                                     .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(atFront.IsOk()) << atFront.GetError().Message();
     const auto& frontLayout = atFront.Unwrap().layout;
     ASSERT_TRUE(frontLayout.incomingRect.has_value());
@@ -409,9 +415,9 @@ TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
                                        duct::editor_widgets::DuctPaneTabDropVisual{
                                            .pointer = paneTargetPointer,
                                            .insertionIndex = 1U,
-                                           .incomingTab = incoming,
+                                           .incomingTabs = {incoming},
                                        },
-                                   .scale = duct::test::MakeUiLayoutScale()});
+                                   .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(atEnd.IsOk()) << atEnd.GetError().Message();
     const auto& endLayout = atEnd.Unwrap().layout;
     ASSERT_TRUE(endLayout.incomingRect.has_value());
@@ -432,7 +438,7 @@ TEST(DuctPaneTabStrip, LeavesDestinationTabsUnmovedWhenPointerIsOnTheStrip) {
     };
     auto idle = DrawPaneTabStrip(
         runtime, fixture,
-        {.availableRect = available, .tabs = items, .scale = duct::test::MakeUiLayoutScale()});
+        {.availableRect = available, .tabs = items, .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
     const auto idleFirst = idle.Unwrap().layout.tabs.front().rect;
     const duct::editor_widgets::DuctPaneTabDesc incoming{
@@ -451,9 +457,9 @@ TEST(DuctPaneTabStrip, LeavesDestinationTabsUnmovedWhenPointerIsOnTheStrip) {
                                   .pointer = {.x = idleFirst.min.x + 2.0F,
                                               .y = (idleFirst.min.y + idleFirst.max.y) * 0.5F},
                                   .insertionIndex = 0U,
-                                  .incomingTab = incoming,
+                                  .incomingTabs = {incoming},
                               },
-                          .scale = duct::test::MakeUiLayoutScale()});
+                          .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(onStrip.IsOk()) << onStrip.GetError().Message();
     const auto& layout = onStrip.Unwrap().layout;
     EXPECT_FALSE(layout.incomingRect.has_value());
@@ -473,7 +479,7 @@ TEST(DuctPaneTabStrip, RejectsAmbiguousSelectionAndControlIdentity) {
         runtime, fixture,
         {.availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
          .tabs = items,
-         .scale = duct::test::MakeUiLayoutScale()});
+         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(missingSelection.IsErr());
     EXPECT_EQ(missingSelection.GetError().Code(), duct::ErrorCode::InvalidData);
 
@@ -483,7 +489,74 @@ TEST(DuctPaneTabStrip, RejectsAmbiguousSelectionAndControlIdentity) {
         runtime, fixture,
         {.availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
          .tabs = items,
-         .scale = duct::test::MakeUiLayoutScale()});
+         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
     ASSERT_TRUE(duplicateIdentity.IsErr());
     EXPECT_EQ(duplicateIdentity.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DuctPaneTabStrip, OmitsGroupDragHandleForASingleTab) {
+    duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
+    PaneTabStripFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const std::array items{
+        duct::editor_widgets::DuctPaneTabDesc{
+            .id = {.value = "pane-tab-console"},
+            .label = "Console",
+            .icon = duct::ui_theme::EditorIconRole::EditorConsole,
+            .selected = true,
+        },
+    };
+    auto result = DrawPaneTabStrip(
+        runtime, fixture,
+        {.availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
+         .tabs = items,
+         .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale()});
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_FALSE(result.Unwrap().layout.groupDragHandleRect.has_value());
+    EXPECT_FLOAT_EQ(result.Unwrap().layout.tabs.front().rect.min.x, 20.0F);
+}
+
+TEST(DuctPaneTabStrip, ReportsGroupDragHandlePress) {
+    duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
+    PaneTabStripFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const auto items = MakeItems();
+    duct::editor_widgets::DuctPaneTabStripDesc desc{
+        .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
+        .tabs = items,
+        .groupDragHandleId = kGroupDragHandleId, .scale = duct::test::MakeUiLayoutScale(),
+    };
+    auto idle = DrawPaneTabStrip(runtime, fixture, desc);
+    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
+    ASSERT_TRUE(idle.Unwrap().layout.groupDragHandleRect.has_value());
+    const auto handle = *idle.Unwrap().layout.groupDragHandleRect;
+    duct::dgui::test::QueueMousePosition((handle.min.x + handle.max.x) * 0.5F,
+                                         (handle.min.y + handle.max.y) * 0.5F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    desc.input.primaryPointerDown = true;
+    desc.input.primaryPointerPressed = true;
+    auto pressed = DrawPaneTabStrip(runtime, fixture, desc);
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+    EXPECT_TRUE(pressed.Unwrap().pressedGroupDragHandle);
+    EXPECT_FALSE(pressed.Unwrap().pressedTabIndex.has_value());
+}
+
+TEST(DuctPaneTabStrip, GroupDragGhostLaysOutIconOnlyTabsInARow) {
+    duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
+    PaneTabStripFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const auto items = MakeItems();
+    auto result = DrawPaneTabStrip(
+        runtime, fixture,
+        {.availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
+         .tabs = items,
+         .groupDrag = duct::editor_widgets::DuctPaneGroupDragVisual{.pointer = {.x = 80.0F, .y = 70.0F}},
+         .groupDragHandleId = kGroupDragHandleId,
+         .scale = duct::test::MakeUiLayoutScale()});
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& layout = result.Unwrap().layout;
+    ASSERT_EQ(layout.ghostRects.size(), items.size());
+    EXPECT_FLOAT_EQ(layout.ghostRects[0].min.y, layout.ghostRects[1].min.y);
+    EXPECT_GT(layout.ghostRects[1].min.x, layout.ghostRects[0].max.x);
+    EXPECT_LT(layout.ghostRects.back().max.x - layout.ghostRects.front().min.x, 120.0F);
 }

@@ -1446,6 +1446,16 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         } else if (const auto* spanRelease =
                        std::get_if<EditorReleaseBottomStripSpanGripIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->ReleaseBottomStripSpanGrip(*spanRelease));
+        } else if (const auto* groupPress = std::get_if<EditorPressPaneGroupDragIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->PressPaneGroupDrag(*groupPress));
+        } else if (const auto* groupMove = std::get_if<EditorMovePaneGroupDragIntent>(&intent)) {
+            const EditorWorkspaceGeometry* geometry = pending.workspaceGeometry.geometry.has_value()
+                                                          ? &*pending.workspaceGeometry.geometry
+                                                          : nullptr;
+            DUCT_TRY(impl_->workspaceSession->MovePaneGroupDrag(*groupMove, geometry));
+        } else if (const auto* groupRelease =
+                       std::get_if<EditorReleasePaneGroupDragIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->ReleasePaneGroupDrag(*groupRelease));
         } else if (std::holds_alternative<EditorCancelWorkspaceGestureIntent>(intent)) {
             impl_->workspaceSession->CancelWorkspaceGesture();
         } else if (const auto* deck = std::get_if<EditorSetContextDeckExpandedIntent>(&intent)) {

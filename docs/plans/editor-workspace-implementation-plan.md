@@ -1,7 +1,7 @@
 # Editor Workspace 实施手册
 
 > 状态：**默认产品路径已切换；EW-R7 已完成 Reset、Pane Tab 拖动与重排、局部二/三分、跨组 Tab
-> 合并与精确插入，以及 Bottom Strip 四范围选择。下一项是 Tab Group Drag；Bottom Strip 收起/展开和
+> 合并与精确插入、Bottom Strip 四范围选择，以及 Tab Group Drag。下一项是 Bottom Strip 收起/展开；
 > 默认位置恢复仍待后续独立 Gate**。
 >
 > 最高裁决：
@@ -438,8 +438,8 @@ Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用
   区域与最终 splitter，不再使用单个近似 `previewRect`。
 - Bottom Strip Accepted state 已使用 `root + horizontal span`，并通过独立 Span Grip / Span Gesture 发布
   `[V]`、`[L + V]`、`[V + R]`、`[L + V + R]` 四个固定 Target；schema version `2` 保存该状态。
-- Reset、Tab drag/reorder、Local Split、Tab merge 和 Bottom Strip span 已进入提交历史。尚未开始的 R7
-  能力是 Tab Group Drag、Bottom Strip 收起/展开和默认位置恢复；不得把后三项写成当前已实现能力。
+- Reset、Tab drag/reorder、Local Split、Tab merge、Bottom Strip span 和 Tab Group Drag 已进入提交
+  历史。尚未开始的能力是 Bottom Strip 收起/展开和默认位置恢复；不得把后两项写成当前已实现能力。
 
 因此 R7 不是继续扩大现有单 Pane Dock，而是按下面顺序替换其交互合同。保留 BinarySplit、Registry、
 Workbench、Session 唯一 owner、Policy、Geometry 和 persistence 边界。

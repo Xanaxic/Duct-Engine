@@ -179,7 +179,8 @@ ResolveBottomStripSpanTargets(const EditorWorkspaceGeometry& geometry,
                                                   const FrozenEditorPaneRegistry& paneRegistry,
                                                   const EditorPaneStableKey& movingPane,
                                                   EditorWorkspaceNodeId targetGroup,
-                                                  SceneDockPlacement placement)
+                                                  SceneDockPlacement placement,
+                                                  bool moveEntireSourceGroup = false)
     -> Result<EditorWorkspaceEqualPaneSplit>;
 
 [[nodiscard]] auto ResolveWorkspaceDockPreviewGeometry(

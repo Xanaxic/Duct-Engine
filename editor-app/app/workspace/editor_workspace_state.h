@@ -155,6 +155,18 @@ class EditorWorkspaceNodeArena final {
                                                    EditorWorkspaceNodeId bottomStripRoot,
                                                    EditorWorkspaceNodeId targetRoot)
         -> Result<void>;
+    friend auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
+                                              EditorWorkspaceNodeId sourceGroup,
+                                              EditorWorkspaceNodeId targetNode,
+                                              EditorWorkspaceSplitAxis axis,
+                                              EditorWorkspaceSplitPlacement placement,
+                                              float firstChildRatio)
+        -> Result<EditorWorkspacePaneSplit>;
+    friend auto InsertEditorWorkspacePaneGroupIntoSameAxisRun(
+        EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
+        EditorWorkspaceNodeId leadingTile, EditorWorkspaceNodeId trailingTile,
+        EditorWorkspaceSameAxisRunSlot slot, EditorWorkspaceSplitAxis axis, float firstChildRatio,
+        float nestedChildRatio) -> Result<EditorWorkspacePaneSplit>;
 
     [[nodiscard]] auto ResolveNode(EditorWorkspaceNodeId id)
         -> Result<std::reference_wrapper<EditorWorkspaceNode>>;

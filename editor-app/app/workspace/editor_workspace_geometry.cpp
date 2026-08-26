@@ -1551,7 +1551,8 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
                                     const EditorWorkspaceGeometry& geometry,
                                     const FrozenEditorPaneRegistry& paneRegistry,
                                     const EditorPaneStableKey& movingPane,
-                                    EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement)
+                                    EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement,
+                                    bool moveEntireSourceGroup)
     -> Result<EditorWorkspaceEqualPaneSplit> {
     DUCT_TRY_ASSIGN(const auto axis, DockAxis(placement));
     DUCT_TRY_ASSIGN(const auto leafPlacement, DockLeafPlacement(placement));
@@ -1569,7 +1570,7 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
         return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
             "Equal pane split source must be a pane group");
     }
-    const bool sourceWillBeEmpty = sourceGroup->tabs.size() == 1U;
+    const bool sourceWillBeEmpty = moveEntireSourceGroup || sourceGroup->tabs.size() == 1U;
 
     DUCT_TRY_ASSIGN(auto pair, FindSameAxisTilePair(layout, targetGroup, axis));
     const bool insertsIntoExistingRun =
@@ -1583,9 +1584,20 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
         .leafTarget = targetGroup,
     };
 
-    const auto& movingContract = movingDescriptor.Unwrap().get().sizeContract;
-    const float movingMin = AxisMinimum(movingContract, axis);
-    const float movingCross = AxisCrossMinimum(movingContract, axis);
+    float movingMin = AxisMinimum(movingDescriptor.Unwrap().get().sizeContract, axis);
+    float movingCross = AxisCrossMinimum(movingDescriptor.Unwrap().get().sizeContract, axis);
+    if (moveEntireSourceGroup) {
+        for (const auto& pane : sourceGroup->tabs) {
+            auto descriptor = paneRegistry.Find(pane);
+            if (descriptor.IsErr()) {
+                return Result<EditorWorkspaceEqualPaneSplit>::Err(
+                    std::move(descriptor).TakeError());
+            }
+            movingMin = std::max(movingMin, AxisMinimum(descriptor.Unwrap().get().sizeContract, axis));
+            movingCross =
+                std::max(movingCross, AxisCrossMinimum(descriptor.Unwrap().get().sizeContract, axis));
+        }
+    }
 
     if (!insertsIntoExistingRun) {
         DUCT_TRY_ASSIGN(auto targetGeometry, ResolveNodeGeometry(geometry.tree.nodes, targetGroup));

@@ -167,9 +167,8 @@ Workspace Composer 只解析 Pane 产品数据，并把控件返回的稳定 Tab
 
 ## Tab Group Drag 入口
 
-Tab Group Drag 是一个位于同组第一个 Tab 之前的小型工具入口，用于移动整组 Tab。当前正式
-Workspace 尚未接入完整 Group Drag 状态机，因此不显示该入口；入口必须与阈值、Ghost、Dock Target、
-Preview、Session 事务和持久化同批接入，禁止只恢复一个没有布局行为的按钮。
+Tab Group Drag 是一个位于同组第一个 Tab 之前的小型工具入口，用于移动整组 Tab。入口与阈值、
+Ghost、Dock Target、Preview、Session 事务和持久化同一路径接入；单 Tab 组不显示该入口。
 
 ### 视觉合同
 
@@ -184,11 +183,14 @@ Preview、Session 事务和持久化同批接入，禁止只恢复一个没有�
   偏移补偿；
 - 原生 Tab 的 hover/selected 背景不得透过该入口，避免灰色闪烁或与批准状态叠加。
 
-### 当前交互边界
+### 交互合同
 
-- 入口未 materialize 时不得提交 hover、active、Dock intent、layout mutation 或 persistence 写入；
-- 正式接入后必须移动整个 PaneGroup，保留内部 Tab、active Tab 和顺序；具体阈值、目标与 Preview
-  遵守 Editor Workspace 产品交互合同。
+- 按下入口只建立独立的 Session-owned Group Drag 手势，与 Pane Tab、Bottom Strip Span 互斥；在
+  `6` logical px 统一阈值内放手不改布局；
+- 超过阈值后移动整个 PaneGroup，保留内部 Tab、active Tab 和顺序；Ghost 用同一套 Pane Tab 皮横排
+  只显示图标，当前激活项保持 selected；不得叠层、不得只画一张、也不得复制带标题的整条 Tab 条；
+- 丢到兼容组的中心或 Tab 条时插入整段源 Tab；丢到方向 Target 时整组 Split。自己这条 Tab 条上放手、
+  空白处放手或 Escape 都取消；本阶段不产生浮动窗口。
 
 ## Bottom Strip Span Grip
 

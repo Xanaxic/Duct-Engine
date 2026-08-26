@@ -1585,4 +1585,39 @@ TEST(EditorWorkspaceBottomStrip, RejectsAParentThatIsNotBottomAligned) {
     EXPECT_TRUE(RelocateEditorWorkspaceBottomStrip(layout, bottom, viewport).IsErr());
 }
 
+TEST(EditorWorkspacePaneGroupSplit, RelocatesTheIntactGroupBesideTheTarget) {
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto console = PaneKey("scene.console");
+    const auto output = PaneKey("scene.output");
+    const auto sourceGroup = AddNode(nodes, EditorWorkspacePaneGroup{
+                                                .tabs = {console, output},
+                                                .activePane = output,
+                                            });
+    const auto inspector = AddSinglePaneGroupNode(nodes, PaneKey("scene.inspector"));
+    const auto bottom = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                           .axis = EditorWorkspaceSplitAxis::TopBottom,
+                                           .first = viewport,
+                                           .second = sourceGroup,
+                                           .ratio = 0.7F,
+                                       });
+    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
+                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
+                                         .first = bottom,
+                                         .second = inspector,
+                                         .ratio = 0.7F,
+                                     });
+    EditorWorkspaceLayout layout{.primaryRoot = root, .nodes = std::move(nodes)};
+
+    auto result =
+        SplitEditorWorkspacePaneGroup(layout, sourceGroup, inspector,
+                                      EditorWorkspaceSplitAxis::LeftRight,
+                                      EditorWorkspaceSplitPlacement::Before, 0.5F);
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().paneGroup, sourceGroup);
+    const auto& group = PaneGroup(layout, sourceGroup);
+    EXPECT_EQ(group.tabs, (std::vector{console, output}));
+    EXPECT_EQ(group.activePane, output);
+}
+
 } // namespace

@@ -1171,4 +1171,199 @@ auto RelocateEditorWorkspaceBottomStrip(EditorWorkspaceLayout& layout,
     return Result<void>::Ok();
 }
 
+auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
+                                   EditorWorkspaceNodeId sourceGroup,
+                                   EditorWorkspaceNodeId targetNode,
+                                   EditorWorkspaceSplitAxis axis,
+                                   EditorWorkspaceSplitPlacement placement, float firstChildRatio)
+    -> Result<EditorWorkspacePaneSplit> {
+    if (!SplitAxisIsKnown(axis) || !SplitPlacementIsKnown(placement) ||
+        !std::isfinite(firstChildRatio) || firstChildRatio <= 0.0F || firstChildRatio >= 1.0F) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group split requires a valid axis, placement, and ratio");
+    }
+    if (sourceGroup == targetNode) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group split cannot target its own group");
+    }
+    auto sourceNode = layout.nodes.ResolveNode(sourceGroup);
+    if (sourceNode.IsErr()) {
+        return Result<EditorWorkspacePaneSplit>::Err(std::move(sourceNode).TakeError());
+    }
+    const auto* source =
+        std::get_if<EditorWorkspacePaneGroup>(&sourceNode.Unwrap().get().content);
+    if (source == nullptr || source->tabs.size() < 2U || !PaneGroupContainsActivePane(*source)) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group split source must be a group with two or more tabs");
+    }
+
+    const auto setAttachment = [&](const WorkspaceNodeAttachment& attachment,
+                                   EditorWorkspaceNodeId node) -> Result<void> {
+        switch (attachment.kind) {
+        case WorkspaceNodeAttachmentKind::PrimaryRoot:
+            layout.primaryRoot = node;
+            return Result<void>::Ok();
+        case WorkspaceNodeAttachmentKind::FloatingRoot:
+            layout.floatingRoots[attachment.floatingRootIndex].root = node;
+            return Result<void>::Ok();
+        case WorkspaceNodeAttachmentKind::FirstChild:
+        case WorkspaceNodeAttachmentKind::SecondChild: {
+            DUCT_TRY_ASSIGN(auto attachmentParent, layout.nodes.ResolveNode(attachment.parent));
+            auto* parentSplit =
+                std::get_if<EditorWorkspaceBinarySplit>(&attachmentParent.get().content);
+            if (parentSplit == nullptr) {
+                return InvalidLayoutOperation<void>(
+                    "Workspace node attachment parent must remain a binary split");
+            }
+            if (attachment.kind == WorkspaceNodeAttachmentKind::FirstChild) {
+                parentSplit->first = node;
+            } else {
+                parentSplit->second = node;
+            }
+            return Result<void>::Ok();
+        }
+        }
+        return InvalidLayoutOperation<void>("Workspace node attachment kind is invalid");
+    };
+    DUCT_TRY_ASSIGN(auto sourceAttachment, FindUniqueWorkspaceNodeAttachment(layout, sourceGroup));
+    if (sourceAttachment.kind == WorkspaceNodeAttachmentKind::PrimaryRoot ||
+        sourceAttachment.kind == WorkspaceNodeAttachmentKind::FloatingRoot) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group split cannot detach a workspace or floating root");
+    }
+    DUCT_TRY_ASSIGN(auto parentNode, layout.nodes.ResolveNode(sourceAttachment.parent));
+    auto* parent = std::get_if<EditorWorkspaceBinarySplit>(&parentNode.get().content);
+    if (parent == nullptr) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group detach parent must remain a binary split");
+    }
+    const EditorWorkspaceNodeId sibling =
+        sourceAttachment.kind == WorkspaceNodeAttachmentKind::FirstChild ? parent->second
+                                                                         : parent->first;
+    DUCT_TRY_ASSIGN(auto parentAttachment,
+                    FindUniqueWorkspaceNodeAttachment(layout, sourceAttachment.parent));
+    DUCT_TRY(setAttachment(parentAttachment, sibling));
+    DUCT_TRY_ASSIGN(auto targetAttachment, FindUniqueWorkspaceNodeAttachment(layout, targetNode));
+    const bool insertBefore = placement == EditorWorkspaceSplitPlacement::Before;
+    DUCT_TRY_ASSIGN(auto split, layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+                                    .axis = axis,
+                                    .first = insertBefore ? sourceGroup : targetNode,
+                                    .second = insertBefore ? targetNode : sourceGroup,
+                                    .ratio = firstChildRatio,
+                                }));
+    DUCT_TRY(setAttachment(targetAttachment, split));
+    return Result<EditorWorkspacePaneSplit>::Ok({.paneGroup = sourceGroup, .split = split});
+}
+
+auto InsertEditorWorkspacePaneGroupIntoSameAxisRun(
+    EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
+    EditorWorkspaceNodeId leadingTile, EditorWorkspaceNodeId trailingTile,
+    EditorWorkspaceSameAxisRunSlot slot, EditorWorkspaceSplitAxis axis, float firstChildRatio,
+    float nestedChildRatio) -> Result<EditorWorkspacePaneSplit> {
+    if (!SplitAxisIsKnown(axis) || !std::isfinite(firstChildRatio) || firstChildRatio <= 0.0F ||
+        firstChildRatio >= 1.0F || !std::isfinite(nestedChildRatio) || nestedChildRatio <= 0.0F ||
+        nestedChildRatio >= 1.0F) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group same-axis insertion requires a valid axis and ratios");
+    }
+    if (sourceGroup == leadingTile || sourceGroup == trailingTile) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group same-axis insertion requires both existing tiles to remain occupied");
+    }
+    auto sourceNode = layout.nodes.ResolveNode(sourceGroup);
+    if (sourceNode.IsErr()) {
+        return Result<EditorWorkspacePaneSplit>::Err(std::move(sourceNode).TakeError());
+    }
+    const auto* source =
+        std::get_if<EditorWorkspacePaneGroup>(&sourceNode.Unwrap().get().content);
+    if (source == nullptr || source->tabs.size() < 2U || !PaneGroupContainsActivePane(*source)) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group same-axis insertion source must be a group with two or more tabs");
+    }
+
+    DUCT_TRY_ASSIGN(auto pair, FindSameAxisTilePair(layout, leadingTile, axis));
+    if (!pair.has_value() || pair->leading != leadingTile || pair->trailing != trailingTile) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group same-axis insertion requires a matching aligned run");
+    }
+
+    const auto setAttachment = [&](const WorkspaceNodeAttachment& attachment,
+                                   EditorWorkspaceNodeId node) -> Result<void> {
+        switch (attachment.kind) {
+        case WorkspaceNodeAttachmentKind::PrimaryRoot:
+            layout.primaryRoot = node;
+            return Result<void>::Ok();
+        case WorkspaceNodeAttachmentKind::FloatingRoot:
+            layout.floatingRoots[attachment.floatingRootIndex].root = node;
+            return Result<void>::Ok();
+        case WorkspaceNodeAttachmentKind::FirstChild:
+        case WorkspaceNodeAttachmentKind::SecondChild: {
+            DUCT_TRY_ASSIGN(auto attachmentParent, layout.nodes.ResolveNode(attachment.parent));
+            auto* parentSplit =
+                std::get_if<EditorWorkspaceBinarySplit>(&attachmentParent.get().content);
+            if (parentSplit == nullptr) {
+                return InvalidLayoutOperation<void>(
+                    "Workspace node attachment parent must remain a binary split");
+            }
+            if (attachment.kind == WorkspaceNodeAttachmentKind::FirstChild) {
+                parentSplit->first = node;
+            } else {
+                parentSplit->second = node;
+            }
+            return Result<void>::Ok();
+        }
+        }
+        return InvalidLayoutOperation<void>("Workspace node attachment kind is invalid");
+    };
+    DUCT_TRY_ASSIGN(auto sourceAttachment, FindUniqueWorkspaceNodeAttachment(layout, sourceGroup));
+    if (sourceAttachment.kind == WorkspaceNodeAttachmentKind::PrimaryRoot ||
+        sourceAttachment.kind == WorkspaceNodeAttachmentKind::FloatingRoot) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group split cannot detach a workspace or floating root");
+    }
+    DUCT_TRY_ASSIGN(auto parentNode, layout.nodes.ResolveNode(sourceAttachment.parent));
+    auto* parentSplit = std::get_if<EditorWorkspaceBinarySplit>(&parentNode.get().content);
+    if (parentSplit == nullptr) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group detach parent must remain a binary split");
+    }
+    const EditorWorkspaceNodeId sibling =
+        sourceAttachment.kind == WorkspaceNodeAttachmentKind::FirstChild ? parentSplit->second
+                                                                         : parentSplit->first;
+    DUCT_TRY_ASSIGN(auto parentAttachment,
+                    FindUniqueWorkspaceNodeAttachment(layout, sourceAttachment.parent));
+    DUCT_TRY(setAttachment(parentAttachment, sibling));
+
+    std::array<EditorWorkspaceNodeId, 3> ordered{};
+    switch (slot) {
+    case EditorWorkspaceSameAxisRunSlot::Leading:
+        ordered = {sourceGroup, leadingTile, trailingTile};
+        break;
+    case EditorWorkspaceSameAxisRunSlot::Middle:
+        ordered = {leadingTile, sourceGroup, trailingTile};
+        break;
+    case EditorWorkspaceSameAxisRunSlot::Trailing:
+        ordered = {leadingTile, trailingTile, sourceGroup};
+        break;
+    }
+
+    DUCT_TRY_ASSIGN(auto nestedSplit, layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+                                          .axis = axis,
+                                          .first = ordered[1],
+                                          .second = ordered[2],
+                                          .ratio = nestedChildRatio,
+                                      }));
+    DUCT_TRY_ASSIGN(auto parent, layout.nodes.ResolveNode(pair->split));
+    auto* split = std::get_if<EditorWorkspaceBinarySplit>(&parent.get().content);
+    if (split == nullptr) {
+        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
+            "Pane group same-axis insertion parent must remain a binary split");
+    }
+    split->axis = axis;
+    split->first = ordered[0];
+    split->second = nestedSplit;
+    split->ratio = firstChildRatio;
+    return Result<EditorWorkspacePaneSplit>::Ok({.paneGroup = sourceGroup, .split = pair->split});
+}
+
 } // namespace duct::editor
