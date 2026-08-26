@@ -1,6 +1,8 @@
 # Editor Workspace 实施手册
 
-> 状态：**默认产品路径已切换；EW-R7 从提交 `0d194418` 的干净基线重新设计，交互实现尚未开始**。
+> 状态：**默认产品路径已切换；EW-R7 已完成 Reset、Pane Tab 拖动与重排、局部二/三分、跨组 Tab
+> 合并与精确插入，以及 Bottom Strip 四范围选择。下一项是 Tab Group Drag；Bottom Strip 收起/展开和
+> 默认位置恢复仍待后续独立 Gate**。
 >
 > 最高裁决：
 > [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)，
@@ -286,9 +288,9 @@ DguiDockRuntime 或 topology capture。
   Session。DPI rebuild 保留同一个 Session，只按新尺寸重求 Geometry。
 - 旧 Region、Pane/Workspace Runtime、旧 docking owner、旧 persistence、相关测试和 CMake 条目已删除；
   正式 `editor-app` 对 DGUI native Dock topology 零引用。
-- 默认 MSVC + Ninja 全量构建通过；Workspace / Pane / Product focused tests `251/251` 通过；include
-  boundary、ArchMap、工具测试、SVG hash 与旧符号边界均通过。用户人工交互 Gate 尚未完成，因此 R6
-  仍未创建 Cutover commit。
+- R6 Cutover 已进入提交历史，后续 EW-R7 的 Reset、Tab Gesture、Split、Merge 与 Bottom Strip span
+  都在这条唯一产品路径上继续实现和验证。自动测试数量以当前 `ctest` 输出为准，不在计划中保留会漂移的
+  固定计数；后续可见能力仍须按 EW-R7 各自的人工 Gate 单独验收。
 
 #### R6-A0 唯一入口与 owner
 
@@ -426,17 +428,18 @@ Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用
 
 #### 当前仓库事实
 
-- 基线：`codex/editor-ui-preview`，提交 `0d194418`；重设计开始前工作树已清理。
-- `DuctPaneTabStrip` 只返回 `heldTabIndex`，没有稳定 press/release、Ghost、占位或插入槽合同。
-- Composer 在 active Tab pointer press 当帧直接产生 `EditorBeginPaneDockIntent`；inactive Tab 同一手势只激活，
-  不能直接拖动。
-- Session 只有 Pane/Viewport/main-work-area/Workspace 四种 scope；Bottom Strip 的 `[V + R]` 无法表达。
-- Tab 合并固定使用目标 Group 末尾索引；底层 move/transfer/merge operation 已存在，但产品 intent 没有
-  精确 destination index。
-- PreparedProposal 和 feedback 只暴露移动 Pane 的单个 `previewRect`，无法表达三等分重排、全部 splitter
-  或 Tab 插入槽。
-- Reset confirmation 的 native popup 第一帧可能返回空 Window geometry，随后被严格 Structured Modal
-  合同拒绝并中断产品帧。
+- 当前已提交基线为 `codex/editor-ui-preview@7f34f7d9`；R7 从 `0d194418` 开始的重设计提交均保留在同一
+  产品路径上，没有新建第二套 Dock owner。
+- Pane Tab 交互已经由 Session-owned `Pressed / Dragging / Commit / Cancel` 手势负责；inactive Tab 可以在
+  同一手势中点击激活或越过阈值开始拖动。Composer 绘制 Ghost、插入占位和精确 destination index。
+- 同组重排、跨 PaneGroup 精确插入与中心合并已经使用同一 Candidate transaction；源组折叠、Tab 顺序和
+  active Pane 由 Normalize 与 Session 原子提交维护。
+- 局部方向 Split 已支持首次二等分、同轴第三项等分插入和 T 形只切命中叶子；Preview 输出所有受影响
+  区域与最终 splitter，不再使用单个近似 `previewRect`。
+- Bottom Strip Accepted state 已使用 `root + horizontal span`，并通过独立 Span Grip / Span Gesture 发布
+  `[V]`、`[L + V]`、`[V + R]`、`[L + V + R]` 四个固定 Target；schema version `2` 保存该状态。
+- Reset、Tab drag/reorder、Local Split、Tab merge 和 Bottom Strip span 已进入提交历史。尚未开始的 R7
+  能力是 Tab Group Drag、Bottom Strip 收起/展开和默认位置恢复；不得把后三项写成当前已实现能力。
 
 因此 R7 不是继续扩大现有单 Pane Dock，而是按下面顺序替换其交互合同。保留 BinarySplit、Registry、
 Workbench、Session 唯一 owner、Policy、Geometry 和 persistence 边界。

@@ -151,9 +151,7 @@ class DguiCanvas final {
                                                DguiColor upperRight, DguiColor lowerRight,
                                                DguiColor lowerLeft) -> Result<void>;
     [[nodiscard]] auto AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
-                               float thickness = 1.0F,
-                               DguiRectRoundedCorners roundedCorners = DguiRectRoundedCorners::All)
-        -> Result<void>;
+                               float thickness = 1.0F) -> Result<void>;
     [[nodiscard]] auto AddLine(DguiVec2 start, DguiVec2 end, DguiColor color,
                                float thickness = 1.0F) -> Result<void>;
     [[nodiscard]] auto AddCircleFilled(DguiVec2 center, float radius, DguiColor color,

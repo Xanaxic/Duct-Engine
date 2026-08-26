@@ -36,7 +36,6 @@ constexpr float kDockTargetRounding = 5.0F;
 constexpr float kDockTargetInnerInset = 7.0F;
 constexpr float kDockTargetDirectionBar = 5.0F;
 constexpr std::uint8_t kDockPreviewFillAlpha = 48;
-constexpr float kBottomStripSpanGripWidth = 22.0F;
 constexpr float kBottomStripSpanGripRounding = 3.0F;
 constexpr float kBottomStripSpanGripIconCanvas = 16.0F;
 
@@ -605,15 +604,15 @@ struct ResolvedPaneTab {
     DUCT_TRY_ASSIGN(const auto tabStyle,
                     editor_widgets::ResolveDuctPaneTabStyle(context.dguiContext));
     const float scale = context.desc.uiScale.Value();
-    const float width = kBottomStripSpanGripWidth * scale;
+    const auto& gripAnchor = *context.desc.geometry.scopes.bottomStripSpanGrip;
+    const float width = gripAnchor.width;
     const float height = tabStyle.tabHeight;
     if (width <= 0.0F || height <= 0.0F) {
         return CompositionError<void>("Bottom Strip span grip requires a positive Tab-row size");
     }
-    const auto& strip = *context.desc.geometry.scopes.bottomStrip;
     const dgui::DguiRect grip{
-        .min = {.x = strip.x + strip.width - width, .y = strip.y},
-        .max = {.x = strip.x + strip.width, .y = strip.y + height},
+        .min = {.x = gripAnchor.x, .y = gripAnchor.y},
+        .max = {.x = gripAnchor.x + width, .y = gripAnchor.y + height},
     };
     DUCT_TRY_ASSIGN(auto interaction,
                     context.canvas.HitTarget({

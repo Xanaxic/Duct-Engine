@@ -151,7 +151,6 @@ struct ProductUiState {
 struct PendingWorkspaceGeometry {
     std::optional<EditorWorkspaceGeometry> geometry{};
     std::uint64_t generation = 0;
-    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };
 
 struct PendingProductFrame {
@@ -1123,10 +1122,8 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                  .sizeTier = sizeTier});
         };
         auto geometry = solveGeometry(EditorWorkspaceSizeTier::UsableMinimum);
-        next.workspaceGeometry.sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
         if (geometry.IsErr()) {
             geometry = solveGeometry(EditorWorkspaceSizeTier::EmergencyMinimum);
-            next.workspaceGeometry.sizeTier = EditorWorkspaceSizeTier::EmergencyMinimum;
         }
         if (geometry.IsErr()) {
             return Result<void>::Err(std::move(geometry).TakeError());
@@ -1242,7 +1239,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                          .revision = impl_->workspaceSession->Revision(),
                                          .geometryGeneration = next.workspaceGeometry.generation,
                                          .frameDeltaSeconds = desc.frameDeltaSeconds,
-                                         .sizeTier = next.workspaceGeometry.sizeTier,
+                                         .sizeTier = workspaceGeometry.sizeTier,
                                          .uiScale = layoutScale,
                                          .interactionEnabled = productInteractionEnabled});
         if (workspace.IsErr()) {
@@ -1283,7 +1280,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                     .expanded = *expanded,
                     .baseRevision = impl_->workspaceSession->Revision(),
                     .geometryGeneration = next.workspaceGeometry.generation,
-                    .sizeTier = next.workspaceGeometry.sizeTier,
+                    .sizeTier = workspaceGeometry.sizeTier,
                 });
                 continue;
             }
@@ -1461,7 +1458,7 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         DUCT_TRY(impl_->workspaceSession->ResetWorkspace(
             {.baseRevision = impl_->workspaceSession->Revision(),
              .geometryGeneration = pending.workspaceGeometry.generation,
-             .sizeTier = pending.workspaceGeometry.sizeTier},
+             .sizeTier = pending.workspaceGeometry.geometry->sizeTier},
             *pending.workspaceGeometry.geometry, impl_->paneKeys,
             pending.productLayout.workspaceMetrics));
         impl_->resetConfirmationOpen = false;
@@ -1479,14 +1476,14 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                 {.pane = show->pane,
                  .baseRevision = impl_->workspaceSession->Revision(),
                  .geometryGeneration = pending.workspaceGeometry.generation,
-                 .sizeTier = pending.workspaceGeometry.sizeTier},
+                 .sizeTier = pending.workspaceGeometry.geometry->sizeTier},
                 *pending.workspaceGeometry.geometry, impl_->paneKeys));
         } else if (const auto* hide = std::get_if<EditorHideWorkspacePaneMenuIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->ClosePane(
                 {.pane = hide->pane,
                  .baseRevision = impl_->workspaceSession->Revision(),
                  .geometryGeneration = pending.workspaceGeometry.generation,
-                 .sizeTier = pending.workspaceGeometry.sizeTier},
+                 .sizeTier = pending.workspaceGeometry.geometry->sizeTier},
                 *pending.workspaceGeometry.geometry));
         } else if (std::holds_alternative<EditorResetWorkspaceMenuIntent>(intent)) {
             impl_->resetConfirmationOpen = true;

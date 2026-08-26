@@ -603,13 +603,12 @@ auto DguiCanvas::AddRectFilledMultiColor(DguiVec2 min, DguiVec2 max, DguiColor u
 }
 
 auto DguiCanvas::AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding,
-                         float thickness, DguiRectRoundedCorners roundedCorners) -> Result<void> {
+                         float thickness) -> Result<void> {
     auto active = ValidateActiveCanvas("DGUI canvas rectangle");
     if (active.IsErr()) {
         return active;
     }
-    DUCT_TRY_ASSIGN(auto flags, NativeRoundedCornerFlags(roundedCorners));
-    NativeDrawList(layer_)->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, flags,
+    NativeDrawList(layer_)->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0,
                                     thickness);
     return Result<void>::Ok();
 }

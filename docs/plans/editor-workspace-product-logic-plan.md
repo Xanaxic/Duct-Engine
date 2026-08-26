@@ -235,7 +235,8 @@ Pane 布局、再通过第二次拖动修正范围。Grip 操作的是唯一 Bot
 Pane、Tab Group 还是递归 Split，都只改变底栏横向范围，不改变内部 Tab 顺序、active Pane 或 Split
 结构。Pane Tab、Tab Group Drag 和内部 Split 入口均不能代替该 Grip。
 
-Grip Drag 开始后立即显示一组四个离散范围 Target，固定顺序为 `[V]`、`[L + V]`、`[V + R]`、
+pointer 按下 Grip 后立即建立独立 Span Gesture 并显示 active 反馈；原地持续按住 `250 ms`，或在此之前
+移动超过 `6` logical px，才显示一组四个离散范围 Target。固定顺序为 `[V]`、`[L + V]`、`[V + R]`、
 `[L + V + R]`。它们不是上、下、左、右方向，也不是四套硬编码布局模板；每个 Target 都绑定同一个
 Accepted clone 经 Policy、Geometry 完整验证得到的 Candidate。命中前只显示目标，不显示最终 Preview；
 命中后 Preview 必须让用户在放手前看清整个 Bottom Strip 的最终覆盖范围。当前范围仍作为可识别目标
@@ -613,11 +614,11 @@ Asset Browser
 
 - Dock Drag 同一时刻只显示一个产品范围的目标，不能把当前叶子、主工作区和整个 Workspace 三套
   目标同时铺在界面上。范围由鼠标当前所在的内容区或边缘命中带决定。
-- 底部四范围选择是本条的唯一例外，但它不从 Pane Tab 的鼠标位置推断。用户拖动 Bottom Strip 专用
-  Grip 后，立即进入独立 Span Drag，并在 Grip 附近显示同一组离散 Target：`[V]`、`[L + V]`、
-  `[V + R]`、`[L + V + R]`。目标组在本次 Drag 内保持稳定并限制在 Workspace 内，不能跟随指针
-  追逐；每个 Target 必须绑定一个已通过完整事务验证的 Candidate。它们不能依靠 release 后的位置
-  猜测，也不能要求第二次拖动修正。
+- 底部四范围选择是本条的唯一例外，但它不从 Pane Tab 的鼠标位置推断。用户按下 Bottom Strip 专用
+  Grip 后立即进入独立 Span Gesture；原地持续按住 `250 ms` 或移动超过 `6` logical px 后，才在 Grip
+  附近显示同一组离散 Target：`[V]`、`[L + V]`、`[V + R]`、`[L + V + R]`。目标组在本次 Gesture 内
+  保持稳定并限制在 Workspace 内，不能跟随指针追逐；每个 Target 必须绑定一个已通过完整事务验证的
+  Candidate。它们不能依靠 release 后的位置猜测，也不能要求第二次拖动修正。
 - 鼠标位于一个可接收停靠的普通 Pane 叶子内部、且未进入更外层边缘命中带时，只显示该叶子的局部
   目标：中心合并目标和上、下、左、右四个 Split 目标。
 - 普通 Pane 叶子的局部目标必须先通过类别兼容性判断：Utility 只向 Utility 显示局部目标，Panel 只向
@@ -649,8 +650,8 @@ Asset Browser
   命中 `50` ms 后成为激活范围。计时使用真实时间，不按帧数解释；同一激活范围内切换方向目标不再
   重复等待。
 - 上述 `50` ms 与范围滞回只属于 Pane / Group / Window 的局部、主工作区和 Workspace Scope 切换。
-  Bottom Strip Span Drag 由专用 Grip 显式进入，不使用范围走廊、稳定计时或 Scope 猜测；四个范围
-  Target 在超过拖动阈值后立即可见。
+  Bottom Strip Span Gesture 由专用 Grip 显式进入，不使用范围走廊、`50` ms 稳定计时或 Scope 猜测；
+  四个范围 Target 在原地持续按住 `250 ms` 或超过拖动阈值后立即可见。
 - 激活范围使用 `6` logical px 的边界滞回。指针在边界附近小幅往返时保持当前范围；只有离开当前
   范围的滞回区域并让新候选范围持续 `50` ms，才完成范围切换。滞回只稳定范围，不锁定方向目标。
 - Dock Target 的可见矩形固定为 `32 x 32` logical px，实际 hit rect 固定为同中心的
