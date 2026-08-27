@@ -108,6 +108,14 @@ struct EditorSetContextDeckExpandedIntent {
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };
 
+struct EditorSetBottomStripCollapsedIntent {
+    bool collapsed = false;
+    std::optional<EditorPaneStableKey> activatePane;
+    std::uint64_t baseRevision = 0;
+    std::uint64_t geometryGeneration = 0;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
 using EditorWorkspaceIntent =
     std::variant<EditorActivatePaneTabIntent, EditorClosePaneIntent, EditorShowPaneIntent,
                  EditorResetWorkspaceIntent, EditorResizeWorkspaceSplitIntent,
@@ -115,6 +123,7 @@ using EditorWorkspaceIntent =
                  EditorPressBottomStripSpanGripIntent, EditorMoveBottomStripSpanGripIntent,
                  EditorReleaseBottomStripSpanGripIntent, EditorPressPaneGroupDragIntent,
                  EditorMovePaneGroupDragIntent, EditorReleasePaneGroupDragIntent,
-                 EditorCancelWorkspaceGestureIntent, EditorSetContextDeckExpandedIntent>;
+                 EditorCancelWorkspaceGestureIntent, EditorSetContextDeckExpandedIntent,
+                 EditorSetBottomStripCollapsedIntent>;
 
 } // namespace duct::editor

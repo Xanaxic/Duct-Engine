@@ -240,6 +240,10 @@ auto EvaluateSceneDockPolicy(const EditorWorkspaceLayout& candidate,
         }
         if (*outerPlacement == SceneDockPlacement::Bottom &&
             movingCategory == EditorPaneCategory::Utility) {
+            if (anchors.bottomStrip.has_value() && anchors.bottomStrip->collapsed) {
+                return PolicyError(
+                    "Collapsed Bottom Strip does not accept Bottom Split or strip-wide Split");
+            }
             return Result<void>::Ok();
         }
         return PolicyError("Scene dock policy rejects this outer placement");
@@ -278,6 +282,11 @@ auto EvaluateSceneDockPolicy(const EditorWorkspaceLayout& candidate,
                     ResolveCategory(targetGroup->tabs, paneRegistry, requiredCapability));
     if (movingCategory != targetCategory) {
         return PolicyError("Scene dock pane target requires matching pane categories");
+    }
+    if (anchors.bottomStrip.has_value() && anchors.bottomStrip->collapsed &&
+        paneTarget->placement != SceneDockPlacement::Tab &&
+        ContainsNode(candidate, anchors.bottomStrip->root, paneTarget->paneGroup)) {
+        return PolicyError("Collapsed Bottom Strip only accepts Tab merge");
     }
     return Result<void>::Ok();
 }

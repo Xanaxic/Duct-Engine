@@ -46,6 +46,7 @@ struct DuctPaneTabStripDesc {
     dgui::DguiInputState input{};
     bool interactionEnabled = true;
     bool groupDragHandlePressed = false;
+    bool hideGroupDragHandle = false;
     dgui::DguiId groupDragHandleId{};
     ui_runtime::UiLayoutScale scale;
 };

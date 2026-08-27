@@ -1874,5 +1874,66 @@ TEST(EditorWorkspaceGeometry, RejectsEqualSplitWhenUsableMinimumsDoNotFit) {
     EXPECT_TRUE(plan.IsErr());
 }
 
+TEST(EditorWorkspaceGeometry, CollapsedBottomStripUsesTabRowHeightAndReservesControlGroup) {
+    const EditorPaneStableKey bottomPane{"test.geometry.collapsed.bottom"};
+    EditorPaneRegistry mutableRegistry;
+    RegisterGeometryPane(mutableRegistry, bottomPane,
+                         {.ideal = {.width = 640.0F, .height = 260.0F},
+                          .usableMinimum = {.width = 400.0F, .height = 160.0F},
+                          .emergencyMinimum = {.width = 280.0F, .height = 120.0F}});
+    auto frozen = mutableRegistry.Freeze();
+    ASSERT_TRUE(frozen.IsOk());
+    auto paneRegistry = std::move(frozen).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewport.IsOk());
+    auto bottom = layout.nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {bottomPane},
+        .activePane = bottomPane,
+    });
+    ASSERT_TRUE(bottom.IsOk());
+    auto root = layout.nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::TopBottom,
+        .first = viewport.Unwrap(),
+        .second = bottom.Unwrap(),
+        .ratio = 0.7F,
+    });
+    ASSERT_TRUE(root.IsOk());
+    layout.primaryRoot = root.Unwrap();
+    const SceneWorkspaceAnchors anchors{
+        .viewportLeaf = viewport.Unwrap(),
+        .mainWorkAreaRoot = viewport.Unwrap(),
+        .bottomStrip =
+            SceneWorkspaceBottomStrip{.root = bottom.Unwrap(),
+                                      .collapsed = true,
+                                      .rememberedHeight = 240.0F},
+    };
+
+    auto geometry = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = anchors,
+        .toolStation = kHiddenToolStation,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 700.0F},
+        .viewportSizeContract = {.ideal = {.width = 800.0F, .height = 500.0F},
+                                 .usableMinimum = {.width = 320.0F, .height = 240.0F},
+                                 .emergencyMinimum = {.width = 240.0F, .height = 160.0F}},
+        .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F,
+    });
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+    ASSERT_TRUE(geometry.Unwrap().scopes.bottomStrip.has_value());
+    EXPECT_FLOAT_EQ(geometry.Unwrap().scopes.bottomStrip->height, 19.0F);
+    EXPECT_TRUE(geometry.Unwrap().tree.splitters.empty());
+    ASSERT_TRUE(geometry.Unwrap().scopes.bottomStripCollapse.has_value());
+    ASSERT_TRUE(geometry.Unwrap().scopes.bottomStripSpanGrip.has_value());
+    EXPECT_FLOAT_EQ(geometry.Unwrap().scopes.bottomStripCollapse->width, 22.0F);
+    EXPECT_FLOAT_EQ(geometry.Unwrap().scopes.bottomStripSpanGrip->width, 22.0F);
+    EXPECT_FLOAT_EQ(geometry.Unwrap().scopes.bottomStripSpanGrip->x,
+                    geometry.Unwrap().scopes.bottomStripCollapse->x - 22.0F);
+}
+
 } // namespace
 } // namespace duct::editor

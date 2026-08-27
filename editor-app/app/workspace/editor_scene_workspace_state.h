@@ -39,6 +39,8 @@ inline constexpr std::array kEditorBottomStripSpans{
 struct SceneWorkspaceBottomStrip {
     EditorWorkspaceNodeId root;
     EditorBottomStripSpan span{};
+    bool collapsed = false;
+    float rememberedHeight = 0.0F;
 };
 
 struct SceneWorkspaceAnchors {

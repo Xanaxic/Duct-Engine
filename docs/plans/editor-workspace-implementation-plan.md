@@ -1,8 +1,8 @@
 # Editor Workspace 实施手册
 
 > 状态：**默认产品路径已切换；EW-R7 已完成 Reset、Pane Tab 拖动与重排、局部二/三分、跨组 Tab
-> 合并与精确插入、Bottom Strip 四范围选择，以及 Tab Group Drag。下一项是 Bottom Strip 收起/展开；
-> 默认位置恢复仍待后续独立 Gate**。
+> 合并与精确插入、Bottom Strip 四范围选择、Tab Group Drag，以及 Bottom Strip 收起/展开。
+> 下一项是默认位置恢复；随后才是 EW-R8/M4 浮动**。
 >
 > 最高裁决：
 > [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)，
@@ -587,8 +587,11 @@ typed operation；不增加第二套状态机，不实现 floating。
 
 **用户获得什么**：只有贴住 Workspace 底边的完整 Utility 子树可以整体收起；恢复后结构、顺序和高度不变。
 
-**实现范围**：实现 Session-owned collapsed state、remembered height、恢复条与合法 Tab 插入；不把折叠做成
-Pane 通用能力，不允许收起状态下创建 Split。
+**视觉合同**：收起入口与恢复条已写入
+`docs/reference/editor-ui/control-catalog.md`，并由用户批准。Chevron 走 SVG / `AddIcon`；恢复条是
+现有 Pane Tab 条收成一行，不发明第二套皮，不把左右 Split 熔成一条总 Tab 条。未经目录变更不得改外观。
+
+**实现范围**：Session 在 `bottomStrip` 上持有 collapsed 旗标与 remembered height；Geometry 收起时把唯一底栏压成 Tab 行高度，不改 Split 比例当真相。收起态冻结底栏分割条，只接受 Utility Tab 合并。恢复条复用 Pane Tab，不画内容。
 
 **自动 Gate**：四种 span、单 Pane/Tab/Split Bottom Strip、收起/展开、插入、持久化和非法目标缺席。
 

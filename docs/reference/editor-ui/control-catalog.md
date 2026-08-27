@@ -4,8 +4,9 @@
 
 当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
 Filter 入口、动作角色/操作后果与既有视觉族的映射、Scrollbar 既有区域视觉族，以及 Project Manager
-operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属，以及 Dock Target 的交互几何与
-状态归属裁定。其余控件类别仍未裁定，禁止从这些条目推导其他控件的视觉、区域映射或交互契约。
+operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属，Dock Target 的交互几何与状态归属，
+以及 Bottom Strip Span Grip、收起入口与恢复条。其余控件类别仍未裁定，禁止从这些条目推导其他控件的
+视觉、区域映射或交互契约。
 
 现有代码事实见[控件语义盘点报告](control-inventory.md)。
 
@@ -207,14 +208,13 @@ PaneGroup。无论 Bottom Strip 内部是一个 Tab Group、左右 Split 还是�
 - 命中矩形仍为 Tab 行最右侧 `22` logical px 宽的整段高度；rest 不画底板和描边，图标直接坐在 Tab
   条画布上。hover 才铺 `SurfaceRaisedHover`，按下或手势进行中才铺 `Accent`；这两态底板只在左上、
   右上使用 `3` logical px 圆角，左下、右下保持直角，底边与 Tab / 内容交界齐平；
-- Bottom Strip 收起/展开入口正式接入后，右上角形成一个容器级控制组：Span Grip 紧邻收起/展开入口
-  左侧，收起/展开入口固定最右。两个入口拥有独立图形、命中、状态和 typed intent，不把单击与长按
-  复用成同一按钮的两种产品动作；
+- 右上角容器级控制组：Span Grip 紧邻收起/展开入口左侧，收起/展开入口固定最右。两个入口拥有独立
+  图形、命中、状态和 typed intent，不把单击与长按复用成同一按钮的两种产品动作；
 - 图形使用 `EditorBottomStripSpan`：`16` logical px 画布上的开口朝上底边支架。禁止工作区外框、
   窗口、标题栏、加粗实心底边，也禁止复用 Tab Group Drag 的六点图标；
 - rest 和 hover 的图标使用 `TextSecondary`；按下或手势进行中图标改用 `TextPrimary`，不得把图标
   刷成 Accent；
-- 未来 Bottom Strip 收起后仍复用这一个容器入口。本批不据此发明第二个 collapsed Grip。
+- Bottom Strip 收起后仍复用这一个 Span Grip，不另做第二份收起态 Grip。
 
 ### 交互合同
 
@@ -229,6 +229,41 @@ PaneGroup。无论 Bottom Strip 内部是一个 Tab Group、左右 Split 还是�
   最终矩形，并保留底栏内部 Tab、active Tab、Split 树和比例；
 - 空白处放手、Escape 或 revision 变化都取消。release 不做邻近猜测；
 - Pane Tab、Tab Group Drag 和普通 Dock Gesture 均不得修改 Bottom Strip span。
+
+## Bottom Strip 收起入口与恢复条
+
+收起/展开是唯一 Bottom Strip 容器的位置能力，不是 Pane、PaneGroup 或任意 Split 叶子的通用能力。
+入口与 Span Grip 组成右上角控制组；收起后整棵底部子树让出高度，只留下一条紧凑恢复条。
+
+### 视觉合同
+
+- 收起/展开入口固定在完整 Bottom Strip 外框右上角最右侧，Span Grip 在它左侧。Bottom Strip 不存在
+  时两个入口都缺席；不因内部 Split 数量重复绘制；
+- 入口宽度为 `22` logical px；高度必须使用当前 Pane Tab 条的实际高度，顶边、底边与相邻 Tab 对齐，
+  不得写死独立高度或用经验像素做纵向补偿；
+- rest 不画底板和描边。hover 铺 `SurfaceRaisedHover`，按下铺 `SurfaceActive`（与命令菜单 pressed
+  同族）。不得使用 `Accent`：橙底留给 Span Grip / Group Drag 等持续手势入口，避免单击开合被读成
+  拖动手势。底板只在左上、右上使用 `3` logical px 圆角，左下、右下保持直角，底边与 Tab / 内容
+  交界齐平；
+- 图形使用身份 chevron，`16` logical px 画布居中：展开态为 `EditorChevronDown`，收起态为
+  `EditorChevronUp`。两枚图标与现有 Chevron 家族同规格（白描边、圆端），经 atlas 与 `AddIcon`
+  绘制；禁止 `AddLine` 自绘 V 形，禁止复用 Context Deck 的 filled collapse 图标，禁止复用 Span
+  Grip 或 Group Drag 图标；
+- rest 和 hover 的图标使用 `TextSecondary`；按下时图标改用 `TextPrimary`，不得把图标刷成 Accent；
+- 收起后 Bottom Strip 外框高度等于当前 Pane Tab 条高度，不画 Pane 内容，也不另做一条空白底边或
+  overlay。内部左右 Split 仍按列画各自现有 Pane Tab 条，不熔成一条总 Tab 条；
+- 恢复条继续使用已批准的 Pane Tab 皮：active、顺序、身份图标和标题都还在。容器级控制组仍贴住
+  外框右上角；Span Grip 图形不因收起更换。
+
+### 交互合同
+
+- 单击收起/展开入口只提交该容器的开合，不建立 Drag 手势，也不与 Span Grip 的按住/拖动共用命中；
+- 收起把整棵 `bottomStrip.root` 子树作为整体折叠，释放高度给上方相邻区域；这不是关闭 Pane，不改
+  Tab 顺序、active 或 Split 结构；
+- 点恢复条上的某个 Tab：展开并激活该 Tab。点朝上 chevron，或点恢复条上不属于 Tab / 控制组的空白：
+  展开并保持收起前的 active。展开不使用 overlay，按记忆高度恢复完整结构；
+- 收起状态下仍接收合法 Utility Tab 合并；不提供局部 Split、整棵底部子树 Split 或无法兑现的展开
+  区域 Split Preview。Preview 只画恢复条中的 Tab 插入槽或目标 Group 高亮。
 
 ## Dock Target、范围反馈与 Dock Preview
 

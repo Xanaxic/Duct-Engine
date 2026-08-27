@@ -65,7 +65,9 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto MovePaneTab(const EditorMovePaneTabIntent& intent,
                                    const EditorWorkspaceGeometry* geometry = nullptr)
         -> Result<void>;
-    [[nodiscard]] auto ReleasePaneTab(const EditorReleasePaneTabIntent& intent) -> Result<void>;
+    [[nodiscard]] auto ReleasePaneTab(const EditorReleasePaneTabIntent& intent,
+                                      const EditorWorkspaceGeometry* geometry = nullptr)
+        -> Result<void>;
     [[nodiscard]] auto PressBottomStripSpanGrip(const EditorPressBottomStripSpanGripIntent& intent)
         -> Result<void>;
     [[nodiscard]] auto MoveBottomStripSpanGrip(const EditorMoveBottomStripSpanGripIntent& intent,
@@ -84,6 +86,9 @@ class EditorWorkspaceSession final {
     void CancelWorkspaceGesture() noexcept;
     [[nodiscard]] auto SetContextDeckExpanded(const EditorSetContextDeckExpandedIntent& intent,
                                               const EditorWorkspaceGeometry& geometry)
+        -> Result<void>;
+    [[nodiscard]] auto SetBottomStripCollapsed(const EditorSetBottomStripCollapsedIntent& intent,
+                                               const EditorWorkspaceGeometry& geometry)
         -> Result<void>;
 
     [[nodiscard]] auto CreatePersistenceSnapshot() const -> EditorWorkspacePersistenceSnapshot;

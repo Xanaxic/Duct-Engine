@@ -46,6 +46,7 @@
 #include "engine/ui/editor_surfaces/editor_status_bar_surface.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_structured_modal.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
@@ -1109,6 +1110,9 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             next.contextIntents = std::move(context.intents);
         }
         const auto& accepted = impl_->workspaceSession->AcceptedState();
+        DUCT_TRY_ASSIGN(auto tabStyle,
+                        editor_widgets::ResolveDuctPaneTabStyle(desc.dguiFrame->Context()));
+        const float paneTabHeight = tabStyle.tabHeight;
         auto solveGeometry = [&](EditorWorkspaceSizeTier sizeTier) {
             return SolveWorkspaceGeometry(
                 {.layout = accepted.layout,
@@ -1119,7 +1123,8 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                  .viewportSizeContract = layout.viewportSizeContract,
                  .splitterThickness = layout.workspaceMetrics.splitterThickness,
                  .uiScale = layoutScale,
-                 .sizeTier = sizeTier});
+                 .sizeTier = sizeTier,
+                 .paneTabHeight = paneTabHeight});
         };
         auto geometry = solveGeometry(EditorWorkspaceSizeTier::UsableMinimum);
         if (geometry.IsErr()) {
@@ -1435,7 +1440,10 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                                                           : nullptr;
             DUCT_TRY(impl_->workspaceSession->MovePaneTab(*move, geometry));
         } else if (const auto* release = std::get_if<EditorReleasePaneTabIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->ReleasePaneTab(*release));
+            const EditorWorkspaceGeometry* geometry = pending.workspaceGeometry.geometry.has_value()
+                                                          ? &*pending.workspaceGeometry.geometry
+                                                          : nullptr;
+            DUCT_TRY(impl_->workspaceSession->ReleasePaneTab(*release, geometry));
         } else if (const auto* spanPress =
                        std::get_if<EditorPressBottomStripSpanGripIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->PressBottomStripSpanGrip(*spanPress));
@@ -1461,6 +1469,10 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         } else if (const auto* deck = std::get_if<EditorSetContextDeckExpandedIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->SetContextDeckExpanded(
                 *deck, *pending.workspaceGeometry.geometry));
+        } else if (const auto* collapse =
+                       std::get_if<EditorSetBottomStripCollapsedIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->SetBottomStripCollapsed(
+                *collapse, *pending.workspaceGeometry.geometry));
         }
     }
 

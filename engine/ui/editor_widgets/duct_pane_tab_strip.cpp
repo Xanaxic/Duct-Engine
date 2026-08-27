@@ -317,10 +317,10 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
     }
 
     DUCT_TRY_ASSIGN(const auto style, ResolveDuctPaneTabStyle(context));
-    if (desc.availableRect.Height() <= style.tabHeight) {
+    if (desc.availableRect.Height() < style.tabHeight) {
         return Result<DuctPaneTabStripResult>::Err(
             ErrorCode::InvalidData,
-            "DuctPaneTabStrip requires room below the strip for Pane content",
+            "DuctPaneTabStrip requires a strip at least as tall as one Pane Tab",
             ErrorSubsystem::Editor);
     }
 
@@ -332,7 +332,7 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
     const float fixedContentWidth =
         style.horizontalPadding * 2.0F + style.iconSize + style.iconLabelGap;
     const float minimumTabWidth = std::ceil(fixedContentWidth + ellipsisSize.x);
-    const bool showGroupDragHandle = desc.tabs.size() >= 2U;
+    const bool showGroupDragHandle = desc.tabs.size() >= 2U && !desc.hideGroupDragHandle;
     if (showGroupDragHandle && !desc.groupDragHandleId.IsValid()) {
         return Result<DuctPaneTabStripResult>::Err(
             ErrorCode::InvalidData, "DuctPaneTabStrip group drag handle requires a stable id",

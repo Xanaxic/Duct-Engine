@@ -48,6 +48,7 @@ struct EditorWorkspaceScopeGeometry {
     std::optional<EditorWorkspaceLogicalRect> toolStation;
     std::optional<EditorWorkspaceLogicalRect> bottomStrip;
     std::optional<EditorWorkspaceLogicalRect> bottomStripSpanGrip;
+    std::optional<EditorWorkspaceLogicalRect> bottomStripCollapse;
 };
 
 struct EditorWorkspaceScopeSizeContracts {
@@ -77,6 +78,7 @@ struct EditorWorkspaceGeometryRequest {
     float splitterThickness = 0.0F;
     ui_runtime::UiLayoutScale uiScale;
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+    float paneTabHeight = 0.0F;
 };
 
 struct EditorWorkspaceGeometry {

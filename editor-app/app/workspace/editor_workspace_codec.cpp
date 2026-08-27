@@ -28,7 +28,8 @@ namespace duct::editor {
 namespace {
 
 constexpr std::string_view kSchema = "duct.editor.workspace.layout";
-constexpr std::uint32_t kSchemaVersion = 2U;
+constexpr std::uint32_t kSchemaVersion = 3U;
+constexpr std::uint32_t kMinimumReadableSchemaVersion = 2U;
 constexpr std::size_t kMaximumJsonDepth = 128U;
 constexpr std::size_t kMaximumJsonValues = 65'536U;
 constexpr std::uintmax_t kMaximumFileBytes = 16U * 1024U * 1024U;
@@ -832,6 +833,8 @@ struct DecodedGraph {
                                          EditorBottomStripRightBoundary::Viewport
                                      ? "viewport"
                                      : "workspace")},
+            {"collapsed", JsonBool(state.anchors.bottomStrip->collapsed)},
+            {"rememberedHeight", JsonNumber(state.anchors.bottomStrip->rememberedHeight)},
         });
     }
 
@@ -929,7 +932,7 @@ struct DecodedGraph {
     }));
 }
 
-[[nodiscard]] auto DecodeAcceptedState(const JsonValue& value)
+[[nodiscard]] auto DecodeAcceptedState(const JsonValue& value, std::uint32_t schemaVersion)
     -> Result<EditorWorkspaceAcceptedState> {
     DUCT_TRY_ASSIGN(auto stateObjectRef, Object(value, "state"));
     const auto& stateObject = stateObjectRef.get();
@@ -968,13 +971,27 @@ struct DecodedGraph {
     if (!std::holds_alternative<std::nullptr_t>(bottomField.get().data)) {
         DUCT_TRY_ASSIGN(auto bottomObjectRef, Object(bottomField.get(), "bottomStrip"));
         const auto& bottomObject = bottomObjectRef.get();
-        DUCT_TRY(RequireFields(bottomObject, {"root", "left", "right"}));
+        if (schemaVersion >= 3U) {
+            DUCT_TRY(RequireFields(bottomObject,
+                                   {"root", "left", "right", "collapsed", "rememberedHeight"}));
+        } else {
+            DUCT_TRY(RequireFields(bottomObject, {"root", "left", "right"}));
+        }
         DUCT_TRY_ASSIGN(auto rootField, Field(bottomObject, "root"));
         DUCT_TRY_ASSIGN(auto leftField, Field(bottomObject, "left"));
         DUCT_TRY_ASSIGN(auto rightField, Field(bottomObject, "right"));
         DUCT_TRY_ASSIGN(auto bottomRoot, GraphNode(graph, rootField.get(), "bottomStrip.root"));
         DUCT_TRY_ASSIGN(auto left, String(leftField.get(), "bottomStrip.left"));
         DUCT_TRY_ASSIGN(auto right, String(rightField.get(), "bottomStrip.right"));
+        bool collapsed = false;
+        float rememberedHeight = 0.0F;
+        if (schemaVersion >= 3U) {
+            DUCT_TRY_ASSIGN(auto collapsedField, Field(bottomObject, "collapsed"));
+            DUCT_TRY_ASSIGN(auto rememberedField, Field(bottomObject, "rememberedHeight"));
+            DUCT_TRY_ASSIGN(collapsed, Boolean(collapsedField.get(), "bottomStrip.collapsed"));
+            DUCT_TRY_ASSIGN(rememberedHeight,
+                            FloatValue(rememberedField.get(), "bottomStrip.rememberedHeight"));
+        }
         if (left != "workspace" && left != "viewport") {
             return CodecError<EditorWorkspaceAcceptedState>(
                 "Editor Workspace bottom strip left boundary is unsupported");
@@ -982,6 +999,14 @@ struct DecodedGraph {
         if (right != "viewport" && right != "workspace") {
             return CodecError<EditorWorkspaceAcceptedState>(
                 "Editor Workspace bottom strip right boundary is unsupported");
+        }
+        if (!std::isfinite(rememberedHeight) || rememberedHeight < 0.0F) {
+            return CodecError<EditorWorkspaceAcceptedState>(
+                "Editor Workspace bottom strip remembered height must be finite and non-negative");
+        }
+        if (collapsed && rememberedHeight <= 0.0F) {
+            return CodecError<EditorWorkspaceAcceptedState>(
+                "Editor Workspace collapsed bottom strip requires a positive remembered height");
         }
         bottomStrip = SceneWorkspaceBottomStrip{
             .root = bottomRoot,
@@ -992,6 +1017,8 @@ struct DecodedGraph {
                     .right = right == "viewport" ? EditorBottomStripRightBoundary::Viewport
                                                  : EditorBottomStripRightBoundary::Workspace,
                 },
+            .collapsed = collapsed,
+            .rememberedHeight = rememberedHeight,
         };
     }
 
@@ -1179,12 +1206,12 @@ auto DecodeEditorWorkspace(std::string_view json, const EditorWorkspaceCodecCont
     }
     DUCT_TRY_ASSIGN(auto versionField, Field(rootObject, "version"));
     DUCT_TRY_ASSIGN(auto version, IntegerValue<std::uint32_t>(versionField.get(), "version"));
-    if (version != kSchemaVersion) {
+    if (version < kMinimumReadableSchemaVersion || version > kSchemaVersion) {
         return CodecError<EditorWorkspaceAcceptedState>(
             "Editor Workspace schema version is unsupported", ErrorCode::SchemaVersionMismatch);
     }
     DUCT_TRY_ASSIGN(auto stateField, Field(rootObject, "state"));
-    DUCT_TRY_ASSIGN(auto state, DecodeAcceptedState(stateField.get()));
+    DUCT_TRY_ASSIGN(auto state, DecodeAcceptedState(stateField.get(), version));
     DUCT_TRY(ValidateEditorWorkspaceAcceptedState(state, context.paneRegistry));
     DUCT_TRY_ASSIGN(auto geometry, SolveWorkspaceGeometry({
                                        .layout = state.layout,
@@ -1197,7 +1224,15 @@ auto DecodeEditorWorkspace(std::string_view json, const EditorWorkspaceCodecCont
                                        .uiScale = context.uiScale,
                                        .sizeTier = context.sizeTier,
                                    }));
-    (void)geometry;
+    if (state.anchors.bottomStrip.has_value() &&
+        state.anchors.bottomStrip->rememberedHeight <= 0.0F &&
+        geometry.scopes.bottomStrip.has_value()) {
+        const float scale = context.uiScale.Value();
+        const float remembered = geometry.scopes.bottomStrip->height / scale;
+        if (std::isfinite(remembered) && remembered > 0.0F) {
+            state.anchors.bottomStrip->rememberedHeight = remembered;
+        }
+    }
     return Result<EditorWorkspaceAcceptedState>::Ok(std::move(state));
 }
 

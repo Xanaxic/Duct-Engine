@@ -31,6 +31,55 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
+[[nodiscard]] auto PaneTabHeightFromGeometry(const EditorWorkspaceGeometry& geometry) noexcept
+    -> float {
+    if (geometry.scopes.bottomStripCollapse.has_value()) {
+        return geometry.scopes.bottomStripCollapse->height;
+    }
+    if (geometry.scopes.bottomStripSpanGrip.has_value()) {
+        return geometry.scopes.bottomStripSpanGrip->height;
+    }
+    return 0.0F;
+}
+
+[[nodiscard]] auto FindBottomStripAttachment(const EditorWorkspaceLayout& layout,
+                                             EditorWorkspaceNodeId stripRoot)
+    -> Result<EditorWorkspaceNodeId> {
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+        if (split != nullptr && split->axis == EditorWorkspaceSplitAxis::TopBottom &&
+            split->second == stripRoot) {
+            return Result<EditorWorkspaceNodeId>::Ok(node.id);
+        }
+    }
+    return SessionError<EditorWorkspaceNodeId>(
+        "Bottom Strip must be the trailing child of a TopBottom split");
+}
+
+[[nodiscard]] auto FindNodeGeometryRect(const EditorWorkspaceGeometry& geometry,
+                                        EditorWorkspaceNodeId nodeId)
+    -> Result<EditorWorkspaceLogicalRect> {
+    const auto found =
+        std::ranges::find(geometry.tree.nodes, nodeId, &EditorWorkspaceNodeGeometry::nodeId);
+    if (found == geometry.tree.nodes.end()) {
+        return SessionError<EditorWorkspaceLogicalRect>(
+            "Workspace geometry is missing a required node rectangle");
+    }
+    return Result<EditorWorkspaceLogicalRect>::Ok(found->rect);
+}
+
+[[nodiscard]] auto FindNodeContract(const EditorWorkspaceGeometry& geometry,
+                                    EditorWorkspaceNodeId nodeId)
+    -> Result<EditorWorkspaceSizeContract> {
+    const auto found = std::ranges::find(geometry.nodeSizeContracts, nodeId,
+                                         &EditorWorkspaceNodeSizeContract::nodeId);
+    if (found == geometry.nodeSizeContracts.end()) {
+        return SessionError<EditorWorkspaceSizeContract>(
+            "Workspace geometry is missing a required node size contract");
+    }
+    return Result<EditorWorkspaceSizeContract>::Ok(found->contract);
+}
+
 [[nodiscard]] auto TreeContainsNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
                                     EditorWorkspaceNodeId target) -> Result<bool>;
 [[nodiscard]] auto SplitPlacement(SceneDockPlacement placement)
@@ -476,6 +525,14 @@ struct VisiblePaneLocation {
     std::optional<std::size_t> floatingRootIndex;
 };
 
+[[nodiscard]] auto FindVisiblePaneLocation(const EditorWorkspaceLayout& layout,
+                                           const EditorPaneStableKey& pane)
+    -> Result<VisiblePaneLocation>;
+[[nodiscard]] auto ValidateCommandGeometry(const EditorWorkspaceAcceptedState& candidate,
+                                           const FrozenEditorPaneRegistry& paneRegistry,
+                                           const EditorWorkspaceGeometry& geometry,
+                                           EditorWorkspaceSizeTier sizeTier) -> Result<void>;
+
 [[nodiscard]] auto TreeContainsNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
                                     EditorWorkspaceNodeId target) -> Result<bool> {
     std::unordered_set<std::uint32_t> visited;
@@ -499,6 +556,86 @@ struct VisiblePaneLocation {
         }
     }
     return Result<bool>::Ok(false);
+}
+
+[[nodiscard]] auto ApplyBottomStripCollapsed(EditorWorkspaceAcceptedState candidate,
+                                             const FrozenEditorPaneRegistry& paneRegistry,
+                                             const EditorWorkspaceGeometry& geometry,
+                                             bool collapsed,
+                                             const std::optional<EditorPaneStableKey>& activatePane,
+                                             EditorWorkspaceSizeTier sizeTier)
+    -> Result<EditorWorkspaceAcceptedState> {
+    if (!candidate.anchors.bottomStrip.has_value()) {
+        return SessionError<EditorWorkspaceAcceptedState>(
+            "Bottom Strip collapse requires a visible Bottom Strip");
+    }
+    auto& strip = *candidate.anchors.bottomStrip;
+    const float scale = geometry.uiScale.Value();
+    if (collapsed && !strip.collapsed) {
+        if (!geometry.scopes.bottomStrip.has_value()) {
+            return SessionError<EditorWorkspaceAcceptedState>(
+                "Bottom Strip collapse requires solved Bottom Strip geometry");
+        }
+        const float remembered = geometry.scopes.bottomStrip->height / scale;
+        if (!std::isfinite(remembered) || remembered <= 0.0F) {
+            return SessionError<EditorWorkspaceAcceptedState>(
+                "Bottom Strip collapse requires a positive remembered height");
+        }
+        strip.rememberedHeight = remembered;
+        strip.collapsed = true;
+    } else if (!collapsed && strip.collapsed) {
+        if (!std::isfinite(strip.rememberedHeight) || strip.rememberedHeight <= 0.0F) {
+            return SessionError<EditorWorkspaceAcceptedState>(
+                "Bottom Strip expand requires a positive remembered height");
+        }
+        DUCT_TRY_ASSIGN(const auto parentId,
+                        FindBottomStripAttachment(candidate.layout, strip.root));
+        DUCT_TRY_ASSIGN(const auto parentRect, FindNodeGeometryRect(geometry, parentId));
+        const auto* parentNode = FindNode(candidate.layout, parentId);
+        const auto* split =
+            parentNode == nullptr ? nullptr
+                                  : std::get_if<EditorWorkspaceBinarySplit>(&parentNode->content);
+        if (split == nullptr || split->second != strip.root) {
+            return SessionError<EditorWorkspaceAcceptedState>(
+                "Bottom Strip expand requires a bottom-aligned TopBottom parent");
+        }
+        DUCT_TRY_ASSIGN(auto siblingContract, FindNodeContract(geometry, split->first));
+        const auto& siblingMinimum = sizeTier == EditorWorkspaceSizeTier::UsableMinimum
+                                         ? siblingContract.usableMinimum
+                                         : siblingContract.emergencyMinimum;
+        const float available = parentRect.height - geometry.splitterThickness;
+        float tabHeight = PaneTabHeightFromGeometry(geometry);
+        if (tabHeight <= 0.0F) {
+            tabHeight = 19.0F * scale;
+        }
+        const float maximumStrip = available - siblingMinimum.height;
+        const float desired = strip.rememberedHeight * scale;
+        const float allocated = std::clamp(desired, tabHeight, maximumStrip);
+        if (!std::isfinite(available) || available <= 0.0F || allocated <= 0.0F ||
+            allocated >= available) {
+            return SessionError<EditorWorkspaceAcceptedState>(
+                "Bottom Strip expand cannot keep the Viewport usable");
+        }
+        const float ratio = (available - allocated) / available;
+        DUCT_TRY(SetEditorWorkspaceSplitRatio(candidate.layout, parentId, ratio));
+        strip.collapsed = false;
+    }
+
+    if (activatePane.has_value()) {
+        DUCT_TRY_ASSIGN(auto location, FindVisiblePaneLocation(candidate.layout, *activatePane));
+        DUCT_TRY_ASSIGN(const auto inStrip, TreeContainsNode(candidate.layout, strip.root,
+                                                             location.paneGroup));
+        if (!inStrip) {
+            return SessionError<EditorWorkspaceAcceptedState>(
+                "Bottom Strip expand can only activate a Pane in the Bottom Strip");
+        }
+        DUCT_TRY(ActivateEditorWorkspacePaneTab(candidate.layout, location.paneGroup,
+                                                *activatePane));
+    }
+
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
+    DUCT_TRY(ValidateCommandGeometry(candidate, paneRegistry, geometry, sizeTier));
+    return Result<EditorWorkspaceAcceptedState>::Ok(std::move(candidate));
 }
 
 [[nodiscard]] auto FindVisiblePaneLocation(const EditorWorkspaceLayout& layout,
@@ -826,6 +963,7 @@ void RemoveHiddenPane(EditorWorkspaceAcceptedState& candidate, std::size_t hidde
                         .splitterThickness = geometry.splitterThickness,
                         .uiScale = geometry.uiScale,
                         .sizeTier = sizeTier,
+                        .paneTabHeight = PaneTabHeightFromGeometry(geometry),
                     }));
     (void)candidateGeometry;
     return Result<void>::Ok();
@@ -886,7 +1024,11 @@ PrepareSplitShowCandidate(const EditorWorkspaceAcceptedState& accepted, std::siz
                     SplitEditorWorkspacePane(candidate.layout, pane, split.targetNode, split.axis,
                                              splitPlacement, split.firstChildRatio));
     if (establishesBottomStrip) {
-        candidate.anchors.bottomStrip = SceneWorkspaceBottomStrip{.root = applied.paneGroup};
+        DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
+        candidate.anchors.bottomStrip = SceneWorkspaceBottomStrip{
+            .root = applied.paneGroup,
+            .rememberedHeight = descriptor.get().sizeContract.ideal.height,
+        };
     }
     return FinalizeShowCandidate(std::move(candidate), paneRegistry, geometry, sizeTier);
 }
@@ -1071,8 +1213,10 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
                                             typedRecovery.axis, typedRecovery.placement,
                                             typedRecovery.firstChildRatio));
                         if (typedRecovery.restoresBottomStrip) {
-                            candidate.anchors.bottomStrip =
-                                SceneWorkspaceBottomStrip{.root = applied.paneGroup};
+                            candidate.anchors.bottomStrip = SceneWorkspaceBottomStrip{
+                                .root = applied.paneGroup,
+                                .rememberedHeight = descriptor.get().sizeContract.ideal.height,
+                            };
                         }
                     }
                     return FinalizeShowCandidate(std::move(candidate), *paneRegistry_, geometry,
@@ -1267,6 +1411,16 @@ auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent&
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
         return SessionError<void>("Workspace split resize requires an idle initialized Session");
     }
+    if (accepted_.anchors.bottomStrip.has_value() && accepted_.anchors.bottomStrip->collapsed) {
+        DUCT_TRY_ASSIGN(const auto inStrip,
+                        TreeContainsNode(accepted_.layout, accepted_.anchors.bottomStrip->root,
+                                         intent.splitNode));
+        DUCT_TRY_ASSIGN(const auto attachment,
+                        FindBottomStripAttachment(accepted_.layout, accepted_.anchors.bottomStrip->root));
+        if (inStrip || intent.splitNode == attachment) {
+            return SessionError<void>("Bottom Strip splitters are frozen while the strip is collapsed");
+        }
+    }
     DUCT_TRY_ASSIGN(auto ratio, ResolveWorkspaceSplitRatio({
                                     .layout = accepted_.layout,
                                     .geometry = geometry,
@@ -1288,8 +1442,19 @@ auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent&
                         .splitterThickness = geometry.splitterThickness,
                         .uiScale = geometry.uiScale,
                         .sizeTier = intent.sizeTier,
+                        .paneTabHeight = PaneTabHeightFromGeometry(geometry),
                     }));
-    (void)resizedGeometry;
+    if (candidate.anchors.bottomStrip.has_value() && !candidate.anchors.bottomStrip->collapsed) {
+        DUCT_TRY_ASSIGN(const auto attachment,
+                        FindBottomStripAttachment(candidate.layout, candidate.anchors.bottomStrip->root));
+        if (intent.splitNode == attachment && resizedGeometry.scopes.bottomStrip.has_value()) {
+            const float remembered =
+                resizedGeometry.scopes.bottomStrip->height / resizedGeometry.uiScale.Value();
+            if (std::isfinite(remembered) && remembered > 0.0F) {
+                candidate.anchors.bottomStrip->rememberedHeight = remembered;
+            }
+        }
+    }
     return AcceptCandidate(std::move(candidate));
 }
 
@@ -1545,8 +1710,8 @@ auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent,
     return Result<void>::Ok();
 }
 
-auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& intent)
-    -> Result<void> {
+auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& intent,
+                                            const EditorWorkspaceGeometry* geometry) -> Result<void> {
     auto* paneTabGesture = std::get_if<PaneTabGesture>(&gesture_);
     if (paneTabGesture == nullptr || intent.baseRevision != revision_ ||
         intent.baseRevision != paneTabGesture->baseRevision) {
@@ -1560,6 +1725,21 @@ auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& in
         CancelWorkspaceGesture();
         if (!intent.releasedOverSourceTab) {
             return Result<void>::Ok();
+        }
+        if (accepted_.anchors.bottomStrip.has_value() && accepted_.anchors.bottomStrip->collapsed) {
+            if (geometry == nullptr || paneRegistry_ == nullptr) {
+                return SessionError<void>(
+                    "Collapsed Bottom Strip Tab activation requires solved geometry");
+            }
+            DUCT_TRY_ASSIGN(const auto inStrip,
+                            TreeContainsNode(accepted_.layout, accepted_.anchors.bottomStrip->root,
+                                             feedback.sourcePaneGroup));
+            if (inStrip) {
+                DUCT_TRY_ASSIGN(auto candidate,
+                                ApplyBottomStripCollapsed(accepted_, *paneRegistry_, *geometry, false,
+                                                          feedback.pane, geometry->sizeTier));
+                return AcceptCandidate(std::move(candidate));
+            }
         }
         const auto* sourceNode = FindNode(accepted_.layout, feedback.sourcePaneGroup);
         const auto* sourceGroup = sourceNode == nullptr
@@ -1993,6 +2173,26 @@ auto EditorWorkspaceSession::ReleasePaneGroupDrag(const EditorReleasePaneGroupDr
 
 void EditorWorkspaceSession::CancelWorkspaceGesture() noexcept {
     gesture_ = std::monostate{};
+}
+
+auto EditorWorkspaceSession::SetBottomStripCollapsed(
+    const EditorSetBottomStripCollapsedIntent& intent, const EditorWorkspaceGeometry& geometry)
+    -> Result<void> {
+    if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
+        return SessionError<void>("Bottom Strip collapse is based on stale geometry");
+    }
+    if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
+        return SessionError<void>("Bottom Strip collapse requires an idle initialized Session");
+    }
+    if (accepted_.anchors.bottomStrip.has_value() &&
+        accepted_.anchors.bottomStrip->collapsed == intent.collapsed &&
+        !intent.activatePane.has_value()) {
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto candidate, ApplyBottomStripCollapsed(accepted_, *paneRegistry_, geometry,
+                                                              intent.collapsed, intent.activatePane,
+                                                              intent.sizeTier));
+    return AcceptCandidate(std::move(candidate));
 }
 
 auto EditorWorkspaceSession::SetContextDeckExpanded(

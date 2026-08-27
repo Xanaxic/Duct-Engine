@@ -358,6 +358,22 @@
       ]
     },
     {
+      "role": "EditorChevronUp",
+      "displayName": "Editor Chevron Up",
+      "class": "icon",
+      "source": "icons/20/icon-editor-chevron-up-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
       "role": "EditorMore",
       "displayName": "Editor More",
       "class": "icon",

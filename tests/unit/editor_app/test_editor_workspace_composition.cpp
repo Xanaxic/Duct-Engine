@@ -1103,5 +1103,37 @@ TEST(EditorWorkspaceComposition, EscapeCancelsPaneTabGestureWithoutPublishingMov
               nullptr);
 }
 
+TEST(EditorWorkspaceComposition, BottomStripCollapsePublishesClickIntent) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::DguiRuntime runtime;
+    auto registry = MakeRegistry();
+    auto state = MakeBottomStripAcceptedState();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(state.accepted), registry.registry))
+            .Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    ASSERT_TRUE(geometry.scopes.bottomStripCollapse.has_value());
+    {
+        dgui::test::ImGuiWindowScope window("bottom strip collapse", 1100.0F, 760.0F);
+        auto initial = DrawComposition(session, registry.registry, geometry, runtime, ui);
+        ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+    }
+    const auto controlCenter = RectCenter(*geometry.scopes.bottomStripCollapse);
+    dgui::test::QueueMousePosition(controlCenter.x, controlCenter.y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    dgui::test::ImGuiWindowScope window("bottom strip collapse", 1100.0F, 760.0F);
+
+    auto pressed = DrawComposition(session, registry.registry, geometry, runtime, ui);
+
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+    ASSERT_FALSE(pressed.Unwrap().intents.empty());
+    const auto* collapse = std::get_if<EditorSetBottomStripCollapsedIntent>(
+        &pressed.Unwrap().intents.front());
+    ASSERT_NE(collapse, nullptr);
+    EXPECT_TRUE(collapse->collapsed);
+    EXPECT_EQ(collapse->baseRevision, session.Revision());
+}
+
 } // namespace
 } // namespace duct::editor
