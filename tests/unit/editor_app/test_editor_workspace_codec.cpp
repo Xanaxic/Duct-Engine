@@ -148,6 +148,7 @@ class CodecPaneProvider final : public IEditorPaneProvider {
                 .emergencyMinimum = {.width = 240.0F, .height = 160.0F},
             },
         .splitterThickness = 4.0F,
+        .paneTabHeight = 19.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
     };
 }

@@ -114,6 +114,35 @@ auto ExpectRect(const EditorWorkspaceLogicalRect& actual,
     EXPECT_FLOAT_EQ(actual.height, expected.height);
 }
 
+TEST(EditorWorkspaceGeometry, RequiresExplicitPaneTabHeight) {
+    EditorPaneRegistry registry;
+    auto frozen = registry.Freeze();
+    ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
+    auto paneRegistry = std::move(frozen).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
+    layout.primaryRoot = viewport.Unwrap();
+
+    auto geometry = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = {.viewportLeaf = layout.primaryRoot, .mainWorkAreaRoot = layout.primaryRoot},
+        .toolStation = kHiddenToolStation,
+        .workspaceRect = {.width = 1000.0F, .height = 700.0F},
+        .viewportSizeContract = {.ideal = {.width = 640.0F, .height = 480.0F},
+                                 .usableMinimum = {.width = 320.0F, .height = 240.0F},
+                                 .emergencyMinimum = {.width = 240.0F, .height = 160.0F}},
+        .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
+    });
+
+    ASSERT_TRUE(geometry.IsErr());
+    EXPECT_EQ(geometry.GetError().Message(),
+              "Workspace geometry requires a positive Pane Tab height");
+}
+
 TEST(EditorWorkspaceGeometry, DockedToolStationReservesOnlyMainWorkAreaContent) {
     const EditorPaneStableKey utilityPane{"test.geometry.tool_station.utility"};
     auto paneRegistry = MakeGeometryPaneRegistry(
@@ -164,6 +193,7 @@ TEST(EditorWorkspaceGeometry, DockedToolStationReservesOnlyMainWorkAreaContent) 
                                  .emergencyMinimum = {.width = 280.0F, .height = 180.0F}},
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     ASSERT_TRUE(geometryResult.IsOk()) << geometryResult.GetError().Message();
@@ -190,6 +220,7 @@ TEST(EditorWorkspaceGeometry, DockedToolStationReservesOnlyMainWorkAreaContent) 
                                  .emergencyMinimum = {.width = 280.0F, .height = 180.0F}},
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
     ASSERT_TRUE(viewportOnlyResult.IsOk()) << viewportOnlyResult.GetError().Message();
     const auto& viewportOnly = viewportOnlyResult.Unwrap();
@@ -237,6 +268,9 @@ TEST(EditorWorkspaceGeometry, ScalesDockedToolRailColumnWithUiScale) {
         .viewportSizeContract = viewportSize,
         .splitterThickness = 6.0F,
         .uiScale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150),
+        .paneTabHeight =
+            19.0F *
+            duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150).Value(),
     });
     ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
     ASSERT_TRUE(collapsed.Unwrap().scopes.toolStation.has_value());
@@ -253,6 +287,9 @@ TEST(EditorWorkspaceGeometry, ScalesDockedToolRailColumnWithUiScale) {
         .viewportSizeContract = viewportSize,
         .splitterThickness = 6.0F,
         .uiScale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150),
+        .paneTabHeight =
+            19.0F *
+            duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150).Value(),
     });
     ASSERT_TRUE(expanded.IsOk()) << expanded.GetError().Message();
     ASSERT_TRUE(expanded.Unwrap().scopes.toolStation.has_value());
@@ -302,6 +339,9 @@ TEST(EditorWorkspaceGeometry, ScalesWorkspaceContractsCorridorsAndDockTargetsWit
         .viewportSizeContract = authoredContract,
         .splitterThickness = 6.0F,
         .uiScale = duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150),
+        .paneTabHeight =
+            19.0F *
+            duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150).Value(),
     });
 
     ASSERT_TRUE(geometryResult.IsOk()) << geometryResult.GetError().Message();
@@ -360,6 +400,7 @@ TEST(EditorWorkspaceGeometry, RejectsUnknownDockedToolStationSide) {
                                  .emergencyMinimum = {.width = 240.0F, .height = 160.0F}},
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     EXPECT_TRUE(geometry.IsErr());
@@ -645,6 +686,7 @@ TEST(EditorWorkspaceGeometry, ClampsSplitToUsableMinimum) {
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
         .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     ASSERT_TRUE(geometryResult.IsOk());
@@ -706,6 +748,7 @@ TEST(EditorWorkspaceGeometry, UsesEmergencyMinimumForConstrainedWorkspace) {
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
         .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
     auto emergencyResult = SolveWorkspaceGeometry({
         .layout = layout,
@@ -717,6 +760,7 @@ TEST(EditorWorkspaceGeometry, UsesEmergencyMinimumForConstrainedWorkspace) {
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
         .sizeTier = EditorWorkspaceSizeTier::EmergencyMinimum,
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     EXPECT_TRUE(usableResult.IsErr());
@@ -780,6 +824,7 @@ TEST(EditorWorkspaceGeometry, PaneGroupUsesLargestTabSizeContract) {
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
         .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     ASSERT_TRUE(geometryResult.IsOk());
@@ -857,6 +902,7 @@ TEST(EditorWorkspaceGeometry, AggregatesNestedSplitSizeContracts) {
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
         .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     ASSERT_TRUE(geometryResult.IsOk());
@@ -930,6 +976,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSceneWorkspaceScopeRectangles) {
         .viewportSizeContract = paneSizeContract,
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     ASSERT_TRUE(geometryResult.IsOk());
@@ -995,6 +1042,7 @@ TEST(EditorWorkspaceGeometry, KeepsCoincidentScopeCorridorsAdjacentAtFullThickne
         .workspaceRect = {.x = 5.0F, .y = 7.0F, .width = 200.0F, .height = 120.0F},
         .viewportSizeContract = sizeContract,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     ASSERT_TRUE(geometryResult.IsOk()) << geometryResult.GetError().Message();
@@ -1035,6 +1083,7 @@ TEST(EditorWorkspaceGeometry, RejectsWorkspaceThatCannotFitScopeCorridors) {
         .viewportSizeContract = sizeContract,
         .uiScale = duct::test::MakeUiLayoutScale(),
         .sizeTier = EditorWorkspaceSizeTier::EmergencyMinimum,
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     ASSERT_TRUE(geometryResult.IsErr());
@@ -1497,6 +1546,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSplitPreviewFromCandidateGeometry) {
         .viewportSizeContract = viewportSize,
         .splitterThickness = kSplitterThickness,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
     ASSERT_TRUE(acceptedGeometry.IsOk()) << acceptedGeometry.GetError().Message();
 
@@ -1544,6 +1594,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSplitPreviewFromCandidateGeometry) {
         .viewportSizeContract = viewportSize,
         .splitterThickness = kSplitterThickness,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
     ASSERT_TRUE(candidateGeometry.IsOk()) << candidateGeometry.GetError().Message();
     auto preview = ResolveWorkspaceDockSplitPreviewRect(candidate, candidateGeometry.Unwrap(),
@@ -1560,6 +1611,7 @@ TEST(EditorWorkspaceGeometry, ResolvesSplitPreviewFromCandidateGeometry) {
         .viewportSizeContract = viewportSize,
         .splitterThickness = kSplitterThickness,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
     ASSERT_TRUE(committedGeometry.IsOk()) << committedGeometry.GetError().Message();
     const auto* committedMovingGroup =
@@ -1595,6 +1647,7 @@ TEST(EditorWorkspaceGeometry, RejectsUnknownSceneWorkspaceAnchor) {
                                  .usableMinimum = {.width = 50.0F, .height = 50.0F},
                                  .emergencyMinimum = {.width = 25.0F, .height = 25.0F}},
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     EXPECT_TRUE(geometryResult.IsErr());
@@ -1640,6 +1693,7 @@ TEST(EditorWorkspaceGeometry, RejectsNonViewportSceneWorkspaceAnchor) {
         .viewportSizeContract = sizeContract,
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
 
     EXPECT_TRUE(geometryResult.IsErr());
@@ -1741,6 +1795,7 @@ TEST(EditorWorkspaceGeometry, ResolvesEqualTwoRegionPaneSplit) {
         .viewportSizeContract = sizeContract,
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
 
@@ -1800,6 +1855,7 @@ TEST(EditorWorkspaceGeometry, ResolvesEqualThreeRegionSlotsOnAnAlignedRun) {
         .viewportSizeContract = sizeContract,
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
 
@@ -1866,6 +1922,7 @@ TEST(EditorWorkspaceGeometry, RejectsEqualSplitWhenUsableMinimumsDoNotFit) {
             },
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale().Value(),
     });
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
 

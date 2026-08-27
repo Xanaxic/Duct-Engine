@@ -317,7 +317,8 @@ auto EditorWorkbench::Initialize(app::EngineContext& engine, const EditorWorkben
     return Result<void>::Ok();
 }
 
-auto EditorWorkbench::LoadWorkspaceIfNeeded(platform::Window& window) -> Result<void> {
+auto EditorWorkbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHeight)
+    -> Result<void> {
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -337,12 +338,12 @@ auto EditorWorkbench::LoadWorkspaceIfNeeded(platform::Window& window) -> Result<
     DUCT_TRY_ASSIGN(auto productLayout, ResolveEditorProductLayout(
                                             static_cast<float>(logicalSize.first),
                                             static_cast<float>(logicalSize.second), layoutScale));
-
     const EditorWorkspaceCodecContext codecContext{
         .paneRegistry = *impl_->paneRegistry,
         .workspaceRect = productLayout.workspace,
         .viewportSizeContract = productLayout.viewportSizeContract,
         .splitterThickness = productLayout.workspaceMetrics.splitterThickness,
+        .paneTabHeight = paneTabHeight,
         .uiScale = layoutScale,
         .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
     };

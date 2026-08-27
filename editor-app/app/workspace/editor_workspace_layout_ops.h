@@ -48,6 +48,11 @@ struct EditorWorkspacePaneSplit {
 [[nodiscard]] auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
     -> Result<EditorWorkspaceNodeRemap>;
 
+[[nodiscard]] auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,
+                                                      EditorWorkspaceNodeId root,
+                                                      EditorWorkspaceNodeId candidate)
+    -> Result<bool>;
+
 // Layout operations apply to a caller-owned candidate. Discard the candidate after an error;
 // structural normalization belongs to the workspace session transaction.
 [[nodiscard]] auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,

@@ -110,7 +110,6 @@ struct EditorSetContextDeckExpandedIntent {
 
 struct EditorSetBottomStripCollapsedIntent {
     bool collapsed = false;
-    std::optional<EditorPaneStableKey> activatePane;
     std::uint64_t baseRevision = 0;
     std::uint64_t geometryGeneration = 0;
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;

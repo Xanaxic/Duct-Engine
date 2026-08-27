@@ -36,6 +36,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/editor_widgets/duct_feedback.h"
+#include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
@@ -875,12 +876,6 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return initResult;
     }
 
-    // Construct the editor-owned product Workspace before the first frame draws it.
-    auto workspaceResult = impl_->workbench->LoadWorkspaceIfNeeded(*engine.window);
-    if (workspaceResult.IsErr()) {
-        return workspaceResult;
-    }
-
     // Compute deltaSeconds once with a steady clock. Used for both the fly-camera
     // movement integration (EditorWorkbench) and the ImGui frame (requires > 0).
     const auto now = std::chrono::steady_clock::now();
@@ -920,6 +915,11 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         if (dguiFrame.IsErr()) {
             return Result<void>::Err(std::move(dguiFrame).TakeError());
         }
+        DUCT_TRY_ASSIGN(
+            const auto paneTabStyle,
+            editor_widgets::ResolveDuctPaneTabStyle(dguiFrame.Unwrap().get().Context()));
+        DUCT_TRY(impl_->workbench->LoadWorkspaceIfNeeded(*engine.window,
+                                                        paneTabStyle.tabHeight));
         frameDesc.dguiFrame = &dguiFrame.Unwrap().get();
         frameDesc.theme = &impl_->uiHost->UiRuntime().ThemeStore();
         frameDesc.scenePreview = impl_->scene.get();

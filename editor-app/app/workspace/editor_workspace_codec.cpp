@@ -1223,6 +1223,7 @@ auto DecodeEditorWorkspace(std::string_view json, const EditorWorkspaceCodecCont
                                        .splitterThickness = context.splitterThickness,
                                        .uiScale = context.uiScale,
                                        .sizeTier = context.sizeTier,
+                                       .paneTabHeight = context.paneTabHeight,
                                    }));
     if (state.anchors.bottomStrip.has_value() &&
         state.anchors.bottomStrip->rememberedHeight <= 0.0F &&

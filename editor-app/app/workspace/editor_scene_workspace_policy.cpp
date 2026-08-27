@@ -1,5 +1,7 @@
 #include "editor_scene_workspace_policy.h"
 
+#include "editor_workspace_layout_ops.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 
@@ -31,18 +33,6 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
            static_cast<std::uint8_t>(required);
 }
 
-[[nodiscard]] auto ContainsNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
-                                EditorWorkspaceNodeId candidate) -> bool {
-    if (root == candidate) {
-        return true;
-    }
-    const auto* rootNode = FindNode(layout, root);
-    const auto* split =
-        rootNode == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&rootNode->content);
-    return split != nullptr && (ContainsNode(layout, split->first, candidate) ||
-                                ContainsNode(layout, split->second, candidate));
-}
-
 [[nodiscard]] auto ValidateAnchors(const EditorWorkspaceLayout& layout,
                                    const SceneWorkspaceAnchors& anchors) -> Result<void> {
     const auto* viewportNode = FindNode(layout, anchors.viewportLeaf);
@@ -50,16 +40,25 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
         !std::holds_alternative<EditorWorkspaceViewportLeaf>(viewportNode->content)) {
         return PolicyError("Scene workspace viewport anchor must identify the viewport leaf");
     }
-    if (FindNode(layout, anchors.mainWorkAreaRoot) == nullptr ||
-        !ContainsNode(layout, layout.primaryRoot, anchors.mainWorkAreaRoot) ||
-        !ContainsNode(layout, anchors.mainWorkAreaRoot, anchors.viewportLeaf)) {
+    DUCT_TRY_ASSIGN(
+        const auto mainWorkAreaInPrimary,
+        EditorWorkspaceSubtreeContainsNode(layout, layout.primaryRoot, anchors.mainWorkAreaRoot));
+    DUCT_TRY_ASSIGN(
+        const auto viewportInMainWorkArea,
+        EditorWorkspaceSubtreeContainsNode(layout, anchors.mainWorkAreaRoot, anchors.viewportLeaf));
+    if (FindNode(layout, anchors.mainWorkAreaRoot) == nullptr || !mainWorkAreaInPrimary ||
+        !viewportInMainWorkArea) {
         return PolicyError(
             "Scene workspace main work area anchor must contain the viewport in the primary tree");
     }
-    if (anchors.bottomStrip.has_value() &&
-        (FindNode(layout, anchors.bottomStrip->root) == nullptr ||
-         !ContainsNode(layout, layout.primaryRoot, anchors.bottomStrip->root))) {
-        return PolicyError("Scene workspace bottom strip anchor must belong to the primary tree");
+    if (anchors.bottomStrip.has_value()) {
+        DUCT_TRY_ASSIGN(const auto bottomStripInPrimary,
+                        EditorWorkspaceSubtreeContainsNode(layout, layout.primaryRoot,
+                                                           anchors.bottomStrip->root));
+        if (FindNode(layout, anchors.bottomStrip->root) == nullptr || !bottomStripInPrimary) {
+            return PolicyError(
+                "Scene workspace bottom strip anchor must belong to the primary tree");
+        }
     }
     return Result<void>::Ok();
 }
@@ -91,22 +90,30 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
 
 [[nodiscard]] auto IsBottomAligned(const EditorWorkspaceLayout& layout,
                                    EditorWorkspaceNodeId subtreeRoot,
-                                   EditorWorkspaceNodeId bottomStripRoot) -> bool {
+                                   EditorWorkspaceNodeId bottomStripRoot) -> Result<bool> {
     if (subtreeRoot == bottomStripRoot) {
-        return true;
+        return Result<bool>::Ok(true);
     }
     const auto* node = FindNode(layout, subtreeRoot);
     const auto* split =
         node == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&node->content);
     if (split == nullptr) {
-        return false;
+        return Result<bool>::Ok(false);
     }
-    if (ContainsNode(layout, split->first, bottomStripRoot)) {
-        return split->axis != EditorWorkspaceSplitAxis::TopBottom &&
-               IsBottomAligned(layout, split->first, bottomStripRoot);
+    DUCT_TRY_ASSIGN(const auto inFirst,
+                    EditorWorkspaceSubtreeContainsNode(layout, split->first, bottomStripRoot));
+    if (inFirst) {
+        if (split->axis == EditorWorkspaceSplitAxis::TopBottom) {
+            return Result<bool>::Ok(false);
+        }
+        return IsBottomAligned(layout, split->first, bottomStripRoot);
     }
-    return ContainsNode(layout, split->second, bottomStripRoot) &&
-           IsBottomAligned(layout, split->second, bottomStripRoot);
+    DUCT_TRY_ASSIGN(const auto inSecond,
+                    EditorWorkspaceSubtreeContainsNode(layout, split->second, bottomStripRoot));
+    if (!inSecond) {
+        return Result<bool>::Ok(false);
+    }
+    return IsBottomAligned(layout, split->second, bottomStripRoot);
 }
 
 [[nodiscard]] auto ValidateBottomStripSpanPlacement(const EditorWorkspaceLayout& layout,
@@ -217,7 +224,9 @@ auto ValidateSceneWorkspacePolicy(const EditorWorkspaceLayout& candidate,
     }
     if (anchors.bottomStrip.has_value()) {
         DUCT_TRY(ValidateBottomStripSubtree(candidate, anchors.bottomStrip->root, paneRegistry));
-        if (!IsBottomAligned(candidate, candidate.primaryRoot, anchors.bottomStrip->root)) {
+        DUCT_TRY_ASSIGN(const auto bottomAligned, IsBottomAligned(candidate, candidate.primaryRoot,
+                                                                  anchors.bottomStrip->root));
+        if (!bottomAligned) {
             return PolicyError("Scene workspace bottom strip must stay on the bottom edge");
         }
         DUCT_TRY(ValidateBottomStripSpanPlacement(candidate, anchors));
@@ -284,9 +293,13 @@ auto EvaluateSceneDockPolicy(const EditorWorkspaceLayout& candidate,
         return PolicyError("Scene dock pane target requires matching pane categories");
     }
     if (anchors.bottomStrip.has_value() && anchors.bottomStrip->collapsed &&
-        paneTarget->placement != SceneDockPlacement::Tab &&
-        ContainsNode(candidate, anchors.bottomStrip->root, paneTarget->paneGroup)) {
-        return PolicyError("Collapsed Bottom Strip only accepts Tab merge");
+        paneTarget->placement != SceneDockPlacement::Tab) {
+        DUCT_TRY_ASSIGN(const auto targetInBottomStrip,
+                        EditorWorkspaceSubtreeContainsNode(candidate, anchors.bottomStrip->root,
+                                                           paneTarget->paneGroup));
+        if (targetInBottomStrip) {
+            return PolicyError("Collapsed Bottom Strip only accepts Tab merge");
+        }
     }
     return Result<void>::Ok();
 }

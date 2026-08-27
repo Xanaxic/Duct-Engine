@@ -31,17 +31,6 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
-[[nodiscard]] auto PaneTabHeightFromGeometry(const EditorWorkspaceGeometry& geometry) noexcept
-    -> float {
-    if (geometry.scopes.bottomStripCollapse.has_value()) {
-        return geometry.scopes.bottomStripCollapse->height;
-    }
-    if (geometry.scopes.bottomStripSpanGrip.has_value()) {
-        return geometry.scopes.bottomStripSpanGrip->height;
-    }
-    return 0.0F;
-}
-
 [[nodiscard]] auto FindBottomStripAttachment(const EditorWorkspaceLayout& layout,
                                              EditorWorkspaceNodeId stripRoot)
     -> Result<EditorWorkspaceNodeId> {
@@ -80,8 +69,6 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return Result<EditorWorkspaceSizeContract>::Ok(found->contract);
 }
 
-[[nodiscard]] auto TreeContainsNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
-                                    EditorWorkspaceNodeId target) -> Result<bool>;
 [[nodiscard]] auto SplitPlacement(SceneDockPlacement placement)
     -> Result<EditorWorkspaceSplitPlacement>;
 
@@ -180,6 +167,7 @@ PreparePaneLeafSplit(const EditorWorkspaceAcceptedState& accepted,
                         .splitterThickness = geometry.splitterThickness,
                         .uiScale = geometry.uiScale,
                         .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+                        .paneTabHeight = geometry.paneTabHeight,
                     }));
     EditorWorkspaceNodeId incomingGroup{};
     for (const auto& node : candidate.layout.nodes.Nodes()) {
@@ -295,8 +283,8 @@ PreparePaneTabInsert(const EditorWorkspaceAcceptedState& accepted,
     }
     auto& strip = *candidate.anchors.bottomStrip;
     const auto previousRoot = strip.root;
-    DUCT_TRY_ASSIGN(const auto sourceIsStripRoot, TreeContainsNode(candidate.layout, previousRoot,
-                                                                   sourceGroup));
+    DUCT_TRY_ASSIGN(const auto sourceIsStripRoot, EditorWorkspaceSubtreeContainsNode(
+                                                      candidate.layout, previousRoot, sourceGroup));
     if (previousRoot == sourceGroup) {
         if (destinationGroup.has_value() && !appliedSplit.has_value()) {
             strip.root = *destinationGroup;
@@ -310,7 +298,8 @@ PreparePaneTabInsert(const EditorWorkspaceAcceptedState& accepted,
         return Result<void>::Ok();
     }
     DUCT_TRY_ASSIGN(const auto rootStillPrimary,
-                    TreeContainsNode(candidate.layout, candidate.layout.primaryRoot, previousRoot));
+                    EditorWorkspaceSubtreeContainsNode(candidate.layout,
+                                                       candidate.layout.primaryRoot, previousRoot));
     if (!rootStillPrimary) {
         const auto sibling = FindDirectSplitSibling(candidate.layout, previousRoot, sourceGroup);
         if (sibling.has_value()) {
@@ -408,6 +397,7 @@ struct PreparedPaneGroupLeafSplit {
                         .splitterThickness = geometry.splitterThickness,
                         .uiScale = geometry.uiScale,
                         .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+                        .paneTabHeight = geometry.paneTabHeight,
                     }));
     DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
                                       candidate.layout, candidateGeometry, appliedSplit.paneGroup));
@@ -533,31 +523,6 @@ struct VisiblePaneLocation {
                                            const EditorWorkspaceGeometry& geometry,
                                            EditorWorkspaceSizeTier sizeTier) -> Result<void>;
 
-[[nodiscard]] auto TreeContainsNode(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
-                                    EditorWorkspaceNodeId target) -> Result<bool> {
-    std::unordered_set<std::uint32_t> visited;
-    std::vector<EditorWorkspaceNodeId> pending{root};
-    while (!pending.empty()) {
-        const auto current = pending.back();
-        pending.pop_back();
-        if (!visited.insert(current.Value()).second) {
-            return SessionError<bool>("Workspace Pane lookup found an invalid product tree");
-        }
-        if (current == target) {
-            return Result<bool>::Ok(true);
-        }
-        const auto* node = FindNode(layout, current);
-        if (node == nullptr) {
-            return SessionError<bool>("Workspace Pane lookup references an unknown node");
-        }
-        if (const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node->content)) {
-            pending.push_back(split->second);
-            pending.push_back(split->first);
-        }
-    }
-    return Result<bool>::Ok(false);
-}
-
 [[nodiscard]] auto ApplyBottomStripCollapsed(EditorWorkspaceAcceptedState candidate,
                                              const FrozenEditorPaneRegistry& paneRegistry,
                                              const EditorWorkspaceGeometry& geometry,
@@ -604,10 +569,7 @@ struct VisiblePaneLocation {
                                          ? siblingContract.usableMinimum
                                          : siblingContract.emergencyMinimum;
         const float available = parentRect.height - geometry.splitterThickness;
-        float tabHeight = PaneTabHeightFromGeometry(geometry);
-        if (tabHeight <= 0.0F) {
-            tabHeight = 19.0F * scale;
-        }
+        const float tabHeight = geometry.paneTabHeight;
         const float maximumStrip = available - siblingMinimum.height;
         const float desired = strip.rememberedHeight * scale;
         const float allocated = std::clamp(desired, tabHeight, maximumStrip);
@@ -623,8 +585,8 @@ struct VisiblePaneLocation {
 
     if (activatePane.has_value()) {
         DUCT_TRY_ASSIGN(auto location, FindVisiblePaneLocation(candidate.layout, *activatePane));
-        DUCT_TRY_ASSIGN(const auto inStrip, TreeContainsNode(candidate.layout, strip.root,
-                                                             location.paneGroup));
+        DUCT_TRY_ASSIGN(const auto inStrip, EditorWorkspaceSubtreeContainsNode(
+                                                candidate.layout, strip.root, location.paneGroup));
         if (!inStrip) {
             return SessionError<EditorWorkspaceAcceptedState>(
                 "Bottom Strip expand can only activate a Pane in the Bottom Strip");
@@ -659,8 +621,8 @@ struct VisiblePaneLocation {
 
     std::optional<std::size_t> floatingRootIndex;
     for (std::size_t index = 0; index < layout.floatingRoots.size(); ++index) {
-        DUCT_TRY_ASSIGN(auto contains,
-                        TreeContainsNode(layout, layout.floatingRoots[index].root, paneGroup));
+        DUCT_TRY_ASSIGN(auto contains, EditorWorkspaceSubtreeContainsNode(
+                                           layout, layout.floatingRoots[index].root, paneGroup));
         if (!contains) {
             continue;
         }
@@ -963,7 +925,7 @@ void RemoveHiddenPane(EditorWorkspaceAcceptedState& candidate, std::size_t hidde
                         .splitterThickness = geometry.splitterThickness,
                         .uiScale = geometry.uiScale,
                         .sizeTier = sizeTier,
-                        .paneTabHeight = PaneTabHeightFromGeometry(geometry),
+                        .paneTabHeight = geometry.paneTabHeight,
                     }));
     (void)candidateGeometry;
     return Result<void>::Ok();
@@ -1094,8 +1056,9 @@ auto EditorWorkspaceSession::ClosePane(const EditorClosePaneIntent& intent,
     bool closesBottomStrip = false;
     if (candidate.anchors.bottomStrip.has_value()) {
         DUCT_TRY_ASSIGN(auto paneBelongsToBottomStrip,
-                        TreeContainsNode(candidate.layout, candidate.anchors.bottomStrip->root,
-                                         location.paneGroup));
+                        EditorWorkspaceSubtreeContainsNode(candidate.layout,
+                                                           candidate.anchors.bottomStrip->root,
+                                                           location.paneGroup));
         if (paneBelongsToBottomStrip) {
             DUCT_TRY_ASSIGN(
                 auto bottomStripPaneCount,
@@ -1413,8 +1376,9 @@ auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent&
     }
     if (accepted_.anchors.bottomStrip.has_value() && accepted_.anchors.bottomStrip->collapsed) {
         DUCT_TRY_ASSIGN(const auto inStrip,
-                        TreeContainsNode(accepted_.layout, accepted_.anchors.bottomStrip->root,
-                                         intent.splitNode));
+                        EditorWorkspaceSubtreeContainsNode(accepted_.layout,
+                                                           accepted_.anchors.bottomStrip->root,
+                                                           intent.splitNode));
         DUCT_TRY_ASSIGN(const auto attachment,
                         FindBottomStripAttachment(accepted_.layout, accepted_.anchors.bottomStrip->root));
         if (inStrip || intent.splitNode == attachment) {
@@ -1442,7 +1406,7 @@ auto EditorWorkspaceSession::ResizeSplit(const EditorResizeWorkspaceSplitIntent&
                         .splitterThickness = geometry.splitterThickness,
                         .uiScale = geometry.uiScale,
                         .sizeTier = intent.sizeTier,
-                        .paneTabHeight = PaneTabHeightFromGeometry(geometry),
+                        .paneTabHeight = geometry.paneTabHeight,
                     }));
     if (candidate.anchors.bottomStrip.has_value() && !candidate.anchors.bottomStrip->collapsed) {
         DUCT_TRY_ASSIGN(const auto attachment,
@@ -1732,8 +1696,9 @@ auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& in
                     "Collapsed Bottom Strip Tab activation requires solved geometry");
             }
             DUCT_TRY_ASSIGN(const auto inStrip,
-                            TreeContainsNode(accepted_.layout, accepted_.anchors.bottomStrip->root,
-                                             feedback.sourcePaneGroup));
+                            EditorWorkspaceSubtreeContainsNode(accepted_.layout,
+                                                               accepted_.anchors.bottomStrip->root,
+                                                               feedback.sourcePaneGroup));
             if (inStrip) {
                 DUCT_TRY_ASSIGN(auto candidate,
                                 ApplyBottomStripCollapsed(accepted_, *paneRegistry_, *geometry, false,
@@ -1809,6 +1774,7 @@ auto EditorWorkspaceSession::PrepareBottomStripSpan(EditorBottomStripSpan span,
                         .splitterThickness = geometry.splitterThickness,
                         .uiScale = geometry.uiScale,
                         .sizeTier = geometry.sizeTier,
+                        .paneTabHeight = geometry.paneTabHeight,
                     }));
     if (!candidateGeometry.scopes.bottomStrip.has_value()) {
         return SessionError<PreparedBottomStripSpan>(
@@ -2185,13 +2151,12 @@ auto EditorWorkspaceSession::SetBottomStripCollapsed(
         return SessionError<void>("Bottom Strip collapse requires an idle initialized Session");
     }
     if (accepted_.anchors.bottomStrip.has_value() &&
-        accepted_.anchors.bottomStrip->collapsed == intent.collapsed &&
-        !intent.activatePane.has_value()) {
+        accepted_.anchors.bottomStrip->collapsed == intent.collapsed) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(auto candidate, ApplyBottomStripCollapsed(accepted_, *paneRegistry_, geometry,
-                                                              intent.collapsed, intent.activatePane,
-                                                              intent.sizeTier));
+    DUCT_TRY_ASSIGN(auto candidate,
+                    ApplyBottomStripCollapsed(accepted_, *paneRegistry_, geometry, intent.collapsed,
+                                              std::nullopt, intent.sizeTier));
     return AcceptCandidate(std::move(candidate));
 }
 

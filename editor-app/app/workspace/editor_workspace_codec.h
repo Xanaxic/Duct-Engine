@@ -14,6 +14,7 @@ struct EditorWorkspaceCodecContext {
     EditorWorkspaceLogicalRect workspaceRect;
     EditorWorkspaceSizeContract viewportSizeContract;
     float splitterThickness = 0.0F;
+    float paneTabHeight = 0.0F;
     ui_runtime::UiLayoutScale uiScale;
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };

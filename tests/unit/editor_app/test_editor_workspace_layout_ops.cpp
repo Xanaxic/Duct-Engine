@@ -163,6 +163,31 @@ struct PaneTabTransferFixture {
     return std::get<EditorWorkspaceBinarySplit>(layout.nodes.Nodes()[node.Value() - 1U].content);
 }
 
+TEST(EditorWorkspaceLayoutQuery, ReportsSubtreeMembership) {
+    auto fixture = MakeWorkspaceFixture();
+
+    auto containsPane = EditorWorkspaceSubtreeContainsNode(
+        fixture.layout, fixture.layout.primaryRoot, fixture.paneGroup);
+    ASSERT_TRUE(containsPane.IsOk()) << containsPane.GetError().Message();
+    EXPECT_TRUE(containsPane.Unwrap());
+
+    auto paneContainsViewport =
+        EditorWorkspaceSubtreeContainsNode(fixture.layout, fixture.paneGroup, fixture.viewport);
+    ASSERT_TRUE(paneContainsViewport.IsOk()) << paneContainsViewport.GetError().Message();
+    EXPECT_FALSE(paneContainsViewport.Unwrap());
+}
+
+TEST(EditorWorkspaceLayoutQuery, RejectsUnknownNodeIdentity) {
+    auto fixture = MakeWorkspaceFixture();
+    const EditorWorkspaceNodeId unknown{999U};
+
+    auto contains =
+        EditorWorkspaceSubtreeContainsNode(fixture.layout, fixture.layout.primaryRoot, unknown);
+
+    ASSERT_TRUE(contains.IsErr());
+    EXPECT_EQ(contains.GetError().Message(), "Workspace subtree query references an unknown node");
+}
+
 struct WorkspaceNodeSnapshot {
     std::uint32_t id = 0;
     std::size_t contentIndex = 0;

@@ -105,6 +105,7 @@ TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) 
                 .viewportSizeContract = fixture.productLayout->viewportSizeContract,
                 .splitterThickness = fixture.productLayout->workspaceMetrics.splitterThickness,
                 .uiScale = duct::test::MakeUiLayoutScale(),
+                .paneTabHeight = 19.0F,
             }))
             .Unwrap();
     ASSERT_TRUE(

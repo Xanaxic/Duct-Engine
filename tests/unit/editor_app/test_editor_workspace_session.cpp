@@ -328,6 +328,7 @@ struct SessionFixtureState {
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(userScale),
         .sizeTier = sizeTier,
+        .paneTabHeight = 19.0F * duct::test::MakeUiLayoutScale(userScale).Value(),
     });
     EXPECT_TRUE(solved.IsOk()) << solved.GetError().Message();
     return std::move(solved).Unwrap();

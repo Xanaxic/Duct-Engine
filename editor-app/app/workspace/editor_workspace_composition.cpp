@@ -2,6 +2,7 @@
 
 #include "editor_pane_context.h"
 #include "editor_scene_workspace_policy.h"
+#include "editor_workspace_layout_ops.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -36,8 +37,8 @@ constexpr float kDockTargetRounding = 5.0F;
 constexpr float kDockTargetInnerInset = 7.0F;
 constexpr float kDockTargetDirectionBar = 5.0F;
 constexpr std::uint8_t kDockPreviewFillAlpha = 48;
-constexpr float kBottomStripSpanGripRounding = 3.0F;
-constexpr float kBottomStripSpanGripIconCanvas = 16.0F;
+constexpr float kBottomStripControlRounding = 3.0F;
+constexpr float kBottomStripControlIconCanvas = 16.0F;
 
 template <typename T> [[nodiscard]] auto CompositionError(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
@@ -80,28 +81,18 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
     return found == geometry.tree.nodes.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto ContainsWorkspaceNode(const EditorWorkspaceLayout& layout,
-                                         EditorWorkspaceNodeId root, EditorWorkspaceNodeId candidate)
-    -> bool {
-    if (root == candidate) {
-        return true;
-    }
-    const auto* rootNode = FindNode(layout, root);
-    const auto* split =
-        rootNode == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&rootNode->content);
-    return split != nullptr && (ContainsWorkspaceNode(layout, split->first, candidate) ||
-                                ContainsWorkspaceNode(layout, split->second, candidate));
-}
-
 [[nodiscard]] auto BottomStripIsCollapsed(const EditorWorkspaceAcceptedState& state) noexcept
     -> bool {
     return state.anchors.bottomStrip.has_value() && state.anchors.bottomStrip->collapsed;
 }
 
 [[nodiscard]] auto NodeIsInBottomStrip(const EditorWorkspaceAcceptedState& state,
-                                       EditorWorkspaceNodeId nodeId) noexcept -> bool {
-    return state.anchors.bottomStrip.has_value() &&
-           ContainsWorkspaceNode(state.layout, state.anchors.bottomStrip->root, nodeId);
+                                       EditorWorkspaceNodeId nodeId) -> Result<bool> {
+    if (!state.anchors.bottomStrip.has_value()) {
+        return Result<bool>::Ok(false);
+    }
+    return EditorWorkspaceSubtreeContainsNode(state.layout, state.anchors.bottomStrip->root,
+                                              nodeId);
 }
 
 [[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
@@ -267,18 +258,19 @@ struct ResolvedPaneTab {
     }
     DUCT_TRY_ASSIGN(const auto tabStyle,
                     editor_widgets::ResolveDuctPaneTabStyle(context.dguiContext));
-    const bool recoveryStrip =
-        BottomStripIsCollapsed(context.desc.acceptedState) &&
-        NodeIsInBottomStrip(context.desc.acceptedState, nodeId);
-    if (!recoveryStrip && groupRect.height <= tabStyle.tabHeight) {
+    DUCT_TRY_ASSIGN(const bool nodeInBottomStrip,
+                    NodeIsInBottomStrip(context.desc.acceptedState, nodeId));
+    const bool collapsedBottomStripGroup =
+        BottomStripIsCollapsed(context.desc.acceptedState) && nodeInBottomStrip;
+    if (!collapsedBottomStripGroup && groupRect.height <= tabStyle.tabHeight) {
         return CompositionError<void>(
             "Workspace Pane group requires room below the strip for Pane content");
     }
-    if (recoveryStrip && groupRect.height < tabStyle.tabHeight) {
+    if (collapsedBottomStripGroup && groupRect.height < tabStyle.tabHeight) {
         return CompositionError<void>(
             "Collapsed Bottom Strip requires a Tab-row height for each visible group");
     }
-    if (!recoveryStrip) {
+    if (!collapsedBottomStripGroup) {
         const float joinOverlap =
             std::min(tabStyle.tabHeight, kPaneTabContentJoinOverlap * context.desc.uiScale.Value());
         const EditorWorkspaceLogicalRect contentRect{
@@ -420,8 +412,7 @@ struct ResolvedPaneTab {
         "editor.workspace.tab_group_drag." + std::to_string(nodeId.Value());
     dgui::DguiRect tabAvailable = ToDguiRect(groupRect);
     if (context.desc.geometry.scopes.bottomStrip.has_value() &&
-        context.desc.geometry.scopes.bottomStripSpanGrip.has_value() &&
-        NodeIsInBottomStrip(context.desc.acceptedState, nodeId)) {
+        context.desc.geometry.scopes.bottomStripSpanGrip.has_value() && nodeInBottomStrip) {
         const auto& strip = *context.desc.geometry.scopes.bottomStrip;
         const auto& grip = *context.desc.geometry.scopes.bottomStripSpanGrip;
         if (std::abs((groupRect.x + groupRect.width) - (strip.x + strip.width)) <= 0.5F) {
@@ -440,7 +431,7 @@ struct ResolvedPaneTab {
                          .interactionEnabled = context.desc.interactionEnabled &&
                                                !otherWorkspaceGesture,
                          .groupDragHandlePressed = groupDragSource,
-                         .hideGroupDragHandle = recoveryStrip,
+                         .hideGroupDragHandle = collapsedBottomStripGroup,
                          .groupDragHandleId = {.value = groupDragHandleId},
                          .scale = context.desc.uiScale}));
     if (tabStrip.pressedGroupDragHandle && group.tabs.size() >= 2U) {
@@ -540,7 +531,7 @@ struct ResolvedPaneTab {
             .baseRevision = context.desc.revision,
         };
     }
-    if (recoveryStrip && tabStrip.layout.unusedBackdropRect.has_value() &&
+    if (collapsedBottomStripGroup && tabStrip.layout.unusedBackdropRect.has_value() &&
         !context.desc.feedback.IsWorkspaceGestureActive()) {
         DUCT_TRY_ASSIGN(auto emptyInteraction,
                         context.canvas.HitTarget({
@@ -799,57 +790,70 @@ struct ResolvedPaneTab {
     return Result<void>::Ok();
 }
 
+struct BottomStripControlVisual {
+    dgui::DguiRect rect;
+    ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorBottomStripSpan;
+    ui_theme::UiColorRole pressedSurfaceRole = ui_theme::UiColorRole::SurfaceActive;
+    bool pressed = false;
+};
+
+[[nodiscard]] auto DrawBottomStripControl(CompositionContext& context,
+                                          const dgui::DguiInteractionResult& interaction,
+                                          const BottomStripControlVisual& visual) -> Result<void> {
+    if (visual.rect.Width() <= 0.0F || visual.rect.Height() <= 0.0F) {
+        return CompositionError<void>("Bottom Strip control requires a positive Tab-row rectangle");
+    }
+
+    DUCT_TRY_ASSIGN(const auto raisedHover,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(const auto pressedSurface,
+                    context.dguiContext.ResolveColor(visual.pressedSurfaceRole));
+    DUCT_TRY_ASSIGN(const auto idleGlyph,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(const auto pressedGlyph,
+                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
+
+    const float scale = context.desc.uiScale.Value();
+    const float rounding = kBottomStripControlRounding * scale;
+    if (visual.pressed) {
+        DUCT_TRY(context.canvas.AddRectFilled(visual.rect.min, visual.rect.max, pressedSurface,
+                                              rounding, dgui::DguiRectRoundedCorners::Top));
+    } else if (interaction.hovered) {
+        DUCT_TRY(context.canvas.AddRectFilled(visual.rect.min, visual.rect.max, raisedHover,
+                                              rounding, dgui::DguiRectRoundedCorners::Top));
+    }
+
+    const auto glyph = visual.pressed ? pressedGlyph : idleGlyph;
+    const float iconExtent = kBottomStripControlIconCanvas * scale;
+    const float iconX = (visual.rect.min.x + visual.rect.max.x - iconExtent) * 0.5F;
+    const float iconY = (visual.rect.min.y + visual.rect.max.y - iconExtent) * 0.5F;
+    return context.canvas.AddIcon(visual.icon, {.x = iconX, .y = iconY},
+                                  {.x = iconX + iconExtent, .y = iconY + iconExtent}, glyph);
+}
+
 [[nodiscard]] auto DrawBottomStripSpanGrip(CompositionContext& context) -> Result<void> {
     if (!context.desc.geometry.scopes.bottomStrip.has_value() ||
         !context.desc.geometry.scopes.bottomStripSpanGrip.has_value()) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(const auto tabStyle,
-                    editor_widgets::ResolveDuctPaneTabStyle(context.dguiContext));
     const float scale = context.desc.uiScale.Value();
     const auto& gripAnchor = *context.desc.geometry.scopes.bottomStripSpanGrip;
-    const float width = gripAnchor.width;
-    const float height = tabStyle.tabHeight;
-    if (width <= 0.0F || height <= 0.0F) {
-        return CompositionError<void>("Bottom Strip span grip requires a positive Tab-row size");
-    }
-    const dgui::DguiRect grip{
-        .min = {.x = gripAnchor.x, .y = gripAnchor.y},
-        .max = {.x = gripAnchor.x + width, .y = gripAnchor.y + height},
-    };
+    const auto grip = ToDguiRect(gripAnchor);
     DUCT_TRY_ASSIGN(auto interaction,
                     context.canvas.HitTarget({
                         .id = {.value = "editor.workspace.bottom_strip.span_grip"},
                         .rect = grip,
                         .disabled = !context.desc.interactionEnabled ||
                                     context.desc.feedback.IsPaneTabGestureActive() ||
-                                        context.desc.feedback.IsPaneGroupDragGestureActive(),
+                                    context.desc.feedback.IsPaneGroupDragGestureActive(),
                     }));
     const bool gestureActive = context.desc.feedback.IsBottomStripSpanGestureActive();
     const bool pressed = interaction.active || gestureActive;
-    DUCT_TRY_ASSIGN(const auto raisedHover,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(const auto accent,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
-    DUCT_TRY_ASSIGN(const auto idleGlyph,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(const auto pressedGlyph,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
-    const float rounding = kBottomStripSpanGripRounding * scale;
-    if (pressed) {
-        DUCT_TRY(context.canvas.AddRectFilled(grip.min, grip.max, accent, rounding,
-                                              dgui::DguiRectRoundedCorners::Top));
-    } else if (interaction.hovered) {
-        DUCT_TRY(context.canvas.AddRectFilled(grip.min, grip.max, raisedHover, rounding,
-                                              dgui::DguiRectRoundedCorners::Top));
-    }
-    const auto glyph = pressed ? pressedGlyph : idleGlyph;
-    const float canvas = kBottomStripSpanGripIconCanvas * scale;
-    const float canvasX = (grip.min.x + grip.max.x - canvas) * 0.5F;
-    const float canvasY = (grip.min.y + grip.max.y - canvas) * 0.5F;
-    DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::EditorBottomStripSpan,
-                                    {.x = canvasX, .y = canvasY},
-                                    {.x = canvasX + canvas, .y = canvasY + canvas}, glyph));
+    DUCT_TRY(DrawBottomStripControl(context, interaction,
+                                    {.rect = grip,
+                                     .icon = ui_theme::EditorIconRole::EditorBottomStripSpan,
+                                     .pressedSurfaceRole = ui_theme::UiColorRole::Accent,
+                                     .pressed = pressed}));
 
     if (interaction.active && context.input.primaryPointerPressed) {
         context.result.intents.emplace_back(EditorPressBottomStripSpanGripIntent{
@@ -879,20 +883,8 @@ struct ResolvedPaneTab {
         !context.desc.geometry.scopes.bottomStripCollapse.has_value()) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(const auto tabStyle,
-                    editor_widgets::ResolveDuctPaneTabStyle(context.dguiContext));
-    const float scale = context.desc.uiScale.Value();
     const auto& controlAnchor = *context.desc.geometry.scopes.bottomStripCollapse;
-    const float width = controlAnchor.width;
-    const float height = tabStyle.tabHeight;
-    if (width <= 0.0F || height <= 0.0F) {
-        return CompositionError<void>(
-            "Bottom Strip collapse control requires a positive Tab-row size");
-    }
-    const dgui::DguiRect control{
-        .min = {.x = controlAnchor.x, .y = controlAnchor.y},
-        .max = {.x = controlAnchor.x + width, .y = controlAnchor.y + height},
-    };
+    const auto control = ToDguiRect(controlAnchor);
     DUCT_TRY_ASSIGN(auto interaction,
                     context.canvas.HitTarget({
                         .id = {.value = "editor.workspace.bottom_strip.collapse"},
@@ -900,31 +892,14 @@ struct ResolvedPaneTab {
                         .disabled = !context.desc.interactionEnabled ||
                                     context.desc.feedback.IsWorkspaceGestureActive(),
                     }));
-    DUCT_TRY_ASSIGN(const auto raisedHover,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(const auto pressedSurface,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceActive));
-    DUCT_TRY_ASSIGN(const auto idleGlyph,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(const auto pressedGlyph,
-                    context.dguiContext.ResolveColor(ui_theme::UiColorRole::TextPrimary));
-    const float rounding = kBottomStripSpanGripRounding * scale;
-    if (interaction.active) {
-        DUCT_TRY(context.canvas.AddRectFilled(control.min, control.max, pressedSurface, rounding,
-                                              dgui::DguiRectRoundedCorners::Top));
-    } else if (interaction.hovered) {
-        DUCT_TRY(context.canvas.AddRectFilled(control.min, control.max, raisedHover, rounding,
-                                              dgui::DguiRectRoundedCorners::Top));
-    }
-    const auto glyph = interaction.active ? pressedGlyph : idleGlyph;
-    const float canvas = kBottomStripSpanGripIconCanvas * scale;
-    const float canvasX = (control.min.x + control.max.x - canvas) * 0.5F;
-    const float canvasY = (control.min.y + control.max.y - canvas) * 0.5F;
     const auto icon = BottomStripIsCollapsed(context.desc.acceptedState)
                           ? ui_theme::EditorIconRole::EditorChevronUp
                           : ui_theme::EditorIconRole::EditorChevronDown;
-    DUCT_TRY(context.canvas.AddIcon(icon, {.x = canvasX, .y = canvasY},
-                                    {.x = canvasX + canvas, .y = canvasY + canvas}, glyph));
+    DUCT_TRY(DrawBottomStripControl(context, interaction,
+                                    {.rect = control,
+                                     .icon = icon,
+                                     .pressedSurfaceRole = ui_theme::UiColorRole::SurfaceActive,
+                                     .pressed = interaction.active}));
     if (interaction.active && context.input.primaryPointerPressed &&
         context.desc.interactionEnabled) {
         context.result.intents.emplace_back(EditorSetBottomStripCollapsedIntent{

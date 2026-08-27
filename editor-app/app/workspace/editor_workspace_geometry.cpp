@@ -27,7 +27,6 @@ constexpr float kDockTargetHitExtent = 40.0F;
 constexpr float kDockTargetMinimumHitGap = 4.0F;
 constexpr float kDockTargetSlotCenterDistance = kDockTargetHitExtent + kDockTargetMinimumHitGap;
 constexpr float kBottomStripSpanGripWidth = 22.0F;
-constexpr float kBottomStripSpanGripHeight = 19.0F;
 constexpr float kBottomStripSpanTargetGap = 8.0F;
 constexpr float kToolRailWidth = 40.0F;
 constexpr float kExpandedToolStationIdealWidth = 320.0F;
@@ -504,8 +503,7 @@ CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeCon
         }
         bottomStrip = resolved.Unwrap().get().rect;
         const float gripWidth = kBottomStripSpanGripWidth * uiScale;
-        const float gripHeight =
-            paneTabHeight > 0.0F ? paneTabHeight : kBottomStripSpanGripHeight * uiScale;
+        const float gripHeight = paneTabHeight;
         const float controlGroupWidth = gripWidth * 2.0F;
         if (bottomStrip->width >= controlGroupWidth && bottomStrip->height >= gripHeight) {
             bottomStripCollapse = EditorWorkspaceLogicalRect{
@@ -1039,6 +1037,10 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         return InvalidGeometry<EditorWorkspaceGeometry>("Workspace geometry size tier is invalid");
     }
     const float uiScale = request.uiScale.Value();
+    if (!std::isfinite(request.paneTabHeight) || request.paneTabHeight <= 0.0F) {
+        return InvalidGeometry<EditorWorkspaceGeometry>(
+            "Workspace geometry requires a positive Pane Tab height");
+    }
     if (!IsValidEditorWorkspaceSizeContract(request.viewportSizeContract)) {
         return InvalidGeometry<EditorWorkspaceGeometry>(
             "Workspace viewport size contract requires finite positive emergency, usable, and "
@@ -1116,9 +1118,7 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
             "Workspace rectangle cannot satisfy the requested size constraints");
     }
 
-    const float paneTabHeight =
-        request.paneTabHeight > 0.0F ? request.paneTabHeight
-                                     : kBottomStripSpanGripHeight * uiScale;
+    const float paneTabHeight = request.paneTabHeight;
     TreeSizeConstraints sizeConstraints{
         .nodeContracts = constrainedNodeContracts,
         .sizeTier = request.sizeTier,
@@ -1186,6 +1186,7 @@ auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
         .scopeCorridors = std::move(scopeCorridors).Unwrap(),
         .viewportSizeContract = request.viewportSizeContract,
         .splitterThickness = request.splitterThickness,
+        .paneTabHeight = paneTabHeight,
         .uiScale = request.uiScale,
         .sizeTier = request.sizeTier,
     };

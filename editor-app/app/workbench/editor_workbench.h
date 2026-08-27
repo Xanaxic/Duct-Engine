@@ -96,7 +96,8 @@ class EditorWorkbench {
 
     /// Construct the product Workspace once from persisted Accepted state or the deterministic
     /// Scene default before the first product frame.
-    [[nodiscard]] auto LoadWorkspaceIfNeeded(platform::Window& window) -> Result<void>;
+    [[nodiscard]] auto LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHeight)
+        -> Result<void>;
 
     [[nodiscard]] auto PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
                                                 std::uint32_t fallbackViewportWidth,

@@ -333,6 +333,43 @@ auto EditorWorkspaceNodeRemap::Resolve(EditorWorkspaceNodeId sourceNodeId) const
     return Result<EditorWorkspaceNodeId>::Ok(normalizedNodeId);
 }
 
+auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,
+                                        EditorWorkspaceNodeId root, EditorWorkspaceNodeId candidate)
+    -> Result<bool> {
+    const std::size_t nodeCount = layout.nodes.Nodes().size();
+    const auto nodeIsKnown = [nodeCount](EditorWorkspaceNodeId node) {
+        return node.IsValid() && static_cast<std::size_t>(node.Value()) <= nodeCount;
+    };
+    if (!nodeIsKnown(root) || !nodeIsKnown(candidate)) {
+        return InvalidLayoutOperation<bool>("Workspace subtree query references an unknown node");
+    }
+
+    std::vector<bool> visited(nodeCount, false);
+    std::vector<EditorWorkspaceNodeId> pending{root};
+    while (!pending.empty()) {
+        const auto current = pending.back();
+        pending.pop_back();
+        if (!nodeIsKnown(current)) {
+            return InvalidLayoutOperation<bool>(
+                "Workspace subtree query references an unknown node");
+        }
+        const std::size_t nodeIndex = static_cast<std::size_t>(current.Value() - 1U);
+        if (visited[nodeIndex]) {
+            return InvalidLayoutOperation<bool>("Workspace subtree query found a repeated node");
+        }
+        visited[nodeIndex] = true;
+        if (current == candidate) {
+            return Result<bool>::Ok(true);
+        }
+        if (const auto* split =
+                std::get_if<EditorWorkspaceBinarySplit>(&layout.nodes.Nodes()[nodeIndex].content)) {
+            pending.push_back(split->second);
+            pending.push_back(split->first);
+        }
+    }
+    return Result<bool>::Ok(false);
+}
+
 auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
     -> Result<EditorWorkspaceNodeRemap> {
     const auto sourceNodes = layout.nodes.Nodes();

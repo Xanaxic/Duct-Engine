@@ -253,6 +253,7 @@ struct CompositionState {
             },
         .splitterThickness = 4.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .paneTabHeight = 19.0F,
     });
     EXPECT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
     return std::move(geometry).Unwrap();
