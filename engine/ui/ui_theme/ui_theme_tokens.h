@@ -90,7 +90,6 @@ enum class UiColorRole {
     TagErrorFill,
     TagErrorBorder,
     TagErrorText,
-    CheckboxOnFill,
     ToggleOnFill,
     ToggleOffFill,
     Viewport,

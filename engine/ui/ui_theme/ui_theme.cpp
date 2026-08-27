@@ -200,7 +200,6 @@ auto MakeEditorGraphiteSource() -> UiThemeSourceTokens {
     SourceColor(tokens, C::TagErrorFill, 0x39, 0x1F, 0x1E);
     SourceColor(tokens, C::TagErrorBorder, 0x64, 0x2C, 0x29);
     SourceColor(tokens, C::TagErrorText, 0xF0, 0x5B, 0x66);
-    SourceColor(tokens, C::CheckboxOnFill, 0x53, 0x30, 0x16);
     SourceColor(tokens, C::ToggleOnFill, 0x5E, 0x35, 0x16);
     SourceColor(tokens, C::ToggleOffFill, 0x29, 0x29, 0x29);
     SourceColor(tokens, C::Viewport, 0x16, 0x16, 0x16);

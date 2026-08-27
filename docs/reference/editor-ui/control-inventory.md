@@ -158,9 +158,10 @@ Project Manager palette 映射见
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [BoolEdit](../../../engine/ui/dgui/dgui_controls.cpp#L1504) | 原生 checkbox | token / native mapping | 切换 bool | DGUI property primitive |
-| 定义 | Project Manager | [CheckboxRow](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L644) | 方形 checkbox + label/required | token | 点击切换 | Save Template 调用 |
+| 定义 | editor_widgets | [DuctCheckbox](../../../engine/ui/editor_widgets/duct_checkbox.cpp) | 18px inset 方框 + 正式 check icon / indeterminate bar | token | 纯视觉，不拥有产品值 | Inspector / Project Manager 共用 |
+| 调用 | Project Manager | [CheckboxRow](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) | DuctCheckbox + label/required | token | 整行点击切换 | Save Template 调用；Surface 保留命中 |
 | 定义 | Project Manager | [Toggle](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L704) | pill track + thumb | token | 点击切换 | Settings 调用 |
-| 调用 | Inspector | [checkbox](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L266) / [bool row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L524) | 小方框、选中 accent tick | token | 切换 bool property | surface 自绘 |
+| 调用 | Inspector | [bool row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp) | DuctCheckbox | token | 切换 bool property | Surface 保留 property row intent |
 | 调用 | Inspector | [segmented row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L485) | 连续矩形 segment；选中 accent | token | 单击选择 index | property editor |
 | 调用 | Context Deck | [switch](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L464) / [toggle row](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L493) / [segment](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L607) | switch、checkbox-like row、segment 三种画法 | token + 内联透明度 | 发出 deck option/choice intent | 产品 dispatcher 当前拒绝大部分控制 intent |
 | 调用 | Materials / Animation | [material toggle row](../../../engine/ui/editor_surfaces/editor_material_workspace_surface.cpp#L368) / [animation toggle row](../../../engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp#L411) | workspace deck 内方框/tick 或 switch | token | placeholder model 交互有限 | surface 局部画法 |
@@ -316,7 +317,7 @@ Project Manager palette 映射见
 | Toolbar | DuctToolbar（Asset / Console / Output 等） | DuctToolRail（多 workspace 调用） | Global/Context toolbar 内联 | PM 自有 toolbar composition |
 | Tab | DuctWorkspaceTabStrip | native dock tab | Global toolbar workspace tab | Hierarchy / Work Tray / PM navigation 内容 tab |
 | Input | DGUI TextInput | DuctSearchField（Hierarchy / Asset / PM / Work Tray） | Console 命令行 / PM 表单 field | Inspector canvas property field |
-| Toggle | DGUI BoolEdit | PM checkbox/toggle | Inspector checkbox/segmented | Deck/workspace 局部 switch/toggle |
+| Toggle | DGUI BoolEdit | `DuctCheckbox`（Inspector / PM） | PM toggle / Inspector segmented | Deck/workspace 局部 switch/toggle |
 | Scrollbar | DGUI native child | `DuctScrollbar`（WorkTray / Inspector） | `DuctScrollbarKind::Hierarchy` | `DuctScrollbarKind::AssetBrowser` |
 | Status | PM status bar | Editor status bar | Output severity count | — |
 | Action button | DGUI Button（底层 presentation 原语） | DuctButton 共享 role/effect 入口 | PM catalog 视觉族 presenter + 共享语义 | Asset / Console / Output / Workspace Empty catalog 视觉族 presenter + 共享语义 |

@@ -27,7 +27,7 @@ inline constexpr std::array<GeneratedEditorIconAtlasLayout, 4>
         GeneratedEditorIconAtlasLayout{"duct_editor_icons_2x", "/engine/ui/icons/duct_editor_icons_2x.png", 1024, 272},
     }};
 
-inline constexpr std::array<UiIconManifestEntry, 210>
+inline constexpr std::array<UiIconManifestEntry, 212>
     kGeneratedEditorIconManifestEntries{{
         {::duct::ui_theme::EditorIconRole::DuctLogo, 0, UiIconPixelRect{0, 0, 48, 48}, 1.0F},
         {::duct::ui_theme::EditorIconRole::DuctWordmark, 0, UiIconPixelRect{52, 0, 112, 20}, 1.0F},
@@ -137,6 +137,7 @@ inline constexpr std::array<UiIconManifestEntry, 210>
         {::duct::ui_theme::EditorIconRole::TemplateMaterialLab, 2, UiIconPixelRect{210, 88, 48, 48}, 1.0F},
         {::duct::ui_theme::EditorIconRole::TemplateFirstPerson, 2, UiIconPixelRect{260, 88, 48, 48}, 1.0F},
         {::duct::ui_theme::EditorIconRole::TemplatePhysicsSandbox, 2, UiIconPixelRect{310, 88, 48, 48}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorCheck, 2, UiIconPixelRect{360, 88, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::ChromeMinimize, 3, UiIconPixelRect{0, 0, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::ChromeMaximize, 3, UiIconPixelRect{44, 0, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::ChromeUnmaximize, 3, UiIconPixelRect{88, 0, 40, 40}, 2.0F},
@@ -239,6 +240,7 @@ inline constexpr std::array<UiIconManifestEntry, 210>
         {::duct::ui_theme::EditorIconRole::TemplateMaterialLab, 3, UiIconPixelRect{420, 176, 96, 96}, 2.0F},
         {::duct::ui_theme::EditorIconRole::TemplateFirstPerson, 3, UiIconPixelRect{520, 176, 96, 96}, 2.0F},
         {::duct::ui_theme::EditorIconRole::TemplatePhysicsSandbox, 3, UiIconPixelRect{620, 176, 96, 96}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorCheck, 3, UiIconPixelRect{720, 176, 40, 40}, 2.0F},
     }};
 
 [[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> UiIconManifestDesc {

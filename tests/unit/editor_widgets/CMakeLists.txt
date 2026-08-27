@@ -2,6 +2,7 @@ duct_add_gtest(duct_test_editor_widgets
     SOURCES
         test_duct_button_compile.cpp
         test_duct_card.cpp
+        test_duct_checkbox.cpp
     test_duct_dialog_button_row.cpp
     test_duct_structured_modal.cpp
         test_duct_select.cpp

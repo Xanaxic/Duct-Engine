@@ -68,7 +68,6 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor tagErrorFill = 0;
     ProjectManagerColor tagErrorBorder = 0;
     ProjectManagerColor tagErrorText = 0;
-    ProjectManagerColor checkboxOnFill = 0;
     ProjectManagerColor toggleOnFill = 0;
     ProjectManagerColor toggleOffFill = 0;
 };

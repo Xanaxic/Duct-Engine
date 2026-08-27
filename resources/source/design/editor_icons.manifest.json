@@ -1716,6 +1716,22 @@
           "scale": 2
         }
       ]
+    },
+    {
+      "role": "EditorCheck",
+      "displayName": "Editor Check",
+      "class": "icon",
+      "source": "icons/20/icon-editor-check-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     }
   ]
 }

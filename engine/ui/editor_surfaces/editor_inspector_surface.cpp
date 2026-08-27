@@ -5,6 +5,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_checkbox.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
@@ -246,37 +247,6 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
         ui_theme::EditorIconRole::EditorChevronDown, chevronMin,
         {.x = chevronMin.x + chevronSize, .y = chevronMin.y + chevronSize},
         context.desc.style.textMuted);
-}
-
-[[nodiscard]] auto DrawCheckbox(DrawContext& context, const Rect& rect, bool checked,
-                                bool indeterminate) -> Result<void> {
-    auto surface = editor_widgets::DrawDuctInsetSurface(
-        context.dguiContext, context.canvas, ToDuctInsetSurfaceDesc(context, rect, 2.0F));
-    if (surface.IsErr()) {
-        return surface;
-    }
-    if (checked) {
-        auto first = context.canvas.AddLine(
-            {.x = rect.x + Scaled(context, 4.0F), .y = rect.y + Scaled(context, 8.0F)},
-            {.x = rect.x + Scaled(context, 7.0F), .y = rect.y + Scaled(context, 11.0F)},
-            context.desc.style.accentHigh, Scaled(context, 1.5F));
-        if (first.IsErr()) {
-            return first;
-        }
-        return context.canvas.AddLine(
-            {.x = rect.x + Scaled(context, 7.0F), .y = rect.y + Scaled(context, 11.0F)},
-            {.x = rect.x + Scaled(context, 12.0F), .y = rect.y + Scaled(context, 5.0F)},
-            context.desc.style.accentHigh, Scaled(context, 1.5F));
-    }
-    if (indeterminate) {
-        return Fill(context,
-                    {.x = rect.x + Scaled(context, 6.0F),
-                     .y = rect.y + Scaled(context, 6.0F),
-                     .width = Scaled(context, 4.0F),
-                     .height = Scaled(context, 4.0F)},
-                    context.desc.style.textMuted);
-    }
-    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawUtilityButton(DrawContext& context, const Rect& rect, std::string_view glyph)
@@ -521,10 +491,20 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
     }
     const float contentX = section.x + Scaled(context, kLabelColumnWidth + 9.0F);
     const Rect checkbox{.x = contentX,
-                        .y = y + Scaled(context, 3.0F),
-                        .width = Scaled(context, 17.0F),
-                        .height = Scaled(context, 17.0F)};
-    auto drawn = DrawCheckbox(context, checkbox, row.checked, row.indeterminate);
+                        .y = y + Scaled(context, 2.5F),
+                        .width = Scaled(context, 18.0F),
+                        .height = Scaled(context, 18.0F)};
+    auto state = editor_widgets::DuctCheckboxState::Unchecked;
+    if (row.indeterminate) {
+        state = editor_widgets::DuctCheckboxState::Indeterminate;
+    } else if (row.checked) {
+        state = editor_widgets::DuctCheckboxState::Checked;
+    }
+    auto drawn =
+        editor_widgets::DrawDuctCheckbox(context.dguiContext, context.canvas,
+                                         {.rect = {.min = Min(checkbox), .max = Max(checkbox)},
+                                          .state = state,
+                                          .scale = context.scale});
     if (drawn.IsErr() || row.access != EditorInspectorPropertyAccess::Editable) {
         return drawn;
     }

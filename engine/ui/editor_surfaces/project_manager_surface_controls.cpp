@@ -3,8 +3,10 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_controls_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_checkbox.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
@@ -473,29 +475,17 @@ auto DrawProjectManagerCheckboxRow(const ProjectManagerCanvasContext& context, c
     const float boxSize = Scaled(context, 18.0F);
     const dgui::DguiVec2 boxMin{min.x, min.y + (max.y - min.y - boxSize) * 0.5F};
     const dgui::DguiVec2 boxMax{boxMin.x + boxSize, boxMin.y + boxSize};
-    context.canvas
-        .AddRectFilled(boxMin, boxMax,
-                       value ? context.colors.checkboxOnFill : context.colors.control,
-                       Scaled(context, 3.0F))
-        .Unwrap();
-    context.canvas
-        .AddRect(boxMin, boxMax, value ? context.colors.accent : context.colors.borderStrong,
-                 Scaled(context, 3.0F))
-        .Unwrap();
-    if (value) {
-        context.canvas
-            .AddLine(
-                dgui::DguiVec2{boxMin.x + Scaled(context, 4.0F), boxMin.y + Scaled(context, 9.0F)},
-                dgui::DguiVec2{boxMin.x + Scaled(context, 7.5F), boxMin.y + Scaled(context, 12.5F)},
-                context.colors.textOnAccent, Scaled(context, 2.0F))
-            .Unwrap();
-        context.canvas
-            .AddLine(
-                dgui::DguiVec2{boxMin.x + Scaled(context, 7.5F), boxMin.y + Scaled(context, 12.5F)},
-                dgui::DguiVec2{boxMin.x + Scaled(context, 14.0F), boxMin.y + Scaled(context, 5.5F)},
-                context.colors.textOnAccent, Scaled(context, 2.0F))
-            .Unwrap();
+    if (context.dgui == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager Checkbox requires an active DGUI context",
+                                 ErrorSubsystem::Editor);
     }
+    DUCT_TRY(editor_widgets::DrawDuctCheckbox(
+        *context.dgui, context.canvas,
+        {.rect = {.min = boxMin, .max = boxMax},
+         .state = value ? editor_widgets::DuctCheckboxState::Checked
+                        : editor_widgets::DuctCheckboxState::Unchecked,
+         .scale = context.uiScale}));
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.small, label);
     DrawText(context.canvas, context.fonts.small,
              dgui::DguiVec2{boxMax.x + Scaled(context, 10.0F),

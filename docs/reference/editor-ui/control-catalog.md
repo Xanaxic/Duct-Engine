@@ -5,8 +5,8 @@
 当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
 Filter 入口、动作角色/操作后果与既有视觉族的映射、Scrollbar 既有区域视觉族，以及 Project Manager
 operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属，Dock Target 的交互几何与状态归属，
-以及 Bottom Strip Span Grip、收起入口与恢复条。其余控件类别仍未裁定，禁止从这些条目推导其他控件的
-视觉、区域映射或交互契约。
+Bottom Strip Span Grip、收起入口与恢复条，以及标准 Checkbox。其余控件类别仍未裁定，禁止从这些
+条目推导其他控件的视觉、区域映射或交互契约。
 
 现有代码事实见[控件语义盘点报告](control-inventory.md)。
 
@@ -70,6 +70,34 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 - 产品 dispatcher 成功后，下一帧 model 才显示新值。
 - 产品 backend 拒绝选择时，保留原值并走现有显式错误路径；不得伪装成功、吞掉错误或静默 fallback。
 - Scene Context Bar 与 Scene Context Deck 在产品 backend 尚未接通期间，选择候选项触发现有显式错误属于预期行为；打开、浏览和取消 popup 不应触发该错误。
+
+## 标准 Checkbox
+
+### 语义
+
+Checkbox 投影产品 owner 持有的布尔状态；需要表达聚合状态时可以投影 indeterminate。共享控件只拥有
+方框与状态标记的视觉，不拥有产品值、属性行布局或业务提交。Inspector 与 Project Manager 可以让整行
+参与命中，但仍必须复用同一个 Checkbox 视觉核心。
+
+### 视觉合同
+
+- 方框为 `18 × 18` logical px，使用 `SurfaceInset` 暗色内凹表面、`Border` 边框和 `3` logical px 圆角；
+- checked 使用居中的 `EditorCheck` 正式图标，图标画布为 `12 × 12` logical px，颜色使用 `Accent`；
+  方框不得整块填充 Accent；
+- indeterminate 不显示对勾，改为居中的 `8 × 2` logical px `Accent` 短横；
+- unchecked 只显示方框，不保留透明图标或额外占位绘制；
+- 方框、图标和短横随 UI Scale 缩放。图标与短横的最终像素边界必须对齐，125% / 150% 下不得重新
+  使用任意线段拼接对勾；
+- Inspector、Project Manager 和后续 canvas surface 不得局部重画 Checkbox。DGUI `BoolEdit` 继续是
+  native layout primitive，不作为 canvas surface 的视觉 owner。
+
+### 交互合同
+
+- Checkbox 视觉核心不直接改写调用方状态；调用 Surface 负责稳定命中、disabled/read-only 规则和 typed
+  intent；
+- checked、unchecked 和 indeterminate 只来自当前 finalized 产品状态。一次用户提交不能在 draw 阶段
+  先行改变显示值；
+- disabled/read-only 不提交 intent。所在 Surface 可以禁用整行命中，但不得另造一套 Checkbox 外观。
 
 ## Editor 命令菜单
 

@@ -36,7 +36,7 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
         return AssignColor(target, theme, role);
     };
 
-    std::array<Result<void>, 60> colorResults = {
+    std::array colorResults = {
         assign(colors.chrome, ui_theme::UiColorRole::SurfaceChrome),
         // The content workspace continues the toolbar's neutral backdrop. Card/detail panels stay
         // on SurfacePanel and therefore remain visually distinct from the surrounding workspace.
@@ -99,7 +99,6 @@ auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& the
         assign(colors.tagErrorFill, ui_theme::UiColorRole::TagErrorFill),
         assign(colors.tagErrorBorder, ui_theme::UiColorRole::TagErrorBorder),
         assign(colors.tagErrorText, ui_theme::UiColorRole::TagErrorText),
-        assign(colors.checkboxOnFill, ui_theme::UiColorRole::CheckboxOnFill),
         assign(colors.toggleOnFill, ui_theme::UiColorRole::ToggleOnFill),
         assign(colors.toggleOffFill, ui_theme::UiColorRole::ToggleOffFill),
     };
@@ -128,7 +127,7 @@ auto ResolveProjectManagerSurfaceColors(const dgui::DguiContext& context)
         target = color.Unwrap();
         return Result<void>::Ok();
     };
-    std::array<Result<void>, 60> colorResults = {
+    std::array colorResults = {
         assign(colors.chrome, ui_theme::UiColorRole::SurfaceChrome),
         assign(colors.canvas, ui_theme::UiColorRole::SurfaceToolbar),
         assign(colors.navigation, ui_theme::UiColorRole::SurfacePanel),
@@ -186,7 +185,6 @@ auto ResolveProjectManagerSurfaceColors(const dgui::DguiContext& context)
         assign(colors.tagErrorFill, ui_theme::UiColorRole::TagErrorFill),
         assign(colors.tagErrorBorder, ui_theme::UiColorRole::TagErrorBorder),
         assign(colors.tagErrorText, ui_theme::UiColorRole::TagErrorText),
-        assign(colors.checkboxOnFill, ui_theme::UiColorRole::CheckboxOnFill),
         assign(colors.toggleOnFill, ui_theme::UiColorRole::ToggleOnFill),
         assign(colors.toggleOffFill, ui_theme::UiColorRole::ToggleOffFill),
     };
