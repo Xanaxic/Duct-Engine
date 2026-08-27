@@ -1931,6 +1931,70 @@ TEST(EditorWorkspaceGeometry, RejectsEqualSplitWhenUsableMinimumsDoNotFit) {
     EXPECT_TRUE(plan.IsErr());
 }
 
+TEST(EditorWorkspaceGeometry, EqualSplitScalesTheMovingPaneMinimum) {
+    const EditorPaneStableKey moving{"test.geometry.scaled.moving"};
+    const EditorPaneStableKey sourceSibling{"test.geometry.scaled.source_sibling"};
+    const EditorPaneStableKey target{"test.geometry.scaled.target"};
+    const EditorWorkspaceSizeContract movingContract{
+        .ideal = {.width = 300.0F, .height = 180.0F},
+        .usableMinimum = {.width = 220.0F, .height = 80.0F},
+        .emergencyMinimum = {.width = 160.0F, .height = 40.0F},
+    };
+    const EditorWorkspaceSizeContract compactContract{
+        .ideal = {.width = 160.0F, .height = 140.0F},
+        .usableMinimum = {.width = 80.0F, .height = 80.0F},
+        .emergencyMinimum = {.width = 40.0F, .height = 40.0F},
+    };
+    EditorPaneRegistry registry;
+    RegisterGeometryPane(registry, moving, movingContract);
+    RegisterGeometryPane(registry, sourceSibling, compactContract);
+    RegisterGeometryPane(registry, target, compactContract);
+    auto paneRegistry = std::move(registry.Freeze()).Unwrap();
+
+    EditorWorkspaceLayout layout;
+    const auto sourceGroup = layout.nodes
+                                 .AddNode(EditorWorkspacePaneGroup{.tabs = {moving, sourceSibling},
+                                                                   .activePane = moving})
+                                 .Unwrap();
+    const auto viewport = layout.nodes.AddNode(EditorWorkspaceViewportLeaf{}).Unwrap();
+    const auto targetGroup =
+        layout.nodes.AddNode(EditorWorkspacePaneGroup{.tabs = {target}, .activePane = target})
+            .Unwrap();
+    const auto rightColumn =
+        layout.nodes
+            .AddNode(EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                .first = viewport,
+                                                .second = targetGroup,
+                                                .ratio = 0.5F})
+            .Unwrap();
+    layout.primaryRoot =
+        layout.nodes
+            .AddNode(EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                .first = sourceGroup,
+                                                .second = rightColumn,
+                                                .ratio = 0.5F})
+            .Unwrap();
+    const auto layoutScale =
+        duct::test::MakeUiLayoutScale(duct::ui_runtime::UiUserScale::Percent150);
+    auto geometry = SolveWorkspaceGeometry({
+        .layout = layout,
+        .paneRegistry = paneRegistry,
+        .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = viewport},
+        .toolStation = kHiddenToolStation,
+        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 700.0F},
+        .viewportSizeContract = compactContract,
+        .splitterThickness = 4.0F * layoutScale.Value(),
+        .uiScale = layoutScale,
+        .paneTabHeight = 19.0F * layoutScale.Value(),
+    });
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+
+    auto plan = ResolveWorkspaceEqualPaneSplit(layout, geometry.Unwrap(), paneRegistry, moving,
+                                               targetGroup, SceneDockPlacement::Right);
+
+    EXPECT_TRUE(plan.IsErr());
+}
+
 TEST(EditorWorkspaceGeometry, CollapsedBottomStripUsesTabRowHeightAndReservesControlGroup) {
     const EditorPaneStableKey bottomPane{"test.geometry.collapsed.bottom"};
     EditorPaneRegistry mutableRegistry;
@@ -1961,10 +2025,9 @@ TEST(EditorWorkspaceGeometry, CollapsedBottomStripUsesTabRowHeightAndReservesCon
     const SceneWorkspaceAnchors anchors{
         .viewportLeaf = viewport.Unwrap(),
         .mainWorkAreaRoot = viewport.Unwrap(),
-        .bottomStrip =
-            SceneWorkspaceBottomStrip{.root = bottom.Unwrap(),
-                                      .collapsed = true,
-                                      .rememberedHeight = 240.0F},
+        .bottomStrip = SceneWorkspaceBottomStrip{.root = bottom.Unwrap(),
+                                                 .collapsed = true,
+                                                 .rememberedHeight = 240.0F},
     };
 
     auto geometry = SolveWorkspaceGeometry({

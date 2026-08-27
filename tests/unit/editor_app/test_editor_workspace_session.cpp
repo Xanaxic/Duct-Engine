@@ -306,19 +306,21 @@ struct SessionFixtureState {
     return {.accepted = std::move(accepted), .viewport = viewport};
 }
 
-[[nodiscard]] auto SolveGeometry(const EditorWorkspaceSession& session,
-                                 const FrozenEditorPaneRegistry& paneRegistry,
-                                 duct::ui_runtime::UiUserScale userScale =
-                                     duct::ui_runtime::UiUserScale::Percent100,
-                                 EditorWorkspaceSizeTier sizeTier =
-                                     EditorWorkspaceSizeTier::UsableMinimum)
+[[nodiscard]] auto
+SolveGeometry(const EditorWorkspaceSession& session, const FrozenEditorPaneRegistry& paneRegistry,
+              duct::ui_runtime::UiUserScale userScale = duct::ui_runtime::UiUserScale::Percent100,
+              EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+              EditorWorkspaceLogicalExtent workspaceExtent = {.width = 1000.0F, .height = 700.0F})
     -> EditorWorkspaceGeometry {
     auto solved = SolveWorkspaceGeometry({
         .layout = session.AcceptedState().layout,
         .paneRegistry = paneRegistry,
         .anchors = session.AcceptedState().anchors,
         .toolStation = session.AcceptedState().toolStation,
-        .workspaceRect = {.x = 0.0F, .y = 0.0F, .width = 1000.0F, .height = 700.0F},
+        .workspaceRect = {.x = 0.0F,
+                          .y = 0.0F,
+                          .width = workspaceExtent.width,
+                          .height = workspaceExtent.height},
         .viewportSizeContract =
             {
                 .ideal = {.width = 640.0F, .height = 480.0F},
@@ -1049,6 +1051,77 @@ TEST(EditorWorkspaceSession, DragToLeafTargetSplitsTheSourceGroupEqually) {
               FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.output_log")));
 }
 
+TEST(EditorWorkspaceSession, DirectionalPaneSplitCommitsAtTheCurrentEmergencyMinimum) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeThreeUtilityAcceptedState();
+    const auto sourceGroup = fixture.sourceGroup;
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    auto geometry = SolveGeometry(session, registry, duct::ui_runtime::UiUserScale::Percent100,
+                                  EditorWorkspaceSizeTier::EmergencyMinimum,
+                                  {.width = 1000.0F, .height = 340.0F});
+    const auto hit = DockTargetHitPoint(geometry, sourceGroup, SceneDockPlacement::Right);
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.console"),
+                                   .sourcePaneGroup = sourceGroup,
+                                   .pointer = {.x = hit.x - 8.0F, .y = hit.y},
+                                   .dragThreshold = 6.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(session.MovePaneTab({.pointer = hit, .acceptedRevision = 0U}, &geometry).IsOk());
+    const auto* feedback = session.Feedback().PaneTabGesture();
+    ASSERT_NE(feedback, nullptr);
+    ASSERT_TRUE(feedback->highlightedTarget.has_value());
+    ASSERT_TRUE(feedback->preview.has_value());
+
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 0U}).IsOk());
+
+    EXPECT_EQ(session.Revision(), 1U);
+    EXPECT_EQ(CountPaneGroups(session.AcceptedState().layout), 2U);
+}
+
+TEST(EditorWorkspaceSession, DirectionalPaneSplitPreservesTheViewportContractAtScaledLayout) {
+    auto registry = FreezeRegistry();
+    auto fixture = MakeThreeUtilityAcceptedState();
+    const auto sourceGroup = fixture.sourceGroup;
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
+    auto geometry =
+        SolveGeometry(session, registry, duct::ui_runtime::UiUserScale::Percent150,
+                      EditorWorkspaceSizeTier::UsableMinimum, {.width = 1000.0F, .height = 740.0F});
+    const auto hit = DockTargetHitPoint(geometry, sourceGroup, SceneDockPlacement::Right);
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = PaneKey("scene.console"),
+                                   .sourcePaneGroup = sourceGroup,
+                                   .pointer = {.x = hit.x - 12.0F, .y = hit.y},
+                                   .dragThreshold = 9.0F,
+                                   .baseRevision = 0U})
+                    .IsOk());
+    ASSERT_TRUE(session.MovePaneTab({.pointer = hit, .acceptedRevision = 0U}, &geometry).IsOk());
+    const auto* feedback = session.Feedback().PaneTabGesture();
+    ASSERT_NE(feedback, nullptr);
+    ASSERT_TRUE(feedback->highlightedTarget.has_value());
+    ASSERT_TRUE(feedback->preview.has_value());
+    const auto previewRect = feedback->preview->incomingRect;
+
+    ASSERT_TRUE(
+        session.ReleasePaneTab({.releasedOverSourceTab = false, .baseRevision = 0U}).IsOk());
+
+    EXPECT_EQ(session.Revision(), 1U);
+    const auto committedGeometry =
+        SolveGeometry(session, registry, duct::ui_runtime::UiUserScale::Percent150,
+                      EditorWorkspaceSizeTier::UsableMinimum, {.width = 1000.0F, .height = 740.0F});
+    const auto incomingGroup =
+        FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.console"));
+    const auto committed = std::ranges::find(committedGeometry.tree.nodes, incomingGroup,
+                                             &EditorWorkspaceNodeGeometry::nodeId);
+    ASSERT_NE(committed, committedGeometry.tree.nodes.end());
+    EXPECT_EQ(committed->rect, previewRect);
+}
+
 TEST(EditorWorkspaceSession, BottomStripSpanPreviewMatchesTheCommittedWorkspaceWidth) {
     auto registry = FreezeRegistry();
     auto fixture = MakeBottomStripSpanAcceptedState();
@@ -1584,9 +1657,9 @@ TEST(EditorWorkspaceSession, GroupDragPressBelowThresholdDoesNotMutateAcceptedSt
                                          .baseRevision = 0U})
                     .IsOk());
     EXPECT_TRUE(session.Feedback().IsPaneGroupDragGestureActive());
-    ASSERT_TRUE(session
-                    .MovePaneGroupDrag({.pointer = {.x = 22.0F, .y = 20.0F}, .acceptedRevision = 0U})
-                    .IsOk());
+    ASSERT_TRUE(
+        session.MovePaneGroupDrag({.pointer = {.x = 22.0F, .y = 20.0F}, .acceptedRevision = 0U})
+            .IsOk());
     EXPECT_FALSE(session.Feedback().IsPaneGroupDragDragging());
     ASSERT_TRUE(session.ReleasePaneGroupDrag({.baseRevision = 0U}).IsOk());
     EXPECT_EQ(session.Revision(), 0U);
@@ -1622,7 +1695,8 @@ TEST(EditorWorkspaceSession, GroupDragMergeKeepsSourceActivePane) {
         .anchors = {.viewportLeaf = viewport, .mainWorkAreaRoot = viewport},
         .toolStation = {.placement = EditorWorkspaceDockedToolStationPlacement{}, .visible = false},
     };
-    auto session = std::move(EditorWorkspaceSession::Create(std::move(accepted), registry)).Unwrap();
+    auto session =
+        std::move(EditorWorkspaceSession::Create(std::move(accepted), registry)).Unwrap();
     ASSERT_TRUE(session
                     .PressPaneGroupDrag({.sourcePaneGroup = sourceGroup,
                                          .pointer = {.x = 20.0F, .y = 20.0F},
@@ -1665,10 +1739,8 @@ TEST(EditorWorkspaceSession, CollapsesAndExpandsBottomStripWhilePreservingTabs) 
     ASSERT_GT(expandedHeight, 19.0F);
 
     ASSERT_TRUE(session
-                    .SetBottomStripCollapsed({.collapsed = true,
-                                              .baseRevision = 0U,
-                                              .geometryGeneration = 1U},
-                                             geometry)
+                    .SetBottomStripCollapsed(
+                        {.collapsed = true, .baseRevision = 0U, .geometryGeneration = 1U}, geometry)
                     .IsOk());
     ASSERT_TRUE(session.AcceptedState().anchors.bottomStrip.has_value());
     EXPECT_TRUE(session.AcceptedState().anchors.bottomStrip->collapsed);
@@ -1682,10 +1754,9 @@ TEST(EditorWorkspaceSession, CollapsesAndExpandsBottomStripWhilePreservingTabs) 
     EXPECT_TRUE(collapsedGeometry.tree.splitters.empty());
 
     ASSERT_TRUE(session
-                    .SetBottomStripCollapsed({.collapsed = false,
-                                              .baseRevision = 1U,
-                                              .geometryGeneration = 1U},
-                                             collapsedGeometry)
+                    .SetBottomStripCollapsed(
+                        {.collapsed = false, .baseRevision = 1U, .geometryGeneration = 1U},
+                        collapsedGeometry)
                     .IsOk());
     ASSERT_TRUE(session.AcceptedState().anchors.bottomStrip.has_value());
     EXPECT_FALSE(session.AcceptedState().anchors.bottomStrip->collapsed);
@@ -1713,10 +1784,8 @@ TEST(EditorWorkspaceSession, CollapsedBottomStripTabClickExpandsAndActivates) {
         std::move(EditorWorkspaceSession::Create(std::move(fixture.accepted), registry)).Unwrap();
     const auto geometry = SolveGeometry(session, registry);
     ASSERT_TRUE(session
-                    .SetBottomStripCollapsed({.collapsed = true,
-                                              .baseRevision = 0U,
-                                              .geometryGeneration = 1U},
-                                             geometry)
+                    .SetBottomStripCollapsed(
+                        {.collapsed = true, .baseRevision = 0U, .geometryGeneration = 1U}, geometry)
                     .IsOk());
     const auto collapsedGeometry = SolveGeometry(session, registry);
     ASSERT_TRUE(session
@@ -1726,10 +1795,10 @@ TEST(EditorWorkspaceSession, CollapsedBottomStripTabClickExpandsAndActivates) {
                                    .dragThreshold = 6.0F,
                                    .baseRevision = 1U})
                     .IsOk());
-    ASSERT_TRUE(session
-                    .ReleasePaneTab({.releasedOverSourceTab = true, .baseRevision = 1U},
-                                    &collapsedGeometry)
-                    .IsOk());
+    ASSERT_TRUE(
+        session
+            .ReleasePaneTab({.releasedOverSourceTab = true, .baseRevision = 1U}, &collapsedGeometry)
+            .IsOk());
     ASSERT_TRUE(session.AcceptedState().anchors.bottomStrip.has_value());
     EXPECT_FALSE(session.AcceptedState().anchors.bottomStrip->collapsed);
     const auto* group = [&]() -> const EditorWorkspacePaneGroup* {

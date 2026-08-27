@@ -880,14 +880,14 @@ ResolveNodeContract(EditorWorkspaceNodeId nodeId,
             "Workspace geometry split ratio must be finite and strictly between zero and one");
     }
 
-    const bool collapsedStripRoot =
-        sizeConstraints != nullptr && sizeConstraints->collapsedBottomStrip.has_value() &&
-        sizeConstraints->collapsedBottomStrip->root == nodeId;
+    const bool collapsedStripRoot = sizeConstraints != nullptr &&
+                                    sizeConstraints->collapsedBottomStrip.has_value() &&
+                                    sizeConstraints->collapsedBottomStrip->root == nodeId;
     const bool inCollapsedStrip = insideCollapsedStrip || collapsedStripRoot;
-    const bool collapsedAttachment =
-        sizeConstraints != nullptr && sizeConstraints->collapsedBottomStrip.has_value() &&
-        split->axis == EditorWorkspaceSplitAxis::TopBottom &&
-        split->second == sizeConstraints->collapsedBottomStrip->root;
+    const bool collapsedAttachment = sizeConstraints != nullptr &&
+                                     sizeConstraints->collapsedBottomStrip.has_value() &&
+                                     split->axis == EditorWorkspaceSplitAxis::TopBottom &&
+                                     split->second == sizeConstraints->collapsedBottomStrip->root;
 
     bool isLeftRight = split->axis == EditorWorkspaceSplitAxis::LeftRight;
     if (!isLeftRight && split->axis != EditorWorkspaceSplitAxis::TopBottom) {
@@ -932,15 +932,13 @@ ResolveNodeContract(EditorWorkspaceNodeId nodeId,
             MinimumExtent(secondContract.Unwrap().get(), sizeConstraints->sizeTier);
         const float firstAxisMinimum = isLeftRight ? firstMinimum.width : firstMinimum.height;
         const float secondAxisMinimum =
-            collapsedAttachment
-                ? sizeConstraints->collapsedBottomStrip->tabHeight
-                : (isLeftRight ? secondMinimum.width : secondMinimum.height);
+            collapsedAttachment ? sizeConstraints->collapsedBottomStrip->tabHeight
+                                : (isLeftRight ? secondMinimum.width : secondMinimum.height);
         const float crossAxisLength = isLeftRight ? rect.height : rect.width;
         const float crossAxisMinimum =
-            collapsedAttachment
-                ? firstMinimum.width
-                : (isLeftRight ? std::max(firstMinimum.height, secondMinimum.height)
-                               : std::max(firstMinimum.width, secondMinimum.width));
+            collapsedAttachment ? firstMinimum.width
+                                : (isLeftRight ? std::max(firstMinimum.height, secondMinimum.height)
+                                               : std::max(firstMinimum.width, secondMinimum.width));
         if (crossAxisLength < crossAxisMinimum ||
             availableLength < firstAxisMinimum + secondAxisMinimum) {
             return InvalidGeometry<void>(
@@ -989,9 +987,8 @@ ResolveNodeContract(EditorWorkspaceNodeId nodeId,
 
     const bool firstInsideStrip = inCollapsedStrip;
     const bool secondInsideStrip = inCollapsedStrip || collapsedAttachment;
-    auto firstResult =
-        AppendTreeGeometry(nodes, split->first, firstRect, splitterThickness, visited,
-                           sizeConstraints, geometry, firstInsideStrip);
+    auto firstResult = AppendTreeGeometry(nodes, split->first, firstRect, splitterThickness,
+                                          visited, sizeConstraints, geometry, firstInsideStrip);
     if (firstResult.IsErr()) {
         return firstResult;
     }
@@ -1600,15 +1597,17 @@ namespace {
 }
 
 [[nodiscard]] auto AxisMinimum(const EditorWorkspaceSizeContract& contract,
-                               EditorWorkspaceSplitAxis axis) noexcept -> float {
-    return axis == EditorWorkspaceSplitAxis::LeftRight ? contract.usableMinimum.width
-                                                       : contract.usableMinimum.height;
+                               EditorWorkspaceSplitAxis axis,
+                               EditorWorkspaceSizeTier sizeTier) noexcept -> float {
+    const auto& minimum = MinimumExtent(contract, sizeTier);
+    return axis == EditorWorkspaceSplitAxis::LeftRight ? minimum.width : minimum.height;
 }
 
 [[nodiscard]] auto AxisCrossMinimum(const EditorWorkspaceSizeContract& contract,
-                                    EditorWorkspaceSplitAxis axis) noexcept -> float {
-    return axis == EditorWorkspaceSplitAxis::LeftRight ? contract.usableMinimum.height
-                                                       : contract.usableMinimum.width;
+                                    EditorWorkspaceSplitAxis axis,
+                                    EditorWorkspaceSizeTier sizeTier) noexcept -> float {
+    const auto& minimum = MinimumExtent(contract, sizeTier);
+    return axis == EditorWorkspaceSplitAxis::LeftRight ? minimum.height : minimum.width;
 }
 
 [[nodiscard]] auto AxisLength(const EditorWorkspaceLogicalRect& rect,
@@ -1708,8 +1707,10 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
         .leafTarget = targetGroup,
     };
 
-    float movingMin = AxisMinimum(movingDescriptor.Unwrap().get().sizeContract, axis);
-    float movingCross = AxisCrossMinimum(movingDescriptor.Unwrap().get().sizeContract, axis);
+    const auto movingContract =
+        ScaleSizeContract(movingDescriptor.Unwrap().get().sizeContract, geometry.uiScale.Value());
+    float movingMin = AxisMinimum(movingContract, axis, geometry.sizeTier);
+    float movingCross = AxisCrossMinimum(movingContract, axis, geometry.sizeTier);
     if (moveEntireSourceGroup) {
         for (const auto& pane : sourceGroup->tabs) {
             auto descriptor = paneRegistry.Find(pane);
@@ -1717,9 +1718,11 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
                 return Result<EditorWorkspaceEqualPaneSplit>::Err(
                     std::move(descriptor).TakeError());
             }
-            movingMin = std::max(movingMin, AxisMinimum(descriptor.Unwrap().get().sizeContract, axis));
+            const auto paneContract =
+                ScaleSizeContract(descriptor.Unwrap().get().sizeContract, geometry.uiScale.Value());
+            movingMin = std::max(movingMin, AxisMinimum(paneContract, axis, geometry.sizeTier));
             movingCross =
-                std::max(movingCross, AxisCrossMinimum(descriptor.Unwrap().get().sizeContract, axis));
+                std::max(movingCross, AxisCrossMinimum(paneContract, axis, geometry.sizeTier));
         }
     }
 
@@ -1728,13 +1731,13 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
         DUCT_TRY_ASSIGN(auto targetContract, ResolveNodeSizeContract(geometry, targetGroup));
         const auto& targetRect = targetGeometry.get().rect;
         const float available = AxisLength(targetRect, axis) - geometry.splitterThickness;
-        const float targetMin = AxisMinimum(targetContract.get(), axis);
-        const float targetCross = AxisCrossMinimum(targetContract.get(), axis);
+        const float targetMin = AxisMinimum(targetContract.get(), axis, geometry.sizeTier);
+        const float targetCross = AxisCrossMinimum(targetContract.get(), axis, geometry.sizeTier);
         if (!std::isfinite(available) || available <= 0.0F ||
             available < 2.0F * std::max(movingMin, targetMin) ||
             AxisCrossLength(targetRect, axis) < std::max(movingCross, targetCross)) {
             return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
-                "Equal pane split cannot satisfy usable minimums");
+                "Equal pane split cannot satisfy the active size minimums");
         }
         plan.firstChildRatio = 0.5F;
         return Result<EditorWorkspaceEqualPaneSplit>::Ok(plan);
@@ -1765,15 +1768,15 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
     const float axisLength = AxisLength(runRect, axis);
     const float availableThree = axisLength - 2.0F * splitter;
     const float region = availableThree / 3.0F;
-    const float leadingMin = AxisMinimum(leadingContract.get(), axis);
-    const float trailingMin = AxisMinimum(trailingContract.get(), axis);
-    const float leadingCross = AxisCrossMinimum(leadingContract.get(), axis);
-    const float trailingCross = AxisCrossMinimum(trailingContract.get(), axis);
+    const float leadingMin = AxisMinimum(leadingContract.get(), axis, geometry.sizeTier);
+    const float trailingMin = AxisMinimum(trailingContract.get(), axis, geometry.sizeTier);
+    const float leadingCross = AxisCrossMinimum(leadingContract.get(), axis, geometry.sizeTier);
+    const float trailingCross = AxisCrossMinimum(trailingContract.get(), axis, geometry.sizeTier);
     if (!std::isfinite(availableThree) || availableThree <= 0.0F || !std::isfinite(region) ||
         region < std::max({movingMin, leadingMin, trailingMin}) ||
         AxisCrossLength(runRect, axis) < std::max({movingCross, leadingCross, trailingCross})) {
         return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
-            "Equal three-region split cannot satisfy usable minimums");
+            "Equal three-region split cannot satisfy the active size minimums");
     }
     const float parentAvailable = axisLength - splitter;
     plan.firstChildRatio = region / parentAvailable;
