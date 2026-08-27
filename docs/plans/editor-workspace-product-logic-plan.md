@@ -938,7 +938,7 @@ Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺�
 
 ### 7.3 版本、缺失 Pane 与损坏恢复
 
-- 当前持久化合同只有 `editor_workspace.json`（内部 schema version `2`）。加载必须按一个原子验证流程完成：解析文件、校验
+- 当前持久化合同只有 `editor_workspace.json`（内部 schema version `3`）。加载必须按一个原子验证流程完成：解析文件、校验
   schema、解析全部 StableKey、验证二叉树结构与单实例约束，并确认 Scene Policy 和 Geometry 能接受
   最终布局。
 - JSON 损坏、schema 不匹配、StableKey 不存在、单实例重复、树结构非法或最终布局无法通过产品约束时，

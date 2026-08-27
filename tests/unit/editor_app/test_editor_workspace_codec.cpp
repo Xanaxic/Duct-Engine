@@ -212,70 +212,20 @@ TEST(EditorWorkspaceCodec, RoundTripsBottomStripRootAndSpanAsOneAnchor) {
     EXPECT_FLOAT_EQ(decoded.Unwrap().anchors.bottomStrip->rememberedHeight, 240.0F);
 }
 
-TEST(EditorWorkspaceCodec, ReadsVersion2BottomStripSpanWithoutRejectingSavedLayout) {
+TEST(EditorWorkspaceCodec, RejectsUnsupportedSchemaVersionsWithoutPartialState) {
     auto registry = MakeRegistry();
-    EditorWorkspaceNodeArena nodes;
-    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
-    const auto asset = PaneKey("scene.asset_browser");
-    const auto bottom =
-        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {asset}, .activePane = asset});
-    const auto root = AddNode(nodes, EditorWorkspaceBinarySplit{
-                                         .axis = EditorWorkspaceSplitAxis::TopBottom,
-                                         .first = viewport,
-                                         .second = bottom,
-                                         .ratio = 0.7F,
-                                     });
-    const EditorBottomStripSpan span{
-        .left = EditorBottomStripLeftBoundary::Viewport,
-        .right = EditorBottomStripRightBoundary::Workspace,
-    };
-    const EditorWorkspaceAcceptedState accepted{
-        .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
-        .anchors = {.viewportLeaf = viewport,
-                    .mainWorkAreaRoot = viewport,
-                    .bottomStrip = SceneWorkspaceBottomStrip{.root = bottom, .span = span}},
-        .toolStation = {.placement = EditorWorkspaceDockedToolStationPlacement{}, .visible = false},
-    };
+    for (const auto unsupportedVersion : {2U, 4U}) {
+        auto encoded = std::move(EncodeEditorWorkspace(MakeAcceptedState(), registry)).Unwrap();
+        const auto version = encoded.find("\"version\": 3");
+        ASSERT_NE(version, std::string::npos);
+        encoded.replace(version, std::string_view{"\"version\": 3"}.size(),
+                        "\"version\": " + std::to_string(unsupportedVersion));
 
-    auto encoded = EncodeEditorWorkspace(accepted, registry);
-    ASSERT_TRUE(encoded.IsOk()) << encoded.GetError().Message();
-    auto version2 = encoded.Unwrap();
-    const auto version = version2.find("\"version\": 3");
-    ASSERT_NE(version, std::string::npos);
-    version2.replace(version, std::string_view{"\"version\": 3"}.size(), "\"version\": 2");
-    const auto collapseField = version2.find("\"collapsed\"");
-    ASSERT_NE(collapseField, std::string::npos);
-    const auto objectEnd = version2.find('}', version2.find("\"rememberedHeight\""));
-    ASSERT_NE(objectEnd, std::string::npos);
-    const auto eraseFrom = version2.rfind(',', collapseField);
-    ASSERT_NE(eraseFrom, std::string::npos);
-    version2.erase(eraseFrom, objectEnd - eraseFrom);
-    EXPECT_EQ(version2.find("\"collapsed\""), std::string::npos);
-    EXPECT_EQ(version2.find("\"rememberedHeight\""), std::string::npos);
+        auto decoded = DecodeEditorWorkspace(encoded, CodecContext(registry));
 
-    auto decoded = DecodeEditorWorkspace(version2, CodecContext(registry));
-    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
-    ASSERT_TRUE(decoded.Unwrap().anchors.bottomStrip.has_value());
-    EXPECT_EQ(decoded.Unwrap().anchors.bottomStrip->span, span);
-    EXPECT_FALSE(decoded.Unwrap().anchors.bottomStrip->collapsed);
-    EXPECT_GT(decoded.Unwrap().anchors.bottomStrip->rememberedHeight, 0.0F);
-
-    auto upgraded = EncodeEditorWorkspace(decoded.Unwrap(), registry);
-    ASSERT_TRUE(upgraded.IsOk()) << upgraded.GetError().Message();
-    EXPECT_NE(upgraded.Unwrap().find("\"version\": 3"), std::string::npos);
-    EXPECT_NE(upgraded.Unwrap().find("\"collapsed\""), std::string::npos);
-}
-
-TEST(EditorWorkspaceCodec, RejectsUnknownSchemaVersionWithoutPartialState) {
-    auto registry = MakeRegistry();
-    auto encoded = std::move(EncodeEditorWorkspace(MakeAcceptedState(), registry)).Unwrap();
-    const auto version = encoded.find("\"version\": 3");
-    ASSERT_NE(version, std::string::npos);
-    encoded.replace(version, std::string_view{"\"version\": 3"}.size(), "\"version\": 4");
-
-    auto decoded = DecodeEditorWorkspace(encoded, CodecContext(registry));
-
-    EXPECT_TRUE(decoded.IsErr());
+        ASSERT_TRUE(decoded.IsErr());
+        EXPECT_EQ(decoded.GetError().Code(), duct::ErrorCode::SchemaVersionMismatch);
+    }
 }
 
 TEST(EditorWorkspaceCodec, RejectsUnknownPaneStableKey) {

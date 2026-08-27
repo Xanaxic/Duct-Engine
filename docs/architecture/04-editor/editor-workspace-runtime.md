@@ -445,10 +445,11 @@ Codec 无状态；写入使用原子替换。未知 schema 返回明确的 Schem
 并构造确定性默认布局。没有旧 schema reader、迁移器、双读、双写或运行时 fallback。
 
 项目级用户文件名固定为 `editor_workspace.json`。旧 `workspace_layout.duct` 不读取、不迁移、不改写。JSON 顶层
-只有 schema literal `duct.editor.workspace.layout`、整数 version `2` 和 Accepted product state。节点使用
+只有 schema literal `duct.editor.workspace.layout`、整数 version `3` 和 Accepted product state。节点使用
 codec-local references 重建 NodeArena；运行时 `EditorWorkspaceNodeId` 数值不进入文件。产品逻辑矩形只包括
 `floatingRoots[].logicalRect` 和 Tool Station floating placement；Codec 不保存 Interaction、revision、dirty、
-求解后的 Geometry 或 Provider 状态。
+求解后的 Geometry 或 Provider 状态。Bottom Strip 保存 `root`、左右边界、`collapsed` 和
+`rememberedHeight`，这些字段构成当前 schema 的完整合同。
 
 decode 必须先 parse schema，再重建节点与 codec-local 引用、解析 Registry StableKey、验证 Accepted / Scene
 Policy，最后用当前 Workspace rect 求解 Geometry。Codec 只返回值或明确错误，不自行选择默认布局。missing

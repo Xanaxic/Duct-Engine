@@ -365,9 +365,9 @@ topology。`EditorProductSurface` 只接收 Registry / Session 引用，不拥�
 
 #### R6-A0 Editor Workspace 持久化合同
 
-1. 项目级用户文件名固定为 `editor_workspace.json`，JSON 内部 schema version 为整数 `2`；旧
+1. 项目级用户文件名固定为 `editor_workspace.json`，JSON 内部 schema version 为整数 `3`；旧
    `workspace_layout.duct` 不读取、不迁移、不改写，Git 和用户磁盘上的旧文件都不是新 codec 的输入。
-2. JSON 顶层固定为 schema literal `duct.editor.workspace.layout`、整数 version `2` 和单个 Accepted
+2. JSON 顶层固定为 schema literal `duct.editor.workspace.layout`、整数 version `3` 和单个 Accepted
    product state。节点使用 codec-local 引用重建 NodeArena；不得序列化运行时 `EditorWorkspaceNodeId`
    数值、DGUI/native/runtime ID 或 blob。
 3. codec 保存 primary/floating 产品树、StableKey tabs/active、axis/ratio、Scene anchors、Tool Station、
@@ -437,7 +437,8 @@ Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用
 - 局部方向 Split 已支持首次二等分、同轴第三项等分插入和 T 形只切命中叶子；Preview 输出所有受影响
   区域与最终 splitter，不再使用单个近似 `previewRect`。
 - Bottom Strip Accepted state 已使用 `root + horizontal span`，并通过独立 Span Grip / Span Gesture 发布
-  `[V]`、`[L + V]`、`[V + R]`、`[L + V + R]` 四个固定 Target；schema version `2` 保存该状态。
+  `[V]`、`[L + V]`、`[V + R]`、`[L + V + R]` 四个固定 Target；schema version `3` 保存该状态以及
+  Bottom Strip 的收起状态和记忆高度。
 - Reset、Tab drag/reorder、Local Split、Tab merge、Bottom Strip span 和 Tab Group Drag 已进入提交
   历史。尚未开始的能力是 Bottom Strip 收起/展开和默认位置恢复；不得把后两项写成当前已实现能力。
 
