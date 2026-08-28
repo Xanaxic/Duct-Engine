@@ -1878,6 +1878,143 @@ auto EditorWorkspaceSession::PressPaneTab(const EditorPressPaneTabIntent& intent
     return Result<void>::Ok();
 }
 
+auto EditorWorkspaceSession::ResolvePaneTabViewportProposal(
+    const EditorWorkspaceGeometry& geometry, const PaneTabGesture& gesture,
+    EditorPaneCategory movingCategory, EditorWorkspaceLogicalPoint pointer) const
+    -> Result<PaneTabProposal> {
+    PaneTabProposal proposal{};
+    const auto placements =
+        ViewportDockPlacements(movingCategory, accepted_.anchors.bottomStrip.has_value());
+    std::vector<SceneDockTarget> approved;
+    std::vector<PreparedPaneDockSplit> preparedSplits;
+    approved.reserve(placements.size());
+    preparedSplits.reserve(placements.size());
+    for (const auto placement : placements) {
+        const SceneDockViewportTarget viewportTarget{.placement = placement};
+        auto prepared = PreparePaneTabViewportSplit(accepted_, *paneRegistry_, geometry,
+                                                    gesture.feedback.sourcePaneGroup,
+                                                    gesture.feedback.pane, viewportTarget);
+        if (prepared.IsErr()) {
+            continue;
+        }
+        auto split = std::move(prepared).Unwrap();
+        approved.push_back(split.target);
+        preparedSplits.push_back(std::move(split));
+    }
+    auto resolvedSelection = ResolveDockTargetSelection(geometry, approved, pointer);
+    if (resolvedSelection.IsErr()) {
+        return Result<PaneTabProposal>::Ok(std::move(proposal));
+    }
+    auto selection = std::move(resolvedSelection).Unwrap();
+    proposal.dockTargets = std::move(selection.dockTargets);
+    if (!selection.hitTarget.has_value()) {
+        return Result<PaneTabProposal>::Ok(std::move(proposal));
+    }
+    DUCT_TRY_ASSIGN(auto split, TakePreparedDockSplit(
+                                    preparedSplits, selection.hitTarget->target,
+                                    "Directional Pane Target has no prepared Workspace candidate"));
+    proposal.highlightedTarget = split.target;
+    proposal.preview = split.preview;
+    proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabSplit{
+        .candidate = std::move(split.candidate),
+        .target = split.target,
+    }};
+    return Result<PaneTabProposal>::Ok(std::move(proposal));
+}
+
+auto EditorWorkspaceSession::ResolvePaneTabLeafProposal(const EditorWorkspaceGeometry& geometry,
+                                                        const PaneTabGesture& gesture,
+                                                        EditorWorkspaceNodeId hoveredGroup,
+                                                        EditorWorkspaceLogicalPoint pointer) const
+    -> Result<PaneTabProposal> {
+    PaneTabProposal proposal{};
+    const auto* hoveredNode = FindNode(accepted_.layout, hoveredGroup);
+    const auto* hovered = hoveredNode == nullptr
+                              ? nullptr
+                              : std::get_if<EditorWorkspacePaneGroup>(&hoveredNode->content);
+    if (hovered == nullptr ||
+        (hoveredGroup == gesture.feedback.sourcePaneGroup && hovered->tabs.size() <= 1U)) {
+        return Result<PaneTabProposal>::Ok(std::move(proposal));
+    }
+
+    std::vector<SceneDockTarget> approved;
+    approved.reserve(kPaneLeafSplitPlacements.size() + 1U);
+    if (hoveredGroup != gesture.feedback.sourcePaneGroup) {
+        const SceneDockTarget tabTarget{SceneDockPaneLeafTarget{
+            .paneGroup = hoveredGroup,
+            .placement = SceneDockPlacement::Tab,
+        }};
+        const std::array movingPanes{gesture.feedback.pane};
+        if (EvaluateSceneDockPolicy(accepted_.layout, accepted_.anchors, *paneRegistry_,
+                                    {.movingPanes = movingPanes, .target = tabTarget})
+                .IsOk()) {
+            approved.push_back(tabTarget);
+        }
+    }
+
+    std::vector<PreparedPaneDockSplit> preparedSplits;
+    preparedSplits.reserve(kPaneLeafSplitPlacements.size());
+    for (const auto placement : kPaneLeafSplitPlacements) {
+        const SceneDockTarget target{SceneDockPaneLeafTarget{
+            .paneGroup = hoveredGroup,
+            .placement = placement,
+        }};
+        auto prepared =
+            PreparePaneLeafSplit(accepted_, *paneRegistry_, geometry,
+                                 gesture.feedback.sourcePaneGroup, gesture.feedback.pane, target);
+        if (prepared.IsErr()) {
+            continue;
+        }
+        auto split = std::move(prepared).Unwrap();
+        approved.push_back(split.target);
+        preparedSplits.push_back(std::move(split));
+    }
+
+    auto resolvedSelection = ResolveDockTargetSelection(geometry, approved, pointer);
+    if (resolvedSelection.IsErr()) {
+        return Result<PaneTabProposal>::Ok(std::move(proposal));
+    }
+    auto selection = std::move(resolvedSelection).Unwrap();
+    proposal.dockTargets = std::move(selection.dockTargets);
+    if (!selection.hitTarget.has_value()) {
+        return Result<PaneTabProposal>::Ok(std::move(proposal));
+    }
+    const auto& hitTarget = *selection.hitTarget;
+
+    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&hitTarget.target);
+        paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
+        const auto insertion = ResolveGeometryOnlyDockTargetTabInsertionIndex(
+            hitTarget.hitRect, pointer, hovered->tabs.size());
+        auto prepared =
+            PreparePaneTabInsert(accepted_, *paneRegistry_, gesture.feedback.sourcePaneGroup,
+                                 hoveredGroup, gesture.feedback.pane, insertion);
+        if (prepared.IsErr()) {
+            return Result<PaneTabProposal>::Ok(std::move(proposal));
+        }
+        auto insert = std::move(prepared).Unwrap();
+        proposal.destinationPaneGroup = insert.destinationPaneGroup;
+        proposal.destinationIndex = insert.destinationIndex;
+        proposal.highlightedTarget = hitTarget.target;
+        proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabInsert{
+            .candidate = std::move(insert.candidate),
+            .destinationPaneGroup = insert.destinationPaneGroup,
+            .destinationIndex = insert.destinationIndex,
+        }};
+        return Result<PaneTabProposal>::Ok(std::move(proposal));
+    }
+
+    DUCT_TRY_ASSIGN(auto split, TakePreparedDockSplit(
+                                    preparedSplits, hitTarget.target,
+                                    "Directional Pane Target has no prepared Workspace candidate"));
+    proposal.highlightedTarget = split.target;
+    proposal.preview = split.preview;
+    proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabSplit{
+        .candidate = std::move(split.candidate),
+        .target = split.target,
+    }};
+    return Result<PaneTabProposal>::Ok(std::move(proposal));
+}
+
 auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabIntent& intent,
                                                     const EditorWorkspaceGeometry* geometry,
                                                     const PaneTabGesture& gesture) const
@@ -1923,134 +2060,12 @@ auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabInten
         }
 
         if (std::holds_alternative<ViewportDockGestureHit>(*gestureHit)) {
-            const auto placements =
-                ViewportDockPlacements(*movingCategory, accepted_.anchors.bottomStrip.has_value());
-            std::vector<SceneDockTarget> approved;
-            std::vector<PreparedPaneDockSplit> preparedSplits;
-            approved.reserve(placements.size());
-            preparedSplits.reserve(placements.size());
-            for (const auto placement : placements) {
-                const SceneDockViewportTarget viewportTarget{.placement = placement};
-                auto prepared = PreparePaneTabViewportSplit(accepted_, *paneRegistry_, *geometry,
-                                                            gesture.feedback.sourcePaneGroup,
-                                                            gesture.feedback.pane, viewportTarget);
-                if (prepared.IsErr()) {
-                    continue;
-                }
-                auto split = std::move(prepared).Unwrap();
-                approved.push_back(split.target);
-                preparedSplits.push_back(std::move(split));
-            }
-            auto resolvedSelection =
-                ResolveDockTargetSelection(*geometry, approved, intent.pointer);
-            if (resolvedSelection.IsErr()) {
-                return Result<PaneTabProposal>::Ok(std::move(proposal));
-            }
-            auto selection = std::move(resolvedSelection).Unwrap();
-            proposal.dockTargets = std::move(selection.dockTargets);
-            if (!selection.hitTarget.has_value()) {
-                return Result<PaneTabProposal>::Ok(std::move(proposal));
-            }
-            DUCT_TRY_ASSIGN(auto split,
-                            TakePreparedDockSplit(
-                                preparedSplits, selection.hitTarget->target,
-                                "Directional Pane Target has no prepared Workspace candidate"));
-            proposal.highlightedTarget = split.target;
-            proposal.preview = split.preview;
-            proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabSplit{
-                .candidate = std::move(split.candidate),
-                .target = split.target,
-            }};
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
+            return ResolvePaneTabViewportProposal(*geometry, gesture, *movingCategory,
+                                                  intent.pointer);
         }
-
-        const auto hoveredGroup = std::get<PaneLeafDockGestureHit>(*gestureHit).paneGroup;
-        const auto* hoveredNode = FindNode(accepted_.layout, hoveredGroup);
-        const auto* hovered = hoveredNode == nullptr
-                                  ? nullptr
-                                  : std::get_if<EditorWorkspacePaneGroup>(&hoveredNode->content);
-        if (hovered == nullptr) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
-        }
-        if (hoveredGroup == gesture.feedback.sourcePaneGroup && hovered->tabs.size() <= 1U) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
-        }
-
-        std::vector<SceneDockTarget> approved;
-        approved.reserve(kPaneLeafSplitPlacements.size() + 1U);
-        if (hoveredGroup != gesture.feedback.sourcePaneGroup) {
-            const SceneDockTarget tabTarget{SceneDockPaneLeafTarget{
-                .paneGroup = hoveredGroup,
-                .placement = SceneDockPlacement::Tab,
-            }};
-            const std::array movingPanes{gesture.feedback.pane};
-            if (EvaluateSceneDockPolicy(accepted_.layout, accepted_.anchors, *paneRegistry_,
-                                        {.movingPanes = movingPanes, .target = tabTarget})
-                    .IsOk()) {
-                approved.push_back(tabTarget);
-            }
-        }
-        std::vector<PreparedPaneDockSplit> preparedSplits;
-        preparedSplits.reserve(kPaneLeafSplitPlacements.size());
-        for (const auto placement : kPaneLeafSplitPlacements) {
-            const SceneDockTarget target{SceneDockPaneLeafTarget{
-                .paneGroup = hoveredGroup,
-                .placement = placement,
-            }};
-            auto prepared = PreparePaneLeafSplit(accepted_, *paneRegistry_, *geometry,
-                                                 gesture.feedback.sourcePaneGroup,
-                                                 gesture.feedback.pane, target);
-            if (prepared.IsErr()) {
-                continue;
-            }
-            auto split = std::move(prepared).Unwrap();
-            approved.push_back(split.target);
-            preparedSplits.push_back(std::move(split));
-        }
-        auto resolvedSelection = ResolveDockTargetSelection(*geometry, approved, intent.pointer);
-        if (resolvedSelection.IsErr()) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
-        }
-        auto selection = std::move(resolvedSelection).Unwrap();
-        proposal.dockTargets = std::move(selection.dockTargets);
-        if (!selection.hitTarget.has_value()) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
-        }
-        const auto& hitTarget = *selection.hitTarget;
-
-        if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&hitTarget.target);
-            paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
-            const auto insertion = ResolveGeometryOnlyDockTargetTabInsertionIndex(
-                hitTarget.hitRect, intent.pointer, hovered->tabs.size());
-            auto prepared =
-                PreparePaneTabInsert(accepted_, *paneRegistry_, gesture.feedback.sourcePaneGroup,
-                                     hoveredGroup, gesture.feedback.pane, insertion);
-            if (prepared.IsErr()) {
-                return Result<PaneTabProposal>::Ok(std::move(proposal));
-            }
-            auto insert = std::move(prepared).Unwrap();
-            proposal.destinationPaneGroup = insert.destinationPaneGroup;
-            proposal.destinationIndex = insert.destinationIndex;
-            proposal.highlightedTarget = hitTarget.target;
-            proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabInsert{
-                .candidate = std::move(insert.candidate),
-                .destinationPaneGroup = insert.destinationPaneGroup,
-                .destinationIndex = insert.destinationIndex,
-            }};
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
-        }
-
-        DUCT_TRY_ASSIGN(
-            auto split,
-            TakePreparedDockSplit(preparedSplits, hitTarget.target,
-                                  "Directional Pane Target has no prepared Workspace candidate"));
-        proposal.highlightedTarget = split.target;
-        proposal.preview = split.preview;
-        proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabSplit{
-            .candidate = std::move(split.candidate),
-            .target = split.target,
-        }};
-        return Result<PaneTabProposal>::Ok(std::move(proposal));
+        return ResolvePaneTabLeafProposal(*geometry, gesture,
+                                          std::get<PaneLeafDockGestureHit>(*gestureHit).paneGroup,
+                                          intent.pointer);
     }
 
     const auto* sourceNode = FindNode(accepted_.layout, gesture.feedback.sourcePaneGroup);
@@ -2359,6 +2374,142 @@ auto EditorWorkspaceSession::PressPaneGroupDrag(const EditorPressPaneGroupDragIn
     return Result<void>::Ok();
 }
 
+auto EditorWorkspaceSession::ResolvePaneGroupViewportProposal(
+    const EditorWorkspaceGeometry& geometry, const PaneGroupDragGesture& gesture,
+    std::span<const EditorPaneStableKey> movingPanes, EditorPaneCategory movingCategory,
+    EditorWorkspaceLogicalPoint pointer) const -> Result<PaneGroupProposal> {
+    PaneGroupProposal proposal{};
+    const auto placements =
+        ViewportDockPlacements(movingCategory, accepted_.anchors.bottomStrip.has_value());
+    std::vector<SceneDockTarget> approved;
+    std::vector<PreparedPaneDockSplit> preparedSplits;
+    approved.reserve(placements.size());
+    preparedSplits.reserve(placements.size());
+    for (const auto placement : placements) {
+        const SceneDockViewportTarget viewportTarget{.placement = placement};
+        auto prepared = PreparePaneGroupViewportSplit(accepted_, *paneRegistry_, geometry,
+                                                      gesture.feedback.sourcePaneGroup, movingPanes,
+                                                      viewportTarget);
+        if (prepared.IsErr()) {
+            continue;
+        }
+        auto split = std::move(prepared).Unwrap();
+        approved.push_back(split.target);
+        preparedSplits.push_back(std::move(split));
+    }
+    auto resolvedSelection = ResolveDockTargetSelection(geometry, approved, pointer);
+    if (resolvedSelection.IsErr()) {
+        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+    }
+    auto selection = std::move(resolvedSelection).Unwrap();
+    proposal.dockTargets = std::move(selection.dockTargets);
+    if (!selection.hitTarget.has_value()) {
+        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+    }
+    DUCT_TRY_ASSIGN(
+        auto split,
+        TakePreparedDockSplit(preparedSplits, selection.hitTarget->target,
+                              "Directional Pane Group Target has no prepared Workspace candidate"));
+    proposal.highlightedTarget = split.target;
+    proposal.preview = split.preview;
+    proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupSplit{
+        .candidate = std::move(split.candidate),
+        .target = split.target,
+    }};
+    return Result<PaneGroupProposal>::Ok(std::move(proposal));
+}
+
+auto EditorWorkspaceSession::ResolvePaneGroupLeafProposal(
+    const EditorWorkspaceGeometry& geometry, const PaneGroupDragGesture& gesture,
+    std::span<const EditorPaneStableKey> movingPanes, EditorWorkspaceNodeId hoveredGroup,
+    EditorWorkspaceLogicalPoint pointer) const -> Result<PaneGroupProposal> {
+    PaneGroupProposal proposal{};
+    if (hoveredGroup == gesture.feedback.sourcePaneGroup) {
+        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+    }
+    const auto* hoveredNode = FindNode(accepted_.layout, hoveredGroup);
+    const auto* hovered = hoveredNode == nullptr
+                              ? nullptr
+                              : std::get_if<EditorWorkspacePaneGroup>(&hoveredNode->content);
+    if (hovered == nullptr) {
+        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+    }
+
+    std::vector<SceneDockTarget> approved;
+    approved.reserve(kPaneLeafSplitPlacements.size() + 1U);
+    const SceneDockTarget tabTarget{SceneDockPaneLeafTarget{
+        .paneGroup = hoveredGroup,
+        .placement = SceneDockPlacement::Tab,
+    }};
+    if (EvaluateSceneDockPolicy(accepted_.layout, accepted_.anchors, *paneRegistry_,
+                                {.movingPanes = movingPanes, .target = tabTarget})
+            .IsOk()) {
+        approved.push_back(tabTarget);
+    }
+
+    std::vector<PreparedPaneDockSplit> preparedSplits;
+    preparedSplits.reserve(kPaneLeafSplitPlacements.size());
+    for (const auto placement : kPaneLeafSplitPlacements) {
+        const SceneDockTarget target{SceneDockPaneLeafTarget{
+            .paneGroup = hoveredGroup,
+            .placement = placement,
+        }};
+        auto prepared =
+            PreparePaneGroupLeafSplit(accepted_, *paneRegistry_, geometry,
+                                      gesture.feedback.sourcePaneGroup, movingPanes, target);
+        if (prepared.IsErr()) {
+            continue;
+        }
+        auto split = std::move(prepared).Unwrap();
+        approved.push_back(split.target);
+        preparedSplits.push_back(std::move(split));
+    }
+
+    auto resolvedSelection = ResolveDockTargetSelection(geometry, approved, pointer);
+    if (resolvedSelection.IsErr()) {
+        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+    }
+    auto selection = std::move(resolvedSelection).Unwrap();
+    proposal.dockTargets = std::move(selection.dockTargets);
+    if (!selection.hitTarget.has_value()) {
+        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+    }
+    const auto& hitTarget = *selection.hitTarget;
+
+    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&hitTarget.target);
+        paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
+        const auto insertion = ResolveGeometryOnlyDockTargetTabInsertionIndex(
+            hitTarget.hitRect, pointer, hovered->tabs.size());
+        auto prepared = PreparePaneGroupInsert(
+            accepted_, *paneRegistry_, gesture.feedback.sourcePaneGroup, hoveredGroup, insertion);
+        if (prepared.IsErr()) {
+            return Result<PaneGroupProposal>::Ok(std::move(proposal));
+        }
+        auto insert = std::move(prepared).Unwrap();
+        proposal.destinationPaneGroup = insert.destinationPaneGroup;
+        proposal.destinationIndex = insert.destinationIndex;
+        proposal.highlightedTarget = hitTarget.target;
+        proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupInsert{
+            .candidate = std::move(insert.candidate),
+            .destinationPaneGroup = insert.destinationPaneGroup,
+            .destinationIndex = insert.destinationIndex,
+        }};
+        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+    }
+
+    DUCT_TRY_ASSIGN(
+        auto split,
+        TakePreparedDockSplit(preparedSplits, hitTarget.target,
+                              "Directional Pane Group Target has no prepared Workspace candidate"));
+    proposal.highlightedTarget = split.target;
+    proposal.preview = split.preview;
+    proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupSplit{
+        .candidate = std::move(split.candidate),
+        .target = split.target,
+    }};
+    return Result<PaneGroupProposal>::Ok(std::move(proposal));
+}
+
 auto EditorWorkspaceSession::ResolvePaneGroupProposal(const EditorMovePaneGroupDragIntent& intent,
                                                       const EditorWorkspaceGeometry* geometry,
                                                       const PaneGroupDragGesture& gesture) const
@@ -2408,129 +2559,12 @@ auto EditorWorkspaceSession::ResolvePaneGroupProposal(const EditorMovePaneGroupD
     }
 
     if (std::holds_alternative<ViewportDockGestureHit>(*gestureHit)) {
-        const auto placements =
-            ViewportDockPlacements(*movingCategory, accepted_.anchors.bottomStrip.has_value());
-        std::vector<SceneDockTarget> approved;
-        std::vector<PreparedPaneDockSplit> preparedSplits;
-        approved.reserve(placements.size());
-        preparedSplits.reserve(placements.size());
-        for (const auto placement : placements) {
-            const SceneDockViewportTarget viewportTarget{.placement = placement};
-            auto prepared = PreparePaneGroupViewportSplit(accepted_, *paneRegistry_, *geometry,
-                                                          gesture.feedback.sourcePaneGroup,
-                                                          movingPanes, viewportTarget);
-            if (prepared.IsErr()) {
-                continue;
-            }
-            auto split = std::move(prepared).Unwrap();
-            approved.push_back(split.target);
-            preparedSplits.push_back(std::move(split));
-        }
-        auto resolvedSelection = ResolveDockTargetSelection(*geometry, approved, intent.pointer);
-        if (resolvedSelection.IsErr()) {
-            return Result<PaneGroupProposal>::Ok(std::move(proposal));
-        }
-        auto selection = std::move(resolvedSelection).Unwrap();
-        proposal.dockTargets = std::move(selection.dockTargets);
-        if (!selection.hitTarget.has_value()) {
-            return Result<PaneGroupProposal>::Ok(std::move(proposal));
-        }
-        DUCT_TRY_ASSIGN(auto split,
-                        TakePreparedDockSplit(
-                            preparedSplits, selection.hitTarget->target,
-                            "Directional Pane Group Target has no prepared Workspace candidate"));
-        proposal.highlightedTarget = split.target;
-        proposal.preview = split.preview;
-        proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupSplit{
-            .candidate = std::move(split.candidate),
-            .target = split.target,
-        }};
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+        return ResolvePaneGroupViewportProposal(*geometry, gesture, movingPanes, *movingCategory,
+                                                intent.pointer);
     }
-
-    const auto hoveredGroup = std::get<PaneLeafDockGestureHit>(*gestureHit).paneGroup;
-    if (hoveredGroup == gesture.feedback.sourcePaneGroup) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-    const auto* hoveredNode = FindNode(accepted_.layout, hoveredGroup);
-    const auto* hovered = hoveredNode == nullptr
-                              ? nullptr
-                              : std::get_if<EditorWorkspacePaneGroup>(&hoveredNode->content);
-    if (hovered == nullptr) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-
-    std::vector<SceneDockTarget> approved;
-    approved.reserve(kPaneLeafSplitPlacements.size() + 1U);
-    const SceneDockTarget tabTarget{SceneDockPaneLeafTarget{
-        .paneGroup = hoveredGroup,
-        .placement = SceneDockPlacement::Tab,
-    }};
-    if (EvaluateSceneDockPolicy(accepted_.layout, accepted_.anchors, *paneRegistry_,
-                                {.movingPanes = movingPanes, .target = tabTarget})
-            .IsOk()) {
-        approved.push_back(tabTarget);
-    }
-    std::vector<PreparedPaneDockSplit> preparedSplits;
-    preparedSplits.reserve(kPaneLeafSplitPlacements.size());
-    for (const auto placement : kPaneLeafSplitPlacements) {
-        const SceneDockTarget target{SceneDockPaneLeafTarget{
-            .paneGroup = hoveredGroup,
-            .placement = placement,
-        }};
-        auto prepared =
-            PreparePaneGroupLeafSplit(accepted_, *paneRegistry_, *geometry,
-                                      gesture.feedback.sourcePaneGroup, movingPanes, target);
-        if (prepared.IsErr()) {
-            continue;
-        }
-        auto split = std::move(prepared).Unwrap();
-        approved.push_back(split.target);
-        preparedSplits.push_back(std::move(split));
-    }
-    auto resolvedSelection = ResolveDockTargetSelection(*geometry, approved, intent.pointer);
-    if (resolvedSelection.IsErr()) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-    auto selection = std::move(resolvedSelection).Unwrap();
-    proposal.dockTargets = std::move(selection.dockTargets);
-    if (!selection.hitTarget.has_value()) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-    const auto& hitTarget = *selection.hitTarget;
-
-    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&hitTarget.target);
-        paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
-        const auto insertion = ResolveGeometryOnlyDockTargetTabInsertionIndex(
-            hitTarget.hitRect, intent.pointer, hovered->tabs.size());
-        auto prepared = PreparePaneGroupInsert(
-            accepted_, *paneRegistry_, gesture.feedback.sourcePaneGroup, hoveredGroup, insertion);
-        if (prepared.IsErr()) {
-            return Result<PaneGroupProposal>::Ok(std::move(proposal));
-        }
-        auto insert = std::move(prepared).Unwrap();
-        proposal.destinationPaneGroup = insert.destinationPaneGroup;
-        proposal.destinationIndex = insert.destinationIndex;
-        proposal.highlightedTarget = hitTarget.target;
-        proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupInsert{
-            .candidate = std::move(insert.candidate),
-            .destinationPaneGroup = insert.destinationPaneGroup,
-            .destinationIndex = insert.destinationIndex,
-        }};
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-
-    DUCT_TRY_ASSIGN(
-        auto split,
-        TakePreparedDockSplit(preparedSplits, hitTarget.target,
-                              "Directional Pane Group Target has no prepared Workspace candidate"));
-    proposal.highlightedTarget = split.target;
-    proposal.preview = split.preview;
-    proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupSplit{
-        .candidate = std::move(split.candidate),
-        .target = split.target,
-    }};
-    return Result<PaneGroupProposal>::Ok(std::move(proposal));
+    return ResolvePaneGroupLeafProposal(*geometry, gesture, movingPanes,
+                                        std::get<PaneLeafDockGestureHit>(*gestureHit).paneGroup,
+                                        intent.pointer);
 }
 
 auto EditorWorkspaceSession::MovePaneGroupDrag(const EditorMovePaneGroupDragIntent& intent,

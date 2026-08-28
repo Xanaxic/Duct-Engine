@@ -191,6 +191,18 @@ class EditorWorkspaceSession final {
                                               const PaneTabGesture& gesture) const
         -> Result<PaneTabProposal>;
 
+    [[nodiscard]] auto ResolvePaneTabViewportProposal(const EditorWorkspaceGeometry& geometry,
+                                                      const PaneTabGesture& gesture,
+                                                      EditorPaneCategory movingCategory,
+                                                      EditorWorkspaceLogicalPoint pointer) const
+        -> Result<PaneTabProposal>;
+
+    [[nodiscard]] auto ResolvePaneTabLeafProposal(const EditorWorkspaceGeometry& geometry,
+                                                  const PaneTabGesture& gesture,
+                                                  EditorWorkspaceNodeId hoveredGroup,
+                                                  EditorWorkspaceLogicalPoint pointer) const
+        -> Result<PaneTabProposal>;
+
     [[nodiscard]] auto PrepareBottomStripSpan(EditorBottomStripSpan span,
                                               const EditorWorkspaceGeometry& geometry) const
         -> Result<PreparedBottomStripSpan>;
@@ -206,6 +218,16 @@ class EditorWorkspaceSession final {
                                                 const EditorWorkspaceGeometry* geometry,
                                                 const PaneGroupDragGesture& gesture) const
         -> Result<PaneGroupProposal>;
+
+    [[nodiscard]] auto ResolvePaneGroupViewportProposal(
+        const EditorWorkspaceGeometry& geometry, const PaneGroupDragGesture& gesture,
+        std::span<const EditorPaneStableKey> movingPanes, EditorPaneCategory movingCategory,
+        EditorWorkspaceLogicalPoint pointer) const -> Result<PaneGroupProposal>;
+
+    [[nodiscard]] auto ResolvePaneGroupLeafProposal(
+        const EditorWorkspaceGeometry& geometry, const PaneGroupDragGesture& gesture,
+        std::span<const EditorPaneStableKey> movingPanes, EditorWorkspaceNodeId hoveredGroup,
+        EditorWorkspaceLogicalPoint pointer) const -> Result<PaneGroupProposal>;
 
     [[nodiscard]] static auto ResolveDockGestureHit(const EditorWorkspaceLayout& layout,
                                                     const EditorWorkspaceGeometry& geometry,

@@ -252,9 +252,11 @@ Dock 操作必须先重组合法 BinarySplit Candidate 再求解该组合；禁�
 不受产品树拥有的空洞或让普通 Pane 子树彼此重叠。
 
 Bottom Strip 横向 span 是完整底栏容器的产品状态，不是任一 Pane Tab、PaneGroup 或内部 Split 的属性。
-它只由 Bottom Strip 专用 Drag Grip 发起的 Session-owned Span Gesture 修改。该 Gesture 与 Pane Tab、
-PaneGroup 和普通 Dock Gesture 互斥，payload 始终引用 `bottomStrip.root` 所代表的完整子树；Pane Tab 路径不得通过指针
-位置、停留时间或 release fallback 间接改写 span。
+只有 Bottom Strip 专用 Drag Grip 发起的 Session-owned Span Gesture 提供显式宽度选择；该 Gesture 与
+Pane Tab、PaneGroup 和普通 Dock Gesture 互斥，payload 始终引用 `bottomStrip.root` 所代表的完整子树。
+普通 Dock 不发布 span Target，也不得根据指针位置、停留时间或 release fallback 推断宽度；但 Viewport
+左右局部 Dock 必须在同一个 PreparedProposal 内把已有 span 原子扩到新 Pane 所在一侧，使新 Pane 始终
+止于 Bottom Strip 上方。这个扩展是 Dock Candidate 的结构协调，不是第二条宽度选择路径。
 
 Tool Station 是独立产品单元，不进入普通 Pane 树。其状态只保存用户选择的 placement、可见性和
 Context Deck 展开状态。placement 是 typed variant：docked placement 只允许主工作区左/右；floating
