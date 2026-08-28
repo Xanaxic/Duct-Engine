@@ -2567,28 +2567,28 @@ TEST(EditorWorkspaceSession, UtilityGroupOverPanelHasNoDockTargets) {
     EXPECT_EQ(session.Revision(), revision);
 }
 
-TEST(EditorWorkspaceSession, BottomStripGroupCanDockToEitherViewportSide) {
+TEST(EditorWorkspaceSession, BottomStripGroupDockRemainsStableAtScaledLayout) {
     auto registry = FreezeRegistry();
     auto session = MakeDefaultSceneSession(registry);
-    auto geometry = SolveGeometry(session, registry);
+    auto geometry = SolveGeometry(session, registry, duct::ui_runtime::UiUserScale::Percent125);
     const auto sourceGroup =
         FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.console"));
     ASSERT_TRUE(sourceGroup.IsValid());
+    const auto revision = session.Revision();
     const auto press = RectCenter(NodeRect(geometry, sourceGroup));
     ASSERT_TRUE(session
                     .PressPaneGroupDrag({.sourcePaneGroup = sourceGroup,
                                          .pointer = press,
-                                         .dragThreshold = 6.0F,
-                                         .baseRevision = session.Revision()})
+                                         .dragThreshold = 7.5F,
+                                         .baseRevision = revision})
                     .IsOk());
     ASSERT_TRUE(session
-                    .MovePaneGroupDrag({.pointer = {.x = press.x + 8.0F, .y = press.y},
-                                        .acceptedRevision = session.Revision()},
+                    .MovePaneGroupDrag({.pointer = {.x = press.x + 10.0F, .y = press.y},
+                                        .acceptedRevision = revision},
                                        &geometry)
                     .IsOk());
     const auto movedToViewport = session.MovePaneGroupDrag(
-        {.pointer = RectCenter(geometry.scopes.viewport), .acceptedRevision = session.Revision()},
-        &geometry);
+        {.pointer = RectCenter(geometry.scopes.viewport), .acceptedRevision = revision}, &geometry);
     ASSERT_TRUE(movedToViewport.IsOk()) << movedToViewport.GetError().Message();
 
     const auto* feedback = session.Feedback().PaneGroupDragGesture();
@@ -2600,22 +2600,44 @@ TEST(EditorWorkspaceSession, BottomStripGroupCanDockToEitherViewportSide) {
     EXPECT_NE(FindDockTarget(feedback->dockTargets, viewportLeft), nullptr);
     const auto* rightTarget = FindDockTarget(feedback->dockTargets, viewportRight);
     ASSERT_NE(rightTarget, nullptr);
-    ASSERT_TRUE(session
-                    .MovePaneGroupDrag({.pointer = RectCenter(rightTarget->hitRect),
-                                        .acceptedRevision = session.Revision()},
-                                       &geometry)
-                    .IsOk());
+    const auto targetPoint = RectCenter(rightTarget->hitRect);
+    ASSERT_TRUE(
+        session.MovePaneGroupDrag({.pointer = targetPoint, .acceptedRevision = revision}, &geometry)
+            .IsOk());
     feedback = session.Feedback().PaneGroupDragGesture();
     ASSERT_NE(feedback, nullptr);
     EXPECT_EQ(feedback->highlightedTarget, viewportRight);
     ASSERT_TRUE(feedback->preview.has_value());
-    const auto previewIncoming = feedback->preview->incomingRect;
+    const auto preparedTargets = feedback->dockTargets;
+    const auto preparedPreview = *feedback->preview;
 
-    ASSERT_TRUE(session.ReleasePaneGroupDrag({.baseRevision = session.Revision()}).IsOk());
+    ASSERT_TRUE(
+        session.MovePaneGroupDrag({.pointer = targetPoint, .acceptedRevision = revision}, &geometry)
+            .IsOk());
+    feedback = session.Feedback().PaneGroupDragGesture();
+    ASSERT_NE(feedback, nullptr);
+    ASSERT_EQ(feedback->dockTargets.size(), preparedTargets.size());
+    for (std::size_t index = 0; index < preparedTargets.size(); ++index) {
+        EXPECT_EQ(feedback->dockTargets[index].target, preparedTargets[index].target);
+        EXPECT_EQ(feedback->dockTargets[index].visibleRect, preparedTargets[index].visibleRect);
+        EXPECT_EQ(feedback->dockTargets[index].hitRect, preparedTargets[index].hitRect);
+    }
+    EXPECT_EQ(feedback->highlightedTarget, viewportRight);
+    ASSERT_TRUE(feedback->preview.has_value());
+    EXPECT_EQ(feedback->preview->affectedRect, preparedPreview.affectedRect);
+    EXPECT_EQ(feedback->preview->incomingRect, preparedPreview.incomingRect);
+    EXPECT_EQ(feedback->preview->neighborRects, preparedPreview.neighborRects);
+    EXPECT_EQ(feedback->preview->splitterRects, preparedPreview.splitterRects);
+    EXPECT_EQ(feedback->preview->splitterAxis, preparedPreview.splitterAxis);
+    EXPECT_EQ(session.Revision(), revision);
+
+    ASSERT_TRUE(session.ReleasePaneGroupDrag({.baseRevision = revision}).IsOk());
+    EXPECT_EQ(session.Revision(), revision + 1U);
     const auto incoming = FindPaneGroup(session.AcceptedState().layout, PaneKey("scene.console"));
     ASSERT_TRUE(incoming.IsValid());
-    const auto committed = SolveGeometry(session, registry);
-    EXPECT_EQ(NodeRect(committed, incoming), previewIncoming);
+    const auto committed =
+        SolveGeometry(session, registry, duct::ui_runtime::UiUserScale::Percent125);
+    EXPECT_EQ(NodeRect(committed, incoming), preparedPreview.incomingRect);
 }
 
 TEST(EditorWorkspaceSession, ViewportWithBottomStripOmitsBottom) {
