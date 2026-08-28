@@ -1129,8 +1129,8 @@ TEST(EditorWorkspaceComposition, BottomStripCollapsePublishesClickIntent) {
 
     ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
     ASSERT_FALSE(pressed.Unwrap().intents.empty());
-    const auto* collapse = std::get_if<EditorSetBottomStripCollapsedIntent>(
-        &pressed.Unwrap().intents.front());
+    const auto* collapse =
+        std::get_if<EditorSetBottomStripCollapsedIntent>(&pressed.Unwrap().intents.front());
     ASSERT_NE(collapse, nullptr);
     EXPECT_TRUE(collapse->collapsed);
     EXPECT_EQ(collapse->baseRevision, session.Revision());

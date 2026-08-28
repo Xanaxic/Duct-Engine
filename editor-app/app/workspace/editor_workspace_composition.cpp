@@ -361,14 +361,13 @@ struct ResolvedPaneTab {
         }};
         const auto* sourceNode =
             FindNode(context.desc.acceptedState.layout, groupGesture->sourcePaneGroup);
-        const auto* sourceGroup =
-            sourceNode == nullptr ? nullptr
-                                  : std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
+        const auto* sourceGroup = sourceNode == nullptr
+                                      ? nullptr
+                                      : std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
         if (sourceGroup != nullptr) {
             const dgui::DguiRect stripRect{
                 .min = {.x = groupRect.x, .y = groupRect.y},
-                .max = {.x = groupRect.x + groupRect.width,
-                        .y = groupRect.y + tabStyle.tabHeight},
+                .max = {.x = groupRect.x + groupRect.width, .y = groupRect.y + tabStyle.tabHeight},
             };
             const bool pointerOverStrip = ContainsPoint(stripRect, context.input.pointerPosition);
             const bool insertDestination = groupGesture->destinationPaneGroup == nodeId;
@@ -419,26 +418,25 @@ struct ResolvedPaneTab {
             tabAvailable.max.x = std::min(tabAvailable.max.x, grip.x);
         }
     }
-    DUCT_TRY_ASSIGN(auto tabStrip,
-                    editor_widgets::DuctPaneTabStrip(
-                        context.desc.frame.Context(), context.canvas, context.foregroundCanvas,
-                        {.availableRect = tabAvailable,
-                         .tabs = tabDescs,
-                         .drag = dragVisual,
-                         .drop = dropVisual,
-                         .groupDrag = groupDragVisual,
-                         .input = context.input,
-                         .interactionEnabled = context.desc.interactionEnabled &&
-                                               !otherWorkspaceGesture,
-                         .groupDragHandlePressed = groupDragSource,
-                         .hideGroupDragHandle = collapsedBottomStripGroup,
-                         .groupDragHandleId = {.value = groupDragHandleId},
-                         .scale = context.desc.uiScale}));
+    DUCT_TRY_ASSIGN(
+        auto tabStrip,
+        editor_widgets::DuctPaneTabStrip(
+            context.desc.frame.Context(), context.canvas, context.foregroundCanvas,
+            {.availableRect = tabAvailable,
+             .tabs = tabDescs,
+             .drag = dragVisual,
+             .drop = dropVisual,
+             .groupDrag = groupDragVisual,
+             .input = context.input,
+             .interactionEnabled = context.desc.interactionEnabled && !otherWorkspaceGesture,
+             .groupDragHandlePressed = groupDragSource,
+             .hideGroupDragHandle = collapsedBottomStripGroup,
+             .groupDragHandleId = {.value = groupDragHandleId},
+             .scale = context.desc.uiScale}));
     if (tabStrip.pressedGroupDragHandle && group.tabs.size() >= 2U) {
         context.result.intents.emplace_back(EditorPressPaneGroupDragIntent{
             .sourcePaneGroup = nodeId,
-            .pointer = {.x = context.input.pointerPosition.x,
-                        .y = context.input.pointerPosition.y},
+            .pointer = {.x = context.input.pointerPosition.x, .y = context.input.pointerPosition.y},
             .dragThreshold = 6.0F * context.desc.uiScale.Value(),
             .baseRevision = context.desc.revision,
         });

@@ -17,6 +17,16 @@ namespace {
 
 constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
 
+enum class HorizontalEdge : std::uint8_t {
+    Leading,
+    Trailing,
+};
+
+struct BottomStripAttachment {
+    EditorWorkspaceNodeId parent;
+    EditorWorkspaceNodeId upperContent;
+};
+
 [[nodiscard]] auto PolicyError(std::string message) -> Result<void> {
     return Result<void>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
 }
@@ -25,6 +35,119 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
     -> const EditorWorkspaceNode* {
     const auto found = std::ranges::find(layout.nodes.Nodes(), nodeId, &EditorWorkspaceNode::id);
     return found == layout.nodes.Nodes().end() ? nullptr : &*found;
+}
+
+[[nodiscard]] auto ResolveBottomStripAttachment(const EditorWorkspaceLayout& layout,
+                                                EditorWorkspaceNodeId bottomStripRoot)
+    -> Result<BottomStripAttachment> {
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+        if (split == nullptr || split->second != bottomStripRoot) {
+            continue;
+        }
+        if (split->axis != EditorWorkspaceSplitAxis::TopBottom) {
+            return Result<BottomStripAttachment>::Err(
+                ErrorCode::InvalidData, "Bottom Strip requires a TopBottom attachment",
+                ErrorSubsystem::Editor);
+        }
+        return Result<BottomStripAttachment>::Ok({
+            .parent = node.id,
+            .upperContent = split->first,
+        });
+    }
+    return Result<BottomStripAttachment>::Err(ErrorCode::InvalidData,
+                                              "Bottom Strip requires a direct attachment",
+                                              ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto VirtualSubtreeContainsViewport(const EditorWorkspaceLayout& layout,
+                                                  EditorWorkspaceNodeId subtreeRoot,
+                                                  EditorWorkspaceNodeId viewport,
+                                                  const BottomStripAttachment& bottomStrip)
+    -> Result<bool> {
+    if (subtreeRoot == bottomStrip.parent) {
+        subtreeRoot = bottomStrip.upperContent;
+    }
+    if (subtreeRoot == viewport) {
+        return Result<bool>::Ok(true);
+    }
+    const auto* node = FindNode(layout, subtreeRoot);
+    const auto* split =
+        node == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+    if (split == nullptr) {
+        return Result<bool>::Ok(false);
+    }
+    DUCT_TRY_ASSIGN(const auto inFirst,
+                    VirtualSubtreeContainsViewport(layout, split->first, viewport, bottomStrip));
+    if (inFirst) {
+        return Result<bool>::Ok(true);
+    }
+    return VirtualSubtreeContainsViewport(layout, split->second, viewport, bottomStrip);
+}
+
+[[nodiscard]] auto VirtualViewportTouchesHorizontalEdge(const EditorWorkspaceLayout& layout,
+                                                        EditorWorkspaceNodeId subtreeRoot,
+                                                        EditorWorkspaceNodeId viewport,
+                                                        const BottomStripAttachment& bottomStrip,
+                                                        HorizontalEdge edge) -> Result<bool> {
+    if (subtreeRoot == bottomStrip.parent) {
+        subtreeRoot = bottomStrip.upperContent;
+    }
+    if (subtreeRoot == viewport) {
+        return Result<bool>::Ok(true);
+    }
+    const auto* node = FindNode(layout, subtreeRoot);
+    const auto* split =
+        node == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+    if (split == nullptr) {
+        return Result<bool>::Ok(false);
+    }
+
+    if (split->axis == EditorWorkspaceSplitAxis::TopBottom) {
+        DUCT_TRY_ASSIGN(const auto inFirst, VirtualSubtreeContainsViewport(layout, split->first,
+                                                                           viewport, bottomStrip));
+        const auto viewportChild = inFirst ? split->first : split->second;
+        return VirtualViewportTouchesHorizontalEdge(layout, viewportChild, viewport, bottomStrip,
+                                                    edge);
+    }
+
+    const auto edgeChild = edge == HorizontalEdge::Leading ? split->first : split->second;
+    DUCT_TRY_ASSIGN(const auto inEdgeChild,
+                    VirtualSubtreeContainsViewport(layout, edgeChild, viewport, bottomStrip));
+    if (!inEdgeChild) {
+        return Result<bool>::Ok(false);
+    }
+    return VirtualViewportTouchesHorizontalEdge(layout, edgeChild, viewport, bottomStrip, edge);
+}
+
+[[nodiscard]] auto ResolveViewportAlignedSpanRoot(const EditorWorkspaceLayout& layout,
+                                                  EditorWorkspaceNodeId workspaceUpperRoot,
+                                                  EditorWorkspaceNodeId viewport,
+                                                  const BottomStripAttachment& bottomStrip,
+                                                  HorizontalEdge edge)
+    -> Result<EditorWorkspaceNodeId> {
+    EditorWorkspaceNodeId current = workspaceUpperRoot;
+    while (true) {
+        const auto candidate = current == bottomStrip.parent ? bottomStrip.upperContent : current;
+        DUCT_TRY_ASSIGN(
+            const auto touchesEdge,
+            VirtualViewportTouchesHorizontalEdge(layout, candidate, viewport, bottomStrip, edge));
+        if (touchesEdge) {
+            return Result<EditorWorkspaceNodeId>::Ok(candidate);
+        }
+
+        const auto* node = FindNode(layout, candidate);
+        const auto* split =
+            node == nullptr ? nullptr : std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+        if (split == nullptr) {
+            return Result<EditorWorkspaceNodeId>::Err(ErrorCode::InvalidData,
+                                                      "Bottom Strip span cannot reach the viewport",
+                                                      ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(const auto inFirst, VirtualSubtreeContainsViewport(layout, split->first,
+                                                                           viewport, bottomStrip));
+        current = inFirst ? split->first : split->second;
+    }
 }
 
 [[nodiscard]] constexpr auto HasCapability(EditorPaneCapabilities capabilities,
@@ -136,16 +259,13 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
         if (split->axis != EditorWorkspaceSplitAxis::TopBottom) {
             return PolicyError("Scene workspace Bottom Strip requires a TopBottom parent");
         }
-        if (bottomStrip.span.right == EditorBottomStripRightBoundary::Workspace) {
-            return node.id == layout.primaryRoot
-                       ? Result<void>::Ok()
-                       : PolicyError(
-                             "Workspace-width Bottom Strip must be attached at the primary root");
-        }
-        return split->first == anchors.mainWorkAreaRoot
+        DUCT_TRY_ASSIGN(const auto expectedAttachment,
+                        ResolveSceneBottomStripAttachmentTarget(layout, anchors, bottomStrip.span));
+        return split->first == expectedAttachment
                    ? Result<void>::Ok()
                    : PolicyError(
-                         "Viewport-width Bottom Strip must be attached below the main work area");
+                         "Viewport-width Bottom Strip attachment does not match its horizontal "
+                         "span");
     }
     return PolicyError("Scene workspace Bottom Strip has no direct parent split");
 }
@@ -213,6 +333,45 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 8U;
 }
 
 } // namespace
+
+auto ResolveSceneBottomStripAttachmentTarget(const EditorWorkspaceLayout& layout,
+                                             const SceneWorkspaceAnchors& anchors,
+                                             EditorBottomStripSpan span)
+    -> Result<EditorWorkspaceNodeId> {
+    const bool leftKnown = span.left == EditorBottomStripLeftBoundary::Workspace ||
+                           span.left == EditorBottomStripLeftBoundary::Viewport;
+    const bool rightKnown = span.right == EditorBottomStripRightBoundary::Viewport ||
+                            span.right == EditorBottomStripRightBoundary::Workspace;
+    if (!leftKnown || !rightKnown) {
+        return Result<EditorWorkspaceNodeId>::Err(ErrorCode::InvalidData,
+                                                  "Bottom Strip span boundary is invalid",
+                                                  ErrorSubsystem::Editor);
+    }
+    if (!anchors.bottomStrip.has_value()) {
+        return Result<EditorWorkspaceNodeId>::Err(
+            ErrorCode::InvalidData, "Bottom Strip attachment target requires a visible strip",
+            ErrorSubsystem::Editor);
+    }
+
+    DUCT_TRY_ASSIGN(const auto attachment,
+                    ResolveBottomStripAttachment(layout, anchors.bottomStrip->root));
+    const auto workspaceUpperRoot =
+        attachment.parent == layout.primaryRoot ? attachment.upperContent : layout.primaryRoot;
+    if (span.left == EditorBottomStripLeftBoundary::Viewport &&
+        span.right == EditorBottomStripRightBoundary::Viewport) {
+        return Result<EditorWorkspaceNodeId>::Ok(anchors.viewportLeaf);
+    }
+    if (span.left == EditorBottomStripLeftBoundary::Workspace &&
+        span.right == EditorBottomStripRightBoundary::Workspace) {
+        return Result<EditorWorkspaceNodeId>::Ok(workspaceUpperRoot);
+    }
+    if (span.left == EditorBottomStripLeftBoundary::Workspace) {
+        return ResolveViewportAlignedSpanRoot(layout, workspaceUpperRoot, anchors.viewportLeaf,
+                                              attachment, HorizontalEdge::Trailing);
+    }
+    return ResolveViewportAlignedSpanRoot(layout, workspaceUpperRoot, anchors.viewportLeaf,
+                                          attachment, HorizontalEdge::Leading);
+}
 
 auto ValidateSceneWorkspacePolicy(const EditorWorkspaceLayout& candidate,
                                   const SceneWorkspaceAnchors& anchors,

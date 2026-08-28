@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace duct::editor {
@@ -19,6 +20,10 @@ class EditorWorkspaceNodeRemap final {
     std::vector<EditorWorkspaceNodeId> normalizedNodeIds_;
 
     friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
+        -> Result<EditorWorkspaceNodeRemap>;
+    friend auto NormalizeEditorWorkspaceLayout(
+        EditorWorkspaceLayout& layout,
+        std::span<const EditorWorkspaceNodeId> preservedSubtreeRoots)
         -> Result<EditorWorkspaceNodeRemap>;
 };
 
@@ -46,6 +51,13 @@ struct EditorWorkspacePaneSplit {
 };
 
 [[nodiscard]] auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
+    -> Result<EditorWorkspaceNodeRemap>;
+
+// Preserved subtree roots remain product boundaries while empty nodes are removed and unrelated
+// same-axis branches are canonicalized.
+[[nodiscard]] auto NormalizeEditorWorkspaceLayout(
+    EditorWorkspaceLayout& layout,
+    std::span<const EditorWorkspaceNodeId> preservedSubtreeRoots)
     -> Result<EditorWorkspaceNodeRemap>;
 
 [[nodiscard]] auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,

@@ -105,6 +105,10 @@ class EditorWorkspaceNodeArena final {
   private:
     friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
         -> Result<EditorWorkspaceNodeRemap>;
+    friend auto NormalizeEditorWorkspaceLayout(
+        EditorWorkspaceLayout& layout,
+        std::span<const EditorWorkspaceNodeId> preservedSubtreeRoots)
+        -> Result<EditorWorkspaceNodeRemap>;
     friend auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                                EditorWorkspaceNodeId paneGroup,
                                                const EditorPaneStableKey& pane) -> Result<void>;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor_pane_identity.h"
 #include "editor_workspace_accepted_state.h"
 #include "editor_workspace_feedback.h"
 #include "editor_workspace_geometry.h"
@@ -8,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <variant>
 #include <vector>
 
@@ -114,6 +116,14 @@ class EditorWorkspaceSession final {
     using PreparedPaneTabAction =
         std::variant<PreparedPaneTabReorder, PreparedPaneTabInsert, PreparedPaneTabSplit>;
 
+    struct PaneLeafDockGestureHit {
+        EditorWorkspaceNodeId paneGroup;
+    };
+
+    struct ViewportDockGestureHit {};
+
+    using DockGestureHit = std::variant<PaneLeafDockGestureHit, ViewportDockGestureHit>;
+
     struct PaneTabGesture {
         EditorPaneTabGestureFeedback feedback;
         EditorWorkspaceLogicalPoint pressPointer;
@@ -196,6 +206,13 @@ class EditorWorkspaceSession final {
                                                 const EditorWorkspaceGeometry* geometry,
                                                 const PaneGroupDragGesture& gesture) const
         -> Result<PaneGroupProposal>;
+
+    [[nodiscard]] static auto ResolveDockGestureHit(const EditorWorkspaceLayout& layout,
+                                                    const EditorWorkspaceGeometry& geometry,
+                                                    EditorWorkspaceLogicalPoint pointer,
+                                                    const FrozenEditorPaneRegistry& paneRegistry,
+                                                    EditorPaneCategory movingCategory)
+        -> std::optional<DockGestureHit>;
 
     std::variant<std::monostate, PaneTabGesture, BottomStripSpanGesture, PaneGroupDragGesture>
         gesture_;

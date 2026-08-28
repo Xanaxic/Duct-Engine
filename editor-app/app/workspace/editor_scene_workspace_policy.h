@@ -53,6 +53,10 @@ struct SceneDockPolicyProposal {
     SceneDockTarget target;
 };
 
+[[nodiscard]] auto ResolveSceneBottomStripAttachmentTarget(
+    const EditorWorkspaceLayout& layout, const SceneWorkspaceAnchors& anchors,
+    EditorBottomStripSpan span) -> Result<EditorWorkspaceNodeId>;
+
 [[nodiscard]] auto ValidateSceneWorkspacePolicy(const EditorWorkspaceLayout& candidate,
                                                 const SceneWorkspaceAnchors& anchors,
                                                 const FrozenEditorPaneRegistry& paneRegistry)

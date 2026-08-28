@@ -1,13 +1,16 @@
 #include "editor-app/app/workspace/editor_scene_workspace_policy.h"
+#include "editor-app/app/workspace/editor_workspace_layout_ops.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -314,6 +317,21 @@ TEST(EditorSceneWorkspacePolicy, RejectsBottomStripAboveItsVerticalSibling) {
     EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
 }
 
+TEST(EditorSceneWorkspacePolicy, RejectsViewportSpanAttachedAtWorkspaceRoot) {
+    auto fixture = MakePolicyFixture();
+    ASSERT_TRUE(RelocateEditorWorkspaceBottomStrip(
+                    fixture.layout, fixture.anchors.bottomStrip->root,
+                    fixture.layout.primaryRoot)
+                    .IsOk());
+
+    auto validated =
+        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
+
+    ASSERT_TRUE(validated.IsErr());
+    EXPECT_EQ(validated.GetError().Message(),
+              "Viewport-width Bottom Strip attachment does not match its horizontal span");
+}
+
 TEST(EditorSceneWorkspacePolicy, RejectsTreeBeyondSplitDepthLimit) {
     auto fixture = MakeDepthPolicyFixture(9U);
 
@@ -428,6 +446,60 @@ TEST(EditorSceneWorkspacePolicy, RejectsCrossCategoryPaneLeafSplit) {
                                            .placement = SceneDockPlacement::Left}});
 
     EXPECT_TRUE(evaluated.IsErr());
+}
+
+TEST(EditorSceneWorkspacePolicy, AcceptsViewportWidthStripWhenMainWorkAreaIsNestedInTheStripCell) {
+    auto fixture = MakePolicyFixture();
+    EditorWorkspaceNodeArena nodes;
+    auto viewport = nodes.AddNode(EditorWorkspaceViewportLeaf{});
+    ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
+    const auto viewportId = viewport.Unwrap();
+    auto utilityGroup = nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {fixture.assetBrowser, fixture.console},
+        .activePane = fixture.assetBrowser,
+    });
+    ASSERT_TRUE(utilityGroup.IsOk()) << utilityGroup.GetError().Message();
+    const auto utilityId = utilityGroup.Unwrap();
+    auto hierarchyGroup = nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {fixture.hierarchy},
+        .activePane = fixture.hierarchy,
+    });
+    ASSERT_TRUE(hierarchyGroup.IsOk()) << hierarchyGroup.GetError().Message();
+    auto inspectorGroup = nodes.AddNode(EditorWorkspacePaneGroup{
+        .tabs = {fixture.inspector},
+        .activePane = fixture.inspector,
+    });
+    ASSERT_TRUE(inspectorGroup.IsOk()) << inspectorGroup.GetError().Message();
+    auto wrap = nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::LeftRight,
+        .first = hierarchyGroup.Unwrap(),
+        .second = viewportId,
+        .ratio = 0.5F,
+    });
+    ASSERT_TRUE(wrap.IsOk()) << wrap.GetError().Message();
+    auto mainWorkArea = nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::TopBottom,
+        .first = wrap.Unwrap(),
+        .second = utilityId,
+        .ratio = 0.7F,
+    });
+    ASSERT_TRUE(mainWorkArea.IsOk()) << mainWorkArea.GetError().Message();
+    auto root = nodes.AddNode(EditorWorkspaceBinarySplit{
+        .axis = EditorWorkspaceSplitAxis::LeftRight,
+        .first = mainWorkArea.Unwrap(),
+        .second = inspectorGroup.Unwrap(),
+        .ratio = 0.75F,
+    });
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+
+    fixture.layout = {.primaryRoot = root.Unwrap(), .nodes = std::move(nodes)};
+    fixture.anchors = {.viewportLeaf = viewportId,
+                       .mainWorkAreaRoot = viewportId,
+                       .bottomStrip = SceneWorkspaceBottomStrip{.root = utilityId}};
+
+    auto validated =
+        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
+    ASSERT_TRUE(validated.IsOk()) << validated.GetError().Message();
 }
 
 } // namespace

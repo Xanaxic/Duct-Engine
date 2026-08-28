@@ -35,12 +35,45 @@ TEST(EditorScenePaneProviders, RegistersBuiltInPanesInStableProductOrder) {
     EXPECT_FLOAT_EQ(descriptors[0].sizeContract.ideal.height, 320.0F);
     EXPECT_FLOAT_EQ(descriptors[1].sizeContract.usableMinimum.width, 280.0F);
     EXPECT_FLOAT_EQ(descriptors[1].sizeContract.usableMinimum.height, 260.0F);
+    EXPECT_FLOAT_EQ(descriptors[2].sizeContract.usableMinimum.width, 360.0F);
     EXPECT_FLOAT_EQ(descriptors[2].sizeContract.emergencyMinimum.width, 300.0F);
     EXPECT_FLOAT_EQ(descriptors[2].sizeContract.emergencyMinimum.height, 140.0F);
     EXPECT_FLOAT_EQ(descriptors[3].sizeContract.ideal.width, 640.0F);
     EXPECT_FLOAT_EQ(descriptors[3].sizeContract.ideal.height, 260.0F);
-    EXPECT_FLOAT_EQ(descriptors[4].sizeContract.usableMinimum.width, 400.0F);
+    EXPECT_FLOAT_EQ(descriptors[3].sizeContract.usableMinimum.width, 280.0F);
+    EXPECT_FLOAT_EQ(descriptors[4].sizeContract.usableMinimum.width, 280.0F);
     EXPECT_FLOAT_EQ(descriptors[4].sizeContract.usableMinimum.height, 160.0F);
+}
+
+TEST(EditorScenePaneProviders, UtilityPaneContractsAllowTwoColumnsInCompactDockRegion) {
+    EditorScenePaneFrameContext frameContext;
+    EditorPaneRegistry registry;
+
+    auto paneKeys = RegisterEditorScenePanes(registry, frameContext);
+    ASSERT_TRUE(paneKeys.IsOk()) << paneKeys.GetError().Message();
+    auto frozen = registry.Freeze();
+    ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
+    const auto& keys = paneKeys.Unwrap();
+    const auto& paneRegistry = frozen.Unwrap();
+    auto assetBrowser = paneRegistry.Find(keys.assetBrowser);
+    auto console = paneRegistry.Find(keys.console);
+    auto outputLog = paneRegistry.Find(keys.output);
+    ASSERT_TRUE(assetBrowser.IsOk()) << assetBrowser.GetError().Message();
+    ASSERT_TRUE(console.IsOk()) << console.GetError().Message();
+    ASSERT_TRUE(outputLog.IsOk()) << outputLog.GetError().Message();
+
+    constexpr float kCompactDockRegionWidth = 668.0F;
+    constexpr float kSplitterThickness = 4.0F;
+    const auto& assetBrowserSize = assetBrowser.Unwrap().get().sizeContract;
+    const auto& consoleSize = console.Unwrap().get().sizeContract;
+    const auto& outputLogSize = outputLog.Unwrap().get().sizeContract;
+
+    EXPECT_LE(assetBrowserSize.usableMinimum.width + consoleSize.usableMinimum.width +
+                  kSplitterThickness,
+              kCompactDockRegionWidth);
+    EXPECT_LE(assetBrowserSize.usableMinimum.width + outputLogSize.usableMinimum.width +
+                  kSplitterThickness,
+              kCompactDockRegionWidth);
 }
 
 TEST(EditorScenePaneProviders, ReportsUnavailableWhenFrameHasNoTypedPaneSlot) {

@@ -474,6 +474,20 @@ CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeCon
     return Result<std::reference_wrapper<const EditorWorkspaceNodeGeometry>>::Ok(std::cref(*found));
 }
 
+[[nodiscard]] auto ResolveBottomStripUpperContentRoot(
+    const EditorWorkspaceLayout& layout, const SceneWorkspaceBottomStrip& bottomStrip)
+    -> Result<EditorWorkspaceNodeId> {
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
+        if (split != nullptr && split->axis == EditorWorkspaceSplitAxis::TopBottom &&
+            split->second == bottomStrip.root) {
+            return Result<EditorWorkspaceNodeId>::Ok(split->first);
+        }
+    }
+    return InvalidGeometry<EditorWorkspaceNodeId>(
+        "Bottom Strip geometry requires a bottom-aligned TopBottom parent");
+}
+
 [[nodiscard]] auto ResolveWorkspaceScopeGeometry(
     const EditorWorkspaceLayout& layout, const SceneWorkspaceAnchors& anchors,
     const EditorWorkspaceTreeGeometry& tree, EditorWorkspaceLogicalRect workspaceRect,
@@ -599,6 +613,21 @@ ResolveToolStationSizeContract(const EditorWorkspaceToolStationState& toolStatio
     }
     if (nodeId == mainWorkAreaRoot) {
         constrainedContracts[nodeIndex] = mainWorkAreaContract;
+        const auto* overlaySplit =
+            std::get_if<EditorWorkspaceBinarySplit>(&nodeResult.Unwrap().get().content);
+        if (overlaySplit != nullptr) {
+            const EditorWorkspaceNodeId noOverlayRoot{};
+            DUCT_TRY_ASSIGN(auto firstDescendant,
+                            ResolveConstrainedNodeSizeContract(
+                                nodes, overlaySplit->first, noOverlayRoot, mainWorkAreaContract,
+                                splitterThickness, rawContracts, constrainedContracts));
+            DUCT_TRY_ASSIGN(auto secondDescendant,
+                            ResolveConstrainedNodeSizeContract(
+                                nodes, overlaySplit->second, noOverlayRoot, mainWorkAreaContract,
+                                splitterThickness, rawContracts, constrainedContracts));
+            (void)firstDescendant;
+            (void)secondDescendant;
+        }
         return Result<EditorWorkspaceSizeContract>::Ok(mainWorkAreaContract);
     }
 
@@ -1055,11 +1084,20 @@ struct WorkspaceGeometryContracts {
         request.toolStation.visible &&
         std::holds_alternative<EditorWorkspaceDockedToolStationPlacement>(
             request.toolStation.placement);
-    const bool toolStationSpansBottomStrip =
-        !request.anchors.bottomStrip.has_value() ||
-        request.anchors.bottomStrip->span.left == EditorBottomStripLeftBoundary::Viewport;
-    const EditorWorkspaceNodeId toolStationContentRoot =
-        toolStationSpansBottomStrip ? request.layout.primaryRoot : request.anchors.mainWorkAreaRoot;
+    EditorWorkspaceNodeId toolStationContentRoot = request.layout.primaryRoot;
+    if (request.anchors.bottomStrip.has_value() &&
+        request.anchors.bottomStrip->span.left == EditorBottomStripLeftBoundary::Workspace) {
+        DUCT_TRY_ASSIGN(const auto bottomStripUpperContentRoot,
+                        ResolveBottomStripUpperContentRoot(request.layout,
+                                                           *request.anchors.bottomStrip));
+        DUCT_TRY_ASSIGN(const auto mainWorkAreaIsAboveBottomStrip,
+                        EditorWorkspaceSubtreeContainsNode(
+                            request.layout, bottomStripUpperContentRoot,
+                            request.anchors.mainWorkAreaRoot));
+        toolStationContentRoot = mainWorkAreaIsAboveBottomStrip
+                                     ? request.anchors.mainWorkAreaRoot
+                                     : bottomStripUpperContentRoot;
+    }
     DUCT_TRY_ASSIGN(auto toolStationContentContract,
                     ResolveNodeContract(toolStationContentRoot, rawNodeContracts));
 
@@ -1072,12 +1110,6 @@ struct WorkspaceGeometryContracts {
         DUCT_TRY_ASSIGN(
             auto toolStationContract,
             ResolveToolStationSizeContract(request.toolStation, request.workspaceRect, uiScale));
-        DUCT_TRY_ASSIGN(mainWorkAreaContract,
-                        toolStationContentRoot == request.anchors.mainWorkAreaRoot
-                            ? CombineToolStationContract(mainWorkAreaContentContract.Unwrap().get(),
-                                                         toolStationContract)
-                            : Result<EditorWorkspaceSizeContract>::Ok(
-                                  mainWorkAreaContentContract.Unwrap().get()));
         DUCT_TRY_ASSIGN(
             auto constrainedToolStationContentContract,
             CombineToolStationContract(toolStationContentContract.get(), toolStationContract));
@@ -1095,6 +1127,10 @@ struct WorkspaceGeometryContracts {
                                 request.splitterThickness, rawNodeContracts,
                                 constrainedNodeContracts));
         }
+        DUCT_TRY_ASSIGN(auto constrainedMainWorkAreaContract,
+                        ResolveNodeContract(request.anchors.mainWorkAreaRoot,
+                                            constrainedNodeContracts));
+        mainWorkAreaContract = constrainedMainWorkAreaContract.get();
         dockedToolStation = DockedToolStationContracts{
             .contentRoot = toolStationContentRoot,
             .content = toolStationContentContract.get(),
@@ -1590,12 +1626,6 @@ namespace {
     return nullptr;
 }
 
-[[nodiscard]] auto TileRemainsOccupied(EditorWorkspaceNodeId tile,
-                                       EditorWorkspaceNodeId sourceGroup, bool sourceWillBeEmpty)
-    -> bool {
-    return tile != sourceGroup || !sourceWillBeEmpty;
-}
-
 [[nodiscard]] auto AxisMinimum(const EditorWorkspaceSizeContract& contract,
                                EditorWorkspaceSplitAxis axis,
                                EditorWorkspaceSizeTier sizeTier) noexcept -> float {
@@ -1693,16 +1723,8 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
         return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
             "Equal pane split source must be a pane group");
     }
-    const bool sourceWillBeEmpty = moveEntireSourceGroup || sourceGroup->tabs.size() == 1U;
-
-    DUCT_TRY_ASSIGN(auto pair, FindSameAxisTilePair(layout, targetGroup, axis));
-    const bool insertsIntoExistingRun =
-        pair.has_value() && TileRemainsOccupied(pair->leading, sourceNode->id, sourceWillBeEmpty) &&
-        TileRemainsOccupied(pair->trailing, sourceNode->id, sourceWillBeEmpty);
-
     EditorWorkspaceEqualPaneSplit plan{
         .axis = axis,
-        .insertsIntoExistingRun = insertsIntoExistingRun,
         .leafPlacement = leafPlacement,
         .leafTarget = targetGroup,
     };
@@ -1726,65 +1748,34 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
         }
     }
 
-    if (!insertsIntoExistingRun) {
-        DUCT_TRY_ASSIGN(auto targetGeometry, ResolveNodeGeometry(geometry.tree.nodes, targetGroup));
-        DUCT_TRY_ASSIGN(auto targetContract, ResolveNodeSizeContract(geometry, targetGroup));
-        const auto& targetRect = targetGeometry.get().rect;
-        const float available = AxisLength(targetRect, axis) - geometry.splitterThickness;
-        const float targetMin = AxisMinimum(targetContract.get(), axis, geometry.sizeTier);
-        const float targetCross = AxisCrossMinimum(targetContract.get(), axis, geometry.sizeTier);
-        if (!std::isfinite(available) || available <= 0.0F ||
-            available < 2.0F * std::max(movingMin, targetMin) ||
-            AxisCrossLength(targetRect, axis) < std::max(movingCross, targetCross)) {
-            return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
-                "Equal pane split cannot satisfy the active size minimums");
+    DUCT_TRY_ASSIGN(auto targetGeometry, ResolveNodeGeometry(geometry.tree.nodes, targetGroup));
+    DUCT_TRY_ASSIGN(auto targetContract, ResolveNodeSizeContract(geometry, targetGroup));
+    const auto& targetRect = targetGeometry.get().rect;
+    const float available = AxisLength(targetRect, axis) - geometry.splitterThickness;
+    const float targetMin = AxisMinimum(targetContract.get(), axis, geometry.sizeTier);
+    const float targetCross = AxisCrossMinimum(targetContract.get(), axis, geometry.sizeTier);
+    if (!std::isfinite(available) || available <= 0.0F ||
+        AxisCrossLength(targetRect, axis) < std::max(movingCross, targetCross)) {
+        return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
+            "Equal pane split cannot satisfy the active size minimums");
+    }
+
+    const float equalAvailable = 2.0F * std::max(movingMin, targetMin);
+    plan.requiredAxisLength = equalAvailable + geometry.splitterThickness;
+    if (available < equalAvailable) {
+        auto current = targetGroup;
+        while (true) {
+            const auto parent = FindParentSplit(layout, current);
+            if (!parent.has_value()) {
+                return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
+                    "Equal pane split has no aligned ancestor that can provide more space");
+            }
+            if (parent->split->axis == axis) {
+                plan.expandsNearestAncestor = true;
+                break;
+            }
+            current = parent->id;
         }
-        plan.firstChildRatio = 0.5F;
-        return Result<EditorWorkspaceEqualPaneSplit>::Ok(plan);
-    }
-
-    plan.leadingTile = pair->leading;
-    plan.trailingTile = pair->trailing;
-    if (targetGroup == pair->leading) {
-        plan.runSlot =
-            (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top)
-                ? EditorWorkspaceSameAxisRunSlot::Leading
-                : EditorWorkspaceSameAxisRunSlot::Middle;
-    } else if (targetGroup == pair->trailing) {
-        plan.runSlot =
-            (placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top)
-                ? EditorWorkspaceSameAxisRunSlot::Middle
-                : EditorWorkspaceSameAxisRunSlot::Trailing;
-    } else {
-        return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
-            "Equal pane split run insertion must hit a tile of the aligned run");
-    }
-
-    DUCT_TRY_ASSIGN(auto runGeometry, ResolveNodeGeometry(geometry.tree.nodes, pair->split));
-    DUCT_TRY_ASSIGN(auto leadingContract, ResolveNodeSizeContract(geometry, pair->leading));
-    DUCT_TRY_ASSIGN(auto trailingContract, ResolveNodeSizeContract(geometry, pair->trailing));
-    const auto& runRect = runGeometry.get().rect;
-    const float splitter = geometry.splitterThickness;
-    const float axisLength = AxisLength(runRect, axis);
-    const float availableThree = axisLength - 2.0F * splitter;
-    const float region = availableThree / 3.0F;
-    const float leadingMin = AxisMinimum(leadingContract.get(), axis, geometry.sizeTier);
-    const float trailingMin = AxisMinimum(trailingContract.get(), axis, geometry.sizeTier);
-    const float leadingCross = AxisCrossMinimum(leadingContract.get(), axis, geometry.sizeTier);
-    const float trailingCross = AxisCrossMinimum(trailingContract.get(), axis, geometry.sizeTier);
-    if (!std::isfinite(availableThree) || availableThree <= 0.0F || !std::isfinite(region) ||
-        region < std::max({movingMin, leadingMin, trailingMin}) ||
-        AxisCrossLength(runRect, axis) < std::max({movingCross, leadingCross, trailingCross})) {
-        return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
-            "Equal three-region split cannot satisfy the active size minimums");
-    }
-    const float parentAvailable = axisLength - splitter;
-    plan.firstChildRatio = region / parentAvailable;
-    plan.nestedChildRatio = 0.5F;
-    if (!std::isfinite(plan.firstChildRatio) || plan.firstChildRatio <= 0.0F ||
-        plan.firstChildRatio >= 1.0F) {
-        return InvalidGeometry<EditorWorkspaceEqualPaneSplit>(
-            "Equal three-region split produced an invalid parent ratio");
     }
     return Result<EditorWorkspaceEqualPaneSplit>::Ok(plan);
 }

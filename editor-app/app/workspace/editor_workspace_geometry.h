@@ -131,14 +131,11 @@ struct EditorWorkspaceDockSplit {
 
 struct EditorWorkspaceEqualPaneSplit {
     EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
-    bool insertsIntoExistingRun = false;
+    bool expandsNearestAncestor = false;
     EditorWorkspaceSplitPlacement leafPlacement = EditorWorkspaceSplitPlacement::After;
-    EditorWorkspaceSameAxisRunSlot runSlot = EditorWorkspaceSameAxisRunSlot::Trailing;
     EditorWorkspaceNodeId leafTarget;
-    EditorWorkspaceNodeId leadingTile;
-    EditorWorkspaceNodeId trailingTile;
     float firstChildRatio = 0.5F;
-    float nestedChildRatio = 0.5F;
+    float requiredAxisLength = 0.0F;
 };
 
 struct EditorWorkspaceDockPreviewGeometry {
