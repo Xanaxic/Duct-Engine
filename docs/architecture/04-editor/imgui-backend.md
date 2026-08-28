@@ -64,8 +64,8 @@ Window/RHI 操作、fault policy 和 retirement state 均不进入 callback 文�
 
 ## Multi-viewport policy
 
-`MultiViewportPolicy::Disabled` 是默认值，也是 Project Manager 和 runtime 产品的显式策略：不安装
-viewport callbacks/flags，不创建第二个 OS window。正式 Editor 显式选择 `Required`；`Required` 只允许在创建 Platform 时已
+`MultiViewportPolicy::Disabled` 是默认值，也是 Project Manager、runtime 产品和正式 Editor 的显式策略：不安装
+viewport callbacks/flags，不创建第二个 OS window。正式 Editor 使用 `Disabled`，不选择 `Required`。`Required` 已在 backend 实现，仅 `labs/multi_window_lab` 使用；`Required` 只允许在创建 Platform 时已
 选择 `PointerRoutingPolicy::CrossWindowDrag`、且 Platform/RHI capabilities、primary Window/target identity、
 backend 对应 surface intent 全部成立时初始化；任何缺项返回 `Err`，不存在 BestEffort 或 silent fallback。
 
@@ -77,8 +77,8 @@ Window lease，ticket 完成前禁止析构 native Window；正常路径不在 c
 device-wide wait。每帧边界只执行 `PollOnly`；若 backend 返回 shared-present-queue drain requirement，
 Required product/lab owner 必须在无 active ImGui frame、无 active presentation batch 的 lifecycle safe point
 显式调用 `AllowPresentQueueDrain`。该 safe point 由 Application 在 render transaction 成功返回终态
-之后统一调用，正式 `EditorRenderPath` 与 `multi_window_lab` 都消费同一 supplemental contract，不从
-`Tick()` 维护第二套入口；Project Manager 的 Disabled 路径不会产生 aux drain。
+之后统一调用。`Required` 路径由 `multi_window_lab` 消费同一 supplemental contract，不从
+`Tick()` 维护第二套入口；正式 Editor 与 Project Manager 均为 Disabled，不会产生 aux drain。
 
 owned auxiliary 使用单一 presentation 状态机：
 `Hidden -> AwaitingFirstPresent -> Visible <-> Minimized -> Retiring`。只有
@@ -147,6 +147,6 @@ backend unit tests 覆盖 token 生命周期、font/texture registry、Disabled/
 main borrow、aux platform-operation/first-present/`SurfaceLost` target-local fault、failure injection、
 bounded diagnostics 和 retirement error paths；GPU integration test 覆盖真实 RHI upload/update/render。隔离的
 `multi_window_lab` 负责 Vulkan/D3D12 detach/redock、resize、close、pacing、DPI/IME 与长期循环人工/真实
-GPU gate。正式 Editor 的 Required 初始化、typed viewport mapping、managed custom-chrome bridge、close
-deferral 和 supplemental render-path bridge 由产品/后端单测与构建覆盖；Workspace/Tool 的正式产品
+GPU gate。`Required` 初始化、typed viewport mapping、managed custom-chrome bridge、close
+deferral 和 supplemental render-path bridge 由 backend 单测与 `multi_window_lab` 覆盖，不是正式 Editor 现行策略；Workspace/Tool 的正式产品
 ownership、可见交互与持久化仍须由后续任务验收。

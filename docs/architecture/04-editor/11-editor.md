@@ -34,7 +34,8 @@ platform events
     -> editor-app (controller, IO, dialogs, application lifetime)
 ```
 
-The retired `duct_editor_panels` library is no longer part of this path. The formal
+The retired `duct_editor_panels` library is no longer part of this path; `engine/ui/editor_panels` is empty.
+There is no standalone `editor-surfaces.md`. The formal
 product projects domain state into pane-local `duct_editor_surfaces` models and applies
 their typed intents through app-private dispatchers.
 
@@ -95,9 +96,9 @@ their typed intents through app-private dispatchers.
   Console 接收 context/transcript/draft/history 状态，Output Log 接收
   channel/severity/entry/status 状态；各
   surface 通过 DGUI 单点绘制其 toolbar、deck、主内容和附属面板，只返回 owning typed intents。
-  app-private dev-only visual-review fixture 仅提供显式人工审查数据，不进入正式产品路径。正式 Asset Database、Material Graph、Animation
+  app-private dev-only visual-review fixture 仅提供显式人工审查数据，不进入正式产品路径。Materials / Animation / Profiler surfaces 不在正式产品路径上。正式 Asset Database、Material Graph、Animation
   document/command 与 Profiler
-  sample-query/capture owner、Console backend 与 Output diagnostic source 均尚未接通，本阶段不把
+  sample-query/capture owner、Console backend 均尚未接通。Output Log 已由 `log::SnapshotRecentLogEntries` 与 `EditorOutputLogProjection` 接入。本阶段不把
   Preview fixture 伪装为产品数据服务。Console / Output 的 scrollbar 仅在溢出时预留真实 gutter，
   不覆盖内容或相邻分割线。
 - 旧 `editor_ui` property renderer、旧 gallery、临时空 workspace 和旧 native visual
@@ -107,7 +108,7 @@ their typed intents through app-private dispatchers.
 
 正式 Editor 后续不把当前绝对布局 root 直接接到真实数据，而采用两级 owner：产品层管理有序
 Workspace Hosts/Workspace tabs，DGUI 管理每个 Workspace 内的 Pane Dock Tree。最终帧路径为
-`EditorProductController -> owning frame snapshot -> Window Host -> active Workspace -> pane-local surface ->
+`EditorProductSurface -> owning frame snapshot -> Window Host -> active Workspace -> pane-local surface ->
 finalized intent commit`。
 
 - Workspace tab、Pane tab、Window chrome 是三个互不重叠的 drag contract；
@@ -119,8 +120,8 @@ finalized intent commit`。
   `EditorGraphite`，禁止按旧 Editor/preview 截图重画；
 - 正式路径缺少 real service 时显式 disabled/error，不接 Preview fixture。
 
-当前 Scene workspace 仍走
-`EditorWorkbench -> EditorProductSurface -> DguiDockRuntime -> pane-local surfaces -> finalized Commit`。
+当前 Scene workspace 走
+`EditorWorkbench -> EditorProductSurface -> ComposeEditorWorkspaceFrame`。不把 `DguiDockRuntime` 写成现行产品路径。
 目标布局见 `editor-workspace-runtime.md`；系统浮窗仍 planned，见 `editor-window-hosts.md`。默认
 multi-viewport 明确关闭，不得把尚未接通的辅助窗口能力写成已完成事实。
 

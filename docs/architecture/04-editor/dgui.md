@@ -235,12 +235,12 @@ blob 送进布局文件。
 
 ## Native host 依赖账
 
-Dear ImGui 在本模块中是 host，不是产品 widget 真相源。当前 `engine/ui/dgui/**` 的 51 个
-`.cpp/.h` 共 12,002 行、380 次 `ImGui::` 调用；17 个文件直接 include `imgui.h`，其中
+Dear ImGui 在本模块中是 host，不是产品 widget 真相源。当前 `engine/ui/dgui/**` 的 49 个
+`.cpp/.h`；17 个文件直接 include `imgui.h`，其中
 `imgui_internal.h` 只在 `dgui_auxiliary_host_window.cpp`、`dgui_controls.cpp`、
-`dgui_dock_layout_service.cpp`、`dgui_dock_runtime.cpp`、`dgui_frame.cpp`、
+`dgui_dock_runtime.cpp`、`dgui_frame.cpp`、
 `dgui_scoped_dock_layout.cpp`、`internal/dgui_native_style.cpp` 与
-`internal/dgui_native_window.h` 八处出现。依赖按六类处理：
+`internal/dgui_native_window.h` 七处出现。不存在 `dgui_dock_layout_service.cpp`。依赖按六类处理：
 
 | 类别 | DGUI owner | 处置 |
 |------|------------|------|

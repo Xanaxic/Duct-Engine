@@ -529,7 +529,7 @@ flowchart TB
   click m_editor_project "05-infrastructure/editor-project.md" "Editor Project"
   class m_editor_window_hosts planned
   click m_editor_window_hosts "04-editor/editor-window-hosts.md" "Editor Window Hosts"
-  class m_editor_workspace_runtime planned
+  class m_editor_workspace_runtime v0
   click m_editor_workspace_runtime "04-editor/editor-workspace-runtime.md" "Editor Workspace Runtime"
   class m_localization planned
   click m_localization "05-infrastructure/27-localization.md" "Localization"
@@ -614,7 +614,7 @@ flowchart TB
 | editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | editor-window-hosts | L12 | Editor Window Hosts | planned |  | [04-editor/editor-window-hosts.md](04-editor/editor-window-hosts.md) | core, platform, application, imgui-backend, dgui, ui-runtime |
-| editor-workspace-runtime | L12 | Editor Workspace Runtime | planned |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, editor-framework, editor-widgets, dgui, ui-runtime |
+| editor-workspace-runtime | L12 | Editor Workspace Runtime | v0 |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, editor-framework, editor-widgets, dgui, ui-runtime |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |
 | replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |

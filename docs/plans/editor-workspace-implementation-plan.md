@@ -1,8 +1,12 @@
 # Editor Workspace 实施手册
 
-> 状态：**默认产品路径已切换；EW-R7 已完成 Reset、Pane Tab 拖动与重排、局部二/三分、跨组 Tab
+> 状态：**默认产品路径已切换；EW-R7 已完成 Reset、Pane Tab 拖动与重排、局部 Split、跨组 Tab
 > 合并与精确插入、Bottom Strip 四范围选择、Tab Group Drag，以及 Bottom Strip 收起/展开。
-> 下一项是默认位置恢复；随后才是 EW-R8/M4 浮动**。
+> 当前收口普通 Dock 的直接宿主规则：同类 PaneLeaf 或 Viewport；不提供 main work area / Workspace
+> 外层手势，不做跨类透明穿透。Utility 只在 Bottom Strip 缺席时通过 Viewport Bottom 重建默认底栏。随后才是
+> EW-R8/M4 浮动**。用户视角与手测两档以
+> [`editor-workspace-dock-interaction-plan.md`](editor-workspace-dock-interaction-plan.md) 为准；
+> 实现切口以 [`editor-workspace-dock-cut-spec.md`](editor-workspace-dock-cut-spec.md) 为准。
 >
 > 最高裁决：
 > [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)，
@@ -189,23 +193,23 @@ remap 对保留/折叠/删除节点的行为，以及成功 operation 留给 Ses
    字段级输出 leaf/group/split 与 splitter 的精确逻辑矩形；再由 `SolveWorkspaceGeometry` 在同一个
    owner 内组合尺寸合同、Tool Station、产品范围和最小尺寸。树平铺核心不依赖 DGUI，不读取或修改
    Policy、Session、anchors 与 Candidate。
-4. Geometry 按批准的交互合同输出无状态 scope rect、Workspace `12` logical px 与 main work area
-   `16` logical px 范围走廊；对 Policy 已批准的同一 active scope typed targets 求解固定槽位：普通叶子
-   使用中心距 `44` logical px 的固定局部十字，Viewport 复用左、右、下槽位，main work area 与
-   Workspace 使用贴范围走廊内边缘的固定外层锚点。每个 target 输出固定 `32 x 32` logical px visible
+4. Geometry 输出无状态 Workspace、main work area、Viewport 和 leaf rect；对 Policy 已批准的 typed
+   targets 求解固定槽位：普通叶子使用中心距 `44` logical px 的固定局部十字，Viewport 复用左、右、下
+   槽位。main work area / Workspace target geometry 只供内部 Show、Reset、Recovery 和默认布局命令使用，
+   普通 Pane / Group 指针拖动不消费边界走廊。每个 target 输出固定 `32 x 32` logical px visible
    rect 和同中心 `40 x 40` logical px hit rect，相邻 hit rect 最小空隙为 `4` logical px；不得缩小、夹紧
-   或重排，集合无法完整容纳或 hit rect 重叠时整组安全缺席。边缘重合时从外向内保留两条完整走廊；
-   本项不实现 candidate / active scope、稳定计时、滞回或任何正式 Editor 画法。
-5. 首先收口单 Pane 的方向 Split proposal：Geometry 使用上一帧已求解目标范围、Pane ideal size、双方
-   usable minimum 与 splitter 厚度求出确定的 Split 参数；Layout Ops 应用后返回新 PaneGroup / Split
-   节点，Session 在 Normalize 后通过 remap 解析移动 PaneGroup。只有完整 Candidate 通过 Apply、
+   或重排，集合无法完整容纳或 hit rect 重叠时整组安全缺席。本项不实现任何正式 Editor 画法。
+5. 首先收口单 Pane 的方向 Split proposal：Geometry 使用上一帧已求解目标范围、双方 usable minimum
+   与 splitter 厚度求出局部 `50/50` Split 参数；目标叶子过窄时，Session 在 Candidate 中只移动最近
+   同轴祖先分隔线，为局部等分腾出空间。Layout Ops 应用后返回新 PaneGroup / Split 节点，Session 在
+   Normalize 后通过 remap 解析移动 PaneGroup。只有完整 Candidate 通过 Apply、
    Normalize、Structure Validate、Scene Policy 与 Geometry 后，才以该 PaneGroup 在 Candidate Geometry
    中的最终矩形作为精确 PreviewRect。Preview 与 Commit 必须使用同一个 Candidate。Tab 插入、Group
    Drag 与完整浮动树停靠需要各自的 typed operation 数据，按 EW-R7 顺序实施，不在本项伪造近似矩形。
 6. Policy 和 Geometry 接收由 Session remap 后的 Candidate anchors；不得自行修复 NodeId 或重建布局。
 
-Gate：PRD 中关键 ASCII 布局逐一成为 policy/geometry 表驱动测试；覆盖重合边缘的完整双走廊、外到内
-优先级、顶部缺席、visible/hit rect 分离和 DPI 逻辑尺寸；同一 Candidate 的 preview 和 committed
+Gate：PRD 中关键 ASCII 布局逐一成为 policy/geometry 表驱动测试；覆盖内部 typed target、普通宿主
+顶部缺席、visible/hit rect 分离和 DPI 逻辑尺寸；同一 Candidate 的 preview 和 committed
 geometry 字段级一致。
 
 ### EW-R4：Session 事务
@@ -227,10 +231,9 @@ geometry 字段级一致。
      Session-owned 共享 recovery group blueprint，Pane 只保存 group identity。
    - Scene anchors 和共享 recovery group 的当前可见 root 是必需引用；无法 remap 时取消事务。单个
      recovery candidate 是可选 fallback，无法 remap 时删除，全部失效后回产品默认位置。
-2. Interaction 持有 candidate scope、active scope、范围候选开始时间和滞回状态；候选变化立即清除旧
-   target highlight / Preview，持续命中 `50` ms 后激活，active scope 使用 `6` logical px 滞回。
-   指针位于任一当前 target hit rect 时 active scope 保持有效，并先于叶子候选重新计算执行 target
-   hit-test。稳定计时不进入持久化，也不按帧数解释。
+2. Interaction 持有 Pane pointer gesture 与当前 PreparedProposal。Dragging 每帧直接命中同类 PaneLeaf
+   或 Viewport；跨类 Pane、Tool Station、工作区空白和窗口边缘返回无宿主。宿主变化立即清除旧 target
+   highlight / Preview；普通 Pane / Group 手势不保存候选范围、激活范围、等待时间或滞回。
 3. Intent 流程固定为 clone Accepted、Apply 到 Candidate、Normalize 并取得 NodeId remap、Validate
    structure、原子 remap Candidate 的 Scene anchors 与 RecoveryAnchor、Policy、Geometry、
    PreparedProposal。
@@ -240,9 +243,10 @@ geometry 字段级一致。
    Accepted、accepted anchors、hidden state 或 revision。
 6. Commit 原子替换 Layout、anchors、hidden state 和 interaction outcome，revision + 1，dirty = true。
 
-`mainWorkAreaRoot` 的正式语义是 Viewport 拥有的内容子树。Viewport 局部 Split 成功时 Session 将其 remap
-到新 Split；main-work-area / workspace 外层 Split 不修改它。Docked Tool Station 只从该子树左右预留
-空间，右侧 Panel 与 Bottom Strip 不属于这次预留。
+`mainWorkAreaRoot` 的正式语义是 Viewport 拥有的内容子树。Viewport Split 成功时 Session 将其 remap 到
+新 Split；Show、Reset、Recovery 和默认布局等内部命令可以用它定位。普通指针拖动不提供
+main-work-area / workspace 外层 Split。Docked Tool Station 只从该子树左右预留空间，右侧 Panel 与
+Bottom Strip 不属于这次预留。
 
 Gate：每个事务步骤的失败注入都证明完整 Accepted state 与 revision 不变；Normalize 重编号和分支折叠测试
 证明 Scene anchors、RecoveryAnchor 与 Layout 在同一次提交中迁移；成功提交只增加一次 revision。
@@ -434,13 +438,14 @@ Workbench、Window menu、ProductSurface 均只有新 owner；旧符号零引用
   同一手势中点击激活或越过阈值开始拖动。Composer 绘制 Ghost、插入占位和精确 destination index。
 - 同组重排、跨 PaneGroup 精确插入与中心合并已经使用同一 Candidate transaction；源组折叠、Tab 顺序和
   active Pane 由 Normalize 与 Session 原子提交维护。
-- 局部方向 Split 已支持首次二等分、同轴第三项等分插入和 T 形只切命中叶子；Preview 输出所有受影响
-  区域与最终 splitter，不再使用单个近似 `previewRect`。
+- 局部方向 Split 已支持切命中叶子。2026-08-27 起拖动手势不再做同轴三等分重排；后续以切命中叶子
+  与统一尺寸尺子为准，见 `editor-workspace-dock-cut-spec.md`。
 - Bottom Strip Accepted state 已使用 `root + horizontal span`，并通过独立 Span Grip / Span Gesture 发布
   `[V]`、`[L + V]`、`[V + R]`、`[L + V + R]` 四个固定 Target；schema version `3` 保存该状态以及
   Bottom Strip 的收起状态和记忆高度。
-- Reset、Tab drag/reorder、Local Split、Tab merge、Bottom Strip span 和 Tab Group Drag 已进入提交
-  历史。尚未开始的能力是 Bottom Strip 收起/展开和默认位置恢复；不得把后两项写成当前已实现能力。
+- Reset、Tab drag/reorder、Local Split、Tab merge、Bottom Strip span、Tab Group Drag 和 Bottom Strip
+  收起/展开已进入提交历史。外层左右已接到手势但未单独收口。尚未开始的能力是默认位置恢复；不得把
+  该项写成当前已实现能力。下一刀不是默认位置恢复。
 
 因此 R7 不是继续扩大现有单 Pane Dock，而是按下面顺序替换其交互合同。保留 BinarySplit、Registry、
 Workbench、Session 唯一 owner、Policy、Geometry 和 persistence 边界。
@@ -507,21 +512,24 @@ source order 在 Preview 前不改变。
 **人工 Gate**：逐个点击三个 Utility Tab；拖动但不越阈值；把第一个移到中间/末尾、最后一个移到开头；
 拖出 Strip 后取消。Ghost、占位、插入槽和最终顺序必须一致。
 
-#### 局部 Split 与同轴二/三分
+#### 局部 Split
 
-**用户获得什么**：从同一 Group 拆出第一个 Pane 时看到二等分；再插入第三个时看到三等分，并可明确
-选择左/中/右或上/中/下顺序；本阶段结束后可以通过 Reset 回到默认布局。
+**用户获得什么**：从同一 Group 拆出 Pane 时对半切开所指的那一格。目标格偏窄但 Workspace 仍有
+可用空间时，Editor 自动移动最近的同轴外部分隔线，不要求用户先手动把目标格拉宽。三个并排通过再次
+切开当前格得到，不重排已有同轴兄弟。
 
 **实现范围**：
 
-- 为同轴连续排列增加事务内 projection/insertion helper；产品持久状态仍只写 BinarySplit；
-- 第一次同轴拆分建立两个等分区域；第三个插入时重建等价二叉 Candidate，使三个最终区域等分；
-- T 形布局只切分命中的叶子，不重排外层兄弟；
-- `EditorWorkspaceDockPreviewGeometry` 同时输出全部受影响区域、最终 splitter 和顺序；
-- 删除按“未来可能继续 Split”提前预留空间的任何算法，不接受近似单矩形 Preview。
+- 产品持久状态仍只写 `BinarySplit`；局部 Split 的新节点固定使用 `50/50`；
+- 当前叶子无法直接容纳两个合法半区时，Candidate 只允许调整最近同轴祖先比例，并保留相邻子树的
+  usable minimum；没有可行 Candidate 时该方向目标缺席；
+- T 形布局只切分命中的叶子，不重排外层兄弟；同轴情况下也必须保留这次局部分割的产品边界；
+- `EditorWorkspaceDockPreviewGeometry` 输出扩张后的受影响矩形和最终局部等分结果；Preview 与 Commit
+  使用同一个 Prepared Candidate；
+- 不按“未来可能继续 Split”提前预留空间，不接受近似 Preview。
 
-**自动 Gate**：横向/纵向二等分、三等分三种插入槽、T 形局部不影响外层、最小尺寸拒绝、
-连续操作后 Normalize/anchors/Pane singleton 不变量。
+**自动 Gate**：横向/纵向二等分、窄叶子自动让位、T 形局部不影响外层、无可行空间时目标缺席、
+Preview 等于 Commit，以及连续操作后的 Normalize/anchors/Pane singleton 不变量。
 
 **人工 Gate**：完成两个并排、三个并排、两个上下、三个上下、左右各一种 T 形和三种横向顺序；每次
 Preview 与放手结果一致。该阶段结束时使用已经通过的 Reset 恢复默认布局，不要求尚未实施的中心合并。
@@ -555,7 +563,7 @@ Asset Browser 前/中/后；顺序、active Tab、内容和布局不能丢失，
 - 增加与 Pane Tab Gesture 互斥的 Session-owned Bottom Strip Span Gesture；唯一入口是 Bottom Strip
   专用 Grip，payload 始终是 `bottomStrip.root` 所代表的完整子树，不得复用 Pane Tab 或 Group Drag payload；
 - 原地持续按住 `250 ms` 或超过统一拖动阈值后立即发布四个离散范围 Target；真实帧时间由正式产品路径
-  传入并只由 Session-owned Span Gesture 累计，不使用 Pane 范围走廊、`50` ms Scope 计时或 release
+  传入并只由 Session-owned Span Gesture 累计，不复用普通 Pane / Group 的直接宿主判定或 release
   位置猜测；目标组在 Drag 内保持稳定并限制在 Workspace 内；
 - Session 必须先从 Accepted clone 出 Candidate，移除 drag payload、Normalize，再按目标 span 重组
   primary BinarySplit；span 不是 Geometry 的节点矩形覆盖指令；
@@ -640,7 +648,7 @@ Session 仍只保存产品 floating root；Window Host Adapter 只物化 native 
 - exact preview = committed geometry；
 - Pressed / Dragging / Commit / Cancel 状态转换、阈值、Ghost 和无 proposal release；
 - 同组 Tab reorder、跨组精确插入与 source group 折叠；
-- 同轴二等分、三等分插入顺序和 T 形局部不重排外层；
+- 同轴切命中叶子、T 形局部不重排外层；拖动手势不得再把 run 改写成三等分；
 - Bottom Strip 四种 horizontal span 的 Policy、Geometry、Preview 与 codec round-trip；
 - stale revision 和每个失败点不修改 Accepted；
 - `editor_workspace.json` round-trip、unknown version、corrupt tree、missing key；

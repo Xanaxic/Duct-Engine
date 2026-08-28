@@ -19,9 +19,8 @@ standards:
 
 ## 职责
 
-具体编辑器文档类型及其命令上下文的实现层。每个文档类型（Scene / Material / Blueprint / …）
-提供自己的 `IEditorCommandContext` 子类，持有该文档类型命令在 apply/revert 时所需的活态，
-并实现该文档类型的具体 `IEditorCommand` 子类。
+具体编辑器文档类型及其命令上下文的实现层。当前 v0 只有 Scene 文档/命令实现。
+`EditorDocumentType` 的 Material / Blueprint / Prefab / Animation / Graph / Timeline 没有对应实现类，不得把枚举成员写成已实现文档类型。
 
 本模块是 `duct_editor_framework` 之上的一层具体实现：framework 提供 document-agnostic 的
 `IEditorCommand` / `IEditorCommandContext` / `EditorCommandStack` 抽象，documents 提供场景

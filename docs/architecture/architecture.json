@@ -1592,7 +1592,7 @@
       "id": "editor-workspace-runtime",
       "layer": 12,
       "title": "Editor Workspace Runtime",
-      "status": "planned",
+      "status": "v0",
       "cmake_targets": [],
       "doc": "04-editor/editor-workspace-runtime.md",
       "depends_on": [

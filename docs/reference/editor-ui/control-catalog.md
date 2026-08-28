@@ -304,39 +304,38 @@ ImGui 蓝色或局部硬编码品牌色。Dock Preview 使用同一 `Accent` 的
 
 ### 交互几何合同
 
-- Workspace 左、右、下最外层范围走廊为 `12` logical px；主工作区左、右、下范围走廊为
-  `16` logical px；当前叶子是未命中外层走廊时的默认局部范围，不建立第三条隐形叶子走廊；
-- Workspace 与主工作区边缘重合时，两条走廊从外向内排列，分别保留完整 `12` 和 `16` logical px；
-- 候选范围变更时立即清除旧 target highlight 和 Preview，并立即显示候选范围反馈；候选持续命中
-  `50` ms 后激活；激活范围使用 `6` logical px 滞回；
+- 普通 Pane Tab 和 Pane Group 拖动只按指针当前命中的直接宿主选择目标：同类别普通 Pane 叶子，或
+  Viewport。它们不通过边缘走廊切换到 main work area / Workspace，也没有延迟激活或边界滞回；
+- 指针落在跨类别 Pane、Tool Station、普通工作区空白或窗口边缘时，不显示普通 Dock Target，不把该区域
+  当成透明层继续寻找外层目标；
 - Dock Target 可见矩形固定为 `32 x 32` logical px，实际 hit rect 固定为同中心的
   `40 x 40` logical px；`4` logical px 是相邻 hit rect 的最小空隙，局部十字槽位中心距固定为
   `44` logical px，可见矩形间距为 `12` logical px；可见矩形和 hit rect 必须独立计算；
 - 普通 Pane 叶子使用以叶子中心为原点的中心、左、右、上、下固定十字槽位；Viewport 复用同一槽位
   坐标但中心与顶部缺席。被 Policy 拒绝的槽位缺席时，其余槽位不重排、不重新居中；
-- 主工作区和 Workspace 的左、右、下目标使用固定边缘锚点：可见矩形从对应范围走廊内边缘向内容侧
-  展开并沿另一轴居中，hit rect 在同中心基础上向走廊扩展 `4` logical px；
-- 范围走廊只选择范围，不能直接提交。只有命中合法的可见 Dock Target 才能产生高亮和最终 Preview；
-- 同一时刻最多一个激活范围、一个高亮目标和一个最终 Preview。Policy 或 Geometry 判定不可用的目标
+- 直接宿主变化时立即清除旧 target highlight 和 Preview；只有命中合法的可见 Dock Target 才能产生
+  高亮和最终 Preview；
+- 同一时刻最多一个宿主、一组目标、一个高亮目标和一个最终 Preview。Policy 或 Geometry 判定不可用的目标
   直接缺席；Geometry 不缩小、夹紧或重排目标，目标集合无法完整容纳或 hit rect 重叠时整组安全
   缺席，不显示不可提交的诱饵目标；
-- 所有坐标和尺寸以逻辑像素定义，并随 Editor UI Scale 换算。稳定时间使用真实时间，不按帧数计量。
+- 所有坐标和尺寸以逻辑像素定义，并随 Editor UI Scale 换算。
 
 ### 产品语义
 
-- 局部普通 Pane 可以按类别和 capability 显示中心 Tab 合并及合法方向；Viewport 只有左、右、下；
-  主工作区和 Workspace 只有左、右、下；
+- 局部普通 Pane 可以按类别和 capability 显示中心 Tab 合并及合法方向；Viewport 只有左、右；仅当当前
+  没有 Bottom Strip 且拖动对象为 Utility 时，Viewport 额外显示下方目标，用于重建默认 Bottom Strip；
+- 普通拖动不显示 main work area / Workspace 外层目标。`SceneDockMainWorkAreaTarget`、
+  `SceneDockWorkspaceTarget` 和 `mainWorkAreaRoot` 只保留给 Show、Reset、Recovery、默认布局等内部命令；
+- 局部方向 Split 的 PreparedProposal 固定把命中叶子对半切开。叶子偏窄但最近同轴祖先仍能腾出空间
+  时，Proposal 同时包含该祖先比例调整；若不能保住相关区域的 usable minimum，该方向 Target 缺席；
 - target highlight 与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
-  没有 PreparedProposal 就取消，不能从邻近范围猜测或补投；
-- 指针进入当前任一 target hit rect 时，active scope 保持有效；Session 必须先检查当前 target hit rect，
-  再重新计算叶子候选，不能因为目标图形位于内容侧而提前切回局部范围；
-- candidate scope、active scope、稳定计时和滞回属于 `EditorWorkspaceSession` 的 Interaction 状态；
-  Geometry 只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份
-  交互真值。
+  没有 PreparedProposal 就取消，不能从邻近宿主猜测或补投；
+- 宿主判定、目标集合与 PreparedProposal 属于 `EditorWorkspaceSession` 的 Interaction 状态；Geometry
+  只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份交互真值。
 
 本条的交互合同与 Target / Preview 视觉由用户于 2026-08-24 明确批准；未在本条裁定的候选范围视觉
 仍保持未批准状态。Bottom Strip Span Grip 与四个宽度 Target 由用户于 2026-08-26 单独批准，遵守上节
-独立合同，不套用普通 Pane 的范围走廊和 `50 ms` 激活规则。
+独立合同，不复用普通 Pane 的直接宿主判定。
 
 ## Editor Global Toolbar 临时 Settings 入口
 

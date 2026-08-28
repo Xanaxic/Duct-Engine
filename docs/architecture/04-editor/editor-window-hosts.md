@@ -16,7 +16,7 @@ standards:
 
 # L12: Editor Window Hosts
 
-> **状态说明：** 本文仍是 planned，不是现行实现说明。正式 Editor 当前禁用 Multi-Viewport。
+> **状态说明：** 本文仍是 planned/removed，不是现行实现说明。`editor_window_host` 的 source 与 tests 不存在（不在 `editor-app/tests`；仅 build `.obj` 残留不算源码）。不得把该 runtime 写成现行仍存在。正式 Editor 当前禁用 Multi-Viewport。
 > 产品布局以 `docs/architecture/04-editor/editor-workspace-runtime.md` 为准：模型可以表达「浮着的一棵树」，
 > 所有权边界以 [`duct-editor-dock-architecture.svg`](../../reference/editor-workspace/duct-editor-dock-architecture.svg)
 > 为最高裁决。
@@ -60,13 +60,12 @@ Application + ImGui backend
 - EditorRenderPath 已实现 ISupplementalPresentationPath，Application 已有 supplemental target 收集、
   结果回报、事件归属和 retirement 安全点；
 - ImGui backend 在 Required policy 下具备 supplemental window/presentation 基础；
-- editor-app/app/workspace/editor_window_host_runtime.* 存在并有单元测试，但没有接入正式
-  EditorProductSurface/EditorWorkbench 路径。
+- `editor-app/app/workspace/editor_window_host_runtime.*` 与对应 tests 均不存在。仅 stale build `.obj` 不算源码。该 runtime 为 planned/removed，不得写成现行仍存在，也未接入 `EditorProductSurface` / `EditorWorkbench`。
 
 因此：
 
 - backend/lab 能力不等于正式 Editor 浮窗完成；
-- 现有 EditorWindowHostRuntime 可以重用代码，但其边界必须以本文为准；
+- 不得把已删除或仅残留 artifact 的 Window Host Runtime 写成可重用现行代码；
 - 正式 Editor 保持 MultiViewport Disabled，直到布局模型与系统窗口生命周期都按新架构闭合。
 
 ## 职责
@@ -388,8 +387,7 @@ editor-workspace-runtime.md 的 fault domain 为准。
 - X hide、逐个恢复、redock、退出重进；
 - create/present/retire fault 不闪退、不留空窗。
 
-这些必须在正式 Editor 路径完成。测试类能构造 EditorWindowHostRuntime、backend 能创建 supplemental
-window 或 lab 能 present，都不能单独把本模块状态从 planned 改为 implemented。
+这些必须在正式 Editor 路径完成。backend 能创建 supplemental window 或 lab 能 present，都不能单独把本模块状态从 planned 改为 implemented。不存在可构造的 EditorWindowHostRuntime source/tests。
 
 ## Evidence
 
@@ -398,7 +396,7 @@ window 或 lab 能 present，都不能单独把本模块状态从 planned 改为
 - docs/architecture/04-editor/dgui.md
 - docs/architecture/04-editor/imgui-backend.md
 - docs/architecture/05-infrastructure/12-application.md
-- editor-app/app/workspace/editor_window_host_runtime.h/.cpp
+- editor-app/app/workspace/editor_window_host_runtime.h/.cpp（不在源码树；非现行 runtime）
 - editor-app/app/render/editor_product_ui_host.cpp
 - editor-app/app/render/editor_render_path.h/.cpp
 - engine/application/supplemental_presentation_path.h

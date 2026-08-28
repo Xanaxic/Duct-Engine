@@ -2,7 +2,7 @@
 id: editor-workspace-runtime
 layer: 12
 title: Editor Workspace Runtime
-status: planned
+status: v0
 path: editor-app/app/workspace/
 group: tools
 cmake_targets: []
@@ -35,8 +35,8 @@ standards:
 旧实现、旧计划、旧测试和 Git 历史都不能反向定义架构。Region、Pane Runtime、Workspace Runtime、
 native topology capture 和旧 persistence 已从当前正式 Editor 代码、测试和 CMake 路径删除。
 
-正式 Editor 已切换到本文路径；模块状态仍保持 `planned`，直到 §12 的自动证据与用户人工 Gate 同时
-成立，再更新 architecture front-matter 和生成图。
+正式 Editor 已切换到本文路径；代码已接线，front-matter 为 `v0`，不得再标成 `planned`。
+浮窗 / `MultiViewportPolicy::Required` 未启用。§12 人工 Gate 与独立 M4 浮窗证据仍未关闭。
 
 ## 1. 一句话架构
 
@@ -184,7 +184,7 @@ PaneKind switch 或新的中央 Pane intent variant。当前没有真实 plugin 
 ## 4. 唯一状态模型
 
 ```text
-EditorWorkspaceState
+EditorWorkspaceSession
 ├─ accepted : EditorWorkspaceAcceptedState
 │  ├─ layout : EditorWorkspaceLayout
 │  ├─ anchors : SceneWorkspaceAnchors
@@ -194,6 +194,8 @@ EditorWorkspaceState
 ├─ revision
 └─ persistenceDirty
 ```
+
+代码类型是 `EditorWorkspaceAcceptedState` + `EditorWorkspaceSession`，没有 `EditorWorkspaceState`。
 
 `EditorWorkspaceLayout` 只有：
 
@@ -236,9 +238,10 @@ hidden recovery 不得拆成可独立提交的 owner。`revision`、`persistence
 
 `SceneWorkspaceAnchors::mainWorkAreaRoot` 指向 **Viewport 拥有的内容子树**，不是同时包住右侧 Panel 或
 Bottom Strip 的外层父节点。默认布局中它与 `viewportLeaf` 相同；当 Pane 直接停靠到 Viewport 时，Session
-把它原子提升为新 Split。停靠到 main-work-area / workspace 外层时，该 anchor 不移动。这个语义保证
-Tool Station 不挤压右侧 Panel；Bottom Strip 是否延伸到 Tool Station 或右侧 Panel 下方，由自己的
-横向 span 明确决定。
+把它原子提升为新 Split。`mainWorkAreaRoot` 也供 Show、Reset、Recovery 和默认布局等内部命令定位，
+普通 Pane Tab / Pane Group 拖动不向用户发布 main-work-area 或 Workspace 外层目标。这个语义保证
+Tool Station 不挤压右侧 Panel；Bottom Strip 是否延伸到 Tool Station 或右侧 Panel 下方，由自己的横向
+span 明确决定。
 
 Bottom Strip anchor 除了指向 Utility-only 产品子树，还保存一个由语义边界组成的横向 span。左边界只能
 选择 Workspace 左边界或 Viewport 内容左边界，右边界只能选择 Viewport 内容右边界或 Workspace
@@ -312,7 +315,7 @@ Layout Core 不知道 Hierarchy、Inspector、Utility、Tool Station 或顶部�
 所有 PRD 约束集中在一个 Scene Policy：
 
 - category 的 Tab/Split 兼容性；
-- Viewport、leaf、main work area、workspace 和 Bottom Strip horizontal span target；
+- Viewport、leaf、内部 main work area / workspace 和 Bottom Strip horizontal span target；
 - 顶部不接受普通 Pane；
 - Tool Station 只在主工作区左右吸附且不进入普通树；
 - Bottom Strip、Hierarchy、Inspector、Utility Pane 的产品规则；
@@ -322,9 +325,11 @@ Layout Core 不知道 Hierarchy、Inspector、Utility、Tool Station 或顶部�
 
 `EvaluateSceneDockPolicy` 接收已完成结构校验的 Candidate、Session remap 后的
 `SceneWorkspaceAnchors`、冻结 Pane Registry 和 typed proposal。proposal 的 target variant 明确区分
-Pane leaf、Viewport、main work area、Workspace scope 和 Bottom Strip 横向 span；Policy 只判定，不修改
-Candidate、anchors 或 Registry。普通 Pane 的 leaf target 只接受同 category 的 Tab/Split，Viewport、
-main work area 和 Workspace 外层 target 不接受顶部，Utility 接受左/右/下，Panel 只接受左/右。
+Pane leaf、Viewport、main work area、Workspace 和 Bottom Strip 横向 span；Policy 只判定，不修改
+Candidate、anchors 或 Registry。普通拖动入口只发布同 category 的 leaf target 和 Viewport target：
+Viewport 对 Panel 只允许左/右，对 Utility 允许左/右，并仅在 Bottom Strip 缺席时允许下方重建默认底栏。
+main work area / Workspace target 是 Show、Reset、Recovery 和默认布局等内部命令的 typed 能力，不参与
+普通指针拖动。
 
 `ValidateSceneWorkspacePolicy` 负责不依赖具体 proposal 的全局产品规则，并由
 `EvaluateSceneDockPolicy` 先行调用。它要求 Bottom Strip anchor 指向 primary tree 中持续贴住底边的
@@ -339,8 +344,8 @@ Composer 只画并发出 typed intents。DGUI/ImGui 不直接改树，也不存�
 失败再 rollback 的路径。
 
 Pane Tab Gesture 与 Bottom Strip Span Gesture 是 Session Interaction 中两个互斥的 typed 状态机。前者
-只处理 Pane 级重排、合并和 Split；后者只能由 Bottom Strip Grip 建立，并只发布四个横向 span Target。
-Span Gesture 不进入 Pane 的局部 / main-work-area / Workspace Scope 计时，也不复用 Pane Tab payload。
+只处理 Pane 级重排、同类叶子合并 / Split 和 Viewport 左右 / 缺席底栏时的下方恢复；后者只能由
+Bottom Strip Grip 建立，并只发布四个横向 span Target。Span Gesture 不复用 Pane Tab payload。
 
 ```text
 Begin drag
@@ -390,11 +395,11 @@ Geometry Solver 输入只包括已接受/候选产品树、anchors、尺寸合�
 
 - 每个 leaf/group/split 的精确矩形；
 - splitter 矩形；
-- Workspace、main work area 和当前 leaf 的无状态范围矩形；
-- 按产品合同计算的 Workspace `12` logical px、main work area `16` logical px 范围走廊；边缘重合时
-  两条走廊从外向内排列并分别保留完整宽度；
+- Workspace、main work area、Viewport 和当前 leaf 的无状态矩形；
+- 供内部命令和 Geometry 单元验证使用的 Workspace / main work area 边界几何；普通 Pane 指针拖动不
+  消费这些边界来切换宿主；
 - Policy 已批准 typed targets 的固定槽位几何：普通叶子使用中心距 `44` logical px 的固定局部十字，
-  Viewport 复用左、右、下槽位，main work area 与 Workspace 使用贴范围走廊内边缘的固定外层锚点；
+  Viewport 复用左、右、下槽位；main work area 与 Workspace 的 target geometry 只服务内部 typed 命令；
 - 每个 target 独立输出固定 `32 x 32` logical px visible rect 与同中心 `40 x 40` logical px hit rect；
   Geometry 不缩小、夹紧或重排，集合无法完整容纳或 hit rect 重叠时整组安全缺席；
 - PreparedProposal 的完整 preview geometry，包括受影响区域、splitter 和 Tab 插入槽；
@@ -403,19 +408,16 @@ Geometry Solver 输入只包括已接受/候选产品树、anchors、尺寸合�
 `SolveWorkspaceTreeGeometry` 是 Geometry Solver 内部的纯二叉树平铺核心：输入一个产品树 root、
 Duct 自有逻辑矩形和 splitter 厚度，输出该树所有节点与 splitter 的精确矩形。它不依赖 DGUI，
 也不负责 Tool Station、尺寸合同、drop target 或 proposal preview。`SolveWorkspaceGeometry` 组合产品
-范围、走廊和尺寸合同；`ResolveWorkspaceDockTargets` 接收该求解结果与 Policy 已批准的同一 active
-scope typed targets，在同一个 Geometry owner 内输出 target visible/hit rect。proposal preview 仍由
-后续完整 Geometry 路径求解。
+矩形、边界几何和尺寸合同；`ResolveWorkspaceDockTargets` 接收该求解结果与 Policy 已批准的 typed
+targets，在同一个 Geometry owner 内输出 target visible/hit rect。proposal preview 仍由后续完整
+Geometry 路径求解。
 
-Geometry 不持有范围切换的时间状态。`EditorWorkspaceSession` 的 Interaction 状态持有 candidate scope、
-active scope、`50` ms 稳定计时和 `6` logical px 滞回。它还以互斥状态表达 Pane pointer gesture：
-`Idle`、`Pressed` 和 `Dragging`；Pressed 保存 source、press position 与 base revision，只有超过阈值才
-进入 Dragging。候选变化时必须先使旧 highlight / Preview
-失效。范围走廊只选择 scope，只有命中 Geometry 输出的合法 target hit rect 后，Session 才能沿固定
-事务链构造 PreparedProposal。指针位于任一当前 target hit rect 时 active scope 保持有效，Session 必须
-先检查当前 target hit rect，再重新计算叶子候选。所有时间使用真实时间，不按帧数保存或持久化。
+普通 Pane pointer gesture 只有 `Idle`、`Pressed` 和 `Dragging`；Pressed 保存 source、press position 与
+base revision，只有超过阈值才进入 Dragging。Dragging 每帧直接命中同类 PaneLeaf 或 Viewport，跨类
+Pane、Tool Station、工作区空白和窗口边缘都返回无宿主。宿主变化立即清除旧 highlight / Preview；只有
+命中当前宿主的合法 target hit rect，Session 才沿固定事务链构造 PreparedProposal。这里没有候选范围、
+延迟激活、滞回或透明穿透。
 
-上述 candidate scope、`50` ms 稳定计时和滞回只服务普通 Pane / Group / Window Dock 的范围切换。
 Bottom Strip Span Gesture 由专用 Grip 显式进入；Session 累计正式产品帧提供的真实时间，原地持续按住
 `250 ms` 或超过统一拖动阈值后，Geometry 直接输出一组稳定的四个 span Target，Session 为每个合法
 Target 准备完整 Candidate。目标组必须限制在 Workspace 内，并在本次 Gesture 中保持固定，不能根据
@@ -464,8 +466,8 @@ backend rebuild 保留同一个 Session，只在下一帧用新矩形和 scale �
 
 ## 9. Platform 与浮窗边界
 
-产品布局可表达 `floatingRoots`，但在正式 Editor 通过 M4 Gate 前，
-`MultiViewportPolicy::Disabled` 不改为 Required。
+产品布局可表达 `floatingRoots`，但浮窗 / `MultiViewportPolicy::Required` 未启用。
+正式 Editor 保持 `MultiViewportPolicy::Disabled`，不改为 Required。
 
 Workspace Session 只拥有“哪棵产品树是浮动的”和产品矩形；Application/backend 继续拥有 native
 Window、swapchain/presentation target、DPI、事件路由和 GPU-safe retirement。Editor Window Host 只能是
@@ -525,7 +527,7 @@ Window、swapchain/presentation target、DPI、事件路由和 GPU-safe retireme
 
 ## 12. 架构完成条件
 
-只有以下证据同时成立，本模块才可从 `planned` 改为实现状态：
+当前为 `v0`（代码已接线）。升到更高完成态仍需以下证据；浮窗 / `MultiViewportPolicy::Required` 未启用，不得计入已完成：
 
 1. 正式 Editor 从 `EditorWorkbench` 构造并消费唯一 Session；
 2. Workspace public/app-private state headers 无 Region、DGUI Dock、native ID 或 blob；
