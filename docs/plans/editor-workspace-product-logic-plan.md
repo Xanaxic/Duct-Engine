@@ -1,14 +1,13 @@
 # Editor Workspace 产品逻辑合同
 
-> 状态：**Approved for implementation**。
+> 状态：**Approved product contract；主窗口 Dock 已实现并通过人工验收，M4 Native Floating Windows
+> 仍未实施。**
 >
 > 批准记录：用户于 2026-08-20 明确批准当前产品合同。2026-08-27 手测后修订：拖动手势只切命中叶子
 > （不再做同轴三等分重排）；跨类叶子不当范围；叶子与外层共用一条尺寸尺子；无 Bottom Strip 时
-> Utility 外层 Bottom 重建底栏，有底栏时不得再叠一条场景下。实现必须按
-> `docs/plans/editor-workspace-implementation-plan.md` 的稳定批次顺序推进；当前下一刀以
-> [`editor-workspace-dock-cut-spec.md`](editor-workspace-dock-cut-spec.md) 和
-> [`editor-workspace-dock-interaction-plan.md`](editor-workspace-dock-interaction-plan.md) 为准。
-> 本批准不授权脱离该计划扩大产品行为、架构范围或单批 scope。
+> Utility 外层 Bottom 重建底栏，有底栏时不得再叠一条场景下。后续 M4 必须按
+> `docs/plans/editor-workspace-implementation-plan.md` 的剩余边界独立推进；本批准不授权扩大主窗口
+> Dock 行为、架构范围或单批 scope。
 >
 > 架构裁决：产品行为由本文负责；实现所有权、状态模型和 Dock 事务以
 > [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg) 为最高

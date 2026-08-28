@@ -1,17 +1,14 @@
 # Editor Workspace Reference
 
-## 最高架构裁决
+## 当前架构裁决
 
 [`duct-editor-dock-architecture.svg`](duct-editor-dock-architecture.svg) 是 Editor Dock 的最终架构总图。
 
-- 裁决日期：2026-08-21；Bottom Strip span 状态补充裁决：2026-08-26
-- SHA-256：`271D606606B7AFD553BA9EFE44164046B533B58F6975759806E48E24F16A6B62`
+- SHA-256：`3B191D2311ECA9342A8D40C5AC39F51D5B96655535B5B13DD1D804E1AE460328`
 - 状态：Approved
 
-当旧代码、旧计划、旧测试或历史提交与该图冲突时，以该图为准。不得为冲突的旧实现建立兼容层、迁移器、
-双读写或 feature flag；应删除冲突实现并按图中的唯一 owner、二叉产品树、Scene Policy、Session 事务和
-Immediate Dock View 重建。
+该图只表达当前有效的所有权、Accepted State、Dock 事务与扩展边界，不记录迁移过程或执行批次。
 
-产品交互细节继续以 `docs/plans/editor-workspace-product-logic-plan.md` 为准；该图裁决实现架构和所有权。
-数据流（Registry / Session / Policy / Geometry / Dock View）以
-`docs/architecture/04-editor/editor-workspace-runtime.md` §1.1 的总图为准。
+- 产品交互：[`control-catalog.md`](../editor-ui/control-catalog.md) 与
+  [`editor-workspace-product-logic-plan.md`](../../plans/editor-workspace-product-logic-plan.md)
+- 架构正文：[`editor-workspace-runtime.md`](../../architecture/04-editor/editor-workspace-runtime.md)

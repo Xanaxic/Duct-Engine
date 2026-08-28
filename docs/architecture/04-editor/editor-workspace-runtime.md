@@ -23,17 +23,13 @@ standards:
 本文定义 Duct Editor Dock 的唯一目标架构。配套总图：
 
 - [`duct-editor-dock-architecture.svg`](../../reference/editor-workspace/duct-editor-dock-architecture.svg)
-- SHA-256：`271D606606B7AFD553BA9EFE44164046B533B58F6975759806E48E24F16A6B62`
+- SHA-256：`3B191D2311ECA9342A8D40C5AC39F51D5B96655535B5B13DD1D804E1AE460328`
 
 裁决优先级如下：
 
 1. 已批准的产品交互合同；
 2. 上述最终架构图；
-3. 本文的文字合同；
-4. `editor-workspace-implementation-plan.md` 的执行顺序。
-
-旧实现、旧计划、旧测试和 Git 历史都不能反向定义架构。Region、Pane Runtime、Workspace Runtime、
-native topology capture 和旧 persistence 已从当前正式 Editor 代码、测试和 CMake 路径删除。
+3. 本文的文字合同。
 
 正式 Editor 已切换到本文路径；代码已接线，front-matter 为 `v0`，不得再标成 `planned`。
 浮窗 / `MultiViewportPolicy::Required` 未启用。§12 人工 Gate 与独立 M4 浮窗证据仍未关闭。
@@ -111,7 +107,8 @@ Policy 和 Solver 是 Session **内部**调用的纯函数，不是 DGUI 的上�
 
 DGUI 吃已经算完的矩形，不吃 Policy 的判定结果。用户输入不绕过画面直达 Session。
 
-Persistence 保存产品状态：二叉树、Tab/比例、Tool Station、隐藏恢复、浮窗产品矩形。不保存 DGUI / native / Region。Tool Station 在 Session 里，不在普通 Pane 树里。
+Persistence 保存产品状态：二叉树、Tab/比例、Tool Station、隐藏恢复、浮窗产品矩形；DGUI 与 native
+资源不属于产品状态。Tool Station 在 Session 里，不在普通 Pane 树里。
 
 `EditorWorkbench` 拥有 Frozen Registry 和 Session；`EditorProductSurface` 只编排帧。二者是装配，不必画进总图。
 
@@ -195,7 +192,8 @@ EditorWorkspaceSession
 └─ persistenceDirty
 ```
 
-代码类型是 `EditorWorkspaceAcceptedState` + `EditorWorkspaceSession`，没有 `EditorWorkspaceState`。
+Accepted 产品状态的唯一类型是 `EditorWorkspaceAcceptedState`，唯一可变 Owner 是
+`EditorWorkspaceSession`。
 
 `EditorWorkspaceLayout` 只有：
 
@@ -342,8 +340,7 @@ Pane Descriptor 不承载这些约束。换产品 Workspace 时替换 Policy，�
 
 ## 6. Dock 交互事务
 
-Composer 只画并发出 typed intents。DGUI/ImGui 不直接改树，也不存在 capture native topology、反向映射、
-失败再 rollback 的路径。
+Composer 只画并发出 typed intents。DGUI/ImGui 不直接改树，也不物化或反向写回产品 topology。
 
 Pane Tab Gesture 与 Bottom Strip Span Gesture 是 Session Interaction 中两个互斥的 typed 状态机。前者
 只处理 Pane 级重排、同类叶子合并 / Split 和 Viewport 左右 / 缺席底栏时的下方恢复；后者只能由
@@ -446,10 +443,10 @@ preview，并调用 Pane Provider 绘制内容。它消费 Geometry 的独立 vi
 禁止保存 DGUI/ImGui/native/runtime ID、DockNode、ini、native topology 或 blob。
 
 Codec 无状态；写入使用原子替换。未知 schema 返回明确的 SchemaVersionMismatch，由 Workbench 保留原文件
-并构造确定性默认布局。没有旧 schema reader、迁移器、双读、双写或运行时 fallback。
+并构造确定性默认布局。Codec 只接受当前 schema，不提供多版本运行时读取路径。
 
-项目级用户文件名固定为 `editor_workspace.json`。旧 `workspace_layout.duct` 不读取、不迁移、不改写。JSON 顶层
-只有 schema literal `duct.editor.workspace.layout`、整数 version `3` 和 Accepted product state。节点使用
+项目级用户文件名固定为 `editor_workspace.json`。JSON 顶层只有 schema literal
+`duct.editor.workspace.layout`、整数 version `3` 和 Accepted product state。节点使用
 codec-local references 重建 NodeArena；运行时 `EditorWorkspaceNodeId` 数值不进入文件。产品逻辑矩形只包括
 `floatingRoots[].logicalRect` 和 Tool Station floating placement；Codec 不保存 Interaction、revision、dirty、
 求解后的 Geometry 或 Provider 状态。Bottom Strip 保存 `root`、左右边界、`collapsed` 和
@@ -475,48 +472,20 @@ Workspace Session 只拥有“哪棵产品树是浮动的”和产品矩形；Ap
 Window、swapchain/presentation target、DPI、事件路由和 GPU-safe retirement。Editor Window Host 只能是
 这两层之间的 app-private adapter，不能保存第二份产品 topology。
 
-## 10. 文件处置
+## 10. 当前模块地图
 
-### 保留并清理
-
-- `editor_pane_registry.*`
-- `editor_pane_identity.*`：删除 Region、DGUI、DefaultPlacement、实例身份
-- `editor_pane_provider.h`
-- Scene Pane providers/context
-- Pane surface/projector/theme
-
-### 重写或新增
-
-- `editor_scene_pane_keys.h`
-- `editor_scene_workspace_state.h`
-- `editor_scene_workspace_layout_defaults.*`
-- `editor_workspace_codec.*`
-- `editor_product_surface.*`
-- `editor_scene_product_units.*`
-- `editor_workspace_state.*`
-- `editor_workspace_layout_ops.*`
-- `editor_scene_workspace_policy.*`
-- `editor_workspace_geometry.*`
-- `editor_workspace_session.*`
-- `editor_workspace_intent.h`
-
-### 在正式路径切换时删除
-
-- `editor_dock_region.h`
-- `editor_pane_runtime.*`
-- `editor_workspace_model.*`
-- `editor_workspace_runtime.*`
-- `editor_workspace_host_reducer.*`
-- `editor_workspace_drag_transaction.*`
-- `editor_workspace_presets.*`
-- `editor_workspace_shell_layout.*`
-- `editor_scene_workspace_docking.*`
-- 当前 `editor_window_host_runtime.*`
-- 当前 `editor_scene_workspace_defaults.*`
-- 对应旧测试与 CMake 条目
-
-正式 Editor 立即断开 `DguiDockRuntime`。只有全仓其他消费者归零后才决定是否删除 DGUI 自身的该设施；
-不得借本批破坏 lab 或其他独立消费者。
+| 模块 | 当前职责 |
+|------|----------|
+| `editor_pane_registry.*` / `editor_pane_identity.*` / `editor_pane_provider.h` | 定义、冻结并查询 Pane Descriptor、StableKey 与 Provider |
+| `editor_workspace_state.*` / `editor_workspace_accepted_state.*` | 定义二叉产品树、Scene anchors、Tool Station、隐藏与恢复状态 |
+| `editor_workspace_layout_ops.*` | 只对调用方提供的 Candidate 执行 typed tree operation |
+| `editor_scene_workspace_policy.*` | 判定 Scene Workspace 产品规则，不修改 Candidate |
+| `editor_workspace_geometry.*` / `editor_workspace_size.*` | 从 Accepted/Candidate 和当前逻辑尺寸求解矩形与可见 Target |
+| `editor_workspace_session.*` / `editor_workspace_intent.h` | 独占 Gesture、Candidate、Prepared Proposal、Accepted commit、revision 与 dirty |
+| `editor_workspace_codec.*` | 编解码当前 `editor_workspace.json` 产品 schema |
+| `editor_workspace_composition.*` | 绘制 Workspace、命中并回传 typed intent，不保存产品状态 |
+| `editor_scene_workspace_layout_defaults.*` | 使用 Frozen Registry 构造确定性 Scene 默认布局 |
+| `editor_product_surface.*` / `editor_scene_product_units.*` | 编排正式产品帧、Pane Provider 与 Workspace Composition |
 
 ## 11. Failure Contract
 

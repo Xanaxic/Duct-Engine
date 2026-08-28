@@ -1,11 +1,11 @@
 # Editor Workspace Dock 直接宿主实施规格
 
-> 本规格只负责普通 Pane Tab / Pane Group Dock 的可预测性收口，不扩展浮动窗口、Tool Station 或新的
-> 布局模板。
+> 状态：Completed。普通 Dock 直接宿主实现已通过自动测试与人工验收；本文仅保留实施记录，不再作为
+> 活跃架构或产品合同引用。
 
 ## 1. 所有权与数据流
 
-实现必须保持 SVG 定义的唯一路径：
+实现保持以下唯一路径：
 
 ```text
 Composition typed intent
@@ -28,11 +28,11 @@ typed intent。
 - `editor_scene_workspace_policy.*`：保留内部 main work area / Workspace typed 能力；普通手势入口不发布它们。
 - `editor_workspace_composition.cpp`：只转发 pointer、destination 和 revision；不保存宿主或计时状态。
 
-不得保留普通 Dock 的 candidate scope、active scope、`50 ms`、`6` logical px 滞回、跨类透明穿透或
-main work area / Workspace 外层 fallback。`SceneDockMainWorkAreaTarget`、`SceneDockWorkspaceTarget` 与
-`mainWorkAreaRoot` 不删除，因为 Show、Reset、Recovery 和默认布局仍有真实消费者。
+普通 Dock 不保留 candidate scope、active scope、等待时间、滞回、跨类透明穿透或 main work area /
+Workspace 外层 fallback。`SceneDockMainWorkAreaTarget`、`SceneDockWorkspaceTarget` 与
+`mainWorkAreaRoot` 保留给 Show、Reset、Recovery 和默认布局。
 
-## 3. 自动验收
+## 3. 验收结果
 
 - Tab 和 Group 在 Viewport 上只发布类别允许的目标。
 - Viewport 左 / 右 Preview 与提交矩形一致；左侧始终位于 Tool Station 内侧。
@@ -40,10 +40,3 @@ main work area / Workspace 外层 fallback。`SceneDockMainWorkAreaTarget`、`Sc
 - 已有 Bottom Strip 时 Viewport 不发布 Bottom；底栏缺席时 Utility Viewport Bottom 重建默认 span。
 - 同类 leaf 合并、局部 Split、Tab 顺序和 Bottom Strip Grip 四宽度回归通过。
 - 100%、125%、150% UI Scale 下 target hit 与 Preview 坐标使用同一逻辑尺度合同。
-
-## 4. 停止条件
-
-- 为恢复外侧布局重新引入隐形走廊、停留时间或透明穿透。
-- Composition 或 Geometry 保存第二份宿主状态。
-- Preview 和 Commit 使用不同 Candidate。
-- 自动测试通过后继续提交或扩展下一批，而未等待人工验收。
