@@ -405,6 +405,61 @@ struct DockTargetSelection {
     });
 }
 
+[[nodiscard]] auto ReflowEqualPaneSplitCandidateGeometry(
+    EditorWorkspaceAcceptedState& candidate, const FrozenEditorPaneRegistry& paneRegistry,
+    const EditorWorkspaceGeometry& currentGeometry, EditorWorkspaceGeometry candidateGeometry,
+    EditorWorkspaceNodeId incomingGroup, const EditorWorkspaceEqualPaneSplit& plan,
+    std::string_view missingLocalSplitMessage) -> Result<EditorWorkspaceGeometry> {
+    if (!plan.requiresAlignedAncestorReflow) {
+        return Result<EditorWorkspaceGeometry>::Ok(std::move(candidateGeometry));
+    }
+
+    const auto localSplit = FindParentSplitNode(candidate.layout, incomingGroup);
+    if (!localSplit.has_value()) {
+        return SessionError<EditorWorkspaceGeometry>(std::string(missingLocalSplitMessage));
+    }
+    DUCT_TRY_ASSIGN(const bool ratioChanged,
+                    PersistAlignedAncestorReflow(candidate, candidateGeometry, *localSplit,
+                                                 plan.axis, plan.requiredAxisLength));
+    if (!ratioChanged) {
+        return Result<EditorWorkspaceGeometry>::Ok(std::move(candidateGeometry));
+    }
+    return SolveWorkspaceCandidateGeometry(candidate, paneRegistry, currentGeometry);
+}
+
+[[nodiscard]] auto FinalizeViewportDockCandidate(EditorWorkspaceAcceptedState candidate,
+                                                 const FrozenEditorPaneRegistry& paneRegistry,
+                                                 const EditorWorkspaceGeometry& currentGeometry,
+                                                 const EditorPaneStableKey& movingPane,
+                                                 EditorWorkspaceNodeId dockedPaneGroup,
+                                                 SceneDockViewportTarget viewportTarget)
+    -> Result<PreparedPaneDockSplit> {
+    const SceneDockTarget target{viewportTarget};
+    const auto placement = viewportTarget.placement;
+    if (placement == SceneDockPlacement::Bottom) {
+        DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(movingPane));
+        candidate.anchors.bottomStrip = SceneWorkspaceBottomStrip{
+            .root = dockedPaneGroup,
+            .span = EditorBottomStripSpan{},
+            .rememberedHeight = descriptor.get().sizeContract.ideal.height,
+        };
+    } else {
+        DUCT_TRY(ExtendBottomStripSpanForViewportSideDock(candidate, placement));
+    }
+
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
+    DUCT_TRY_ASSIGN(auto candidateGeometry,
+                    SolveWorkspaceCandidateGeometry(candidate, paneRegistry, currentGeometry));
+    DUCT_TRY_ASSIGN(auto incomingGroup, FindIncomingPaneGroupId(candidate.layout, movingPane));
+    DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
+                                      candidate.layout, candidateGeometry, incomingGroup));
+    return Result<PreparedPaneDockSplit>::Ok({
+        .candidate = std::move(candidate),
+        .target = target,
+        .preview = std::move(preview),
+    });
+}
+
 [[nodiscard]] auto
 PreparePaneLeafSplit(const EditorWorkspaceAcceptedState& accepted,
                      const FrozenEditorPaneRegistry& paneRegistry,
@@ -437,20 +492,11 @@ PreparePaneLeafSplit(const EditorWorkspaceAcceptedState& accepted,
     DUCT_TRY_ASSIGN(auto candidateGeometry,
                     SolveWorkspaceCandidateGeometry(candidate, paneRegistry, geometry));
     DUCT_TRY_ASSIGN(auto incomingGroup, FindIncomingPaneGroupId(candidate.layout, pane));
-    if (plan.requiresAlignedAncestorReflow) {
-        const auto localSplit = FindParentSplitNode(candidate.layout, incomingGroup);
-        if (!localSplit.has_value()) {
-            return SessionError<PreparedPaneDockSplit>(
-                "Pane split reflow cannot find the committed local split");
-        }
-        DUCT_TRY_ASSIGN(const bool ratioChanged,
-                        PersistAlignedAncestorReflow(candidate, candidateGeometry, *localSplit,
-                                                     plan.axis, plan.requiredAxisLength));
-        if (ratioChanged) {
-            DUCT_TRY_ASSIGN(candidateGeometry,
-                            SolveWorkspaceCandidateGeometry(candidate, paneRegistry, geometry));
-        }
-    }
+    DUCT_TRY_ASSIGN(candidateGeometry,
+                    ReflowEqualPaneSplitCandidateGeometry(
+                        candidate, paneRegistry, geometry, std::move(candidateGeometry),
+                        incomingGroup, plan,
+                        "Pane split reflow cannot find the committed local split"));
     DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
                                       candidate.layout, candidateGeometry, incomingGroup));
     return Result<PreparedPaneDockSplit>::Ok({
@@ -662,20 +708,11 @@ struct PreparedPaneGroupInsertState {
                     SolveWorkspaceCandidateGeometry(candidate, paneRegistry, geometry));
     DUCT_TRY_ASSIGN(auto incomingGroup,
                     FindIncomingPaneGroupId(candidate.layout, movingPanes.front()));
-    if (plan.requiresAlignedAncestorReflow) {
-        const auto localSplit = FindParentSplitNode(candidate.layout, incomingGroup);
-        if (!localSplit.has_value()) {
-            return SessionError<PreparedPaneDockSplit>(
-                "Pane group split reflow cannot find the committed local split");
-        }
-        DUCT_TRY_ASSIGN(const bool ratioChanged,
-                        PersistAlignedAncestorReflow(candidate, candidateGeometry, *localSplit,
-                                                     plan.axis, plan.requiredAxisLength));
-        if (ratioChanged) {
-            DUCT_TRY_ASSIGN(candidateGeometry,
-                            SolveWorkspaceCandidateGeometry(candidate, paneRegistry, geometry));
-        }
-    }
+    DUCT_TRY_ASSIGN(candidateGeometry,
+                    ReflowEqualPaneSplitCandidateGeometry(
+                        candidate, paneRegistry, geometry, std::move(candidateGeometry),
+                        incomingGroup, plan,
+                        "Pane group split reflow cannot find the committed local split"));
     DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
                                       candidate.layout, candidateGeometry, incomingGroup));
     return Result<PreparedPaneDockSplit>::Ok({
@@ -716,27 +753,8 @@ struct PreparedPaneGroupInsertState {
     if (placement != SceneDockPlacement::Bottom) {
         DUCT_TRY(PreserveMainWorkAreaForViewportSplit(candidate, applied.split));
     }
-    if (placement == SceneDockPlacement::Bottom) {
-        DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
-        candidate.anchors.bottomStrip = SceneWorkspaceBottomStrip{
-            .root = applied.paneGroup,
-            .span = EditorBottomStripSpan{},
-            .rememberedHeight = descriptor.get().sizeContract.ideal.height,
-        };
-    } else {
-        DUCT_TRY(ExtendBottomStripSpanForViewportSideDock(candidate, placement));
-    }
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveWorkspaceCandidateGeometry(candidate, paneRegistry, geometry));
-    DUCT_TRY_ASSIGN(auto incomingGroup, FindIncomingPaneGroupId(candidate.layout, pane));
-    DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
-                                      candidate.layout, candidateGeometry, incomingGroup));
-    return Result<PreparedPaneDockSplit>::Ok({
-        .candidate = std::move(candidate),
-        .target = target,
-        .preview = std::move(preview),
-    });
+    return FinalizeViewportDockCandidate(std::move(candidate), paneRegistry, geometry, pane,
+                                         applied.paneGroup, viewportTarget);
 }
 
 [[nodiscard]] auto PreparePaneGroupViewportSplit(const EditorWorkspaceAcceptedState& accepted,
@@ -773,28 +791,8 @@ struct PreparedPaneGroupInsertState {
         DUCT_TRY(PreserveMainWorkAreaForViewportSplit(candidate, applied.split));
     }
     DUCT_TRY(SyncBottomStripAfterGroupMove(candidate, sourceGroup, layoutTarget, applied.split));
-    if (placement == SceneDockPlacement::Bottom) {
-        DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(movingPanes.front()));
-        candidate.anchors.bottomStrip = SceneWorkspaceBottomStrip{
-            .root = applied.paneGroup,
-            .span = EditorBottomStripSpan{},
-            .rememberedHeight = descriptor.get().sizeContract.ideal.height,
-        };
-    } else {
-        DUCT_TRY(ExtendBottomStripSpanForViewportSideDock(candidate, placement));
-    }
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveWorkspaceCandidateGeometry(candidate, paneRegistry, geometry));
-    DUCT_TRY_ASSIGN(auto incomingGroup,
-                    FindIncomingPaneGroupId(candidate.layout, movingPanes.front()));
-    DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
-                                      candidate.layout, candidateGeometry, incomingGroup));
-    return Result<PreparedPaneDockSplit>::Ok({
-        .candidate = std::move(candidate),
-        .target = target,
-        .preview = std::move(preview),
-    });
+    return FinalizeViewportDockCandidate(std::move(candidate), paneRegistry, geometry,
+                                         movingPanes.front(), applied.paneGroup, viewportTarget);
 }
 
 [[nodiscard]] auto RemapRequiredNode(const EditorWorkspaceNodeRemap& remap,
