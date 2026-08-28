@@ -14,6 +14,7 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -171,24 +172,23 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return axis == EditorWorkspaceSplitAxis::LeftRight ? minimum.width : minimum.height;
 }
 
-[[nodiscard]] auto PersistNearestAlignedAncestorRatio(EditorWorkspaceAcceptedState& candidate,
-                                                      const EditorWorkspaceGeometry& solvedGeometry,
-                                                      EditorWorkspaceNodeId localSplit,
-                                                      EditorWorkspaceSplitAxis axis,
-                                                      float requiredLocalAxisLength)
-    -> Result<bool> {
+[[nodiscard]] auto PersistAlignedAncestorReflow(EditorWorkspaceAcceptedState& candidate,
+                                                const EditorWorkspaceGeometry& solvedGeometry,
+                                                EditorWorkspaceNodeId localSplit,
+                                                EditorWorkspaceSplitAxis axis,
+                                                float requiredAxisLength) -> Result<bool> {
     DUCT_TRY_ASSIGN(const auto localRect, FindNodeGeometryRect(solvedGeometry, localSplit));
-    const float additionalLength = requiredLocalAxisLength - AxisLength(localRect, axis);
-    if (!std::isfinite(additionalLength) || additionalLength <= 0.0F) {
+    float remainingLength = requiredAxisLength - AxisLength(localRect, axis);
+    if (!std::isfinite(remainingLength)) {
+        return SessionError<bool>("Pane split reflow requires a finite axis length");
+    }
+    if (remainingLength <= 0.0F) {
         return Result<bool>::Ok(false);
     }
 
+    bool changed = false;
     auto current = localSplit;
-    while (true) {
-        const auto parentId = FindParentSplitNode(candidate.layout, current);
-        if (!parentId.has_value()) {
-            return Result<bool>::Ok(false);
-        }
+    while (const auto parentId = FindParentSplitNode(candidate.layout, current)) {
         const auto* parentNode = FindNode(candidate.layout, *parentId);
         const auto* parent = parentNode == nullptr
                                  ? nullptr
@@ -203,29 +203,53 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
 
         DUCT_TRY_ASSIGN(const auto parentRect, FindNodeGeometryRect(solvedGeometry, *parentId));
         DUCT_TRY_ASSIGN(const auto branchRect, FindNodeGeometryRect(solvedGeometry, current));
-        const float available = AxisLength(parentRect, axis) - solvedGeometry.splitterThickness;
-        const float desiredBranchLength = AxisLength(branchRect, axis) + additionalLength;
         const bool branchIsFirst = parent->first == current;
         const auto sibling = branchIsFirst ? parent->second : parent->first;
         DUCT_TRY_ASSIGN(const auto siblingContract, FindNodeContract(solvedGeometry, sibling));
+        const float available = AxisLength(parentRect, axis) - solvedGeometry.splitterThickness;
+        const float branchLength = AxisLength(branchRect, axis);
         const float siblingMinimum = AxisMinimum(siblingContract, axis, solvedGeometry.sizeTier);
-        if (!std::isfinite(available) || desiredBranchLength <= 0.0F ||
-            desiredBranchLength > available - siblingMinimum) {
-            return SessionError<bool>(
-                "Pane split reflow cannot preserve equal panes and the adjacent minimum");
+        const float availableGrowth = available - siblingMinimum - branchLength;
+        if (!std::isfinite(available) || !std::isfinite(availableGrowth)) {
+            return SessionError<bool>("Pane split reflow produced invalid ancestor geometry");
         }
-        const float firstLength =
-            branchIsFirst ? desiredBranchLength : available - desiredBranchLength;
-        const float ratio = firstLength / available;
-        if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
-            return SessionError<bool>("Pane split reflow produced an invalid ancestor ratio");
+        if (availableGrowth > 0.0F) {
+            const float growth = std::min(remainingLength, availableGrowth);
+            const float desiredBranchLength = branchLength + growth;
+            const float firstLength =
+                branchIsFirst ? desiredBranchLength : available - desiredBranchLength;
+            const float ratio = firstLength / available;
+            if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
+                return SessionError<bool>("Pane split reflow produced an invalid ancestor ratio");
+            }
+            DUCT_TRY(SetEditorWorkspaceSplitRatio(candidate.layout, *parentId, ratio));
+            changed = true;
+            remainingLength -= growth;
+            if (remainingLength <= std::numeric_limits<float>::epsilon()) {
+                return Result<bool>::Ok(changed);
+            }
         }
-        if (std::abs(parent->ratio - ratio) <= std::numeric_limits<float>::epsilon()) {
-            return Result<bool>::Ok(false);
-        }
-        DUCT_TRY(SetEditorWorkspaceSplitRatio(candidate.layout, *parentId, ratio));
-        return Result<bool>::Ok(true);
+        current = *parentId;
     }
+    return SessionError<bool>(
+        "Pane split reflow cannot preserve equal panes and adjacent minimums");
+}
+
+[[nodiscard]] auto ExtendBottomStripSpanForViewportSideDock(EditorWorkspaceAcceptedState& candidate,
+                                                            SceneDockPlacement placement)
+    -> Result<void> {
+    if (placement != SceneDockPlacement::Left && placement != SceneDockPlacement::Right) {
+        return SessionError<void>("Bottom Strip span extension requires a Viewport side Dock");
+    }
+    if (!candidate.anchors.bottomStrip.has_value()) {
+        return Result<void>::Ok();
+    }
+    if (placement == SceneDockPlacement::Left) {
+        candidate.anchors.bottomStrip->span.left = EditorBottomStripLeftBoundary::Workspace;
+    } else {
+        candidate.anchors.bottomStrip->span.right = EditorBottomStripRightBoundary::Workspace;
+    }
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto FindPaneGroupAtPoint(const EditorWorkspaceLayout& layout,
@@ -324,6 +348,41 @@ struct PreparedPaneDockSplit {
     EditorWorkspaceDockPreviewGeometry preview;
 };
 
+struct DockTargetSelection {
+    std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
+    std::optional<EditorWorkspaceDockTargetGeometry> hitTarget;
+};
+
+[[nodiscard]] auto ResolveDockTargetSelection(const EditorWorkspaceGeometry& geometry,
+                                              std::span<const SceneDockTarget> approvedTargets,
+                                              EditorWorkspaceLogicalPoint pointer)
+    -> Result<DockTargetSelection> {
+    auto resolvedTargets = ResolveWorkspaceDockTargets(geometry, approvedTargets);
+    if (resolvedTargets.IsErr()) {
+        return Result<DockTargetSelection>::Err(std::move(resolvedTargets).TakeError());
+    }
+
+    DockTargetSelection selection{
+        .dockTargets = std::move(resolvedTargets).Unwrap(),
+    };
+    if (const auto* hitTarget = FindDockTargetAtPoint(selection.dockTargets, pointer);
+        hitTarget != nullptr) {
+        selection.hitTarget = *hitTarget;
+    }
+    return Result<DockTargetSelection>::Ok(std::move(selection));
+}
+
+[[nodiscard]] auto TakePreparedDockSplit(std::vector<PreparedPaneDockSplit>& preparedSplits,
+                                         const SceneDockTarget& target,
+                                         std::string_view missingPreparedMessage)
+    -> Result<PreparedPaneDockSplit> {
+    const auto prepared = std::ranges::find(preparedSplits, target, &PreparedPaneDockSplit::target);
+    if (prepared == preparedSplits.end()) {
+        return SessionError<PreparedPaneDockSplit>(std::string(missingPreparedMessage));
+    }
+    return Result<PreparedPaneDockSplit>::Ok(std::move(*prepared));
+}
+
 [[nodiscard]] auto FinalizeWorkspaceCommand(
     EditorWorkspaceAcceptedState& candidate, const FrozenEditorPaneRegistry& paneRegistry,
     std::optional<EditorWorkspaceNodeId> preservedSubtreeRoot = std::nullopt) -> Result<void>;
@@ -378,14 +437,14 @@ PreparePaneLeafSplit(const EditorWorkspaceAcceptedState& accepted,
     DUCT_TRY_ASSIGN(auto candidateGeometry,
                     SolveWorkspaceCandidateGeometry(candidate, paneRegistry, geometry));
     DUCT_TRY_ASSIGN(auto incomingGroup, FindIncomingPaneGroupId(candidate.layout, pane));
-    if (plan.expandsNearestAncestor) {
+    if (plan.requiresAlignedAncestorReflow) {
         const auto localSplit = FindParentSplitNode(candidate.layout, incomingGroup);
         if (!localSplit.has_value()) {
             return SessionError<PreparedPaneDockSplit>(
                 "Pane split reflow cannot find the committed local split");
         }
-        DUCT_TRY_ASSIGN(const bool ratioChanged, PersistNearestAlignedAncestorRatio(
-                                                     candidate, candidateGeometry, *localSplit,
+        DUCT_TRY_ASSIGN(const bool ratioChanged,
+                        PersistAlignedAncestorReflow(candidate, candidateGeometry, *localSplit,
                                                      plan.axis, plan.requiredAxisLength));
         if (ratioChanged) {
             DUCT_TRY_ASSIGN(candidateGeometry,
@@ -603,14 +662,14 @@ struct PreparedPaneGroupInsertState {
                     SolveWorkspaceCandidateGeometry(candidate, paneRegistry, geometry));
     DUCT_TRY_ASSIGN(auto incomingGroup,
                     FindIncomingPaneGroupId(candidate.layout, movingPanes.front()));
-    if (plan.expandsNearestAncestor) {
+    if (plan.requiresAlignedAncestorReflow) {
         const auto localSplit = FindParentSplitNode(candidate.layout, incomingGroup);
         if (!localSplit.has_value()) {
             return SessionError<PreparedPaneDockSplit>(
                 "Pane group split reflow cannot find the committed local split");
         }
-        DUCT_TRY_ASSIGN(const bool ratioChanged, PersistNearestAlignedAncestorRatio(
-                                                     candidate, candidateGeometry, *localSplit,
+        DUCT_TRY_ASSIGN(const bool ratioChanged,
+                        PersistAlignedAncestorReflow(candidate, candidateGeometry, *localSplit,
                                                      plan.axis, plan.requiredAxisLength));
         if (ratioChanged) {
             DUCT_TRY_ASSIGN(candidateGeometry,
@@ -664,6 +723,8 @@ struct PreparedPaneGroupInsertState {
             .span = EditorBottomStripSpan{},
             .rememberedHeight = descriptor.get().sizeContract.ideal.height,
         };
+    } else {
+        DUCT_TRY(ExtendBottomStripSpanForViewportSideDock(candidate, placement));
     }
     DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
     DUCT_TRY_ASSIGN(auto candidateGeometry,
@@ -719,6 +780,8 @@ struct PreparedPaneGroupInsertState {
             .span = EditorBottomStripSpan{},
             .rememberedHeight = descriptor.get().sizeContract.ideal.height,
         };
+    } else {
+        DUCT_TRY(ExtendBottomStripSpanForViewportSideDock(candidate, placement));
     }
     DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
     DUCT_TRY_ASSIGN(auto candidateGeometry,
@@ -1880,22 +1943,20 @@ auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabInten
                 approved.push_back(split.target);
                 preparedSplits.push_back(std::move(split));
             }
-            auto resolved = ResolveWorkspaceDockTargets(*geometry, approved);
-            if (resolved.IsErr()) {
+            auto resolvedSelection =
+                ResolveDockTargetSelection(*geometry, approved, intent.pointer);
+            if (resolvedSelection.IsErr()) {
                 return Result<PaneTabProposal>::Ok(std::move(proposal));
             }
-            proposal.dockTargets = std::move(resolved).Unwrap();
-            const auto* hitTarget = FindDockTargetAtPoint(proposal.dockTargets, intent.pointer);
-            if (hitTarget == nullptr) {
+            auto selection = std::move(resolvedSelection).Unwrap();
+            proposal.dockTargets = std::move(selection.dockTargets);
+            if (!selection.hitTarget.has_value()) {
                 return Result<PaneTabProposal>::Ok(std::move(proposal));
             }
-            const auto prepared = std::ranges::find(preparedSplits, hitTarget->target,
-                                                    &PreparedPaneDockSplit::target);
-            if (prepared == preparedSplits.end()) {
-                return SessionError<PaneTabProposal>(
-                    "Directional Pane Target has no prepared Workspace candidate");
-            }
-            auto split = std::move(*prepared);
+            DUCT_TRY_ASSIGN(auto split,
+                            TakePreparedDockSplit(
+                                preparedSplits, selection.hitTarget->target,
+                                "Directional Pane Target has no prepared Workspace candidate"));
             proposal.highlightedTarget = split.target;
             proposal.preview = split.preview;
             proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabSplit{
@@ -1948,21 +2009,21 @@ auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabInten
             approved.push_back(split.target);
             preparedSplits.push_back(std::move(split));
         }
-        auto resolved = ResolveWorkspaceDockTargets(*geometry, approved);
-        if (resolved.IsErr()) {
+        auto resolvedSelection = ResolveDockTargetSelection(*geometry, approved, intent.pointer);
+        if (resolvedSelection.IsErr()) {
             return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
-        proposal.dockTargets = std::move(resolved).Unwrap();
-
-        const auto* hitTarget = FindDockTargetAtPoint(proposal.dockTargets, intent.pointer);
-        if (hitTarget == nullptr) {
+        auto selection = std::move(resolvedSelection).Unwrap();
+        proposal.dockTargets = std::move(selection.dockTargets);
+        if (!selection.hitTarget.has_value()) {
             return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
+        const auto& hitTarget = *selection.hitTarget;
 
-        if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&hitTarget->target);
+        if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&hitTarget.target);
             paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
             const auto insertion = ResolveGeometryOnlyDockTargetTabInsertionIndex(
-                hitTarget->hitRect, intent.pointer, hovered->tabs.size());
+                hitTarget.hitRect, intent.pointer, hovered->tabs.size());
             auto prepared =
                 PreparePaneTabInsert(accepted_, *paneRegistry_, gesture.feedback.sourcePaneGroup,
                                      hoveredGroup, gesture.feedback.pane, insertion);
@@ -1972,7 +2033,7 @@ auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabInten
             auto insert = std::move(prepared).Unwrap();
             proposal.destinationPaneGroup = insert.destinationPaneGroup;
             proposal.destinationIndex = insert.destinationIndex;
-            proposal.highlightedTarget = hitTarget->target;
+            proposal.highlightedTarget = hitTarget.target;
             proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabInsert{
                 .candidate = std::move(insert.candidate),
                 .destinationPaneGroup = insert.destinationPaneGroup,
@@ -1981,13 +2042,10 @@ auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabInten
             return Result<PaneTabProposal>::Ok(std::move(proposal));
         }
 
-        const auto prepared =
-            std::ranges::find(preparedSplits, hitTarget->target, &PreparedPaneDockSplit::target);
-        if (prepared == preparedSplits.end()) {
-            return SessionError<PaneTabProposal>(
-                "Directional Pane Target has no prepared Workspace candidate");
-        }
-        auto split = std::move(*prepared);
+        DUCT_TRY_ASSIGN(
+            auto split,
+            TakePreparedDockSplit(preparedSplits, hitTarget.target,
+                                  "Directional Pane Target has no prepared Workspace candidate"));
         proposal.highlightedTarget = split.target;
         proposal.preview = split.preview;
         proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabSplit{
@@ -2370,22 +2428,19 @@ auto EditorWorkspaceSession::ResolvePaneGroupProposal(const EditorMovePaneGroupD
             approved.push_back(split.target);
             preparedSplits.push_back(std::move(split));
         }
-        auto resolved = ResolveWorkspaceDockTargets(*geometry, approved);
-        if (resolved.IsErr()) {
+        auto resolvedSelection = ResolveDockTargetSelection(*geometry, approved, intent.pointer);
+        if (resolvedSelection.IsErr()) {
             return Result<PaneGroupProposal>::Ok(std::move(proposal));
         }
-        proposal.dockTargets = std::move(resolved).Unwrap();
-        const auto* hitTarget = FindDockTargetAtPoint(proposal.dockTargets, intent.pointer);
-        if (hitTarget == nullptr) {
+        auto selection = std::move(resolvedSelection).Unwrap();
+        proposal.dockTargets = std::move(selection.dockTargets);
+        if (!selection.hitTarget.has_value()) {
             return Result<PaneGroupProposal>::Ok(std::move(proposal));
         }
-        const auto prepared =
-            std::ranges::find(preparedSplits, hitTarget->target, &PreparedPaneDockSplit::target);
-        if (prepared == preparedSplits.end()) {
-            return SessionError<PaneGroupProposal>(
-                "Directional Pane Group Target has no prepared Workspace candidate");
-        }
-        auto split = std::move(*prepared);
+        DUCT_TRY_ASSIGN(auto split,
+                        TakePreparedDockSplit(
+                            preparedSplits, selection.hitTarget->target,
+                            "Directional Pane Group Target has no prepared Workspace candidate"));
         proposal.highlightedTarget = split.target;
         proposal.preview = split.preview;
         proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupSplit{
@@ -2435,21 +2490,21 @@ auto EditorWorkspaceSession::ResolvePaneGroupProposal(const EditorMovePaneGroupD
         approved.push_back(split.target);
         preparedSplits.push_back(std::move(split));
     }
-    auto resolved = ResolveWorkspaceDockTargets(*geometry, approved);
-    if (resolved.IsErr()) {
+    auto resolvedSelection = ResolveDockTargetSelection(*geometry, approved, intent.pointer);
+    if (resolvedSelection.IsErr()) {
         return Result<PaneGroupProposal>::Ok(std::move(proposal));
     }
-    proposal.dockTargets = std::move(resolved).Unwrap();
-
-    const auto* hitTarget = FindDockTargetAtPoint(proposal.dockTargets, intent.pointer);
-    if (hitTarget == nullptr) {
+    auto selection = std::move(resolvedSelection).Unwrap();
+    proposal.dockTargets = std::move(selection.dockTargets);
+    if (!selection.hitTarget.has_value()) {
         return Result<PaneGroupProposal>::Ok(std::move(proposal));
     }
+    const auto& hitTarget = *selection.hitTarget;
 
-    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&hitTarget->target);
+    if (const auto* paneTarget = std::get_if<SceneDockPaneLeafTarget>(&hitTarget.target);
         paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
         const auto insertion = ResolveGeometryOnlyDockTargetTabInsertionIndex(
-            hitTarget->hitRect, intent.pointer, hovered->tabs.size());
+            hitTarget.hitRect, intent.pointer, hovered->tabs.size());
         auto prepared = PreparePaneGroupInsert(
             accepted_, *paneRegistry_, gesture.feedback.sourcePaneGroup, hoveredGroup, insertion);
         if (prepared.IsErr()) {
@@ -2458,7 +2513,7 @@ auto EditorWorkspaceSession::ResolvePaneGroupProposal(const EditorMovePaneGroupD
         auto insert = std::move(prepared).Unwrap();
         proposal.destinationPaneGroup = insert.destinationPaneGroup;
         proposal.destinationIndex = insert.destinationIndex;
-        proposal.highlightedTarget = hitTarget->target;
+        proposal.highlightedTarget = hitTarget.target;
         proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupInsert{
             .candidate = std::move(insert.candidate),
             .destinationPaneGroup = insert.destinationPaneGroup,
@@ -2467,13 +2522,10 @@ auto EditorWorkspaceSession::ResolvePaneGroupProposal(const EditorMovePaneGroupD
         return Result<PaneGroupProposal>::Ok(std::move(proposal));
     }
 
-    const auto prepared =
-        std::ranges::find(preparedSplits, hitTarget->target, &PreparedPaneDockSplit::target);
-    if (prepared == preparedSplits.end()) {
-        return SessionError<PaneGroupProposal>(
-            "Directional Pane Group Target has no prepared Workspace candidate");
-    }
-    auto split = std::move(*prepared);
+    DUCT_TRY_ASSIGN(
+        auto split,
+        TakePreparedDockSplit(preparedSplits, hitTarget.target,
+                              "Directional Pane Group Target has no prepared Workspace candidate"));
     proposal.highlightedTarget = split.target;
     proposal.preview = split.preview;
     proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupSplit{

@@ -256,7 +256,9 @@ PaneGroup。无论 Bottom Strip 内部是一个 Tab Group、左右 Split 还是�
 - 只有命中 Target 才显示精确 Candidate Preview；Preview 必须等于 release 后提交的完整 Bottom Strip
   最终矩形，并保留底栏内部 Tab、active Tab、Split 树和比例；
 - 空白处放手、Escape 或 revision 变化都取消。release 不做邻近猜测；
-- Pane Tab、Tab Group Drag 和普通 Dock Gesture 均不得修改 Bottom Strip span。
+- Pane Tab、Tab Group Drag 和普通 Dock Gesture 不提供独立的 Bottom Strip 宽度选择；但 Viewport 左右
+  局部 Dock 必须在同一个 PreparedProposal 内把现有 span 扩到新 Pane 所在一侧，保证该 Pane 始终止于
+  Bottom Strip 上方。宽度选择仍只属于 Span Grip。
 
 ## Bottom Strip 收起入口与恢复条
 
@@ -326,8 +328,8 @@ ImGui 蓝色或局部硬编码品牌色。Dock Preview 使用同一 `Accent` 的
   没有 Bottom Strip 且拖动对象为 Utility 时，Viewport 额外显示下方目标，用于重建默认 Bottom Strip；
 - 普通拖动不显示 main work area / Workspace 外层目标。`SceneDockMainWorkAreaTarget`、
   `SceneDockWorkspaceTarget` 和 `mainWorkAreaRoot` 只保留给 Show、Reset、Recovery、默认布局等内部命令；
-- 局部方向 Split 的 PreparedProposal 固定把命中叶子对半切开。叶子偏窄但最近同轴祖先仍能腾出空间
-  时，Proposal 同时包含该祖先比例调整；若不能保住相关区域的 usable minimum，该方向 Target 缺席；
+- 局部方向 Split 的 PreparedProposal 固定把命中叶子对半切开。叶子偏窄时，Proposal 可以沿连续同轴
+  祖先链统一重分配比例；完整 Candidate 若不能保住相关区域的 usable minimum，该方向 Target 缺席；
 - target highlight 与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
   没有 PreparedProposal 就取消，不能从邻近宿主猜测或补投；
 - 宿主判定、目标集合与 PreparedProposal 属于 `EditorWorkspaceSession` 的 Interaction 状态；Geometry

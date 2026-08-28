@@ -474,8 +474,8 @@ CombineSplitContract(EditorWorkspaceSplitAxis axis, const EditorWorkspaceSizeCon
     return Result<std::reference_wrapper<const EditorWorkspaceNodeGeometry>>::Ok(std::cref(*found));
 }
 
-[[nodiscard]] auto ResolveBottomStripUpperContentRoot(
-    const EditorWorkspaceLayout& layout, const SceneWorkspaceBottomStrip& bottomStrip)
+[[nodiscard]] auto ResolveBottomStripUpperContentRoot(const EditorWorkspaceLayout& layout,
+                                                      const SceneWorkspaceBottomStrip& bottomStrip)
     -> Result<EditorWorkspaceNodeId> {
     for (const auto& node : layout.nodes.Nodes()) {
         const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node.content);
@@ -1087,16 +1087,15 @@ struct WorkspaceGeometryContracts {
     EditorWorkspaceNodeId toolStationContentRoot = request.layout.primaryRoot;
     if (request.anchors.bottomStrip.has_value() &&
         request.anchors.bottomStrip->span.left == EditorBottomStripLeftBoundary::Workspace) {
-        DUCT_TRY_ASSIGN(const auto bottomStripUpperContentRoot,
-                        ResolveBottomStripUpperContentRoot(request.layout,
-                                                           *request.anchors.bottomStrip));
+        DUCT_TRY_ASSIGN(
+            const auto bottomStripUpperContentRoot,
+            ResolveBottomStripUpperContentRoot(request.layout, *request.anchors.bottomStrip));
         DUCT_TRY_ASSIGN(const auto mainWorkAreaIsAboveBottomStrip,
-                        EditorWorkspaceSubtreeContainsNode(
-                            request.layout, bottomStripUpperContentRoot,
-                            request.anchors.mainWorkAreaRoot));
-        toolStationContentRoot = mainWorkAreaIsAboveBottomStrip
-                                     ? request.anchors.mainWorkAreaRoot
-                                     : bottomStripUpperContentRoot;
+                        EditorWorkspaceSubtreeContainsNode(request.layout,
+                                                           bottomStripUpperContentRoot,
+                                                           request.anchors.mainWorkAreaRoot));
+        toolStationContentRoot = mainWorkAreaIsAboveBottomStrip ? request.anchors.mainWorkAreaRoot
+                                                                : bottomStripUpperContentRoot;
     }
     DUCT_TRY_ASSIGN(auto toolStationContentContract,
                     ResolveNodeContract(toolStationContentRoot, rawNodeContracts));
@@ -1127,9 +1126,9 @@ struct WorkspaceGeometryContracts {
                                 request.splitterThickness, rawNodeContracts,
                                 constrainedNodeContracts));
         }
-        DUCT_TRY_ASSIGN(auto constrainedMainWorkAreaContract,
-                        ResolveNodeContract(request.anchors.mainWorkAreaRoot,
-                                            constrainedNodeContracts));
+        DUCT_TRY_ASSIGN(
+            auto constrainedMainWorkAreaContract,
+            ResolveNodeContract(request.anchors.mainWorkAreaRoot, constrainedNodeContracts));
         mainWorkAreaContract = constrainedMainWorkAreaContract.get();
         dockedToolStation = DockedToolStationContracts{
             .contentRoot = toolStationContentRoot,
@@ -1771,7 +1770,7 @@ auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
                     "Equal pane split has no aligned ancestor that can provide more space");
             }
             if (parent->split->axis == axis) {
-                plan.expandsNearestAncestor = true;
+                plan.requiresAlignedAncestorReflow = true;
                 break;
             }
             current = parent->id;

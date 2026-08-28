@@ -1862,7 +1862,7 @@ TEST(EditorWorkspaceGeometry, ResolvesEqualTwoRegionPaneSplit) {
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     EXPECT_EQ(plan.Unwrap().axis, EditorWorkspaceSplitAxis::LeftRight);
     EXPECT_EQ(plan.Unwrap().leafPlacement, EditorWorkspaceSplitPlacement::After);
-    EXPECT_FALSE(plan.Unwrap().expandsNearestAncestor);
+    EXPECT_FALSE(plan.Unwrap().requiresAlignedAncestorReflow);
     EXPECT_FLOAT_EQ(plan.Unwrap().firstChildRatio, 0.5F);
 }
 
@@ -2110,7 +2110,7 @@ TEST(EditorWorkspaceGeometry, EqualSplitScalesTheMovingPaneMinimum) {
                                                targetGroup, SceneDockPlacement::Right);
 
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
-    EXPECT_TRUE(plan.Unwrap().expandsNearestAncestor);
+    EXPECT_TRUE(plan.Unwrap().requiresAlignedAncestorReflow);
     EXPECT_FLOAT_EQ(plan.Unwrap().firstChildRatio, 0.5F);
 }
 

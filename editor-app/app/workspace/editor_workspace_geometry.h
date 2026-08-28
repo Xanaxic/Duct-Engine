@@ -131,7 +131,7 @@ struct EditorWorkspaceDockSplit {
 
 struct EditorWorkspaceEqualPaneSplit {
     EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
-    bool expandsNearestAncestor = false;
+    bool requiresAlignedAncestorReflow = false;
     EditorWorkspaceSplitPlacement leafPlacement = EditorWorkspaceSplitPlacement::After;
     EditorWorkspaceNodeId leafTarget;
     float firstChildRatio = 0.5F;
@@ -174,14 +174,11 @@ ResolveBottomStripSpanTargets(const EditorWorkspaceGeometry& geometry,
     const EditorWorkspaceLayout& candidate, const EditorWorkspaceGeometry& candidateGeometry,
     EditorWorkspaceNodeId movingRoot) -> Result<EditorWorkspaceLogicalRect>;
 
-[[nodiscard]] auto ResolveWorkspaceEqualPaneSplit(const EditorWorkspaceLayout& layout,
-                                                  const EditorWorkspaceGeometry& geometry,
-                                                  const FrozenEditorPaneRegistry& paneRegistry,
-                                                  const EditorPaneStableKey& movingPane,
-                                                  EditorWorkspaceNodeId targetGroup,
-                                                  SceneDockPlacement placement,
-                                                  bool moveEntireSourceGroup = false)
-    -> Result<EditorWorkspaceEqualPaneSplit>;
+[[nodiscard]] auto ResolveWorkspaceEqualPaneSplit(
+    const EditorWorkspaceLayout& layout, const EditorWorkspaceGeometry& geometry,
+    const FrozenEditorPaneRegistry& paneRegistry, const EditorPaneStableKey& movingPane,
+    EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement,
+    bool moveEntireSourceGroup = false) -> Result<EditorWorkspaceEqualPaneSplit>;
 
 [[nodiscard]] auto ResolveWorkspaceDockPreviewGeometry(
     const EditorWorkspaceLayout& candidate, const EditorWorkspaceGeometry& candidateGeometry,
