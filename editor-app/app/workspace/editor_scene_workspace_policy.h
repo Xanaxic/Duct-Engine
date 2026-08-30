@@ -36,6 +36,11 @@ enum class SceneDockEdge : std::uint8_t {
     Bottom,
 };
 
+enum class SceneDockAvailability : std::uint8_t {
+    Available,
+    Unavailable,
+};
+
 struct SceneDockEdgeTarget {
     SceneDockScope scope = SceneDockScope::Local;
     SceneDockEdge edge = SceneDockEdge::Left;
@@ -128,6 +133,7 @@ struct SceneDockPolicyProposal {
 [[nodiscard]] auto EvaluateSceneDockPolicy(const EditorWorkspaceLayout& candidate,
                                            const SceneWorkspaceAnchors& anchors,
                                            const FrozenEditorPaneRegistry& paneRegistry,
-                                           const SceneDockPolicyProposal& proposal) -> Result<void>;
+                                           const SceneDockPolicyProposal& proposal)
+    -> Result<SceneDockAvailability>;
 
 } // namespace duct::editor

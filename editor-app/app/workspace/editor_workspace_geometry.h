@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 namespace duct::editor {
@@ -176,6 +177,15 @@ struct EditorWorkspaceDockPreviewGeometry {
     std::optional<EditorWorkspaceSplitAxis> splitterAxis;
 };
 
+struct EditorWorkspaceCandidateUnavailable {};
+
+using EditorWorkspaceGeometryCandidate =
+    std::variant<EditorWorkspaceGeometry, EditorWorkspaceCandidateUnavailable>;
+using EditorWorkspaceSplitCandidate =
+    std::variant<EditorWorkspaceSplitPlan, EditorWorkspaceCandidateUnavailable>;
+using EditorWorkspaceEqualPaneSplitCandidate =
+    std::variant<EditorWorkspaceEqualPaneSplit, EditorWorkspaceCandidateUnavailable>;
+
 [[nodiscard]] auto
 SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceNodeId root,
                            EditorWorkspaceLogicalRect rootRect, float splitterThickness)
@@ -183,6 +193,9 @@ SolveWorkspaceTreeGeometry(const EditorWorkspaceLayout& layout, EditorWorkspaceN
 
 [[nodiscard]] auto SolveWorkspaceGeometry(const EditorWorkspaceGeometryRequest& request)
     -> Result<EditorWorkspaceGeometry>;
+
+[[nodiscard]] auto SolveWorkspaceCandidateGeometry(const EditorWorkspaceGeometryRequest& request)
+    -> Result<EditorWorkspaceGeometryCandidate>;
 
 [[nodiscard]] auto ResolveWorkspaceDockTargets(const EditorWorkspaceGeometry& geometry,
                                                std::span<const SceneDockTarget> publishedTargets)
@@ -208,7 +221,7 @@ ResolveBottomStripCoverageTargets(const EditorWorkspaceGeometry& geometry,
     SceneDockEdge edge, const EditorWorkspaceSizeContract& columnContract) -> Result<float>;
 
 [[nodiscard]] auto ResolveWorkspaceEdgeSplit(const EditorWorkspaceEdgeSplitRequest& request)
-    -> Result<EditorWorkspaceSplitPlan>;
+    -> Result<EditorWorkspaceSplitCandidate>;
 
 [[nodiscard]] auto ResolveWorkspaceDetachedSplit(const EditorWorkspaceGeometry& geometry,
                                                  const FrozenEditorPaneRegistry& paneRegistry,
@@ -221,7 +234,7 @@ ResolveBottomStripCoverageTargets(const EditorWorkspaceGeometry& geometry,
     const EditorWorkspaceLayout& layout, const EditorWorkspaceGeometry& geometry,
     const FrozenEditorPaneRegistry& paneRegistry, const EditorPaneStableKey& movingPane,
     EditorWorkspaceNodeId targetGroup, SceneDockPlacement placement,
-    bool moveEntireSourceGroup = false) -> Result<EditorWorkspaceEqualPaneSplit>;
+    bool moveEntireSourceGroup = false) -> Result<EditorWorkspaceEqualPaneSplitCandidate>;
 
 [[nodiscard]] auto ResolveWorkspaceDockPreviewGeometry(
     const EditorWorkspaceLayout& candidate, const EditorWorkspaceGeometry& candidateGeometry,

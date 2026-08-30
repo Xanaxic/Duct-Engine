@@ -160,6 +160,52 @@ TEST(EditorWorkspaceGeometry, EmergencyMinimumSolvesWhenUsableMinimumCannot) {
     EXPECT_GE(emergency.Unwrap().scopes.viewport.height, 270.0F);
 }
 
+TEST(EditorWorkspaceGeometry, CandidateReportsCapacityWithoutMaskingSolverFaults) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const EditorWorkspaceLogicalRect constrained{
+        .x = 0.0F, .y = 0.0F, .width = 800.0F, .height = 600.0F};
+
+    const auto candidate = SolveWorkspaceCandidateGeometry({
+        .layout = state.layout,
+        .paneRegistry = registry,
+        .anchors = state.anchors,
+        .toolStation = state.toolStation,
+        .workspaceRect = constrained,
+        .viewportSizeContract =
+            {
+                .ideal = {.width = 960.0F, .height = 640.0F},
+                .usableMinimum = {.width = 640.0F, .height = 360.0F},
+                .emergencyMinimum = {.width = 480.0F, .height = 270.0F},
+            },
+        .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
+        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+        .paneTabHeight = 28.0F,
+    });
+    const auto invalid = SolveWorkspaceCandidateGeometry({
+        .layout = state.layout,
+        .paneRegistry = registry,
+        .anchors = state.anchors,
+        .toolStation = state.toolStation,
+        .workspaceRect = {},
+        .viewportSizeContract =
+            {
+                .ideal = {.width = 960.0F, .height = 640.0F},
+                .usableMinimum = {.width = 640.0F, .height = 360.0F},
+                .emergencyMinimum = {.width = 480.0F, .height = 270.0F},
+            },
+        .splitterThickness = 4.0F,
+        .uiScale = duct::test::MakeUiLayoutScale(),
+        .sizeTier = EditorWorkspaceSizeTier::UsableMinimum,
+        .paneTabHeight = 28.0F,
+    });
+
+    ASSERT_TRUE(candidate.IsOk()) << candidate.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<EditorWorkspaceCandidateUnavailable>(candidate.Unwrap()));
+    EXPECT_TRUE(invalid.IsErr());
+}
+
 TEST(EditorWorkspaceGeometry, ToolStationIsAlwaysTheFarLeftColumn) {
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
@@ -331,9 +377,14 @@ TEST(EditorWorkspaceGeometry, SideEdgePlansStartNeutralAndKeepBottomMinimumAware
     ASSERT_TRUE(left.IsOk()) << left.GetError().Message();
     ASSERT_TRUE(right.IsOk()) << right.GetError().Message();
     ASSERT_TRUE(bottom.IsOk()) << bottom.GetError().Message();
-    EXPECT_FLOAT_EQ(left.Unwrap().firstChildRatio, 0.5F);
-    EXPECT_FLOAT_EQ(right.Unwrap().firstChildRatio, 0.5F);
-    EXPECT_FLOAT_EQ(bottom.Unwrap().firstChildRatio * verticalAvailable, 360.0F);
+    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(left.Unwrap()));
+    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(right.Unwrap()));
+    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(bottom.Unwrap()));
+    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(left.Unwrap()).firstChildRatio, 0.5F);
+    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(right.Unwrap()).firstChildRatio, 0.5F);
+    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(bottom.Unwrap()).firstChildRatio *
+                        verticalAvailable,
+                    360.0F);
 }
 
 TEST(EditorWorkspaceGeometry, NarrowLocalSidePlanDefersFeasibilityToCandidateGeometry) {
@@ -354,7 +405,8 @@ TEST(EditorWorkspaceGeometry, NarrowLocalSidePlanDefersFeasibilityToCandidateGeo
     });
 
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
-    EXPECT_FLOAT_EQ(plan.Unwrap().firstChildRatio, 0.5F);
+    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(plan.Unwrap()));
+    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(plan.Unwrap()).firstChildRatio, 0.5F);
 }
 
 TEST(EditorWorkspaceGeometry, ExistingOuterSideSplitRemainsEqualInsideTheSideColumn) {
@@ -376,7 +428,8 @@ TEST(EditorWorkspaceGeometry, ExistingOuterSideSplitRemainsEqualInsideTheSideCol
     });
 
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
-    EXPECT_FLOAT_EQ(plan.Unwrap().firstChildRatio, 0.5F);
+    ASSERT_TRUE(std::holds_alternative<EditorWorkspaceSplitPlan>(plan.Unwrap()));
+    EXPECT_FLOAT_EQ(std::get<EditorWorkspaceSplitPlan>(plan.Unwrap()).firstChildRatio, 0.5F);
     ASSERT_TRUE(solved.Unwrap().scopes.rightSide.has_value());
     EXPECT_FLOAT_EQ(solved.Unwrap().scopes.rightSide->width,
                     state.anchors.rightSideRememberedWidth);

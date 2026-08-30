@@ -125,6 +125,7 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_scene_workspace_policy.cpp
     workspace/editor_workspace_geometry.h
     workspace/editor_workspace_geometry.cpp
+    workspace/editor_workspace_candidate_solver.cpp
     workspace/editor_workspace_intent.h
     workspace/editor_workspace_feedback.h
     workspace/editor_workspace_composition.h

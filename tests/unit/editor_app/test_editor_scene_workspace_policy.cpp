@@ -11,6 +11,12 @@ namespace {
 using namespace duct::editor;
 using namespace duct::editor::test;
 
+void ExpectAvailability(const duct::Result<SceneDockAvailability>& evaluated,
+                        SceneDockAvailability expected) {
+    ASSERT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
+    EXPECT_EQ(evaluated.Unwrap(), expected);
+}
+
 TEST(EditorSceneWorkspacePolicy, AcceptsLocalEdgesForPanelAndUtilitySingleOrGroup) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
@@ -29,7 +35,7 @@ TEST(EditorSceneWorkspacePolicy, AcceptsLocalEdgesForPanelAndUtilitySingleOrGrou
                 state.layout, state.anchors, registry,
                 {.movingPanes = moving,
                  .target = SceneDockEdgeTarget{.scope = SceneDockScope::Local, .edge = edge}});
-            EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
+            ExpectAvailability(evaluated, SceneDockAvailability::Available);
         }
     }
 }
@@ -45,7 +51,7 @@ TEST(EditorSceneWorkspacePolicy, BottomStripDoesNotCountAsLocalBottom) {
                                  .target = SceneDockEdgeTarget{.scope = SceneDockScope::Local,
                                                                .edge = SceneDockEdge::Bottom}});
 
-    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
+    ExpectAvailability(evaluated, SceneDockAvailability::Available);
 }
 
 TEST(EditorSceneWorkspacePolicy, OuterEdgesEnforceContainerCategoryRules) {
@@ -55,31 +61,31 @@ TEST(EditorSceneWorkspacePolicy, OuterEdgesEnforceContainerCategoryRules) {
     const std::array utility{ScenePaneKeys().assetBrowser};
 
     for (const auto edge : {SceneDockEdge::Left, SceneDockEdge::Right}) {
-        EXPECT_TRUE(
+        ExpectAvailability(
             EvaluateSceneDockPolicy(
                 state.layout, state.anchors, registry,
                 {.movingPanes = panel,
-                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer, .edge = edge}})
-                .IsOk());
-        EXPECT_TRUE(
+                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer, .edge = edge}}),
+            SceneDockAvailability::Available);
+        ExpectAvailability(
             EvaluateSceneDockPolicy(
                 state.layout, state.anchors, registry,
                 {.movingPanes = utility,
-                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer, .edge = edge}})
-                .IsOk());
+                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer, .edge = edge}}),
+            SceneDockAvailability::Available);
     }
-    EXPECT_TRUE(
+    ExpectAvailability(
         EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
                                 {.movingPanes = utility,
                                  .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer,
-                                                               .edge = SceneDockEdge::Bottom}})
-            .IsOk());
-    EXPECT_TRUE(
+                                                               .edge = SceneDockEdge::Bottom}}),
+        SceneDockAvailability::Available);
+    ExpectAvailability(
         EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
                                 {.movingPanes = panel,
                                  .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer,
-                                                               .edge = SceneDockEdge::Bottom}})
-            .IsErr());
+                                                               .edge = SceneDockEdge::Bottom}}),
+        SceneDockAvailability::Unavailable);
 }
 
 TEST(EditorSceneWorkspacePolicy, EdgeDockRequiresSplitCapability) {
@@ -100,12 +106,12 @@ TEST(EditorSceneWorkspacePolicy, EdgeDockRequiresSplitCapability) {
     };
     const std::array moving{PaneKey("test.panel")};
 
-    EXPECT_TRUE(
+    ExpectAvailability(
         EvaluateSceneDockPolicy(layout, anchors, registry,
                                 {.movingPanes = moving,
                                  .target = SceneDockEdgeTarget{.scope = SceneDockScope::Local,
-                                                               .edge = SceneDockEdge::Left}})
-            .IsErr());
+                                                               .edge = SceneDockEdge::Left}}),
+        SceneDockAvailability::Unavailable);
 }
 
 TEST(EditorSceneWorkspacePolicy, RejectsSecondLocalBottomAfterSideSplit) {
@@ -159,7 +165,7 @@ TEST(EditorSceneWorkspacePolicy, RejectsSecondLocalBottomAfterSideSplit) {
                                  .target = SceneDockEdgeTarget{.scope = SceneDockScope::Local,
                                                                .edge = SceneDockEdge::Bottom}});
 
-    EXPECT_TRUE(evaluated.IsErr());
+    ExpectAvailability(evaluated, SceneDockAvailability::Unavailable);
 }
 
 TEST(EditorSceneWorkspacePolicy, PaneTargetsRequireMatchingCategory) {
@@ -172,12 +178,12 @@ TEST(EditorSceneWorkspacePolicy, PaneTargetsRequireMatchingCategory) {
     const SceneDockPaneTarget target{.paneGroup = right->first,
                                      .placement = SceneDockPlacement::Right};
 
-    EXPECT_TRUE(EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
-                                        {.movingPanes = panel, .target = target})
-                    .IsOk());
-    EXPECT_TRUE(EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
-                                        {.movingPanes = utility, .target = target})
-                    .IsErr());
+    ExpectAvailability(EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
+                                               {.movingPanes = panel, .target = target}),
+                       SceneDockAvailability::Available);
+    ExpectAvailability(EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
+                                               {.movingPanes = utility, .target = target}),
+                       SceneDockAvailability::Unavailable);
 }
 
 TEST(EditorSceneWorkspacePolicy, BottomStripRejectsPanelTrees) {

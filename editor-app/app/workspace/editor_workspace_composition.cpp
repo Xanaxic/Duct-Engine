@@ -328,11 +328,16 @@ struct ResolvedPaneTab {
             const bool pointerOverStrip = ContainsPoint(stripRect, context.input.pointerPosition);
             const bool insertDestination = gesture->destinationPaneGroup == nodeId;
             pointerOverDestinationTabStrip = pointerOverStrip;
-            if ((pointerOverStrip || insertDestination) &&
-                EvaluateSceneDockPolicy(
-                    context.desc.acceptedState.layout, context.desc.acceptedState.anchors,
-                    context.desc.paneRegistry, {.movingPanes = movingPanes, .target = tabTarget})
-                    .IsOk()) {
+            bool targetAvailable = false;
+            if (pointerOverStrip || insertDestination) {
+                DUCT_TRY_ASSIGN(const auto availability,
+                                EvaluateSceneDockPolicy(
+                                    context.desc.acceptedState.layout,
+                                    context.desc.acceptedState.anchors, context.desc.paneRegistry,
+                                    {.movingPanes = movingPanes, .target = tabTarget}));
+                targetAvailable = availability == SceneDockAvailability::Available;
+            }
+            if (targetAvailable) {
                 std::optional<editor_widgets::DuctPaneTabDesc> incomingTab;
                 if (auto incoming = context.desc.paneRegistry.Find(gesture->pane);
                     incoming.IsOk()) {
@@ -374,12 +379,16 @@ struct ResolvedPaneTab {
             const bool pointerOverStrip = ContainsPoint(stripRect, context.input.pointerPosition);
             const bool insertDestination = groupGesture->destinationPaneGroup == nodeId;
             pointerOverDestinationTabStrip = pointerOverStrip;
-            if ((pointerOverStrip || insertDestination) &&
-                EvaluateSceneDockPolicy(context.desc.acceptedState.layout,
-                                        context.desc.acceptedState.anchors,
-                                        context.desc.paneRegistry,
-                                        {.movingPanes = sourceGroup->tabs, .target = tabTarget})
-                    .IsOk()) {
+            bool targetAvailable = false;
+            if (pointerOverStrip || insertDestination) {
+                DUCT_TRY_ASSIGN(const auto availability,
+                                EvaluateSceneDockPolicy(
+                                    context.desc.acceptedState.layout,
+                                    context.desc.acceptedState.anchors, context.desc.paneRegistry,
+                                    {.movingPanes = sourceGroup->tabs, .target = tabTarget}));
+                targetAvailable = availability == SceneDockAvailability::Available;
+            }
+            if (targetAvailable) {
                 std::vector<editor_widgets::DuctPaneTabDesc> incomingTabs;
                 incomingTabs.reserve(sourceGroup->tabs.size());
                 for (const auto& pane : sourceGroup->tabs) {

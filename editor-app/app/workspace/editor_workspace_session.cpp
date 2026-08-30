@@ -4,6 +4,7 @@
 #include "editor_scene_pane_keys.h"
 #include "editor_scene_workspace_layout_defaults.h"
 #include "editor_scene_workspace_policy.h"
+#include "editor_workspace_candidate_solver.h"
 #include "editor_workspace_layout_ops.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -202,57 +203,6 @@ struct WorkspaceSideColumn {
     return axis == EditorWorkspaceSplitAxis::LeftRight ? minimum.width : minimum.height;
 }
 
-[[nodiscard]] auto FitAlignedAncestors(EditorWorkspaceAcceptedState& candidate,
-                                        const EditorWorkspaceGeometry& solvedGeometry,
-                                        EditorWorkspaceNodeId localSplit,
-                                        EditorWorkspaceSplitAxis axis, float requiredAxisLength)
-    -> Result<void> {
-    if (!std::isfinite(requiredAxisLength) || requiredAxisLength <= 0.0F) {
-        return SessionError<void>("Pane split reflow requires a finite positive axis length");
-    }
-    float branchRequirement = requiredAxisLength;
-    auto current = localSplit;
-    while (const auto parentId = FindParentSplitNode(candidate.layout, current)) {
-        const auto* parentNode = FindNode(candidate.layout, *parentId);
-        const auto* parent = parentNode == nullptr
-                                 ? nullptr
-                                 : std::get_if<EditorWorkspaceBinarySplit>(&parentNode->content);
-        if (parent == nullptr) {
-            return SessionError<void>("Pane split reflow requires a valid ancestor split");
-        }
-        if (parent->axis != axis) {
-            current = *parentId;
-            continue;
-        }
-
-        DUCT_TRY_ASSIGN(const auto parentRect, FindNodeGeometryRect(solvedGeometry, *parentId));
-        DUCT_TRY_ASSIGN(const auto branchRect, FindNodeGeometryRect(solvedGeometry, current));
-        const bool branchIsFirst = parent->first == current;
-        const auto sibling = branchIsFirst ? parent->second : parent->first;
-        DUCT_TRY_ASSIGN(const auto siblingContract, FindNodeContract(solvedGeometry, sibling));
-        const float currentAvailable =
-            AxisLength(parentRect, axis) - solvedGeometry.splitterThickness;
-        const float currentBranchLength = AxisLength(branchRect, axis);
-        const float siblingMinimum = AxisMinimum(siblingContract, axis, solvedGeometry.sizeTier);
-        const float desiredBranchLength = std::max(currentBranchLength, branchRequirement);
-        const float available =
-            std::max(currentAvailable, desiredBranchLength + siblingMinimum);
-        if (!std::isfinite(available) || available <= 0.0F) {
-            return SessionError<void>("Pane split reflow produced invalid ancestor geometry");
-        }
-        const float firstLength =
-            branchIsFirst ? desiredBranchLength : available - desiredBranchLength;
-        const float ratio = firstLength / available;
-        if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
-            return SessionError<void>("Pane split reflow produced an invalid ancestor ratio");
-        }
-        DUCT_TRY(SetEditorWorkspaceSplitRatio(candidate.layout, *parentId, ratio));
-        branchRequirement = available + solvedGeometry.splitterThickness;
-        current = *parentId;
-    }
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto FindPaneGroupAtPoint(const EditorWorkspaceLayout& layout,
                                         const EditorWorkspaceGeometry& geometry,
                                         EditorWorkspaceLogicalPoint point)
@@ -378,41 +328,22 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, EditorWorkspaceNodeId 
 [[nodiscard]] auto PaneGroupCategory(const EditorWorkspaceLayout& layout,
                                      const FrozenEditorPaneRegistry& paneRegistry,
                                      EditorWorkspaceNodeId paneGroup)
-    -> std::optional<EditorPaneCategory> {
+    -> Result<EditorPaneCategory> {
     const auto* node = FindNode(layout, paneGroup);
     const auto* group =
         node == nullptr ? nullptr : std::get_if<EditorWorkspacePaneGroup>(&node->content);
     if (group == nullptr || group->tabs.empty()) {
-        return std::nullopt;
+        return SessionError<EditorPaneCategory>("Pane drag hover requires a non-empty Pane group");
     }
-    auto descriptor = paneRegistry.Find(group->tabs.front());
-    if (descriptor.IsErr()) {
-        return std::nullopt;
-    }
-    return descriptor.Unwrap().get().category;
+    DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(group->tabs.front()));
+    return Result<EditorPaneCategory>::Ok(descriptor.get().category);
 }
 
 [[nodiscard]] auto MovingPaneCategory(const FrozenEditorPaneRegistry& paneRegistry,
                                       const EditorPaneStableKey& pane)
-    -> std::optional<EditorPaneCategory> {
-    auto descriptor = paneRegistry.Find(pane);
-    if (descriptor.IsErr()) {
-        return std::nullopt;
-    }
-    return descriptor.Unwrap().get().category;
-}
-
-[[nodiscard]] auto FindMovedGroup(const EditorWorkspaceLayout& layout,
-                                  const EditorPaneStableKey& pane)
-    -> Result<EditorWorkspaceNodeId> {
-    for (const auto& node : layout.nodes.Nodes()) {
-        const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node.content);
-        if (group != nullptr && std::ranges::find(group->tabs, pane) != group->tabs.end()) {
-            return Result<EditorWorkspaceNodeId>::Ok(node.id);
-        }
-    }
-    return SessionError<EditorWorkspaceNodeId>(
-        "Pane split lost the moving pane after normalization");
+    -> Result<EditorPaneCategory> {
+    DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
+    return Result<EditorPaneCategory>::Ok(descriptor.get().category);
 }
 
 constexpr std::array kPaneLeafSplitPlacements{
@@ -438,6 +369,16 @@ struct PreparedPaneDockSplit {
     SceneDockTarget target;
     EditorWorkspaceDockPreviewGeometry preview;
 };
+
+[[nodiscard]] auto DockCandidateAllowed(const EditorWorkspaceAcceptedState& accepted,
+                                        const FrozenEditorPaneRegistry& paneRegistry,
+                                        std::span<const EditorPaneStableKey> movingPanes,
+                                        const SceneDockTarget& target) -> Result<bool> {
+    DUCT_TRY_ASSIGN(auto availability,
+                    EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
+                                            {.movingPanes = movingPanes, .target = target}));
+    return Result<bool>::Ok(availability == SceneDockAvailability::Available);
+}
 
 struct DockTargetSelection {
     std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
@@ -500,155 +441,6 @@ struct DockTargetSelection {
     });
 }
 
-[[nodiscard]] auto PreserveEqualSplit(
-    EditorWorkspaceAcceptedState& candidate, const FrozenEditorPaneRegistry& paneRegistry,
-    const EditorWorkspaceGeometry& currentGeometry, EditorWorkspaceGeometry candidateGeometry,
-    EditorWorkspaceNodeId incomingGroup, const EditorWorkspaceEqualPaneSplit& plan)
-    -> Result<EditorWorkspaceGeometry> {
-    if (!plan.requiresAlignedAncestorReflow) {
-        return Result<EditorWorkspaceGeometry>::Ok(std::move(candidateGeometry));
-    }
-
-    const auto localSplit = FindParentSplitNode(candidate.layout, incomingGroup);
-    if (!localSplit.has_value()) {
-        return SessionError<EditorWorkspaceGeometry>(
-            "Equal Pane split lost its committed split node");
-    }
-    DUCT_TRY(FitAlignedAncestors(candidate, candidateGeometry, *localSplit, plan.axis,
-                                 plan.requiredAxisLength));
-    DUCT_TRY_ASSIGN(candidateGeometry,
-                    SolveCandidateGeometry(candidate, paneRegistry, currentGeometry));
-    DUCT_TRY_ASSIGN(const auto splitRect, FindNodeGeometryRect(candidateGeometry, *localSplit));
-    if (AxisLength(splitRect, plan.axis) + 0.01F < plan.requiredAxisLength) {
-        return SessionError<EditorWorkspaceGeometry>(
-            "Workspace capacity cannot preserve the requested equal Pane split");
-    }
-    return Result<EditorWorkspaceGeometry>::Ok(std::move(candidateGeometry));
-}
-
-[[nodiscard]] auto FindSideColumn(const EditorWorkspaceAcceptedState& candidate,
-                                  EditorWorkspaceNodeId paneGroup)
-    -> Result<std::optional<WorkspaceSideColumn>> {
-    const std::array outerSides{
-        std::pair{SceneDockEdge::Left, candidate.anchors.leftSideRoot},
-        std::pair{SceneDockEdge::Right, candidate.anchors.rightSideRoot},
-    };
-    for (const auto& [edge, root] : outerSides) {
-        if (!root.has_value()) {
-            continue;
-        }
-        DUCT_TRY_ASSIGN(const bool contains,
-                        EditorWorkspaceSubtreeContainsNode(candidate.layout, *root, paneGroup));
-        if (contains) {
-            return Result<std::optional<WorkspaceSideColumn>>::Ok(
-                WorkspaceSideColumn{.edge = edge, .root = *root});
-        }
-    }
-
-    DUCT_TRY_ASSIGN(const auto localColumns, CollectLocalSideColumns(candidate));
-    for (const auto& column : localColumns) {
-        DUCT_TRY_ASSIGN(const bool contains, EditorWorkspaceSubtreeContainsNode(
-                                                 candidate.layout, column.root, paneGroup));
-        if (contains) {
-            return Result<std::optional<WorkspaceSideColumn>>::Ok(column);
-        }
-    }
-    return Result<std::optional<WorkspaceSideColumn>>::Ok(std::nullopt);
-}
-
-[[nodiscard]] auto PrepareSideColumn(EditorWorkspaceAcceptedState& candidate,
-                                     const FrozenEditorPaneRegistry& paneRegistry,
-                                     const EditorWorkspaceGeometry& currentGeometry,
-                                     const EditorPaneStableKey& anchorPane, bool alignColumn)
-    -> Result<EditorWorkspaceGeometry> {
-    DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveCandidateGeometry(candidate, paneRegistry, currentGeometry));
-    DUCT_TRY_ASSIGN(const auto paneGroup, FindMovedGroup(candidate.layout, anchorPane));
-    DUCT_TRY_ASSIGN(const auto sideColumn, FindSideColumn(candidate, paneGroup));
-    if (!sideColumn.has_value()) {
-        return Result<EditorWorkspaceGeometry>::Ok(std::move(candidateGeometry));
-    }
-
-    DUCT_TRY_ASSIGN(const auto columnContract,
-                    FindNodeContract(candidateGeometry, sideColumn->root));
-    DUCT_TRY_ASSIGN(const float preferredWidth,
-                    ResolveWorkspaceSidePreferredWidth(candidate.anchors, candidateGeometry,
-                                                       sideColumn->edge, columnContract));
-    const float scale = candidateGeometry.uiScale.Value();
-    const float columnMinimum = AxisMinimum(columnContract, EditorWorkspaceSplitAxis::LeftRight,
-                                            candidateGeometry.sizeTier);
-    float& rememberedWidth = sideColumn->edge == SceneDockEdge::Left
-                                 ? candidate.anchors.leftSideRememberedWidth
-                                 : candidate.anchors.rightSideRememberedWidth;
-    rememberedWidth = std::max(rememberedWidth, columnMinimum / scale);
-
-    DUCT_TRY_ASSIGN(candidateGeometry,
-                    SolveCandidateGeometry(candidate, paneRegistry, currentGeometry));
-    if (!alignColumn) {
-        return Result<EditorWorkspaceGeometry>::Ok(std::move(candidateGeometry));
-    }
-
-    float resolvedWidth = preferredWidth;
-
-    if (sideColumn->localSplit.has_value()) {
-        const auto* splitNode = FindNode(candidate.layout, *sideColumn->localSplit);
-        const auto* split = splitNode == nullptr
-                                ? nullptr
-                                : std::get_if<EditorWorkspaceBinarySplit>(&splitNode->content);
-        if (split == nullptr || split->axis != EditorWorkspaceSplitAxis::LeftRight) {
-            return SessionError<EditorWorkspaceGeometry>(
-                "Local Side column requires a horizontal split");
-        }
-        const bool columnIsFirst = split->first == sideColumn->root;
-        if (!columnIsFirst && split->second != sideColumn->root) {
-            return SessionError<EditorWorkspaceGeometry>("Local Side split lost its Side column");
-        }
-        const auto sibling = columnIsFirst ? split->second : split->first;
-        DUCT_TRY_ASSIGN(const auto splitRect,
-                        FindNodeGeometryRect(candidateGeometry, *sideColumn->localSplit));
-        DUCT_TRY_ASSIGN(const auto siblingContract, FindNodeContract(candidateGeometry, sibling));
-        const float available = splitRect.width - candidateGeometry.splitterThickness;
-        const float siblingMinimum = AxisMinimum(
-            siblingContract, EditorWorkspaceSplitAxis::LeftRight, candidateGeometry.sizeTier);
-        const float maximumWidth = available - siblingMinimum;
-        if (!std::isfinite(maximumWidth) || maximumWidth < columnMinimum) {
-            return SessionError<EditorWorkspaceGeometry>(
-                "Local Side column cannot satisfy adjacent minimum widths");
-        }
-        resolvedWidth = std::min(preferredWidth, maximumWidth);
-        const float firstLength = columnIsFirst ? resolvedWidth : available - resolvedWidth;
-        DUCT_TRY(SetEditorWorkspaceSplitRatio(candidate.layout, *sideColumn->localSplit,
-                                              firstLength / available));
-    } else {
-        DUCT_TRY_ASSIGN(const auto columnRect,
-                        FindNodeGeometryRect(candidateGeometry, sideColumn->root));
-        resolvedWidth = columnRect.width;
-        if (!std::isfinite(resolvedWidth) || resolvedWidth < columnMinimum) {
-            return SessionError<EditorWorkspaceGeometry>(
-                "Outer Side column cannot satisfy its minimum width");
-        }
-    }
-
-    return SolveCandidateGeometry(candidate, paneRegistry, currentGeometry);
-}
-
-[[nodiscard]] auto SolveDockCandidate(
-    EditorWorkspaceAcceptedState& candidate, const FrozenEditorPaneRegistry& paneRegistry,
-    const EditorWorkspaceGeometry& currentGeometry, const EditorPaneStableKey& anchorPane,
-    bool alignSideColumn = false,
-    const EditorWorkspaceEqualPaneSplit* equalSplit = nullptr)
-    -> Result<EditorWorkspaceGeometry> {
-    DUCT_TRY_ASSIGN(auto geometry,
-                    PrepareSideColumn(candidate, paneRegistry, currentGeometry, anchorPane,
-                                      alignSideColumn));
-    if (equalSplit == nullptr) {
-        return Result<EditorWorkspaceGeometry>::Ok(std::move(geometry));
-    }
-    DUCT_TRY_ASSIGN(const auto incomingGroup, FindMovedGroup(candidate.layout, anchorPane));
-    return PreserveEqualSplit(candidate, paneRegistry, currentGeometry, std::move(geometry),
-                              incomingGroup, *equalSplit);
-}
-
 [[nodiscard]] auto SetLocalSideWidth(EditorWorkspaceAcceptedState& candidate,
                                      const FrozenEditorPaneRegistry& paneRegistry,
                                      const EditorWorkspaceGeometry& referenceGeometry,
@@ -671,8 +463,7 @@ struct DockTargetSelection {
         return SessionError<float>("Local Side resize lost its Side column");
     }
     const auto sibling = columnIsFirst ? split->second : split->first;
-    DUCT_TRY_ASSIGN(const auto splitRect,
-                    FindNodeGeometryRect(geometry, *column.localSplit));
+    DUCT_TRY_ASSIGN(const auto splitRect, FindNodeGeometryRect(geometry, *column.localSplit));
     DUCT_TRY_ASSIGN(const auto columnContract, FindNodeContract(geometry, column.root));
     DUCT_TRY_ASSIGN(const auto siblingContract, FindNodeContract(geometry, sibling));
     const float available = splitRect.width - geometry.splitterThickness;
@@ -686,8 +477,8 @@ struct DockTargetSelection {
     }
     const float width = std::clamp(desiredWidth, minimum, maximum);
     const float firstWidth = columnIsFirst ? width : available - width;
-    DUCT_TRY(SetEditorWorkspaceSplitRatio(candidate.layout, *column.localSplit,
-                                          firstWidth / available));
+    DUCT_TRY(
+        SetEditorWorkspaceSplitRatio(candidate.layout, *column.localSplit, firstWidth / available));
     return Result<float>::Ok(width);
 }
 
@@ -704,11 +495,10 @@ struct DockTargetSelection {
 
 [[nodiscard]] auto OuterSideWidth(const EditorWorkspaceGeometry& geometry, SceneDockEdge edge)
     -> Result<float> {
-    const auto* rect = edge == SceneDockEdge::Left
-                           ? (geometry.scopes.leftSide.has_value() ? &*geometry.scopes.leftSide
-                                                                  : nullptr)
-                           : (geometry.scopes.rightSide.has_value() ? &*geometry.scopes.rightSide
-                                                                   : nullptr);
+    const auto* rect =
+        edge == SceneDockEdge::Left
+            ? (geometry.scopes.leftSide.has_value() ? &*geometry.scopes.leftSide : nullptr)
+            : (geometry.scopes.rightSide.has_value() ? &*geometry.scopes.rightSide : nullptr);
     if (rect == nullptr || !std::isfinite(rect->width) || rect->width <= 0.0F) {
         return SessionError<float>("Workspace resize requires an existing Outer Side");
     }
@@ -733,22 +523,26 @@ struct DockTargetSelection {
                                     const EditorWorkspaceGeometry& currentGeometry,
                                     const EditorPaneStableKey& movingPane,
                                     SceneDockEdgeTarget edgeTarget)
-    -> Result<PreparedPaneDockSplit> {
+    -> Result<std::optional<PreparedPaneDockSplit>> {
     const SceneDockTarget target{edgeTarget};
 
     DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveDockCandidate(candidate, paneRegistry, currentGeometry, movingPane, true));
-    DUCT_TRY_ASSIGN(auto incomingGroup, FindMovedGroup(candidate.layout, movingPane));
-    DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
-                                      candidate.layout, candidateGeometry, incomingGroup));
+    DUCT_TRY_ASSIGN(auto outcome, SolveWorkspaceDockCandidate(std::move(candidate), paneRegistry,
+                                                              currentGeometry, movingPane, true));
+    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(outcome)) {
+        return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
+    }
+    auto solved = std::move(std::get<EditorWorkspaceDockCandidate>(outcome));
+    DUCT_TRY_ASSIGN(auto preview,
+                    ResolveWorkspaceDockPreviewGeometry(solved.accepted.layout, solved.geometry,
+                                                        solved.incomingGroup));
     if (edgeTarget.scope == SceneDockScope::Outer &&
         (edgeTarget.edge == SceneDockEdge::Left || edgeTarget.edge == SceneDockEdge::Right) &&
-        candidateGeometry.scopes.bottomStrip.has_value()) {
-        preview.bottomStripRect = candidateGeometry.scopes.bottomStrip;
+        solved.geometry.scopes.bottomStrip.has_value()) {
+        preview.bottomStripRect = solved.geometry.scopes.bottomStrip;
     }
-    return Result<PreparedPaneDockSplit>::Ok({
-        .candidate = std::move(candidate),
+    return Result<std::optional<PreparedPaneDockSplit>>::Ok(PreparedPaneDockSplit{
+        .candidate = std::move(solved.accepted),
         .target = target,
         .preview = std::move(preview),
     });
@@ -767,39 +561,79 @@ struct DockTargetSelection {
     return EditorWorkspaceSubtreeContainsNode(accepted.layout, **root, sourceGroup);
 }
 
-[[nodiscard]] auto
-PrepareTabPaneSplit(const EditorWorkspaceAcceptedState& accepted,
-                    const FrozenEditorPaneRegistry& paneRegistry,
-                    const EditorWorkspaceGeometry& geometry, EditorWorkspaceNodeId sourceGroup,
-                    const EditorPaneStableKey& pane, const SceneDockTarget& target)
-    -> Result<PreparedPaneDockSplit> {
+enum class PaneDragKind : std::uint8_t {
+    Tab,
+    Group,
+};
+
+struct PaneDragPayload {
+    PaneDragKind kind = PaneDragKind::Tab;
+    EditorWorkspaceNodeId sourceGroup;
+    std::span<const EditorPaneStableKey> panes;
+};
+
+[[nodiscard]] auto ValidatePaneDrag(const PaneDragPayload& payload) -> Result<void> {
+    if (payload.panes.empty()) {
+        return SessionError<void>("Pane drag requires at least one moving Pane");
+    }
+    if (payload.kind == PaneDragKind::Tab && payload.panes.size() != 1U) {
+        return SessionError<void>("Pane Tab drag requires exactly one moving Pane");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto PreparePaneSplit(const EditorWorkspaceAcceptedState& accepted,
+                                    const FrozenEditorPaneRegistry& paneRegistry,
+                                    const EditorWorkspaceGeometry& geometry,
+                                    const PaneDragPayload& payload, const SceneDockTarget& target)
+    -> Result<std::optional<PreparedPaneDockSplit>> {
+    DUCT_TRY(ValidatePaneDrag(payload));
     const auto* paneTarget = std::get_if<SceneDockPaneTarget>(&target);
     if (paneTarget == nullptr || paneTarget->placement == SceneDockPlacement::Tab) {
-        return SessionError<PreparedPaneDockSplit>(
+        return SessionError<std::optional<PreparedPaneDockSplit>>(
             "Pane split requires a directional pane-leaf target");
     }
-    const std::array movingPanes{pane};
-    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
-                                     {.movingPanes = movingPanes, .target = target}));
-    DUCT_TRY_ASSIGN(auto plan,
-                    ResolveWorkspaceEqualPaneSplit(accepted.layout, geometry, paneRegistry, pane,
-                                                   paneTarget->paneGroup, paneTarget->placement));
+    DUCT_TRY_ASSIGN(const bool allowed,
+                    DockCandidateAllowed(accepted, paneRegistry, payload.panes, target));
+    if (!allowed) {
+        return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
+    }
+    const auto& anchorPane = payload.panes.front();
+    const bool moveGroup = payload.kind == PaneDragKind::Group;
+    DUCT_TRY_ASSIGN(auto planCandidate,
+                    ResolveWorkspaceEqualPaneSplit(accepted.layout, geometry, paneRegistry,
+                                                   anchorPane, paneTarget->paneGroup,
+                                                   paneTarget->placement, moveGroup));
+    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(planCandidate)) {
+        return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
+    }
+    const auto plan = std::get<EditorWorkspaceEqualPaneSplit>(planCandidate);
 
     EditorWorkspaceAcceptedState candidate = accepted;
-    auto applied = SplitEditorWorkspacePaneTab(candidate.layout, sourceGroup, pane, plan.leafTarget,
-                                               plan.axis, plan.leafPlacement, plan.firstChildRatio);
-    if (applied.IsErr()) {
-        return Result<PreparedPaneDockSplit>::Err(std::move(applied).TakeError());
+    if (moveGroup) {
+        DUCT_TRY_ASSIGN(auto applied, SplitEditorWorkspacePaneGroup(
+                                          candidate.layout, payload.sourceGroup, plan.leafTarget,
+                                          plan.axis, plan.leafPlacement, plan.firstChildRatio));
+        DUCT_TRY(ApplyPaneSplitRootChanges(candidate.anchors, applied));
+    } else {
+        DUCT_TRY_ASSIGN(auto applied,
+                        SplitEditorWorkspacePaneTab(candidate.layout, payload.sourceGroup,
+                                                    anchorPane, plan.leafTarget, plan.axis,
+                                                    plan.leafPlacement, plan.firstChildRatio));
+        ReplaceContainerRoot(candidate.anchors, paneTarget->paneGroup, applied.split);
     }
-    ReplaceContainerRoot(candidate.anchors, paneTarget->paneGroup, applied.Unwrap().split);
     DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveDockCandidate(candidate, paneRegistry, geometry, pane, false, &plan));
-    DUCT_TRY_ASSIGN(auto incomingGroup, FindMovedGroup(candidate.layout, pane));
-    DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
-                                      candidate.layout, candidateGeometry, incomingGroup));
-    return Result<PreparedPaneDockSplit>::Ok({
-        .candidate = std::move(candidate),
+    DUCT_TRY_ASSIGN(auto outcome, SolveWorkspaceDockCandidate(std::move(candidate), paneRegistry,
+                                                              geometry, anchorPane, false, &plan));
+    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(outcome)) {
+        return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
+    }
+    auto solved = std::move(std::get<EditorWorkspaceDockCandidate>(outcome));
+    DUCT_TRY_ASSIGN(auto preview,
+                    ResolveWorkspaceDockPreviewGeometry(solved.accepted.layout, solved.geometry,
+                                                        solved.incomingGroup));
+    return Result<std::optional<PreparedPaneDockSplit>>::Ok(PreparedPaneDockSplit{
+        .candidate = std::move(solved.accepted),
         .target = target,
         .preview = std::move(preview),
     });
@@ -822,39 +656,49 @@ PrepareTabPaneSplit(const EditorWorkspaceAcceptedState& accepted,
     return index;
 }
 
-struct PreparedPaneTabInsertState {
+struct PreparedPaneInsertState {
     EditorWorkspaceAcceptedState candidate;
     EditorWorkspaceNodeId destinationPaneGroup;
     std::size_t destinationIndex = 0;
 };
 
-[[nodiscard]] auto PrepareTabInsert(const EditorWorkspaceAcceptedState& accepted,
-                                    const FrozenEditorPaneRegistry& paneRegistry,
-                                    const EditorWorkspaceGeometry& geometry,
-                                    EditorWorkspaceNodeId sourceGroup,
-                                    EditorWorkspaceNodeId destinationGroup,
-                                    const EditorPaneStableKey& pane, std::size_t destinationIndex)
-    -> Result<PreparedPaneTabInsertState> {
-    if (sourceGroup == destinationGroup) {
-        return SessionError<PreparedPaneTabInsertState>(
-            "Pane tab insert requires a different destination group");
+[[nodiscard]] auto
+PreparePaneInsert(const EditorWorkspaceAcceptedState& accepted,
+                  const FrozenEditorPaneRegistry& paneRegistry,
+                  const EditorWorkspaceGeometry& geometry, const PaneDragPayload& payload,
+                  EditorWorkspaceNodeId destinationGroup, std::size_t destinationIndex)
+    -> Result<std::optional<PreparedPaneInsertState>> {
+    DUCT_TRY(ValidatePaneDrag(payload));
+    if (payload.sourceGroup == destinationGroup) {
+        return Result<std::optional<PreparedPaneInsertState>>::Ok(std::nullopt);
     }
-    const std::array movingPanes{pane};
     const SceneDockTarget target{SceneDockPaneTarget{
         .paneGroup = destinationGroup,
         .placement = SceneDockPlacement::Tab,
     }};
-    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
-                                     {.movingPanes = movingPanes, .target = target}));
+    DUCT_TRY_ASSIGN(const bool allowed,
+                    DockCandidateAllowed(accepted, paneRegistry, payload.panes, target));
+    if (!allowed) {
+        return Result<std::optional<PreparedPaneInsertState>>::Ok(std::nullopt);
+    }
     EditorWorkspaceAcceptedState candidate = accepted;
-    DUCT_TRY(TransferEditorWorkspacePaneTab(candidate.layout, sourceGroup, destinationGroup, pane,
-                                            destinationIndex));
+    if (payload.kind == PaneDragKind::Group) {
+        DUCT_TRY(MergeEditorWorkspacePaneGroups(candidate.layout, payload.sourceGroup,
+                                                destinationGroup, destinationIndex));
+    } else {
+        DUCT_TRY(TransferEditorWorkspacePaneTab(candidate.layout, payload.sourceGroup,
+                                                destinationGroup, payload.panes.front(),
+                                                destinationIndex));
+    }
     DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveDockCandidate(candidate, paneRegistry, geometry, pane));
-    (void)candidateGeometry;
-    return Result<PreparedPaneTabInsertState>::Ok({
-        .candidate = std::move(candidate),
+    DUCT_TRY_ASSIGN(auto outcome, SolveWorkspaceDockCandidate(std::move(candidate), paneRegistry,
+                                                              geometry, payload.panes.front()));
+    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(outcome)) {
+        return Result<std::optional<PreparedPaneInsertState>>::Ok(std::nullopt);
+    }
+    auto solved = std::move(std::get<EditorWorkspaceDockCandidate>(outcome));
+    return Result<std::optional<PreparedPaneInsertState>>::Ok(PreparedPaneInsertState{
+        .candidate = std::move(solved.accepted),
         .destinationPaneGroup = destinationGroup,
         .destinationIndex = destinationIndex,
     });
@@ -873,204 +717,86 @@ struct PreparedPaneTabInsertState {
     return Result<std::vector<EditorPaneStableKey>>::Ok(group->tabs);
 }
 
-struct PreparedPaneGroupInsertState {
-    EditorWorkspaceAcceptedState candidate;
-    EditorWorkspaceNodeId destinationPaneGroup;
-    std::size_t destinationIndex = 0;
-};
-
-[[nodiscard]] auto
-PrepareGroupInsert(const EditorWorkspaceAcceptedState& accepted,
-                   const FrozenEditorPaneRegistry& paneRegistry,
-                   const EditorWorkspaceGeometry& geometry, EditorWorkspaceNodeId sourceGroup,
-                   EditorWorkspaceNodeId destinationGroup, std::size_t destinationIndex)
-    -> Result<PreparedPaneGroupInsertState> {
-    if (sourceGroup == destinationGroup) {
-        return SessionError<PreparedPaneGroupInsertState>(
-            "Pane group insert requires a different destination group");
-    }
-    DUCT_TRY_ASSIGN(auto movingPanes, CollectGroupTabs(accepted.layout, sourceGroup));
-    const SceneDockTarget target{SceneDockPaneTarget{
-        .paneGroup = destinationGroup,
-        .placement = SceneDockPlacement::Tab,
-    }};
-    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
-                                     {.movingPanes = movingPanes, .target = target}));
-    EditorWorkspaceAcceptedState candidate = accepted;
-    DUCT_TRY(MergeEditorWorkspacePaneGroups(candidate.layout, sourceGroup, destinationGroup,
-                                            destinationIndex));
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveDockCandidate(candidate, paneRegistry, geometry, movingPanes.front()));
-    (void)candidateGeometry;
-    return Result<PreparedPaneGroupInsertState>::Ok({
-        .candidate = std::move(candidate),
-        .destinationPaneGroup = destinationGroup,
-        .destinationIndex = destinationIndex,
-    });
-}
-
-[[nodiscard]] auto PrepareGroupPaneSplit(const EditorWorkspaceAcceptedState& accepted,
-                                         const FrozenEditorPaneRegistry& paneRegistry,
-                                         const EditorWorkspaceGeometry& geometry,
-                                         EditorWorkspaceNodeId sourceGroup,
-                                         std::span<const EditorPaneStableKey> movingPanes,
-                                         const SceneDockTarget& target)
-    -> Result<PreparedPaneDockSplit> {
-    const auto* paneTarget = std::get_if<SceneDockPaneTarget>(&target);
-    if (paneTarget == nullptr || paneTarget->placement == SceneDockPlacement::Tab) {
-        return SessionError<PreparedPaneDockSplit>(
-            "Pane group split requires a directional pane-leaf target");
-    }
-    if (movingPanes.empty()) {
-        return SessionError<PreparedPaneDockSplit>(
-            "Pane group split requires at least one moving Pane");
-    }
-    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
-                                     {.movingPanes = movingPanes, .target = target}));
-    const auto& movingPane = movingPanes.front();
-    DUCT_TRY_ASSIGN(auto plan, ResolveWorkspaceEqualPaneSplit(
-                                   accepted.layout, geometry, paneRegistry, movingPane,
-                                   paneTarget->paneGroup, paneTarget->placement, true));
-    EditorWorkspaceAcceptedState candidate = accepted;
-    auto applied =
-        SplitEditorWorkspacePaneGroup(candidate.layout, sourceGroup, plan.leafTarget, plan.axis,
-                                      plan.leafPlacement, plan.firstChildRatio);
-    if (applied.IsErr()) {
-        return Result<PreparedPaneDockSplit>::Err(std::move(applied).TakeError());
-    }
-    const auto appliedSplit = std::move(applied).Unwrap();
-    DUCT_TRY(ApplyPaneSplitRootChanges(candidate.anchors, appliedSplit));
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto candidateGeometry,
-                    SolveDockCandidate(candidate, paneRegistry, geometry, movingPane, false,
-                                       &plan));
-    DUCT_TRY_ASSIGN(auto incomingGroup, FindMovedGroup(candidate.layout, movingPanes.front()));
-    DUCT_TRY_ASSIGN(auto preview, ResolveWorkspaceDockPreviewGeometry(
-                                      candidate.layout, candidateGeometry, incomingGroup));
-    return Result<PreparedPaneDockSplit>::Ok({
-        .candidate = std::move(candidate),
-        .target = target,
-        .preview = std::move(preview),
-    });
-}
-
-[[nodiscard]] auto
-PrepareTabEdgeDock(const EditorWorkspaceAcceptedState& accepted,
-                   const FrozenEditorPaneRegistry& paneRegistry,
-                   const EditorWorkspaceGeometry& geometry, EditorWorkspaceNodeId sourceGroup,
-                   const EditorPaneStableKey& pane, SceneDockEdgeTarget edgeTarget)
-    -> Result<PreparedPaneDockSplit> {
+[[nodiscard]] auto PreparePaneEdgeDock(const EditorWorkspaceAcceptedState& accepted,
+                                       const FrozenEditorPaneRegistry& paneRegistry,
+                                       const EditorWorkspaceGeometry& geometry,
+                                       const PaneDragPayload& payload,
+                                       SceneDockEdgeTarget edgeTarget)
+    -> Result<std::optional<PreparedPaneDockSplit>> {
+    DUCT_TRY(ValidatePaneDrag(payload));
     const SceneDockTarget target{edgeTarget};
-    const std::array movingPanes{pane};
-    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
-                                     {.movingPanes = movingPanes, .target = target}));
+    DUCT_TRY_ASSIGN(const bool allowed,
+                    DockCandidateAllowed(accepted, paneRegistry, payload.panes, target));
+    if (!allowed) {
+        return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
+    }
 
     if (edgeTarget.scope == SceneDockScope::Outer) {
         DUCT_TRY_ASSIGN(const bool alreadyInOuter,
-                        SourceIsInOuter(accepted, sourceGroup, edgeTarget.edge));
+                        SourceIsInOuter(accepted, payload.sourceGroup, edgeTarget.edge));
         if (alreadyInOuter) {
-            return SessionError<PreparedPaneDockSplit>(
-                "Outer dock target cannot move a Pane inside its current container");
+            return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
         }
         const auto* outerRoot = DockOuterRoot(accepted.anchors, edgeTarget.edge);
         if (outerRoot == nullptr) {
-            return SessionError<PreparedPaneDockSplit>("Outer dock edge is invalid");
+            return SessionError<std::optional<PreparedPaneDockSplit>>("Outer dock edge is invalid");
         }
         if (!outerRoot->has_value()) {
             EditorWorkspaceAcceptedState candidate = accepted;
-            DUCT_TRY_ASSIGN(auto extracted,
-                            ExtractEditorWorkspacePaneTab(candidate.layout, sourceGroup, pane));
-            DUCT_TRY(ApplyOuterDock(candidate, edgeTarget.edge, extracted));
-            return FinalizeEdgeDock(std::move(candidate), paneRegistry, geometry, pane, edgeTarget);
-        }
-    }
-
-    DUCT_TRY_ASSIGN(auto split, ResolveWorkspaceEdgeSplit({
-                                    .paneRegistry = paneRegistry,
-                                    .anchors = accepted.anchors,
-                                    .geometry = geometry,
-                                    .sourceGroup = sourceGroup,
-                                    .movingPane = pane,
-                                    .target = edgeTarget,
-                                }));
-    const auto placement = DockPlacement(target);
-    if (!placement.has_value()) {
-        return SessionError<PreparedPaneDockSplit>("Edge dock placement is invalid");
-    }
-    DUCT_TRY_ASSIGN(auto splitPlacement, SplitPlacement(*placement));
-    EditorWorkspaceAcceptedState candidate = accepted;
-    DUCT_TRY_ASSIGN(auto applied, SplitEditorWorkspacePaneTab(
-                                      candidate.layout, sourceGroup, pane, split.targetNode,
-                                      split.axis, splitPlacement, split.firstChildRatio));
-    if (edgeTarget.scope == SceneDockScope::Local) {
-        DUCT_TRY(AdoptLocalSplit(candidate, applied.split));
-    } else {
-        DUCT_TRY(ApplyOuterDock(candidate, edgeTarget.edge, applied.split));
-    }
-    return FinalizeEdgeDock(std::move(candidate), paneRegistry, geometry, pane, edgeTarget);
-}
-
-[[nodiscard]] auto PrepareGroupEdgeDock(const EditorWorkspaceAcceptedState& accepted,
-                                        const FrozenEditorPaneRegistry& paneRegistry,
-                                        const EditorWorkspaceGeometry& geometry,
-                                        EditorWorkspaceNodeId sourceGroup,
-                                        std::span<const EditorPaneStableKey> movingPanes,
-                                        SceneDockEdgeTarget edgeTarget)
-    -> Result<PreparedPaneDockSplit> {
-    if (movingPanes.empty()) {
-        return SessionError<PreparedPaneDockSplit>("Viewport split requires moving panes");
-    }
-    const SceneDockTarget target{edgeTarget};
-    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
-                                     {.movingPanes = movingPanes, .target = target}));
-
-    if (edgeTarget.scope == SceneDockScope::Outer) {
-        DUCT_TRY_ASSIGN(const bool alreadyInOuter,
-                        SourceIsInOuter(accepted, sourceGroup, edgeTarget.edge));
-        if (alreadyInOuter) {
-            return SessionError<PreparedPaneDockSplit>(
-                "Outer dock target cannot move a Pane group inside its current container");
-        }
-        const auto* outerRoot = DockOuterRoot(accepted.anchors, edgeTarget.edge);
-        if (outerRoot == nullptr) {
-            return SessionError<PreparedPaneDockSplit>("Outer dock edge is invalid");
-        }
-        if (!outerRoot->has_value()) {
-            EditorWorkspaceAcceptedState candidate = accepted;
-            DUCT_TRY_ASSIGN(auto extracted,
-                            ExtractEditorWorkspacePaneGroup(candidate.layout, sourceGroup));
+            EditorWorkspaceNodeId extracted;
+            if (payload.kind == PaneDragKind::Group) {
+                DUCT_TRY_ASSIGN(extracted, ExtractEditorWorkspacePaneGroup(candidate.layout,
+                                                                           payload.sourceGroup));
+            } else {
+                DUCT_TRY_ASSIGN(extracted,
+                                ExtractEditorWorkspacePaneTab(candidate.layout, payload.sourceGroup,
+                                                              payload.panes.front()));
+            }
             DUCT_TRY(ApplyOuterDock(candidate, edgeTarget.edge, extracted));
             return FinalizeEdgeDock(std::move(candidate), paneRegistry, geometry,
-                                    movingPanes.front(), edgeTarget);
+                                    payload.panes.front(), edgeTarget);
         }
     }
 
-    DUCT_TRY_ASSIGN(auto split, ResolveWorkspaceEdgeSplit({
-                                    .paneRegistry = paneRegistry,
-                                    .anchors = accepted.anchors,
-                                    .geometry = geometry,
-                                    .sourceGroup = sourceGroup,
-                                    .movingPane = movingPanes.front(),
-                                    .target = edgeTarget,
-                                    .moveEntireGroup = true,
-                                }));
+    DUCT_TRY_ASSIGN(auto splitCandidate, ResolveWorkspaceEdgeSplit({
+                                             .paneRegistry = paneRegistry,
+                                             .anchors = accepted.anchors,
+                                             .geometry = geometry,
+                                             .sourceGroup = payload.sourceGroup,
+                                             .movingPane = payload.panes.front(),
+                                             .target = edgeTarget,
+                                             .moveEntireGroup = payload.kind == PaneDragKind::Group,
+                                         }));
+    if (std::holds_alternative<EditorWorkspaceCandidateUnavailable>(splitCandidate)) {
+        return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
+    }
+    const auto split = std::get<EditorWorkspaceSplitPlan>(splitCandidate);
     const auto placement = DockPlacement(target);
     if (!placement.has_value()) {
-        return SessionError<PreparedPaneDockSplit>("Edge dock placement is invalid");
+        return SessionError<std::optional<PreparedPaneDockSplit>>("Edge dock placement is invalid");
     }
     DUCT_TRY_ASSIGN(auto splitPlacement, SplitPlacement(*placement));
     EditorWorkspaceAcceptedState candidate = accepted;
-    DUCT_TRY_ASSIGN(auto applied, SplitEditorWorkspacePaneGroup(
-                                      candidate.layout, sourceGroup, split.targetNode, split.axis,
-                                      splitPlacement, split.firstChildRatio));
-    DUCT_TRY(ApplyPaneSplitRootChanges(candidate.anchors, applied));
-    if (edgeTarget.scope == SceneDockScope::Local) {
-        DUCT_TRY(AdoptLocalSplit(candidate, applied.split));
+    EditorWorkspaceNodeId appliedSplit;
+    if (payload.kind == PaneDragKind::Group) {
+        DUCT_TRY_ASSIGN(auto applied, SplitEditorWorkspacePaneGroup(
+                                          candidate.layout, payload.sourceGroup, split.targetNode,
+                                          split.axis, splitPlacement, split.firstChildRatio));
+        appliedSplit = applied.split;
+        DUCT_TRY(ApplyPaneSplitRootChanges(candidate.anchors, applied));
     } else {
-        DUCT_TRY(ApplyOuterDock(candidate, edgeTarget.edge, applied.split));
+        DUCT_TRY_ASSIGN(auto applied,
+                        SplitEditorWorkspacePaneTab(
+                            candidate.layout, payload.sourceGroup, payload.panes.front(),
+                            split.targetNode, split.axis, splitPlacement, split.firstChildRatio));
+        appliedSplit = applied.split;
     }
-    return FinalizeEdgeDock(std::move(candidate), paneRegistry, geometry, movingPanes.front(),
+    if (edgeTarget.scope == SceneDockScope::Local) {
+        DUCT_TRY(AdoptLocalSplit(candidate, appliedSplit));
+    } else {
+        DUCT_TRY(ApplyOuterDock(candidate, edgeTarget.edge, appliedSplit));
+    }
+    return FinalizeEdgeDock(std::move(candidate), paneRegistry, geometry, payload.panes.front(),
                             edgeTarget);
 }
 
@@ -1614,8 +1340,13 @@ PrepareTabShowCandidate(const EditorWorkspaceAcceptedState& accepted, std::size_
         .paneGroup = paneGroup,
         .placement = SceneDockPlacement::Tab,
     };
-    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
-                                     {.movingPanes = movingPanes, .target = target}));
+    DUCT_TRY_ASSIGN(const auto availability,
+                    EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
+                                            {.movingPanes = movingPanes, .target = target}));
+    if (availability == SceneDockAvailability::Unavailable) {
+        return SessionError<EditorWorkspaceAcceptedState>(
+            "Workspace recovery Tab target is unavailable");
+    }
     EditorWorkspaceAcceptedState candidate = accepted;
     RemoveHiddenPane(candidate, hiddenPaneIndex);
     DUCT_TRY(InsertEditorWorkspacePaneTab(candidate.layout, paneGroup, pane, destinationIndex));
@@ -1629,8 +1360,13 @@ PrepareSplitShowCandidate(const EditorWorkspaceAcceptedState& accepted, std::siz
                           const EditorWorkspaceGeometry& geometry, EditorWorkspaceSizeTier sizeTier)
     -> Result<EditorWorkspaceAcceptedState> {
     const std::array movingPanes{pane};
-    DUCT_TRY(EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
-                                     {.movingPanes = movingPanes, .target = target}));
+    DUCT_TRY_ASSIGN(const auto availability,
+                    EvaluateSceneDockPolicy(accepted.layout, accepted.anchors, paneRegistry,
+                                            {.movingPanes = movingPanes, .target = target}));
+    if (availability == SceneDockAvailability::Unavailable) {
+        return SessionError<EditorWorkspaceAcceptedState>(
+            "Workspace recovery split target is unavailable");
+    }
     const auto placement = DockPlacement(target);
     if (!placement.has_value()) {
         return SessionError<EditorWorkspaceAcceptedState>(
@@ -1897,9 +1633,14 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
                             .paneGroup = typedRecovery.paneGroup,
                             .placement = SceneDockPlacement::Tab,
                         };
-                        DUCT_TRY(EvaluateSceneDockPolicy(
-                            accepted_.layout, accepted_.anchors, *paneRegistry_,
-                            {.movingPanes = movingPanes, .target = target}));
+                        DUCT_TRY_ASSIGN(const auto availability,
+                                        EvaluateSceneDockPolicy(
+                                            accepted_.layout, accepted_.anchors, *paneRegistry_,
+                                            {.movingPanes = movingPanes, .target = target}));
+                        if (availability == SceneDockAvailability::Unavailable) {
+                            return SessionError<EditorWorkspaceAcceptedState>(
+                                "Workspace recovery Tab target is unavailable");
+                        }
                         DUCT_TRY(InsertEditorWorkspacePaneTab(candidate.layout,
                                                               typedRecovery.paneGroup, intent.pane,
                                                               typedRecovery.tabIndex));
@@ -1911,9 +1652,14 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
                         RemoveHiddenPane(candidate, *hiddenPaneIndex);
                         DUCT_TRY_ASSIGN(auto target,
                                         ClassifyRecoveryTarget(accepted_, typedRecovery));
-                        DUCT_TRY(EvaluateSceneDockPolicy(
-                            accepted_.layout, accepted_.anchors, *paneRegistry_,
-                            {.movingPanes = movingPanes, .target = target}));
+                        DUCT_TRY_ASSIGN(const auto availability,
+                                        EvaluateSceneDockPolicy(
+                                            accepted_.layout, accepted_.anchors, *paneRegistry_,
+                                            {.movingPanes = movingPanes, .target = target}));
+                        if (availability == SceneDockAvailability::Unavailable) {
+                            return SessionError<EditorWorkspaceAcceptedState>(
+                                "Workspace recovery split target is unavailable");
+                        }
                         DUCT_TRY_ASSIGN(auto applied,
                                         SplitEditorWorkspacePane(
                                             candidate.layout, intent.pane, typedRecovery.targetNode,
@@ -2130,18 +1876,17 @@ auto EditorWorkspaceSession::PressResize(const EditorPressWorkspaceResizeIntent&
         return SessionError<void>("Workspace resize press requires an idle initialized Session");
     }
     if (const auto* tree = std::get_if<EditorTreeSplitterTarget>(&intent.target)) {
-        const auto splitter =
-            std::ranges::find(geometry.tree.splitters, tree->splitNode,
-                              &EditorWorkspaceSplitterGeometry::splitNodeId);
+        const auto splitter = std::ranges::find(geometry.tree.splitters, tree->splitNode,
+                                                &EditorWorkspaceSplitterGeometry::splitNodeId);
         if (splitter == geometry.tree.splitters.end()) {
             return SessionError<void>("Workspace resize references an absent tree splitter");
         }
         if (accepted_.anchors.bottomStrip.root.has_value() &&
             accepted_.anchors.bottomStrip.collapsed) {
             DUCT_TRY_ASSIGN(const bool inStrip,
-                            EditorWorkspaceSubtreeContainsNode(
-                                accepted_.layout, *accepted_.anchors.bottomStrip.root,
-                                tree->splitNode));
+                            EditorWorkspaceSubtreeContainsNode(accepted_.layout,
+                                                               *accepted_.anchors.bottomStrip.root,
+                                                               tree->splitNode));
             if (inStrip) {
                 return SessionError<void>(
                     "Bottom Strip splitters are frozen while the strip is collapsed");
@@ -2201,16 +1946,14 @@ auto EditorWorkspaceSession::MoveResize(const EditorMoveWorkspaceResizeIntent& i
                                         }));
             DUCT_TRY(SetEditorWorkspaceSplitRatio(candidate.layout, tree->splitNode, ratio));
         } else {
-            DUCT_TRY_ASSIGN(const auto localRect,
-                            FindNodeGeometryRect(geometry, localSide->root));
+            DUCT_TRY_ASSIGN(const auto localRect, FindNodeGeometryRect(geometry, localSide->root));
             DUCT_TRY_ASSIGN(const float sideDelta, SideDelta(localSide->edge, deltaX));
             const bool hasOuter = localSide->edge == SceneDockEdge::Left
                                       ? gesture->baseAccepted.anchors.leftSideRoot.has_value()
                                       : gesture->baseAccepted.anchors.rightSideRoot.has_value();
             float desiredWidth = localRect.width + sideDelta;
             if (hasOuter) {
-                DUCT_TRY_ASSIGN(const float outerWidth,
-                                OuterSideWidth(geometry, localSide->edge));
+                DUCT_TRY_ASSIGN(const float outerWidth, OuterSideWidth(geometry, localSide->edge));
                 desiredWidth = (localRect.width + outerWidth + sideDelta) * 0.5F;
                 const auto* range = SideExtentRange(geometry, localSide->edge);
                 if (range == nullptr) {
@@ -2220,9 +1963,9 @@ auto EditorWorkspaceSession::MoveResize(const EditorMoveWorkspaceResizeIntent& i
             }
             DUCT_TRY(SetSideRememberedWidth(candidate.anchors, localSide->edge,
                                             desiredWidth / geometry.uiScale.Value()));
-            DUCT_TRY_ASSIGN(const float resolvedWidth,
-                            SetLocalSideWidth(candidate, *paneRegistry_, geometry, *localSide,
-                                              desiredWidth));
+            DUCT_TRY_ASSIGN(
+                const float resolvedWidth,
+                SetLocalSideWidth(candidate, *paneRegistry_, geometry, *localSide, desiredWidth));
             DUCT_TRY(SetSideRememberedWidth(candidate.anchors, localSide->edge,
                                             resolvedWidth / geometry.uiScale.Value()));
         }
@@ -2241,8 +1984,7 @@ auto EditorWorkspaceSession::MoveResize(const EditorMoveWorkspaceResizeIntent& i
             }
             const auto& range = *geometry.shellExtentRanges.bottomStripHeight;
             candidate.anchors.bottomStrip.rememberedHeight =
-                std::clamp(desiredHeight, range.minimum, range.maximum) /
-                geometry.uiScale.Value();
+                std::clamp(desiredHeight, range.minimum, range.maximum) / geometry.uiScale.Value();
         } else {
             const SceneDockEdge edge = shell->splitter == EditorWorkspaceShellSplitter::LeftSide
                                            ? SceneDockEdge::Left
@@ -2253,8 +1995,7 @@ auto EditorWorkspaceSession::MoveResize(const EditorMoveWorkspaceResizeIntent& i
             if (range == nullptr) {
                 return SessionError<void>("Workspace resize lost its Outer Side range");
             }
-            float desiredWidth =
-                std::clamp(baseWidth + sideDelta, range->minimum, range->maximum);
+            float desiredWidth = std::clamp(baseWidth + sideDelta, range->minimum, range->maximum);
             DUCT_TRY(SetSideRememberedWidth(candidate.anchors, edge,
                                             desiredWidth / geometry.uiScale.Value()));
             DUCT_TRY_ASSIGN(const auto localColumns, CollectLocalSideColumns(candidate));
@@ -2264,8 +2005,7 @@ auto EditorWorkspaceSession::MoveResize(const EditorMoveWorkspaceResizeIntent& i
                                     SetLocalSideWidth(candidate, *paneRegistry_, geometry, column,
                                                       desiredWidth));
                     DUCT_TRY(SetSideRememberedWidth(candidate.anchors, edge,
-                                                    desiredWidth /
-                                                        geometry.uiScale.Value()));
+                                                    desiredWidth / geometry.uiScale.Value()));
                 }
             }
         }
@@ -2281,8 +2021,7 @@ auto EditorWorkspaceSession::MoveResize(const EditorMoveWorkspaceResizeIntent& i
 
 auto EditorWorkspaceSession::ReleaseResize(const EditorReleaseWorkspaceResizeIntent& intent)
     -> Result<void> {
-    if (!std::holds_alternative<ResizeGesture>(gesture_) ||
-        intent.acceptedRevision != revision_) {
+    if (!std::holds_alternative<ResizeGesture>(gesture_) || intent.acceptedRevision != revision_) {
         CancelWorkspaceGesture();
         return Result<void>::Ok();
     }
@@ -2295,18 +2034,20 @@ auto EditorWorkspaceSession::ResolveDockGestureHit(const EditorWorkspaceLayout& 
                                                    EditorWorkspaceLogicalPoint pointer,
                                                    const FrozenEditorPaneRegistry& paneRegistry,
                                                    EditorPaneCategory movingCategory)
-    -> std::optional<DockGestureHit> {
+    -> Result<std::optional<DockGestureHit>> {
     if (PointInRect(geometry.scopes.viewportDockHost, pointer)) {
-        return DockGestureHit{ViewportDockGestureHit{}};
+        return Result<std::optional<DockGestureHit>>::Ok(DockGestureHit{ViewportDockGestureHit{}});
     }
     const auto hovered = FindPaneGroupAtPoint(layout, geometry, pointer);
     if (hovered.has_value()) {
-        const auto hoveredCategory = PaneGroupCategory(layout, paneRegistry, *hovered);
-        if (hoveredCategory.has_value() && *hoveredCategory == movingCategory) {
-            return DockGestureHit{PaneLeafDockGestureHit{.paneGroup = *hovered}};
+        DUCT_TRY_ASSIGN(const auto hoveredCategory,
+                        PaneGroupCategory(layout, paneRegistry, *hovered));
+        if (hoveredCategory == movingCategory) {
+            return Result<std::optional<DockGestureHit>>::Ok(
+                DockGestureHit{PaneLeafDockGestureHit{.paneGroup = *hovered}});
         }
     }
-    return std::nullopt;
+    return Result<std::optional<DockGestureHit>>::Ok(std::nullopt);
 }
 
 auto EditorWorkspaceSession::PressPaneTab(const EditorPressPaneTabIntent& intent) -> Result<void> {
@@ -2345,88 +2086,94 @@ auto EditorWorkspaceSession::PressPaneTab(const EditorPressPaneTabIntent& intent
     return Result<void>::Ok();
 }
 
-auto EditorWorkspaceSession::ResolveTabHostDock(const EditorWorkspaceGeometry& geometry,
-                                                const PaneTabGesture& gesture,
-                                                EditorWorkspaceLogicalPoint pointer) const
-    -> Result<PaneTabProposal> {
-    PaneTabProposal proposal{};
+auto EditorWorkspaceSession::ResolveHostDock(const EditorWorkspaceGeometry& geometry,
+                                             EditorWorkspaceNodeId sourceGroup,
+                                             std::span<const EditorPaneStableKey> movingPanes,
+                                             bool moveGroup,
+                                             EditorWorkspaceLogicalPoint pointer) const
+    -> Result<PaneDragProposal> {
+    PaneDragProposal proposal{};
+    const PaneDragPayload payload{
+        .kind = moveGroup ? PaneDragKind::Group : PaneDragKind::Tab,
+        .sourceGroup = sourceGroup,
+        .panes = movingPanes,
+    };
     std::vector<SceneDockTarget> approved;
     std::vector<PreparedPaneDockSplit> preparedSplits;
     approved.reserve(kHostDockTargets.size());
     preparedSplits.reserve(kHostDockTargets.size());
     for (const auto& target : kHostDockTargets) {
         const auto edgeTarget = std::get<SceneDockEdgeTarget>(target);
-        auto prepared =
-            PrepareTabEdgeDock(accepted_, *paneRegistry_, geometry,
-                               gesture.feedback.sourcePaneGroup, gesture.feedback.pane, edgeTarget);
-        if (prepared.IsErr()) {
+        DUCT_TRY_ASSIGN(auto prepared, PreparePaneEdgeDock(accepted_, *paneRegistry_, geometry,
+                                                           payload, edgeTarget));
+        if (!prepared.has_value()) {
             continue;
         }
-        auto split = std::move(prepared).Unwrap();
+        auto split = std::move(*prepared);
         approved.push_back(split.target);
         preparedSplits.push_back(std::move(split));
     }
-    auto resolvedSelection =
-        ResolveDockTargetSelection(geometry, kHostDockTargets, approved, pointer);
-    if (resolvedSelection.IsErr()) {
-        return Result<PaneTabProposal>::Ok(std::move(proposal));
-    }
-    auto selection = std::move(resolvedSelection).Unwrap();
+    DUCT_TRY_ASSIGN(auto selection,
+                    ResolveDockTargetSelection(geometry, kHostDockTargets, approved, pointer));
     proposal.dockTargets = std::move(selection.dockTargets);
     if (!selection.hitTarget.has_value()) {
-        return Result<PaneTabProposal>::Ok(std::move(proposal));
+        return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
     DUCT_TRY_ASSIGN(auto split, TakePreparedDockSplit(
                                     preparedSplits, selection.hitTarget->target,
                                     "Directional Pane Target has no prepared Workspace candidate"));
     proposal.highlightedTarget = split.target;
     proposal.preview = split.preview;
-    proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabSplit{
+    proposal.preparedAction = PreparedPaneAction{PreparedPaneSplit{
         .candidate = std::move(split.candidate),
         .target = split.target,
     }};
-    return Result<PaneTabProposal>::Ok(std::move(proposal));
+    return Result<PaneDragProposal>::Ok(std::move(proposal));
 }
 
-auto EditorWorkspaceSession::ResolveTabPaneDock(const EditorWorkspaceGeometry& geometry,
-                                                const PaneTabGesture& gesture,
-                                                EditorWorkspaceNodeId hoveredGroup,
-                                                EditorWorkspaceLogicalPoint pointer) const
-    -> Result<PaneTabProposal> {
-    PaneTabProposal proposal{};
+auto EditorWorkspaceSession::ResolvePaneDock(const EditorWorkspaceGeometry& geometry,
+                                             EditorWorkspaceNodeId sourceGroup,
+                                             std::span<const EditorPaneStableKey> movingPanes,
+                                             bool moveGroup, EditorWorkspaceNodeId hoveredGroup,
+                                             EditorWorkspaceLogicalPoint pointer) const
+    -> Result<PaneDragProposal> {
+    PaneDragProposal proposal{};
+    const PaneDragPayload payload{
+        .kind = moveGroup ? PaneDragKind::Group : PaneDragKind::Tab,
+        .sourceGroup = sourceGroup,
+        .panes = movingPanes,
+    };
+    DUCT_TRY(ValidatePaneDrag(payload));
     const auto* hoveredNode = FindNode(accepted_.layout, hoveredGroup);
     const auto* hovered = hoveredNode == nullptr
                               ? nullptr
                               : std::get_if<EditorWorkspacePaneGroup>(&hoveredNode->content);
     if (hovered == nullptr ||
-        (hoveredGroup == gesture.feedback.sourcePaneGroup && hovered->tabs.size() <= 1U)) {
-        return Result<PaneTabProposal>::Ok(std::move(proposal));
+        (hoveredGroup == sourceGroup && (moveGroup || hovered->tabs.size() <= 1U))) {
+        return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
     const auto publishedTargets = PaneLeafTargets(hoveredGroup);
-    std::optional<PreparedPaneTabInsertState> preparedInsert;
+    std::optional<PreparedPaneInsertState> preparedInsert;
     std::vector<SceneDockTarget> approved;
     approved.reserve(kPaneLeafSplitPlacements.size() + 1U);
-    if (hoveredGroup != gesture.feedback.sourcePaneGroup) {
+    if (hoveredGroup != sourceGroup) {
         const SceneDockTarget tabTarget{SceneDockPaneTarget{
             .paneGroup = hoveredGroup,
             .placement = SceneDockPlacement::Tab,
         }};
-        auto resolvedTabTarget = ResolveWorkspaceDockTargets(geometry, publishedTargets);
-        if (resolvedTabTarget.IsOk()) {
-            const auto targetGeometry = std::ranges::find(
-                resolvedTabTarget.Unwrap(), tabTarget,
-                &EditorWorkspaceDockTargetGeometry::target);
-            if (targetGeometry != resolvedTabTarget.Unwrap().end()) {
-                const auto insertion =
-                    ResolveTabInsertIndex(targetGeometry->hitRect, pointer, hovered->tabs.size());
-                auto prepared = PrepareTabInsert(
-                    accepted_, *paneRegistry_, geometry, gesture.feedback.sourcePaneGroup,
-                    hoveredGroup, gesture.feedback.pane, insertion);
-                if (prepared.IsOk()) {
-                    approved.push_back(tabTarget);
-                    preparedInsert = std::move(prepared).Unwrap();
-                }
+        DUCT_TRY_ASSIGN(auto resolvedTabTarget,
+                        ResolveWorkspaceDockTargets(geometry, publishedTargets));
+        const auto targetGeometry = std::ranges::find(resolvedTabTarget, tabTarget,
+                                                      &EditorWorkspaceDockTargetGeometry::target);
+        if (targetGeometry != resolvedTabTarget.end()) {
+            const auto insertion =
+                ResolveTabInsertIndex(targetGeometry->hitRect, pointer, hovered->tabs.size());
+            DUCT_TRY_ASSIGN(auto prepared, PreparePaneInsert(accepted_, *paneRegistry_, geometry,
+                                                             payload, hoveredGroup, insertion));
+            if (prepared.has_value()) {
+                approved.push_back(tabTarget);
+                preparedInsert = std::move(*prepared);
             }
         }
     }
@@ -2438,44 +2185,39 @@ auto EditorWorkspaceSession::ResolveTabPaneDock(const EditorWorkspaceGeometry& g
             .paneGroup = hoveredGroup,
             .placement = placement,
         }};
-        auto prepared =
-            PrepareTabPaneSplit(accepted_, *paneRegistry_, geometry,
-                                gesture.feedback.sourcePaneGroup, gesture.feedback.pane, target);
-        if (prepared.IsErr()) {
+        DUCT_TRY_ASSIGN(auto prepared,
+                        PreparePaneSplit(accepted_, *paneRegistry_, geometry, payload, target));
+        if (!prepared.has_value()) {
             continue;
         }
-        auto split = std::move(prepared).Unwrap();
+        auto split = std::move(*prepared);
         approved.push_back(split.target);
         preparedSplits.push_back(std::move(split));
     }
 
-    auto resolvedSelection =
-        ResolveDockTargetSelection(geometry, publishedTargets, approved, pointer);
-    if (resolvedSelection.IsErr()) {
-        return Result<PaneTabProposal>::Ok(std::move(proposal));
-    }
-    auto selection = std::move(resolvedSelection).Unwrap();
+    DUCT_TRY_ASSIGN(auto selection,
+                    ResolveDockTargetSelection(geometry, publishedTargets, approved, pointer));
     proposal.dockTargets = std::move(selection.dockTargets);
     if (!selection.hitTarget.has_value()) {
-        return Result<PaneTabProposal>::Ok(std::move(proposal));
+        return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
     const auto& hitTarget = *selection.hitTarget;
 
     if (const auto* paneTarget = std::get_if<SceneDockPaneTarget>(&hitTarget.target);
         paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
         if (!preparedInsert.has_value()) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
+            return Result<PaneDragProposal>::Ok(std::move(proposal));
         }
         auto insert = std::move(*preparedInsert);
         proposal.destinationPaneGroup = insert.destinationPaneGroup;
         proposal.destinationIndex = insert.destinationIndex;
         proposal.highlightedTarget = hitTarget.target;
-        proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabInsert{
+        proposal.preparedAction = PreparedPaneAction{PreparedPaneInsert{
             .candidate = std::move(insert.candidate),
             .destinationPaneGroup = insert.destinationPaneGroup,
             .destinationIndex = insert.destinationIndex,
         }};
-        return Result<PaneTabProposal>::Ok(std::move(proposal));
+        return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
     DUCT_TRY_ASSIGN(auto split, TakePreparedDockSplit(
@@ -2483,64 +2225,70 @@ auto EditorWorkspaceSession::ResolveTabPaneDock(const EditorWorkspaceGeometry& g
                                     "Directional Pane Target has no prepared Workspace candidate"));
     proposal.highlightedTarget = split.target;
     proposal.preview = split.preview;
-    proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabSplit{
+    proposal.preparedAction = PreparedPaneAction{PreparedPaneSplit{
         .candidate = std::move(split.candidate),
         .target = split.target,
     }};
-    return Result<PaneTabProposal>::Ok(std::move(proposal));
+    return Result<PaneDragProposal>::Ok(std::move(proposal));
 }
 
 auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabIntent& intent,
                                                     const EditorWorkspaceGeometry* geometry,
                                                     const PaneTabGesture& gesture) const
-    -> Result<PaneTabProposal> {
-    PaneTabProposal proposal{.destinationIndex = intent.destinationIndex};
+    -> Result<PaneDragProposal> {
+    PaneDragProposal proposal{.destinationIndex = intent.destinationIndex};
+    const std::array movingPanes{gesture.feedback.pane};
+    const PaneDragPayload payload{
+        .kind = PaneDragKind::Tab,
+        .sourceGroup = gesture.feedback.sourcePaneGroup,
+        .panes = movingPanes,
+    };
 
     if (intent.destinationPaneGroup.has_value()) {
         if (!intent.destinationIndex.has_value() || paneRegistry_ == nullptr ||
             geometry == nullptr ||
             gesture.feedback.state != EditorWorkspaceGestureState::Dragging) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
+            return Result<PaneDragProposal>::Ok(std::move(proposal));
         }
-        auto prepared = PrepareTabInsert(
-            accepted_, *paneRegistry_, *geometry, gesture.feedback.sourcePaneGroup,
-            *intent.destinationPaneGroup, gesture.feedback.pane, *intent.destinationIndex);
-        if (prepared.IsErr()) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
+        DUCT_TRY_ASSIGN(auto prepared,
+                        PreparePaneInsert(accepted_, *paneRegistry_, *geometry, payload,
+                                          *intent.destinationPaneGroup, *intent.destinationIndex));
+        if (!prepared.has_value()) {
+            return Result<PaneDragProposal>::Ok(std::move(proposal));
         }
-        auto insert = std::move(prepared).Unwrap();
+        auto insert = std::move(*prepared);
         proposal.destinationPaneGroup = insert.destinationPaneGroup;
         proposal.destinationIndex = insert.destinationIndex;
-        proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabInsert{
+        proposal.preparedAction = PreparedPaneAction{PreparedPaneInsert{
             .candidate = std::move(insert.candidate),
             .destinationPaneGroup = insert.destinationPaneGroup,
             .destinationIndex = insert.destinationIndex,
         }};
-        return Result<PaneTabProposal>::Ok(std::move(proposal));
+        return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
     if (!intent.destinationIndex.has_value()) {
         if (geometry == nullptr || paneRegistry_ == nullptr ||
             gesture.feedback.state != EditorWorkspaceGestureState::Dragging) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
+            return Result<PaneDragProposal>::Ok(std::move(proposal));
         }
 
-        const auto movingCategory = MovingPaneCategory(*paneRegistry_, gesture.feedback.pane);
-        if (!movingCategory.has_value()) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
-        }
-        const auto gestureHit = ResolveDockGestureHit(accepted_.layout, *geometry, intent.pointer,
-                                                      *paneRegistry_, *movingCategory);
+        DUCT_TRY_ASSIGN(const auto movingCategory,
+                        MovingPaneCategory(*paneRegistry_, gesture.feedback.pane));
+        DUCT_TRY_ASSIGN(auto gestureHit,
+                        ResolveDockGestureHit(accepted_.layout, *geometry, intent.pointer,
+                                              *paneRegistry_, movingCategory));
         if (!gestureHit.has_value()) {
-            return Result<PaneTabProposal>::Ok(std::move(proposal));
+            return Result<PaneDragProposal>::Ok(std::move(proposal));
         }
 
         if (std::holds_alternative<ViewportDockGestureHit>(*gestureHit)) {
-            return ResolveTabHostDock(*geometry, gesture, intent.pointer);
+            return ResolveHostDock(*geometry, gesture.feedback.sourcePaneGroup, movingPanes, false,
+                                   intent.pointer);
         }
-        return ResolveTabPaneDock(*geometry, gesture,
-                                  std::get<PaneLeafDockGestureHit>(*gestureHit).paneGroup,
-                                  intent.pointer);
+        return ResolvePaneDock(*geometry, gesture.feedback.sourcePaneGroup, movingPanes, false,
+                               std::get<PaneLeafDockGestureHit>(*gestureHit).paneGroup,
+                               intent.pointer);
     }
 
     const auto* sourceNode = FindNode(accepted_.layout, gesture.feedback.sourcePaneGroup);
@@ -2548,32 +2296,32 @@ auto EditorWorkspaceSession::ResolvePaneTabProposal(const EditorMovePaneTabInten
                                   ? nullptr
                                   : std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
     if (sourceGroup == nullptr || *intent.destinationIndex >= sourceGroup->tabs.size()) {
-        return SessionError<PaneTabProposal>("Pane Tab insertion is outside its source group");
+        return SessionError<PaneDragProposal>("Pane Tab insertion is outside its source group");
     }
     const auto source = std::ranges::find(sourceGroup->tabs, gesture.feedback.pane);
     if (source == sourceGroup->tabs.end()) {
-        return SessionError<PaneTabProposal>("Pane Tab insertion source is no longer available");
+        return SessionError<PaneDragProposal>("Pane Tab insertion source is no longer available");
     }
     const auto sourceIndex = static_cast<std::size_t>(source - sourceGroup->tabs.begin());
     if (sourceIndex == *intent.destinationIndex) {
-        return Result<PaneTabProposal>::Ok(std::move(proposal));
+        return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
     EditorWorkspaceAcceptedState candidate = accepted_;
     auto moved = MoveEditorWorkspacePaneTab(candidate.layout, gesture.feedback.sourcePaneGroup,
                                             gesture.feedback.pane, *intent.destinationIndex);
     if (moved.IsErr()) {
-        return Result<PaneTabProposal>::Err(std::move(moved).TakeError());
+        return Result<PaneDragProposal>::Err(std::move(moved).TakeError());
     }
     auto finalized = FinalizeWorkspaceCommand(candidate, *paneRegistry_);
     if (finalized.IsErr()) {
-        return Result<PaneTabProposal>::Err(std::move(finalized).TakeError());
+        return Result<PaneDragProposal>::Err(std::move(finalized).TakeError());
     }
-    proposal.preparedAction = PreparedPaneTabAction{PreparedPaneTabReorder{
+    proposal.preparedAction = PreparedPaneAction{PreparedPaneTabReorder{
         .candidate = std::move(candidate),
         .destinationIndex = *intent.destinationIndex,
     }};
-    return Result<PaneTabProposal>::Ok(std::move(proposal));
+    return Result<PaneDragProposal>::Ok(std::move(proposal));
 }
 
 auto EditorWorkspaceSession::MovePaneTab(const EditorMovePaneTabIntent& intent,
@@ -2663,14 +2411,14 @@ auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& in
     }
 
     if (gesture.preparedAction.has_value()) {
-        if (const auto* insert = std::get_if<PreparedPaneTabInsert>(&*gesture.preparedAction);
+        if (const auto* insert = std::get_if<PreparedPaneInsert>(&*gesture.preparedAction);
             insert != nullptr && feedback.destinationPaneGroup.has_value() &&
             insert->destinationPaneGroup == *feedback.destinationPaneGroup &&
             feedback.destinationIndex.has_value() &&
             insert->destinationIndex == *feedback.destinationIndex) {
             return AcceptCandidate(std::move(insert->candidate));
         }
-        if (const auto* split = std::get_if<PreparedPaneTabSplit>(&*gesture.preparedAction);
+        if (const auto* split = std::get_if<PreparedPaneSplit>(&*gesture.preparedAction);
             split != nullptr && feedback.highlightedTarget.has_value() &&
             split->target == *feedback.highlightedTarget) {
             return AcceptCandidate(std::move(split->candidate));
@@ -2855,210 +2603,66 @@ auto EditorWorkspaceSession::PressPaneGroupDrag(const EditorPressPaneGroupDragIn
     return Result<void>::Ok();
 }
 
-auto EditorWorkspaceSession::ResolveGroupHostDock(const EditorWorkspaceGeometry& geometry,
-                                                  const PaneGroupDragGesture& gesture,
-                                                  std::span<const EditorPaneStableKey> movingPanes,
-                                                  EditorWorkspaceLogicalPoint pointer) const
-    -> Result<PaneGroupProposal> {
-    PaneGroupProposal proposal{};
-    std::vector<SceneDockTarget> approved;
-    std::vector<PreparedPaneDockSplit> preparedSplits;
-    approved.reserve(kHostDockTargets.size());
-    preparedSplits.reserve(kHostDockTargets.size());
-    for (const auto& target : kHostDockTargets) {
-        const auto edgeTarget = std::get<SceneDockEdgeTarget>(target);
-        auto prepared =
-            PrepareGroupEdgeDock(accepted_, *paneRegistry_, geometry,
-                                 gesture.feedback.sourcePaneGroup, movingPanes, edgeTarget);
-        if (prepared.IsErr()) {
-            continue;
-        }
-        auto split = std::move(prepared).Unwrap();
-        approved.push_back(split.target);
-        preparedSplits.push_back(std::move(split));
-    }
-    auto resolvedSelection =
-        ResolveDockTargetSelection(geometry, kHostDockTargets, approved, pointer);
-    if (resolvedSelection.IsErr()) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-    auto selection = std::move(resolvedSelection).Unwrap();
-    proposal.dockTargets = std::move(selection.dockTargets);
-    if (!selection.hitTarget.has_value()) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-    DUCT_TRY_ASSIGN(
-        auto split,
-        TakePreparedDockSplit(preparedSplits, selection.hitTarget->target,
-                              "Directional Pane Group Target has no prepared Workspace candidate"));
-    proposal.highlightedTarget = split.target;
-    proposal.preview = split.preview;
-    proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupSplit{
-        .candidate = std::move(split.candidate),
-        .target = split.target,
-    }};
-    return Result<PaneGroupProposal>::Ok(std::move(proposal));
-}
-
-auto EditorWorkspaceSession::ResolveGroupPaneDock(const EditorWorkspaceGeometry& geometry,
-                                                  const PaneGroupDragGesture& gesture,
-                                                  std::span<const EditorPaneStableKey> movingPanes,
-                                                  EditorWorkspaceNodeId hoveredGroup,
-                                                  EditorWorkspaceLogicalPoint pointer) const
-    -> Result<PaneGroupProposal> {
-    PaneGroupProposal proposal{};
-    if (hoveredGroup == gesture.feedback.sourcePaneGroup) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-    const auto* hoveredNode = FindNode(accepted_.layout, hoveredGroup);
-    const auto* hovered = hoveredNode == nullptr
-                              ? nullptr
-                              : std::get_if<EditorWorkspacePaneGroup>(&hoveredNode->content);
-    if (hovered == nullptr) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-
-    const auto publishedTargets = PaneLeafTargets(hoveredGroup);
-    std::optional<PreparedPaneGroupInsertState> preparedInsert;
-    std::vector<SceneDockTarget> approved;
-    approved.reserve(kPaneLeafSplitPlacements.size() + 1U);
-    const SceneDockTarget tabTarget{SceneDockPaneTarget{
-        .paneGroup = hoveredGroup,
-        .placement = SceneDockPlacement::Tab,
-    }};
-    auto resolvedTabTarget = ResolveWorkspaceDockTargets(geometry, publishedTargets);
-    if (resolvedTabTarget.IsOk()) {
-        const auto targetGeometry =
-            std::ranges::find(resolvedTabTarget.Unwrap(), tabTarget,
-                              &EditorWorkspaceDockTargetGeometry::target);
-        if (targetGeometry != resolvedTabTarget.Unwrap().end()) {
-            const auto insertion =
-                ResolveTabInsertIndex(targetGeometry->hitRect, pointer, hovered->tabs.size());
-            auto prepared = PrepareGroupInsert(accepted_, *paneRegistry_, geometry,
-                                               gesture.feedback.sourcePaneGroup, hoveredGroup,
-                                               insertion);
-            if (prepared.IsOk()) {
-                approved.push_back(tabTarget);
-                preparedInsert = std::move(prepared).Unwrap();
-            }
-        }
-    }
-
-    std::vector<PreparedPaneDockSplit> preparedSplits;
-    preparedSplits.reserve(kPaneLeafSplitPlacements.size());
-    for (const auto placement : kPaneLeafSplitPlacements) {
-        const SceneDockTarget target{SceneDockPaneTarget{
-            .paneGroup = hoveredGroup,
-            .placement = placement,
-        }};
-        auto prepared =
-            PrepareGroupPaneSplit(accepted_, *paneRegistry_, geometry,
-                                  gesture.feedback.sourcePaneGroup, movingPanes, target);
-        if (prepared.IsErr()) {
-            continue;
-        }
-        auto split = std::move(prepared).Unwrap();
-        approved.push_back(split.target);
-        preparedSplits.push_back(std::move(split));
-    }
-
-    auto resolvedSelection =
-        ResolveDockTargetSelection(geometry, publishedTargets, approved, pointer);
-    if (resolvedSelection.IsErr()) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-    auto selection = std::move(resolvedSelection).Unwrap();
-    proposal.dockTargets = std::move(selection.dockTargets);
-    if (!selection.hitTarget.has_value()) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-    const auto& hitTarget = *selection.hitTarget;
-
-    if (const auto* paneTarget = std::get_if<SceneDockPaneTarget>(&hitTarget.target);
-        paneTarget != nullptr && paneTarget->placement == SceneDockPlacement::Tab) {
-        if (!preparedInsert.has_value()) {
-            return Result<PaneGroupProposal>::Ok(std::move(proposal));
-        }
-        auto insert = std::move(*preparedInsert);
-        proposal.destinationPaneGroup = insert.destinationPaneGroup;
-        proposal.destinationIndex = insert.destinationIndex;
-        proposal.highlightedTarget = hitTarget.target;
-        proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupInsert{
-            .candidate = std::move(insert.candidate),
-            .destinationPaneGroup = insert.destinationPaneGroup,
-            .destinationIndex = insert.destinationIndex,
-        }};
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-
-    DUCT_TRY_ASSIGN(
-        auto split,
-        TakePreparedDockSplit(preparedSplits, hitTarget.target,
-                              "Directional Pane Group Target has no prepared Workspace candidate"));
-    proposal.highlightedTarget = split.target;
-    proposal.preview = split.preview;
-    proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupSplit{
-        .candidate = std::move(split.candidate),
-        .target = split.target,
-    }};
-    return Result<PaneGroupProposal>::Ok(std::move(proposal));
-}
-
 auto EditorWorkspaceSession::ResolvePaneGroupProposal(const EditorMovePaneGroupDragIntent& intent,
                                                       const EditorWorkspaceGeometry* geometry,
                                                       const PaneGroupDragGesture& gesture) const
-    -> Result<PaneGroupProposal> {
-    PaneGroupProposal proposal{.destinationIndex = intent.destinationIndex};
+    -> Result<PaneDragProposal> {
+    PaneDragProposal proposal{.destinationIndex = intent.destinationIndex};
     if (paneRegistry_ == nullptr) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+        return SessionError<PaneDragProposal>(
+            "Pane group drag requires an initialized Pane registry");
     }
     DUCT_TRY_ASSIGN(auto movingPanes,
                     CollectGroupTabs(accepted_.layout, gesture.feedback.sourcePaneGroup));
+    const PaneDragPayload payload{
+        .kind = PaneDragKind::Group,
+        .sourceGroup = gesture.feedback.sourcePaneGroup,
+        .panes = movingPanes,
+    };
 
     if (intent.destinationPaneGroup.has_value()) {
         if (!intent.destinationIndex.has_value() ||
             gesture.feedback.state != EditorWorkspaceGestureState::Dragging ||
             *intent.destinationPaneGroup == gesture.feedback.sourcePaneGroup ||
             geometry == nullptr) {
-            return Result<PaneGroupProposal>::Ok(std::move(proposal));
+            return Result<PaneDragProposal>::Ok(std::move(proposal));
         }
-        auto prepared = PrepareGroupInsert(accepted_, *paneRegistry_, *geometry,
-                                           gesture.feedback.sourcePaneGroup,
-                                           *intent.destinationPaneGroup, *intent.destinationIndex);
-        if (prepared.IsErr()) {
-            return Result<PaneGroupProposal>::Ok(std::move(proposal));
+        DUCT_TRY_ASSIGN(auto prepared,
+                        PreparePaneInsert(accepted_, *paneRegistry_, *geometry, payload,
+                                          *intent.destinationPaneGroup, *intent.destinationIndex));
+        if (!prepared.has_value()) {
+            return Result<PaneDragProposal>::Ok(std::move(proposal));
         }
-        auto insert = std::move(prepared).Unwrap();
+        auto insert = std::move(*prepared);
         proposal.destinationPaneGroup = insert.destinationPaneGroup;
         proposal.destinationIndex = insert.destinationIndex;
-        proposal.preparedAction = PreparedPaneGroupAction{PreparedPaneGroupInsert{
+        proposal.preparedAction = PreparedPaneAction{PreparedPaneInsert{
             .candidate = std::move(insert.candidate),
             .destinationPaneGroup = insert.destinationPaneGroup,
             .destinationIndex = insert.destinationIndex,
         }};
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+        return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
     if (geometry == nullptr || gesture.feedback.state != EditorWorkspaceGestureState::Dragging) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+        return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
-    const auto movingCategory = MovingPaneCategory(*paneRegistry_, movingPanes.front());
-    if (!movingCategory.has_value()) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
-    }
-    const auto gestureHit = ResolveDockGestureHit(accepted_.layout, *geometry, intent.pointer,
-                                                  *paneRegistry_, *movingCategory);
+    DUCT_TRY_ASSIGN(const auto movingCategory,
+                    MovingPaneCategory(*paneRegistry_, movingPanes.front()));
+    DUCT_TRY_ASSIGN(auto gestureHit,
+                    ResolveDockGestureHit(accepted_.layout, *geometry, intent.pointer,
+                                          *paneRegistry_, movingCategory));
     if (!gestureHit.has_value()) {
-        return Result<PaneGroupProposal>::Ok(std::move(proposal));
+        return Result<PaneDragProposal>::Ok(std::move(proposal));
     }
 
     if (std::holds_alternative<ViewportDockGestureHit>(*gestureHit)) {
-        return ResolveGroupHostDock(*geometry, gesture, movingPanes, intent.pointer);
+        return ResolveHostDock(*geometry, gesture.feedback.sourcePaneGroup, movingPanes, true,
+                               intent.pointer);
     }
-    return ResolveGroupPaneDock(*geometry, gesture, movingPanes,
-                                std::get<PaneLeafDockGestureHit>(*gestureHit).paneGroup,
-                                intent.pointer);
+    return ResolvePaneDock(*geometry, gesture.feedback.sourcePaneGroup, movingPanes, true,
+                           std::get<PaneLeafDockGestureHit>(*gestureHit).paneGroup, intent.pointer);
 }
 
 auto EditorWorkspaceSession::MovePaneGroupDrag(const EditorMovePaneGroupDragIntent& intent,
@@ -3117,14 +2721,14 @@ auto EditorWorkspaceSession::ReleasePaneGroupDrag(const EditorReleasePaneGroupDr
         return Result<void>::Ok();
     }
     if (gesture.preparedAction.has_value()) {
-        if (const auto* insert = std::get_if<PreparedPaneGroupInsert>(&*gesture.preparedAction);
+        if (const auto* insert = std::get_if<PreparedPaneInsert>(&*gesture.preparedAction);
             insert != nullptr && gesture.feedback.destinationPaneGroup.has_value() &&
             insert->destinationPaneGroup == *gesture.feedback.destinationPaneGroup &&
             gesture.feedback.destinationIndex.has_value() &&
             insert->destinationIndex == *gesture.feedback.destinationIndex) {
             return AcceptCandidate(std::move(insert->candidate));
         }
-        if (const auto* split = std::get_if<PreparedPaneGroupSplit>(&*gesture.preparedAction);
+        if (const auto* split = std::get_if<PreparedPaneSplit>(&*gesture.preparedAction);
             split != nullptr && gesture.feedback.highlightedTarget.has_value() &&
             split->target == *gesture.feedback.highlightedTarget) {
             return AcceptCandidate(std::move(split->candidate));

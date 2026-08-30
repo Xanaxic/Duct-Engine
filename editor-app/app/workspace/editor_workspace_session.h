@@ -107,19 +107,19 @@ class EditorWorkspaceSession final {
         std::size_t destinationIndex = 0;
     };
 
-    struct PreparedPaneTabSplit {
+    struct PreparedPaneSplit {
         EditorWorkspaceAcceptedState candidate;
         SceneDockTarget target;
     };
 
-    struct PreparedPaneTabInsert {
+    struct PreparedPaneInsert {
         EditorWorkspaceAcceptedState candidate;
         EditorWorkspaceNodeId destinationPaneGroup;
         std::size_t destinationIndex = 0;
     };
 
-    using PreparedPaneTabAction =
-        std::variant<PreparedPaneTabReorder, PreparedPaneTabInsert, PreparedPaneTabSplit>;
+    using PreparedPaneAction =
+        std::variant<PreparedPaneTabReorder, PreparedPaneInsert, PreparedPaneSplit>;
 
     struct PaneLeafDockGestureHit {
         EditorWorkspaceNodeId paneGroup;
@@ -134,7 +134,7 @@ class EditorWorkspaceSession final {
         EditorWorkspaceLogicalPoint pressPointer;
         float dragThreshold = 0.0F;
         std::uint64_t baseRevision = 0;
-        std::optional<PreparedPaneTabAction> preparedAction;
+        std::optional<PreparedPaneAction> preparedAction;
     };
 
     struct PreparedBottomStripCoverage {
@@ -152,25 +152,12 @@ class EditorWorkspaceSession final {
         std::optional<PreparedBottomStripCoverage> preparedCoverage;
     };
 
-    struct PreparedPaneGroupInsert {
-        EditorWorkspaceAcceptedState candidate;
-        EditorWorkspaceNodeId destinationPaneGroup;
-        std::size_t destinationIndex = 0;
-    };
-
-    struct PreparedPaneGroupSplit {
-        EditorWorkspaceAcceptedState candidate;
-        SceneDockTarget target;
-    };
-
-    using PreparedPaneGroupAction = std::variant<PreparedPaneGroupInsert, PreparedPaneGroupSplit>;
-
     struct PaneGroupDragGesture {
         EditorPaneGroupDragGestureFeedback feedback;
         EditorWorkspaceLogicalPoint pressPointer;
         float dragThreshold = 0.0F;
         std::uint64_t baseRevision = 0;
-        std::optional<PreparedPaneGroupAction> preparedAction;
+        std::optional<PreparedPaneAction> preparedAction;
     };
 
     struct ResizeGesture {
@@ -181,39 +168,31 @@ class EditorWorkspaceSession final {
         EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
     };
 
-    struct PaneGroupProposal {
+    struct PaneDragProposal {
         std::optional<std::size_t> destinationIndex;
         std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
         std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
         std::optional<SceneDockTarget> highlightedTarget;
         std::optional<EditorWorkspaceDockPreviewGeometry> preview;
-        std::optional<PreparedPaneGroupAction> preparedAction;
-    };
-
-    struct PaneTabProposal {
-        std::optional<std::size_t> destinationIndex;
-        std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
-        std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
-        std::optional<SceneDockTarget> highlightedTarget;
-        std::optional<EditorWorkspaceDockPreviewGeometry> preview;
-        std::optional<PreparedPaneTabAction> preparedAction;
+        std::optional<PreparedPaneAction> preparedAction;
     };
 
     [[nodiscard]] auto ResolvePaneTabProposal(const EditorMovePaneTabIntent& intent,
                                               const EditorWorkspaceGeometry* geometry,
                                               const PaneTabGesture& gesture) const
-        -> Result<PaneTabProposal>;
+        -> Result<PaneDragProposal>;
 
-    [[nodiscard]] auto ResolveTabHostDock(const EditorWorkspaceGeometry& geometry,
-                                          const PaneTabGesture& gesture,
-                                          EditorWorkspaceLogicalPoint pointer) const
-        -> Result<PaneTabProposal>;
+    [[nodiscard]] auto ResolveHostDock(const EditorWorkspaceGeometry& geometry,
+                                       EditorWorkspaceNodeId sourceGroup,
+                                       std::span<const EditorPaneStableKey> movingPanes,
+                                       bool moveGroup, EditorWorkspaceLogicalPoint pointer) const
+        -> Result<PaneDragProposal>;
 
-    [[nodiscard]] auto ResolveTabPaneDock(const EditorWorkspaceGeometry& geometry,
-                                          const PaneTabGesture& gesture,
-                                          EditorWorkspaceNodeId hoveredGroup,
-                                          EditorWorkspaceLogicalPoint pointer) const
-        -> Result<PaneTabProposal>;
+    [[nodiscard]] auto
+    ResolvePaneDock(const EditorWorkspaceGeometry& geometry, EditorWorkspaceNodeId sourceGroup,
+                    std::span<const EditorPaneStableKey> movingPanes, bool moveGroup,
+                    EditorWorkspaceNodeId hoveredGroup, EditorWorkspaceLogicalPoint pointer) const
+        -> Result<PaneDragProposal>;
 
     [[nodiscard]] auto PrepareBottomStripCoverage(EditorBottomStripCoverage coverage,
                                                   const EditorWorkspaceGeometry& geometry) const
@@ -227,27 +206,14 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto ResolvePaneGroupProposal(const EditorMovePaneGroupDragIntent& intent,
                                                 const EditorWorkspaceGeometry* geometry,
                                                 const PaneGroupDragGesture& gesture) const
-        -> Result<PaneGroupProposal>;
-
-    [[nodiscard]] auto ResolveGroupHostDock(const EditorWorkspaceGeometry& geometry,
-                                            const PaneGroupDragGesture& gesture,
-                                            std::span<const EditorPaneStableKey> movingPanes,
-                                            EditorWorkspaceLogicalPoint pointer) const
-        -> Result<PaneGroupProposal>;
-
-    [[nodiscard]] auto ResolveGroupPaneDock(const EditorWorkspaceGeometry& geometry,
-                                            const PaneGroupDragGesture& gesture,
-                                            std::span<const EditorPaneStableKey> movingPanes,
-                                            EditorWorkspaceNodeId hoveredGroup,
-                                            EditorWorkspaceLogicalPoint pointer) const
-        -> Result<PaneGroupProposal>;
+        -> Result<PaneDragProposal>;
 
     [[nodiscard]] static auto ResolveDockGestureHit(const EditorWorkspaceLayout& layout,
                                                     const EditorWorkspaceGeometry& geometry,
                                                     EditorWorkspaceLogicalPoint pointer,
                                                     const FrozenEditorPaneRegistry& paneRegistry,
                                                     EditorPaneCategory movingCategory)
-        -> std::optional<DockGestureHit>;
+        -> Result<std::optional<DockGestureHit>>;
 
     const FrozenEditorPaneRegistry* paneRegistry_ = nullptr;
     EditorWorkspaceAcceptedState accepted_;

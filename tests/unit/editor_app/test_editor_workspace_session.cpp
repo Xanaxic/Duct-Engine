@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <limits>
 
 namespace {
 
@@ -139,21 +140,19 @@ SolveGeometry(const EditorWorkspaceAcceptedState& state, const FrozenEditorPaneR
 [[nodiscard]] auto BuildConcurrentRightWorkspace() -> EditorWorkspaceAcceptedState {
     EditorWorkspaceAcceptedState state;
     state.anchors.viewportLeaf = AddNode(state.layout.nodes, EditorWorkspaceViewportLeaf{});
-    const auto utility = AddNode(
-        state.layout.nodes,
-        EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser, ScenePaneKeys().console,
-                                          ScenePaneKeys().output},
-                                 .activePane = ScenePaneKeys().console});
-    state.anchors.mainWorkAreaRoot = AddNode(
-        state.layout.nodes,
-        EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
-                                   .first = state.anchors.viewportLeaf,
-                                   .second = utility,
-                                   .ratio = 0.557F});
-    state.anchors.rightSideRoot =
+    const auto utility =
         AddNode(state.layout.nodes,
-                EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
-                                         .activePane = ScenePaneKeys().inspector});
+                EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser,
+                                                  ScenePaneKeys().console, ScenePaneKeys().output},
+                                         .activePane = ScenePaneKeys().console});
+    state.anchors.mainWorkAreaRoot = AddNode(
+        state.layout.nodes, EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                       .first = state.anchors.viewportLeaf,
+                                                       .second = utility,
+                                                       .ratio = 0.557F});
+    state.anchors.rightSideRoot = AddNode(
+        state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
+                                                     .activePane = ScenePaneKeys().inspector});
     const auto bottomPane = PaneKey("test.scene.bottom");
     state.anchors.bottomStrip.root =
         AddNode(state.layout.nodes,
@@ -165,8 +164,7 @@ SolveGeometry(const EditorWorkspaceAcceptedState& state, const FrozenEditorPaneR
 }
 
 [[nodiscard]] auto SplitterRect(const EditorWorkspaceGeometry& geometry,
-                                EditorWorkspaceNodeId splitNode)
-    -> EditorWorkspaceLogicalRect {
+                                EditorWorkspaceNodeId splitNode) -> EditorWorkspaceLogicalRect {
     const auto found = std::ranges::find(geometry.tree.splitters, splitNode,
                                          &EditorWorkspaceSplitterGeometry::splitNodeId);
     EXPECT_NE(found, geometry.tree.splitters.end());
@@ -214,8 +212,8 @@ SolveGeometry(const EditorWorkspaceAcceptedState& state, const FrozenEditorPaneR
              {
                  .ideal = {.width = 640.0F, .height = 260.0F},
                  .usableMinimum = {.width = 280.0F, .height = 160.0F},
-                  .emergencyMinimum = {.width = 280.0F, .height = 120.0F},
-              }},
+                 .emergencyMinimum = {.width = 280.0F, .height = 120.0F},
+             }},
         {.key = "test.scene.bottom",
          .category = EditorPaneCategory::Utility,
          .sizeContract =
@@ -452,47 +450,44 @@ TEST(EditorWorkspaceSession, PaneMergeUsesThePreparedCandidateInBothDirections) 
         EditorWorkspaceAcceptedState state;
         state.anchors.viewportLeaf = AddNode(state.layout.nodes, EditorWorkspaceViewportLeaf{});
         const auto consoleGroup = AddNode(
-            state.layout.nodes,
-            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().console},
-                                     .activePane = ScenePaneKeys().console});
-        const auto assetGroup = AddNode(
-            state.layout.nodes,
-            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser},
-                                     .activePane = ScenePaneKeys().assetBrowser});
+            state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().console},
+                                                         .activePane = ScenePaneKeys().console});
+        const auto assetGroup =
+            AddNode(state.layout.nodes,
+                    EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser},
+                                             .activePane = ScenePaneKeys().assetBrowser});
         const auto outputGroup = AddNode(
-            state.layout.nodes,
-            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().output},
-                                     .activePane = ScenePaneKeys().output});
-        const auto utilityColumn = AddNode(
-            state.layout.nodes,
-            EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
-                                       .first = assetGroup,
-                                       .second = outputGroup,
-                                       .ratio = 0.5F});
-        const auto viewportAndConsole = AddNode(
-            state.layout.nodes,
-            EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
-                                       .first = state.anchors.viewportLeaf,
-                                       .second = consoleGroup,
-                                       .ratio = 0.70F});
-        state.anchors.mainWorkAreaRoot = AddNode(
-            state.layout.nodes,
-            EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
-                                       .first = viewportAndConsole,
-                                       .second = utilityColumn,
-                                       .ratio = 0.73F});
+            state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().output},
+                                                         .activePane = ScenePaneKeys().output});
+        const auto utilityColumn =
+            AddNode(state.layout.nodes,
+                    EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
+                                               .first = assetGroup,
+                                               .second = outputGroup,
+                                               .ratio = 0.5F});
+        const auto viewportAndConsole =
+            AddNode(state.layout.nodes,
+                    EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
+                                               .first = state.anchors.viewportLeaf,
+                                               .second = consoleGroup,
+                                               .ratio = 0.70F});
+        state.anchors.mainWorkAreaRoot =
+            AddNode(state.layout.nodes,
+                    EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
+                                               .first = viewportAndConsole,
+                                               .second = utilityColumn,
+                                               .ratio = 0.73F});
         state.anchors.rightSideRoot = AddNode(
-            state.layout.nodes,
-            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
-                                     .activePane = ScenePaneKeys().inspector});
+            state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
+                                                         .activePane = ScenePaneKeys().inspector});
         state.anchors.leftSideRememberedWidth = 360.0F;
         state.anchors.rightSideRememberedWidth = 360.0F;
         state.anchors.bottomStrip.rememberedHeight = 220.0F;
 
         const auto geometry = SolveGeometry(state, registry, kWorkspace);
         ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
-        const auto movingPane = moveAssetIntoOutput ? ScenePaneKeys().assetBrowser
-                                                    : ScenePaneKeys().output;
+        const auto movingPane =
+            moveAssetIntoOutput ? ScenePaneKeys().assetBrowser : ScenePaneKeys().output;
         const auto sourceGroup = moveAssetIntoOutput ? assetGroup : outputGroup;
         const auto destinationGroup = moveAssetIntoOutput ? outputGroup : assetGroup;
         auto session =
@@ -505,11 +500,11 @@ TEST(EditorWorkspaceSession, PaneMergeUsesThePreparedCandidateInBothDirections) 
                                        .dragThreshold = 1.0F,
                                        .baseRevision = 0})
                         .IsOk());
-        const auto moved = session.MovePaneTab(
-            {.pointer = PaneTargetPoint(geometry.Unwrap(), destinationGroup,
-                                        SceneDockPlacement::Tab),
-             .acceptedRevision = 0},
-            &geometry.Unwrap());
+        const auto moved =
+            session.MovePaneTab({.pointer = PaneTargetPoint(geometry.Unwrap(), destinationGroup,
+                                                            SceneDockPlacement::Tab),
+                                 .acceptedRevision = 0},
+                                &geometry.Unwrap());
         ASSERT_TRUE(moved.IsOk()) << moved.GetError().Message();
         const auto* feedback = session.Feedback().PaneTabGesture();
         ASSERT_NE(feedback, nullptr);
@@ -520,8 +515,8 @@ TEST(EditorWorkspaceSession, PaneMergeUsesThePreparedCandidateInBothDirections) 
         const auto mergedGroup =
             FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().assetBrowser);
         ASSERT_TRUE(mergedGroup.has_value());
-        EXPECT_EQ(mergedGroup, FindPaneGroupContaining(session.AcceptedState().layout,
-                                                       ScenePaneKeys().output));
+        EXPECT_EQ(mergedGroup,
+                  FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().output));
     }
 }
 
@@ -533,26 +528,22 @@ TEST(EditorWorkspaceSession, GroupMergeUsesTheSamePreparedCandidate) {
         state.layout.nodes,
         EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser, ScenePaneKeys().console},
                                  .activePane = ScenePaneKeys().assetBrowser});
-    const auto destinationGroup = AddNode(
-        state.layout.nodes,
-        EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().output},
-                                 .activePane = ScenePaneKeys().output});
+    const auto destinationGroup =
+        AddNode(state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().output},
+                                                             .activePane = ScenePaneKeys().output});
     const auto utilityColumn = AddNode(
-        state.layout.nodes,
-        EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
-                                   .first = sourceGroup,
-                                   .second = destinationGroup,
-                                   .ratio = 0.5F});
+        state.layout.nodes, EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                       .first = sourceGroup,
+                                                       .second = destinationGroup,
+                                                       .ratio = 0.5F});
     state.anchors.mainWorkAreaRoot = AddNode(
-        state.layout.nodes,
-        EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
-                                   .first = state.anchors.viewportLeaf,
-                                   .second = utilityColumn,
-                                   .ratio = 0.64F});
+        state.layout.nodes, EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                       .first = state.anchors.viewportLeaf,
+                                                       .second = utilityColumn,
+                                                       .ratio = 0.64F});
     state.anchors.rightSideRoot = AddNode(
-        state.layout.nodes,
-        EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
-                                 .activePane = ScenePaneKeys().inspector});
+        state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
+                                                     .activePane = ScenePaneKeys().inspector});
     state.anchors.leftSideRememberedWidth = 360.0F;
     state.anchors.rightSideRememberedWidth = 360.0F;
     state.anchors.bottomStrip.rememberedHeight = 220.0F;
@@ -564,8 +555,7 @@ TEST(EditorWorkspaceSession, GroupMergeUsesTheSamePreparedCandidate) {
     };
     const auto geometry = SolveGeometry(state, registry, kWorkspace);
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session = std::move(EditorWorkspaceSession::Create(std::move(state), registry)).Unwrap();
 
     ASSERT_TRUE(session
                     .PressPaneGroupDrag({.sourcePaneGroup = sourceGroup,
@@ -573,13 +563,13 @@ TEST(EditorWorkspaceSession, GroupMergeUsesTheSamePreparedCandidate) {
                                          .dragThreshold = 1.0F,
                                          .baseRevision = 0})
                     .IsOk());
-    ASSERT_TRUE(session
-                    .MovePaneGroupDrag(
-                        {.pointer = PaneTargetPoint(geometry.Unwrap(), destinationGroup,
-                                                    SceneDockPlacement::Tab),
-                         .acceptedRevision = 0},
-                        &geometry.Unwrap())
-                    .IsOk());
+    ASSERT_TRUE(
+        session
+            .MovePaneGroupDrag({.pointer = PaneTargetPoint(geometry.Unwrap(), destinationGroup,
+                                                           SceneDockPlacement::Tab),
+                                .acceptedRevision = 0},
+                               &geometry.Unwrap())
+            .IsOk());
     const auto* feedback = session.Feedback().PaneGroupDragGesture();
     ASSERT_NE(feedback, nullptr);
     ASSERT_TRUE(feedback->highlightedTarget.has_value());
@@ -1073,12 +1063,12 @@ TEST(EditorWorkspaceSession, LocalSideResizePersistsAcrossOuterDock) {
                                       .geometryGeneration = 2},
                                      geometry.Unwrap())
                         .IsOk());
-        ASSERT_TRUE(session
-                        .MoveResize({.pointer = {.x = pointerX,
-                                                .y = splitRect.y + splitRect.height * 0.5F},
-                                     .acceptedRevision = 1,
-                                     .geometryGeneration = 2})
-                        .IsOk());
+        ASSERT_TRUE(
+            session
+                .MoveResize({.pointer = {.x = pointerX, .y = splitRect.y + splitRect.height * 0.5F},
+                             .acceptedRevision = 1,
+                             .geometryGeneration = 2})
+                .IsOk());
         ASSERT_TRUE(session.ReleaseResize({.acceptedRevision = 2}).IsOk());
 
         const auto& resizedAnchors = session.AcceptedState().anchors;
@@ -1431,8 +1421,7 @@ TEST(EditorWorkspaceSession, PaneSplitBorrowsFromOuterSideWhenViewportIsAtMinimu
     };
     auto registry = MakeProductSizedRegistry();
     auto state = BuildConcurrentRightWorkspace();
-    const auto source =
-        FindPaneGroupContaining(state.layout, ScenePaneKeys().output);
+    const auto source = FindPaneGroupContaining(state.layout, ScenePaneKeys().output);
     ASSERT_TRUE(source.has_value());
     const auto geometry = SolveGeometry(state, registry, kWorkspace);
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
@@ -1441,8 +1430,7 @@ TEST(EditorWorkspaceSession, PaneSplitBorrowsFromOuterSideWhenViewportIsAtMinimu
     ASSERT_TRUE(geometry.Unwrap().scopes.rightSide.has_value());
     ASSERT_GT(geometry.Unwrap().scopes.rightSide->width, 280.0F);
 
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session = std::move(EditorWorkspaceSession::Create(std::move(state), registry)).Unwrap();
     ASSERT_TRUE(session
                     .PressPaneTab({.pane = ScenePaneKeys().output,
                                    .sourcePaneGroup = *source,
@@ -1493,14 +1481,13 @@ TEST(EditorWorkspaceSession, OuterLeftPaneSplitBorrowsWorkspaceCapacitySymmetric
         state.anchors.mainWorkAreaRoot = state.anchors.viewportLeaf;
         const auto sourceGroup = AddNode(
             state.layout.nodes,
-            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser,
-                                              ScenePaneKeys().console, ScenePaneKeys().output},
+            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser, ScenePaneKeys().console,
+                                              ScenePaneKeys().output},
                                      .activePane = ScenePaneKeys().output});
         state.anchors.leftSideRoot = sourceGroup;
         state.anchors.rightSideRoot = AddNode(
-            state.layout.nodes,
-            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
-                                     .activePane = ScenePaneKeys().inspector});
+            state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
+                                                         .activePane = ScenePaneKeys().inspector});
         state.anchors.leftSideRememberedWidth = 520.0F;
         state.anchors.rightSideRememberedWidth = 500.0F;
         state.anchors.bottomStrip.rememberedHeight = 220.0F;
@@ -1518,12 +1505,12 @@ TEST(EditorWorkspaceSession, OuterLeftPaneSplitBorrowsWorkspaceCapacitySymmetric
                                        .dragThreshold = 1.0F,
                                        .baseRevision = 0})
                         .IsOk());
-        ASSERT_TRUE(session
-                        .MovePaneTab({.pointer = PaneTargetPoint(geometry.Unwrap(), sourceGroup,
-                                                                 placement),
-                                      .acceptedRevision = 0},
-                                     &geometry.Unwrap())
-                        .IsOk());
+        ASSERT_TRUE(
+            session
+                .MovePaneTab({.pointer = PaneTargetPoint(geometry.Unwrap(), sourceGroup, placement),
+                              .acceptedRevision = 0},
+                             &geometry.Unwrap())
+                .IsOk());
         const auto* feedback = session.Feedback().PaneTabGesture();
         ASSERT_NE(feedback, nullptr);
         ASSERT_TRUE(feedback->highlightedTarget.has_value());
@@ -1534,8 +1521,8 @@ TEST(EditorWorkspaceSession, OuterLeftPaneSplitBorrowsWorkspaceCapacitySymmetric
         ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
         const auto output =
             FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().output);
-        const auto remaining = FindPaneGroupContaining(session.AcceptedState().layout,
-                                                       ScenePaneKeys().assetBrowser);
+        const auto remaining =
+            FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().assetBrowser);
         ASSERT_TRUE(output.has_value());
         ASSERT_TRUE(remaining.has_value());
         EXPECT_NEAR(NodeRect(committed.Unwrap(), *output).width,
@@ -1545,6 +1532,141 @@ TEST(EditorWorkspaceSession, OuterLeftPaneSplitBorrowsWorkspaceCapacitySymmetric
                         *session.AcceptedState().anchors.leftSideRoot, *output)
                         .Unwrap());
     }
+}
+
+TEST(EditorWorkspaceSession, OuterSidePaneSplitsAreSymmetricForTabAndGroupDrags) {
+    constexpr EditorWorkspaceLogicalRect kWorkspace{
+        .x = 0.0F,
+        .y = 0.0F,
+        .width = 1696.0F,
+        .height = 900.0F,
+    };
+    for (const auto side : {SceneDockEdge::Left, SceneDockEdge::Right}) {
+        for (const auto placement : {SceneDockPlacement::Left, SceneDockPlacement::Right}) {
+            for (const bool moveGroup : {false, true}) {
+                SCOPED_TRACE(static_cast<int>(side));
+                SCOPED_TRACE(static_cast<int>(placement));
+                SCOPED_TRACE(moveGroup);
+                auto registry = MakeProductSizedRegistry();
+                EditorWorkspaceAcceptedState state;
+                state.anchors.viewportLeaf =
+                    AddNode(state.layout.nodes, EditorWorkspaceViewportLeaf{});
+                state.anchors.mainWorkAreaRoot = state.anchors.viewportLeaf;
+                const auto targetGroup =
+                    AddNode(state.layout.nodes,
+                            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser},
+                                                     .activePane = ScenePaneKeys().assetBrowser});
+                const auto oppositeGroup =
+                    AddNode(state.layout.nodes,
+                            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
+                                                     .activePane = ScenePaneKeys().inspector});
+                if (side == SceneDockEdge::Left) {
+                    state.anchors.leftSideRoot = targetGroup;
+                    state.anchors.rightSideRoot = oppositeGroup;
+                } else {
+                    state.anchors.leftSideRoot = oppositeGroup;
+                    state.anchors.rightSideRoot = targetGroup;
+                }
+                const auto sourceGroup =
+                    AddNode(state.layout.nodes,
+                            EditorWorkspacePaneGroup{
+                                .tabs = {ScenePaneKeys().console, ScenePaneKeys().output},
+                                .activePane = ScenePaneKeys().output});
+                state.anchors.bottomStrip.root = sourceGroup;
+                state.anchors.leftSideRememberedWidth = 500.0F;
+                state.anchors.rightSideRememberedWidth = 500.0F;
+                state.anchors.bottomStrip.rememberedHeight = 220.0F;
+                const auto geometry = SolveGeometry(state, registry, kWorkspace);
+                ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+                auto session =
+                    std::move(EditorWorkspaceSession::Create(std::move(state), registry)).Unwrap();
+                const auto targetPoint = PaneTargetPoint(geometry.Unwrap(), targetGroup, placement);
+
+                if (moveGroup) {
+                    ASSERT_TRUE(session
+                                    .PressPaneGroupDrag({.sourcePaneGroup = sourceGroup,
+                                                         .pointer = {},
+                                                         .dragThreshold = 1.0F,
+                                                         .baseRevision = 0})
+                                    .IsOk());
+                    ASSERT_TRUE(
+                        session
+                            .MovePaneGroupDrag({.pointer = targetPoint, .acceptedRevision = 0},
+                                               &geometry.Unwrap())
+                            .IsOk());
+                    const auto* feedback = session.Feedback().PaneGroupDragGesture();
+                    ASSERT_NE(feedback, nullptr);
+                    ASSERT_TRUE(feedback->highlightedTarget.has_value());
+                    ASSERT_TRUE(feedback->preview.has_value());
+                    ASSERT_TRUE(session.ReleasePaneGroupDrag({.baseRevision = 0}).IsOk());
+                } else {
+                    ASSERT_TRUE(session
+                                    .PressPaneTab({.pane = ScenePaneKeys().output,
+                                                   .sourcePaneGroup = sourceGroup,
+                                                   .pointer = {},
+                                                   .dragThreshold = 1.0F,
+                                                   .baseRevision = 0})
+                                    .IsOk());
+                    ASSERT_TRUE(session
+                                    .MovePaneTab({.pointer = targetPoint, .acceptedRevision = 0},
+                                                 &geometry.Unwrap())
+                                    .IsOk());
+                    const auto* feedback = session.Feedback().PaneTabGesture();
+                    ASSERT_NE(feedback, nullptr);
+                    ASSERT_TRUE(feedback->highlightedTarget.has_value());
+                    ASSERT_TRUE(feedback->preview.has_value());
+                    ASSERT_TRUE(
+                        session.ReleasePaneTab({.baseRevision = 0}, &geometry.Unwrap()).IsOk());
+                }
+
+                const auto committed = SolveGeometry(session.AcceptedState(), registry, kWorkspace);
+                ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+                const auto incoming =
+                    FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().output);
+                const auto retained = FindPaneGroupContaining(session.AcceptedState().layout,
+                                                              ScenePaneKeys().assetBrowser);
+                ASSERT_TRUE(incoming.has_value());
+                ASSERT_TRUE(retained.has_value());
+                EXPECT_NEAR(NodeRect(committed.Unwrap(), *incoming).width,
+                            NodeRect(committed.Unwrap(), *retained).width, 0.01F);
+                const auto sideRoot = side == SceneDockEdge::Left
+                                          ? session.AcceptedState().anchors.leftSideRoot
+                                          : session.AcceptedState().anchors.rightSideRoot;
+                ASSERT_TRUE(sideRoot.has_value());
+                EXPECT_TRUE(EditorWorkspaceSubtreeContainsNode(session.AcceptedState().layout,
+                                                               *sideRoot, *incoming)
+                                .Unwrap());
+            }
+        }
+    }
+}
+
+TEST(EditorWorkspaceSession, DockCandidateFaultCancelsGestureInsteadOfDisablingTarget) {
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    ASSERT_TRUE(state.anchors.bottomStrip.root.has_value());
+    const auto sourceGroup = *state.anchors.bottomStrip.root;
+    const auto geometry = SolveGeometry(state, registry);
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+    auto invalidGeometry = geometry.Unwrap();
+    invalidGeometry.scopes.workspace.width = std::numeric_limits<float>::quiet_NaN();
+    auto session = std::move(EditorWorkspaceSession::Create(std::move(state), registry)).Unwrap();
+
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = ScenePaneKeys().output,
+                                   .sourcePaneGroup = sourceGroup,
+                                   .pointer = {},
+                                   .dragThreshold = 1.0F,
+                                   .baseRevision = 0})
+                    .IsOk());
+    const auto moved = session.MovePaneTab(
+        {.pointer = LocalTargetPoint(geometry.Unwrap(), SceneDockPlacement::Left),
+         .acceptedRevision = 0},
+        &invalidGeometry);
+
+    EXPECT_TRUE(moved.IsErr());
+    EXPECT_EQ(session.Feedback().PaneTabGesture(), nullptr);
+    EXPECT_EQ(session.Revision(), 0U);
 }
 
 TEST(EditorWorkspaceSession, PaneSplitDisablesBothDirectionsWhenWorkspaceMinimumsCannotFit) {
@@ -1562,14 +1684,13 @@ TEST(EditorWorkspaceSession, PaneSplitDisablesBothDirectionsWhenWorkspaceMinimum
         state.anchors.mainWorkAreaRoot = state.anchors.viewportLeaf;
         const auto sourceGroup = AddNode(
             state.layout.nodes,
-            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser,
-                                              ScenePaneKeys().console, ScenePaneKeys().output},
+            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser, ScenePaneKeys().console,
+                                              ScenePaneKeys().output},
                                      .activePane = ScenePaneKeys().output});
         state.anchors.leftSideRoot = sourceGroup;
         state.anchors.rightSideRoot = AddNode(
-            state.layout.nodes,
-            EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
-                                     .activePane = ScenePaneKeys().inspector});
+            state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
+                                                         .activePane = ScenePaneKeys().inspector});
         state.anchors.leftSideRememberedWidth = 360.0F;
         state.anchors.rightSideRememberedWidth = 360.0F;
         state.anchors.bottomStrip.rememberedHeight = 220.0F;
@@ -1585,12 +1706,12 @@ TEST(EditorWorkspaceSession, PaneSplitDisablesBothDirectionsWhenWorkspaceMinimum
                                        .dragThreshold = 1.0F,
                                        .baseRevision = 0})
                         .IsOk());
-        ASSERT_TRUE(session
-                        .MovePaneTab({.pointer = PaneTargetPoint(geometry.Unwrap(), sourceGroup,
-                                                                 placement),
-                                      .acceptedRevision = 0},
-                                     &geometry.Unwrap())
-                        .IsOk());
+        ASSERT_TRUE(
+            session
+                .MovePaneTab({.pointer = PaneTargetPoint(geometry.Unwrap(), sourceGroup, placement),
+                              .acceptedRevision = 0},
+                             &geometry.Unwrap())
+                .IsOk());
         const auto* feedback = session.Feedback().PaneTabGesture();
         ASSERT_NE(feedback, nullptr);
         const auto target = std::ranges::find_if(feedback->dockTargets, [&](const auto& item) {
@@ -1620,8 +1741,7 @@ TEST(EditorWorkspaceSession, RepeatedLocalSideResizeUsesStableGeometry) {
     auto geometry = SolveGeometry(state, registry, kWorkspace);
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
     const auto pointer = Center(SplitterRect(geometry.Unwrap(), localSplit));
-    auto session =
-        std::move(EditorWorkspaceSession::Create(std::move(state), registry)).Unwrap();
+    auto session = std::move(EditorWorkspaceSession::Create(std::move(state), registry)).Unwrap();
 
     ASSERT_TRUE(session
                     .PressResize({.target = EditorTreeSplitterTarget{.splitNode = localSplit},
@@ -1630,20 +1750,16 @@ TEST(EditorWorkspaceSession, RepeatedLocalSideResizeUsesStableGeometry) {
                                   .geometryGeneration = 1},
                                  geometry.Unwrap())
                     .IsOk());
-    ASSERT_TRUE(session
-                    .MoveResize({.pointer = pointer,
-                                 .acceptedRevision = 0,
-                                 .geometryGeneration = 1})
-                    .IsOk());
+    ASSERT_TRUE(
+        session.MoveResize({.pointer = pointer, .acceptedRevision = 0, .geometryGeneration = 1})
+            .IsOk());
     geometry = SolveGeometry(session.AcceptedState(), registry, kWorkspace);
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
     const auto afterFirst = SplitterRect(geometry.Unwrap(), localSplit);
 
-    ASSERT_TRUE(session
-                    .MoveResize({.pointer = pointer,
-                                 .acceptedRevision = 1,
-                                 .geometryGeneration = 2})
-                    .IsOk());
+    ASSERT_TRUE(
+        session.MoveResize({.pointer = pointer, .acceptedRevision = 1, .geometryGeneration = 2})
+            .IsOk());
     geometry = SolveGeometry(session.AcceptedState(), registry, kWorkspace);
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
     const auto afterSecond = SplitterRect(geometry.Unwrap(), localSplit);
@@ -1803,13 +1919,11 @@ TEST(EditorWorkspaceSession, ShellSideResizePersistsOnlyTheSelectedProductExtent
         const auto splitterKind = edge == SceneDockEdge::Left
                                       ? EditorWorkspaceShellSplitter::LeftSide
                                       : EditorWorkspaceShellSplitter::RightSide;
-        const auto shell =
-            std::ranges::find(geometry.Unwrap().shellSplitters, splitterKind,
-                              &EditorWorkspaceShellSplitterGeometry::splitter);
+        const auto shell = std::ranges::find(geometry.Unwrap().shellSplitters, splitterKind,
+                                             &EditorWorkspaceShellSplitterGeometry::splitter);
         ASSERT_NE(shell, geometry.Unwrap().shellSplitters.end());
-        const auto& sideRect = edge == SceneDockEdge::Left
-                                   ? *geometry.Unwrap().scopes.leftSide
-                                   : *geometry.Unwrap().scopes.rightSide;
+        const auto& sideRect = edge == SceneDockEdge::Left ? *geometry.Unwrap().scopes.leftSide
+                                                           : *geometry.Unwrap().scopes.rightSide;
         const auto pressPointer = Center(shell->rect);
         const float widthDelta = 400.0F - sideRect.width;
         const float pointerX =
@@ -1850,15 +1964,16 @@ TEST(EditorWorkspaceSession, ShellResizeRejectsUnknownIdentityWithoutMutation) {
     ASSERT_TRUE(sessionResult.IsOk());
     auto session = std::move(sessionResult).Unwrap();
 
-    EXPECT_TRUE(session
-                    .PressResize(
-                        {.target = EditorShellSplitterTarget{
-                             .splitter = static_cast<EditorWorkspaceShellSplitter>(255)},
-                         .pointer = {.x = 800.0F, .y = 450.0F},
-                         .baseRevision = 0,
-                         .geometryGeneration = 1},
-                        geometry.Unwrap())
-                    .IsErr());
+    EXPECT_TRUE(
+        session
+            .PressResize({.target =
+                              EditorShellSplitterTarget{
+                                  .splitter = static_cast<EditorWorkspaceShellSplitter>(255)},
+                          .pointer = {.x = 800.0F, .y = 450.0F},
+                          .baseRevision = 0,
+                          .geometryGeneration = 1},
+                         geometry.Unwrap())
+            .IsErr());
     EXPECT_EQ(session.Revision(), 0U);
     EXPECT_FALSE(session.PersistenceDirty());
 }
