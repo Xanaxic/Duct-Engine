@@ -132,9 +132,10 @@ Checkbox 投影产品 owner 持有的布尔状态；需要表达聚合状态时�
 
 ## Workspace 产品 Splitter
 
-Workspace splitter 分为外层 Shell splitter 与二叉产品树 splitter。两者共享同一套视觉和指针
-反馈，但修改不同的产品状态：Panels / Utilities 外层 splitter 调整 Shell remembered extent；二叉
-产品树 splitter 调整对应 `BinarySplit` 的比例。两者都不依赖 DGUI native dock tree。
+Workspace splitter 按产品边界而不是绘制层级分类。Side splitter 包括外层 Side shell，以及 Viewport
+到 Main root 水平祖先链上的 Local Side 边界；两者调整同方向 remembered width，Local Side 同时更新
+承载它的 `BinarySplit` ratio。Bottom shell 调整 remembered height，其余 Pane tree splitter 只调整自身
+ratio。所有类型共享同一套视觉和指针反馈，也都不依赖 DGUI native dock tree。
 
 ### 视觉合同
 
@@ -152,8 +153,9 @@ Workspace splitter 分为外层 Shell splitter 与二叉产品树 splitter。两
 - hover 只改变临时 presentation 和 cursor，不提交产品状态；
 - pointer press 捕获对应 splitter，drag 期间即使 pointer 离开命中区域也保持 active 橙色反馈和
   resize cursor；
-- pointer release 结束 capture；外层 splitter 通过当前 finalized Workspace Shell 状态提交 remembered
-  extent，二叉产品树 splitter 只返回 typed resize intent 并由 `EditorWorkspaceSession` 原子提交比例；
+- pointer release 结束 capture；Side splitter 由 `EditorWorkspaceSession` 根据 finalized Accepted
+  topology 提交 remembered width，Local Side 同时提交 ratio；Bottom shell 提交 remembered height，
+  其余二叉产品树 splitter 只提交 ratio；
 - Panels 外层 splitter 的用户拖动宽度实时停在 `120` logical px，按住时即停止，不在 release 后回弹；
   二叉产品树 splitter 不使用该固定 floor，其拖动范围由 Geometry 根据两个子树的当前 size contract、
   splitter 厚度和可用矩形求解。窗口被动缩放可以临时把产品区域压到用户拖动下限以下且不得报错；
@@ -218,7 +220,7 @@ Ghost、Dock Target、Preview、Session 事务和持久化同一路径接入；�
   `6` logical px 统一阈值内放手不改布局；
 - 超过阈值后移动整个 PaneGroup，保留内部 Tab、active Tab 和顺序；Ghost 用同一套 Pane Tab 皮横排
   只显示图标，当前激活项保持 selected；不得叠层、不得只画一张、也不得复制带标题的整条 Tab 条；
-- 丢到兼容组的中心或 Tab 条时插入整段源 Tab；丢到方向 Target 时整组 Split。自己这条 Tab 条上放手、
+- 丢到同类别组的中心或 Tab 条时插入整段源 Tab；丢到方向 Target 时整组 Split。自己这条 Tab 条上放手、
   空白处放手或 Escape 都取消；本阶段不产生浮动窗口。
 
 ## Bottom Strip Span Grip
@@ -249,16 +251,24 @@ PaneGroup。无论 Bottom Strip 内部是一个 Tab Group、左右 Split 还是�
 - pointer 按下立即建立 Session-owned Span Gesture 并显示 active 反馈；原地持续按住 `250 ms`，或在此之前
   移动超过 `6` logical px，都会立即显示四个固定 Target。长按不要求任何移动方向；该计时只属于 Span
   Gesture 的显式激活，不复用普通 Pane 的范围走廊、Scope 稳定计时或 Pane Tab payload；
-- Target 固定在 Grip 上方并按右边缘对齐，不追随 pointer。顺序固定为 `[V]`、`[L + V]`、
-  `[V + R]`、`[L + V + R]`；图形中的底边覆盖条必须直接表达各自范围；
-- 当前范围保留为中性 no-op Target。Policy 或 Geometry 无法兑现的候选直接缺席，其余候选仍占自己的
-  固定槽位，不重排；
+- Target 固定在 Grip 上方，不追随 pointer。四个 Target 的组中心固定，不因 enabled/disabled 或当前
+  容器缺席而偏移；顺序固定为 `[V]`、`[L + V]`、`[V + R]`、`[L + V + R]`；图形中的底边
+  覆盖条必须直接表达各自范围；
+- 四个状态 Target 的 visible rect 固定为 `32 x 32` logical px，hit rect 固定为同中心
+  `40 x 40` logical px。该可见尺寸与 Viewport Outer Target 一致；不得随 Local Target 缩成
+  `24 x 24`；
+- 四个语义槽位始终保留，即使当前 Tool Station 或右侧 Panel 缺席、两个结果暂时具有相同矩形也不
+  去重。当前范围是中性 no-op；Policy 或 Geometry 无法兑现的候选显示 disabled，不高亮、不产生
+  Preview、不提交；所有槽位都不重排；
 - 只有命中 Target 才显示精确 Candidate Preview；Preview 必须等于 release 后提交的完整 Bottom Strip
   最终矩形，并保留底栏内部 Tab、active Tab、Split 树和比例；
 - 空白处放手、Escape 或 revision 变化都取消。release 不做邻近猜测；
-- Pane Tab、Tab Group Drag 和普通 Dock Gesture 不提供独立的 Bottom Strip 宽度选择；但 Viewport 左右
-  局部 Dock 必须在同一个 PreparedProposal 内把现有 span 扩到新 Pane 所在一侧，保证该 Pane 始终止于
-  Bottom Strip 上方。宽度选择仍只属于 Span Grip。
+- Pane Target 与 Viewport Local Target 不修改 Bottom Strip coverage。Viewport Outer Left / Right 是
+  例外：为了兑现新 Side 延伸到 Workspace 底部的明确 Preview，同一 Candidate 分别清除左/右 coverage；
+  Bottom Strip root 缺席时也更新休眠 coverage；
+- Span Gesture 只提交 `bottomStrip.coverage` 并重新求解固定 Workspace Geometry；它不修改 Main/Side/Bottom
+  roots、Tool Station 固定位置或任何内部 Tab/Split。若用户在 Outer Dock 后再次选择 coverage，最后
+  一次明确操作决定最终覆盖关系，Side 的容器身份不变。
 
 ## Bottom Strip 收起入口与恢复条
 
@@ -298,46 +308,74 @@ PaneGroup。无论 Bottom Strip 内部是一个 Tab Group、左右 Split 还是�
 ## Dock Target、范围反馈与 Dock Preview
 
 Dock Target 和 Dock Preview 使用 Editor Graphite 的克制工业风格。Target 外壳使用暗色抬升表面、
-`1` logical px 边框、`5` logical px 圆角和轻微阴影；内部使用内缩 `7` logical px 的轮廓矩形与
-`5` logical px 方向条表达 Tab、Left、Right、Top、Bottom。普通状态使用 Graphite 中性色；高亮状态
-只使用主题 `Accent`（Duct Orange）及其透明度变体，内部图形使用主文字色。不得引入第二种暖橙、
-ImGui 蓝色或局部硬编码品牌色。Dock Preview 使用同一 `Accent` 的低透明度填充和 `1` logical px
-实线边框，并严格覆盖 Session 发布的最终 Preview 矩形。
+`1` logical px 边框、`5` logical px 圆角和轻微阴影；内部轮廓矩形与方向块分别适配 `24 x 24`
+的 Pane/Local 外壳和 `32 x 32` 的 Outer 外壳。普通状态使用 Graphite 中性色；高亮状态只使用主题
+`Accent`（Duct Orange）及其透明度变体，内部图形使用主文字色。不得引入第二种暖橙、ImGui 蓝色
+或局部硬编码品牌色。Dock Preview 使用同一 `Accent` 的低透明度填充和 `1` logical px 实线边框，
+并严格覆盖 Session 发布的最终 Preview 矩形。
 
 ### 交互几何合同
 
-- 普通 Pane Tab 和 Pane Group 拖动只按指针当前命中的直接宿主选择目标：同类别普通 Pane 叶子，或
-  Viewport。它们不通过边缘走廊切换到 main work area / Workspace，也没有延迟激活或边界滞回；
-- 指针落在跨类别 Pane、Tool Station、普通工作区空白或窗口边缘时，不显示普通 Dock Target，不把该区域
-  当成透明层继续寻找外层目标；
-- Dock Target 可见矩形固定为 `32 x 32` logical px，实际 hit rect 固定为同中心的
-  `40 x 40` logical px；`4` logical px 是相邻 hit rect 的最小空隙，局部十字槽位中心距固定为
-  `44` logical px，可见矩形间距为 `12` logical px；可见矩形和 hit rect 必须独立计算；
-- 普通 Pane 叶子使用以叶子中心为原点的中心、左、右、上、下固定十字槽位；Viewport 复用同一槽位
-  坐标但中心与顶部缺席。被 Policy 拒绝的槽位缺席时，其余槽位不重排、不重新居中；
+- 普通 Pane Tab 和 Pane Group Drag 只按指针当前命中的直接宿主选择目标：同类别普通 Pane 叶子，或
+  由字面 `viewportLeaf` 求出的 `viewportDockHostRect`。局部 Pane、状态栏和 Bottom Strip 不算
+  Viewport；没有延迟激活、边界滞回或透明穿透；
+- 指针落在跨类别 Pane、Tool Station、Bottom Strip 外壳空白、普通工作区空白、状态栏或窗口边缘时，
+  不显示普通 Dock Target，不把该区域当成透明层继续寻找其他宿主；
+- Pane Target 与 Viewport Local Target 的可见矩形固定为 `24 x 24` logical px；Viewport Outer
+  Target 的可见矩形固定为 `32 x 32` logical px；三者实际 hit rect 均固定为同中心的
+  `40 x 40` logical px。`4` logical px 是相邻 hit rect 的最小空隙；visible rect 和 hit rect 必须
+  独立计算；
+- 普通 Pane 叶子使用以叶子中心为原点的中心、左、右、上、下固定十字槽位。被 Policy 拒绝的槽位
+  以 disabled 状态保留时，其余槽位不重排；
+- Viewport 使用 Local L/R/B 与 Outer L/R/B 六个固定槽位。Local 中心距为 `44` logical px，Outer
+  中心距为 `88` logical px：Left / Right 沿横轴排列，Bottom 沿纵轴排列。槽位先确定 hit center，
+  再按 Local `24 x 24`、Outer `32 x 32` 绘制；尺寸差异不得改变 center。整个模板以
+  `viewportDockHostRect` 居中，不能按 `mainWorkAreaRoot`、状态栏或 Bottom Strip 矩形居中；
+- Local 使用 `3` logical px 方向条和普通内框；Outer 使用 `7` logical px 方向条和加粗内框。两组
+  共享同一颜色与高亮语言，但必须能直接区分；
+- Policy 或完整 Candidate 判定不可用的槽位保留在原位并绘制 disabled；不能删掉两个槽位后把剩余
+  目标偏到一侧，也不能因可用性变化重排；
 - 直接宿主变化时立即清除旧 target highlight 和 Preview；只有命中合法的可见 Dock Target 才能产生
   高亮和最终 Preview；
-- 同一时刻最多一个宿主、一组目标、一个高亮目标和一个最终 Preview。Policy 或 Geometry 判定不可用的目标
-  直接缺席；Geometry 不缩小、夹紧或重排目标，目标集合无法完整容纳或 hit rect 重叠时整组安全
-  缺席，不显示不可提交的诱饵目标；
+- 同一时刻最多一个宿主、一组目标、一个高亮目标和一个最终 Preview。Geometry 不缩小、夹紧或重排
+  目标；六个 Viewport hit rect 无法完整容纳或发生重叠时整组安全缺席；
 - 所有坐标和尺寸以逻辑像素定义，并随 Editor UI Scale 换算。
 
 ### 产品语义
 
-- 局部普通 Pane 可以按类别和 capability 显示中心 Tab 合并及合法方向；Viewport 只有左、右；仅当当前
-  没有 Bottom Strip 且拖动对象为 Utility 时，Viewport 额外显示下方目标，用于重建默认 Bottom Strip；
-- 普通拖动不显示 main work area / Workspace 外层目标。`SceneDockMainWorkAreaTarget`、
-  `SceneDockWorkspaceTarget` 和 `mainWorkAreaRoot` 只保留给 Show、Reset、Recovery、默认布局等内部命令；
-- 局部方向 Split 的 PreparedProposal 固定把命中叶子对半切开。叶子偏窄时，Proposal 可以沿连续同轴
-  祖先链统一重分配比例；完整 Candidate 若不能保住相关区域的 usable minimum，该方向 Target 缺席；
+- 普通 Pane 按类别和 capability 显示中心 Tab 合并及合法方向；Pane 内操作继承目标 Pane 的容器身份；
+- Viewport Local L/R/B 永远 Split 字面 `viewportLeaf` 并留在 `mainWorkAreaRoot`。Local Bottom 与
+  Bottom Strip 是否存在无关；已有 Viewport-owned 直接下方分支时 Local Bottom disabled；
+- Viewport Outer L/R/B 分别修改 `leftSideRoot`、`rightSideRoot`、`bottomStrip.root`。Outer Target
+  指向源 Pane 当前所属容器时 disabled；容器内部排布使用 Pane Target；
+- Outer Left / Right 接收具备 Split capability 的 Panel 或 Utility；Outer Bottom 只接收 Utility；
+- Outer Left / Right 必须让对应 Side 延伸到 Workspace 底部，因此同一 Prepared Proposal 分别清除
+  Bottom Strip 的左/右 coverage，并在 Preview 中同时显示 coverage 的最终结果；
+- Local Left / Outer Left 共享左侧 remembered width，Local Right / Outer Right 共享右侧 remembered
+  width。同方向 Preview 的 Side Column 宽度一致，Outer 只增加 Workspace 底部纵向范围；Candidate
+  Column 的 usable minimum 更大时，直接 Dock 与 Tab/Group 合并都在同一 Candidate 中提升对应
+  remembered width；remembered width 是首选值，临时空间收紧只能改变本次实际宽度，不能写小记忆值；
+- Side Target 使用完整 Candidate 做方向无关的容量判断：现有 Side 与 Main 内相邻分支可压到当前
+  size tier minimum，Tool Station 与 Bottom Strip 不参与横向借空间；当前 ratio 或首选宽度暂时放不下
+  不能提前禁用 Target；
+- Bottom Strip root 缺席时，Outer Bottom 创建 root 但复用现有 coverage、collapsed 和
+  rememberedHeight；
+- 现有 Pane 叶子的中心合并、方向 Split 和 splitter resize 保留其容器 root membership。只有明确选择
+  另一 scope target，或命中另一个容器中的 Pane leaf，才改变容器身份；
+- Pane Target 的局部方向 Split 保留现有等分合同；Local Bottom 保留既有以 50/50 为起点、受 minimum
+  夹紧的行为。
+  Viewport Local Left / Right 不使用半屏规则，而以对应 Side remembered width 为首选；首选宽度放不下
+  时使用 Column minimum 与首选值之间的最大可行宽度。只有 Column minimum 超过 Side 最大宽度，或
+  完整 Workspace 的活动 minimum 仍放不下时 Target disabled；
 - target highlight 与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
   没有 PreparedProposal 就取消，不能从邻近宿主猜测或补投；
 - 宿主判定、目标集合与 PreparedProposal 属于 `EditorWorkspaceSession` 的 Interaction 状态；Geometry
   只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份交互真值。
 
-本条的交互合同与 Target / Preview 视觉由用户于 2026-08-24 明确批准；未在本条裁定的候选范围视觉
-仍保持未批准状态。Bottom Strip Span Grip 与四个宽度 Target 由用户于 2026-08-26 单独批准，遵守上节
-独立合同，不复用普通 Pane 的直接宿主判定。
+Bottom Strip Span Grip 保留 Main、LeftAndMain、MainAndRight、Full 四个固定语义槽位，每个 Target
+可见 `32 x 32`、命中 `40 x 40`。Span Gesture 与 Dock Gesture 不共享宿主或手势状态；但 Outer
+Left/Right 的 Prepared Proposal 必须按产品合同原子更新 coverage，不能把 Side 几何与 coverage 拆成
+两个先后提交。
 
 ## Editor Global Toolbar 临时 Settings 入口
 
@@ -371,7 +409,7 @@ effective-minimum 等比压缩规则，不单独发明 Work Tray fallback。
 
 Context Deck 展开/折叠分别固定为 `263` / `40` logical px，不提供 splitter 拉伸。Hierarchy 与
 Inspector 所在右侧 stack 以 `334` logical px 为默认 remembered width，以 `520` logical px 为最大宽度；
-用户 splitter drag 的 `120` logical px floor 属于 Workspace Shell interaction policy，不是 pane catalog
+用户 splitter drag 的 `120` logical px floor 属于 Workspace outer interaction policy，不是 pane catalog
 minimum。surface 不得另建局部 clamp 或维护第二份尺寸常量。
 
 字体和图标的物理像素吸附只消费当前 UI generation 的 `UiScaleEnvironment`；surface 不得再次从

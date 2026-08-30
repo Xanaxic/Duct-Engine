@@ -105,16 +105,11 @@ FloatingPane
     single Pane
     or Tab Group
     or recursive Split
-
-FloatingToolStation
-  one outer chrome
-  Tool Rail + Context Deck
-  no Tab
-  no Split
 ~~~
 
 PrimaryEditor 始终存在。当前不允许把 Scene Workspace 本身拖成辅助窗口，也不定义跨 Workspace Host。
-旧 EditorWindowHostKind::Workspace 或同等“整个 Workspace 浮动”概念不是目标产品合同。
+旧 EditorWindowHostKind::Workspace 或同等“整个 Workspace 浮动”概念不是目标产品合同。Tool Station
+永久属于 PrimaryEditor 最左侧，也不是 Floating Host kind。
 
 ## 身份与所有权
 
@@ -137,11 +132,9 @@ FloatingHostId 创建全新的 runtime mapping，而不改变用户布局。
 | Tab Group drag 入口 | 移动完整同类 Group，保留 Tab 顺序和 active Pane |
 | Floating leaf Pane Header | 从 Split 浮窗中移动该 Pane |
 | FloatingPane outer Window Chrome caption | 移动完整 Floating Host；Dock Drag 时 payload 是整个 Host，不抽出内部 Pane |
-| FloatingToolStation outer Window Chrome caption | 只移动 native window；重新 Dock 必须使用 Tool Station Grip |
-| Tool Station Grip | 移动完整 Tool Station |
 
 Viewport canvas、gizmo、Inspector body、Hierarchy row、scrollbar、splitter、toolbar 按钮和普通内容空白
-不是 native window drag handle。Chrome caption 与 Tool Station Grip 的语义不能混用。
+不是 native window drag handle。
 
 ## Host lifecycle
 
@@ -205,7 +198,7 @@ Adapter 在 hidden 状态完成首帧可呈现证明；owner 随后做 no-fail a
 收到 native close/X 时：
 
 1. backend 只上报 close intent，不立即销毁 Host；
-2. Session 按产品合同原子隐藏 hosted Pane 或 Tool Station；
+2. Session 按产品合同原子隐藏 hosted Pane；
 3. 保存 recovery relation 和 saved user geometry；
 4. accepted revision 提交后，Adapter 请求 retire；
 5. Application/backend 在安全点完成 event/presentation/GPU retirement；
@@ -214,7 +207,6 @@ Adapter 在 hidden 状态完成首帧可呈现证明；owner 随后做 no-fail a
 X 从不执行 Return、Dock、Move to Default 或 Reset：
 
 - FloatingPane X 隐藏该 Host 当前所有可见 Pane；
-- FloatingToolStation X 隐藏完整 Tool Station；
 - PrimaryEditor X 走正式 Application close workflow。
 
 多 Pane FloatingPane 被隐藏后，Window 菜单一次只恢复用户点选的一个 Pane。完全隐藏时只有 dormant
@@ -231,7 +223,6 @@ record 拥有 canonical graph；首次恢复原子消费该 record，visible Hos
 - 多 Tab FloatingPane：chrome 标题是 active Pane，内容顶部有 Tab Strip；
 - Split FloatingPane：每个单 Pane leaf 有 flat Pane Header，多 Pane leaf 有 Tab Strip；
 - 内部 Header/Tab 均无 X；
-- FloatingToolStation：chrome 标题是 Tool Station 名，内部无 Tab/Split。
 
 CustomEditorChrome 或 NativeDecorated 是平台 chrome policy，不是 layout state。Windows 当前 Primary
 使用 CustomEditorChrome；辅助窗口只有在 caption hit-test、resize、double-click maximize、system menu、

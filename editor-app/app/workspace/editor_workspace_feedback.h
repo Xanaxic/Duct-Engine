@@ -27,8 +27,8 @@ struct EditorPaneTabGestureFeedback {
 struct EditorBottomStripSpanGestureFeedback {
     EditorWorkspaceGestureState state = EditorWorkspaceGestureState::Pressed;
     EditorWorkspaceLogicalPoint pointer;
-    std::vector<EditorBottomStripSpanTargetGeometry> targets;
-    std::optional<EditorBottomStripSpan> highlightedSpan;
+    std::vector<EditorBottomStripCoverageTargetGeometry> targets;
+    std::optional<EditorBottomStripCoverage> highlightedCoverage;
     std::optional<EditorWorkspaceDockPreviewGeometry> preview;
 };
 
@@ -41,6 +41,10 @@ struct EditorPaneGroupDragGestureFeedback {
     std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
     std::optional<SceneDockTarget> highlightedTarget;
     std::optional<EditorWorkspaceDockPreviewGeometry> preview;
+};
+
+struct EditorWorkspaceResizeFeedback {
+    EditorWorkspaceResizeTarget target;
 };
 
 class EditorWorkspaceFeedbackView final {
@@ -77,9 +81,15 @@ class EditorWorkspaceFeedbackView final {
         return IsPaneGroupDragGestureActive() &&
                paneGroupDragGesture_->state == EditorWorkspaceGestureState::Dragging;
     }
+    [[nodiscard]] auto ResizeGesture() const noexcept -> const EditorWorkspaceResizeFeedback* {
+        return resizeGesture_;
+    }
+    [[nodiscard]] auto IsResizeGestureActive() const noexcept -> bool {
+        return resizeGesture_ != nullptr;
+    }
     [[nodiscard]] auto IsWorkspaceGestureActive() const noexcept -> bool {
         return paneTabGesture_ != nullptr || bottomStripSpanGesture_ != nullptr ||
-               paneGroupDragGesture_ != nullptr;
+               paneGroupDragGesture_ != nullptr || resizeGesture_ != nullptr;
     }
 
   private:
@@ -88,13 +98,15 @@ class EditorWorkspaceFeedbackView final {
     explicit EditorWorkspaceFeedbackView(
         const EditorPaneTabGestureFeedback* paneTabGesture,
         const EditorBottomStripSpanGestureFeedback* bottomStripSpanGesture,
-        const EditorPaneGroupDragGestureFeedback* paneGroupDragGesture) noexcept
+        const EditorPaneGroupDragGestureFeedback* paneGroupDragGesture,
+        const EditorWorkspaceResizeFeedback* resizeGesture) noexcept
         : paneTabGesture_(paneTabGesture), bottomStripSpanGesture_(bottomStripSpanGesture),
-          paneGroupDragGesture_(paneGroupDragGesture) {}
+          paneGroupDragGesture_(paneGroupDragGesture), resizeGesture_(resizeGesture) {}
 
     const EditorPaneTabGestureFeedback* paneTabGesture_ = nullptr;
     const EditorBottomStripSpanGestureFeedback* bottomStripSpanGesture_ = nullptr;
     const EditorPaneGroupDragGestureFeedback* paneGroupDragGesture_ = nullptr;
+    const EditorWorkspaceResizeFeedback* resizeGesture_ = nullptr;
 };
 
 } // namespace duct::editor

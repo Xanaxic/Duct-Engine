@@ -1,505 +1,212 @@
 #include "editor-app/app/workspace/editor_scene_workspace_policy.h"
-#include "editor-app/app/workspace/editor_workspace_layout_ops.h"
+
+#include "editor_workspace_test_fixture.h"
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <array>
-#include <cstddef>
-#include <memory>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <variant>
-#include <vector>
 
 namespace {
 
-using namespace duct;
 using namespace duct::editor;
+using namespace duct::editor::test;
 
-class StubPaneProvider final : public IEditorPaneProvider {
-  public:
-    [[nodiscard]] auto EvaluateAvailability(const EditorPaneAvailabilityContext&) const
-        -> Result<EditorSurfaceAvailability> override {
-        return Result<EditorSurfaceAvailability>::Ok(
-            {.state = EditorSurfaceAvailabilityState::Ready});
+TEST(EditorSceneWorkspacePolicy, AcceptsLocalEdgesForPanelAndUtilitySingleOrGroup) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const auto keys = ScenePaneKeys();
+    const std::array panelSingle{keys.hierarchy};
+    const std::array panelGroup{keys.hierarchy, keys.inspector};
+    const std::array utilitySingle{keys.assetBrowser};
+    const std::array utilityGroup{keys.assetBrowser, keys.console};
+
+    for (const auto edge : {SceneDockEdge::Left, SceneDockEdge::Right, SceneDockEdge::Bottom}) {
+        for (const auto moving : {std::span<const EditorPaneStableKey>{panelSingle},
+                                  std::span<const EditorPaneStableKey>{panelGroup},
+                                  std::span<const EditorPaneStableKey>{utilitySingle},
+                                  std::span<const EditorPaneStableKey>{utilityGroup}}) {
+            const auto evaluated = EvaluateSceneDockPolicy(
+                state.layout, state.anchors, registry,
+                {.movingPanes = moving,
+                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Local, .edge = edge}});
+            EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
+        }
     }
-
-    [[nodiscard]] auto Draw(const EditorPaneDrawContext&) const -> Result<void> override {
-        return Result<void>::Ok();
-    }
-};
-
-struct PolicyFixture {
-    FrozenEditorPaneRegistry paneRegistry;
-    EditorWorkspaceLayout layout;
-    SceneWorkspaceAnchors anchors;
-    EditorWorkspaceNodeId utilityGroup;
-    EditorWorkspaceNodeId hierarchyGroup;
-    EditorPaneStableKey assetBrowser;
-    EditorPaneStableKey console;
-    EditorPaneStableKey hierarchy;
-    EditorPaneStableKey inspector;
-    EditorPaneStableKey tabOnlyPanel;
-};
-
-enum class UtilityFixtureLocation {
-    Bottom,
-    Top,
-};
-
-struct DepthPolicyFixture {
-    FrozenEditorPaneRegistry paneRegistry;
-    EditorWorkspaceLayout layout;
-    SceneWorkspaceAnchors anchors;
-};
-
-enum class DepthTreeLocation {
-    Primary,
-    Floating,
-};
-
-auto RegisterPane(EditorPaneRegistry& registry, std::string_view stableKey,
-                  EditorPaneCategory category, EditorPaneCapabilities capabilities) -> void {
-    auto registered = registry.RegisterPane({
-        .stableKey = {.value = std::string(stableKey)},
-        .title = "Pane",
-        .icon = ui_theme::EditorIconRole::EditorPanel,
-        .category = category,
-        .capabilities = capabilities,
-        .sizeContract = {.ideal = {.width = 400.0F, .height = 300.0F},
-                         .usableMinimum = {.width = 240.0F, .height = 160.0F},
-                         .emergencyMinimum = {.width = 180.0F, .height = 120.0F}},
-        .provider = std::make_unique<StubPaneProvider>(),
-    });
-    ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
 }
 
-[[nodiscard]] auto
-MakePolicyFixture(UtilityFixtureLocation utilityLocation = UtilityFixtureLocation::Bottom)
-    -> PolicyFixture {
-    constexpr EditorPaneCapabilities kDockCapabilities =
-        EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab | EditorPaneCapabilities::Split;
-    const EditorPaneStableKey assetBrowser{.value = "test.scene.asset_browser"};
-    const EditorPaneStableKey console{.value = "test.scene.console"};
-    const EditorPaneStableKey hierarchy{.value = "test.scene.hierarchy"};
-    const EditorPaneStableKey inspector{.value = "test.scene.inspector"};
-    const EditorPaneStableKey tabOnlyPanel{.value = "test.scene.tab_only_panel"};
+TEST(EditorSceneWorkspacePolicy, BottomStripDoesNotCountAsLocalBottom) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const std::array moving{ScenePaneKeys().assetBrowser};
 
-    EditorPaneRegistry registry;
-    RegisterPane(registry, assetBrowser.value, EditorPaneCategory::Utility, kDockCapabilities);
-    RegisterPane(registry, console.value, EditorPaneCategory::Utility, kDockCapabilities);
-    RegisterPane(registry, hierarchy.value, EditorPaneCategory::Panel, kDockCapabilities);
-    RegisterPane(registry, inspector.value, EditorPaneCategory::Panel, kDockCapabilities);
-    RegisterPane(registry, tabOnlyPanel.value, EditorPaneCategory::Panel,
-                 EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab);
-    auto frozen = registry.Freeze();
-    EXPECT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
+    const auto evaluated =
+        EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
+                                {.movingPanes = moving,
+                                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Local,
+                                                               .edge = SceneDockEdge::Bottom}});
 
+    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
+}
+
+TEST(EditorSceneWorkspacePolicy, OuterEdgesEnforceContainerCategoryRules) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const std::array panel{ScenePaneKeys().hierarchy};
+    const std::array utility{ScenePaneKeys().assetBrowser};
+
+    for (const auto edge : {SceneDockEdge::Left, SceneDockEdge::Right}) {
+        EXPECT_TRUE(
+            EvaluateSceneDockPolicy(
+                state.layout, state.anchors, registry,
+                {.movingPanes = panel,
+                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer, .edge = edge}})
+                .IsOk());
+        EXPECT_TRUE(
+            EvaluateSceneDockPolicy(
+                state.layout, state.anchors, registry,
+                {.movingPanes = utility,
+                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer, .edge = edge}})
+                .IsOk());
+    }
+    EXPECT_TRUE(
+        EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
+                                {.movingPanes = utility,
+                                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer,
+                                                               .edge = SceneDockEdge::Bottom}})
+            .IsOk());
+    EXPECT_TRUE(
+        EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
+                                {.movingPanes = panel,
+                                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Outer,
+                                                               .edge = SceneDockEdge::Bottom}})
+            .IsErr());
+}
+
+TEST(EditorSceneWorkspacePolicy, EdgeDockRequiresSplitCapability) {
+    auto registry = MakePaneRegistry({
+        {.key = "test.panel",
+         .category = EditorPaneCategory::Panel,
+         .capabilities = EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab},
+    });
     EditorWorkspaceNodeArena nodes;
-    auto viewport = nodes.AddNode(EditorWorkspaceViewportLeaf{});
-    auto utilityGroup = nodes.AddNode(EditorWorkspacePaneGroup{
-        .tabs = {assetBrowser, console},
-        .activePane = assetBrowser,
-    });
-    auto mainWorkArea = nodes.AddNode(EditorWorkspaceBinarySplit{
-        .axis = EditorWorkspaceSplitAxis::TopBottom,
-        .first = utilityLocation == UtilityFixtureLocation::Bottom ? viewport.Unwrap()
-                                                                   : utilityGroup.Unwrap(),
-        .second = utilityLocation == UtilityFixtureLocation::Bottom ? utilityGroup.Unwrap()
-                                                                    : viewport.Unwrap(),
-        .ratio = 0.7F,
-    });
-    auto hierarchyGroup = nodes.AddNode(EditorWorkspacePaneGroup{
-        .tabs = {hierarchy},
-        .activePane = hierarchy,
-    });
-    auto inspectorGroup = nodes.AddNode(EditorWorkspacePaneGroup{
-        .tabs = {inspector},
-        .activePane = inspector,
-    });
-    auto panelColumn = nodes.AddNode(EditorWorkspaceBinarySplit{
-        .axis = EditorWorkspaceSplitAxis::TopBottom,
-        .first = hierarchyGroup.Unwrap(),
-        .second = inspectorGroup.Unwrap(),
-        .ratio = 0.4F,
-    });
-    auto root = nodes.AddNode(EditorWorkspaceBinarySplit{
-        .axis = EditorWorkspaceSplitAxis::LeftRight,
-        .first = mainWorkArea.Unwrap(),
-        .second = panelColumn.Unwrap(),
-        .ratio = 0.75F,
-    });
-
-    PolicyFixture fixture{
-        .paneRegistry = std::move(frozen).Unwrap(),
-        .layout = {.primaryRoot = root.Unwrap(), .nodes = std::move(nodes)},
-        .anchors = {.viewportLeaf = viewport.Unwrap(),
-                    .mainWorkAreaRoot = viewport.Unwrap(),
-                    .bottomStrip = SceneWorkspaceBottomStrip{.root = utilityGroup.Unwrap()}},
-        .utilityGroup = utilityGroup.Unwrap(),
-        .hierarchyGroup = hierarchyGroup.Unwrap(),
-        .assetBrowser = assetBrowser,
-        .console = console,
-        .hierarchy = hierarchy,
-        .inspector = inspector,
-        .tabOnlyPanel = tabOnlyPanel,
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const EditorWorkspaceLayout layout{.nodes = std::move(nodes)};
+    const SceneWorkspaceAnchors anchors{
+        .viewportLeaf = viewport,
+        .mainWorkAreaRoot = viewport,
+        .leftSideRememberedWidth = 320.0F,
+        .rightSideRememberedWidth = 320.0F,
+        .bottomStrip = SceneWorkspaceBottomStrip{.rememberedHeight = 280.0F},
     };
-    auto structure = ValidateEditorWorkspaceLayout(fixture.layout, fixture.paneRegistry);
-    EXPECT_TRUE(structure.IsOk()) << structure.GetError().Message();
-    return fixture;
+    const std::array moving{PaneKey("test.panel")};
+
+    EXPECT_TRUE(
+        EvaluateSceneDockPolicy(layout, anchors, registry,
+                                {.movingPanes = moving,
+                                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Local,
+                                                               .edge = SceneDockEdge::Left}})
+            .IsErr());
 }
 
-[[nodiscard]] auto
-MakeDepthPolicyFixture(std::size_t splitDepth,
-                       DepthTreeLocation treeLocation = DepthTreeLocation::Primary)
-    -> DepthPolicyFixture {
-    constexpr EditorPaneCapabilities kDockCapabilities =
-        EditorPaneCapabilities::Close | EditorPaneCapabilities::Tab | EditorPaneCapabilities::Split;
-    const std::size_t paneCount =
-        treeLocation == DepthTreeLocation::Primary ? splitDepth : splitDepth + 1U;
-    EditorPaneRegistry registry;
-    std::vector<EditorPaneStableKey> paneKeys;
-    paneKeys.reserve(paneCount);
-    for (std::size_t index = 0; index < paneCount; ++index) {
-        paneKeys.push_back({.value = "test.scene.depth_" + std::to_string(index)});
-        RegisterPane(registry, paneKeys.back().value, EditorPaneCategory::Utility,
-                     kDockCapabilities);
-    }
-    auto frozen = registry.Freeze();
-    EXPECT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
-
+TEST(EditorSceneWorkspacePolicy, RejectsSecondLocalBottomAfterSideSplit) {
+    auto registry = MakeScenePaneRegistry();
     EditorWorkspaceNodeArena nodes;
-    auto viewport = nodes.AddNode(EditorWorkspaceViewportLeaf{});
-    EXPECT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
-    EditorWorkspaceNodeId treeRoot = viewport.Unwrap();
-    std::span<const EditorPaneStableKey> remainingPanes = paneKeys;
-    if (treeLocation == DepthTreeLocation::Floating) {
-        auto firstGroup = nodes.AddNode(EditorWorkspacePaneGroup{
-            .tabs = {paneKeys.front()},
-            .activePane = paneKeys.front(),
-        });
-        EXPECT_TRUE(firstGroup.IsOk()) << firstGroup.GetError().Message();
-        treeRoot = firstGroup.Unwrap();
-        remainingPanes = remainingPanes.subspan(1U);
-    }
-    for (const auto& paneKey : remainingPanes) {
-        auto paneGroup = nodes.AddNode(EditorWorkspacePaneGroup{
-            .tabs = {paneKey},
-            .activePane = paneKey,
-        });
-        EXPECT_TRUE(paneGroup.IsOk()) << paneGroup.GetError().Message();
-        auto split = nodes.AddNode(EditorWorkspaceBinarySplit{
-            .axis = EditorWorkspaceSplitAxis::LeftRight,
-            .first = treeRoot,
-            .second = paneGroup.Unwrap(),
-            .ratio = 0.5F,
-        });
-        EXPECT_TRUE(split.IsOk()) << split.GetError().Message();
-        treeRoot = split.Unwrap();
-    }
-
-    EditorWorkspaceLayout layout{.primaryRoot = treeRoot, .nodes = std::move(nodes)};
-    EditorWorkspaceNodeId mainWorkAreaRoot = treeRoot;
-    if (treeLocation == DepthTreeLocation::Floating) {
-        layout.primaryRoot = viewport.Unwrap();
-        layout.floatingRoots = {{
-            .root = treeRoot,
-            .logicalRect = {.x = 100.0F, .y = 100.0F, .width = 640.0F, .height = 480.0F},
-        }};
-        mainWorkAreaRoot = viewport.Unwrap();
-    }
-    DepthPolicyFixture fixture{
-        .paneRegistry = std::move(frozen).Unwrap(),
-        .layout = std::move(layout),
-        .anchors = {.viewportLeaf = viewport.Unwrap(), .mainWorkAreaRoot = mainWorkAreaRoot},
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto sideUtility =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().console},
+                                                .activePane = ScenePaneKeys().console});
+    const auto viewportRow =
+        AddNode(nodes, EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                  .first = sideUtility,
+                                                  .second = viewport,
+                                                  .ratio = 0.3F});
+    const auto ownedBottom =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().output},
+                                                .activePane = ScenePaneKeys().output});
+    const auto mainRoot =
+        AddNode(nodes, EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                  .first = viewportRow,
+                                                  .second = ownedBottom,
+                                                  .ratio = 0.7F});
+    const auto bottomRoot =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().assetBrowser},
+                                                .activePane = ScenePaneKeys().assetBrowser});
+    const auto hierarchy =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().hierarchy},
+                                                .activePane = ScenePaneKeys().hierarchy});
+    const auto inspector =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().inspector},
+                                                .activePane = ScenePaneKeys().inspector});
+    const auto rightRoot =
+        AddNode(nodes, EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::TopBottom,
+                                                  .first = hierarchy,
+                                                  .second = inspector,
+                                                  .ratio = 0.5F});
+    const EditorWorkspaceLayout layout{.nodes = std::move(nodes)};
+    const SceneWorkspaceAnchors anchors{
+        .viewportLeaf = viewport,
+        .mainWorkAreaRoot = mainRoot,
+        .rightSideRoot = rightRoot,
+        .leftSideRememberedWidth = 320.0F,
+        .rightSideRememberedWidth = 320.0F,
+        .bottomStrip = SceneWorkspaceBottomStrip{.root = bottomRoot, .rememberedHeight = 280.0F},
     };
-    auto structure = ValidateEditorWorkspaceLayout(fixture.layout, fixture.paneRegistry);
-    EXPECT_TRUE(structure.IsOk()) << structure.GetError().Message();
-    return fixture;
+    const std::array moving{ScenePaneKeys().assetBrowser};
+
+    const auto evaluated =
+        EvaluateSceneDockPolicy(layout, anchors, registry,
+                                {.movingPanes = moving,
+                                 .target = SceneDockEdgeTarget{.scope = SceneDockScope::Local,
+                                                               .edge = SceneDockEdge::Bottom}});
+
+    EXPECT_TRUE(evaluated.IsErr());
 }
 
-TEST(EditorSceneWorkspacePolicy, AllowsUtilityTabMergeIntoUtilityPaneGroup) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.console};
+TEST(EditorSceneWorkspacePolicy, PaneTargetsRequireMatchingCategory) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const auto* right = FindSplit(state.layout, *state.anchors.rightSideRoot);
+    ASSERT_NE(right, nullptr);
+    const std::array panel{ScenePaneKeys().hierarchy};
+    const std::array utility{ScenePaneKeys().assetBrowser};
+    const SceneDockPaneTarget target{.paneGroup = right->first,
+                                     .placement = SceneDockPlacement::Right};
 
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockPaneLeafTarget{.paneGroup = fixture.utilityGroup,
-                                           .placement = SceneDockPlacement::Tab}});
-
-    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
-}
-
-TEST(EditorSceneWorkspacePolicy, AllowsUtilityAtWorkspaceBottom) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.console};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Bottom}});
-
-    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
-}
-
-TEST(EditorSceneWorkspacePolicy, AllowsPanelAtWorkspaceLeft) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.hierarchy};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Left}});
-
-    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
-}
-
-TEST(EditorSceneWorkspacePolicy, AllowsUtilityAtViewportBottom) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.assetBrowser};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockViewportTarget{.placement = SceneDockPlacement::Bottom}});
-
-    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
-}
-
-TEST(EditorSceneWorkspacePolicy, AllowsPanelSplitWithinPanelPaneGroup) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.inspector};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockPaneLeafTarget{.paneGroup = fixture.hierarchyGroup,
-                                           .placement = SceneDockPlacement::Top}});
-
-    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsViewportAnchorThatDoesNotReferenceViewport) {
-    auto fixture = MakePolicyFixture();
-    fixture.anchors.viewportLeaf = fixture.utilityGroup;
-    const std::array movingPanes{fixture.hierarchy};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Left}});
-
-    ASSERT_TRUE(evaluated.IsErr());
-    EXPECT_EQ(evaluated.GetError().Code(), ErrorCode::InvalidData);
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsPanelSubtreeAsBottomStrip) {
-    auto fixture = MakePolicyFixture();
-    fixture.anchors.bottomStrip = SceneWorkspaceBottomStrip{.root = fixture.hierarchyGroup};
-
-    auto validated =
-        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
-
-    ASSERT_TRUE(validated.IsErr());
-    EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsBottomStripAboveItsVerticalSibling) {
-    auto fixture = MakePolicyFixture(UtilityFixtureLocation::Top);
-
-    auto validated =
-        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
-
-    ASSERT_TRUE(validated.IsErr());
-    EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsViewportSpanAttachedAtWorkspaceRoot) {
-    auto fixture = MakePolicyFixture();
-    ASSERT_TRUE(RelocateEditorWorkspaceBottomStrip(
-                    fixture.layout, fixture.anchors.bottomStrip->root,
-                    fixture.layout.primaryRoot)
+    EXPECT_TRUE(EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
+                                        {.movingPanes = panel, .target = target})
                     .IsOk());
-
-    auto validated =
-        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
-
-    ASSERT_TRUE(validated.IsErr());
-    EXPECT_EQ(validated.GetError().Message(),
-              "Viewport-width Bottom Strip attachment does not match its horizontal span");
+    EXPECT_TRUE(EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
+                                        {.movingPanes = utility, .target = target})
+                    .IsErr());
 }
 
-TEST(EditorSceneWorkspacePolicy, RejectsTreeBeyondSplitDepthLimit) {
-    auto fixture = MakeDepthPolicyFixture(9U);
+TEST(EditorSceneWorkspacePolicy, BottomStripRejectsPanelTrees) {
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    const auto right = *state.anchors.rightSideRoot;
+    state.anchors.rightSideRoot = state.anchors.bottomStrip.root;
+    state.anchors.bottomStrip.root = right;
 
-    auto validated =
-        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
+    const auto validated = ValidateSceneWorkspacePolicy(state.layout, state.anchors, registry);
 
-    ASSERT_TRUE(validated.IsErr());
-    EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_TRUE(validated.IsErr());
 }
 
-TEST(EditorSceneWorkspacePolicy, AcceptsTreeAtSplitDepthLimit) {
-    auto fixture = MakeDepthPolicyFixture(8U);
+TEST(EditorSceneWorkspacePolicy, RejectsUnknownEdgeIdentity) {
+    auto registry = MakeScenePaneRegistry();
+    const auto state = BuildDefaultWorkspace(registry);
+    const std::array moving{ScenePaneKeys().assetBrowser};
+    const std::array targets{
+        SceneDockEdgeTarget{.scope = static_cast<SceneDockScope>(255), .edge = SceneDockEdge::Left},
+        SceneDockEdgeTarget{.scope = SceneDockScope::Local,
+                            .edge = static_cast<SceneDockEdge>(255)},
+    };
 
-    auto validated =
-        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
-
-    EXPECT_TRUE(validated.IsOk()) << validated.GetError().Message();
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsFloatingTreeBeyondSplitDepthLimit) {
-    auto fixture = MakeDepthPolicyFixture(9U, DepthTreeLocation::Floating);
-
-    auto validated =
-        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
-
-    ASSERT_TRUE(validated.IsErr());
-    EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsCrossCategoryPaneLeafTarget) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.hierarchy};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockPaneLeafTarget{.paneGroup = fixture.utilityGroup,
-                                           .placement = SceneDockPlacement::Tab}});
-
-    EXPECT_TRUE(evaluated.IsErr());
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsOuterTopPlacement) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.assetBrowser};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockMainWorkAreaTarget{.placement = SceneDockPlacement::Top}});
-
-    EXPECT_TRUE(evaluated.IsErr());
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsPanelAtWorkspaceBottom) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.hierarchy};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Bottom}});
-
-    EXPECT_TRUE(evaluated.IsErr());
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsPaneMissingSplitCapability) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.tabOnlyPanel};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockWorkspaceTarget{.placement = SceneDockPlacement::Left}});
-
-    EXPECT_TRUE(evaluated.IsErr());
-}
-
-TEST(EditorSceneWorkspacePolicy, AllowsPanelAtMainWorkAreaRight) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.inspector};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockMainWorkAreaTarget{.placement = SceneDockPlacement::Right}});
-
-    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
-}
-
-TEST(EditorSceneWorkspacePolicy, AllowsSameCategoryPaneLeafSplit) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.console};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockPaneLeafTarget{.paneGroup = fixture.utilityGroup,
-                                           .placement = SceneDockPlacement::Right}});
-
-    EXPECT_TRUE(evaluated.IsOk()) << evaluated.GetError().Message();
-}
-
-TEST(EditorSceneWorkspacePolicy, RejectsCrossCategoryPaneLeafSplit) {
-    auto fixture = MakePolicyFixture();
-    const std::array movingPanes{fixture.hierarchy};
-
-    auto evaluated = EvaluateSceneDockPolicy(
-        fixture.layout, fixture.anchors, fixture.paneRegistry,
-        {.movingPanes = movingPanes,
-         .target = SceneDockPaneLeafTarget{.paneGroup = fixture.utilityGroup,
-                                           .placement = SceneDockPlacement::Left}});
-
-    EXPECT_TRUE(evaluated.IsErr());
-}
-
-TEST(EditorSceneWorkspacePolicy, AcceptsViewportWidthStripWhenMainWorkAreaIsNestedInTheStripCell) {
-    auto fixture = MakePolicyFixture();
-    EditorWorkspaceNodeArena nodes;
-    auto viewport = nodes.AddNode(EditorWorkspaceViewportLeaf{});
-    ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
-    const auto viewportId = viewport.Unwrap();
-    auto utilityGroup = nodes.AddNode(EditorWorkspacePaneGroup{
-        .tabs = {fixture.assetBrowser, fixture.console},
-        .activePane = fixture.assetBrowser,
-    });
-    ASSERT_TRUE(utilityGroup.IsOk()) << utilityGroup.GetError().Message();
-    const auto utilityId = utilityGroup.Unwrap();
-    auto hierarchyGroup = nodes.AddNode(EditorWorkspacePaneGroup{
-        .tabs = {fixture.hierarchy},
-        .activePane = fixture.hierarchy,
-    });
-    ASSERT_TRUE(hierarchyGroup.IsOk()) << hierarchyGroup.GetError().Message();
-    auto inspectorGroup = nodes.AddNode(EditorWorkspacePaneGroup{
-        .tabs = {fixture.inspector},
-        .activePane = fixture.inspector,
-    });
-    ASSERT_TRUE(inspectorGroup.IsOk()) << inspectorGroup.GetError().Message();
-    auto wrap = nodes.AddNode(EditorWorkspaceBinarySplit{
-        .axis = EditorWorkspaceSplitAxis::LeftRight,
-        .first = hierarchyGroup.Unwrap(),
-        .second = viewportId,
-        .ratio = 0.5F,
-    });
-    ASSERT_TRUE(wrap.IsOk()) << wrap.GetError().Message();
-    auto mainWorkArea = nodes.AddNode(EditorWorkspaceBinarySplit{
-        .axis = EditorWorkspaceSplitAxis::TopBottom,
-        .first = wrap.Unwrap(),
-        .second = utilityId,
-        .ratio = 0.7F,
-    });
-    ASSERT_TRUE(mainWorkArea.IsOk()) << mainWorkArea.GetError().Message();
-    auto root = nodes.AddNode(EditorWorkspaceBinarySplit{
-        .axis = EditorWorkspaceSplitAxis::LeftRight,
-        .first = mainWorkArea.Unwrap(),
-        .second = inspectorGroup.Unwrap(),
-        .ratio = 0.75F,
-    });
-    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
-
-    fixture.layout = {.primaryRoot = root.Unwrap(), .nodes = std::move(nodes)};
-    fixture.anchors = {.viewportLeaf = viewportId,
-                       .mainWorkAreaRoot = viewportId,
-                       .bottomStrip = SceneWorkspaceBottomStrip{.root = utilityId}};
-
-    auto validated =
-        ValidateSceneWorkspacePolicy(fixture.layout, fixture.anchors, fixture.paneRegistry);
-    ASSERT_TRUE(validated.IsOk()) << validated.GetError().Message();
+    for (const auto target : targets) {
+        EXPECT_TRUE(EvaluateSceneDockPolicy(state.layout, state.anchors, registry,
+                                            {.movingPanes = moving, .target = target})
+                        .IsErr());
+    }
 }
 
 } // namespace

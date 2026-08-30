@@ -28,25 +28,7 @@ class EditorWorkspaceRecoveryGroupId final {
     std::uint32_t value_ = 0;
 };
 
-enum class EditorWorkspaceToolStationSide : std::uint8_t {
-    Left,
-    Right,
-};
-
-struct EditorWorkspaceDockedToolStationPlacement {
-    EditorWorkspaceToolStationSide side = EditorWorkspaceToolStationSide::Left;
-};
-
-struct EditorWorkspaceFloatingToolStationPlacement {
-    EditorWorkspaceLogicalRect logicalRect;
-};
-
-using EditorWorkspaceToolStationPlacement =
-    std::variant<EditorWorkspaceDockedToolStationPlacement,
-                 EditorWorkspaceFloatingToolStationPlacement>;
-
 struct EditorWorkspaceToolStationState {
-    EditorWorkspaceToolStationPlacement placement;
     bool visible = true;
     bool contextDeckExpanded = false;
 };
@@ -61,11 +43,30 @@ struct EditorWorkspaceSplitRecoveryCandidate {
     EditorWorkspaceSplitAxis axis = EditorWorkspaceSplitAxis::LeftRight;
     EditorWorkspaceSplitPlacement placement = EditorWorkspaceSplitPlacement::After;
     float firstChildRatio = 0.5F;
-    bool restoresBottomStrip = false;
+};
+
+enum class EditorWorkspaceContainer : std::uint8_t {
+    MainWorkArea,
+    LeftSide,
+    RightSide,
+    BottomStrip,
+};
+
+[[nodiscard]] constexpr auto IsWorkspaceContainer(EditorWorkspaceContainer container) noexcept
+    -> bool {
+    return container == EditorWorkspaceContainer::MainWorkArea ||
+           container == EditorWorkspaceContainer::LeftSide ||
+           container == EditorWorkspaceContainer::RightSide ||
+           container == EditorWorkspaceContainer::BottomStrip;
+}
+
+struct EditorWorkspaceContainerRecoveryCandidate {
+    EditorWorkspaceContainer container = EditorWorkspaceContainer::MainWorkArea;
 };
 
 using EditorWorkspaceRecoveryCandidate =
-    std::variant<EditorWorkspaceTabRecoveryCandidate, EditorWorkspaceSplitRecoveryCandidate>;
+    std::variant<EditorWorkspaceTabRecoveryCandidate, EditorWorkspaceSplitRecoveryCandidate,
+                 EditorWorkspaceContainerRecoveryCandidate>;
 
 struct EditorWorkspaceDockedPaneRecovery {
     std::vector<EditorWorkspaceRecoveryCandidate> candidates;

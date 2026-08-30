@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -18,11 +19,6 @@ namespace {
 
 template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) -> Result<Value> {
     return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
-[[nodiscard]] constexpr auto SplitAxisIsValid(EditorWorkspaceSplitAxis axis) noexcept -> bool {
-    return axis == EditorWorkspaceSplitAxis::LeftRight ||
-           axis == EditorWorkspaceSplitAxis::TopBottom;
 }
 
 [[nodiscard]] auto SplitRatioIsValid(float ratio) noexcept -> bool {
@@ -46,6 +42,7 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
     }
 
     std::unordered_set<std::string> groupPaneKeys;
+    std::optional<EditorPaneCategory> groupCategory;
     bool activePaneFound = false;
     for (const auto& stableKey : group.tabs) {
         if (!groupPaneKeys.insert(stableKey.value).second) {
@@ -55,9 +52,16 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
             return InvalidLayout<void>(
                 "Workspace layout contains a pane stable key more than once");
         }
-        if (paneRegistry.Find(stableKey).IsErr()) {
+        auto descriptor = paneRegistry.Find(stableKey);
+        if (descriptor.IsErr()) {
             return InvalidLayout<void>(
                 "Workspace layout references a pane stable key that is not registered");
+        }
+        const auto category = descriptor.Unwrap().get().category;
+        if (!groupCategory.has_value()) {
+            groupCategory = category;
+        } else if (*groupCategory != category) {
+            return InvalidLayout<void>("Workspace pane group cannot mix Panel and Utility panes");
         }
         activePaneFound = activePaneFound || stableKey == group.activePane;
     }
@@ -113,9 +117,14 @@ auto EditorWorkspaceNodeArena::AddNode(EditorWorkspaceNodeContent content)
 }
 
 auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
+                                   std::span<const EditorWorkspaceNodeId> productRoots,
                                    const FrozenEditorPaneRegistry& paneRegistry) -> Result<void> {
     const auto nodes = layout.nodes.Nodes();
     const auto nodeCount = nodes.size();
+
+    if (productRoots.empty()) {
+        return InvalidLayout<void>("Workspace layout requires a main work area root");
+    }
 
     std::vector<bool> rootNodes(nodeCount, false);
     const auto markRoot = [&](EditorWorkspaceNodeId root) -> Result<void> {
@@ -131,9 +140,11 @@ auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
         return Result<void>::Ok();
     };
 
-    auto primaryRoot = markRoot(layout.primaryRoot);
-    if (primaryRoot.IsErr()) {
-        return primaryRoot;
+    for (const auto root : productRoots) {
+        auto marked = markRoot(root);
+        if (marked.IsErr()) {
+            return marked;
+        }
     }
     for (const auto& floatingRoot : layout.floatingRoots) {
         if (!std::isfinite(floatingRoot.logicalRect.x) ||
@@ -164,7 +175,7 @@ auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
         if (split == nullptr) {
             continue;
         }
-        if (!SplitAxisIsValid(split->axis)) {
+        if (!IsSplitAxis(split->axis)) {
             return InvalidLayout<void>("Workspace binary split axis is invalid");
         }
         if (!SplitRatioIsValid(split->ratio)) {
@@ -197,12 +208,23 @@ auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
     }
 
     std::vector<bool> reachedNodes(nodeCount, false);
-    auto primaryViewportCount = CountViewportsFromRoot(layout.primaryRoot, nodes, reachedNodes);
-    if (primaryViewportCount.IsErr()) {
-        return Result<void>::Err(std::move(primaryViewportCount).TakeError());
+    auto mainViewportCount = CountViewportsFromRoot(productRoots.front(), nodes, reachedNodes);
+    if (mainViewportCount.IsErr()) {
+        return Result<void>::Err(std::move(mainViewportCount).TakeError());
     }
-    if (primaryViewportCount.Unwrap() != 1U) {
-        return InvalidLayout<void>("Workspace primary tree must contain exactly one viewport leaf");
+    if (mainViewportCount.Unwrap() != 1U) {
+        return InvalidLayout<void>(
+            "Workspace main work area tree must contain exactly one viewport leaf");
+    }
+    for (const auto root : productRoots.subspan(1U)) {
+        auto viewportCount = CountViewportsFromRoot(root, nodes, reachedNodes);
+        if (viewportCount.IsErr()) {
+            return Result<void>::Err(std::move(viewportCount).TakeError());
+        }
+        if (viewportCount.Unwrap() != 0U) {
+            return InvalidLayout<void>(
+                "Workspace non-main product tree cannot contain a viewport leaf");
+        }
     }
     for (const auto& floatingRoot : layout.floatingRoots) {
         auto floatingViewportCount = CountViewportsFromRoot(floatingRoot.root, nodes, reachedNodes);

@@ -28,7 +28,7 @@ namespace duct::editor {
 namespace {
 
 constexpr std::string_view kSchema = "duct.editor.workspace.layout";
-constexpr std::uint32_t kSchemaVersion = 3U;
+constexpr std::uint32_t kSchemaVersion = 4U;
 constexpr std::size_t kMaximumJsonDepth = 128U;
 constexpr std::size_t kMaximumJsonValues = 65'536U;
 constexpr std::uintmax_t kMaximumFileBytes = 16U * 1024U * 1024U;
@@ -66,6 +66,69 @@ struct JsonValue {
 
 [[nodiscard]] auto JsonObjectValue(JsonObject value) -> JsonValue {
     return {.data = std::move(value)};
+}
+
+[[nodiscard]] auto BottomCoverageName(EditorBottomStripCoverage coverage)
+    -> Result<std::string_view> {
+    switch (coverage) {
+    case EditorBottomStripCoverage::Main:
+        return Result<std::string_view>::Ok("main");
+    case EditorBottomStripCoverage::LeftAndMain:
+        return Result<std::string_view>::Ok("left_and_main");
+    case EditorBottomStripCoverage::MainAndRight:
+        return Result<std::string_view>::Ok("main_and_right");
+    case EditorBottomStripCoverage::Full:
+        return Result<std::string_view>::Ok("full");
+    }
+    return CodecError<std::string_view>("Editor Workspace Bottom Strip coverage is unsupported");
+}
+
+[[nodiscard]] auto ParseBottomCoverage(std::string_view name) -> Result<EditorBottomStripCoverage> {
+    if (name == "main") {
+        return Result<EditorBottomStripCoverage>::Ok(EditorBottomStripCoverage::Main);
+    }
+    if (name == "left_and_main") {
+        return Result<EditorBottomStripCoverage>::Ok(EditorBottomStripCoverage::LeftAndMain);
+    }
+    if (name == "main_and_right") {
+        return Result<EditorBottomStripCoverage>::Ok(EditorBottomStripCoverage::MainAndRight);
+    }
+    if (name == "full") {
+        return Result<EditorBottomStripCoverage>::Ok(EditorBottomStripCoverage::Full);
+    }
+    return CodecError<EditorBottomStripCoverage>(
+        "Editor Workspace Bottom Strip coverage is unsupported");
+}
+
+[[nodiscard]] auto ContainerName(EditorWorkspaceContainer container) -> Result<std::string_view> {
+    switch (container) {
+    case EditorWorkspaceContainer::MainWorkArea:
+        return Result<std::string_view>::Ok("main_work_area");
+    case EditorWorkspaceContainer::LeftSide:
+        return Result<std::string_view>::Ok("left_side");
+    case EditorWorkspaceContainer::RightSide:
+        return Result<std::string_view>::Ok("right_side");
+    case EditorWorkspaceContainer::BottomStrip:
+        return Result<std::string_view>::Ok("bottom_strip");
+    }
+    return CodecError<std::string_view>("Editor Workspace recovery container is unsupported");
+}
+
+[[nodiscard]] auto ParseContainer(std::string_view name) -> Result<EditorWorkspaceContainer> {
+    if (name == "main_work_area") {
+        return Result<EditorWorkspaceContainer>::Ok(EditorWorkspaceContainer::MainWorkArea);
+    }
+    if (name == "left_side") {
+        return Result<EditorWorkspaceContainer>::Ok(EditorWorkspaceContainer::LeftSide);
+    }
+    if (name == "right_side") {
+        return Result<EditorWorkspaceContainer>::Ok(EditorWorkspaceContainer::RightSide);
+    }
+    if (name == "bottom_strip") {
+        return Result<EditorWorkspaceContainer>::Ok(EditorWorkspaceContainer::BottomStrip);
+    }
+    return CodecError<EditorWorkspaceContainer>(
+        "Editor Workspace recovery container is unsupported");
 }
 
 void AppendUtf8(std::string& output, std::uint32_t codePoint) {
@@ -741,22 +804,7 @@ struct DecodedGraph {
 }
 
 [[nodiscard]] auto EncodeToolStation(const EditorWorkspaceToolStationState& station) -> JsonValue {
-    JsonValue placement;
-    if (const auto* docked =
-            std::get_if<EditorWorkspaceDockedToolStationPlacement>(&station.placement)) {
-        placement = JsonObjectValue({
-            {"kind", JsonString("docked")},
-            {"side",
-             JsonString(docked->side == EditorWorkspaceToolStationSide::Left ? "left" : "right")},
-        });
-    } else {
-        const auto& floating =
-            std::get<EditorWorkspaceFloatingToolStationPlacement>(station.placement);
-        placement = JsonObjectValue(
-            {{"kind", JsonString("floating")}, {"logicalRect", RectJson(floating.logicalRect)}});
-    }
     return JsonObjectValue({
-        {"placement", std::move(placement)},
         {"visible", JsonBool(station.visible)},
         {"contextDeckExpanded", JsonBool(station.contextDeckExpanded)},
     });
@@ -766,49 +814,22 @@ struct DecodedGraph {
     -> Result<EditorWorkspaceToolStationState> {
     DUCT_TRY_ASSIGN(auto objectRef, Object(value, "toolStation"));
     const auto& object = objectRef.get();
-    DUCT_TRY(RequireFields(object, {"placement", "visible", "contextDeckExpanded"}));
-    DUCT_TRY_ASSIGN(auto placementField, Field(object, "placement"));
-    DUCT_TRY_ASSIGN(auto placementObjectRef, Object(placementField.get(), "placement"));
-    const auto& placementObject = placementObjectRef.get();
-    DUCT_TRY_ASSIGN(auto kindField, Field(placementObject, "kind"));
-    DUCT_TRY_ASSIGN(auto kind, String(kindField.get(), "kind"));
-    EditorWorkspaceToolStationPlacement placement;
-    if (kind == "docked") {
-        DUCT_TRY(RequireFields(placementObject, {"kind", "side"}));
-        DUCT_TRY_ASSIGN(auto sideField, Field(placementObject, "side"));
-        DUCT_TRY_ASSIGN(auto side, String(sideField.get(), "side"));
-        if (side != "left" && side != "right") {
-            return CodecError<EditorWorkspaceToolStationState>(
-                "Editor Workspace Tool Station side is unsupported");
-        }
-        placement = EditorWorkspaceDockedToolStationPlacement{
-            .side = side == "left" ? EditorWorkspaceToolStationSide::Left
-                                   : EditorWorkspaceToolStationSide::Right};
-    } else if (kind == "floating") {
-        DUCT_TRY(RequireFields(placementObject, {"kind", "logicalRect"}));
-        DUCT_TRY_ASSIGN(auto rectField, Field(placementObject, "logicalRect"));
-        DUCT_TRY_ASSIGN(auto rect, DecodeRect(rectField.get()));
-        placement = EditorWorkspaceFloatingToolStationPlacement{.logicalRect = rect};
-    } else {
-        return CodecError<EditorWorkspaceToolStationState>(
-            "Editor Workspace Tool Station placement is unsupported");
-    }
+    DUCT_TRY(RequireFields(object, {"visible", "contextDeckExpanded"}));
     DUCT_TRY_ASSIGN(auto visibleField, Field(object, "visible"));
     DUCT_TRY_ASSIGN(auto expandedField, Field(object, "contextDeckExpanded"));
     DUCT_TRY_ASSIGN(auto visible, Boolean(visibleField.get(), "visible"));
     DUCT_TRY_ASSIGN(auto expanded, Boolean(expandedField.get(), "contextDeckExpanded"));
     return Result<EditorWorkspaceToolStationState>::Ok(
-        {.placement = std::move(placement), .visible = visible, .contextDeckExpanded = expanded});
+        {.visible = visible, .contextDeckExpanded = expanded});
 }
 
 [[nodiscard]] auto EncodeAcceptedState(const EditorWorkspaceAcceptedState& state)
     -> Result<JsonValue> {
-    std::vector<EditorWorkspaceNodeId> roots{state.layout.primaryRoot};
+    std::vector<EditorWorkspaceNodeId> roots = SceneWorkspaceProductRoots(state.anchors);
     for (const auto& floating : state.layout.floatingRoots) {
         roots.push_back(floating.root);
     }
     DUCT_TRY_ASSIGN(auto graph, EncodeGraph(state.layout.nodes, roots));
-    DUCT_TRY_ASSIGN(auto primaryRoot, LocalIndex(graph, state.layout.primaryRoot));
     JsonArray floatingRoots;
     for (const auto& floating : state.layout.floatingRoots) {
         DUCT_TRY_ASSIGN(auto root, LocalIndex(graph, floating.root));
@@ -819,23 +840,28 @@ struct DecodedGraph {
     }
     DUCT_TRY_ASSIGN(auto viewport, LocalIndex(graph, state.anchors.viewportLeaf));
     DUCT_TRY_ASSIGN(auto mainWorkArea, LocalIndex(graph, state.anchors.mainWorkAreaRoot));
-    JsonValue bottomStrip;
-    if (state.anchors.bottomStrip.has_value()) {
-        DUCT_TRY_ASSIGN(auto root, LocalIndex(graph, state.anchors.bottomStrip->root));
-        bottomStrip = JsonObjectValue({
-            {"root", JsonNumber(static_cast<double>(root))},
-            {"left", JsonString(state.anchors.bottomStrip->span.left ==
-                                        EditorBottomStripLeftBoundary::Workspace
-                                    ? "workspace"
-                                    : "viewport")},
-            {"right", JsonString(state.anchors.bottomStrip->span.right ==
-                                         EditorBottomStripRightBoundary::Viewport
-                                     ? "viewport"
-                                     : "workspace")},
-            {"collapsed", JsonBool(state.anchors.bottomStrip->collapsed)},
-            {"rememberedHeight", JsonNumber(state.anchors.bottomStrip->rememberedHeight)},
-        });
+    JsonValue leftSide;
+    if (state.anchors.leftSideRoot.has_value()) {
+        DUCT_TRY_ASSIGN(auto root, LocalIndex(graph, *state.anchors.leftSideRoot));
+        leftSide = JsonNumber(static_cast<double>(root));
     }
+    JsonValue rightSide;
+    if (state.anchors.rightSideRoot.has_value()) {
+        DUCT_TRY_ASSIGN(auto root, LocalIndex(graph, *state.anchors.rightSideRoot));
+        rightSide = JsonNumber(static_cast<double>(root));
+    }
+    JsonValue bottomRoot;
+    if (state.anchors.bottomStrip.root.has_value()) {
+        DUCT_TRY_ASSIGN(auto root, LocalIndex(graph, *state.anchors.bottomStrip.root));
+        bottomRoot = JsonNumber(static_cast<double>(root));
+    }
+    DUCT_TRY_ASSIGN(auto bottomCoverage, BottomCoverageName(state.anchors.bottomStrip.coverage));
+    auto bottomStrip = JsonObjectValue({
+        {"root", std::move(bottomRoot)},
+        {"coverage", JsonString(std::string(bottomCoverage))},
+        {"collapsed", JsonBool(state.anchors.bottomStrip.collapsed)},
+        {"rememberedHeight", JsonNumber(state.anchors.bottomStrip.rememberedHeight)},
+    });
 
     JsonArray hiddenPanes;
     for (const auto& hidden : state.hidden.panes) {
@@ -851,21 +877,28 @@ struct DecodedGraph {
                         {"paneGroup", JsonNumber(static_cast<double>(paneGroup))},
                         {"tabIndex", JsonNumber(static_cast<double>(tab->tabIndex))},
                     }));
-                } else {
-                    const auto& split = std::get<EditorWorkspaceSplitRecoveryCandidate>(candidate);
-                    DUCT_TRY_ASSIGN(auto target, LocalIndex(graph, split.targetNode));
+                } else if (const auto* split =
+                               std::get_if<EditorWorkspaceSplitRecoveryCandidate>(&candidate)) {
+                    DUCT_TRY_ASSIGN(auto target, LocalIndex(graph, split->targetNode));
                     candidates.push_back(JsonObjectValue({
                         {"kind", JsonString("split")},
                         {"targetNode", JsonNumber(static_cast<double>(target))},
-                        {"axis", JsonString(split.axis == EditorWorkspaceSplitAxis::LeftRight
+                        {"axis", JsonString(split->axis == EditorWorkspaceSplitAxis::LeftRight
                                                 ? "left_right"
                                                 : "top_bottom")},
                         {"placement",
-                         JsonString(split.placement == EditorWorkspaceSplitPlacement::Before
+                         JsonString(split->placement == EditorWorkspaceSplitPlacement::Before
                                         ? "before"
                                         : "after")},
-                        {"firstChildRatio", JsonNumber(split.firstChildRatio)},
-                        {"restoresBottomStrip", JsonBool(split.restoresBottomStrip)},
+                        {"firstChildRatio", JsonNumber(split->firstChildRatio)},
+                    }));
+                } else {
+                    const auto& container =
+                        std::get<EditorWorkspaceContainerRecoveryCandidate>(candidate);
+                    DUCT_TRY_ASSIGN(auto name, ContainerName(container.container));
+                    candidates.push_back(JsonObjectValue({
+                        {"kind", JsonString("container")},
+                        {"container", JsonString(std::string(name))},
                     }));
                 }
             }
@@ -915,14 +948,18 @@ struct DecodedGraph {
     return Result<JsonValue>::Ok(JsonObjectValue({
         {"layout", JsonObjectValue({
                        {"nodes", JsonArrayValue(std::move(graph.nodes))},
-                       {"primaryRoot", JsonNumber(static_cast<double>(primaryRoot))},
                        {"floatingRoots", JsonArrayValue(std::move(floatingRoots))},
                    })},
-        {"anchors", JsonObjectValue({
-                        {"viewportLeaf", JsonNumber(static_cast<double>(viewport))},
-                        {"mainWorkAreaRoot", JsonNumber(static_cast<double>(mainWorkArea))},
-                        {"bottomStrip", std::move(bottomStrip)},
-                    })},
+        {"anchors",
+         JsonObjectValue({
+             {"viewportLeaf", JsonNumber(static_cast<double>(viewport))},
+             {"mainWorkAreaRoot", JsonNumber(static_cast<double>(mainWorkArea))},
+             {"leftSideRoot", std::move(leftSide)},
+             {"rightSideRoot", std::move(rightSide)},
+             {"leftSideRememberedWidth", JsonNumber(state.anchors.leftSideRememberedWidth)},
+             {"rightSideRememberedWidth", JsonNumber(state.anchors.rightSideRememberedWidth)},
+             {"bottomStrip", std::move(bottomStrip)},
+         })},
         {"toolStation", EncodeToolStation(state.toolStation)},
         {"hidden", JsonObjectValue({
                        {"panes", JsonArrayValue(std::move(hiddenPanes))},
@@ -939,14 +976,12 @@ struct DecodedGraph {
     DUCT_TRY_ASSIGN(auto layoutField, Field(stateObject, "layout"));
     DUCT_TRY_ASSIGN(auto layoutObjectRef, Object(layoutField.get(), "layout"));
     const auto& layoutObject = layoutObjectRef.get();
-    DUCT_TRY(RequireFields(layoutObject, {"nodes", "primaryRoot", "floatingRoots"}));
+    DUCT_TRY(RequireFields(layoutObject, {"nodes", "floatingRoots"}));
     DUCT_TRY_ASSIGN(auto nodesField, Field(layoutObject, "nodes"));
     DUCT_TRY_ASSIGN(auto graph, DecodeGraph(nodesField.get()));
-    DUCT_TRY_ASSIGN(auto primaryField, Field(layoutObject, "primaryRoot"));
-    DUCT_TRY_ASSIGN(auto primaryRoot, GraphNode(graph, primaryField.get(), "primaryRoot"));
     DUCT_TRY_ASSIGN(auto floatingRootsField, Field(layoutObject, "floatingRoots"));
     DUCT_TRY_ASSIGN(auto floatingRootsRef, Array(floatingRootsField.get(), "floatingRoots"));
-    EditorWorkspaceLayout layout{.primaryRoot = primaryRoot, .nodes = std::move(graph.arena)};
+    EditorWorkspaceLayout layout{.nodes = std::move(graph.arena)};
     for (const auto& floatingValue : floatingRootsRef.get()) {
         DUCT_TRY_ASSIGN(auto objectRef, Object(floatingValue, "floatingRoot"));
         DUCT_TRY(RequireFields(objectRef.get(), {"root", "logicalRect"}));
@@ -960,57 +995,53 @@ struct DecodedGraph {
     DUCT_TRY_ASSIGN(auto anchorsField, Field(stateObject, "anchors"));
     DUCT_TRY_ASSIGN(auto anchorsObjectRef, Object(anchorsField.get(), "anchors"));
     const auto& anchorsObject = anchorsObjectRef.get();
-    DUCT_TRY(RequireFields(anchorsObject, {"viewportLeaf", "mainWorkAreaRoot", "bottomStrip"}));
+    DUCT_TRY(RequireFields(anchorsObject,
+                           {"viewportLeaf", "mainWorkAreaRoot", "leftSideRoot", "rightSideRoot",
+                            "leftSideRememberedWidth", "rightSideRememberedWidth", "bottomStrip"}));
     DUCT_TRY_ASSIGN(auto viewportField, Field(anchorsObject, "viewportLeaf"));
     DUCT_TRY_ASSIGN(auto mainField, Field(anchorsObject, "mainWorkAreaRoot"));
+    DUCT_TRY_ASSIGN(auto leftSideField, Field(anchorsObject, "leftSideRoot"));
+    DUCT_TRY_ASSIGN(auto rightSideField, Field(anchorsObject, "rightSideRoot"));
+    DUCT_TRY_ASSIGN(auto leftWidthField, Field(anchorsObject, "leftSideRememberedWidth"));
+    DUCT_TRY_ASSIGN(auto rightWidthField, Field(anchorsObject, "rightSideRememberedWidth"));
     DUCT_TRY_ASSIGN(auto bottomField, Field(anchorsObject, "bottomStrip"));
     DUCT_TRY_ASSIGN(auto viewport, GraphNode(graph, viewportField.get(), "viewportLeaf"));
     DUCT_TRY_ASSIGN(auto mainWorkArea, GraphNode(graph, mainField.get(), "mainWorkAreaRoot"));
-    std::optional<SceneWorkspaceBottomStrip> bottomStrip;
-    if (!std::holds_alternative<std::nullptr_t>(bottomField.get().data)) {
-        DUCT_TRY_ASSIGN(auto bottomObjectRef, Object(bottomField.get(), "bottomStrip"));
-        const auto& bottomObject = bottomObjectRef.get();
-        DUCT_TRY(RequireFields(bottomObject,
-                               {"root", "left", "right", "collapsed", "rememberedHeight"}));
-        DUCT_TRY_ASSIGN(auto rootField, Field(bottomObject, "root"));
-        DUCT_TRY_ASSIGN(auto leftField, Field(bottomObject, "left"));
-        DUCT_TRY_ASSIGN(auto rightField, Field(bottomObject, "right"));
-        DUCT_TRY_ASSIGN(auto collapsedField, Field(bottomObject, "collapsed"));
-        DUCT_TRY_ASSIGN(auto rememberedField, Field(bottomObject, "rememberedHeight"));
-        DUCT_TRY_ASSIGN(auto bottomRoot, GraphNode(graph, rootField.get(), "bottomStrip.root"));
-        DUCT_TRY_ASSIGN(auto left, String(leftField.get(), "bottomStrip.left"));
-        DUCT_TRY_ASSIGN(auto right, String(rightField.get(), "bottomStrip.right"));
-        DUCT_TRY_ASSIGN(auto collapsed, Boolean(collapsedField.get(), "bottomStrip.collapsed"));
-        DUCT_TRY_ASSIGN(auto rememberedHeight,
-                        FloatValue(rememberedField.get(), "bottomStrip.rememberedHeight"));
-        if (left != "workspace" && left != "viewport") {
-            return CodecError<EditorWorkspaceAcceptedState>(
-                "Editor Workspace bottom strip left boundary is unsupported");
-        }
-        if (right != "viewport" && right != "workspace") {
-            return CodecError<EditorWorkspaceAcceptedState>(
-                "Editor Workspace bottom strip right boundary is unsupported");
-        }
-        if (!std::isfinite(rememberedHeight) || rememberedHeight < 0.0F) {
-            return CodecError<EditorWorkspaceAcceptedState>(
-                "Editor Workspace bottom strip remembered height must be finite and non-negative");
-        }
-        if (collapsed && rememberedHeight <= 0.0F) {
-            return CodecError<EditorWorkspaceAcceptedState>(
-                "Editor Workspace collapsed bottom strip requires a positive remembered height");
-        }
-        bottomStrip = SceneWorkspaceBottomStrip{
-            .root = bottomRoot,
-            .span =
-                {
-                    .left = left == "workspace" ? EditorBottomStripLeftBoundary::Workspace
-                                                : EditorBottomStripLeftBoundary::Viewport,
-                    .right = right == "viewport" ? EditorBottomStripRightBoundary::Viewport
-                                                 : EditorBottomStripRightBoundary::Workspace,
-                },
-            .collapsed = collapsed,
-            .rememberedHeight = rememberedHeight,
-        };
+    std::optional<EditorWorkspaceNodeId> leftSideRoot;
+    if (!std::holds_alternative<std::nullptr_t>(leftSideField.get().data)) {
+        DUCT_TRY_ASSIGN(auto root, GraphNode(graph, leftSideField.get(), "leftSideRoot"));
+        leftSideRoot = root;
+    }
+    std::optional<EditorWorkspaceNodeId> rightSideRoot;
+    if (!std::holds_alternative<std::nullptr_t>(rightSideField.get().data)) {
+        DUCT_TRY_ASSIGN(auto root, GraphNode(graph, rightSideField.get(), "rightSideRoot"));
+        rightSideRoot = root;
+    }
+    DUCT_TRY_ASSIGN(auto leftSideRememberedWidth,
+                    FloatValue(leftWidthField.get(), "leftSideRememberedWidth"));
+    DUCT_TRY_ASSIGN(auto rightSideRememberedWidth,
+                    FloatValue(rightWidthField.get(), "rightSideRememberedWidth"));
+
+    DUCT_TRY_ASSIGN(auto bottomObjectRef, Object(bottomField.get(), "bottomStrip"));
+    const auto& bottomObject = bottomObjectRef.get();
+    DUCT_TRY(RequireFields(bottomObject, {"root", "coverage", "collapsed", "rememberedHeight"}));
+    DUCT_TRY_ASSIGN(auto bottomRootField, Field(bottomObject, "root"));
+    DUCT_TRY_ASSIGN(auto coverageField, Field(bottomObject, "coverage"));
+    DUCT_TRY_ASSIGN(auto collapsedField, Field(bottomObject, "collapsed"));
+    DUCT_TRY_ASSIGN(auto rememberedField, Field(bottomObject, "rememberedHeight"));
+    std::optional<EditorWorkspaceNodeId> bottomRoot;
+    if (!std::holds_alternative<std::nullptr_t>(bottomRootField.get().data)) {
+        DUCT_TRY_ASSIGN(auto root, GraphNode(graph, bottomRootField.get(), "bottomStrip.root"));
+        bottomRoot = root;
+    }
+    DUCT_TRY_ASSIGN(auto coverageName, String(coverageField.get(), "bottomStrip.coverage"));
+    DUCT_TRY_ASSIGN(auto bottomCoverage, ParseBottomCoverage(coverageName));
+    DUCT_TRY_ASSIGN(auto bottomCollapsed, Boolean(collapsedField.get(), "bottomStrip.collapsed"));
+    DUCT_TRY_ASSIGN(auto bottomHeight,
+                    FloatValue(rememberedField.get(), "bottomStrip.rememberedHeight"));
+    if (!std::isfinite(bottomHeight) || bottomHeight <= 0.0F) {
+        return CodecError<EditorWorkspaceAcceptedState>(
+            "Editor Workspace Bottom Strip height must be finite and positive");
     }
 
     DUCT_TRY_ASSIGN(auto toolStationField, Field(stateObject, "toolStation"));
@@ -1019,7 +1050,14 @@ struct DecodedGraph {
         .layout = std::move(layout),
         .anchors = {.viewportLeaf = viewport,
                     .mainWorkAreaRoot = mainWorkArea,
-                    .bottomStrip = bottomStrip},
+                    .leftSideRoot = leftSideRoot,
+                    .rightSideRoot = rightSideRoot,
+                    .leftSideRememberedWidth = leftSideRememberedWidth,
+                    .rightSideRememberedWidth = rightSideRememberedWidth,
+                    .bottomStrip = {.root = bottomRoot,
+                                    .coverage = bottomCoverage,
+                                    .collapsed = bottomCollapsed,
+                                    .rememberedHeight = bottomHeight}},
         .toolStation = std::move(toolStation),
     };
 
@@ -1065,21 +1103,16 @@ struct DecodedGraph {
                         .tabIndex = tabIndex,
                     });
                 } else if (candidateKind == "split") {
-                    DUCT_TRY(
-                        RequireFields(candidateObject, {"kind", "targetNode", "axis", "placement",
-                                                        "firstChildRatio", "restoresBottomStrip"}));
+                    DUCT_TRY(RequireFields(candidateObject, {"kind", "targetNode", "axis",
+                                                             "placement", "firstChildRatio"}));
                     DUCT_TRY_ASSIGN(auto targetField, Field(candidateObject, "targetNode"));
                     DUCT_TRY_ASSIGN(auto axisField, Field(candidateObject, "axis"));
                     DUCT_TRY_ASSIGN(auto placementField, Field(candidateObject, "placement"));
                     DUCT_TRY_ASSIGN(auto ratioField, Field(candidateObject, "firstChildRatio"));
-                    DUCT_TRY_ASSIGN(auto restoresBottomField,
-                                    Field(candidateObject, "restoresBottomStrip"));
                     DUCT_TRY_ASSIGN(auto target, GraphNode(graph, targetField.get(), "targetNode"));
                     DUCT_TRY_ASSIGN(auto axisName, String(axisField.get(), "axis"));
                     DUCT_TRY_ASSIGN(auto placementName, String(placementField.get(), "placement"));
                     DUCT_TRY_ASSIGN(auto ratio, FloatValue(ratioField.get(), "firstChildRatio"));
-                    DUCT_TRY_ASSIGN(auto restoresBottom,
-                                    Boolean(restoresBottomField.get(), "restoresBottomStrip"));
                     if ((axisName != "left_right" && axisName != "top_bottom") ||
                         (placementName != "before" && placementName != "after")) {
                         return CodecError<EditorWorkspaceAcceptedState>(
@@ -1093,8 +1126,14 @@ struct DecodedGraph {
                                          ? EditorWorkspaceSplitPlacement::Before
                                          : EditorWorkspaceSplitPlacement::After,
                         .firstChildRatio = ratio,
-                        .restoresBottomStrip = restoresBottom,
                     });
+                } else if (candidateKind == "container") {
+                    DUCT_TRY(RequireFields(candidateObject, {"kind", "container"}));
+                    DUCT_TRY_ASSIGN(auto containerField, Field(candidateObject, "container"));
+                    DUCT_TRY_ASSIGN(auto containerName, String(containerField.get(), "container"));
+                    DUCT_TRY_ASSIGN(auto container, ParseContainer(containerName));
+                    docked.candidates.emplace_back(
+                        EditorWorkspaceContainerRecoveryCandidate{.container = container});
                 } else {
                     return CodecError<EditorWorkspaceAcceptedState>(
                         "Editor Workspace recovery candidate kind is unsupported");

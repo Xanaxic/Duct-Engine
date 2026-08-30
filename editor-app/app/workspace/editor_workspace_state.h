@@ -39,11 +39,16 @@ enum class EditorWorkspaceSplitPlacement : std::uint8_t {
     After,
 };
 
-enum class EditorWorkspaceSameAxisRunSlot : std::uint8_t {
-    Leading,
-    Middle,
-    Trailing,
-};
+[[nodiscard]] constexpr auto IsSplitAxis(EditorWorkspaceSplitAxis axis) noexcept -> bool {
+    return axis == EditorWorkspaceSplitAxis::LeftRight ||
+           axis == EditorWorkspaceSplitAxis::TopBottom;
+}
+
+[[nodiscard]] constexpr auto IsSplitPlacement(EditorWorkspaceSplitPlacement placement) noexcept
+    -> bool {
+    return placement == EditorWorkspaceSplitPlacement::Before ||
+           placement == EditorWorkspaceSplitPlacement::After;
+}
 
 struct EditorWorkspaceLogicalPoint {
     float x = 0.0F;
@@ -103,11 +108,8 @@ class EditorWorkspaceNodeArena final {
     }
 
   private:
-    friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
-        -> Result<EditorWorkspaceNodeRemap>;
-    friend auto NormalizeEditorWorkspaceLayout(
-        EditorWorkspaceLayout& layout,
-        std::span<const EditorWorkspaceNodeId> preservedSubtreeRoots)
+    friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
+                                               std::span<const EditorWorkspaceNodeId> productRoots)
         -> Result<EditorWorkspaceNodeRemap>;
     friend auto ActivateEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                                EditorWorkspaceNodeId paneGroup,
@@ -116,6 +118,13 @@ class EditorWorkspaceNodeArena final {
                                              EditorWorkspaceNodeId paneGroup,
                                              const EditorPaneStableKey& pane)
         -> Result<EditorWorkspacePaneTabRemoval>;
+    friend auto ExtractEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                              EditorWorkspaceNodeId sourceGroup,
+                                              const EditorPaneStableKey& pane)
+        -> Result<EditorWorkspaceNodeId>;
+    friend auto ExtractEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
+                                                EditorWorkspaceNodeId sourceGroup)
+        -> Result<EditorWorkspaceNodeId>;
     friend auto InsertEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                              EditorWorkspaceNodeId paneGroup,
                                              const EditorPaneStableKey& pane,
@@ -149,29 +158,11 @@ class EditorWorkspaceNodeArena final {
                                 EditorWorkspaceSplitAxis axis,
                                 EditorWorkspaceSplitPlacement placement, float firstChildRatio)
         -> Result<EditorWorkspacePaneTabSplit>;
-    friend auto InsertEditorWorkspacePaneIntoSameAxisRun(
-        EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-        const EditorPaneStableKey& pane, EditorWorkspaceNodeId leadingTile,
-        EditorWorkspaceNodeId trailingTile, EditorWorkspaceSameAxisRunSlot slot,
-        EditorWorkspaceSplitAxis axis, float firstChildRatio, float nestedChildRatio)
-        -> Result<EditorWorkspacePaneTabSplit>;
-    friend auto RelocateEditorWorkspaceBottomStrip(EditorWorkspaceLayout& layout,
-                                                   EditorWorkspaceNodeId bottomStripRoot,
-                                                   EditorWorkspaceNodeId targetRoot)
-        -> Result<void>;
-    friend auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
-                                              EditorWorkspaceNodeId sourceGroup,
-                                              EditorWorkspaceNodeId targetNode,
-                                              EditorWorkspaceSplitAxis axis,
-                                              EditorWorkspaceSplitPlacement placement,
-                                              float firstChildRatio)
+    friend auto
+    SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
+                                  EditorWorkspaceNodeId targetNode, EditorWorkspaceSplitAxis axis,
+                                  EditorWorkspaceSplitPlacement placement, float firstChildRatio)
         -> Result<EditorWorkspacePaneSplit>;
-    friend auto InsertEditorWorkspacePaneGroupIntoSameAxisRun(
-        EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-        EditorWorkspaceNodeId leadingTile, EditorWorkspaceNodeId trailingTile,
-        EditorWorkspaceSameAxisRunSlot slot, EditorWorkspaceSplitAxis axis, float firstChildRatio,
-        float nestedChildRatio) -> Result<EditorWorkspacePaneSplit>;
-
     [[nodiscard]] auto ResolveNode(EditorWorkspaceNodeId id)
         -> Result<std::reference_wrapper<EditorWorkspaceNode>>;
 
@@ -179,13 +170,13 @@ class EditorWorkspaceNodeArena final {
 };
 
 struct EditorWorkspaceLayout {
-    EditorWorkspaceNodeId primaryRoot;
     std::vector<EditorWorkspaceFloatingRoot> floatingRoots;
     EditorWorkspaceNodeArena nodes;
 };
 
-[[nodiscard]] auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
-                                                 const FrozenEditorPaneRegistry& paneRegistry)
-    -> Result<void>;
+[[nodiscard]] auto
+ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
+                              std::span<const EditorWorkspaceNodeId> productRoots,
+                              const FrozenEditorPaneRegistry& paneRegistry) -> Result<void>;
 
 } // namespace duct::editor

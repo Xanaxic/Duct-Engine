@@ -46,8 +46,8 @@
 #include "engine/ui/editor_surfaces/editor_status_bar_surface.h"
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/editor_widgets/duct_button.h"
-#include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
+#include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 #include "engine/ui/editor_widgets/duct_structured_modal.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -1429,9 +1429,16 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             DUCT_TRY(impl_->workspaceSession->ResetWorkspace(
                 *reset, *pending.workspaceGeometry.geometry, impl_->paneKeys,
                 pending.productLayout.workspaceMetrics));
-        } else if (const auto* resize = std::get_if<EditorResizeWorkspaceSplitIntent>(&intent)) {
-            DUCT_TRY(
-                impl_->workspaceSession->ResizeSplit(*resize, *pending.workspaceGeometry.geometry));
+        } else if (const auto* resizePress =
+                       std::get_if<EditorPressWorkspaceResizeIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->PressResize(
+                *resizePress, *pending.workspaceGeometry.geometry));
+        } else if (const auto* resizeMove =
+                       std::get_if<EditorMoveWorkspaceResizeIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->MoveResize(*resizeMove));
+        } else if (const auto* resizeRelease =
+                       std::get_if<EditorReleaseWorkspaceResizeIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->ReleaseResize(*resizeRelease));
         } else if (const auto* press = std::get_if<EditorPressPaneTabIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->PressPaneTab(*press));
         } else if (const auto* move = std::get_if<EditorMovePaneTabIntent>(&intent)) {

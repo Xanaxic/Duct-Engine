@@ -75,7 +75,6 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenEditorPaneRegistry& paneRegist
     const float panelColumnIdealWidth = MaximumWidth(hierarchySize.ideal, inspectorSize.ideal);
     const float panelColumnWidth = std::clamp(panelColumnIdealWidth, panelColumnUsableWidth,
                                               availableWidth - mainWorkAreaUsableWidth);
-    const float rootRatio = (availableWidth - panelColumnWidth) / availableWidth;
 
     const float availableHeight = metrics.workspaceExtent.height - metrics.splitterThickness;
     const float mainWorkAreaTopUsableHeight =
@@ -90,21 +89,21 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenEditorPaneRegistry& paneRegist
         MaximumHeight(assetBrowserSize.ideal, consoleSize.ideal, outputSize.ideal);
     const float bottomStripHeight = std::clamp(bottomStripIdealHeight, bottomStripUsableHeight,
                                                availableHeight - mainWorkAreaTopUsableHeight);
-    const float mainWorkAreaRatio = (availableHeight - bottomStripHeight) / availableHeight;
-
+    const float panelColumnAvailableHeight =
+        metrics.workspaceExtent.height - metrics.splitterThickness;
     const float panelColumnUsableHeight =
         hierarchySize.usableMinimum.height + inspectorSize.usableMinimum.height;
-    if (availableHeight < panelColumnUsableHeight) {
+    if (panelColumnAvailableHeight < panelColumnUsableHeight) {
         return InvalidDefaultLayout<EditorSceneWorkspaceDefaultLayout>(
             "Scene workspace height cannot satisfy the panel column usable minimums");
     }
     const float panelIdealHeight = hierarchySize.ideal.height + inspectorSize.ideal.height;
     const float preferredHierarchyHeight =
-        availableHeight * hierarchySize.ideal.height / panelIdealHeight;
+        panelColumnAvailableHeight * hierarchySize.ideal.height / panelIdealHeight;
     const float hierarchyHeight =
         std::clamp(preferredHierarchyHeight, hierarchySize.usableMinimum.height,
-                   availableHeight - inspectorSize.usableMinimum.height);
-    const float panelColumnRatio = hierarchyHeight / availableHeight;
+                   panelColumnAvailableHeight - inspectorSize.usableMinimum.height);
+    const float panelColumnRatio = hierarchyHeight / panelColumnAvailableHeight;
 
     EditorWorkspaceNodeArena nodes;
     DUCT_TRY_ASSIGN(const auto viewport, nodes.AddNode(EditorWorkspaceViewportLeaf{}));
@@ -113,12 +112,6 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenEditorPaneRegistry& paneRegist
                         .tabs = {paneKeys.assetBrowser, paneKeys.console, paneKeys.output},
                         .activePane = paneKeys.assetBrowser,
                     }));
-    DUCT_TRY_ASSIGN(const auto mainWorkArea, nodes.AddNode(EditorWorkspaceBinarySplit{
-                                                 .axis = EditorWorkspaceSplitAxis::TopBottom,
-                                                 .first = viewport,
-                                                 .second = utilityGroup,
-                                                 .ratio = mainWorkAreaRatio,
-                                             }));
     DUCT_TRY_ASSIGN(const auto hierarchyGroup, nodes.AddNode(EditorWorkspacePaneGroup{
                                                    .tabs = {paneKeys.hierarchy},
                                                    .activePane = paneKeys.hierarchy,
@@ -133,21 +126,22 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenEditorPaneRegistry& paneRegist
                                                 .second = inspectorGroup,
                                                 .ratio = panelColumnRatio,
                                             }));
-    DUCT_TRY_ASSIGN(const auto root, nodes.AddNode(EditorWorkspaceBinarySplit{
-                                         .axis = EditorWorkspaceSplitAxis::LeftRight,
-                                         .first = mainWorkArea,
-                                         .second = panelColumn,
-                                         .ratio = rootRatio,
-                                     }));
-
     EditorSceneWorkspaceDefaultLayout result{
-        .layout = {.primaryRoot = root, .nodes = std::move(nodes)},
+        .layout = {.nodes = std::move(nodes)},
         .anchors = {.viewportLeaf = viewport,
                     .mainWorkAreaRoot = viewport,
-                    .bottomStrip = SceneWorkspaceBottomStrip{.root = utilityGroup,
-                                                             .rememberedHeight = bottomStripHeight}},
+                    .leftSideRoot = std::nullopt,
+                    .rightSideRoot = panelColumn,
+                    .leftSideRememberedWidth = panelColumnWidth,
+                    .rightSideRememberedWidth = panelColumnWidth,
+                    .bottomStrip =
+                        SceneWorkspaceBottomStrip{
+                            .root = utilityGroup,
+                            .rememberedHeight = bottomStripHeight,
+                        }},
     };
-    DUCT_TRY(ValidateEditorWorkspaceLayout(result.layout, paneRegistry));
+    const auto roots = SceneWorkspaceProductRoots(result.anchors);
+    DUCT_TRY(ValidateEditorWorkspaceLayout(result.layout, roots, paneRegistry));
     return Result<EditorSceneWorkspaceDefaultLayout>::Ok(std::move(result));
 }
 

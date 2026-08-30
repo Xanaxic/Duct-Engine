@@ -19,17 +19,19 @@ class EditorWorkspaceNodeRemap final {
 
     std::vector<EditorWorkspaceNodeId> normalizedNodeIds_;
 
-    friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
-        -> Result<EditorWorkspaceNodeRemap>;
-    friend auto NormalizeEditorWorkspaceLayout(
-        EditorWorkspaceLayout& layout,
-        std::span<const EditorWorkspaceNodeId> preservedSubtreeRoots)
+    friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
+                                               std::span<const EditorWorkspaceNodeId> productRoots)
         -> Result<EditorWorkspaceNodeRemap>;
 };
 
 struct EditorWorkspacePaneTabSplit {
     EditorWorkspaceNodeId paneGroup;
     EditorWorkspaceNodeId split;
+};
+
+struct EditorWorkspaceRootChange {
+    EditorWorkspaceNodeId previousRoot;
+    std::optional<EditorWorkspaceNodeId> replacementRoot;
 };
 
 struct EditorWorkspacePaneTabParentSplit {
@@ -48,16 +50,15 @@ struct EditorWorkspacePaneTabRemoval {
 struct EditorWorkspacePaneSplit {
     EditorWorkspaceNodeId paneGroup;
     EditorWorkspaceNodeId split;
+    std::optional<EditorWorkspaceRootChange> vacatedRoot;
+    std::optional<EditorWorkspaceRootChange> occupiedRoot;
 };
 
-[[nodiscard]] auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout)
-    -> Result<EditorWorkspaceNodeRemap>;
-
-// Preserved subtree roots remain product boundaries while empty nodes are removed and unrelated
-// same-axis branches are canonicalized.
-[[nodiscard]] auto NormalizeEditorWorkspaceLayout(
-    EditorWorkspaceLayout& layout,
-    std::span<const EditorWorkspaceNodeId> preservedSubtreeRoots)
+// Product roots remain disjoint container boundaries while empty nodes are removed and unrelated
+// same-axis branches inside each container are canonicalized.
+[[nodiscard]] auto
+NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
+                               std::span<const EditorWorkspaceNodeId> productRoots)
     -> Result<EditorWorkspaceNodeRemap>;
 
 [[nodiscard]] auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,
@@ -75,6 +76,15 @@ struct EditorWorkspacePaneSplit {
                                                 EditorWorkspaceNodeId paneGroup,
                                                 const EditorPaneStableKey& pane)
     -> Result<EditorWorkspacePaneTabRemoval>;
+
+[[nodiscard]] auto ExtractEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
+                                                 EditorWorkspaceNodeId sourceGroup,
+                                                 const EditorPaneStableKey& pane)
+    -> Result<EditorWorkspaceNodeId>;
+
+[[nodiscard]] auto ExtractEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
+                                                   EditorWorkspaceNodeId sourceGroup)
+    -> Result<EditorWorkspaceNodeId>;
 
 [[nodiscard]] auto InsertEditorWorkspacePaneTab(EditorWorkspaceLayout& layout,
                                                 EditorWorkspaceNodeId paneGroup,
@@ -116,42 +126,10 @@ SplitEditorWorkspacePaneTab(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId
                             EditorWorkspaceSplitAxis axis, EditorWorkspaceSplitPlacement placement,
                             float firstChildRatio) -> Result<EditorWorkspacePaneTabSplit>;
 
-struct EditorWorkspaceSameAxisTilePair {
-    EditorWorkspaceNodeId split;
-    EditorWorkspaceNodeId leading;
-    EditorWorkspaceNodeId trailing;
-};
-
-[[nodiscard]] auto FindSameAxisTilePair(const EditorWorkspaceLayout& layout,
-                                        EditorWorkspaceNodeId tile, EditorWorkspaceSplitAxis axis)
-    -> Result<std::optional<EditorWorkspaceSameAxisTilePair>>;
-
-[[nodiscard]] auto InsertEditorWorkspacePaneIntoSameAxisRun(
-    EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-    const EditorPaneStableKey& pane, EditorWorkspaceNodeId leadingTile,
-    EditorWorkspaceNodeId trailingTile, EditorWorkspaceSameAxisRunSlot slot,
-    EditorWorkspaceSplitAxis axis, float firstChildRatio, float nestedChildRatio)
-    -> Result<EditorWorkspacePaneTabSplit>;
-
-// Moves one intact, bottom-aligned subtree beneath another primary-tree root. The existing
-// TopBottom parent is reused so the Bottom Strip height and internal subtree remain unchanged.
-[[nodiscard]] auto RelocateEditorWorkspaceBottomStrip(EditorWorkspaceLayout& layout,
-                                                      EditorWorkspaceNodeId bottomStripRoot,
-                                                      EditorWorkspaceNodeId targetRoot)
-    -> Result<void>;
-
-[[nodiscard]] auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout,
-                                                 EditorWorkspaceNodeId sourceGroup,
-                                                 EditorWorkspaceNodeId targetNode,
-                                                 EditorWorkspaceSplitAxis axis,
-                                                 EditorWorkspaceSplitPlacement placement,
-                                                 float firstChildRatio)
+[[nodiscard]] auto
+SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
+                              EditorWorkspaceNodeId targetNode, EditorWorkspaceSplitAxis axis,
+                              EditorWorkspaceSplitPlacement placement, float firstChildRatio)
     -> Result<EditorWorkspacePaneSplit>;
-
-[[nodiscard]] auto InsertEditorWorkspacePaneGroupIntoSameAxisRun(
-    EditorWorkspaceLayout& layout, EditorWorkspaceNodeId sourceGroup,
-    EditorWorkspaceNodeId leadingTile, EditorWorkspaceNodeId trailingTile,
-    EditorWorkspaceSameAxisRunSlot slot, EditorWorkspaceSplitAxis axis, float firstChildRatio,
-    float nestedChildRatio) -> Result<EditorWorkspacePaneSplit>;
 
 } // namespace duct::editor

@@ -37,12 +37,33 @@ struct EditorResetWorkspaceIntent {
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
 };
 
-struct EditorResizeWorkspaceSplitIntent {
+struct EditorTreeSplitterTarget {
     EditorWorkspaceNodeId splitNode;
+};
+
+struct EditorShellSplitterTarget {
+    EditorWorkspaceShellSplitter splitter = EditorWorkspaceShellSplitter::RightSide;
+};
+
+using EditorWorkspaceResizeTarget =
+    std::variant<EditorTreeSplitterTarget, EditorShellSplitterTarget>;
+
+struct EditorPressWorkspaceResizeIntent {
+    EditorWorkspaceResizeTarget target;
+    EditorWorkspaceLogicalPoint pointer;
+    std::uint64_t baseRevision = 0;
+    std::uint64_t geometryGeneration = 0;
+    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
+struct EditorMoveWorkspaceResizeIntent {
     EditorWorkspaceLogicalPoint pointer;
     std::uint64_t acceptedRevision = 0;
     std::uint64_t geometryGeneration = 0;
-    EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
+};
+
+struct EditorReleaseWorkspaceResizeIntent {
+    std::uint64_t acceptedRevision = 0;
 };
 
 struct EditorPressPaneTabIntent {
@@ -117,8 +138,10 @@ struct EditorSetBottomStripCollapsedIntent {
 
 using EditorWorkspaceIntent =
     std::variant<EditorActivatePaneTabIntent, EditorClosePaneIntent, EditorShowPaneIntent,
-                 EditorResetWorkspaceIntent, EditorResizeWorkspaceSplitIntent,
-                 EditorPressPaneTabIntent, EditorMovePaneTabIntent, EditorReleasePaneTabIntent,
+                 EditorResetWorkspaceIntent, EditorPressWorkspaceResizeIntent,
+                 EditorMoveWorkspaceResizeIntent, EditorReleaseWorkspaceResizeIntent,
+                 EditorPressPaneTabIntent,
+                 EditorMovePaneTabIntent, EditorReleasePaneTabIntent,
                  EditorPressBottomStripSpanGripIntent, EditorMoveBottomStripSpanGripIntent,
                  EditorReleaseBottomStripSpanGripIntent, EditorPressPaneGroupDragIntent,
                  EditorMovePaneGroupDragIntent, EditorReleasePaneGroupDragIntent,

@@ -1,957 +1,315 @@
 # Editor Workspace 产品逻辑合同
 
-> 状态：**Approved product contract；主窗口 Dock 已实现并通过人工验收，M4 Native Floating Windows
-> 仍未实施。**
->
-> 批准记录：用户于 2026-08-20 明确批准当前产品合同。2026-08-27 手测后修订：拖动手势只切命中叶子
-> （不再做同轴三等分重排）；跨类叶子不当范围；叶子与外层共用一条尺寸尺子；无 Bottom Strip 时
-> Utility 外层 Bottom 重建底栏，有底栏时不得再叠一条场景下。后续 M4 必须按
-> `docs/plans/editor-workspace-implementation-plan.md` 的剩余边界独立推进；本批准不授权扩大主窗口
-> Dock 行为、架构范围或单批 scope。
->
-> 架构裁决：产品行为由本文负责；实现所有权、状态模型和 Dock 事务以
-> [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg) 为最高
-> 裁决。实现必须由唯一 `EditorWorkspaceSession` 持有产品布局状态，其他层只承担各自的只读查询、
-> 纯计算、绘制、平台资源或持久化职责。
+## 1. 用户心智只有两层
 
-## 目的
+Editor Workspace 只允许用户理解两种 Dock 结果：
 
-本文只定义 Editor Workspace 各区域对用户应该怎么工作。Dock、Pane、布局树、持久化和渲染层的
-实现架构已经由最终架构图裁决，不在本文重复建立第二套模型。
+1. **Local**：Pane 进入字面 Viewport 所属的 Main Work Area，成为 Viewport 内部布局的一部分；
+2. **Outer**：Pane 进入独立的 Left Side、Right Side 或 Bottom Strip 产品容器。
 
-当前已经讨论 **Tool Rail + Context Deck**、**Asset Browser / Console / Output**，以及
-**Hierarchy / Inspector** 的 Tab、Split、Group Drag、浮动窗口、矩形铺排、受限尺寸表现、项目级
-用户本地布局持久化和布局读取恢复规则。Pane 注册、Dock 状态模型和事务架构由最终架构图与
-`docs/architecture/04-editor/editor-workspace-runtime.md` 统一负责。
+两者由用户命中的明确 Target 决定。系统不得根据窗口宽度、Bottom Strip 是否存在、当前 Pane 的屏幕
+位置、拖动方向或最近一次候选猜测用户意图。
 
-当前实施范围为主窗口 Dock。本文中的浮动窗口行为统一属于后续 M4 产品合同，必须在主窗口的
-Tab、Split、范围目标、Bottom Strip、隐藏/恢复和持久化人工 Gate 完成后单独实施。M4 负责 OS Window
-生命周期、跨窗口输入、DPI、presentation target 和 GPU-safe retirement；在 M4 Gate 之前，正式 Editor
-保持 `MultiViewportPolicy::Disabled`。
-
-当前主窗口 Dock 收口期间，Tool Station 保持产品默认固定位置，不实现拖动、换边、重新停靠或浮动。
-Context Deck 继续使用既有展开/收起产品状态，但本轮普通 Pane Dock 不改变 Tool Station placement。
-§1.5 和 §1.6 保留为后续产品方向，不属于当前主窗口 Dock 人工验收范围。
-
-## 1. Tool Rail 与 Context Deck
-
-### 1.1 产品关系
-
-- Tool Rail 用来选择当前工具。
-- Context Deck 显示并操作当前工具的上下文参数。
-- 两者是一个产品单元，不能各自移动、各自停靠或分开归属。
-- 本文和 Workspace 内部状态合同统一使用 **Tool Station** 作为领域名称。最终用户可见标题可以
-  独立裁定，但不得因此建立第二套状态类型或改变其产品所有权。
-
-### 1.2 已确定的行为
-
-1. 用户拖动和停靠的是整个 Tool Station，不是单独的 Tool Rail 或 Context Deck。
-2. Tool Station 的停靠基准是主工作区（当前主要是 Viewport）的左右两侧，不是整个 Editor
-   窗口的最外沿，也不是普通 Pane 的 Tab Dock 区。
-3. 只允许停靠在主工作区左侧或右侧；顶部和底部不提供 Tool Station 停靠目标。
-4. Tool Rail 和 Context Deck 始终使用竖向排版，不存在顶部/底部横向版本。
-5. Context Deck 不使用 overlay。它保留当前这种占据真实布局空间的表现和开合方式。
-6. Context Deck 始终位于 Tool Rail 与主工作区之间，向主工作区方向展开。
-7. Tool Station 展开时，由主工作区让出空间；相邻的 Hierarchy、Inspector、底部 Pane 等
-   不应因为 Tool Station 展开而整体搬家。
-
-### 1.3 左右两侧的位置关系
-
-以下只表达区域顺序，不代表最终像素尺寸：
+主窗口横向拓扑永久固定：
 
 ```text
-左侧停靠：相邻左侧区域 | Tool Rail | Context Deck | Viewport
-右侧停靠：Viewport | Context Deck | Tool Rail | Hierarchy / Inspector / 相邻右侧区域
+Tool Station | Outer Left Side? | Main Work Area | Outer Right Side?
 ```
 
-顶部属于 Workspace 导航和全局工具区，底部属于 Utility 区域；两处都不接收 Tool Station。
+- Tool Station 永远是最左侧产品单元；
+- 任何 Pane、Side 或 Bottom Strip 都不得出现在 Tool Station 左边；
+- Tool Station 不可换边；展开或折叠只从 Main Work Area 取得或归还宽度；
+- Main Work Area 包含字面 Viewport 和全部 Local Pane；
+- Side 与 Bottom Strip 是 Main Work Area 之外的独立容器。
 
-### 1.4 右侧停靠的明确规则
+## 2. Viewport 内六个固定 Target
 
-右侧是目前讨论最清楚的例子：
+拖动单个 Pane Tab 或整个 Pane Group 到字面 Viewport 时，只在 Viewport 内显示一组六个 Target：
 
 ```text
-Viewport | Context Deck | Tool Rail | Hierarchy / Inspector
+       Outer Left    Local Left    Local Right    Outer Right
+
+                         Local Bottom
+
+                         Outer Bottom
 ```
 
-- Tool Station 位于 Viewport 和右侧 Hierarchy/Inspector 区域之间，不放到它们的外侧。
-- 打开 Context Deck 时，Hierarchy/Inspector 保持原位和原宽度。
-- Context Deck 占用 Viewport 的空间，因此 Viewport 变窄。
-- 关闭或收起 Context Deck 后，释放的空间归还 Viewport。
+“Outer”描述松手后的容器范围，不表示 Target 要画在 Viewport 外。Workspace 外沿、Tool Station 外侧、
+Bottom Strip、状态栏和普通空白区域都不再发布第二套 Outer Target。
 
-这条规则避免用户打开工具参数时，Inspector 和右侧整组区域反复横向跳动。
+### 2.1 Local Target
 
-### 1.5 Tool Station 的唯一 Dock Drag 入口
+- Local Left：在 Viewport 左侧切分 `viewportLeaf`；
+- Local Right：在 Viewport 右侧切分 `viewportLeaf`；
+- Local Bottom：在 Viewport 下方切分 `viewportLeaf`；
+- 结果始终属于 `mainWorkAreaRoot`；
+- Main Work Area 整体位于 Bottom Strip 上方，因此 Local Pane 不会越过或穿入 Bottom Strip；
+- Local Bottom 只允许一条直接下方分支，已经存在时该 Target disabled，不叠第二层、第三层；
+- Local Pane 内的 Split、Merge、Tab、Resize 继续属于 Main，不得升级为 Side；
+- Local Left 与 Outer Left 共享 `leftSideRememberedWidth`，Local Right 与 Outer Right 共享
+  `rightSideRememberedWidth`；两种 scope 的 Side Column 宽度必须一致，区别只在纵向范围；
+- remembered width 是 Side Column 的首选宽度，不是当前 Geometry 的硬门槛；整组或单 Pane 使
+  Candidate Column 的 usable minimum 变大时，同一 Candidate 提升对应 remembered width；临时空间
+  收紧只改变本次实际宽度，不把 remembered width 写小；直接 Group Dock 与逐个 Dock 后合并结果一致；
+- 左右 Side 先建立完整 Candidate，再由同一个方向无关的容量求解器把现有 Side 和 Main 内相邻分支压到
+  当前 size tier minimum；Tool Station 固定，Bottom Strip 不参与横向借空间；
+- Local Bottom 保留既有 minimum-aware 50/50 intent；Pane 内方向 Split 仍按 Pane Target 的等分合同执行；
+- Side 不设脱离完整 Workspace 的固定硬上限；当前可拖动上限由 Geometry 在扣除 splitter、固定 Tool
+  Station、Main 与另一侧活动 minimum 后动态给出。Candidate Column minimum 可以扩大 Side；只有完整
+  Workspace 的活动 minimum 仍然放不下时 Target disabled；不得因为当前 ratio 或 remembered width
+  暂时放不下就提前禁用，也不得退回 50/50 或换成 Outer。
 
-- Tool Rail 顶部、全部工具按钮之前，提供一个固定的 Tool Station Drag Grip。
-- Drag Grip 使用紧凑的点阵或短横抓手表达可拖动性，不扩展成完整 Pane Header 或标题栏。
-- 只有 Drag Grip 可以开始 Tool Station 的 detach、移动和重新 Dock；Tool Rail 工具按钮、Context Deck
-  标题、内容控件和空白区域都不能触发 Tool Station Dock Drag。
-- 鼠标移动超过统一拖动阈值后才开始 Drag；点击 Grip 本身不切换工具，也不改变任何状态。
-- 拖动中的 payload 始终是完整 Tool Station。Context Deck 当前是否展开、其中的 UI 状态和 Rail 当前
-  工具选择都随整体保留。
-- Dock Drag 只显示主工作区左侧和右侧两个有效目标。顶部、底部、普通 Pane Tab Group、底部恢复条
-  和 Tool Station 外侧的相邻 Pane 都不显示目标。
-- 左右目标的 Preview 显示放手后 Tool Rail 与当前 Context Deck 的完整实际矩形；放手结果必须与
-  Preview 一致。
+### 2.2 Outer Target
 
-### 1.6 Tool Station 浮动窗口
+- Outer Left：创建或使用 Tool Station 右侧、Main 左侧的独立 Left Side；
+- Outer Right：创建或使用 Main 右侧的独立 Right Side；
+- Outer Bottom：创建或使用真正的 Bottom Strip；
+- Outer Left / Right 接收具备对应能力的 Panel 或 Utility；
+- Outer Bottom 只接收 Utility；
+- Side 或 Bottom Strip root 不存在时，移动内容直接成为该 root；
+- root 已存在时，移动内容与该容器现有 tree Split；
+- Side 内 Split、Merge、Tab、Resize 始终保留 Side 身份，不得缩回 Local；
+- 源 Pane 已属于目标 Outer 容器时，相同 Outer Target disabled；容器内部排布必须命中 Pane Target。
 
-- Tool Rail 和 Context Deck 不能拆成两个独立窗口。
-- 两者可以作为完整的 Tool Station 一起成为浮动工具窗口。
-- Tool Station 浮动窗口只有一个外层 Window Chrome、一个名称和一个窗口关闭按钮。
-- 浮动状态仍保留 Tool Rail 顶部 Drag Grip，用它重新 Dock；外层 Window Chrome 只移动浮动窗口，
-  不触发 Tool Station Dock。
-- 工作名称使用 `Tools`；正式产品命名仍可单独调整。
-- Tool Station 是一个产品单元，因此窗口内部不显示 Tab，不允许 Split，也不能与 Asset Browser、
-  Console 或 Output 合并。
-- Context Deck 继续占据真实布局空间，不因浮动而改成 overlay。
-- 点击 Tool Station 浮动窗口外层 Window Chrome 的 `X` 时，隐藏整个 Tool Station 浮动窗口并保留
-  Tool Rail、Context Deck、展开状态和最后一次有效浮动位置；不能自动返回任何停靠位置。
+Outer Left / Right 的直接操作还有一个可见承诺：新 Side 在松手后必须延伸到 Workspace 底部。若当前
+Bottom Strip 覆盖该侧，提交同一个 Candidate 时必须同时调整 Bottom Strip coverage，详见第 8 节。
+Outer Side Column 与同方向 Local Side Column 使用同一个 remembered width 求解；root 已存在时内部 Pane
+Split 只划分 Side Column 内部空间，不建立第二份 Side 宽度合同。
 
-### 1.7 Tool Station 尺寸与 Tool Rail Overflow
+### 2.3 Local 与 Outer 不会隐式互换
 
-- Tool Rail 宽度固定为 40 个逻辑像素，不参与用户缩放或被动压缩。
-- Context Deck 展开时，理想、可用下限和紧急下限宽度分别为 280、220、180 个逻辑像素；对应完整
-  Tool Station 宽度分别为 320、260、220 个逻辑像素。这三档宽度只适用于 Deck 展开状态。
-- Context Deck 收起时，Docked Tool Station 只占 40 个逻辑像素的 Tool Rail，Deck 释放的全部空间
-  归还 Viewport，不能保留 180 或 220 个逻辑像素的空白占位。
-- 浮动 Tool Station 的 Context Deck 收起时，内容同样只剩 40 个逻辑像素的 Tool Rail；外层 Window
-  Chrome 可以受平台最小窗口宽度约束，但多出的窗口区域不属于 Deck，也不能伪装成 Deck 占位。
-- Tool Station 的理想高度为占满 Workspace，可用下限和紧急下限高度分别为 320、180 个逻辑像素。
-- 用户主动调整时不能把 Context Deck 或 Tool Station 压到可用下限以下；只有显示器、DPI、系统工作区
-  等外部环境变化约束主窗口或浮动窗口时，才允许进入紧急尺寸。
-- Context Deck 不能因为空间不足自动关闭或把 Tool Station 自动移走；内容高度不足时在 Deck 内容区
-  使用纵向滚动。
-- Tool Rail 高度不足时，Drag Grip 始终保留，工具按钮保持正常尺寸，不能缩小按钮或显示半个按钮。
-- 工具按产品重要性和使用频率采用统一的稳定优先级；来源是内建还是插件不能直接决定保留或溢出。
-  当前高度放不下的低频工具进入 Rail 底部的 `...` Overflow Menu。Tool Rail 本身不显示滚动条。
-- Overflow Menu 显示完整工具图标、名称和当前选中状态。如果当前工具位于 Overflow Menu 中，
-  Context Deck 继续正常显示该工具，`...` 同时显示激活标记。
-- 紧急高度至少保留 Drag Grip、能够容纳的常用工具、Overflow 入口、Context Deck 标题和一部分可滚动
-  内容；不能为了保留更多工具按钮挤掉 Grip 或 Deck 的全部内容。
-- Editor 重新变高后，被收起的工具按原始稳定顺序重新出现在 Rail 中，不能根据最近使用顺序重排。
+- Side 缺席、Bottom Strip 缺席、窗口较窄，都不会把 Local 变成 Outer；
+- Side 内只有一个 Pane、发生 Normalize 或合并，都不会把 Outer 变成 Local；
+- 只有用户明确命中另一种 Target，或明确命中另一个容器内的 Pane Target，容器身份才改变；
+- 单 Pane Drag 与 Group Drag 使用完全相同的容器规则，Group Drag 不获得额外特权。
 
-## 2. Asset Browser、Console 与 Output
+## 3. Pane 内部 Dock
 
-### 2.1 默认关系
-
-- Asset Browser、Console 和 Output 是三个独立 Pane。
-- 默认情况下，三个 Pane 合并在主工作区底部的同一个 Tab Group 中。
-- 该底部区域只横跨 Tool Station 与 Viewport 所在的主工作区，不延伸到右侧 Hierarchy/Inspector
-  区域下方。
-- 为了方便讨论，本文暂称这个默认 Tab Group 为 **Utility Group**；这不是正式命名。
-
-默认位置关系为：
+命中同类别 Pane leaf 时显示固定十字 Target：
 
 ```text
-+--------------+----------------------+-----------+
-| Tool Station | Viewport             | Hierarchy |
-|              |                      +-----------+
-+--------------+----------------------+ Inspector |
-| Asset Browser / Console / Output    |           |
-+-------------------------------------+-----------+
+        Top
+Left  Center  Right
+       Bottom
 ```
 
-### 2.2 Tab、Group Drag 与合并
+- Center：合并成 Tab 或按 Tab 条插槽精确插入；
+- L/R/T/B：在目标 Pane leaf 内 Split；
+- 结果继承目标 Pane 当前所属容器；
+- Center 必须先构造并求解完整 Candidate；单 Tab、Group 以及两个拖动方向都使用同一流程，只有该
+  Prepared Candidate 成功时才显示高亮，Release 直接提交它；
+- Panel 与 Utility 不允许合并进同一个 Pane Group；
+- capability、类别、minimum 或完整 Candidate 非法时，对应 Target disabled；
+- Pane Target 不改变 Bottom Strip coverage。
 
-- 拖动单个 Tab，只移动对应的 Pane。
-- Pane Tab Drag 永远只表达 Pane 级操作：同组重排、跨组合并、局部或外层 Split、以及后续浮动；
-  它不能改变整个 Bottom Strip 的横向覆盖范围。
-- 拖动 Group，则整个 Tab Group 一起移动，保留内部 Tab 和顺序。
-- Pane 或 Group 拖到另一个 Group 中间时，与目标合并成一个 Tab Group。
-- 两个浮动窗口也可以通过中间合并目标变成同一个 Tab 窗口；合并完成后只保留一个外层窗口。
-- 被拆出的 Pane 可以重新拖回默认底部 Utility Group，不需要 Reset Layout。
-- 每个 Pane 和 Group 都应提供“移回默认位置”的直接操作；Reset Layout 只用于恢复整个 Workspace。
+## 4. 直接宿主与命中规则
 
-### 2.3 Split 规则
+每一帧只允许一个直接宿主：
 
-- 底部区域、其他停靠位置和浮动窗口内部都允许 Split，不存在“底部只能放 Tab”的限制。
-- 一次 Split 只有左右或上下两个轴；左、右、上、下只决定新区域落在哪一侧。
-- Split 可以递归继续，因此三个 Pane 可以组成任意矩形嵌套组合。
-- 每个 Split 区域内部仍然可以容纳单个 Pane 或一个 Tab Group。
-- Group 被 Split 时作为整体移动；拖动单个 Tab 进行 Split 时，只拆出该 Pane。
+1. 指针位于字面 Viewport leaf：发布 Viewport 六 Target；
+2. 指针位于同类别 Pane leaf：发布该 Pane 的十字 Target；
+3. 其他位置：不发布普通 Dock Target。
 
-拖动手势只切鼠标所指的那一个叶子（或当前选中的外层范围）。不要把已有的同轴并排重排成三等分。
-想要三个并排，再切一次已经并排的那一格。Normalize 可以整理无意义的空层和单子 Split，但不得在拖动
-提交时把现有 run 改写成三等分比例。产品持久状态仍是 `BinarySplit` 树，不能增加第二个 N 叉布局
-owner。
+以下区域都是不透明实体，不得穿透到 Viewport：Local Pane、Side Pane、Bottom Strip、Tool Station、
+Viewport 状态栏、跨类别 Pane、Workspace 普通空白和窗口边缘。
 
-局部叶子 Split 固定把命中的叶子对半切开。当前叶子本身不足以让两半都满足 usable minimum、但其
-最近同轴祖先仍能从相邻区域取得空间时，Candidate 先移动这一根祖先分隔线扩大目标叶子，再按
-`50/50` 切开；不得要求用户先手动拉宽。只有完整 Candidate 仍无法同时保住相邻区域与两半的 usable
-minimum 时，该方向 Target 才缺席。外层 Split 仍按目标 Pane 的 ideal 和双方 usable minimum 计算比例。
+指针离开直接宿主时，旧 Target、highlight 和 Preview 当帧清除。Release 时没有高亮 Target 就取消；
+不得按最近位置、拖动方向或历史候选补投。
 
-下列三 Pane 组合仍必须能通过反复「切当前格 / 外层停靠 / 合并 Tab」得到，不是一次三等分插入的
-验收合同：
+## 5. Target 尺寸与排列
+
+所有尺寸均为 logical px，再统一应用 Editor UI Scale。
+
+| Target 家族 | 可见尺寸 | 命中尺寸 | 说明 |
+|-------------|----------|----------|------|
+| Pane Target | `24 x 24` | 同中心 `40 x 40` | Pane 内部合并与 Split |
+| Viewport Local L/R/B | `24 x 24` | 同中心 `40 x 40` | 轻量、靠近中心 |
+| Viewport Outer L/R/B | `32 x 32` | 同中心 `40 x 40` | 更强、远离中心 |
+| Bottom Strip 四状态 Target | `32 x 32` | 同中心 `40 x 40` | 与 Outer Target 同可见尺寸 |
+
+- Local 中心距为 `44` logical px；Outer 中心距为 `88` logical px；
+- 六个 Viewport Target 的槽位和中心永久固定；可见尺寸不同不能改变中心；
+- hit rect 独立于 visible rect 计算；
+- disabled 保留原槽位，只降低对比度，不消失、不去重、不重排；
+- 不能删掉两个 Target 后让其余 Target 偏左，也不能根据当前可用性重新居中；
+- 六个 hit rect 无法全部容纳且互不重叠时，整组六 Target 缺席，不显示残缺模板；
+- Local 使用细方向块和普通内框；Outer 使用更强的方向块和加粗内框；
+- highlighted 统一使用 Accent；disabled 使用禁用色但轮廓仍可识别。
+
+## 6. Preview 与提交
+
+Preview 必须直接回答“现在松手后，Pane 和受影响容器会变成什么样”：
+
+- Local Preview 只覆盖 Main Work Area 内的候选切分；
+- Outer Left / Right Preview 覆盖对应 Side，并显示其是否延伸到 Workspace 底部；
+- 同方向 Local 与 Outer Preview 的 Side Column 宽度必须一致；Outer 只比 Local 多出 Workspace 底部的
+  纵向范围，不得让 Local 退回半屏宽度；
+- Outer Bottom Preview 覆盖 Candidate 中 Bottom Strip 的最终矩形；
+- Outer Left / Right 如需改变 Bottom Strip coverage，Preview 必须同时显示新的 Side 矩形和新的
+  Bottom Strip 覆盖范围；
+- Pane Target Preview 只表达目标 Pane tree 内的 Tab 或 Split 结果；
+- highlighted Target、选中的 Bottom Strip 状态、Preview 和 Commit 必须来自同一个 Candidate；
+- Release 不允许重新求 target 或修补 Candidate。
+
+## 7. Tool Station 与 Side
+
+唯一合法横向顺序是：
 
 ```text
-三个并排：
-+-------+---------+--------+
-| Asset | Console | Output |
-+-------+---------+--------+
-
-左边一个，右边上下两个：
-+-------+---------+
-| Asset | Console |
-|       +---------+
-|       | Output  |
-+-------+---------+
-
-右边一个，左边上下两个：
-+---------+--------+
-| Asset   | Output |
-+---------+        |
-| Console |        |
-+---------+--------+
-
-左边一个，右边两个合并为 Tab：
-+-------+------------------+
-| Asset | Console / Output |
-+-------+------------------+
+Tool Station | Left Side? | Main Work Area | Right Side?
 ```
 
-这些不是四种固定模板。它们只是同一套“Tab Group + 递归 Split”规则产生的例子。
+- Tool Station 不是 Pane root；
+- Tool Rail 与 Context Deck 作为一个固定产品单元占位；
+- Context Deck 只向 Main Work Area 方向展开；
+- Tool Station 展开或折叠只从 Main 取得或归还宽度；Left / Right Side 的宽度、root 与容器身份不变，
+  但 Left Side 会随固定横向顺序整体平移；
+- Left Side 永远位于 Tool Station 与 Main 之间；
+- 不存在 Tool Station 右置状态，也不存在 Pane 位于 Tool Station 左侧的合法状态；
+- 任何 Normalize、Split、Merge、恢复或加载都必须保持这一顺序，否则状态非法。
 
-### 2.4 普通停靠只作用于直接宿主
+## 8. Bottom Strip 四种 coverage
 
-普通 Pane Tab 和 Pane Group 拖动不要求记住“内侧 / 外侧 / 整窗”层级。指针当前直接命中的宿主只有两类：
-
-1. **同类别普通 Pane 叶子**：中心合并为 Tab，合法方向只 Split 该叶子；
-2. **Viewport**：Panel 只提供左、右；Utility 提供左、右，并仅在 Bottom Strip 缺席时提供下方恢复。
-
-跨类别 Pane、Tool Station、普通工作区空白和窗口边缘都不是普通 Dock 宿主：不显示目标，也不透明穿透到
-main work area / Workspace。`mainWorkAreaRoot` 和对应 typed target 仍供 Show、Reset、Recovery、默认布局等
-内部命令使用，但不进入普通指针手势。
-
-底部是明确的产品例外。由于 Tool Station、Viewport 和右侧 Panel 可以分别延伸到 Workspace 底边，
-一次拖动必须能够直接选择以下四个连续横向范围：
+Bottom Strip 持续保存：
 
 ```text
-Viewport                         -> [V]
-Tool Station + Viewport          -> [L + V]
-Viewport + right-side Panels     -> [V + R]
-entire Workspace                 -> [L + V + R]
+root? + coverage + collapsed + rememberedHeight
 ```
 
-这四个结果由 Bottom Strip 自己的专用 Drag Grip 在同一次 Drag 中完成选择，且**只在已经存在
-Bottom Strip 时**有效。Grip 操作的是唯一 Bottom Strip 整体；无论底栏内部当前是单 Pane、Tab Group
-还是递归 Split，都只改变底栏横向范围，不改变内部 Tab 顺序、active Pane 或 Split 结构。Pane Tab、
-Tab Group Drag 和内部 Split 入口均不能代替该 Grip。某个宽度因当前树算不出合法 Candidate 时直接
-缺席，不得为此发明第二套 span 模型。
+`coverage` 由“是否覆盖左侧区域”和“是否覆盖右侧区域”两个明确选择组成，对外显示为四个固定状态：
 
-Pane / Group 拖动里的「底下」与 Grip 不是同一件事：
+| 状态 | 覆盖范围 |
+|------|----------|
+| Main | `[V]`：仅 Main Work Area |
+| LeftAndMain | `[L + V]`：左侧区域 + Main Work Area |
+| MainAndRight | `[V + R]`：Main Work Area + 右侧区域 |
+| Full | `[L + V + R]`：左侧区域 + Main Work Area + 右侧区域 |
 
-- 已经有 Bottom Strip：Utility 丢回底栏同类叶子，执行中心合并或局部 Split；Viewport 不再显示 Bottom，
-  禁止叠加第二条底栏。
-- 没有 Bottom Strip：Utility 丢到 Viewport 下方目标，重建出厂 `[L + V]` 底栏。其他宽度在底栏存在后
-  由专用 Grip 一次调整；普通拖动不提供 Workspace Bottom。
-- Hierarchy / Inspector 永远不进入 Bottom Strip，也不看到 Bottom 目标。
+其中：
 
-pointer 按下 Grip 后立即建立独立 Span Gesture 并显示 active 反馈；原地持续按住 `250 ms`，或在此之前
-移动超过 `6` logical px，才显示一组四个离散范围 Target。固定顺序为 `[V]`、`[L + V]`、`[V + R]`、
-`[L + V + R]`。它们不是上、下、左、右方向，也不是四套硬编码布局模板；每个 Target 都绑定同一个
-Accepted clone 经 Policy、Geometry 完整验证得到的 Candidate。命中前只显示目标，不显示最终 Preview；
-命中后 Preview 必须让用户在放手前看清整个 Bottom Strip 的最终覆盖范围。当前范围仍作为可识别目标
-显示，放手属于无变化操作；无法完整生成 Candidate 的其他选项直接缺席。
+- Main Work Area 包含 Viewport 和全部 Local Pane；Bottom Strip 不会从 Main 内部切开 Local 布局；
+- 左侧区域包含固定 Tool Station 和当前存在的 Left Side；
+- 右侧区域包含当前存在的 Right Side；
+- Side 内部有多少 Split 都只算一个 Side 区域，不增加第五种、第六种状态；
+- 四个状态 Target 始终固定、居中显示；不可兑现的状态 disabled，但不消失、不去重、不重排；
+- Side 当前缺席不构成不可兑现；用户仍可明确选择该 coverage，并把它作为休眠状态保留；
+- `root` 缺席时，coverage、collapsed、rememberedHeight 仍然保留。
 
-Viewport 左侧目标始终落在 Tool Station 内侧，即 Tool Station 与 Viewport 之间；右侧目标落在 Viewport
-右侧。普通拖动不把 Panel 或 Utility 放到 Tool Station 外侧。已有同类 Pane 叶子内部仍可上下 Split。
+### 8.1 Outer Side Dock 与 coverage 的冲突规则
 
-停靠交互必须遵守以下产品规则：
+规则只有一句：**最后一次明确操作决定最终覆盖关系。**
 
-- 拖到兼容 Tab Group 的中间，表示合并成 Tab。
-- 当前内建普通 Pane 分成两个稳定的产品类别：Asset Browser、Console、Output 属于 Utility；
-  Hierarchy、Inspector 属于 Panel。
-- 插件提供的完整独立 Pane 在进入 Workspace 前同样必须具有 Utility 或 Panel 产品类别；Dock、Tab、
-  Split 和浮动交互只由该类别与 Pane 能力决定，不能因为来源是插件而降低优先级或增加额外限制。
-  Panel 类插件 Pane 可以与 Hierarchy、Inspector 合并为 Tab，Utility 类插件 Pane 可以与 Asset
-  Browser、Console、Output 合并为 Tab。插件 Pane 是否属于产品默认布局仍按 §2.9 单独判断。
-- 插件只向 Inspector 增加组件或属性编辑内容时，属于 Inspector 内部扩展，不产生新的 Pane 或 Tab，
-  也不参与 Dock 布局。
-- 同类普通 Pane 拖到对方叶子的左、右、上、下边缘，表示在该叶子内部 Split；同类兼容 Pane 才显示
-  中心 Tab 合并目标。
-- Utility 与 Panel 跨类时，不显示对方叶子内部的中心或四向 Split 目标，不能形成
-  `Hierarchy / Console / Inspector` 这类局部穿插结构。
-- Viewport 不能与普通 Pane 合并成 Tab，也不接受顶部 Split。Panel 只看到左、右。Utility 看到左、
-  右；仅当当前没有 Bottom Strip 时才看到下，用于重建底栏。
-- Tool Station 不能接收普通 Pane，也不能被普通 Pane 拆开；Viewport 左停靠固定发生在 Tool Station
-  内侧，不提供 Tool Station 外侧目标。
-- Hierarchy 和 Inspector 使用 §3 的 Panel Pane 范围，不进入底部 Utility 区域，也不成为 Utility
-  Tab Group 的兼容成员。
+用户明确选择 Outer Left 时，新 Left Side 必须延伸到底，因此同一 Candidate 原子清除左覆盖：
 
-#### 停靠预览
+| 原 coverage | Outer Left 后 |
+|-------------|------------------|
+| Main | Main |
+| LeftAndMain | Main |
+| MainAndRight | MainAndRight |
+| Full | MainAndRight |
 
-- 用户放手前，预览必须覆盖停靠后真正占用的完整矩形。
-- 只覆盖当前同类叶子或 Viewport 的预览表示本次直接宿主 Split；普通拖动不存在同方向多层范围。
-- 放手后的实际结果必须与最后一帧预览一致；不能自动改投相邻范围。
-- 当前叶子不能直接容纳局部 Split 时，先在 Candidate 中尝试移动最近同轴祖先分隔线；只有该重排仍
-  无法保住所有相关区域的 usable minimum 时，才不显示或禁用该目标，放手后保持原布局。
-- 指针离开直接宿主后立即清除 Target 与 Preview；不能在放手后根据距离猜测或改投其他宿主。
-- 具体拖动、目标和 Preview 表现统一遵守 §5。
+Outer Right 对称地清除右覆盖：
 
-这些规则允许大量最终排列，但规则本身不随排列数量增长：
+| 原 coverage | Outer Right 后 |
+|-------------|-------------------|
+| Main | Main |
+| LeftAndMain | LeftAndMain |
+| MainAndRight | Main |
+| Full | LeftAndMain |
 
-> 普通 Pane 只改指针直接命中的同类叶子或 Viewport。
+这不是 Local/Outer 身份转换，而是 Outer Dock 对最终几何的完整提交。Bottom Strip root 当前缺席时也要
+更新休眠 coverage，避免将来恢复 Bottom Strip 时突然截断刚创建的 Side。
 
-### 2.5 防止无意义递归
+之后用户若明确选择 Bottom Strip 四状态 Target，则该选择成为最后操作：
 
-递归 Split 只用于表达真实并列区域，不能因为反复拖动积累空层、单子节点或无限套娃。
+- Main：左右 Side 都延伸到底；
+- LeftAndMain：Left Side 与 Tool Station 停在 Bottom Strip 上方，Right Side 延伸到底；
+- MainAndRight：Right Side 停在 Bottom Strip 上方，Left Side 延伸到底；
+- Full：左右 Side 都停在 Bottom Strip 上方。
 
-#### 实例与深度
+Side 的产品身份始终不变。清空 Side 不自动恢复旧 coverage，也不复活隐藏历史。单 Pane Drag 与 Group
+Drag 完全一致。
 
-- Asset Browser、Console 和 Output 当前各只有一个 Pane 实例；拖动只移动实例，不能复制实例。
-- 三个 Utility Pane 全部拆开时，单个布局中的最大有效 Split 深度为两层。
-- 五个核心 Pane 全部进入同一布局时，最大有效 Split 深度为四层。
-- 单个主窗口或浮动窗口另外设置八层硬上限，作为未来增加 Pane 后的安全保险；达到上限后
-  不再显示会继续加深的 Split 目标。
+### 8.2 Collapse
 
-#### 每次布局变化后的整理
+- Collapse 折叠整棵 Bottom Strip tree，只保留当前 Tab 行高度的恢复条；
+- Collapse 不关闭 Pane，不改变 Tab 顺序、active、Split 或 coverage；
+- 展开按 rememberedHeight 恢复；
+- 收起状态仍服从同一 coverage；
+- Span Grip 与 Collapse 使用独立命中、手势与 intent。
 
-- Pane 被拖走后，原位置不能留下空 Pane、空 Tab Group 或空 Split 分支。
-- Split 只剩一个非空子区域时，删除该 Split，由剩余区域直接接替父区域。
-- 连续同方向的 Split 可以整理为同一层排列，不能保留没有产品意义的同轴空嵌套。整理时必须保留
-  各块已有长度，不得改写成三等分。
-- 移动现有 Pane 不能增加整个布局中的 Pane 叶子总数。
-- 禁止把 Pane、Tab Group、Split 组合或浮动窗口放进自己，或放进自己的任意子区域。
+## 9. Resize、Close、Show 与恢复
 
-例如，反复拖动后不能保留：
+- Side splitter 包括 Outer Side 外壳边界，以及 Viewport 到 Main root 水平祖先链上的 Local Side 边界；
+- Local Side 拖动在同一事务中更新当前 split ratio 与对应 remembered width，Outer Side 拖动写入同一个
+  方向字段；因此用户切换 Local / Outer scope 后继续使用最后一次明确调整的宽度；
+- Resize 采用 Press / Move / Release：Press 固定 Accepted State、完整 Workspace Geometry 与指针起点，
+  Move 始终按这份快照加指针位移求解。同方向 Local 与 Outer 并存时，Local 边界调整两列总占用并解出
+  共享宽度，不允许两条边界按各自上一帧 Geometry 互相改写；
+- Side Column 内部和其他 Pane tree splitter 只调整当前 ratio，不覆盖 remembered width；
+- Bottom splitter 只调整 rememberedHeight；
+- Resize 不改变 root、容器身份或 coverage；
+- Close 从当前 tree 抽取 Pane，并记录显式 Recovery candidates；
+- Show、Reset 与 Recovery 使用显式容器身份，不从屏幕位置或 Dock Target 猜测；
+- 清空 Side 不自动改变 Bottom Strip coverage；
+- 完整 Candidate 在自动借用柔性宽度后仍无法满足 Usable Minimum 时 Target disabled；失败必须显式
+  取消，不能偷偷换 Target。
+- Pane 内左右等分的容量判断覆盖完整 Workspace，不按 Main / Left Side / Right Side 或 Local / Outer
+  身份分叉：先调整目标 Pane 的 aligned ancestor，再借用其他柔性列；只有完整活动 minimum 不可满足时
+  才置灰，Left 与 Right placement 必须对称。
+
+## 10. Persistence
+
+项目级 `editor_workspace.json` 保存：
+
+- NodeArena 与 Main / Left / Right / Bottom roots；
+- Viewport anchor 与左右 remembered width；
+- Bottom Strip root、coverage、collapsed、rememberedHeight；
+- Tool Station visibility、Context Deck 状态和固定左侧合同所需数据；
+- hidden / recovery state；
+- floating roots 的当前状态。
+
+Tool Station 位置不是用户可变持久化状态。文件使用当前唯一 schema；加载出的 Tool Station 右置、Pane
+位于 Tool Station 左侧、root 重叠或其他非法状态必须显式失败，并进入 deterministic default。不得为本轮
+未发布的错误模型保留兼容转换。
+
+## 11. 默认 Scene Workspace
 
 ```text
-Split
-└─ Split
-   └─ Split
-      └─ Asset Browser
+Tool Station | Main Work Area: Viewport | Right Side: Hierarchy / Inspector
+               + Bottom Strip: Asset Browser / Console / Output Log
 ```
 
-整理后的有效结果必须是：
-
-```text
-Asset Browser
-```
-
-#### 空间门槛与失败表现
-
-- 每个 Pane、Tab Group、Split 子树和 Viewport 都有三档尺寸：理想尺寸、可用下限和紧急下限。
-- 局部叶子 Split 使用 `50/50`；外层 Split 才使用理想尺寸计算首选比例。
-- 新 Split 必须让两侧都达到各自可用下限，并计入 Split Separator。局部叶子不足时可在同一个
-  Candidate 中移动最近同轴祖先分隔线；完整 Candidate 仍不合法时不提供该 Split 目标。
-- 外层 Split 的首选比例不能满足下限、但目标范围仍放得下时，调整为最接近首选值的合法比例，并在
-  Preview 中直接显示最终真实矩形。
-- 用户拖动 Splitter 时，到达任一侧的可用下限后停止，不能继续把 Pane 压成不可操作的细缝。
-- 浮动窗口的最小可调整尺寸由当前内部布局的可用下限决定，用户主动缩放时不能把浮动窗口继续缩小。
-- 整个 Editor 主窗口被动缩小时，不自动隐藏 Pane、不自动合并 Tab、不改变 Split 结构；只有这时
-  允许 Pane 从可用下限压缩到紧急下限，内容通过紧凑布局、裁剪、缩略或滚动保持可恢复。
-- 主窗口缩小时，每个 Split 先保持用户最后确定的比例，让两个子树按比例共同缩小。
-- 某个子树沿当前 Split 轴到达自己的紧急下限后立即锁住；后续尺寸缺口由另一子树承担。嵌套
-  Split 从叶子到根部递归使用同一规则。
-- Tool Rail 等明确的固定 Workspace Shell 尺寸不参与比例缩放；普通 Pane、Tab Group 和 Viewport
-  不按名称设置“谁先缩、谁后缩”的特殊优先级，它们只通过各自的尺寸合同获得保护。
-- 主窗口重新放大时，Split 按用户最后确定的比例恢复分配；缩小时因紧急下限产生的临时偏差不能
-  覆盖用户比例或保存成新的手动布局。
-- 正常情况下，当前布局连紧急下限都无法容纳时，主窗口不能继续缩小；不能用布局突变代替窗口尺寸
-  约束。当前显示器可用工作区本身小于布局紧急下限时，使用 §7.2 的极端环境兜底。
-- Tab 合并不增加 Split 深度。
-- 如果放手前条件发生变化，导致预览结果不再合法，本次拖动取消并恢复原布局，不能提交一半。
-- 深度、尺寸或自嵌套检查失败不能产生空白洞、错位 Pane 或未提交的残缺布局。
-
-### 2.6 浮动窗口能力（M4）
-
-- 单个 Pane 可以成为独立浮动窗口。
-- 整个 Tab Group 可以成为一个浮动窗口。
-- 浮动窗口内部继续支持 Tab 合并和递归 Split，能力不因离开主窗口而缩水。
-- 多个独立浮动窗口可以重新合并为一个 Tab 窗口，也可以合并后再 Split。
-- 一个浮动窗口始终只有一个外层 Window Chrome，不因内部有多个 Pane 或 Split 而产生多个
-  系统标题栏、最小化按钮、最大化按钮或窗口边框。
-
-### 2.7 Docked 与浮动窗口设计语言
-
-#### 主窗口中的 Docked Pane
-
-- 主窗口中的每个 Docked Pane 叶子顶部始终显示 Pane Tab。叶子只有一个 Pane 时显示一个单 Tab；
-  单 Tab 同时承担 Pane 名称、点击激活和拖动该 Pane 的入口，不再叠加另一条 Pane Header。
-- 同一叶子有两个或更多 Pane 时，顶部使用同一套 Tab Strip 展示全部 Pane，并提供 Tab 切换、单 Tab
-  拖动和 Group Drag；从单 Pane 变为多 Pane 时不能突然换成另一套标题语言。
-- Docked Pane Tab 和 Tab Strip 都不显示 `X`。Split 布局中的每个 Docked 叶子独立遵守上述规则。
-
-#### 单 Pane 浮动窗口
-
-- 外层 Window Chrome 直接显示 Pane 名称，例如 `Asset Browser`、`Console` 或 `Output`。
-- Chrome 提供唯一的窗口关闭按钮和平台规定的窗口操作。
-- 窗口内部不再显示凸出的单个 Tab，也不重复显示一条 Pane 标题栏。
-- 单 Pane 不伪装成“只有一个 Tab 的 Tab Group”；名称由外层 Chrome 承担。
-
-#### 多 Pane Tab 浮动窗口
-
-- 外层仍然只有一个 Window Chrome。
-- Chrome 标题显示当前激活 Pane 的名称。
-- 窗口内容区顶部显示 Tab Strip，用于展示和切换同一组内的多个 Pane。
-- Tab Strip 只在同一个区域内存在两个或更多 Tab 时出现；减少到一个 Pane 后立即取消
-  Tab Strip，由外层 Chrome 显示该 Pane 名称。
-
-#### 多 Pane Split 浮动窗口
-
-- 外层仍然只有一个 Window Chrome，内部 Split 不产生新的 Window Chrome。
-- 每个 Split 叶子区域独立判断是否需要 Tab Strip：两个或更多 Pane 合并时显示，只有一个
-  Pane 时不显示凸出 Tab。
-- 为了让用户知道每个单 Pane Split 区域是什么，单 Pane 叶子使用扁平的 Pane Header 显示名称；
-  Pane Header 不是 Window Chrome，不带最小化、最大化等系统窗口按钮。
-- Split 叶子中的 Pane Header 不提供关闭入口；外层 Chrome 的 `X` 是整个浮动窗口唯一的关闭入口。
-
-设计语言可以概括为：
-
-```text
-主窗口中的 Docked 单 Pane = 一个 Pane Tab，不叠加 Pane Header
-主窗口中的 Docked 多 Pane = 一个 Tab Strip
-一个浮动窗口 = 一个 Window Chrome
-单 Pane 浮动窗口 = Chrome 显示名称，内容区不重复 Tab 或 Pane Header
-多 Pane 浮动窗口 = 各叶子按 Pane 数量显示 Pane Header 或 Tab Strip
-```
-
-### 2.8 `X`、隐藏与重新显示
-
-- 主窗口内的 Docked Pane Tab、Tab Strip 和 Tab Group 都不显示 `X`。
-- 浮动窗口内部的 Pane Header 和 Tab 也不显示 `X`；`X` 只属于浮动窗口最外层的 Window Chrome。
-- Docked Pane 通过 Window 菜单控制可见性。隐藏后该 Pane 不再占用布局空间，当前可见树立即折叠
-  空 Tab、空 Split 和空分支；系统只在独立恢复信息中保留它最后一次有效的 Dock 位置关系，不能在
-  可见布局里留下占位区域。
-- 用户从 Window 菜单重新显示一个曾经 Docked 的 Pane 时，只打开该 Pane，不连带打开同一旧 Group
-  或旧 Split 中的其他隐藏 Pane，并保留该 Pane 自己的 UI 状态。
-- 如果原 Tab Group、Split 侧位和相邻锚点仍然存在且仍接受该 Pane，则恢复原 Tab 顺序或原 Split
-  关系。原精确位置失效时，沿保存的位置关系逐级寻找最近仍然有效的布局锚点，并在该锚点范围
-  内恢复；不能为了复原旧关系而移动、拆分或覆盖用户隐藏后已经形成的新布局。
-- 原位置链中不存在任何仍然有效的布局锚点时，该 Pane 回到自己的产品默认位置。重新显示曾经
-  Docked 的 Pane 不能自动创建 Floating Window；浮动恢复只适用于下文明确记录为浮动的 Pane。
-- 单 Pane 浮动窗口点击 `X` 后，隐藏该 Pane 及其浮动窗口，保留 Pane UI 状态和最后一次有效浮动位置。
-- 多 Pane 浮动窗口点击 `X` 后，隐藏整个浮动窗口和其中全部 Pane，保留内部 Tab/Split 结构、Tab
-  顺序、当前激活 Tab、Pane UI 状态和最后一次有效浮动位置。
-- 点击 `X` 不得把任何 Pane、Tab Group 或 Tool Station 自动送回主窗口，也不得改变主窗口已有布局。
-- 多 Pane 浮动窗口被隐藏后，用户重新显示某一个 Pane 时，只恢复该 Pane，不能把同一浮动窗口中的
-  其他隐藏 Pane 一起打开。
-- 系统保留关闭前的 Tab/Split 布局骨架。隐藏 Pane 不占空间、不留下空 Tab、空 Split 或占位区域；
-  当前可见布局是原骨架只保留已重新显示 Pane 后的规范化结果。
-- 第一个重新显示的 Pane 独占关闭前的浮动窗口矩形。之后每重新显示一个 Pane，就按原骨架恢复它与
-  当前已显示 Pane 的 Tab/Split 关系、Tab 顺序和 Split 比例。
-- 恢复顺序不能改变最终结果。例如原布局为左侧 Asset、右侧 Console/Output 上下 Split，无论三个
-  Pane 以什么顺序重新显示，全部显示后都恢复为同一布局；只显示其中两个时，空分支必须自动折叠。
-- 如果用户重新显示某个 Pane 后又主动拖动、Dock、合并或 Split，该操作立即成为新的布局事实。后续
-  恢复其他 Pane 时不能为了复原旧骨架而移动这个 Pane；只能使用仍然有效的旧关系，找不到有效关系时
-  将新恢复的 Pane 作为独立浮动窗口显示。
-- 用户重新显示某个 Pane 后主动移动或缩放浮动窗口，也视为新的布局事实。后续 Pane 的旧关系在当前
-  窗口内放不下时，不能偷偷放大、移动或改造该窗口；新恢复的 Pane 改为独立浮动。
-- 如果用户没有修改恢复中的浮动窗口，但显示器、可用工作区、DPI 或 Pane 最低尺寸发生变化，系统可以
-  为适配新环境调整窗口：先限制到当前屏幕工作区，再尝试维持原 Tab/Split 结构和全部可用下限。
-- 新环境只能容纳紧急下限时，保留原结构并让相关 Pane 进入紧急尺寸表现；连紧急下限也无法容纳时，
-  新恢复的 Pane 改为独立浮动，不能破坏已经显示的窗口。
-- 向现有 Tab Group 恢复 Pane 时同样重新计算 Group 下限。新 Pane 提高 Group 下限后，只有在用户未
-  修改窗口且当前屏幕放得下时才允许最小幅度扩大窗口；否则该 Pane 独立浮动。
-- 环境适配、紧急尺寸或独立浮动都不能借机自动 Dock，也不能重新打开用户没有选择的其他 Pane。
-- “移回默认位置”和“Reset Layout”是用户明确触发的独立操作，不能复用 `X` 的语义。
-
-### 2.9 Reset Layout
-
-- Reset Layout 只重置当前项目、当前 Scene Workspace 的排版，不重置整个 Editor，也不影响其他未来
-  Workspace 的独立布局。
-- 重置范围包括 Pane 的 Dock/Tab/Split 拓扑、Tab 顺序、激活项、Split 比例、Bottom Strip 的默认
-  `[L + V]` 横向范围、收起状态与记忆高度，以及当前 Workspace 关联的 Floating Window 布局。
-- 重置后，产品默认 Pane 按本文规定的默认布局和默认可见性重新出现；当前 Workspace 的 Floating
-  Window 被解除，默认 Pane 回到默认 Dock 位置。不属于产品默认布局的 Pane（包括插件 Pane）不强行
-  塞入默认布局，重置后保持隐藏，但其 Pane 自身状态和插件数据必须保留。
-- Reset Layout 不得改变当前项目、当前场景、未保存修改、当前 Entity/Asset 选择、Asset Browser
-  当前目录、Pane 搜索与筛选条件、Console/Output 内容、Pane 内部 UI 状态或插件数据。它只重摆窗口，
-  不重置窗口中的工作内容。
-- 执行前显示一次简短确认：`Reset the current workspace layout?`，只提供 `Reset` 和 `Cancel`。
-  `Cancel` 不产生任何布局变化。
-- Reset 必须一次性生成完整默认布局。任何恢复步骤失败时保留重置前的最后有效布局并写入内部诊断
-  日志，不能留下半重置状态、关闭项目、丢失工作内容或导致 Editor 退出。
-
-## 3. Hierarchy 与 Inspector
-
-### 3.1 产品关系与默认位置
-
-- Hierarchy 和 Inspector 是两个独立 Pane，不是类似 Tool Rail + Context Deck 的绑定产品单元。
-- 默认情况下，两者在 Viewport 右侧上下 Split：Hierarchy 在上，Inspector 在下。
-- 两者的联系是数据关系，不是布局关系：Hierarchy 改变当前选择，Inspector 显示当前选择。
-- 移动、浮动、Split、合并为 Tab 或暂时被其他 Tab 遮住，都不能改变当前选择或两者的数据关系。
-
-默认位置关系为：
-
-```text
-+-----------+
-| Hierarchy |
-+-----------+
-| Inspector |
-+-----------+
-```
-
-### 3.2 停靠、Tab 与 Split
-
-- Hierarchy 和 Inspector 可以分别拖动、停靠、浮动、上下 Split 或左右 Split。
-- 两者可以互相合并为 Tab，但不能与 Asset Browser、Console、Output 合并成同一个 Tab Group。
-- Hierarchy 和 Inspector 的 Workspace 外层停靠方向只有左侧和右侧；不能停靠到顶部或底部，也不能
-  进入底部 Utility 区域。
-- 两者在已有左/右 Panel 区域或兼容浮动窗口内部仍可上下 Split 或左右 Split。
-- Utility 区域可以在 Workspace 左侧或右侧与 Hierarchy/Inspector 区域相邻；这种关系是两个区域
-  的外层 Split，不代表两类 Pane 可以混入同一个 Tab Group，也不允许 Utility Pane 局部 Split
-  Hierarchy/Inspector 叶子，或让 Hierarchy/Inspector 局部 Split Utility 叶子。
-- 两者不能与 Viewport 合并成 Tab，也不能进入或拆开 Tool Station。
-- 每个 Pane 都可以单独“移回默认位置”；该操作恢复右侧默认位置，不要求 Reset Layout。
-
-### 3.3 Group Drag 与浮动窗口
-
-- 默认右侧上下 Split 的 Hierarchy + Inspector 不是 Tab Group，没有一个可把两者整体拖走的
-  Group Drag 标题栏。
-- 两者合并成同一个 Tab Group 后，可以通过 Group Drag 一起移动。
-- 两者位于同一个浮动窗口时，拖动外层 Window Chrome 会移动整个窗口及其内部 Tab/Split 布局。
-- 单独浮动时使用 §2.7 的单 Pane 窗口语言；合并或 Split 后使用同一节的多 Pane 规则。
-- Hierarchy 和 Inspector 当前各只有一个 Pane 实例；拖动只移动，不复制。
-
-## 4. 所有 Dock Pane 的矩形铺排约束
-
-本节同时适用于 Asset Browser、Console、Output、Hierarchy、Inspector，以及与它们兼容的 Utility
-或 Panel 插件 Pane。
-
-### 4.1 Dock 不是自由摆放
-
-- Docked Pane 没有自由的 X/Y 坐标，不能像画布对象一样任意错位。
-- 每次 Split 都必须把目标父区域完整切成两个非空矩形。
-- 两个子区域必须共同铺满父区域，不能重叠，也不能在中间留下无人拥有的空洞。
-- 递归 Split 可以形成 T 形分割线，但所有 Pane、Viewport 或其他有效区域的组合仍必须铺满
-  所属矩形。
-
-合法示例：
-
-```text
-+-----------+-----------+
-| Hierarchy | Viewport  |
-+-----------+           |
-| Inspector |           |
-+-----------+-----------+
-```
-
-非法示例：
-
-```text
-+-----------+
-| Hierarchy |
-+-----------+        <- 无人拥有的空洞
-              +-----------+
-              | Inspector |
-              +-----------+
-```
-
-### 4.2 拖走与整理
-
-- Pane 被拖出原 Split 后，兄弟区域立即接管释放的完整矩形。
-- 原 Split 只剩一个非空子区域时，Split 自动消失。
-- 空 Pane、空 Tab Group、空 Split 分支和只包含一个子区域的 Split 都不能留在有效布局中。
-- 这些整理规则与 §2.5 的深度整理同时执行，不能先显示残缺布局再等待后续修复。
-
-### 4.3 浮动窗口例外
-
-- 任意错位和相互遮挡只属于不同的独立浮动窗口。
-- 每个独立浮动窗口必须有自己的 Window Chrome、名称和关闭按钮。
-- 同一个浮动窗口内部仍然是矩形铺排，不能因为窗口可以自由移动，就允许内部 Pane 留洞。
-- 如果视觉上两个 Dock Pane 互相错位，但中间空间由 Viewport 或其他 Pane 完整占据，则布局合法；
-  如果中间是无人拥有的空白，则布局非法。
-
-### 4.4 只有 Bottom Strip 可以收起
-
-- 收起/展开是 Bottom Strip 的位置能力，不是 Pane、Tab Group 或任意 Split 节点的通用能力。
-- Bottom Strip 横向范围同样是位置能力，由 Bottom Strip 专用 Drag Grip 操作；该 Grip 的 payload 是
-  `bottomStrip.root` 所代表的完整子树，不是当前激活 Pane、某个 Tab Group 或内部 Split 叶子。
-- 只有贴住 Workspace 底边的完整 Dock 子树显示一个收起/展开按钮；左侧、右侧、内部 Split 和
-  浮动窗口都不显示该按钮。
-- Bottom Strip 右上角的容器级控制组固定把横向范围入口放在左、收起/展开入口放在最右；两个入口
-  使用独立命中、状态和产品动作，不能把单击与长按复用成同一按钮的两种语义。
-- 底部子树无论当前是单 Pane、Tab Group，还是由多个 Pane 组成的递归 Split，点击收起都作为整体
-  收起，不能只折叠其中一个内部叶子。
-- 收起后释放底部区域的实际高度给上方相邻区域，并保留一条紧凑的底部恢复条；这不是关闭 Pane，
-  也不改变其中 Pane 的打开状态、Tab 顺序或 Split 结构。
-- 点击恢复条展开后，底部子树重新占用真实布局空间并恢复收起前的完整结构；展开不使用 overlay。
-- 记忆高度（remembered height）属于整个 Bottom Strip，不属于某个 Pane 或 Tab Group。把新的
-  Utility Pane 合并进收起的底部子树时，不改变记忆高度，也不提前改动当前可见布局。
-- 底部恢复条是否接受 Dock，只判断 Pane 类型、目标 Group 和 Tab 合并关系是否合法，不根据当前窗口
-  高度或未来展开尺寸拒绝目标。窗口暂时不够高时，合法的 Dock Target 和 Tab 插入 Preview 仍然显示。
-- 用户之后展开底部区域时，先以记忆高度为基础；如果当前底部子树需要更高，并且增高后
-  Viewport 仍能保持可用下限，则把底部增高到该子树的可用高度。空间不足时，底部只取得在保持
-  Viewport 可用下限前提下能够分配的最大高度，内部 Pane 按 §6 进入紧凑呈现或内容滚动。
-- 展开时空间不足不能自动把 Pane 改成浮动窗口、撤销之前的 Dock、改变 Tab/Split 拓扑或覆盖用户保存
-  的记忆高度。主窗口受外部环境强迫低于正常下限时，继续遵守 §2.5 和 §6 的临时退化规则。
-- 底部恢复条在收起状态下仍接收 Asset Browser、Console、Output、兼容 Utility 插件 Pane 及其
-  Utility Group 的 Dock Drag。放手后，拖动对象进入隐藏的底部 Dock 子树，底部可以继续保持收起，
-  不强制自动展开。
-- 拖到恢复条中的某个 Tab 名称时，拖动的单 Pane 或 Utility Tab Group 合并到该 Tab 所属 Group，
-  并按鼠标位置显示准确的 Tab 插入槽。
-- 拖到恢复条空白处时，拖动对象合并到收起前最后激活的底部 Tab Group。
-- 收起状态只接受 Tab 合并，不提供局部 Split 或整个底部子树 Split 目标；需要创建左右/上下 Split
-  时，用户必须先展开底部区域。
-- 包含可见 Split 的完整浮动窗口不能停靠到收起的恢复条，必须先展开底部后再选择真实 Split 目标。
-- 收起状态的 Preview 只显示恢复条中的 Tab 插入位置或目标 Group 高亮，不绘制无法兑现的展开区域
-  Split Preview。
-- Hierarchy、Inspector 和其他不兼容 Pane 不接受底部恢复条的 Dock Target。
-- 左侧和右侧 Pane 仍可调整尺寸、拖动、Dock、浮动或通过 Window 菜单控制可见性，但没有一键收起
-  成边条的按钮。
-
-## 5. Dock Drag、目标与 Preview
-
-本节是 Asset Browser、Console、Output、Hierarchy、Inspector、兼容 Utility/Panel 插件 Pane 和
-兼容浮动窗口共用的产品交互。
-它参考成熟引擎编辑器的 Dock Target + 区域 Preview 模式，不使用解释文字、范围标签或确认弹窗。
-
-### 5.1 开始拖动与 Drag Ghost
-
-- 用户按下 Docked Pane Tab、Tab Group 的拖动入口、浮动 Split 叶子的 Pane Header，或允许拖动的
-  Window Chrome 时，不能立即进入 Dock Drag。
-- 鼠标移动超过拖动阈值后才开始拖动，普通点击不能误触 Dock。
-- Bottom Strip 专用 Drag Grip 使用同一拖动阈值，但进入独立的 Bottom Strip Span Drag；它不建立
-  Pane Tab、Group Drag、Floating Preview 或普通范围 Scope 状态。
-- 拖动开始后，源布局保持最后一次有效状态，在放手前不提前拆除 Pane 或 Split。
-- 鼠标旁显示低透明度 Drag Ghost；Ghost 表达正在移动的单 Pane、Tab Group 或浮动布局整体。
-- Drag Ghost 不能遮住鼠标、Dock Target 或最终区域 Preview；目标和 Preview 始终绘制在其上方。
-- Drag Ghost 明显离开原 Pane/Tab Group 区域且当前没有命中任何 Dock Target 时，转为带单一 Window
-  Chrome 的 Floating Preview。Preview 显示放手后浮动窗口的准确位置和矩形，在 Editor 主窗口内部
-  和外部使用同一表现。
-- 鼠标随后命中有效 Dock Target 时，Floating Preview 消失并切换为对应 Dock Preview；离开目标后，
-  如果仍在原区域之外，则恢复 Floating Preview。任何时刻只能显示一种最终结果 Preview。
-
-### 5.2 普通 Dock 宿主与 Bottom Strip 宽度目标
-
-- Dock Drag 同一时刻只显示一个直接宿主的目标：同类别普通 Pane 叶子或 Viewport。普通拖动不显示
-  main work area / Workspace 外层目标。
-- 底部四范围选择是本条的唯一例外，但它不从 Pane Tab 的鼠标位置推断。用户按下 Bottom Strip 专用
-  Grip 后立即进入独立 Span Gesture；原地持续按住 `250 ms` 或移动超过 `6` logical px 后，才在 Grip
-  附近显示同一组离散 Target：`[V]`、`[L + V]`、`[V + R]`、`[L + V + R]`。目标组在本次 Gesture 内
-  保持稳定并限制在 Workspace 内，不能跟随指针追逐；每个 Target 必须绑定一个已通过完整事务验证的
-  Candidate。它们不能依靠 release 后的位置猜测，也不能要求第二次拖动修正。
-- 鼠标位于一个可接收停靠的同类别普通 Pane 叶子内部时，只显示该叶子的局部目标：中心合并目标和
-  上、下、左、右四个 Split 目标。
-- 普通 Pane 叶子的局部目标必须先通过类别兼容性判断：Utility 只向 Utility 显示局部目标，Panel 只向
-  Panel 显示局部目标。跨类时不显示中心或四向局部目标，也不继续寻找外层替代宿主。
-- 目标不显示说明文字。中心与可用方向目标使用稳定的形状和位置表达含义。
-- Viewport 是特殊叶子：不显示中心合并目标和顶部目标。Panel 只显示左、右。Utility 显示左、右；仅当
-  没有 Bottom Strip 时显示下。
-- 指针进入 Viewport 时，Panel 只显示左、右；Utility 显示左、右，并仅在没有 Bottom Strip 时显示下。
-- 指针进入跨类 Pane、Tool Station、普通工作区空白或窗口边缘时，当前目标与 Preview 立即清除。
-- Tool Station 使用 §1 的专用规则，只能通过自己的 Drag Grip 停靠到主工作区左侧或右侧。
-- 同一时刻只能有一个目标处于高亮状态，也只能有一个最终 Preview；不展示任意中间祖先层目标。
-
-#### 目标几何
-
-- 所有尺寸使用逻辑像素，并随 Editor UI Scale 换算为物理像素。普通拖动没有隐藏走廊、等待时间或
-  边界滞回；直接宿主按上一帧已求解矩形命中。
-- Bottom Strip Span Gesture 由专用 Grip 显式进入；四个范围 Target 在原地持续按住 `250 ms` 或超过
-  拖动阈值后立即可见。该专用等待不影响普通 Pane / Group Dock。
-- Dock Target 的可见矩形固定为 `32 x 32` logical px，实际 hit rect 固定为同中心的
-  `40 x 40` logical px。`4` logical px 是相邻 hit rect 之间的最小空隙，因此局部十字槽位的中心距
-  固定为 `44` logical px，可见矩形之间保留 `12` logical px；可见矩形和 hit rect 是两个明确输出，
-  不得通过放大图形来代替扩大命中区。
-- 普通 Pane 叶子的局部目标使用以叶子中心为原点的固定十字槽位：中心是 Tab 合并，左、右、上、下
-  分别位于固定方向槽位；某个方向被 Policy 拒绝时，其余槽位不重排、不重新居中。Viewport 使用同一
-  组固定局部槽位坐标，但中心与顶部目标缺席。
-- Policy、尺寸、深度或类别规则判定不可用的目标直接缺席；不得先显示一个目标，再在 release 后拒绝。
-  Geometry 不缩小、不夹紧、不重排目标；目标集合无法完整容纳或 hit rect 发生重叠时，整组目标安全
-  缺席。当前范围内没有任何合法目标时，只保留 Drag Ghost，不生成 Preview。
-
-### 5.3 Split Preview
-
-- 鼠标压中某个方向目标后，该目标高亮，并显示最终占用区域的半透明实心 Preview。
-- Preview 使用 Duct 主题中的专用 Dock Preview 颜色和描边，不照抄其他产品的蓝色。
-- Preview 必须显示放手后的准确矩形，而不是近似范围。
-- Preview 计算结果必须已经包含目标范围、实际 Split 比例、两侧可用下限、Viewport 可用下限、
-  Split Separator 和深度限制。叶子与 Viewport 都按 §2.3 的同一条尺寸尺子求解；Preview 显示切开后的
-  准确矩形，不是对半示意，也不是三等分重排。
-- Preview 不能只返回拖入 Pane 的单个矩形。会调整已有兄弟区域时，必须同时显示全部受影响区域、
-  最终分隔线和最终顺序；Tab 合并则显示准确插入槽。
-- 局部目标只覆盖当前叶子；Viewport 目标只覆盖 Viewport 所属内容子树。
-- 普通 Pane 不产生 Viewport 顶部 Preview，也不产生 main work area / Workspace 外层 Preview。
-- 用户从目标上移开后，目标高亮和 Preview 立即消失，Drag Ghost 继续跟随鼠标。
-- 放手后的区域、顺序和尺寸必须与最后一帧 Preview 一致，不能提交后跳到另一个范围。
-- 只有命中可见 Dock Target 且完整 Candidate 已通过 Apply、Normalize、Structure Validate、Scene
-  Policy 和 Geometry 后，才能显示该
-  PreparedProposal 的精确 Preview。release 时没有 PreparedProposal 就取消本次 Dock，Accepted
-  状态保持不变。
-
-### 5.4 Tab 合并与插入 Preview
-
-- 兼容 Pane 或 Tab Group 的中心目标表示 Tab 合并，不表示 Split。
-- 命中中心目标时不显示 Split 矩形，而是在未来 Tab Strip 中显示待插入 Tab 的形状预览。
-- 如果目标当前只有一个 Docked Pane Tab，Preview 必须显示它与拖入 Pane 组成多 Tab Strip 后的准确
-  Tab 插入位置。
-- 用户直接拖到已有 Tab Strip 时，根据鼠标位置显示准确的 Tab 插入槽，不能一律追加到末尾。
-- Viewport 不显示中心合并目标和顶部 Split 目标；Tool Station 不显示普通 Pane 的中心或方向目标。
-- 当目标只允许 Split、不允许 Tab 合并时，中心目标直接缺席，不能显示后再拒绝。
-
-### 5.5 不同拖动对象的能力
-
-#### 单 Pane
-
-- 可以与兼容同类 Pane 合并为 Tab、在兼容同类普通 Pane 区域的四边 Split，或停靠到 Viewport 允许的
-  方向；未来浮动窗口遵守自己的明确手势，不借普通 Dock 的外层范围实现。
-- Preview 只代表该 Pane。
-
-#### Tab Group
-
-- 可以与兼容同类 Tab Group 合并，也可以作为整体在兼容同类普通 Pane 区域的四边 Split，或停靠到
-  Viewport 允许的方向；普通 Pane 类别都不提供 Viewport 顶部目标。
-- Group Drag 保留内部 Tab、当前激活 Tab 和 Tab 顺序。
-- Preview 代表整个 Group，不能只画当前激活 Pane。
-
-#### Bottom Strip Span Grip
-
-- payload 始终是唯一 `bottomStrip.root` 及其内部完整结构，不能降级为当前 Pane 或第一个 PaneGroup。
-- 只显示四个横向范围 Target，不显示 Tab 合并、局部 Split、主工作区方向或 Workspace 方向目标。
-- 命中 Target 后，Preview 表达整个 Bottom Strip、所有受影响相邻区域和最终 Splitter；内部 Tab/Split
-  结构保持不变。
-- 当前范围 Target 保持可见并显示当前状态；在它上面放手不修改 Accepted、revision 或 dirty。
-
-#### 包含 Split 的浮动窗口
-
-- 可以作为完整浮动布局停靠到某个有效边缘，保留其内部 Tab/Split 结构。
-- 可见 Split 布局不能直接塞进另一个叶子的中心并伪装成单个 Tab Group，因此中心合并目标缺席。
-- 用户若要合并其中某个 Pane 或 Tab Group，必须拖动该 Pane 或 Group，而不是整个 Split 窗口。
-- 同一个浮动窗口可以通过外层 Split 包含彼此独立的 Utility 子树和 Panel 子树，但两类 Pane 在窗口
-  内部仍不能局部穿插或合并为 Tab。
-- 混合类别浮动窗口作为整体重新 Dock 时，只显示其内部全部类别共同允许的外层方向。当前 Utility
-  允许左、右、下，Panel 只允许左、右，因此同时包含两类的浮动窗口只能整体 Dock 到左侧或右侧。
-
-### 5.6 无效目标与窄区域
-
-以下情况不显示相应目标，也不显示 Preview：
-
-- Split 后任意一侧低于最小可用尺寸（叶子与外层用同一条尺子：两侧 usable minimum + 新块 ideal
-  夹紧；不得用「对半后再各留一份 minimum」拒绝一个本来放得下的左右切）；
-- Viewport 会被压到最小尺寸以下；
-- 操作会超过 Split 深度上限；
-- 拖动对象与目标是同一位置，或者目标位于拖动对象自己的子区域；
-- 目标正在关闭、隐藏或已因其他有效操作改变；
-- 目标不接受当前拖动对象的类型。
-
-Pane 太窄，无法容纳完整局部目标时：
-
-- 不缩小目标图形或命中面积，也不把剩余方向重新居中；
-- 当前合法目标集合无法按固定槽位完整容纳时，不显示该组局部目标；
-- 用户移动到对应边缘命中带后，仍可使用主工作区或 Workspace 目标，不能在叶子内部自动弹出另一层
-  目标。
-
-### 5.7 放手、取消与浮动
-
-- 在有效目标上放手：一次性提交与 Preview 相同的 Dock 结果。
-- Bottom Strip Span Grip 在有效范围 Target 上放手时，只提交 `bottomStripSpan` 与为兑现该 span 所需的
-  等价 BinarySplit 重组；内部 Pane、Tab、active 和 Split 结构不得改变。在当前范围 Target 上放手是
-  无变化操作。
-- 在原 Pane 或原 Tab Group 范围内放手且没有产生新的合法 Tab 顺序时：取消本次拖动并恢复原位置。
-- Drag Ghost 已明显离开原区域、当前没有命中 Dock Target 且正在显示 Floating Preview 时放手：按
-  Preview 创建或移动浮动窗口。鼠标是否仍在 Editor 主窗口内部不改变该结果。
-- 将 Floating Preview 拖出 Editor Dock Host 后放手：使用相同规则创建或移动浮动窗口，不要求用户
-  为了生成浮窗必须先越过主窗口边界。
-- 按 `Esc`：取消拖动并恢复最后一次有效布局。
-- Docked Pane Tab、浮动 Split 叶子的 Pane Header 和 Group Drag 入口的上下文菜单提供
-  `Float / Undock`，作为不依赖拖动精度的明确入口；执行结果与在无 Dock Target 的 Floating Preview
-  上放手相同。
-- 如果放手前有效条件发生变化，本次操作取消并恢复原布局，不能提交一半或留下空洞。
-- Dock 提交必须是原子事务：成功时完整提交 Preview 所表达的新布局；任何一步失败时恢复拖动开始前的
-  最后有效布局，Pane、Tab、Split、窗口和可见状态都不能处于半提交状态。
-- 取消、拒绝或失败采用无声回滚，不显示 Toast、状态栏错误或要求用户处理布局错误的对话框，更不能
-  导致 Editor 退出。
-- 失败原因写入内部诊断日志。重复失败仍不能通过弹窗把恢复责任交给用户；它代表需要修复的 Editor
-  缺陷，而不是一种需要用户理解的新交互状态。
-
-### 5.8 产品参考边界
-
-- [Unreal Engine Layout Customization](https://dev.epicgames.com/documentation/en-us/unreal-engine/layout-customization?application_version=4.27)：
-  Panel Tab 拖动、Dock Target、浮动与布局恢复的产品参考。
-- [Unity Customizing Your Workspace](https://docs.unity3d.com/cn/2018.3/Manual/CustomizingYourWorkspace.html)：
-  Tab Area、Dock Zone，以及浮动窗口继续容纳 Tab/Split 的产品参考。
-- [O3DE Customizing Editor Layout](https://www.docs.o3de.org/docs/user-guide/editor/customizing/) 与
-  [Fancy Docking](https://docs.o3de.org/docs/tools-ui/component-library/uidev-styled-dock-component/)：
-  四向 + 中心目标、Pane 相对停靠、Editor 外层目标，以及标题拖离原区域且避开 Dock Target 后直接
-  Undock 的产品参考。Duct 只借鉴其目标和 Preview 表达，不照搬全部方向：普通 Pane 的 Viewport、
-  主工作区和 Workspace 顶部目标明确删除。
-- [Dear ImGui Docking](https://github.com/ocornut/imgui/wiki/docking) 及其
-  [docking 分支源码](https://raw.githubusercontent.com/ocornut/imgui/docking/imgui.cpp)：
-  inner/outer Drop Rect、最终矩形 Preview 和 Tab 合并 Preview 的交互参考；不作为 Duct 产品状态、
-  布局持久化或视觉颜色的权威。
-
-## 6. Pane 在受限尺寸下的呈现
-
-本节定义用户可见的退化规则和首轮逻辑像素基线。新建 Split 的 Dock 目标是否合法仍按 §5.6 的可用
-下限判断；底部恢复条中的 Tab 合并是 §4.4 明确规定的例外，不根据未来展开尺寸拒绝目标。主窗口或
-浮动窗口因外部环境被动缩小时，Pane 按本节进入紧凑表现，不能通过增加不可预测的布局层级来掩盖
-空间不足。
-
-### 6.1 Tab Strip
-
-- Tab Strip 始终保持单行，不换行，也不使用下拉菜单代替被遮住的 Tab。
-- 可用宽度减少时，各 Tab 标题先缩短并显示省略号，例如 `Asset…`、`Con…`、`Out…`，但每个 Tab
-  必须保留统一的最小可点击和可拖动宽度，不能继续压成无法分辨或可靠操作的细缝。
-- 全部 Tab 达到最小宽度后仍然放不下时，Tab Strip 在内部横向滚动，不显示传统横向滚动条；右侧只在
-  溢出时显示紧凑的左、右浏览箭头。鼠标悬停在 Tab Strip 上时，滚轮或触控板也可以横向浏览。
-- 当前激活 Tab 必须始终自动滚动到可见范围。用户拖动 Tab 到 Strip 左右边缘时自动滚动，使被遮住的
-  Tab 仍可参与重排、合并和拖出；滚动不能改变 Tab 顺序。
-- 鼠标悬停在被截短的 Tab 上时显示完整 Pane 名称。
-- 标题缩短只影响显示，不改变 Tab 顺序、当前激活项、拖动目标或命中区域。
-
-### 6.2 Pane 内部工具栏
-
-- Pane 内部工具栏始终保持单行，不能因 Pane 变窄而自动换行，也不能直接裁掉仍然可用的操作。
-- 空间不足时按固定阶段退化：带文字的操作先变为图标；可伸缩的搜索框和路径显示随后缩短；仍然
-  放不下的低频操作进入 `...` Overflow Menu。
-- 图标、短标签和 Overflow Menu 只是同一操作的不同呈现，不能改变命令语义、可用性判断或状态。
-- 每个 Pane 后续必须明确自己的高频操作、可伸缩区域和进入 Overflow Menu 的固定顺序；运行时不能
-  根据偶然绘制顺序随机隐藏控件。
-
-### 6.3 Asset Browser
-
-- 宽度足够时，Asset Browser 保持 `Sources + Assets` 左右双栏结构，并允许用户调整 Sources 宽度。
-- 宽度不足以维持双栏可用下限时，Sources 自动收起，Assets 占据完整内容宽度；这属于 Asset Browser
-  内部响应式表现，不是 Bottom Strip 收起能力，也不改变 §4.4“只有 Bottom Strip 可以收起”的规则。
-- Sources 收起后，当前路径始终可见；用户通过紧凑的 `Sources` 入口临时打开目录选择界面。
-- Pane 重新变宽后恢复双栏，并恢复收起前用户设置的 Sources 宽度。
-- Assets 资源网格不使用横向滚动条；宽度减少时降低每行资源数量并自然重排。
-- Asset Browser 工具栏的固定保留顺序为：
-  1. Search 与当前路径；
-  2. Add、Import、返回与前进；
-  3. Grid/List 等视图切换；
-  4. Filter、Sort 与缩略图尺寸。
-- 极窄状态优先显示紧凑 Search、Add、Import、返回、前进和 `...`；Filter、Sort、Grid/List 与缩略图
-  尺寸进入 `...`。当前激活的 Overflow 操作状态必须继续可见，不能因为进入菜单而被重置。
-
-### 6.4 Console 与 Output
-
-- Console 和 Output 的筛选工具栏始终占一行。宽度受限时，文字筛选项变为图标或短标签，低频操作
-  进入 `...`；高度受限时，工具栏不能挤占全部内容区，日志至少保留一行可见内容。
-- 日志内容区使用纵向滚动，不允许工具栏挤占全部内容高度。
-- Console 的命令输入框是核心操作，始终保留在底部。进入紧急高度时，至少保留一行日志和一行命令
-  输入框。
-- Console 与 Output 工具栏的固定保留顺序为：
-  1. Search、Error 与 Warning；
-  2. All 与 Pause；
-  3. Auto-scroll；
-  4. Info、Debug 与 Clear。
-- 极窄状态优先显示 `All`、Error/Warning 短标签与数量、Search、Pause 和 `...`；Info、Debug、
-  Auto-scroll 与 Clear 进入 `...`。Console 底部命令输入框不参与工具栏压缩排序。
-
-### 6.5 Hierarchy 与 Inspector
-
-- Hierarchy 的 Scene/Layers/Sets 保持单行，宽度不足时使用与 §6.1 相同的标题省略和悬停完整名称规则，
-  但不因此增加 Tab 浏览箭头或另一套选择菜单。
-- Hierarchy 工具区的固定保留顺序为：Search；Scene/Layers/Sets；可见性、筛选和其他低频操作。
-- 极窄状态保留紧凑 Search 与缩短后的 Scene/Layers/Sets；可见性、筛选和其他低频操作进入 `...`。
-- Inspector 不增加全局横向工具栏。组件标题和属性名可以省略；添加、删除、重置等组件级操作进入
-  对应组件的 `...`；属性编辑控件优先保留规定的最小可操作宽度。
-
-### 6.6 横向滚动
-
-- Tab Strip 不显示传统横向滚动条，先使用标题省略，达到 Tab 最小宽度后按 §6.1 使用内部横向滚动和
-  浏览箭头；Pane 工具栏不横向滚动，使用 §6.2 的分阶段紧凑规则。
-- Asset Browser 的资源网格不横向滚动，使用响应式重排；Sources 和 Hierarchy 的长名称使用省略号，
-  悬停显示完整名称。
-- Inspector 不使用整个 Pane 的横向滚动条；属性名可以缩短，编辑控件必须保留规定的最小可用宽度。
-- Console 和 Output 的原始日志、调用栈、文件路径等需要保持行结构的内容允许横向滚动。横向滚动条
-  只属于日志内容区，不得连同筛选工具栏一起滚动。
-
-总规则是：操作界面通过紧凑呈现适应空间，原始文本和数据通过内容区滚动保持完整。
-
-### 6.7 首轮尺寸基线
-
-以下尺寸均使用逻辑像素，是首轮产品视觉验证基线。尺寸指 Dock Host 内一个 Pane 叶子的完整矩形，
-包含 Docked Pane Tab、Tab Strip 或浮动 Split 叶子的 Pane Header，以及 Pane 内部工具栏、实际内容
-和内部滚动条；不包含浮动窗口的外层系统 Chrome，也不包含 Split Separator。Separator 由父 Split
-在两个子树尺寸之外额外计算。
-
-理想尺寸用于新布局的首选分配；可用下限用于 Dock Target、Splitter 和浮动窗口最小尺寸判断；紧急
-下限只允许在显示器、DPI 或系统工作区变化强迫主窗口或浮动窗口适配新环境时使用。用户主动拖动
-Splitter 或缩放浮动窗口只能到可用下限。具体语义和缩放顺序继续遵守 §2.5。
-
-| 区域 | 理想尺寸 | 可用下限 | 紧急下限 |
-|---|---:|---:|---:|
-| Viewport | 占据全部剩余空间 | 640 × 360 | 480 × 270 |
-| Asset Browser | 720 × 320 | 480 × 220 | 300 × 140 |
-| Console | 640 × 260 | 400 × 160 | 280 × 120 |
-| Output | 640 × 260 | 400 × 160 | 280 × 120 |
-| Hierarchy | 320 × 320 | 240 × 180 | 180 × 100 |
-| Inspector | 340 × 480 | 280 × 260 | 220 × 140 |
-
-- 插件 Pane 同样必须具备理想尺寸、可用下限和紧急下限三档产品尺寸合同，不能因为是插件就绕过
-  Dock Target、Splitter 或环境退化规则；具体数值不从某个内建 Pane 名称猜测，由后续插件 Pane
-  合同明确。在尺寸合同缺失前，该插件 Pane 不进入可见 Workspace。
-- Viewport 不设置固定理想尺寸；其他区域满足自身下限后，Viewport 获得剩余空间。
-- 与 Viewport 新建 Split 时，先尝试沿 Split 轴给新 Pane 或 Group 分配其理想尺寸，剩余空间全部归
-  Viewport；理想尺寸放不下时，把新 Pane 尺寸夹紧到同时满足双方可用下限的最大合法值。连双方可用
-  下限和 Separator 都放不下时，不显示该 Dock Target。
-- Asset Browser 在可用下限仍保持 Sources + Assets 双栏；进入紧急尺寸后按 §6.3 收起 Sources，
-  工具栏进入紧凑模式，并至少保留一行资源。
-- Console 与 Output 使用相同尺寸，避免两者合并为 Tab 后因切换激活 Pane 而改变 Group 下限。
-- Hierarchy 进入紧急尺寸后缩短名称并保证 Search 与少量树节点可见；Inspector 进入紧急尺寸后缩短
-  属性名、保留输入控件最小宽度并纵向滚动。
-- Tab Group 的理想尺寸、可用下限和紧急下限都在宽、高两个轴上分别取组内全部 Pane 的最大值。
-  当前激活 Tab 不影响 Group 尺寸，切换 Tab 不能引发布局跳变。
-
-例如 Asset Browser、Console、Output 合并时，可用下限为 `480 × 220`；Hierarchy 与 Inspector
-合并时，可用下限为 `280 × 260`。
-
-## 7. 布局持久化与恢复
-
-### 7.1 保存范围与归属
-
-- 每个项目拥有独立的 Workspace 布局，但布局是用户个人状态，保存在用户本地，不写入项目资产，
-  不进入项目仓库，也不要求同一项目的不同用户共享。
-- 当前产品范围只保存该项目的单个 Scene Workspace 布局；切换项目时恢复该用户上次在该项目 Scene
-  Workspace 中的布局。未来多 Workspace 的独立布局方向遵守 §8，但不在当前合同中提前定义存储结构。
-- 保存内容包括主窗口中的 Pane/Tab/Split 结构、顺序、激活项、比例、可见状态、Bottom Strip 的横向
-  span、收起状态及记忆高度，以及浮动窗口内部的 Tab/Split 结构。
-
-### 7.2 浮动窗口状态（M4）
-
-- 浮动窗口保存所在显示器、位置、大小、显示或隐藏状态，以及窗口内部的 Pane、Tab 和 Split 结构。
-- 恢复时如果原显示器不存在、工作区发生变化或保存矩形落在所有可用屏幕之外，窗口必须限制并移动到
-  当前主显示器的可用工作区内，不能恢复到用户看不见的位置。
-- 显示器、DPI 或工作区变化引起的限制只修正无法兑现的窗口几何，不得借机自动 Dock、重排主窗口或
-  打开用户没有选择的 Pane。
-- 如果当前显示器可用工作区连布局紧急下限都无法容纳，窗口限制到完整可用工作区，保留原 Tab/Split
-  拓扑并允许叶子暂时低于紧急下限；内容使用既定裁切和滚动规则，不能自动关闭 Pane、重新 Dock 或
-  改写保存布局。这是外部环境无法兑现尺寸合同的最终兜底，不是正常可调整尺寸。
-- 环境约束解除后，主窗口、浮动窗口和 Split 恢复用户最后保存的尺寸与比例；环境适配产生的紧急尺寸
-  或低于紧急下限的临时尺寸都不能保存成新的用户布局。
-- 系统因显示器移除、DPI 变化、系统工作区变化或窗口越界而自动限制、移动或缩放浮动窗口时，结果只
-  是临时环境适配位置，不覆盖用户最后保存的显示器、位置和大小。
-- 浮动窗口处于临时环境适配位置后，用户主动完成移动或缩放，新的显示器、位置和大小立即成为新的
-  用户布局事实并覆盖旧几何；之后环境恢复时不能再把窗口跳回旧显示器或旧位置。
-- 用户在临时环境适配后主动 Dock、隐藏、与其他 Pane 合并或改变内部 Split，同样以该操作完成后的
-  结果作为新的布局事实。只有明确完成的用户操作可以覆盖保存值；系统限制窗口、DPI 调整和任务栏
-  工作区变化本身都不能伪装成用户操作。
-
-### 7.3 版本、缺失 Pane 与损坏恢复
-
-- 当前持久化合同只有 `editor_workspace.json`（内部 schema version `3`）。加载必须按一个原子验证流程完成：解析文件、校验
-  schema、解析全部 StableKey、验证二叉树结构与单实例约束，并确认 Scene Policy 和 Geometry 能接受
-  最终布局。
-- JSON 损坏、schema 不匹配、StableKey 不存在、单实例重复、树结构非法或最终布局无法通过产品约束时，
-  整份保存布局判定为无效。系统不能猜测用户意图，也不能把部分通过的子树与默认布局拼接成新事实。
-- 无效布局文件保留原样并写入明确诊断；Editor 使用当前产品合同生成的确定性默认布局进入 Workspace，
-  不自动改写原文件，不弹出要求用户修复布局的对话框，也不能阻止项目进入 Editor。
-- Asset Browser、Console、Output、Hierarchy、Inspector 和 Tool Station 都是单实例产品单元。任何一个
-  单元在 primary、floating 和 hidden 状态之间出现重复，整份保存布局均判定为无效。
-- 默认布局成为本次 Session 的 Accepted 状态，但读取失败本身不标记为用户布局修改。只有后续明确的
-  用户布局操作才设置 dirty，并通过原子保存写入新的 `editor_workspace.json` 产品状态。
-
-## 8. 多 Workspace 延后边界
-
-- 本文当前只定义一个正在使用的 Workspace，现阶段指 Scene Workspace。本文中的 Workspace、
-  Reset Layout、默认位置、Pane 可见性和布局持久化均按这个单 Workspace 范围解释。
-- 未来产品方向是 Scene、Materials、Animation、Profiler 等 Workspace 分别拥有独立布局；一个
-  Workspace 中的 Dock 变化不应直接改写另一个 Workspace 的布局。
-- 该方向不是当前实现要求。Materials、Animation、Profiler 的 Pane 组成和产品工作流尚未确定，当前
-  Dock 工作不能为了预埋未来能力而顺手接入或伪造这些 Workspace。
-- 跨 Workspace 拖动 Pane、切换 Workspace 时 Floating Window 是否继续显示、通用 Pane 是否共享实例
-  或状态、以及 Reset Layout 是否提供跨 Workspace 操作，全部延后讨论。
-- 在上述行为明确前，当前计划和后续实现不得把“未来各 Workspace 独立布局”表述为已经完成、已经
-  接线或已经形成持久化公共合同。
-
-## 9. 后续讨论规则
-
-- 一次只讨论一个区域或一种操作，不把所有 Dock 组合一起开工。
-- 每个结论先回答用户看到什么、能做什么、操作后哪里移动，再谈代码。
-- 未明确决定的行为必须留在待讨论项中，不能由实现者自行补全。
-- 等主要区域的产品逻辑全部稳定后，再统一对照并修订架构文档和实现计划。
+- Left Side 初始缺席；
+- Right Side 初始为 Hierarchy / Inspector 上下 Split；
+- Bottom Strip 初始为 Asset Browser / Console / Output Log Tab Group；
+- Bottom Strip 初始 coverage 为 LeftAndMain；
+- 用户通过 Viewport 六 Target 明确选择 Local 或 Outer 结果。
+
+## 12. 正式 Editor 人工验收
+
+自动测试不能替代人工 Gate。必须在 100%、125%、150% UI Scale 下逐项验证：
+
+1. Tool Station 始终是最左侧单元，任何路径都不能把 Pane 放到它左边；
+2. Viewport 六 Target 固定居中：Local `24 x 24`、Outer `32 x 32`、hit 均为 `40 x 40`；
+3. Bottom Strip 四状态 Target 恢复为 `32 x 32`，hit 为 `40 x 40`；
+4. disabled Target 留在固定槽位，不去重、不偏移；
+5. 单 Pane 与 Group 分别验证 Local L/R/B 和 Outer L/R/B；
+6. Local/Outer Left 使用相同左侧宽度，Local/Outer Right 使用相同右侧宽度；左右共用同一容量算法，
+   窄空间先借用柔性宽度，不退回 50/50；
+7. 整组直接左右 Dock 与逐个 Dock 后合并得到相同 remembered width 和最终列宽；
+8. remembered width 暂时放不下时使用 minimum 与首选值之间的最大可行宽度，且不把记忆值写小；
+9. 只有完整 Workspace 的活动 minimum 确实放不下时，左右 Target 才对称 disabled；
+10. Local 内 Split/Merge 不升级为 Side，Side 内 Split/Merge 不缩回 Local；
+11. Asset Browser / Output Log 等同类别 Pane 的 Center 合并双向都能高亮并提交，Group 与单 Tab 行为一致；
+12. Main、Left Side、Right Side 内的左右 Pane Split 使用同一容量规则；
+13. 分别在四种 coverage 下执行 Outer Left，并核对第 8.1 节映射；
+14. 分别在四种 coverage 下执行 Outer Right，并核对第 8.1 节映射；
+15. 验证两种操作顺序：先选 coverage 再 Outer Dock、先 Outer Dock 再选 coverage；
+16. 在 Bottom Strip root 存在、缺席、展开、收起时重复上述操作；
+17. Preview、当前高亮、选中的 coverage Target 和最终 Commit 完全一致；
+18. Tool Station、Side、Bottom Strip、状态栏和空白区域不穿透到 Viewport Target；
+19. 重启后容器身份、coverage、collapsed 与 remembered size 精确恢复。
+
+任何一步要求用户“稍微拉宽一点再试”“多拖几次等 Target 出现”或“根据位置猜 Local/Outer”，都不
+满足本合同。

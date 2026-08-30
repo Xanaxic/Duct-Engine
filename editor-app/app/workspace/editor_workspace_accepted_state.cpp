@@ -27,17 +27,6 @@ template <typename Value>
            std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
 }
 
-[[nodiscard]] constexpr auto SplitAxisIsKnown(EditorWorkspaceSplitAxis axis) noexcept -> bool {
-    return axis == EditorWorkspaceSplitAxis::LeftRight ||
-           axis == EditorWorkspaceSplitAxis::TopBottom;
-}
-
-[[nodiscard]] constexpr auto SplitPlacementIsKnown(EditorWorkspaceSplitPlacement placement) noexcept
-    -> bool {
-    return placement == EditorWorkspaceSplitPlacement::Before ||
-           placement == EditorWorkspaceSplitPlacement::After;
-}
-
 [[nodiscard]] auto SplitRatioIsValid(float ratio) noexcept -> bool {
     return std::isfinite(ratio) && ratio > 0.0F && ratio < 1.0F;
 }
@@ -98,8 +87,8 @@ template <typename Value>
             continue;
         }
         const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node->content);
-        if (split == nullptr || !SplitAxisIsKnown(split->axis) ||
-            !SplitRatioIsValid(split->ratio) || split->first == split->second) {
+        if (split == nullptr || !IsSplitAxis(split->axis) || !SplitRatioIsValid(split->ratio) ||
+            split->first == split->second) {
             return InvalidAcceptedState<std::unordered_set<std::string>>(
                 "Workspace recovery tree contains an invalid split");
         }
@@ -143,25 +132,6 @@ template <typename Value>
     return Result<std::unordered_set<std::string>>::Ok(std::move(paneKeys));
 }
 
-[[nodiscard]] auto ValidateToolStation(const EditorWorkspaceToolStationState& toolStation)
-    -> Result<void> {
-    if (const auto* docked =
-            std::get_if<EditorWorkspaceDockedToolStationPlacement>(&toolStation.placement)) {
-        if (docked->side != EditorWorkspaceToolStationSide::Left &&
-            docked->side != EditorWorkspaceToolStationSide::Right) {
-            return InvalidAcceptedState<void>("Workspace Tool Station dock side is invalid");
-        }
-        return Result<void>::Ok();
-    }
-    const auto* floating =
-        std::get_if<EditorWorkspaceFloatingToolStationPlacement>(&toolStation.placement);
-    if (floating == nullptr || !LogicalRectIsValid(floating->logicalRect)) {
-        return InvalidAcceptedState<void>(
-            "Workspace Tool Station floating rectangle must be finite and positive");
-    }
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto ValidateDockedRecovery(const EditorWorkspaceDockedPaneRecovery& recovery,
                                           const EditorWorkspaceLayout& layout) -> Result<void> {
     const auto nodes = layout.nodes.Nodes();
@@ -176,9 +146,17 @@ template <typename Value>
             }
             continue;
         }
+        if (const auto* container =
+                std::get_if<EditorWorkspaceContainerRecoveryCandidate>(&candidate)) {
+            if (!IsWorkspaceContainer(container->container)) {
+                return InvalidAcceptedState<void>(
+                    "Workspace Container recovery candidate is invalid");
+            }
+            continue;
+        }
         const auto* split = std::get_if<EditorWorkspaceSplitRecoveryCandidate>(&candidate);
         if (split == nullptr || ResolveNode(nodes, split->targetNode) == nullptr ||
-            !SplitAxisIsKnown(split->axis) || !SplitPlacementIsKnown(split->placement) ||
+            !IsSplitAxis(split->axis) || !IsSplitPlacement(split->placement) ||
             !SplitRatioIsValid(split->firstChildRatio)) {
             return InvalidAcceptedState<void>("Workspace Split recovery candidate is invalid");
         }
@@ -330,9 +308,7 @@ using HiddenPanesByGroup = std::unordered_map<std::uint32_t, PaneKeySet>;
 auto ValidateEditorWorkspaceAcceptedState(const EditorWorkspaceAcceptedState& state,
                                           const FrozenEditorPaneRegistry& paneRegistry)
     -> Result<void> {
-    DUCT_TRY(ValidateEditorWorkspaceLayout(state.layout, paneRegistry));
     DUCT_TRY(ValidateSceneWorkspacePolicy(state.layout, state.anchors, paneRegistry));
-    DUCT_TRY(ValidateToolStation(state.toolStation));
     const auto visiblePaneKeys = CollectVisiblePaneKeys(state.layout);
     DUCT_TRY_ASSIGN(auto hiddenPanesByGroup,
                     ValidateHiddenPanes(state, paneRegistry, visiblePaneKeys));

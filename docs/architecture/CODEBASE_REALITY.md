@@ -198,8 +198,12 @@ L0 平台
   Viewport / Tool Station、调用 Immediate Dock View，并通过五个 typed Provider 收集 Pane intent。
   Session 使用同一 Candidate 生成 Preview 与 Commit，原子 remap Scene anchors / RecoveryAnchor，并以
   revision + dirty 拒绝 stale commit。Close / Show / Reset、Window 菜单、splitter 与单 Pane Dock 已走
-  同一 Session；旧 Region、Pane/Workspace Runtime、native topology product owner 与旧 persistence 已从
-  当前代码和测试删除。默认全量构建、focused tests 与静态边界 Gate 已通过，用户人工交互 Gate 仍待完成；
+  同一 Session。Main/Left/Right/Bottom roots、Viewport/Pane Dock 与 Bottom Strip 控件已经进入正式产品
+  路径。固定 `Tool Station | Left? | Main | Right?` 状态/Geometry、Bottom Strip coverage、Local/Outer
+  scope 和 exact schema v4 已进入当前实现；Tool Station 不再保存 placement，旧 schema 不迁移。尚未收口的
+  是 Outer Side Dock 与 coverage 的原子联动，以及 Local `24 x 24`、Outer/Bottom 状态 Target
+  `32 x 32`、统一 `40 x 40` hit rect。当前实现只通过 focused 自动 Gate，正式 Editor 人工 Gate 尚未完成，
+  因此仍不得把主窗口 Dock 称为交互闭环；
   InputSystem 接线；`EditorViewportController` 拥有 preview runtime policy、editor camera、viewport size 与 analytic grid overlay config，`EditorRenderPath` 只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`EditorChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `EditorSettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
   EditorToolManager + Duct-owned gizmo/result seam 接线（document-scoped transaction）；
   Scene 的 Toolbox/Viewport/Hierarchy/Inspector/Asset Browser/Console/Output Log 已进入正式 pane tree；
@@ -377,6 +381,7 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 | EditorWorkbench 成为 editor 内部服务 owner | 🟢 GREEN | `editor_workbench.h/.cpp` 作为 composition root；document/command/viewport/chrome/settings owner 已拆出；EditorRenderPath 瘦身并委托 close request |
 | Main menu 与命令执行为单一产品路径 | 🟢 GREEN | app-private `EditorProductMainMenu` 返回 typed intent；`EditorCommandRouter` 通过 `EditorCommandRegistry` 执行稳定命令；无第二个 menu registry |
 | Dock layout deterministic default + reset + dock 状态唯一所有者 | 🟢 GREEN | `EditorWorkbench` owns Frozen Registry + `EditorWorkspaceSession`；`editor_workspace.json`；typed intent atomic commit |
+| Dock 固定拓扑与可预测 Target 合同 | 🟡 PARTIAL | Session 与四 roots 已在产品路径；Tool Station 永久最左、exact schema v4、Pane/Local `24 x 24`、Outer/Bottom coverage `32 x 32`、全部同中心 `40 x 40` hit rect、固定槽位与窄宿主整组缺席已实现并通过聚焦自动测试；Outer Side 与 Bottom coverage 的原子联动及正式 Editor 人工 Gate 仍待完成 |
 | ProjectSession 持有 config::Project | 🟢 GREEN | `EditorProjectSession::project`（`optional<config::Project>`，不拆字段） |
 | Scene document + DocumentId 派生自源路径 + exactly-one invariant | 🟢 GREEN | product path: `EditorSceneDocument` + `EditorSceneDocumentSource`；framework identity: `EditorDocumentId` AssetId / project-relative / external absolute / transient；`EditorDocumentRegistry` |
 | Save/dirty/undo/redo 通过 document boundary 工作 | 🟢 GREEN | `EditorSceneDocument::Save()`/`IsDirty()`；`EditorCommandStack` 与 document 绑定 |

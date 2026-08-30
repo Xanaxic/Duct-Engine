@@ -21,6 +21,8 @@
 namespace duct::editor {
 namespace {
 
+constexpr float kTestPaneTabHeight = 28.0F;
+
 [[nodiscard]] auto TestScenePreview() noexcept -> render_runtime::RenderRuntimeInstance* {
     return reinterpret_cast<render_runtime::RenderRuntimeInstance*>(
         static_cast<std::uintptr_t>(1U));
@@ -94,7 +96,7 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
         auto initialized = workbench.Initialize(engine, {.settings = &settings});
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
         workbenchInitialized = true;
-        auto loaded = workbench.LoadWorkspaceIfNeeded(*window);
+        auto loaded = workbench.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight);
         ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
     }
 
@@ -138,7 +140,7 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
 TEST_F(EditorWorkbenchProductPathTest, KeepsOneWorkspaceAcrossUiRuntimeResetAndFrameAbort) {
     RunFrame(true);
     dguiRuntime.Reset();
-    ASSERT_TRUE(workbench.LoadWorkspaceIfNeeded(*window).IsOk());
+    ASSERT_TRUE(workbench.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight).IsOk());
     RunFrame(false);
     EXPECT_TRUE(workbench.UiScale().IsOk());
 }
