@@ -105,47 +105,7 @@ class DummyViewportBackendGuard {
 static_assert(std::is_move_constructible_v<duct::dgui::DguiAuxiliaryHostWindowScope>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiAuxiliaryHostWindowScope>);
 
-TEST(DguiAuxiliaryHostWindow, ForcesASeparateDecorationFreePlatformViewport) {
-    duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
-    DummyViewportBackendGuard platformGuard;
-    DrawFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-
-    ImGui::NewFrame();
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-    auto frame = std::move(frameResult).Unwrap();
-    auto scopeResult = duct::dgui::DguiAuxiliaryHostWindowScope::Begin(
-        frame.Context(), duct::dgui::DguiAuxiliaryHostWindowDesc{
-                             .stableId = "duct.test.workspace-host",
-                             .title = "Scene Workspace",
-                             .initialPosition = {.x = 1320.0F, .y = 80.0F},
-                             .initialSize = {.x = 640.0F, .y = 480.0F},
-                             .chromeInset = 32.0F,
-                             .taskbarMode = duct::dgui::DguiAuxiliaryHostTaskbarMode::Normal,
-                         });
-
-    ASSERT_TRUE(scopeResult.IsOk()) << scopeResult.GetError().Message();
-    auto scope = std::move(scopeResult).Unwrap();
-    const auto& result = scope.FrameResult();
-    ASSERT_TRUE(result.platformViewport.IsValid());
-    EXPECT_NE(result.platformViewport.Value(), ImGui::GetMainViewport()->ID);
-    EXPECT_FALSE(result.platformWindowReady);
-    EXPECT_FLOAT_EQ(result.chromeRect.Height(), 32.0F);
-    EXPECT_FLOAT_EQ(result.contentRect.min.y, result.windowRect.min.y + 32.0F);
-    ImGuiViewport* viewport = ImGui::GetWindowViewport();
-    ASSERT_NE(viewport, nullptr);
-    EXPECT_NE(viewport->Flags & ImGuiViewportFlags_NoAutoMerge, 0);
-    EXPECT_NE(viewport->Flags & ImGuiViewportFlags_NoDecoration, 0);
-    EXPECT_EQ(viewport->Flags & ImGuiViewportFlags_NoTaskBarIcon, 0);
-
-    auto ended = scope.End();
-    ASSERT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    EXPECT_TRUE(frame.End().IsOk());
-    ImGui::Render();
-}
-
-TEST(DguiAuxiliaryHostWindow, ToolHostRequestsUtilityTaskbarPolicy) {
+TEST(DguiAuxiliaryHostWindow, ToolHostOwnsASeparateViewportAndEnforcesMinimumSize) {
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
     DummyViewportBackendGuard platformGuard;
     DrawFixture fixture;
@@ -160,16 +120,30 @@ TEST(DguiAuxiliaryHostWindow, ToolHostRequestsUtilityTaskbarPolicy) {
                              .stableId = "duct.test.tool-host",
                              .title = "Inspector",
                              .initialPosition = {.x = 1320.0F, .y = 80.0F},
-                             .initialSize = {.x = 480.0F, .y = 600.0F},
+                             .initialSize = {.x = 120.0F, .y = 80.0F},
+                             .minimumSize = {.x = 220.0F, .y = 172.0F},
                              .chromeInset = 32.0F,
-                             .taskbarMode = duct::dgui::DguiAuxiliaryHostTaskbarMode::Utility,
                          });
 
     ASSERT_TRUE(scopeResult.IsOk()) << scopeResult.GetError().Message();
     auto scope = std::move(scopeResult).Unwrap();
+    const auto& result = scope.FrameResult();
+    ASSERT_TRUE(result.platformViewport.IsValid());
+    EXPECT_NE(result.platformViewport.Value(), ImGui::GetMainViewport()->ID);
+    EXPECT_FALSE(result.platformWindowReady);
+    EXPECT_FLOAT_EQ(result.chromeRect.Height(), 32.0F);
+    EXPECT_FLOAT_EQ(result.contentRect.min.y, result.windowRect.min.y + 32.0F);
     ImGuiViewport* viewport = ImGui::GetWindowViewport();
     ASSERT_NE(viewport, nullptr);
+    EXPECT_NE(viewport->Flags & ImGuiViewportFlags_NoAutoMerge, 0);
+    EXPECT_NE(viewport->Flags & ImGuiViewportFlags_NoDecoration, 0);
     EXPECT_NE(viewport->Flags & ImGuiViewportFlags_NoTaskBarIcon, 0);
+    EXPECT_EQ(viewport->Flags & ImGuiViewportFlags_TopMost, 0);
+    EXPECT_EQ(viewport->ParentViewportId, ImGui::GetMainViewport()->ID);
+    const ImGuiWindow* window = ImGui::GetCurrentWindow();
+    ASSERT_NE(window, nullptr);
+    EXPECT_GE(window->Size.x, 220.0F);
+    EXPECT_GE(window->Size.y, 172.0F);
     EXPECT_TRUE(scope.End().IsOk());
     EXPECT_TRUE(frame.End().IsOk());
     ImGui::Render();
@@ -181,6 +155,7 @@ TEST(DguiAuxiliaryHostWindow, RejectsInvalidGeometryBeforeOpeningNativeScope) {
             .stableId = "duct.test.invalid",
             .title = "Invalid",
             .initialSize = {.x = 320.0F, .y = 200.0F},
+            .minimumSize = {.x = 320.0F, .y = 200.0F},
             .chromeInset = 240.0F,
         });
 

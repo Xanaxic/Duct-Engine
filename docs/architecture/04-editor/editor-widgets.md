@@ -46,8 +46,8 @@ Manager IO、document dirty state 或 native context。
 | `DuctFeedbackBanner` | §2.1 canvas-rect 的 Editor UI 帧恢复诊断 recipe；只拥有纯显示 Banner 内部视觉 |
 | `DuctPanelHeader` / `DuctModalSurface` | canvas PanelHeader 与 grouped modal recipe |
 | `DuctToolbar` | editor toolbar composition |
-| `DuctWindowChromeButtonStrip` / `DuctWindowChromeButton` | window chrome geometry 与本帧交互；按 ProjectManager / MainWindow / SecondaryWindow 分区复用 canvas recipe，并显式接收产品级 interaction enabled 状态 |
-| `DuctWindowChrome` / `DuctSecondaryWindowChrome` | 以显式 canvas rect 组合标题条和窗口控制；不拥有拖拽区、产品标题、菜单或窗口行为 |
+| `DuctWindowChromeButtonStrip` / `DuctWindowChromeButton` | window chrome geometry 与本帧交互；按 ProjectManager / MainWindow / ToolWindow 分区复用 canvas recipe，并显式接收产品级 interaction enabled 状态 |
+| `DuctWindowChrome` / `DuctToolWindowChrome` | 以显式 canvas rect 组合标题条和窗口控制；Tool Window 使用 `28` 高紧凑 Chrome，只返回 Maximize/Restore/Close；不拥有 topology、产品标题来源或平台窗口行为 |
 | `DuctSelect` / `DuctTab` / `DuctSearchField` / `DuctPanelHeader` / `DuctButton` / `DuctCheckbox` | 标准 Select / 普通 Tab / 普通 SearchField / 普通 PanelHeader / 动作按钮 / Checkbox 的 canvas-rect recipe |
 | `DuctToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
 | `DuctWorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow、context menu；tab chrome 走 `DuctTab` |

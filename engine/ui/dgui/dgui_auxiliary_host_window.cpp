@@ -7,9 +7,11 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -37,25 +39,19 @@ auto ValidateDguiAuxiliaryHostWindowDesc(const DguiAuxiliaryHostWindowDesc& desc
                                  ErrorSubsystem::Editor);
     }
     if (!IsFinite(desc.initialPosition) || !IsFinite(desc.initialSize) ||
-        !std::isfinite(desc.chromeInset)) {
+        !IsFinite(desc.minimumSize) || !std::isfinite(desc.chromeInset)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI auxiliary host geometry must be finite",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.initialSize.x <= 0.0F || desc.initialSize.y <= 0.0F || desc.chromeInset <= 0.0F ||
-        desc.chromeInset >= desc.initialSize.y) {
+    if (desc.initialSize.x <= 0.0F || desc.initialSize.y <= 0.0F || desc.minimumSize.x <= 0.0F ||
+        desc.minimumSize.y <= desc.chromeInset || desc.chromeInset <= 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "DGUI auxiliary host requires positive size and a fitting chrome inset",
+            "DGUI auxiliary host requires positive initial/minimum size and a fitting chrome inset",
             ErrorSubsystem::Editor);
     }
-    switch (desc.taskbarMode) {
-    case DguiAuxiliaryHostTaskbarMode::Normal:
-    case DguiAuxiliaryHostTaskbarMode::Utility:
-        return Result<void>::Ok();
-    }
-    return Result<void>::Err(ErrorCode::InvalidData, "DGUI auxiliary host taskbar mode is invalid",
-                             ErrorSubsystem::Editor);
+    return Result<void>::Ok();
 }
 
 DguiAuxiliaryHostWindowScope::~DguiAuxiliaryHostWindowScope() {
@@ -118,16 +114,20 @@ auto DguiAuxiliaryHostWindowScope::Begin(const DguiContext& context,
     windowClass.ClassId =
         static_cast<ImGuiID>(stableHash ^ static_cast<std::uint32_t>(stableHash >> 32U));
     windowClass.DockingAllowUnclassed = false;
-    windowClass.ViewportFlagsOverrideSet =
-        ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
-    if (desc.taskbarMode == DguiAuxiliaryHostTaskbarMode::Utility) {
-        windowClass.ViewportFlagsOverrideSet |= ImGuiViewportFlags_NoTaskBarIcon;
-    }
+    windowClass.ParentViewportId = ImGui::GetMainViewport()->ID;
+    windowClass.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge |
+                                           ImGuiViewportFlags_NoDecoration |
+                                           ImGuiViewportFlags_NoTaskBarIcon;
+    windowClass.ViewportFlagsOverrideClear = ImGuiViewportFlags_TopMost;
     ImGui::SetNextWindowClass(&windowClass);
     ImGui::SetNextWindowPos(ImVec2{desc.initialPosition.x, desc.initialPosition.y},
                             ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2{desc.initialSize.x, desc.initialSize.y},
-                             ImGuiCond_FirstUseEver);
+    const ImVec2 initialSize{(std::max)(desc.initialSize.x, desc.minimumSize.x),
+                             (std::max)(desc.initialSize.y, desc.minimumSize.y)};
+    ImGui::SetNextWindowSize(initialSize, ImGuiCond_FirstUseEver);
+    const float maximum = (std::numeric_limits<float>::max)();
+    ImGui::SetNextWindowSizeConstraints(ImVec2{desc.minimumSize.x, desc.minimumSize.y},
+                                        ImVec2{maximum, maximum});
 
     constexpr ImGuiWindowFlags kFlags =
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |

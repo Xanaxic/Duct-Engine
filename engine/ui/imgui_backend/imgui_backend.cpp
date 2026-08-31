@@ -377,10 +377,11 @@ auto ImGuiBackend::AbortFrame(ui_runtime::UiHostFrameToken token) -> Result<void
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
     ImGui::EndFrame();
+    auto viewportResult = impl_->viewports_.UpdateAfterRender();
     impl_->frameStarted_ = false;
     impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
     impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
-    return Result<void>::Ok();
+    return viewportResult;
 }
 
 auto ImGuiBackend::DiscardFinalizedFrame(UiBackendFinalizedFrameToken token) -> Result<void> {
@@ -559,9 +560,10 @@ auto ImGuiBackend::QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
     return impl_->viewports_.QueryPlatformViewport(viewport);
 }
 
-auto ImGuiBackend::ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+auto ImGuiBackend::ConfigureToolWindow(ImGuiPlatformViewportId viewport,
+                                       const platform::WindowSizeConstraints& sizeConstraints)
     -> Result<platform::WindowChromeCapabilities> {
-    return impl_->viewports_.ConfigurePlatformViewportCustomChrome(viewport);
+    return impl_->viewports_.ConfigureToolWindow(viewport, sizeConstraints);
 }
 
 auto ImGuiBackend::SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,

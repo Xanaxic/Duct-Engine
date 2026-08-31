@@ -130,7 +130,8 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
         -> Result<void>;
     [[nodiscard]] auto QueryPlatformViewport(dgui::DguiPlatformViewportId viewport) const
         -> Result<dgui::DguiPlatformViewportInfo> override;
-    [[nodiscard]] auto ConfigureCustomChrome(dgui::DguiPlatformViewportId viewport)
+    [[nodiscard]] auto ConfigureToolWindow(dgui::DguiPlatformViewportId viewport,
+                                           const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities> override;
     [[nodiscard]] auto SubmitHitTestProvider(dgui::DguiPlatformViewportId viewport,
                                              platform::WindowHitTestProvider provider)
@@ -194,6 +195,7 @@ class EditorProductUiHost final : public render::IFrameRetirementSubscriber,
     std::optional<ui_runtime::UiScaleEnvironment> requestedScaleEnvironment_;
     float displayScale_ = 0.0F;
     std::optional<float> requestedDisplayScale_;
+    std::optional<platform::WindowId> primaryWindow_;
     bool generationLive_ = false;
 };
 

@@ -447,8 +447,9 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
         if (root.IsErr()) {
             return Result<EditorWorkspaceNodeRemap>::Err(std::move(root).TakeError());
         }
-        floatingRoots.push_back(
-            {.root = root.Unwrap(), .logicalRect = layout.floatingRoots[index].logicalRect});
+        floatingRoots.push_back({.windowId = layout.floatingRoots[index].windowId,
+                                 .root = root.Unwrap(),
+                                 .logicalRect = layout.floatingRoots[index].logicalRect});
     }
 
     std::vector<EditorWorkspaceNodeId> preservedNormalizedRoots;
@@ -1048,9 +1049,12 @@ auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspac
         return InvalidLayoutOperation<void>("Workspace node attachment kind is invalid");
     };
     DUCT_TRY_ASSIGN(auto sourceAttachment, FindUniqueWorkspaceNodeAttachment(layout, sourceGroup));
-    if (sourceAttachment.kind == WorkspaceNodeAttachmentKind::FloatingRoot) {
-        return InvalidLayoutOperation<EditorWorkspacePaneSplit>(
-            "Pane group split cannot detach a floating root");
+    const bool sourceWasFloatingRoot =
+        sourceAttachment.kind == WorkspaceNodeAttachmentKind::FloatingRoot;
+    if (sourceWasFloatingRoot) {
+        layout.floatingRoots.erase(layout.floatingRoots.begin() +
+                                   static_cast<std::ptrdiff_t>(sourceAttachment.floatingRootIndex));
+        sourceAttachment = {.kind = WorkspaceNodeAttachmentKind::DetachedRoot};
     }
     if (sourceAttachment.kind == WorkspaceNodeAttachmentKind::DetachedRoot) {
         DUCT_TRY_ASSIGN(auto targetAttachment,
@@ -1068,10 +1072,14 @@ auto SplitEditorWorkspacePaneGroup(EditorWorkspaceLayout& layout, EditorWorkspac
             occupiedRoot =
                 EditorWorkspaceRootChange{.previousRoot = targetNode, .replacementRoot = split};
         }
+        const std::optional<EditorWorkspaceRootChange> vacatedRoot =
+            sourceWasFloatingRoot
+                ? std::nullopt
+                : std::optional{EditorWorkspaceRootChange{.previousRoot = sourceGroup}};
         return Result<EditorWorkspacePaneSplit>::Ok({
             .paneGroup = sourceGroup,
             .split = split,
-            .vacatedRoot = EditorWorkspaceRootChange{.previousRoot = sourceGroup},
+            .vacatedRoot = vacatedRoot,
             .occupiedRoot = occupiedRoot,
         });
     }

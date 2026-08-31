@@ -93,10 +93,10 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | editor_widgets | [DuctWindowChromeButton](../../../engine/ui/editor_widgets/duct_window_chrome.cpp) / [DuctWindowChrome](../../../engine/ui/editor_widgets/duct_window_chrome.cpp) / [按钮条](../../../engine/ui/editor_widgets/duct_window_chrome.cpp) | 窄 canvas control recipe；按 ProjectManager / MainWindow / SecondaryWindow 保留各自 rest、hover、divider、icon/text 语义；主窗口 minimize / maximize / close | token | 返回窗口 action；支持产品级 interaction disabled | §2.1 显式 `DguiRect`；PM / 主 Chrome 消费；产品 title/drag/behavior 不下沉 |
+| 定义 | editor_widgets | [DuctWindowChromeButton](../../../engine/ui/editor_widgets/duct_window_chrome.cpp) / [DuctWindowChrome](../../../engine/ui/editor_widgets/duct_window_chrome.cpp) / [按钮条](../../../engine/ui/editor_widgets/duct_window_chrome.cpp) | 窄 canvas control recipe；按 ProjectManager / MainWindow / ToolWindow 保留各自 rest、hover、divider、icon/text 语义；主窗口 minimize / maximize / close | token | 返回窗口 action；支持产品级 interaction disabled | §2.1 显式 `DguiRect`；PM / 主 Chrome 消费；产品 title/drag/behavior 不下沉 |
 | 调用 | Project Manager | [主窗口按钮条](../../../editor-app/app/manager/project_manager_surface_route.cpp#L465) | 复用 DuctWindowChromeButtonStrip | token | 路由到平台窗口动作 | PM 自身 logo/title 仍由 surface 绘制 |
-| 定义 | editor_widgets | [DuctSecondaryWindowChrome](../../../engine/ui/editor_widgets/duct_secondary_window_chrome.cpp#L106) | 辅助 workspace/tool window 标题、Return All、min/max/close；绘制 API 使用 `DguiContext + DguiCanvas + Desc` | token | 返回辅助窗口 action | workspace 与 tool 两种 kind；布局 owner 仍是 `BuildDuctSecondaryWindowChromeLayout` |
-| 调用 | Editor | [辅助窗口动作路由](../../../editor-app/app/workspace/editor_window_host_runtime.cpp#L183) | 消费 secondary chrome hit rect/action | 不绘色 | 最小化、最大化、返回、关闭 | 产品窗口 runtime |
+| 定义 | editor_widgets | [DuctToolWindowChrome](../../../engine/ui/editor_widgets/duct_tool_window_chrome.cpp) | 单一 Floating Tool Window 的紧凑标题、Maximize/Restore、Close；`28` 高、`36` 控制宽；绘制 API 使用 `DguiContext + DguiCanvas + Desc` | token | 返回最大化/恢复或关闭 action | 唯一 floating kind；布局 owner 为 `BuildDuctToolWindowChromeLayout` |
+| 调用 | Editor | [浮窗动作路由](../../../editor-app/app/product/editor_product_surface.cpp) | 组合 secondary chrome，并提交 caption/resize/button hit rect | token + native hit test | 最大化/恢复；关闭完整 floating root | `EditorWorkspaceSession` 拥有 topology，`EditorProductUiHost` 路由 managed Window action |
 | 调用 | Editor 主 chrome | [DrawProductChrome](../../../editor-app/app/product/editor_product_surface.cpp) | 产品 surface 组合 brand/menu/document/project，并调用 `DuctWindowChromeButton(MainWindow)` 绘制 min/max/close | token | shared button 返回 pressed，产品映射为 `ProductWindowAction` | 产品继续拥有 title/drag/window behavior，不再并行实现窗口按钮 |
 | 调用 | Editor 产品 | [ProductChrome call](../../../editor-app/app/product/editor_product_surface.cpp) | 主窗口顶部 chrome | token | 消费 ProductWindowAction | 产品 draw path |
 | 定义/调用 | editor_widgets / Project Manager modal | [DuctStructuredModal header close](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L173) | 小型安静 X 图标，静止无常驻皮肤，hover 中性提亮 | token | Utility + Normal；返回关闭 intent，由 PM 五个 modal 处理关闭事务 | 不属于窗口 chrome |
@@ -303,7 +303,7 @@ Project Manager palette 映射见
 | 定义 | Workspace tabs | [drag layout](../../../engine/ui/editor_widgets/duct_workspace_tab_strip.cpp#L204) / [DuctWorkspaceTabStrip](../../../engine/ui/editor_widgets/duct_workspace_tab_strip.cpp#L268) | held tab、插入位置、overflow target | token | tab 拖动、跨 host move intent | 复合控件实现 |
 | 调用 | Editor workspace host | [workspace tab strip call](../../../engine/ui/editor_surfaces/editor_workspace_host_surface.cpp#L85) | host 顶部 workspace tabs | token | 激活、拖动、context menu | 产品 workspace host 调用 |
 | 调用 | dgui dock | [tab well accessory](../../../engine/ui/dgui/dgui_dock_runtime.cpp#L1138) | dock tab well 末端附加 hit rect | token / native mapping | work tray collapse/expand accessory | 非 splitter |
-| 调用 | Editor auxiliary host | [DguiAuxiliaryHostWindowScope::Begin](../../../engine/ui/dgui/dgui_auxiliary_host_window.cpp#L103) | 平台辅助窗口原生 resize/chrome 区域 | native | OS resize；窗口内容继续使用 dock runtime | multi-window host |
+| 调用 | Editor Floating Tool Window | [DguiAuxiliaryHostWindowScope::Begin](../../../engine/ui/dgui/dgui_auxiliary_host_window.cpp) | 独立 managed viewport，内容矩形扣除紧凑 Chrome，minimum 来自 Pane tree | native + token chrome | caption move、OS resize；Pane Tab/Group Grip 执行 detach/redock | 同一 Workspace topology 的 multi-window host，不拥有第二份 Dock state |
 | 调用 | Editor main host | [interactive resize controller](../../../editor-app/app/render/editor_interactive_resize_controller.cpp#L1) | 不绘制；跟踪 framebuffer resize state | — | 主窗口 resize transaction | 产品平台层 |
 
 ## 3. 同语义不同画法横向对照
@@ -313,7 +313,7 @@ Project Manager palette 映射见
 | Select | 普通选择：DuctSelect，供 PM / Asset Sort / Console / Output / Inspector / Context Toolbar / Deck 消费 | Debug Configuration：catalog 登记的局部强调特例 | 临时 Settings 与 Asset Filter：catalog 登记的非普通 select 入口 | Materials/Animation/Profiler：只有下拉外观、无命中，不属于已裁定普通 select |
 | Popup menu | DGUI MenuItem / SelectOption | Global toolbar canvas row | Asset Browser canvas overlay | Workspace tab context MenuItem |
 | Modal | Dgui modal + DuctModalSurface（MessageModal） | Dgui modal + DuctStructuredModal（PM 五个结构化 modal） | — | — |
-| Window actions | DuctWindowChrome | DuctSecondaryWindowChrome | Editor ProductChrome 内联 | — |
+| Window actions | DuctWindowChrome | DuctToolWindowChrome | Editor ProductChrome 内联 | — |
 | Toolbar | DuctToolbar（Asset / Console / Output 等） | DuctToolRail（多 workspace 调用） | Global/Context toolbar 内联 | PM 自有 toolbar composition |
 | Tab | DuctWorkspaceTabStrip | native dock tab | Global toolbar workspace tab | Hierarchy / Work Tray / PM navigation 内容 tab |
 | Input | DGUI TextInput | DuctSearchField（Hierarchy / Asset / PM / Work Tray） | Console 命令行 / PM 表单 field | Inspector canvas property field |

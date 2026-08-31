@@ -6,11 +6,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -82,6 +84,45 @@ TEST(EditorWorkspaceCodec, CurrentSchemaRoundTripsExplicitProductRootsAndShellSt
     EXPECT_EQ(decoded.Unwrap().anchors.bottomStrip.coverage, EditorBottomStripCoverage::Full);
 }
 
+TEST(EditorWorkspaceCodec, FloatingTreeAndPlacementRoundTripWithoutPersistingRuntimeIdentity) {
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    ASSERT_TRUE(state.anchors.bottomStrip.root.has_value());
+    ASSERT_TRUE(RemoveEditorWorkspacePaneTab(state.layout, *state.anchors.bottomStrip.root,
+                                             ScenePaneKeys().output)
+                    .IsOk());
+    const auto floatingRoot =
+        AddNode(state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {ScenePaneKeys().output},
+                                                             .activePane = ScenePaneKeys().output});
+    const EditorWorkspaceLogicalRect placement{
+        .x = 148.0F,
+        .y = 172.0F,
+        .width = 512.0F,
+        .height = 384.0F,
+    };
+    state.layout.floatingRoots.push_back({
+        .windowId = EditorFloatingWindowId{91},
+        .root = floatingRoot,
+        .logicalRect = placement,
+    });
+
+    const auto encoded = EncodeEditorWorkspace(state, registry);
+    ASSERT_TRUE(encoded.IsOk()) << encoded.GetError().Message();
+    const auto decoded = DecodeEditorWorkspace(encoded.Unwrap(), CodecContext(registry));
+
+    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
+    ASSERT_EQ(decoded.Unwrap().layout.floatingRoots.size(), 1U);
+    const auto& restored = decoded.Unwrap().layout.floatingRoots.front();
+    EXPECT_FALSE(restored.windowId.IsValid());
+    EXPECT_EQ(restored.logicalRect, placement);
+    const auto nodes = decoded.Unwrap().layout.nodes.Nodes();
+    const auto node = std::ranges::find(nodes, restored.root, &EditorWorkspaceNode::id);
+    ASSERT_NE(node, nodes.end());
+    const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node->content);
+    ASSERT_NE(group, nullptr);
+    EXPECT_EQ(group->tabs, std::vector{ScenePaneKeys().output});
+}
+
 TEST(EditorWorkspaceCodec, RejectsSchemaV3AndV5WithoutReinterpretation) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
@@ -99,7 +140,7 @@ TEST(EditorWorkspaceCodec, RejectsSchemaV3AndV5WithoutReinterpretation) {
     }
 }
 
-TEST(EditorWorkspaceCodec, RejectsLegacyToolStationPlacementInSchemaV4) {
+TEST(EditorWorkspaceCodec, RejectsNonLeftmostToolStationPlacementInSchemaV4) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
     const auto encoded = EncodeEditorWorkspace(state, registry);

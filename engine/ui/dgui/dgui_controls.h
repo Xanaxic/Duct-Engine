@@ -4,6 +4,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_id.h"
+#include "engine/ui/dgui/dgui_platform_viewport.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstddef>
@@ -132,6 +133,7 @@ struct DguiInputState {
     DguiVec2 pointerPosition{};
     DguiVec2 pointerDelta{};
     DguiVec2 scrollDelta{};
+    DguiPlatformViewportId pointerViewport{};
 };
 
 enum class DguiStylePreset : std::uint8_t {

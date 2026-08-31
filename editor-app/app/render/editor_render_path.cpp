@@ -915,11 +915,9 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         if (dguiFrame.IsErr()) {
             return Result<void>::Err(std::move(dguiFrame).TakeError());
         }
-        DUCT_TRY_ASSIGN(
-            const auto paneTabStyle,
-            editor_widgets::ResolveDuctPaneTabStyle(dguiFrame.Unwrap().get().Context()));
-        DUCT_TRY(impl_->workbench->LoadWorkspaceIfNeeded(*engine.window,
-                                                        paneTabStyle.tabHeight));
+        DUCT_TRY_ASSIGN(const auto paneTabStyle, editor_widgets::ResolveDuctPaneTabStyle(
+                                                     dguiFrame.Unwrap().get().Context()));
+        DUCT_TRY(impl_->workbench->LoadWorkspaceIfNeeded(*engine.window, paneTabStyle.tabHeight));
         frameDesc.dguiFrame = &dguiFrame.Unwrap().get();
         frameDesc.theme = &impl_->uiHost->UiRuntime().ThemeStore();
         frameDesc.scenePreview = impl_->scene.get();
@@ -951,6 +949,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
         EditorDrawContext drawContext;
         drawContext.scenePreview = impl_->scene.get();
+        drawContext.managedWindows = impl_->uiHost.get();
         if (impl_->viewportTextureRegistered) {
             drawContext.viewportTexture = impl_->viewportTextureId;
             drawContext.viewportTextureAvailable = true;
@@ -1156,24 +1155,21 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     }
     const auto* primaryTarget =
         context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
-    if (primaryTarget == nullptr) {
-        return discardFinalizedUiFrame(
-            ErrorCode::InvalidState,
-            "EditorRenderPath requires the explicitly acquired primary presentation target");
-    }
     const rhi::FrameResourceContext rhiFrameResource{
         .frameSlot = context.renderFrameResource->frameSlot,
         .framesInFlight = context.renderFrameResource->framesInFlight,
         .frameSerial = context.renderFrameResource->frameSerial,
     };
     const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
-    const auto acquiredInfo = primaryTarget->info;
-    auto& presentationOutput = impl_->setupDesc.outputSet.outputs[1];
-    presentationOutput.format = acquiredInfo.colorFormat;
-    presentationOutput.extent = {
-        .width = acquiredInfo.width,
-        .height = acquiredInfo.height,
-    };
+    if (primaryTarget != nullptr) {
+        const auto acquiredInfo = primaryTarget->info;
+        auto& presentationOutput = impl_->setupDesc.outputSet.outputs[1];
+        presentationOutput.format = acquiredInfo.colorFormat;
+        presentationOutput.extent = {
+            .width = acquiredInfo.width,
+            .height = acquiredInfo.height,
+        };
+    }
 
     // The scene output can be recreated by same-frame dock geometry. Refresh the stable UI
     // texture descriptor before the backend snapshots draw data for every platform viewport.
@@ -1200,6 +1196,13 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
         }
         return Result<void>::Ok();
     }
+
+    if (primaryTarget == nullptr) {
+        return discardFinalizedUiFrame(
+            ErrorCode::InvalidState,
+            "EditorRenderPath requires the explicitly acquired primary presentation target");
+    }
+    const auto acquiredInfo = primaryTarget->info;
 
     auto importedTarget = builder.ImportPresentationTarget("editor.primary_presentation_target",
                                                            primaryTarget->target,

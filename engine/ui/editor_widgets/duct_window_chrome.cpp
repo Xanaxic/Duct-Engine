@@ -31,7 +31,7 @@ namespace {
     switch (kind) {
     case DuctWindowChromeButtonKind::ProjectManager:
     case DuctWindowChromeButtonKind::MainWindow:
-    case DuctWindowChromeButtonKind::SecondaryWindow:
+    case DuctWindowChromeButtonKind::ToolWindow:
         return true;
     }
     return false;
@@ -41,7 +41,6 @@ namespace {
     switch (role) {
     case DuctWindowChromeButtonRole::Minimize:
     case DuctWindowChromeButtonRole::MaximizeOrRestore:
-    case DuctWindowChromeButtonRole::ReturnAll:
     case DuctWindowChromeButtonRole::Close:
         return true;
     }
@@ -64,18 +63,6 @@ namespace {
                                  "DuctWindowChromeButton kind or role is invalid",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind == DuctWindowChromeButtonKind::MainWindow &&
-        desc.role == DuctWindowChromeButtonRole::ReturnAll) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctWindowChromeButton ReturnAll requires SecondaryWindow",
-                                 ErrorSubsystem::Editor);
-    }
-    if (desc.kind == DuctWindowChromeButtonKind::ProjectManager &&
-        desc.role == DuctWindowChromeButtonRole::ReturnAll) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DuctWindowChromeButton ReturnAll requires SecondaryWindow",
-                                 ErrorSubsystem::Editor);
-    }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctWindowChromeButton requires a positive finite scale",
@@ -93,8 +80,6 @@ namespace {
                               : ui_theme::EditorIconRole::ChromeMaximize;
     case DuctWindowChromeButtonRole::Close:
         return ui_theme::EditorIconRole::ChromeClose;
-    case DuctWindowChromeButtonRole::ReturnAll:
-        break;
     }
     return ui_theme::EditorIconRole::ChromeClose;
 }
@@ -156,17 +141,14 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
             ErrorSubsystem::Editor);
     }
 
-    const bool iconButton = desc.role != DuctWindowChromeButtonRole::ReturnAll;
-    if (iconButton) {
-        DUCT_TRY(detail::ValidateIconRole(context, IconForRole(desc), "DuctWindowChromeButton"));
-    }
+    DUCT_TRY(detail::ValidateIconRole(context, IconForRole(desc), "DuctWindowChromeButton"));
     DUCT_TRY_ASSIGN(auto interaction, canvas.HitTarget(dgui::DguiHitTargetDesc{
                                           .id = desc.id,
                                           .rect = desc.rect,
                                           .disabled = !desc.interactionEnabled,
                                       }));
 
-    if (desc.kind == DuctWindowChromeButtonKind::ProjectManager) {
+    if (desc.kind != DuctWindowChromeButtonKind::ToolWindow) {
         if (interaction.hovered) {
             const auto hoverRole = desc.role == DuctWindowChromeButtonRole::Close
                                        ? ui_theme::UiColorRole::DangerHovered
@@ -179,39 +161,18 @@ auto DuctWindowChromeButton(const dgui::DguiContext& context, dgui::DguiCanvas& 
             dgui::CenterInRect(desc.rect,
                                {.x = 20.0F * desc.scale.Value(), .y = 20.0F * desc.scale.Value()}),
             interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
-    } else if (desc.kind == DuctWindowChromeButtonKind::MainWindow) {
-        if (interaction.hovered) {
-            const auto hoverRole = desc.role == DuctWindowChromeButtonRole::Close
-                                       ? ui_theme::UiColorRole::DangerHovered
-                                       : ui_theme::UiColorRole::SurfaceControlHover;
-            DUCT_TRY_ASSIGN(auto hoverColor, ResolveThemeColor(context, hoverRole));
-            DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hoverColor));
-        }
-        DUCT_TRY(dgui::DrawIcon(
-            context, IconForRole(desc),
-            dgui::CenterInRect(desc.rect,
-                               {.x = 20.0F * desc.scale.Value(), .y = 20.0F * desc.scale.Value()}),
-            interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
-    } else if (desc.role == DuctWindowChromeButtonRole::ReturnAll) {
-        DUCT_TRY(dgui::DrawThemeSurface(context, desc.rect,
-                                        interaction.hovered
-                                            ? ui_theme::UiColorRole::SurfaceRaisedHover
-                                            : ui_theme::UiColorRole::SurfaceChrome,
-                                        ui_theme::UiColorRole::Divider, 0.0F));
-        DUCT_TRY(dgui::DrawThemeTextClipped(
-            context, desc.rect, ui_theme::UiColorRole::TextSecondary, "Return All",
-            dgui::DguiTextAlign::Center, ui_theme::UiFontRole::Small));
     } else {
         const bool close = desc.role == DuctWindowChromeButtonRole::Close;
-        DUCT_TRY(dgui::DrawThemeSurface(context, desc.rect,
-                                        interaction.hovered
-                                            ? (close ? ui_theme::UiColorRole::DangerHovered
-                                                     : ui_theme::UiColorRole::SurfaceRaisedHover)
-                                            : ui_theme::UiColorRole::SurfaceChrome,
-                                        ui_theme::UiColorRole::Divider, 0.0F));
-        DUCT_TRY(dgui::DrawIcon(context, IconForRole(desc),
-                                dgui::CenterInRect(desc.rect, {.x = 14.0F, .y = 14.0F}),
-                                dgui::DguiTextRole::Primary));
+        if (interaction.hovered) {
+            DUCT_TRY_ASSIGN(
+                auto hoverColor,
+                ResolveThemeColor(context, close ? ui_theme::UiColorRole::DangerHovered
+                                                 : ui_theme::UiColorRole::SurfaceRaisedHover));
+            DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hoverColor));
+        }
+        DUCT_TRY(dgui::DrawIcon(
+            context, IconForRole(desc), dgui::CenterInRect(desc.rect, {.x = 14.0F, .y = 14.0F}),
+            interaction.hovered ? dgui::DguiTextRole::Primary : dgui::DguiTextRole::Secondary));
     }
     return Result<DuctWindowChromeButtonResult>::Ok({
         .interaction = interaction,

@@ -193,7 +193,8 @@ Workspace Composer 只解析 Pane 产品数据，并把控件返回的稳定 Tab
 - 单 Pane 拖动期间源位置保留低透明度占位，鼠标右下方持续显示同规格 Ghost；Ghost 复用 Pane Tab
   的字体、图标、紧凑宽度和上圆角，不建立第二套视觉；
 - 同组排序只显示一个准确插入线，Preview 期间 Accepted Tab 顺序不变；在合法插入槽放手后由 Session
-  原子提交，无插入槽、按 Escape 或拖出当前 Strip 放手都取消且不修改布局；
+  原子提交；进入其他 Primary/浮窗宿主时按其明确 Dock Target 生成 Candidate，离开全部已知宿主放手
+  创建 Floating Tool Window；Escape 或没有 Prepared Candidate 时取消；
 - 产品 interaction disabled 时不产生 Pane Tab gesture 或 activation intent。
 
 ## Tab Group Drag 入口
@@ -220,8 +221,33 @@ Ghost、Dock Target、Preview、Session 事务和持久化同一路径接入；�
   `6` logical px 统一阈值内放手不改布局；
 - 超过阈值后移动整个 PaneGroup，保留内部 Tab、active Tab 和顺序；Ghost 用同一套 Pane Tab 皮横排
   只显示图标，当前激活项保持 selected；不得叠层、不得只画一张、也不得复制带标题的整条 Tab 条；
-- 丢到同类别组的中心或 Tab 条时插入整段源 Tab；丢到方向 Target 时整组 Split。自己这条 Tab 条上放手、
-  空白处放手或 Escape 都取消；本阶段不产生浮动窗口。
+- 丢到同类别组的中心或 Tab 条时插入整段源 Tab；丢到方向 Target 时整组 Split；离开全部已知宿主放手
+  直接创建 Floating Tool Window。自己这条 Tab 条上放手、普通空白且无 detach 条件或 Escape 都取消；
+  Group 直接 detach/redock 与逐个 Tab 移动后再合并必须产生同一种 topology。
+
+## Floating Tool Window Chrome
+
+Floating Tool Window 是同一 Workspace Pane tree 的原生宿主，不是第二套 Workspace UI。
+
+### 视觉合同
+
+- Chrome 高度 `28` logical px，窗口控制宽度 `36` logical px；
+- 左侧只显示 active Pane 标题；右侧只显示 Maximize/Restore 与 Close；
+- 控制区只显示 Maximize/Restore 与 Close；标题区不叠加宿主类型副标题；
+- active/inactive 复用 Editor Chrome 现有 theme role；底部分隔线为 `1` logical px；
+- 窗口过窄时优先保留合法 caption 与 Close，可选控制退让；不得因标题和按钮放不下返回整帧错误；
+- Chrome 自身只占一层。浮窗内部单 Pane 不重复标题；Tab Group 保留 Pane Tab，Split leaf 使用既有
+  Pane Header/Tab 语言。
+
+### 交互合同
+
+- 原生 caption 只移动整个 OS 窗口；Pane Tab 与 Group Grip 才能改变 Dock topology；
+- caption 中按钮区域必须从拖动命中排除；窗口边缘/角继续提供原生 resize；
+- Maximize/Restore 只改变 native placement；Close 原子隐藏完整 floating root；
+- Close 只隐藏完整 floating root，不改变 Bottom Strip coverage；
+- minimum 来自当前 Pane tree emergency minimum + Chrome；work-area 约束必须保留至少 `28 x 72`
+  logical px 的可取回 caption；
+- 浮窗保持 Primary owner relation，不出现在任务栏、不是 topmost。
 
 ## Bottom Strip Span Grip
 

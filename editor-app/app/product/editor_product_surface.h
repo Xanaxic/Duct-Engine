@@ -34,6 +34,7 @@ class EditorScenePaneFrameContext;
 class EditorSettingsSession;
 class EditorWorkspaceSession;
 class FrozenEditorPaneRegistry;
+class IEditorManagedWindowPlatform;
 
 struct EditorProductSurfaceCreateDesc {
     const config::Project* project = nullptr;
@@ -51,6 +52,7 @@ struct EditorProductSurfaceDrawDesc {
     app::EngineContext* engine = nullptr;
     EditorDomainSession* domain = nullptr;
     EditorChromeController* chrome = nullptr;
+    IEditorManagedWindowPlatform* managedWindows = nullptr;
     dgui::DguiFrame* dguiFrame = nullptr;
     const EditorProductResolvedStyle* style = nullptr;
     EditorProductFrameView frame{};
@@ -64,6 +66,7 @@ struct EditorProductSurfaceCommitDesc {
     app::EngineContext* engine = nullptr;
     EditorDomainSession* domain = nullptr;
     EditorChromeController* chrome = nullptr;
+    IEditorManagedWindowPlatform* managedWindows = nullptr;
     editor_framework::EditorServices* services = nullptr;
     EditorSettingsSession* settings = nullptr;
 };

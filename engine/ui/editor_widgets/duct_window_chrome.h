@@ -34,13 +34,12 @@ struct DuctWindowChromeButtonStripResult {
 enum class DuctWindowChromeButtonKind : std::uint8_t {
     ProjectManager,
     MainWindow,
-    SecondaryWindow,
+    ToolWindow,
 };
 
 enum class DuctWindowChromeButtonRole : std::uint8_t {
     Minimize,
     MaximizeOrRestore,
-    ReturnAll,
     Close,
 };
 

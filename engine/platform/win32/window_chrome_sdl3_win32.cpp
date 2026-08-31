@@ -502,6 +502,10 @@ LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARA
     case WM_WINDOWPOSCHANGED:
         impl->ResizeWin32InteractiveResizeOverlay();
         break;
+    case WM_DISPLAYCHANGE:
+    case WM_SETTINGCHANGE:
+        impl->NormalizeWin32CustomChromePlacement();
+        break;
     case WM_TIMER:
         if (wParam == kInteractiveResizeOverlayRetireTimer) {
             KillTimer(hwnd, kInteractiveResizeOverlayRetireTimer);
@@ -559,6 +563,7 @@ LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARA
         }
         (void)impl->ApplyDwmCustomFrame();
         ApplyRoundedWindowRegion(hwnd);
+        impl->NormalizeWin32CustomChromePlacement();
         break;
     default:
         break;

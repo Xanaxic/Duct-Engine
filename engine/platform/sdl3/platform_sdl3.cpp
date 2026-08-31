@@ -745,7 +745,16 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                    std::string("SDL_CreateProperties failed: ") + SDL_GetError(),
                                    duct::ErrorSubsystem::Platform);
     }
-    auto propertiesResult = ApplyWindowCreateProperties(props, desc, hidden, utility, parentWindow);
+#if defined(_WIN32)
+    // SDL's Windows backend gives SDL_WINDOW_UTILITY a private hidden owner even when an explicit
+    // parent was requested. An owned top-level window is already excluded from the taskbar, so
+    // preserve the real product owner instead of asking SDL to synthesize another one.
+    const bool sdlUtility = utility && parentWindow == nullptr;
+#else
+    const bool sdlUtility = utility;
+#endif
+    auto propertiesResult =
+        ApplyWindowCreateProperties(props, desc, hidden, sdlUtility, parentWindow);
     if (propertiesResult.IsErr()) {
         Error error = std::move(propertiesResult).TakeError();
         SDL_DestroyProperties(props);

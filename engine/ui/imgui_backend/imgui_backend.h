@@ -80,6 +80,7 @@ struct ImGuiPlatformViewportInfo {
     float dpiScale = 0.0F;
     bool active = false;
     bool focused = false;
+    bool maximized = false;
 };
 
 [[nodiscard]] auto ResolveRequiredMultiViewportSurfaceIntent(rhi::Backend backend)
@@ -208,7 +209,8 @@ class ImGuiBackend {
     [[nodiscard]] bool IsMultiViewportRequired() const noexcept;
     [[nodiscard]] auto QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
         -> Result<ImGuiPlatformViewportInfo>;
-    [[nodiscard]] auto ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+    [[nodiscard]] auto ConfigureToolWindow(ImGuiPlatformViewportId viewport,
+                                           const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities>;
     [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
                                                      platform::WindowHitTestProvider provider)

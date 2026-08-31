@@ -28,6 +28,9 @@ struct EditorResetConfirmationLayout {
 [[nodiscard]] auto ResolveEditorProductLayout(float width, float height,
                                               ui_runtime::UiLayoutScale uiScale)
     -> Result<EditorProductLayout>;
+[[nodiscard]] auto PlaceEditorProductLayout(EditorProductLayout layout,
+                                            EditorWorkspaceLogicalPoint origin)
+    -> Result<EditorProductLayout>;
 [[nodiscard]] auto ResolveEditorResetConfirmationLayout(float originX, float originY,
                                                         ui_runtime::UiLayoutScale uiScale)
     -> Result<EditorResetConfirmationLayout>;

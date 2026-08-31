@@ -244,6 +244,53 @@ struct ImGuiViewportOwner::Impl {
         }
     }
 
+    void RevealAfterFirstPresent(ViewportRecord& record) {
+        platform::Window* window = record.WindowRef();
+        if (window == nullptr) {
+            HandlePlatformWindowFailure(
+                record.viewport,
+                MakeViewportError(ErrorCode::InvalidState,
+                                  "Presented auxiliary viewport lost its Duct window"),
+                "Reveal auxiliary Window after first Presented outcome");
+            return;
+        }
+
+        auto visible = window->IsVisible();
+        if (visible.IsErr()) {
+            HandlePlatformWindowFailure(
+                record.viewport, std::move(visible).TakeError(),
+                "Query auxiliary Window visibility after first Presented outcome");
+            return;
+        }
+        if (visible.Unwrap()) {
+            DUCT_LOG_DEBUG(kLogCategory,
+                           "Observed auxiliary viewport %u already visible after first Presented "
+                           "outcome",
+                           record.viewport->ID);
+            record.presentationState = AuxiliaryViewportPresentationState::Visible;
+            return;
+        }
+
+        DUCT_LOG_DEBUG(kLogCategory, "Showing auxiliary viewport %u after first Presented outcome",
+                       record.viewport->ID);
+        const auto activation =
+            (record.viewport->Flags & ImGuiViewportFlags_NoFocusOnAppearing) != 0
+                ? platform::WindowShowActivation::NoActivate
+                : platform::WindowShowActivation::Activate;
+        auto shown =
+            ConsumeInjectedFailure(SupplementalPresentationFaultStage::PlatformWindowOperation)
+                ? Result<void>::Err(ErrorCode::PlatformFailure,
+                                    "Injected one-shot auxiliary first-show failure",
+                                    ErrorSubsystem::Editor)
+                : window->Show(activation);
+        if (shown.IsErr()) {
+            HandlePlatformWindowFailure(record.viewport, std::move(shown).TakeError(),
+                                        "Show auxiliary Window after first Presented outcome");
+            return;
+        }
+        record.presentationState = AuxiliaryViewportPresentationState::Visible;
+    }
+
     [[nodiscard]] auto ManagedAuxiliaryWindowCount() const noexcept -> std::size_t {
         const auto live = std::count_if(records.begin(), records.end(), [](const auto& entry) {
             return entry.second != nullptr && !entry.second->borrowed;
@@ -331,14 +378,17 @@ struct ImGuiViewportOwner::Impl {
 
         platform::WindowDesc desc{};
         desc.title = "Duct Auxiliary Viewport";
-        desc.width = RoundedPositive(viewport->Size.x);
-        desc.height = RoundedPositive(viewport->Size.y);
+        const ImVec2 minimumSize = ImGui::GetStyle().WindowMinSize;
+        desc.sizeConstraints.minimumWidth = RoundedPositive(minimumSize.x);
+        desc.sizeConstraints.minimumHeight = RoundedPositive(minimumSize.y);
+        desc.width =
+            (std::max)(RoundedPositive(viewport->Size.x), desc.sizeConstraints.minimumWidth);
+        desc.height =
+            (std::max)(RoundedPositive(viewport->Size.y), desc.sizeConstraints.minimumHeight);
         desc.resizable = true;
         desc.highDpi = true;
         desc.surfaceIntent = surfaceIntent;
         desc.chromeMode = ChromeModeForViewport(viewport);
-        desc.sizeConstraints.minimumWidth = 1;
-        desc.sizeConstraints.minimumHeight = 1;
         desc.initialVisibility = platform::WindowInitialVisibility::Deferred;
         desc.taskbarMode = (viewport->Flags & ImGuiViewportFlags_NoTaskBarIcon) != 0
                                ? platform::WindowTaskbarMode::Utility
@@ -1236,6 +1286,10 @@ auto ImGuiViewportOwner::QueryPlatformViewport(ImGuiPlatformViewportId viewport)
     if (focused.IsErr()) {
         return Result<ImGuiPlatformViewportInfo>::Err(std::move(focused).TakeError());
     }
+    auto maximized = window->IsMaximized();
+    if (maximized.IsErr()) {
+        return Result<ImGuiPlatformViewportInfo>::Err(std::move(maximized).TakeError());
+    }
 
     const bool retiring = !record->borrowed &&
                           record->presentationState == AuxiliaryViewportPresentationState::Retiring;
@@ -1249,20 +1303,22 @@ auto ImGuiViewportOwner::QueryPlatformViewport(ImGuiPlatformViewportId viewport)
         .dpiScale = dpiScale.Unwrap(),
         .active = visible.Unwrap() && !minimized.Unwrap() && !retiring,
         .focused = focused.Unwrap(),
+        .maximized = maximized.Unwrap(),
     });
 }
 
-auto ImGuiViewportOwner::ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+auto ImGuiViewportOwner::ConfigureToolWindow(ImGuiPlatformViewportId viewport,
+                                             const platform::WindowSizeConstraints& sizeConstraints)
     -> Result<platform::WindowChromeCapabilities> {
     if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
         return Result<platform::WindowChromeCapabilities>::Err(
             ErrorCode::InvalidState,
-            "Custom viewport chrome requires initialized Required multi-viewport mode",
+            "Tool-window configuration requires initialized Required multi-viewport mode",
             ErrorSubsystem::Editor);
     }
     if (!viewport.IsValid() || viewport.Value() > std::numeric_limits<ImGuiID>::max()) {
         return Result<platform::WindowChromeCapabilities>::Err(
-            ErrorCode::InvalidData, "Custom viewport chrome identity is invalid",
+            ErrorCode::InvalidData, "Tool-window viewport identity is invalid",
             ErrorSubsystem::Editor);
     }
     auto* record = impl_->FindRecord(static_cast<ImGuiID>(viewport.Value()));
@@ -1271,10 +1327,14 @@ auto ImGuiViewportOwner::ConfigurePlatformViewportCustomChrome(ImGuiPlatformView
         !IsManagedDuctHostViewport(record->viewport)) {
         return Result<platform::WindowChromeCapabilities>::Err(
             ErrorCode::InvalidData,
-            "Custom viewport chrome requires a live managed auxiliary Duct host",
+            "Tool-window configuration requires a live managed auxiliary Duct host",
             ErrorSubsystem::Editor);
     }
 
+    auto constrained = window->SetSizeConstraints(sizeConstraints);
+    if (constrained.IsErr()) {
+        return Result<platform::WindowChromeCapabilities>::Err(std::move(constrained).TakeError());
+    }
     auto configured = window->SetChromeMode(platform::WindowChromeMode::CustomEditorChrome);
     if (configured.IsErr()) {
         return Result<platform::WindowChromeCapabilities>::Err(std::move(configured).TakeError());
@@ -1883,27 +1943,7 @@ auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalPresentationFrameR
             }
             if (record->presentationState ==
                 AuxiliaryViewportPresentationState::AwaitingFirstPresent) {
-                DUCT_LOG_DEBUG(kLogCategory,
-                               "Showing auxiliary viewport %u after first Presented outcome",
-                               record->viewport->ID);
-                const auto activation =
-                    (record->viewport->Flags & ImGuiViewportFlags_NoFocusOnAppearing) != 0
-                        ? platform::WindowShowActivation::NoActivate
-                        : platform::WindowShowActivation::Activate;
-                auto shown =
-                    impl_->ConsumeInjectedFailure(
-                        SupplementalPresentationFaultStage::PlatformWindowOperation)
-                        ? Result<void>::Err(ErrorCode::PlatformFailure,
-                                            "Injected one-shot auxiliary first-show failure",
-                                            ErrorSubsystem::Editor)
-                        : record->WindowRef()->Show(activation);
-                if (shown.IsErr()) {
-                    impl_->HandlePlatformWindowFailure(
-                        record->viewport, std::move(shown).TakeError(),
-                        "Show auxiliary Window after first Presented outcome");
-                    continue;
-                }
-                record->presentationState = AuxiliaryViewportPresentationState::Visible;
+                impl_->RevealAfterFirstPresent(*record);
             }
         } else if (const auto* notPresented = std::get_if<rhi::NotPresentedTarget>(&outcome)) {
             if (notPresented->reason == rhi::NotPresentedReason::SurfaceLost) {

@@ -1205,6 +1205,9 @@ auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Res
     if (validation.IsErr()) {
         return validation;
     }
+    if (impl_->sizeConstraintsApplied_ && constraints == impl_->sizeConstraints_) {
+        return Result<void>::Ok();
+    }
 #if !defined(_WIN32)
     auto transition = impl_->PushNonInteractiveResizeTransition();
     if (transition.IsErr()) {
@@ -1218,10 +1221,12 @@ auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Res
                                  duct::ErrorSubsystem::Platform);
     }
     impl_->sizeConstraints_ = constraints;
+    impl_->sizeConstraintsApplied_ = true;
 #if defined(_WIN32)
     if (impl_->hwnd_ != nullptr) {
         SetWindowPos(impl_->hwnd_, nullptr, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        impl_->NormalizeWin32CustomChromePlacement();
     }
 #endif
     return Result<void>::Ok();

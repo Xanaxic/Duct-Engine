@@ -24,6 +24,11 @@ struct EditorWorkspacePersistenceSnapshot {
     std::uint64_t revision = 0;
 };
 
+struct EditorFloatingWindowPlacement {
+    EditorFloatingWindowId window;
+    EditorWorkspaceLogicalRect logicalRect;
+};
+
 class EditorWorkspaceSession final {
   public:
     EditorWorkspaceSession(const EditorWorkspaceSession&) = delete;
@@ -88,7 +93,13 @@ class EditorWorkspaceSession final {
     [[nodiscard]] auto MovePaneGroupDrag(const EditorMovePaneGroupDragIntent& intent,
                                          const EditorWorkspaceGeometry* geometry = nullptr)
         -> Result<void>;
-    [[nodiscard]] auto ReleasePaneGroupDrag(const EditorReleasePaneGroupDragIntent& intent)
+    [[nodiscard]] auto ReleasePaneGroupDrag(const EditorReleasePaneGroupDragIntent& intent,
+                                            const EditorWorkspaceGeometry* geometry = nullptr)
+        -> Result<void>;
+    [[nodiscard]] auto CloseFloatingWindow(const EditorCloseFloatingWindowIntent& intent)
+        -> Result<void>;
+    [[nodiscard]] auto
+    UpdateFloatingWindowPlacements(std::span<const EditorFloatingWindowPlacement> placements)
         -> Result<void>;
     void CancelWorkspaceGesture() noexcept;
     [[nodiscard]] auto SetContextDeckExpanded(const EditorSetContextDeckExpandedIntent& intent,
@@ -208,9 +219,18 @@ class EditorWorkspaceSession final {
                                                 const PaneGroupDragGesture& gesture) const
         -> Result<PaneDragProposal>;
 
+    [[nodiscard]] auto DetachPaneTab(const PaneTabGesture& gesture,
+                                     EditorWorkspaceLogicalPoint pointer,
+                                     const EditorWorkspaceGeometry& geometry) -> Result<void>;
+    [[nodiscard]] auto DetachPaneGroup(const PaneGroupDragGesture& gesture,
+                                       EditorWorkspaceLogicalPoint pointer,
+                                       const EditorWorkspaceGeometry& geometry) -> Result<void>;
+    [[nodiscard]] auto AllocateFloatingWindowId() -> Result<EditorFloatingWindowId>;
+
     [[nodiscard]] static auto ResolveDockGestureHit(const EditorWorkspaceLayout& layout,
                                                     const EditorWorkspaceGeometry& geometry,
                                                     EditorWorkspaceLogicalPoint pointer,
+                                                    EditorWorkspaceHostId pointerHost,
                                                     const FrozenEditorPaneRegistry& paneRegistry,
                                                     EditorPaneCategory movingCategory)
         -> Result<std::optional<DockGestureHit>>;
@@ -221,6 +241,7 @@ class EditorWorkspaceSession final {
                  ResizeGesture>
         gesture_;
     std::uint64_t revision_ = 0;
+    std::uint64_t nextFloatingWindowId_ = 1;
     bool persistenceDirty_ = false;
 };
 

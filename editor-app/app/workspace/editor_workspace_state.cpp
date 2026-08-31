@@ -146,7 +146,12 @@ auto ValidateEditorWorkspaceLayout(const EditorWorkspaceLayout& layout,
             return marked;
         }
     }
+    std::unordered_set<std::uint64_t> floatingWindowIds;
     for (const auto& floatingRoot : layout.floatingRoots) {
+        if (floatingRoot.windowId.IsValid() &&
+            !floatingWindowIds.insert(floatingRoot.windowId.Value()).second) {
+            return InvalidLayout<void>("Workspace floating Window identity must be unique");
+        }
         if (!std::isfinite(floatingRoot.logicalRect.x) ||
             !std::isfinite(floatingRoot.logicalRect.y) ||
             !std::isfinite(floatingRoot.logicalRect.width) ||

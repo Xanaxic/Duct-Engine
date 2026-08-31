@@ -71,9 +71,7 @@ auto BuildFormalEditorProductUiHostDesc(std::string shaderDir, std::uint32_t fra
         .framesInFlight = framesInFlight,
         .ownerName = "EditorRenderPath",
     };
-    // Keep auxiliary native windows behind the explicit multi-window rollout. Enabling Required
-    // here makes every formal Editor session enter an unfinished presentation path.
-    desc.backendOptions.multiViewportPolicy = imgui_backend::MultiViewportPolicy::Disabled;
+    desc.backendOptions.multiViewportPolicy = imgui_backend::MultiViewportPolicy::Required;
     desc.backendOptions.supplementalPresentMode = rhi::PresentMode::Fifo;
     return desc;
 }
@@ -110,9 +108,11 @@ auto EditorProductUiHost::Initialize(app::EngineContext& engine,
         desc_ = EditorProductUiHostDesc{};
         requestedScaleEnvironment_.reset();
         requestedDisplayScale_.reset();
+        primaryWindow_.reset();
         state_ = EditorUiHostState::Cold;
         return initialized;
     }
+    primaryWindow_ = engine.window->Id();
     state_ = EditorUiHostState::Ready;
     return Result<void>::Ok();
 }
@@ -138,7 +138,10 @@ auto EditorProductUiHost::ProcessEvent(const platform::Event& event)
     if (backend.IsErr()) {
         return Result<EditorProductUiEventResult>::Err(std::move(backend).TakeError());
     }
-    resizeController_.HandleEvent(event);
+    if (event.type == platform::EventType::Quit ||
+        (primaryWindow_.has_value() && event.windowId == *primaryWindow_)) {
+        resizeController_.HandleEvent(event);
+    }
     auto processed = backend.Unwrap()->ProcessEvent(event);
     if (processed.IsErr()) {
         return Result<EditorProductUiEventResult>::Err(std::move(processed).TakeError());
@@ -445,6 +448,7 @@ auto EditorProductUiHost::QueryPlatformViewport(dgui::DguiPlatformViewportId vie
         .dpiScale = backendInfo.dpiScale,
         .active = backendInfo.active,
         .focused = backendInfo.focused,
+        .maximized = backendInfo.maximized,
     };
     auto valid = dgui::ValidateDguiPlatformViewportInfo(mapped);
     if (valid.IsErr()) {
@@ -453,20 +457,21 @@ auto EditorProductUiHost::QueryPlatformViewport(dgui::DguiPlatformViewportId vie
     return Result<dgui::DguiPlatformViewportInfo>::Ok(mapped);
 }
 
-auto EditorProductUiHost::ConfigureCustomChrome(dgui::DguiPlatformViewportId viewport)
+auto EditorProductUiHost::ConfigureToolWindow(
+    dgui::DguiPlatformViewportId viewport, const platform::WindowSizeConstraints& sizeConstraints)
     -> Result<platform::WindowChromeCapabilities> {
     if (!viewport.IsValid()) {
         return Result<platform::WindowChromeCapabilities>::Err(
             ErrorCode::InvalidData,
-            "EditorProductUiHost::ConfigureCustomChrome requires a valid DGUI viewport",
+            "EditorProductUiHost::ConfigureToolWindow requires a valid DGUI viewport",
             ErrorSubsystem::Editor);
     }
-    auto backend = RequireBackend("ConfigureCustomChrome");
+    auto backend = RequireBackend("ConfigureToolWindow");
     if (backend.IsErr()) {
         return Result<platform::WindowChromeCapabilities>::Err(std::move(backend).TakeError());
     }
-    return backend.Unwrap()->ConfigurePlatformViewportCustomChrome(
-        imgui_backend::ImGuiPlatformViewportId{viewport.Value()});
+    return backend.Unwrap()->ConfigureToolWindow(
+        imgui_backend::ImGuiPlatformViewportId{viewport.Value()}, sizeConstraints);
 }
 
 auto EditorProductUiHost::SubmitHitTestProvider(dgui::DguiPlatformViewportId viewport,
@@ -690,6 +695,7 @@ auto EditorProductUiHost::ShutdownAfterDrain(app::EngineContext& engine) -> Resu
     }
     displayScale_ = 0.0F;
     requestedDisplayScale_.reset();
+    primaryWindow_.reset();
     state_ = EditorUiHostState::Destroyed;
     return Result<void>::Ok();
 }

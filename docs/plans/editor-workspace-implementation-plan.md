@@ -20,10 +20,13 @@
 - Outer Side Dock 与 Bottom Strip coverage 在同一个 Candidate 中原子联动；
 - Bottom Strip 四状态功能、Collapse 和 rememberedHeight 保持完整；
 - Preview、coverage 选择与 Commit 使用同一个 Session-owned Candidate；
+- Pane Tab 与 Pane Group 可从 Primary detach 为原生 Floating Tool Window，并可显式 redock 到 Primary
+  或另一个浮窗；
+- 浮窗使用紧凑 Chrome、真实 Primary owner、minimum/work-area 约束与持久 placement；
 - 删除错误模型及其测试，不保留兼容包装、双状态或历史命名。
 
-本批不新增 Native Floating Windows、新 Pane 类型、第二/第三层 Local Bottom，也不允许 Tool Station
-拖动或换边。
+本批不新增第二种 Workspace 浮窗、新 Pane 类型、第二/第三层 Local Bottom，也不允许 Tool Station
+拖动或换边。原生浮窗只有一种 `Floating Tool Window`，它只是同一 Workspace topology 的宿主投影。
 
 ## 2. 真实产品路径
 
@@ -33,7 +36,8 @@ EditorWorkbench owns FrozenEditorPaneRegistry + EditorWorkspaceSession
         v
 EditorProductSurface::Draw
   -> SolveWorkspaceGeometry
-  -> ComposeEditorWorkspaceFrame
+  -> Compose Primary + floating Workspace frames
+  -> DguiAuxiliaryHostWindowScope
   -> typed EditorWorkspaceIntent
         |
         v
@@ -46,6 +50,10 @@ EditorWorkspaceSession
         |
         v
 EditorWorkbench persistence -> SaveEditorWorkspaceAtomic
+        +
+EditorProductUiHost / ImGui backend
+  -> managed auxiliary Window + supplemental presentation
+  -> first Presented then Show
 ```
 
 实现存在、helper 可调用或 focused test 通过都不等于产品闭环。正式 Editor 必须实际走这条路径。
@@ -62,6 +70,7 @@ rightSideRoot?
 leftSideRememberedWidth
 rightSideRememberedWidth
 bottomStrip { root?, coverage, collapsed, rememberedHeight }
+floatingRoots[] { runtimeWindowId, root, logicalRect }
 ```
 
 Tool Station 的横向位置是固定拓扑，不是可切换状态。若现有状态或 codec 中仍保留左右 placement，必须
@@ -76,7 +85,8 @@ Tool Station 的横向位置是固定拓扑，不是可切换状态。若现有�
 5. Pane Group 类别同质，Bottom Strip root 只含 Utility；
 6. Split、Merge、Normalize、Resize 不重判容器身份；
 7. Bottom Strip root 缺席不清除 coverage、collapsed、rememberedHeight；
-8. 非法 enum、node、root、ratio、coverage 或 geometry 返回显式错误。
+8. floating tree 不含 Viewport，runtime/native identity 不进入持久格式；
+9. 非法 enum、node、root、ratio、coverage 或 geometry 返回显式错误。
 
 ## 4. Dock 目标矩阵
 
@@ -209,7 +219,7 @@ Session 事务边界。
 
 ## 9. 自动验证矩阵
 
-- State / Codec：固定 Tool Station 左侧、四 root 互斥、coverage dormant round-trip、非法旧 placement 拒绝；
+- State / Codec：固定 Tool Station 左侧、四 root 互斥、coverage dormant round-trip、非最左 placement 拒绝；
 - Geometry：`Tool Station | Left? | Main | Right?`，Side 全高/被 coverage 截断的四种组合；
 - Geometry：Local 24、Outer 32、Span 32、全部 hit 40，固定中心与 disabled 不重排；
 - Geometry：Local/Outer Left 同宽、Local/Outer Right 同宽、左右方向无关的借空间、窄空间不退回 50/50；
@@ -223,6 +233,11 @@ Session 事务边界。
 - Composition：Preview、coverage selected state、highlight 与 Commit 使用同一 Candidate；
 - Hit testing：Tool Station、Pane、Bottom Strip、状态栏和空白不穿透；
 - Persistence：当前唯一 schema exact round-trip、损坏输入、原子 IO。
+- Host transfer：Primary→floating、floating→Primary、floating→floating 的 Tab 与 Group；
+- Host lifecycle：浮窗 X、源 root 保留/清空、连续 create/destroy、first-present reveal 与 retirement；
+- Chrome/platform：28/36 紧凑尺寸、极窄合法布局、minimum/work-area、maximize/restore/close、Win32
+  owner 与无 taskbar entry；
+- Persistence：floating tree + logical rect round-trip，process-local floating id 不持久化。
 
 建议验证命令：
 
@@ -248,6 +263,11 @@ git diff --check
 10. 每次核对 Preview、coverage 选中态与最终 Commit；
 11. 双向执行同类别 Pane 的 Center 合并，并分别验证单 Tab 与 Group；
 12. 在 Main、Left Side、Right Side 内分别执行左右 Pane Split，确认准入结果对称；
-13. 重启后核对固定拓扑、容器身份和 Bottom Strip 持续状态。
+13. 单 Tab 与 Group 分别从 Primary detach，并 redock 到 Primary；
+14. 在两个浮窗之间 Merge/Split，抽走一个 leaf 后确认源浮窗只在空时关闭；
+15. 用原生 caption 移动窗口，确认不会启动 Dock；用 Pane Tab/Group Grip redock，确认不会移动整个窗口；
+16. 验证 compact Chrome、极窄 resize、最大化/恢复、X、Snap 与工作区边缘可取回；
+17. 验证浮窗不出现在任务栏、不是 topmost、不会错误落到主窗口后面；
+18. 重启后核对固定拓扑、容器身份、Bottom Strip 状态与浮窗 placement。
 
 人工 Gate 未完成前，只能声明自动合同闭环，不能声明 Dock 交互最终验收完成。

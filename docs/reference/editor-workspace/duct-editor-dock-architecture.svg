@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1240" viewBox="0 0 1600 1240">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1540" viewBox="0 0 1600 1540">
   <defs>
     <style>
       .canvas { fill: #101316; }
@@ -28,9 +28,9 @@
     </marker>
   </defs>
 
-  <rect class="canvas" x="0" y="0" width="1600" height="1240"/>
+  <rect class="canvas" x="0" y="0" width="1600" height="1540"/>
   <text x="40" y="52" class="heading">Duct Editor Dock — Fixed Runtime Contract</text>
-  <text x="40" y="82" class="small">Tool Station 永久最左 · Viewport 内六 Target · Outer 与 Bottom 状态同尺寸 · Preview = Commit</text>
+  <text x="40" y="82" class="small">Tool Station 永久最左 · Viewport 内六 Target · Preview = Commit · Primary / Floating 共用一份 Pane topology</text>
 
   <rect class="panel" x="40" y="110" rx="12" width="740" height="430"/>
   <text x="70" y="150" class="panel-title">01  固定拓扑与容器身份</text>
@@ -127,10 +127,38 @@
   <rect class="purple" x="1205" y="875" rx="8" width="325" height="120"/>
   <text x="1230" y="910" class="title">Persistence schema v4</text>
   <text x="1230" y="940" class="small">固定拓扑 · nullable roots · coverage</text>
-  <text x="1230" y="968" class="small">exact fields · atomic save · no legacy</text>
+  <text x="1230" y="968" class="small">exact fields · atomic save · single schema</text>
 
   <rect class="green" x="850" y="1030" rx="8" width="680" height="105"/>
   <text x="875" y="1065" class="title">完成门槛</text>
   <text x="875" y="1095" class="body">自动矩阵通过 + 100% / 125% / 150% 正式 Editor 人工 Gate</text>
   <text x="875" y="1122" class="small">自动测试不能替代用户对 Target、Preview 与最终布局的人工验收。</text>
+
+  <rect class="panel" x="40" y="1210" rx="12" width="1520" height="285"/>
+  <text x="70" y="1250" class="panel-title">05  Floating Tool Window — 同一拓扑，不是第二套 Workspace</text>
+
+  <rect class="purple" x="70" y="1280" rx="8" width="420" height="145"/>
+  <text x="95" y="1315" class="title">Primary Editor Window</text>
+  <text x="95" y="1345" class="small">Tool Station + Main / Left / Right / Bottom</text>
+  <text x="95" y="1375" class="mono">EditorWorkspaceSession owns NodeArena</text>
+  <text x="95" y="1405" class="small">Pane Tab / Group Grip 改 topology</text>
+
+  <rect class="blue" x="650" y="1280" rx="8" width="420" height="145"/>
+  <text x="675" y="1315" class="title">Floating Tool Window</text>
+  <text x="675" y="1345" class="small">one Pane tree root · managed native host</text>
+  <text x="675" y="1375" class="mono">Chrome 28 · controls 36 · max/restore + close</text>
+  <text x="675" y="1405" class="small">caption 只移动 OS Window</text>
+
+  <path class="line-orange" d="M500 1330 C550 1290, 590 1290, 640 1330"/>
+  <path class="line" d="M640 1385 C590 1425, 550 1425, 500 1385"/>
+  <text x="523" y="1287" class="accent">detach</text>
+  <text x="534" y="1450" class="small">explicit redock</text>
+
+  <rect class="green" x="1130" y="1280" rx="8" width="400" height="145"/>
+  <text x="1155" y="1315" class="title">Native lifecycle</text>
+  <text x="1155" y="1345" class="small">Primary-owned · no taskbar · not topmost</text>
+  <text x="1155" y="1375" class="small">hidden → first Presented → Show → retire</text>
+  <text x="1155" y="1405" class="small">tree + placement persist; runtime ids do not</text>
+
+  <text x="70" y="1470" class="body">Primary → Floating、Floating → Primary、Floating → Floating 全部复用同一 Candidate / Normalize / Validate / Commit。</text>
 </svg>

@@ -94,6 +94,27 @@ auto ResolveEditorProductLayout(float width, float height, ui_runtime::UiLayoutS
     return Result<EditorProductLayout>::Ok(std::move(result));
 }
 
+auto PlaceEditorProductLayout(EditorProductLayout layout, EditorWorkspaceLogicalPoint origin)
+    -> Result<EditorProductLayout> {
+    if (!std::isfinite(origin.x) || !std::isfinite(origin.y)) {
+        return Result<EditorProductLayout>::Err(
+            ErrorCode::InvalidData, "Editor product layout requires a finite desktop origin",
+            ErrorSubsystem::Editor);
+    }
+
+    const auto place = [origin](EditorWorkspaceLogicalRect& rect) {
+        rect.x += origin.x;
+        rect.y += origin.y;
+    };
+    place(layout.titleBar);
+    place(layout.globalToolbar);
+    place(layout.workspaceBackground);
+    place(layout.contextToolbar);
+    place(layout.workspace);
+    place(layout.statusBar);
+    return Result<EditorProductLayout>::Ok(std::move(layout));
+}
+
 auto ResolveEditorResetConfirmationLayout(float originX, float originY,
                                           ui_runtime::UiLayoutScale layoutScale)
     -> Result<EditorResetConfirmationLayout> {

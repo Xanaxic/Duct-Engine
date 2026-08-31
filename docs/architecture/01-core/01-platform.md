@@ -117,9 +117,10 @@ Retiring 后才允许 parent retirement。正常 owner 必须按 child-before-pa
 `WindowSizeConstraints` 以逻辑像素声明最小尺寸和工作区可达策略。平台默认 `320 x 200`；
 100% user scale 时 Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor 使用
 `960 x 680`；更高 user scale 的产品最小值由 editor-app policy 解析后通过同一 typed constraints API
-提交。Platform 不解释用户偏好，只按当前窗口 DPI 把 logical constraints 转换为 native bounds。
-Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在
-`WM_EXITSIZEMOVE` 后归一化到最近显示器工作区；跨屏拖拽过程中不钳制位置。
+提交。Platform 不解释用户偏好，只按当前窗口 DPI 把 logical constraints 转换为 native bounds。重复提交
+完全相同的约束是幂等操作，不得重复触发 native frame recalculation 或非交互 resize transition。
+Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在 `WM_EXITSIZEMOVE`、DPI 变化及显示器/
+工作区变化后归一化到最近显示器工作区；跨屏拖拽过程中不钳制位置。
 
 `WindowHitTestProvider::maximizeButtonPaintPolicy` 只声明 maximize button 的绘制 owner，不改变
 命中语义。默认 `PlatformRendered` 保持既有窗口行为；Project Manager 使用 `ClientDrawn`，由 DGUI
@@ -919,13 +920,13 @@ EventQueue (固定大小 ring buffer):
 | `Platform::ShouldQuit()` | 只在 `SDL_EVENT_QUIT` 后为 true | `WindowClose` 永不修改 | Platform boundary 已闭合 |
 | `application/event_routing.cpp` | process Quit、primary close 与 supplemental owner 是三个 closed route；live unowned non-primary event fail closed | primary 以 `EngineContext::primaryWindowId` 比较；aux 必须由唯一 captured owner claim | M1-C 已闭合 |
 | `WindowResizeCoordinator` / presentation target resize | coordinator 只观察 primary；supplemental resize 只进入 owning render path/target | 每次都按 typed WindowId/target identity 配对 | M1-C/RHI v3 已闭合 |
-| Editor UI host / ImGui input | 当前产品 Disabled 保持 primary-only；Required lab 按 WindowId 将 aux 事件只交 viewport owner | aux input 不进入 global `Input`，primary 未消费 input 才进入 | M1-D/M1-E engine seam 已闭合；Editor 产品仍未 opt-in |
+| Editor UI host / ImGui input | Project Manager Disabled 保持 primary-only；正式 Editor 与 Required lab 按 WindowId 将 aux 事件只交 viewport owner | aux input 不进入 global `Input`，primary 未消费 input 才进入 | M1-D/M1-E engine seam 与 Editor 产品 opt-in 已闭合 |
 | `labs/*` | lab 是 deletable leaf；`multi_window_lab` 复用真实 Application/Platform route，少数 native proof 有自有隔离 loop | 不建立第二套产品 event bus | 只提供证据，不是产品 source |
 
 Platform contract test 可以直接创建 2/4 个 hidden ordinary windows；Application 的
-primary/supplemental owner map 现已落地。当前 Editor 仍显式选择 single-window/Disabled，不得把 engine
-seam 存在写成产品 opt-in；任何 future product 也不得通过 Platform broadcast 或让 global `Input` 接收
-所有 target 来绕过唯一 owner。
+primary/supplemental owner map 现已落地。正式 Editor 显式选择 Required 并作为唯一 supplemental owner；
+Project Manager 保持 single-window/Disabled。任何 future product 也不得通过 Platform broadcast 或让
+global `Input` 接收所有 target 来绕过唯一 owner。
 
 ```text
 当前 Application 顺序:

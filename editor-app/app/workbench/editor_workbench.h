@@ -45,6 +45,7 @@ namespace duct::editor {
 
 class EditorToolManager;
 class EditorSettingsSession;
+class IEditorManagedWindowPlatform;
 
 enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
     PersistUserState,
@@ -71,6 +72,7 @@ struct EditorFrameDesc {
 
 struct EditorDrawContext {
     render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
+    IEditorManagedWindowPlatform* managedWindows = nullptr;
     ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
 };

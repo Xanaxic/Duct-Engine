@@ -104,26 +104,28 @@ their typed intents through app-private dispatchers.
 - 旧 `editor_ui` property renderer、旧 gallery、临时空 workspace 和旧 native visual
   path 已删除；新的 property-field 产品面必须在 DGUI/widgets/surface owner 上重新接入。
 
-## 锁定的 Workspace / Window Host 方向（planned）
+## Workspace / Window Host 现行路径
 
-正式 Editor 后续不把当前绝对布局 root 直接接到真实数据，而采用两级 owner：产品层管理有序
-Workspace Hosts/Workspace tabs，DGUI 管理每个 Workspace 内的 Pane Dock Tree。最终帧路径为
-`EditorProductSurface -> owning frame snapshot -> Window Host -> active Workspace -> pane-local surface ->
-finalized intent commit`。
+正式 Editor 使用一个 `EditorWorkspaceSession` 管理 Primary 与 Floating Tool Window 共用的 Pane topology。
+最终帧路径为 `EditorProductSurface -> owning frame snapshot -> Primary/floating materialization ->
+pane-local surface -> finalized intent commit`。
 
-- Workspace tab、Pane tab、Window chrome 是三个互不重叠的 drag contract；
-- Primary/Workspace/Tool 三类 Window Host 的 chrome、close、DPI、focus、supplemental presentation 与
-  retirement 由产品 host runtime 协调；
-- domain、product UI、DGUI native dock 和 platform/GPU state 各有唯一 owner；
+- Pane Tab、Pane Group Grip、Window caption 是三个互不重叠的 drag contract；
+- Primary 与 Floating Tool Window 两类 Host 的 Chrome、close、DPI、focus、supplemental presentation 与
+  retirement 分别由产品、DGUI/backend 和 Platform 的明确 owner 协调；
+- Floating Tool Window kind 唯一，只承载同一 NodeArena 中的一棵 Pane tree；
+- caption 只移动 OS Window，Pane Tab/Group Grip 才能 detach/redock；
+- domain、product UI、DGUI native host 和 platform/GPU state 各有唯一 owner；
 - 旧 `EditorWorkspaceSurface`、`EditorSceneWorkspaceSurface`、`EditorWorkspaceLayout`、
   `EditorWorkTrayRegionSurface` 及其 orphan shell 已删除；pane 内 typed surface 继续复用，视觉只读
   `EditorGraphite`，禁止按旧 Editor/preview 截图重画；
 - 正式路径缺少 real service 时显式 disabled/error，不接 Preview fixture。
 
 当前 Scene workspace 走
-`EditorWorkbench -> EditorProductSurface -> ComposeEditorWorkspaceFrame`。不把 `DguiDockRuntime` 写成现行产品路径。
-目标布局见 `editor-workspace-runtime.md`；系统浮窗仍 planned，见 `editor-window-hosts.md`。默认
-multi-viewport 明确关闭，不得把尚未接通的辅助窗口能力写成已完成事实。
+`EditorWorkbench -> EditorProductSurface -> ComposeEditorWorkspaceFrame`；每个 floating root 再经
+`DguiAuxiliaryHostWindowScope -> EditorProductUiHost -> ImGui supplemental presentation` 成为原生窗口。
+目标布局见 `editor-workspace-runtime.md`，窗口合同见 `editor-window-hosts.md`。正式 Editor 显式使用
+`MultiViewportPolicy::Required`，Project Manager 保持 Disabled。
 
 ## 验证
 

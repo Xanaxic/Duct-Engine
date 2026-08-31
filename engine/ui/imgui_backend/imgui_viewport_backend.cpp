@@ -35,9 +35,10 @@ auto ImGuiViewportBackend::QueryPlatformViewport(ImGuiPlatformViewportId viewpor
     return owner_->QueryPlatformViewport(viewport);
 }
 
-auto ImGuiViewportBackend::ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+auto ImGuiViewportBackend::ConfigureToolWindow(
+    ImGuiPlatformViewportId viewport, const platform::WindowSizeConstraints& sizeConstraints)
     -> Result<platform::WindowChromeCapabilities> {
-    return owner_->ConfigurePlatformViewportCustomChrome(viewport);
+    return owner_->ConfigureToolWindow(viewport, sizeConstraints);
 }
 
 auto ImGuiViewportBackend::SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,

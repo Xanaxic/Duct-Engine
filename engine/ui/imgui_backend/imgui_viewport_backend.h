@@ -48,7 +48,8 @@ class ImGuiViewportBackend {
     [[nodiscard]] bool IsRequired() const noexcept;
     [[nodiscard]] auto QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
         -> Result<ImGuiPlatformViewportInfo>;
-    [[nodiscard]] auto ConfigurePlatformViewportCustomChrome(ImGuiPlatformViewportId viewport)
+    [[nodiscard]] auto ConfigureToolWindow(ImGuiPlatformViewportId viewport,
+                                           const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities>;
     [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
                                                      platform::WindowHitTestProvider provider)

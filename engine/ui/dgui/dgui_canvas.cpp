@@ -115,8 +115,9 @@ namespace {
 }
 
 [[nodiscard]] auto NativeDrawList(DguiCanvasLayer layer) noexcept -> ImDrawList* {
-    return layer == DguiCanvasLayer::Foreground ? ImGui::GetForegroundDrawList()
-                                                : ImGui::GetWindowDrawList();
+    return layer == DguiCanvasLayer::Foreground
+               ? ImGui::GetForegroundDrawList(ImGui::GetWindowViewport())
+               : ImGui::GetWindowDrawList();
 }
 
 [[nodiscard]] auto NativeRoundedCornerFlags(DguiRectRoundedCorners roundedCorners)
@@ -608,8 +609,7 @@ auto DguiCanvas::AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float roun
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0,
-                                    thickness);
+    NativeDrawList(layer_)->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0, thickness);
     return Result<void>::Ok();
 }
 

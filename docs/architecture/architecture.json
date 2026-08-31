@@ -1567,7 +1567,7 @@
       "id": "editor-window-hosts",
       "layer": 12,
       "title": "Editor Window Hosts",
-      "status": "planned",
+      "status": "v0",
       "cmake_targets": [],
       "doc": "04-editor/editor-window-hosts.md",
       "depends_on": [

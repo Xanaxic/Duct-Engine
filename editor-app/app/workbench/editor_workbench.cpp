@@ -109,6 +109,7 @@ struct EditorWorkbench::Impl {
     dgui::DguiFrame* dguiFrame = nullptr;
     ui_theme::UiThemeRuntimeStore* theme = nullptr;
     const platform::Input* frameInput = nullptr;
+    IEditorManagedWindowPlatform* managedWindows = nullptr;
     std::optional<editor_framework::EditorServices> frameServices;
     std::optional<EditorProductFrameSnapshot> frameSnapshot;
     EditorProductStyleSheet styleSheet{};
@@ -606,6 +607,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                                  "EditorWorkbench Draw: scene preview is required",
                                  duct::ErrorSubsystem::Editor);
     }
+    impl_->managedWindows = drawContext.managedWindows;
 
     if (!impl_->frameServices.has_value() || !impl_->frameSnapshot.has_value() ||
         impl_->frameStyle == nullptr || !impl_->productSurface.has_value()) {
@@ -626,6 +628,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         {.engine = &engine,
          .domain = &impl_->domainSession,
          .chrome = &impl_->chromeController,
+         .managedWindows = drawContext.managedWindows,
          .dguiFrame = servicesValue.dguiFrame,
          .style = impl_->frameStyle,
          .frame = impl_->frameSnapshot->View(),
@@ -717,6 +720,7 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
     DUCT_TRY(impl_->productSurface->Commit({.engine = &engine,
                                             .domain = &impl_->domainSession,
                                             .chrome = &impl_->chromeController,
+                                            .managedWindows = impl_->managedWindows,
                                             .services = &*impl_->frameServices,
                                             .settings = impl_->settings}));
     if (impl_->pendingDirtyDecisionAction.has_value()) {
@@ -739,6 +743,7 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
     impl_->dguiFrame = nullptr;
     impl_->theme = nullptr;
     impl_->frameInput = nullptr;
+    impl_->managedWindows = nullptr;
     return Result<void>::Ok();
 }
 
@@ -762,6 +767,7 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result
     impl_->dguiFrame = nullptr;
     impl_->theme = nullptr;
     impl_->frameInput = nullptr;
+    impl_->managedWindows = nullptr;
     return Result<void>::Ok();
 }
 

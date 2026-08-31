@@ -7,6 +7,7 @@
 #include "editor_workspace_intent.h"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace duct::dgui {
@@ -19,14 +20,18 @@ struct EditorWorkspaceFrameDesc {
     const FrozenEditorPaneRegistry& paneRegistry;
     const EditorWorkspaceAcceptedState& acceptedState;
     const EditorWorkspaceGeometry& geometry;
+    std::span<const EditorWorkspaceNodeId> roots;
     dgui::DguiFrame& frame;
     EditorWorkspaceFeedbackView feedback;
+    EditorWorkspaceHostId host = EditorWorkspaceHostId::Primary();
+    EditorWorkspaceHostId pointerHost = EditorWorkspaceHostId::Primary();
     std::uint64_t revision = 0;
     std::uint64_t geometryGeneration = 0;
     float frameDeltaSeconds = 0.0F;
     EditorWorkspaceSizeTier sizeTier = EditorWorkspaceSizeTier::UsableMinimum;
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
+    bool productShell = false;
 };
 
 struct EditorWorkspaceFrameResult {

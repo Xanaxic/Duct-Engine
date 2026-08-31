@@ -33,6 +33,7 @@
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
 #include "engine/platform/window.h"
+#include "engine/ui/dgui/dgui_auxiliary_host_window.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
@@ -49,6 +50,7 @@
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 #include "engine/ui/editor_widgets/duct_structured_modal.h"
+#include "engine/ui/editor_widgets/duct_tool_window_chrome.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -117,6 +119,7 @@ struct ProductPalette {
 };
 
 struct ProductChromeGeometry {
+    dgui::DguiVec2 origin{};
     float primaryDividerX = 0.0F;
     float primaryContentX = 0.0F;
     dgui::DguiRect brand{};
@@ -154,6 +157,13 @@ struct PendingWorkspaceGeometry {
     std::uint64_t generation = 0;
 };
 
+struct FloatingToolWindowRuntime {
+    EditorFloatingWindowId window;
+    dgui::DguiPlatformViewportId viewport;
+    std::optional<platform::WindowId> platformWindow;
+    std::optional<EditorWorkspaceLogicalRect> contentRect;
+};
+
 struct PendingProductFrame {
     std::optional<EditorSceneProjection> scene{};
     std::optional<EditorHierarchyProjection> hierarchy{};
@@ -167,6 +177,8 @@ struct PendingProductFrame {
     std::optional<EditorSceneProductUnitsResult> sceneUnits{};
     EditorScenePaneIntentCollector paneIntents{};
     std::vector<EditorWorkspaceIntent> workspaceIntents{};
+    std::vector<EditorFloatingWindowPlacement> floatingWindowPlacements{};
+    std::vector<dgui::DguiPlatformViewportId> floatingWindowMaximizeRequests{};
     PendingWorkspaceGeometry workspaceGeometry{};
     EditorProductLayout productLayout{};
     ProductWindowAction windowAction = ProductWindowAction::None;
@@ -176,6 +188,360 @@ struct PendingProductFrame {
 
 template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto FindFloatingToolWindow(std::vector<FloatingToolWindowRuntime>& runtimes,
+                                          EditorFloatingWindowId window)
+    -> FloatingToolWindowRuntime* {
+    const auto found = std::ranges::find(runtimes, window, &FloatingToolWindowRuntime::window);
+    return found == runtimes.end() ? nullptr : &*found;
+}
+
+[[nodiscard]] auto ResolvePointerHost(const dgui::DguiInputState& input,
+                                      std::span<const FloatingToolWindowRuntime> runtimes)
+    -> EditorWorkspaceHostId {
+    if (!input.pointerViewport.IsValid()) {
+        return EditorWorkspaceHostId::Outside();
+    }
+    const auto floating =
+        std::ranges::find(runtimes, input.pointerViewport, &FloatingToolWindowRuntime::viewport);
+    return floating == runtimes.end() ? EditorWorkspaceHostId::Primary()
+                                      : EditorWorkspaceHostId::Floating(floating->window);
+}
+
+void ApplyFloatingRuntimeGeometry(EditorWorkspaceAcceptedState& state,
+                                  std::span<const FloatingToolWindowRuntime> runtimes) {
+    for (auto& floatingRoot : state.layout.floatingRoots) {
+        const auto runtime =
+            std::ranges::find(runtimes, floatingRoot.windowId, &FloatingToolWindowRuntime::window);
+        if (runtime != runtimes.end() && runtime->contentRect.has_value()) {
+            floatingRoot.logicalRect = *runtime->contentRect;
+        }
+    }
+}
+
+[[nodiscard]] auto ResolveFloatingTitle(const EditorWorkspaceLayout& layout,
+                                        const FrozenEditorPaneRegistry& registry,
+                                        EditorWorkspaceNodeId root) -> Result<std::string> {
+    const auto node = std::ranges::find(layout.nodes.Nodes(), root, &EditorWorkspaceNode::id);
+    if (node == layout.nodes.Nodes().end()) {
+        return InvalidState<std::string>("Floating Tool Window root is missing");
+    }
+    if (const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node->content)) {
+        DUCT_TRY_ASSIGN(auto descriptor, registry.Find(group->activePane));
+        return Result<std::string>::Ok(descriptor.get().title);
+    }
+    const auto* split = std::get_if<EditorWorkspaceBinarySplit>(&node->content);
+    if (split == nullptr) {
+        return InvalidState<std::string>("Floating Tool Window cannot contain a Viewport");
+    }
+    return ResolveFloatingTitle(layout, registry, split->first);
+}
+
+[[nodiscard]] auto ResolveFloatingHostMinimumSize(const EditorWorkspaceGeometry& geometry,
+                                                  EditorWorkspaceNodeId root, float chromeHeight)
+    -> Result<dgui::DguiVec2> {
+    const auto found = std::ranges::find(geometry.nodeSizeContracts, root,
+                                         &EditorWorkspaceNodeSizeContract::nodeId);
+    if (found == geometry.nodeSizeContracts.end()) {
+        return InvalidState<dgui::DguiVec2>("Floating Tool Window size contract is missing");
+    }
+    return Result<dgui::DguiVec2>::Ok({
+        .x = found->contract.emergencyMinimum.width,
+        .y = found->contract.emergencyMinimum.height + chromeHeight,
+    });
+}
+
+struct WorkspaceIntentAccumulator {
+    std::vector<EditorWorkspaceIntent> intents;
+    std::optional<EditorMovePaneTabIntent> paneTabMove;
+    std::optional<EditorReleasePaneTabIntent> paneTabRelease;
+    std::optional<EditorMovePaneGroupDragIntent> paneGroupMove;
+    std::optional<EditorReleasePaneGroupDragIntent> paneGroupRelease;
+
+    template <typename MoveIntent>
+    static void KeepTargetedMove(std::optional<MoveIntent>& retained, MoveIntent incoming) {
+        const bool retainedHasTarget =
+            retained.has_value() && retained->destinationPaneGroup.has_value();
+        if (!retainedHasTarget || incoming.destinationPaneGroup.has_value()) {
+            retained = std::move(incoming);
+        }
+    }
+
+    void Absorb(EditorWorkspaceFrameResult result) {
+        for (auto& intent : result.intents) {
+            if (auto* tabMove = std::get_if<EditorMovePaneTabIntent>(&intent)) {
+                KeepTargetedMove(paneTabMove, std::move(*tabMove));
+            } else if (auto* tabRelease = std::get_if<EditorReleasePaneTabIntent>(&intent)) {
+                paneTabRelease = std::move(*tabRelease);
+            } else if (auto* groupMove = std::get_if<EditorMovePaneGroupDragIntent>(&intent)) {
+                KeepTargetedMove(paneGroupMove, std::move(*groupMove));
+            } else if (auto* groupRelease =
+                           std::get_if<EditorReleasePaneGroupDragIntent>(&intent)) {
+                paneGroupRelease = std::move(*groupRelease);
+            } else {
+                intents.push_back(std::move(intent));
+            }
+        }
+    }
+
+    [[nodiscard]] auto Finish() -> std::vector<EditorWorkspaceIntent> {
+        if (paneTabMove.has_value()) {
+            intents.emplace_back(std::move(*paneTabMove));
+        }
+        if (paneGroupMove.has_value()) {
+            intents.emplace_back(std::move(*paneGroupMove));
+        }
+        if (paneTabRelease.has_value()) {
+            intents.emplace_back(std::move(*paneTabRelease));
+        }
+        if (paneGroupRelease.has_value()) {
+            intents.emplace_back(std::move(*paneGroupRelease));
+        }
+        return std::move(intents);
+    }
+};
+
+[[nodiscard]] auto
+ReconcileFloatingToolWindows(std::vector<FloatingToolWindowRuntime>& runtimes,
+                             std::span<const EditorWorkspaceFloatingRoot> acceptedRoots,
+                             EditorChromeController& chrome) -> Result<void> {
+    for (auto runtime = runtimes.begin(); runtime != runtimes.end();) {
+        const bool stillVisible =
+            std::ranges::find(acceptedRoots, runtime->window,
+                              &EditorWorkspaceFloatingRoot::windowId) != acceptedRoots.end();
+        if (stillVisible) {
+            ++runtime;
+            continue;
+        }
+        if (runtime->platformWindow.has_value()) {
+            DUCT_TRY(chrome.UnregisterManagedWindow(*runtime->platformWindow));
+        }
+        runtime = runtimes.erase(runtime);
+    }
+    for (const auto& acceptedRoot : acceptedRoots) {
+        if (FindFloatingToolWindow(runtimes, acceptedRoot.windowId) == nullptr) {
+            runtimes.push_back({.window = acceptedRoot.windowId});
+        }
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto SolvePresentationGeometry(const EditorWorkspaceAcceptedState& state,
+                                             const FrozenEditorPaneRegistry& paneRegistry,
+                                             const EditorProductLayout& productLayout,
+                                             ui_runtime::UiLayoutScale uiScale, float paneTabHeight)
+    -> Result<EditorWorkspaceGeometry> {
+    const auto solve = [&](EditorWorkspaceSizeTier sizeTier) {
+        return SolveWorkspaceGeometry({
+            .layout = state.layout,
+            .paneRegistry = paneRegistry,
+            .anchors = state.anchors,
+            .toolStation = state.toolStation,
+            .workspaceRect = productLayout.workspace,
+            .viewportSizeContract = productLayout.viewportSizeContract,
+            .splitterThickness = productLayout.workspaceMetrics.splitterThickness,
+            .uiScale = uiScale,
+            .sizeTier = sizeTier,
+            .paneTabHeight = paneTabHeight,
+        });
+    };
+    auto geometry = solve(EditorWorkspaceSizeTier::UsableMinimum);
+    if (geometry.IsErr()) {
+        geometry = solve(EditorWorkspaceSizeTier::EmergencyMinimum);
+    }
+    return geometry;
+}
+
+struct FloatingToolWindowChromeFrame {
+    EditorChromeController& chrome;
+    IEditorManagedWindowPlatform& managedWindows;
+    const dgui::DguiContext& context;
+    dgui::DguiCanvas& canvas;
+    const dgui::DguiAuxiliaryHostWindowResult& host;
+    FloatingToolWindowRuntime& runtime;
+    PendingProductFrame& pending;
+    WorkspaceIntentAccumulator& workspaceIntents;
+    EditorFloatingWindowId window;
+    std::uint64_t revision = 0;
+    std::string_view stableId;
+    std::string_view title;
+    dgui::DguiVec2 minimumSize{};
+};
+
+[[nodiscard]] auto DrawFloatingToolWindowChrome(const FloatingToolWindowChromeFrame& frame)
+    -> Result<void> {
+    if (!frame.host.platformWindowReady) {
+        return Result<void>::Ok();
+    }
+    constexpr auto chromeHeight = editor_widgets::kDuctToolWindowChromeHeight;
+    constexpr auto controlWidth = editor_widgets::kDuctToolWindowControlWidth;
+    DUCT_TRY_ASSIGN(auto platformInfo,
+                    frame.managedWindows.QueryPlatformViewport(frame.host.platformViewport));
+    DUCT_TRY_ASSIGN(
+        auto chromeCapabilities,
+        frame.managedWindows.ConfigureToolWindow(
+            frame.host.platformViewport,
+            {.minimumWidth = static_cast<std::uint32_t>(std::ceil(frame.minimumSize.x)),
+             .minimumHeight = static_cast<std::uint32_t>(std::ceil(frame.minimumSize.y)),
+             .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
+             .accessibleTitleBarHeight = static_cast<std::uint32_t>(chromeHeight),
+             .accessibleHorizontalSpan = static_cast<std::uint32_t>(controlWidth * 2)}));
+    if (frame.runtime.platformWindow.has_value() &&
+        *frame.runtime.platformWindow != platformInfo.windowId) {
+        DUCT_TRY(frame.chrome.UnregisterManagedWindow(*frame.runtime.platformWindow));
+    }
+    DUCT_TRY(frame.chrome.RegisterManagedWindow({
+        .windowId = platformInfo.windowId,
+        .mode = platform::WindowChromeMode::CustomEditorChrome,
+        .capabilities = chromeCapabilities,
+    }));
+    frame.runtime.platformWindow = platformInfo.windowId;
+
+    DUCT_TRY_ASSIGN(auto toolChrome, editor_widgets::DuctToolWindowChrome(
+                                         frame.context, frame.canvas,
+                                         {.id = {.value = std::string(frame.stableId) + ".chrome"},
+                                          .rect = frame.host.chromeRect,
+                                          .layout = {.logicalWidth = platformInfo.logicalWidth,
+                                                     .titleBarHeight = chromeHeight,
+                                                     .buttonWidth = controlWidth},
+                                          .title = frame.title,
+                                          .active = platformInfo.focused,
+                                          .maximized = platformInfo.maximized}));
+    DUCT_TRY_ASSIGN(auto hitTest, frame.chrome.BuildHitTestProvider(platformInfo.logicalWidth,
+                                                                    platformInfo.logicalHeight,
+                                                                    toolChrome.layout));
+    DUCT_TRY(frame.managedWindows.SubmitHitTestProvider(frame.host.platformViewport,
+                                                        std::move(hitTest)));
+    if (toolChrome.action == editor_widgets::DuctToolWindowChromeAction::Close) {
+        frame.workspaceIntents.intents.emplace_back(EditorCloseFloatingWindowIntent{
+            .window = frame.window,
+            .baseRevision = frame.revision,
+        });
+    } else if (toolChrome.action == editor_widgets::DuctToolWindowChromeAction::MaximizeOrRestore) {
+        frame.pending.floatingWindowMaximizeRequests.push_back(frame.host.platformViewport);
+    }
+    return Result<void>::Ok();
+}
+
+struct FloatingToolWindowFrame {
+    dgui::DguiFrame& frame;
+    EditorChromeController& chrome;
+    IEditorManagedWindowPlatform& managedWindows;
+    const FrozenEditorPaneRegistry& paneRegistry;
+    EditorWorkspaceSession& workspaceSession;
+    const EditorProductLayout& productLayout;
+    const dgui::DguiInputState& input;
+    ui_runtime::UiLayoutScale uiScale;
+    float paneTabHeight = 0.0F;
+    float frameDeltaSeconds = 0.0F;
+    bool interactionEnabled = false;
+    std::uint64_t geometryGeneration = 0;
+    EditorWorkspaceAcceptedState& presentation;
+    EditorWorkspaceGeometry& geometry;
+    PendingProductFrame& pending;
+    WorkspaceIntentAccumulator& workspaceIntents;
+    EditorWorkspaceHostId& pointerHost;
+};
+
+[[nodiscard]] auto ComposeFloatingToolWindowContent(FloatingToolWindowFrame& frame,
+                                                    EditorFloatingWindowId window,
+                                                    EditorWorkspaceNodeId root) -> Result<void> {
+    const std::array floatingRoots{root};
+    DUCT_TRY_ASSIGN(auto floatingWorkspace, ComposeEditorWorkspaceFrame({
+                                                .paneRegistry = frame.paneRegistry,
+                                                .acceptedState = frame.presentation,
+                                                .geometry = frame.geometry,
+                                                .roots = floatingRoots,
+                                                .frame = frame.frame,
+                                                .feedback = frame.workspaceSession.Feedback(),
+                                                .host = EditorWorkspaceHostId::Floating(window),
+                                                .pointerHost = frame.pointerHost,
+                                                .revision = frame.workspaceSession.Revision(),
+                                                .geometryGeneration = frame.geometryGeneration,
+                                                .frameDeltaSeconds = frame.frameDeltaSeconds,
+                                                .sizeTier = frame.geometry.sizeTier,
+                                                .uiScale = frame.uiScale,
+                                                .interactionEnabled = frame.interactionEnabled,
+                                            }));
+    frame.workspaceIntents.Absorb(std::move(floatingWorkspace));
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ComposeFloatingToolWindow(const EditorWorkspaceFloatingRoot& acceptedRoot,
+                                             FloatingToolWindowRuntime& runtime,
+                                             FloatingToolWindowFrame& frame) -> Result<void> {
+    auto presentationRoot =
+        std::ranges::find(frame.presentation.layout.floatingRoots, acceptedRoot.windowId,
+                          &EditorWorkspaceFloatingRoot::windowId);
+    if (presentationRoot == frame.presentation.layout.floatingRoots.end()) {
+        return InvalidState<void>("Floating Tool Window presentation root is missing");
+    }
+    DUCT_TRY_ASSIGN(auto title, ResolveFloatingTitle(frame.presentation.layout, frame.paneRegistry,
+                                                     presentationRoot->root));
+    const std::string stableId =
+        "duct.editor.tool_window." + std::to_string(acceptedRoot.windowId.Value());
+    constexpr float chromeHeight = static_cast<float>(editor_widgets::kDuctToolWindowChromeHeight);
+    DUCT_TRY_ASSIGN(
+        auto minimumHostSize,
+        ResolveFloatingHostMinimumSize(frame.geometry, presentationRoot->root, chromeHeight));
+    DUCT_TRY_ASSIGN(auto host,
+                    dgui::DguiAuxiliaryHostWindowScope::Begin(
+                        frame.frame.Context(),
+                        {.stableId = stableId,
+                         .title = title,
+                         .initialPosition = {.x = presentationRoot->logicalRect.x,
+                                             .y = presentationRoot->logicalRect.y - chromeHeight},
+                         .initialSize = {.x = presentationRoot->logicalRect.width,
+                                         .y = presentationRoot->logicalRect.height + chromeHeight},
+                         .minimumSize = minimumHostSize,
+                         .chromeInset = chromeHeight}));
+    const auto hostFrame = host.FrameResult();
+    runtime.viewport = hostFrame.platformViewport;
+    runtime.contentRect = EditorWorkspaceLogicalRect{
+        .x = hostFrame.contentRect.min.x,
+        .y = hostFrame.contentRect.min.y,
+        .width = hostFrame.contentRect.Width(),
+        .height = hostFrame.contentRect.Height(),
+    };
+    frame.pending.floatingWindowPlacements.push_back(
+        {.window = acceptedRoot.windowId, .logicalRect = *runtime.contentRect});
+    presentationRoot->logicalRect = *runtime.contentRect;
+    if (frame.input.pointerViewport == hostFrame.platformViewport) {
+        frame.pointerHost = EditorWorkspaceHostId::Floating(acceptedRoot.windowId);
+    }
+
+    DUCT_TRY_ASSIGN(frame.geometry, SolvePresentationGeometry(
+                                        frame.presentation, frame.paneRegistry, frame.productLayout,
+                                        frame.uiScale, frame.paneTabHeight));
+    DUCT_TRY_ASSIGN(auto hostCanvas, dgui::DguiCanvas::Create(frame.frame));
+    DUCT_TRY(DrawFloatingToolWindowChrome({
+        .chrome = frame.chrome,
+        .managedWindows = frame.managedWindows,
+        .context = frame.frame.Context(),
+        .canvas = hostCanvas,
+        .host = hostFrame,
+        .runtime = runtime,
+        .pending = frame.pending,
+        .workspaceIntents = frame.workspaceIntents,
+        .window = acceptedRoot.windowId,
+        .revision = frame.workspaceSession.Revision(),
+        .stableId = stableId,
+        .title = title,
+        .minimumSize = minimumHostSize,
+    }));
+    if (hostFrame.closeRequested) {
+        frame.workspaceIntents.intents.emplace_back(EditorCloseFloatingWindowIntent{
+            .window = acceptedRoot.windowId,
+            .baseRevision = frame.workspaceSession.Revision(),
+        });
+    }
+    if (hostFrame.visible) {
+        DUCT_TRY(
+            ComposeFloatingToolWindowContent(frame, acceptedRoot.windowId, presentationRoot->root));
+    }
+    DUCT_TRY_ASSIGN([[maybe_unused]] auto endedHost, host.End());
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto RequestedContextDeckExpansion(const EditorToolboxIntent& intent) noexcept
@@ -419,29 +785,32 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
             .error = palette.error};
 }
 
-[[nodiscard]] auto BuildChromeGeometry(float width, float titleBarHeight, float uiScale) noexcept
-    -> ProductChromeGeometry {
-    const float primaryDividerX = kPrimaryDividerX * uiScale;
-    const float primaryContentX = kPrimaryContentX * uiScale;
+[[nodiscard]] auto BuildChromeGeometry(float width, float titleBarHeight, float uiScale,
+                                       dgui::DguiVec2 origin) noexcept -> ProductChromeGeometry {
+    const float primaryDividerX = origin.x + kPrimaryDividerX * uiScale;
+    const float primaryContentX = origin.x + kPrimaryContentX * uiScale;
     const float buttonWidth = 46.0F * uiScale;
-    const float closeX = width - buttonWidth;
+    const float right = origin.x + width;
+    const float bottom = origin.y + titleBarHeight;
+    const float closeX = right - buttonWidth;
     const float maximizeX = closeX - buttonWidth;
     const float minimizeX = maximizeX - buttonWidth;
     const float projectX = minimizeX - 168.0F * uiScale;
     const float documentWidth = 360.0F * uiScale;
-    const float documentX = (width - documentWidth) * 0.5F;
+    const float documentX = origin.x + (width - documentWidth) * 0.5F;
     return {
+        .origin = origin,
         .primaryDividerX = primaryDividerX,
         .primaryContentX = primaryContentX,
-        .brand = {.min = {0.0F, 0.0F}, .max = {primaryDividerX, titleBarHeight}},
-        .menus = {.min = {primaryDividerX, 0.0F},
-                  .max = {primaryDividerX + 324.0F * uiScale, titleBarHeight}},
-        .document = {.min = {documentX, 0.0F}, .max = {documentX + documentWidth, titleBarHeight}},
-        .project = {.min = {projectX, 6.0F * uiScale},
-                    .max = {projectX + 160.0F * uiScale, 38.0F * uiScale}},
-        .minimize = {.min = {minimizeX, 0.0F}, .max = {maximizeX, titleBarHeight}},
-        .maximize = {.min = {maximizeX, 0.0F}, .max = {closeX, titleBarHeight}},
-        .close = {.min = {closeX, 0.0F}, .max = {width, titleBarHeight}},
+        .brand = {.min = origin, .max = {primaryDividerX, bottom}},
+        .menus = {.min = {primaryDividerX, origin.y},
+                  .max = {primaryDividerX + 324.0F * uiScale, bottom}},
+        .document = {.min = {documentX, origin.y}, .max = {documentX + documentWidth, bottom}},
+        .project = {.min = {projectX, origin.y + 6.0F * uiScale},
+                    .max = {projectX + 160.0F * uiScale, origin.y + 38.0F * uiScale}},
+        .minimize = {.min = {minimizeX, origin.y}, .max = {maximizeX, bottom}},
+        .maximize = {.min = {maximizeX, origin.y}, .max = {closeX, bottom}},
+        .close = {.min = {closeX, origin.y}, .max = {right, bottom}},
     };
 }
 
@@ -544,8 +913,7 @@ ResolveChromeInteractions(dgui::DguiCanvas& canvas, const ProductChromeGeometry&
                                      bool maximized, ui_runtime::UiLayoutScale layoutScale,
                                      bool interactionEnabled) -> Result<ProductWindowAction> {
     const float uiScale = layoutScale.Value();
-    DUCT_TRY(canvas.AddRectFilled({0.0F, 0.0F}, {geometry.close.max.x, geometry.close.max.y},
-                                  palette.chrome));
+    DUCT_TRY(canvas.AddRectFilled(geometry.origin, geometry.close.max, palette.chrome));
     if (interaction.project.hovered) {
         DUCT_TRY(canvas.AddRectFilled(geometry.project.min, geometry.project.max,
                                       palette.controlHover, 1.5F * uiScale));
@@ -556,15 +924,18 @@ ResolveChromeInteractions(dgui::DguiCanvas& canvas, const ProductChromeGeometry&
     DUCT_TRY(canvas.AddRect(geometry.project.min, geometry.project.max,
                             dgui::WithAlpha(palette.border, 170), 1.5F * uiScale));
 
-    DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::DuctLogo, {7.0F * uiScale, 10.0F * uiScale},
-                            {31.0F * uiScale, 34.0F * uiScale}, 0xFFFFFFFFU));
-    DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::DuctEditorWordmark,
-                            {38.0F * uiScale, 13.0F * uiScale}, {158.0F * uiScale, 31.0F * uiScale},
-                            0xFFFFFFFFU));
+    DUCT_TRY(canvas.AddIcon(
+        ui_theme::EditorIconRole::DuctLogo,
+        {geometry.origin.x + 7.0F * uiScale, geometry.origin.y + 10.0F * uiScale},
+        {geometry.origin.x + 31.0F * uiScale, geometry.origin.y + 34.0F * uiScale}, 0xFFFFFFFFU));
+    DUCT_TRY(canvas.AddIcon(
+        ui_theme::EditorIconRole::DuctEditorWordmark,
+        {geometry.origin.x + 38.0F * uiScale, geometry.origin.y + 13.0F * uiScale},
+        {geometry.origin.x + 158.0F * uiScale, geometry.origin.y + 31.0F * uiScale}, 0xFFFFFFFFU));
     DUCT_TRY(editor_widgets::DrawDuctCompactDivider(
         canvas, {.orientation = editor_widgets::DuctCompactDividerOrientation::Vertical,
                  .position = geometry.primaryDividerX,
-                 .start = 0.0F,
+                 .start = geometry.origin.y,
                  .end = geometry.close.max.y,
                  .baseColor = palette.chrome}));
     DUCT_TRY(DrawLeftText(canvas, typography.panelTitle, geometry.menus,
@@ -837,6 +1208,7 @@ struct EditorProductSurface::Impl {
     std::optional<EditorProjectContentCatalog> assetCatalog{};
     std::string assetUnavailableReason{};
     EditorInspectorIntentDispatcher inspectorDispatcher{};
+    std::vector<FloatingToolWindowRuntime> floatingToolWindows{};
     std::optional<PendingProductFrame> pending{};
     std::uint64_t geometryGeneration = 0;
     bool resetConfirmationOpen = false;
@@ -985,16 +1357,16 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
     }
     const float uiScale = layoutScale.Value();
     const bool productInteractionEnabled = desc.interactionEnabled && !impl_->resetConfirmationOpen;
-    DUCT_TRY_ASSIGN(auto layout, ResolveEditorProductLayout(width, height, layoutScale));
+    DUCT_TRY_ASSIGN(auto clientLayout, ResolveEditorProductLayout(width, height, layoutScale));
     DUCT_TRY_ASSIGN(auto palette, BuildProductPalette(*desc.style));
     DUCT_TRY_ASSIGN(auto frameData, impl_->BuildPendingFrame(desc));
     auto next = std::move(frameData.first);
-    next.productLayout = layout;
     auto controls = std::move(frameData.second);
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.dguiFrame->Context()));
-    const auto chromeGeometry = BuildChromeGeometry(width, layout.titleBar.height, uiScale);
-    DUCT_TRY(
-        SubmitChromeHitTest(*desc.engine->window, *desc.chrome, width, chromeGeometry, uiScale));
+    const auto clientChromeGeometry =
+        BuildChromeGeometry(width, clientLayout.titleBar.height, uiScale, {});
+    DUCT_TRY(SubmitChromeHitTest(*desc.engine->window, *desc.chrome, width, clientChromeGeometry,
+                                 uiScale));
 
     DUCT_TRY_ASSIGN(auto root, dgui::DguiWindowScope::Begin(
                                    *desc.dguiFrame,
@@ -1019,8 +1391,15 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
         return InvalidState<void>("Primary Editor product surface is not visible");
     }
     DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(*desc.dguiFrame));
+    const auto rootOrigin = canvas.WindowPosition();
+    DUCT_TRY_ASSIGN(auto layout, PlaceEditorProductLayout(std::move(clientLayout),
+                                                          {.x = rootOrigin.x, .y = rootOrigin.y}));
+    next.productLayout = layout;
+    const auto chromeGeometry =
+        BuildChromeGeometry(width, layout.titleBar.height, uiScale, rootOrigin);
     if (width > 0.0F && height > 0.0F) {
-        DUCT_TRY(canvas.AddRectFilled({0.0F, 0.0F}, {width, height}, palette.chrome));
+        DUCT_TRY(canvas.AddRectFilled(rootOrigin, {rootOrigin.x + width, rootOrigin.y + height},
+                                      palette.chrome));
     }
     DUCT_TRY_ASSIGN(const bool maximized, desc.engine->window->IsMaximized());
     std::string documentLabel{desc.frame.activeDocumentName};
@@ -1110,37 +1489,29 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             next.contextIntents = std::move(context.intents);
         }
         const auto& accepted = impl_->workspaceSession->AcceptedState();
+        if (!accepted.layout.floatingRoots.empty() && desc.managedWindows == nullptr) {
+            return InvalidState<void>("Floating Tool Windows require a managed window platform");
+        }
+        DUCT_TRY(ReconcileFloatingToolWindows(impl_->floatingToolWindows,
+                                              accepted.layout.floatingRoots, *desc.chrome));
+        EditorWorkspaceAcceptedState presentation = accepted;
+        ApplyFloatingRuntimeGeometry(presentation, impl_->floatingToolWindows);
         DUCT_TRY_ASSIGN(auto tabStyle,
                         editor_widgets::ResolveDuctPaneTabStyle(desc.dguiFrame->Context()));
         const float paneTabHeight = tabStyle.tabHeight;
-        auto solveGeometry = [&](EditorWorkspaceSizeTier sizeTier) {
-            return SolveWorkspaceGeometry(
-                {.layout = accepted.layout,
-                 .paneRegistry = *impl_->paneRegistry,
-                 .anchors = accepted.anchors,
-                 .toolStation = accepted.toolStation,
-                 .workspaceRect = layout.workspace,
-                 .viewportSizeContract = layout.viewportSizeContract,
-                 .splitterThickness = layout.workspaceMetrics.splitterThickness,
-                 .uiScale = layoutScale,
-                 .sizeTier = sizeTier,
-                 .paneTabHeight = paneTabHeight});
-        };
-        auto geometry = solveGeometry(EditorWorkspaceSizeTier::UsableMinimum);
-        if (geometry.IsErr()) {
-            geometry = solveGeometry(EditorWorkspaceSizeTier::EmergencyMinimum);
-        }
-        if (geometry.IsErr()) {
-            return Result<void>::Err(std::move(geometry).TakeError());
-        }
-        next.workspaceGeometry.geometry.emplace(std::move(geometry).Unwrap());
-        const auto& workspaceGeometry = *next.workspaceGeometry.geometry;
+        DUCT_TRY_ASSIGN(auto geometry,
+                        SolvePresentationGeometry(presentation, *impl_->paneRegistry, layout,
+                                                  layoutScale, paneTabHeight));
+        next.workspaceGeometry.geometry.emplace(std::move(geometry));
+        auto& workspaceGeometry = *next.workspaceGeometry.geometry;
         if (impl_->geometryGeneration == std::numeric_limits<std::uint64_t>::max()) {
             impl_->geometryGeneration = 1;
         } else {
             ++impl_->geometryGeneration;
         }
         next.workspaceGeometry.generation = impl_->geometryGeneration;
+        EditorWorkspaceHostId pointerHost = ResolvePointerHost(input, impl_->floatingToolWindows);
+        WorkspaceIntentAccumulator workspaceIntents;
 
         const auto productUnitsStyle = BuildSceneProductUnitsStyle(palette);
         const auto ready =
@@ -1235,53 +1606,90 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                         .input = input}};
 
         DUCT_TRY(impl_->paneFrameContext->BeginFrame(paneFrame));
-        auto workspace =
-            ComposeEditorWorkspaceFrame({.paneRegistry = *impl_->paneRegistry,
-                                         .acceptedState = accepted,
-                                         .geometry = workspaceGeometry,
-                                         .frame = *desc.dguiFrame,
-                                         .feedback = impl_->workspaceSession->Feedback(),
-                                         .revision = impl_->workspaceSession->Revision(),
-                                         .geometryGeneration = next.workspaceGeometry.generation,
-                                         .frameDeltaSeconds = desc.frameDeltaSeconds,
-                                         .sizeTier = workspaceGeometry.sizeTier,
-                                         .uiScale = layoutScale,
-                                         .interactionEnabled = productInteractionEnabled});
-        if (workspace.IsErr()) {
+        std::optional<EditorSceneProductUnitsResult> composedUnits;
+        auto composeScene = [&]() -> Result<void> {
+            const auto primaryRoots = SceneWorkspaceProductRoots(presentation.anchors);
+            DUCT_TRY_ASSIGN(auto primaryWorkspace,
+                            ComposeEditorWorkspaceFrame(
+                                {.paneRegistry = *impl_->paneRegistry,
+                                 .acceptedState = presentation,
+                                 .geometry = workspaceGeometry,
+                                 .roots = primaryRoots,
+                                 .frame = *desc.dguiFrame,
+                                 .feedback = impl_->workspaceSession->Feedback(),
+                                 .host = EditorWorkspaceHostId::Primary(),
+                                 .pointerHost = pointerHost,
+                                 .revision = impl_->workspaceSession->Revision(),
+                                 .geometryGeneration = next.workspaceGeometry.generation,
+                                 .frameDeltaSeconds = desc.frameDeltaSeconds,
+                                 .sizeTier = workspaceGeometry.sizeTier,
+                                 .uiScale = layoutScale,
+                                 .interactionEnabled = productInteractionEnabled,
+                                 .productShell = true}));
+            workspaceIntents.Absorb(std::move(primaryWorkspace));
+
+            if (!accepted.layout.floatingRoots.empty()) {
+                FloatingToolWindowFrame floatingFrame{
+                    .frame = *desc.dguiFrame,
+                    .chrome = *desc.chrome,
+                    .managedWindows = *desc.managedWindows,
+                    .paneRegistry = *impl_->paneRegistry,
+                    .workspaceSession = *impl_->workspaceSession,
+                    .productLayout = layout,
+                    .input = input,
+                    .uiScale = layoutScale,
+                    .paneTabHeight = paneTabHeight,
+                    .frameDeltaSeconds = desc.frameDeltaSeconds,
+                    .interactionEnabled = productInteractionEnabled,
+                    .geometryGeneration = next.workspaceGeometry.generation,
+                    .presentation = presentation,
+                    .geometry = workspaceGeometry,
+                    .pending = next,
+                    .workspaceIntents = workspaceIntents,
+                    .pointerHost = pointerHost,
+                };
+                for (const auto& acceptedRoot : accepted.layout.floatingRoots) {
+                    auto* runtime =
+                        FindFloatingToolWindow(impl_->floatingToolWindows, acceptedRoot.windowId);
+                    if (runtime == nullptr) {
+                        return InvalidState<void>(
+                            "Floating Tool Window runtime identity is missing");
+                    }
+                    DUCT_TRY(ComposeFloatingToolWindow(acceptedRoot, *runtime, floatingFrame));
+                }
+            }
+
+            DUCT_TRY_ASSIGN(auto units, ComposeEditorSceneProductUnits(
+                                            {.engine = desc.engine,
+                                             .domain = desc.domain,
+                                             .frame = desc.dguiFrame,
+                                             .typography = &desc.style->typography,
+                                             .geometry = &workspaceGeometry,
+                                             .scene = &*next.scene,
+                                             .controls = std::move(controls),
+                                             .style = productUnitsStyle,
+                                             .input = input,
+                                             .toolRailScrollOffset =
+                                                 impl_->state.sceneControls.toolRailScrollOffset,
+                                             .uiScale = layoutScale,
+                                             .interactionEnabled = productInteractionEnabled}));
+            composedUnits.emplace(std::move(units));
+            return Result<void>::Ok();
+        }();
+        if (composeScene.IsErr()) {
             auto aborted = impl_->paneFrameContext->AbortFrame(paneFrameSerial);
             if (aborted.IsErr()) {
                 return Result<void>::Err(std::move(aborted).TakeError());
             }
-            return Result<void>::Err(std::move(workspace).TakeError());
-        }
-        auto units = ComposeEditorSceneProductUnits(
-            {.engine = desc.engine,
-             .domain = desc.domain,
-             .frame = desc.dguiFrame,
-             .typography = &desc.style->typography,
-             .geometry = &workspaceGeometry,
-             .scene = &*next.scene,
-             .controls = std::move(controls),
-             .style = productUnitsStyle,
-             .input = input,
-             .toolRailScrollOffset = impl_->state.sceneControls.toolRailScrollOffset,
-             .uiScale = layoutScale,
-             .interactionEnabled = productInteractionEnabled});
-        if (units.IsErr()) {
-            auto aborted = impl_->paneFrameContext->AbortFrame(paneFrameSerial);
-            if (aborted.IsErr()) {
-                return Result<void>::Err(std::move(aborted).TakeError());
-            }
-            return Result<void>::Err(std::move(units).TakeError());
+            return Result<void>::Err(std::move(composeScene).TakeError());
         }
         DUCT_TRY(impl_->paneFrameContext->FinishFrame(paneFrameSerial));
-        auto workspaceResult = std::move(workspace).Unwrap();
-        auto unitsResult = std::move(units).Unwrap();
+        auto unitsResult = std::move(*composedUnits);
         std::vector<EditorToolboxIntent> remainingToolboxIntents;
         remainingToolboxIntents.reserve(unitsResult.toolboxIntents.size());
         for (auto& intent : unitsResult.toolboxIntents) {
             if (const auto expanded = RequestedContextDeckExpansion(intent); expanded.has_value()) {
-                workspaceResult.intents.push_back(EditorSetContextDeckExpandedIntent{
+                workspaceIntents.intents.push_back(EditorSetContextDeckExpandedIntent{
                     .expanded = *expanded,
                     .baseRevision = impl_->workspaceSession->Revision(),
                     .geometryGeneration = next.workspaceGeometry.generation,
@@ -1292,7 +1700,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             remainingToolboxIntents.push_back(std::move(intent));
         }
         unitsResult.toolboxIntents = std::move(remainingToolboxIntents);
-        next.workspaceIntents = std::move(workspaceResult.intents);
+        next.workspaceIntents = workspaceIntents.Finish();
         next.sceneUnits.emplace(std::move(unitsResult));
     } else {
         DUCT_TRY_ASSIGN(auto reason, UnavailablePageReason(impl_->state.activePage));
@@ -1302,7 +1710,8 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
     DUCT_TRY(DrawStatusBar(canvas, ToDguiRect(layout.statusBar), desc.frame,
                            impl_->state.activePage, desc.style->typography, palette, layoutScale));
     if (width >= 1.0F && height >= 1.0F) {
-        DUCT_TRY(canvas.AddRect({0.5F, 0.5F}, {width - 0.5F, height - 0.5F},
+        DUCT_TRY(canvas.AddRect({rootOrigin.x + 0.5F, rootOrigin.y + 0.5F},
+                                {rootOrigin.x + width - 0.5F, rootOrigin.y + height - 0.5F},
                                 dgui::WithAlpha(palette.border, 180),
                                 maximized ? 0.0F : 8.0F * uiScale, 0.5F * uiScale));
     }
@@ -1431,10 +1840,9 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                 pending.productLayout.workspaceMetrics));
         } else if (const auto* resizePress =
                        std::get_if<EditorPressWorkspaceResizeIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->PressResize(
-                *resizePress, *pending.workspaceGeometry.geometry));
-        } else if (const auto* resizeMove =
-                       std::get_if<EditorMoveWorkspaceResizeIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->PressResize(*resizePress,
+                                                          *pending.workspaceGeometry.geometry));
+        } else if (const auto* resizeMove = std::get_if<EditorMoveWorkspaceResizeIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->MoveResize(*resizeMove));
         } else if (const auto* resizeRelease =
                        std::get_if<EditorReleaseWorkspaceResizeIntent>(&intent)) {
@@ -1470,7 +1878,13 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             DUCT_TRY(impl_->workspaceSession->MovePaneGroupDrag(*groupMove, geometry));
         } else if (const auto* groupRelease =
                        std::get_if<EditorReleasePaneGroupDragIntent>(&intent)) {
-            DUCT_TRY(impl_->workspaceSession->ReleasePaneGroupDrag(*groupRelease));
+            const EditorWorkspaceGeometry* geometry = pending.workspaceGeometry.geometry.has_value()
+                                                          ? &*pending.workspaceGeometry.geometry
+                                                          : nullptr;
+            DUCT_TRY(impl_->workspaceSession->ReleasePaneGroupDrag(*groupRelease, geometry));
+        } else if (const auto* closeFloating =
+                       std::get_if<EditorCloseFloatingWindowIntent>(&intent)) {
+            DUCT_TRY(impl_->workspaceSession->CloseFloatingWindow(*closeFloating));
         } else if (std::holds_alternative<EditorCancelWorkspaceGestureIntent>(intent)) {
             impl_->workspaceSession->CancelWorkspaceGesture();
         } else if (const auto* deck = std::get_if<EditorSetContextDeckExpandedIntent>(&intent)) {
@@ -1481,6 +1895,26 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             DUCT_TRY(impl_->workspaceSession->SetBottomStripCollapsed(
                 *collapse, *pending.workspaceGeometry.geometry));
         }
+    }
+
+    if (!pending.floatingWindowMaximizeRequests.empty() && desc.managedWindows == nullptr) {
+        return InvalidState<void>("Floating Tool Window actions require a managed window platform");
+    }
+    for (const auto viewport : pending.floatingWindowMaximizeRequests) {
+        DUCT_TRY(desc.managedWindows->MaximizeOrRestore(viewport));
+    }
+
+    if (!impl_->workspaceSession->Feedback().IsWorkspaceGestureActive()) {
+        std::vector<EditorFloatingWindowPlacement> livePlacements;
+        livePlacements.reserve(pending.floatingWindowPlacements.size());
+        const auto& floatingRoots = impl_->workspaceSession->AcceptedState().layout.floatingRoots;
+        for (const auto& placement : pending.floatingWindowPlacements) {
+            if (std::ranges::find(floatingRoots, placement.window,
+                                  &EditorWorkspaceFloatingRoot::windowId) != floatingRoots.end()) {
+                livePlacements.push_back(placement);
+            }
+        }
+        DUCT_TRY(impl_->workspaceSession->UpdateFloatingWindowPlacements(livePlacements));
     }
 
     if (pending.resetConfirmed) {

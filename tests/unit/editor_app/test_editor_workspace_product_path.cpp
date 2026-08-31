@@ -75,6 +75,33 @@ TEST(EditorProductLayout, ScalesToolStationMetricsWithUiScale) {
     EXPECT_FLOAT_EQ(layout.Unwrap().workspaceMetrics.splitterThickness, 6.0F);
 }
 
+TEST(EditorProductLayout, PlacesEveryProductRegionAtDesktopOriginWithoutChangingExtents) {
+    auto resolved = ResolveEditorProductLayout(1280.0F, 720.0F, duct::test::MakeUiLayoutScale());
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+
+    auto placed =
+        PlaceEditorProductLayout(std::move(resolved).Unwrap(), {.x = 240.0F, .y = 135.0F});
+
+    ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
+    const auto& layout = placed.Unwrap();
+    EXPECT_FLOAT_EQ(layout.titleBar.x, 240.0F);
+    EXPECT_FLOAT_EQ(layout.titleBar.y, 135.0F);
+    EXPECT_FLOAT_EQ(layout.globalToolbar.x, 240.0F);
+    EXPECT_FLOAT_EQ(layout.globalToolbar.y, 179.0F);
+    EXPECT_FLOAT_EQ(layout.workspaceBackground.x, 240.0F);
+    EXPECT_FLOAT_EQ(layout.workspaceBackground.y, 213.0F);
+    EXPECT_FLOAT_EQ(layout.contextToolbar.x, 244.0F);
+    EXPECT_FLOAT_EQ(layout.contextToolbar.y, 214.0F);
+    EXPECT_FLOAT_EQ(layout.workspace.x, 240.0F);
+    EXPECT_FLOAT_EQ(layout.workspace.y, 247.0F);
+    EXPECT_FLOAT_EQ(layout.statusBar.x, 240.0F);
+    EXPECT_FLOAT_EQ(layout.statusBar.y, 833.0F);
+    EXPECT_FLOAT_EQ(layout.workspace.width, 1280.0F);
+    EXPECT_FLOAT_EQ(layout.workspace.height, 586.0F);
+    EXPECT_FLOAT_EQ(layout.workspaceMetrics.workspaceExtent.width, 1280.0F);
+    EXPECT_FLOAT_EQ(layout.workspaceMetrics.workspaceExtent.height, 586.0F);
+}
+
 TEST(EditorProductLayout, ResolvesResetConfirmationRegionsFromAuthoredGeometry) {
     auto layout =
         ResolveEditorResetConfirmationLayout(100.0F, 80.0F, duct::test::MakeUiLayoutScale());

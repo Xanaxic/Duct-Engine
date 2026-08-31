@@ -29,6 +29,24 @@ class EditorWorkspaceNodeId final {
     std::uint32_t value_ = 0;
 };
 
+// Process-local product identity for one native floating Tool Window. It is deliberately
+// independent from EditorWorkspaceNodeId (which normalization may remap) and from the platform
+// WindowId (which belongs to the backend). The floating tree and placement persist; this runtime
+// identity is reassigned when a Workspace Session restores them.
+class EditorFloatingWindowId final {
+  public:
+    constexpr EditorFloatingWindowId() noexcept = default;
+    explicit constexpr EditorFloatingWindowId(std::uint64_t value) noexcept : value_(value) {}
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
+    [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
+    friend constexpr auto operator==(EditorFloatingWindowId, EditorFloatingWindowId) noexcept
+        -> bool = default;
+
+  private:
+    std::uint64_t value_ = 0;
+};
+
 enum class EditorWorkspaceSplitAxis : std::uint8_t {
     LeftRight,
     TopBottom,
@@ -93,6 +111,7 @@ struct EditorWorkspacePaneTabRemoval;
 struct EditorWorkspacePaneSplit;
 
 struct EditorWorkspaceFloatingRoot {
+    EditorFloatingWindowId windowId;
     EditorWorkspaceNodeId root;
     EditorWorkspaceLogicalRect logicalRect;
 

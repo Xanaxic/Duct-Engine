@@ -11,6 +11,30 @@
 
 namespace duct::editor {
 
+enum class EditorWorkspaceHostKind : std::uint8_t {
+    Primary,
+    Floating,
+    Outside,
+};
+
+struct EditorWorkspaceHostId {
+    EditorWorkspaceHostKind kind = EditorWorkspaceHostKind::Primary;
+    EditorFloatingWindowId floatingWindow;
+
+    [[nodiscard]] static constexpr auto Primary() noexcept -> EditorWorkspaceHostId {
+        return {.kind = EditorWorkspaceHostKind::Primary};
+    }
+    [[nodiscard]] static constexpr auto Floating(EditorFloatingWindowId window) noexcept
+        -> EditorWorkspaceHostId {
+        return {.kind = EditorWorkspaceHostKind::Floating, .floatingWindow = window};
+    }
+    [[nodiscard]] static constexpr auto Outside() noexcept -> EditorWorkspaceHostId {
+        return {.kind = EditorWorkspaceHostKind::Outside};
+    }
+    friend constexpr auto operator==(const EditorWorkspaceHostId&,
+                                     const EditorWorkspaceHostId&) noexcept -> bool = default;
+};
+
 struct EditorActivatePaneTabIntent {
     EditorWorkspaceNodeId paneGroup;
     EditorPaneStableKey pane;
@@ -76,6 +100,7 @@ struct EditorPressPaneTabIntent {
 
 struct EditorMovePaneTabIntent {
     EditorWorkspaceLogicalPoint pointer;
+    EditorWorkspaceHostId pointerHost;
     std::optional<std::size_t> destinationIndex;
     std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
     std::uint64_t acceptedRevision = 0;
@@ -83,6 +108,8 @@ struct EditorMovePaneTabIntent {
 
 struct EditorReleasePaneTabIntent {
     bool releasedOverSourceTab = false;
+    EditorWorkspaceLogicalPoint pointer;
+    EditorWorkspaceHostId pointerHost;
     std::uint64_t baseRevision = 0;
 };
 
@@ -111,12 +138,20 @@ struct EditorPressPaneGroupDragIntent {
 
 struct EditorMovePaneGroupDragIntent {
     EditorWorkspaceLogicalPoint pointer;
+    EditorWorkspaceHostId pointerHost;
     std::optional<std::size_t> destinationIndex;
     std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
     std::uint64_t acceptedRevision = 0;
 };
 
 struct EditorReleasePaneGroupDragIntent {
+    EditorWorkspaceLogicalPoint pointer;
+    EditorWorkspaceHostId pointerHost;
+    std::uint64_t baseRevision = 0;
+};
+
+struct EditorCloseFloatingWindowIntent {
+    EditorFloatingWindowId window;
     std::uint64_t baseRevision = 0;
 };
 
@@ -140,12 +175,11 @@ using EditorWorkspaceIntent =
     std::variant<EditorActivatePaneTabIntent, EditorClosePaneIntent, EditorShowPaneIntent,
                  EditorResetWorkspaceIntent, EditorPressWorkspaceResizeIntent,
                  EditorMoveWorkspaceResizeIntent, EditorReleaseWorkspaceResizeIntent,
-                 EditorPressPaneTabIntent,
-                 EditorMovePaneTabIntent, EditorReleasePaneTabIntent,
+                 EditorPressPaneTabIntent, EditorMovePaneTabIntent, EditorReleasePaneTabIntent,
                  EditorPressBottomStripSpanGripIntent, EditorMoveBottomStripSpanGripIntent,
                  EditorReleaseBottomStripSpanGripIntent, EditorPressPaneGroupDragIntent,
                  EditorMovePaneGroupDragIntent, EditorReleasePaneGroupDragIntent,
-                 EditorCancelWorkspaceGestureIntent, EditorSetContextDeckExpandedIntent,
-                 EditorSetBottomStripCollapsedIntent>;
+                 EditorCloseFloatingWindowIntent, EditorCancelWorkspaceGestureIntent,
+                 EditorSetContextDeckExpandedIntent, EditorSetBottomStripCollapsedIntent>;
 
 } // namespace duct::editor

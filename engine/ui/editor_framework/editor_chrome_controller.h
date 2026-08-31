@@ -4,7 +4,7 @@
 #include "engine/platform/window_chrome.h"
 #include "engine/ui/dgui/dgui_platform_viewport.h"
 #include "engine/ui/editor_framework/editor_settings.h"
-#include "engine/ui/editor_widgets/duct_secondary_window_chrome.h"
+#include "engine/ui/editor_widgets/duct_tool_window_chrome.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include <cstdint>
@@ -37,7 +37,9 @@ class IEditorManagedWindowPlatform {
 
     [[nodiscard]] virtual auto QueryPlatformViewport(dgui::DguiPlatformViewportId viewport) const
         -> Result<dgui::DguiPlatformViewportInfo> = 0;
-    [[nodiscard]] virtual auto ConfigureCustomChrome(dgui::DguiPlatformViewportId viewport)
+    [[nodiscard]] virtual auto
+    ConfigureToolWindow(dgui::DguiPlatformViewportId viewport,
+                        const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities> = 0;
     [[nodiscard]] virtual auto SubmitHitTestProvider(dgui::DguiPlatformViewportId viewport,
                                                      platform::WindowHitTestProvider provider)
@@ -75,7 +77,7 @@ class EditorChromeController {
         -> Result<platform::WindowHitTestProvider>;
     [[nodiscard]] auto BuildHitTestProvider(
         std::uint32_t logicalWidth, std::uint32_t logicalHeight,
-        const editor_widgets::DuctSecondaryWindowChromeLayout& layout,
+        const editor_widgets::DuctToolWindowChromeLayout& layout,
         std::span<const editor_widgets::DuctWindowChromeRect> interactiveChromeRects = {}) const
         -> Result<platform::WindowHitTestProvider>;
 

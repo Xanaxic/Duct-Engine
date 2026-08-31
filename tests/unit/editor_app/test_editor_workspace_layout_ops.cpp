@@ -41,6 +41,51 @@ TEST(EditorWorkspaceLayoutOps, WholeRootGroupMoveReportsBothContainerRootChanges
     EXPECT_EQ(applied.Unwrap().occupiedRoot->replacementRoot, applied.Unwrap().split);
 }
 
+TEST(EditorWorkspaceLayoutOps, FloatingRootGroupMoveConsumesItsWindowAttachment) {
+    auto registry = MakePaneRegistry({
+        {.key = "test.utility.a", .category = EditorPaneCategory::Utility},
+        {.key = "test.utility.b", .category = EditorPaneCategory::Utility},
+        {.key = "test.utility.c", .category = EditorPaneCategory::Utility},
+    });
+    EditorWorkspaceNodeArena nodes;
+    const auto viewport = AddNode(nodes, EditorWorkspaceViewportLeaf{});
+    const auto target =
+        AddNode(nodes, EditorWorkspacePaneGroup{.tabs = {PaneKey("test.utility.c")},
+                                                .activePane = PaneKey("test.utility.c")});
+    const auto source = AddNode(
+        nodes,
+        EditorWorkspacePaneGroup{.tabs = {PaneKey("test.utility.a"), PaneKey("test.utility.b")},
+                                 .activePane = PaneKey("test.utility.a")});
+    EditorWorkspaceAcceptedState state{
+        .layout = {.floatingRoots = {{.windowId = EditorFloatingWindowId{1},
+                                      .root = source,
+                                      .logicalRect = {.x = 100.0F,
+                                                      .y = 100.0F,
+                                                      .width = 420.0F,
+                                                      .height = 280.0F}}},
+                   .nodes = std::move(nodes)},
+        .anchors = {.viewportLeaf = viewport,
+                    .mainWorkAreaRoot = viewport,
+                    .bottomStrip =
+                        SceneWorkspaceBottomStrip{.root = target, .rememberedHeight = 240.0F}},
+    };
+
+    const auto applied = SplitEditorWorkspacePaneGroup(state.layout, source, target,
+                                                       EditorWorkspaceSplitAxis::LeftRight,
+                                                       EditorWorkspaceSplitPlacement::Before, 0.5F);
+
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_TRUE(state.layout.floatingRoots.empty());
+    EXPECT_FALSE(applied.Unwrap().vacatedRoot.has_value());
+    ASSERT_TRUE(applied.Unwrap().occupiedRoot.has_value());
+    EXPECT_EQ(applied.Unwrap().occupiedRoot->previousRoot, target);
+    EXPECT_EQ(applied.Unwrap().occupiedRoot->replacementRoot, applied.Unwrap().split);
+    state.anchors.bottomStrip.root = applied.Unwrap().split;
+    EXPECT_TRUE(ValidateEditorWorkspaceLayout(state.layout,
+                                              SceneWorkspaceProductRoots(state.anchors), registry)
+                    .IsOk());
+}
+
 TEST(EditorWorkspaceLayoutOps, NestedGroupMovePreservesSourceContainerMembership) {
     auto registry = MakePaneRegistry({
         {.key = "test.panel.a", .category = EditorPaneCategory::Panel},

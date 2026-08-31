@@ -20,7 +20,8 @@ standards:
 
 ## 1. 运行时边界
 
-Editor Workspace 由一份 Accepted State、一个事务 owner 和四个互斥 Pane 容器组成。
+Editor Workspace 由一份 Accepted State、一个事务 owner、四个 Primary 容器和零到多个 floating
+root 组成。所有宿主共享同一 `NodeArena`、手势状态机和 persistence document。
 
 ```text
 FrozenEditorPaneRegistry
@@ -53,7 +54,10 @@ owner。Geometry、Composition、Pane Provider 与 Codec 不持有第二份产�
 EditorWorkspaceAcceptedState
 ├─ layout
 │  ├─ NodeArena
-│  └─ floatingRoots
+│  └─ floatingRoots[]
+│     ├─ runtime window id
+│     ├─ Pane tree root
+│     └─ logical rect
 ├─ anchors
 │  ├─ viewportLeaf
 │  ├─ mainWorkAreaRoot
@@ -78,8 +82,9 @@ EditorWorkspaceAcceptedState
 | Left Side | `leftSideRoot?` | Panel / Utility Pane tree | 可缺席，宽度独立记忆 |
 | Right Side | `rightSideRoot?` | Panel / Utility Pane tree | 可缺席，宽度独立记忆 |
 | Bottom Strip | `bottomStrip.root?` | Utility Pane tree | 可缺席，coverage/collapse/height 独立记忆 |
+| Floating Tool Window | `floatingRoots[].root` | Panel / Utility Pane tree | 可有多个；每个 root 对应一个原生 Tool Window |
 
-四棵 Pane tree 与 floating roots 互不重叠。`viewportLeaf` 是 `mainWorkAreaRoot` 内唯一的 Viewport
+四个 Primary root 与 floating roots 互不重叠。`viewportLeaf` 是 `mainWorkAreaRoot` 内唯一的 Viewport
 叶子。Split、Merge、Normalize、Resize 不得根据结果矩形重判容器身份。
 
 Tool Station 不属于四棵 Pane tree。它是固定在 Workspace 最左侧的产品单元，位置不是可变 Accepted
@@ -95,6 +100,23 @@ Pane tree 只有三种节点：
 
 Pane Group 内类别必须一致。Left/Right Side 可以包含多个组，但 Bottom Strip 整棵 tree 只能包含
 Utility。Viewport 不参与 Tab 合并。
+
+### 2.3 Host 归属
+
+`EditorWorkspaceHostId` 只表达当前手势直接命中的宿主：Primary、某个 Floating Tool Window 或
+Outside。它不创建第二份布局状态。
+
+- Primary 拥有 Tool Station 与 Main / Left / Right / Bottom roots；
+- 每个 Floating Tool Window 只拥有 `floatingRoots` 中的一棵 Pane tree；
+- floating tree 不能包含 Viewport；
+- Pane Tab 与 Pane Group 可以从 Primary detach、从浮窗 redock 到 Primary，或在浮窗之间移动；
+- 原生 caption 只移动 OS 窗口，不能触发 Pane Dock；
+- 浮窗 X 原子隐藏完整 root，不执行 Return 或隐式 redock；
+- 源浮窗抽取后还有节点时继续存在，Normalize 后为空时才移除该 floating root。
+
+Host 转移仍使用同一 Candidate：先抽取 source，再对明确命中的 target Merge/Split，随后 Normalize、
+Validate、Geometry 和原子提交。Outside release 创建新 floating root；没有 Prepared Candidate 时取消，
+不得按屏幕位置猜测目标容器。
 
 ## 3. Dock 领域语义
 
@@ -289,11 +311,13 @@ enabled/highlight，Release 直接接受同一份 Candidate，不得在松手时
 
 v4 精确保存：
 
-- NodeArena、floating roots 与 recovery；
+- NodeArena、floating Pane tree、logical rect 与 recovery；
 - Main / Left / Right / Bottom roots；
 - Viewport anchor 与 Side remembered widths；
 - Bottom Strip `root? / coverage / collapsed / rememberedHeight`；
-- Tool Station visibility 与 Context Deck 状态，不保存左右 placement。
+- Tool Station visibility 与 Context Deck 状态，不保存左右 placement；
+- 不保存 process-local `EditorFloatingWindowId`、DGUI viewport id、platform WindowId 或 native monitor
+  identity；加载时为每个 restored floating tree 重新分配 runtime id。
 
 Decoder 要求 schema、version、字段集合、类型和全部布局不变量精确成立。任何不匹配返回显式错误。
 加载失败保留源文件，产品入口采用 deterministic default；保存使用原子替换。
@@ -324,6 +348,7 @@ Show、Reset、Close 与 Recovery 使用显式容器身份，不复用屏幕位�
 | `editor_workspace_composition.*` | DGUI 绘制与 typed intent 收集 |
 | `editor_workspace_codec.*` | schema v4 精确编解码与原子 IO |
 | `editor_scene_workspace_layout_defaults.*` | deterministic Scene 默认布局 |
+| `editor_product_surface.cpp` | Primary/floating host materialization、Chrome 与 platform intent 路由 |
 
 每项状态只有一个 owner。不得为错误中间模型保留 wrapper、别名、兼容转换或重复 Geometry truth。
 
@@ -345,7 +370,11 @@ Show、Reset、Close 与 Recovery 使用显式容器身份，不复用屏幕位�
 - Tab/Group Center 合并双向都能高亮并提交同一 Prepared Candidate；
 - Main、Left Side、Right Side 内的左右 Pane Split 使用同一容量准入规则；
 - Preview、coverage selected state 与 Commit 一致；
+- Primary→floating、floating→Primary、floating→floating 的 Tab/Group transfer；
+- 浮窗 X、源 root 归一化、placement 更新与 runtime id 重建；
+- compact Chrome、minimum/work-area 约束、首帧呈现后显示和安全 retirement；
 - schema v4 exact round-trip、损坏输入与原子保存。
 
-正式 Editor 还必须在 100%、125%、150% UI Scale 下完成产品合同第 12 节的人工 Gate。自动测试不能
-替代最终交互验收。Native Floating Windows 不属于本文主窗口合同。
+正式 Editor 还必须在 100%、125%、150% UI Scale 下完成产品合同的 Primary Dock 与 Floating Tool
+Window 人工 Gate。自动测试不能替代最终交互、Chrome、任务栏/owner、多显示器、DPI 和 placement 恢复
+验收。

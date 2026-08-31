@@ -4,23 +4,17 @@
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_platform_viewport.h"
 
-#include <cstdint>
 #include <string_view>
 
 namespace duct::dgui {
-
-enum class DguiAuxiliaryHostTaskbarMode : std::uint8_t {
-    Normal,
-    Utility,
-};
 
 struct DguiAuxiliaryHostWindowDesc {
     std::string_view stableId;
     std::string_view title;
     DguiVec2 initialPosition{};
     DguiVec2 initialSize{};
+    DguiVec2 minimumSize{};
     float chromeInset = 0.0F;
-    DguiAuxiliaryHostTaskbarMode taskbarMode = DguiAuxiliaryHostTaskbarMode::Normal;
 };
 
 struct DguiAuxiliaryHostWindowResult {

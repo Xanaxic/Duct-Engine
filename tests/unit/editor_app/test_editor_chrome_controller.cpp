@@ -322,4 +322,24 @@ TEST(EditorChromeController, WindowChromeButtonStripRejectsInvalidWidth) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(EditorChromeController, BuildsManagedHitTestForCriticalChromeWidth) {
+    duct::editor::EditorChromeController controller;
+    auto layout = duct::editor_widgets::BuildDuctToolWindowChromeLayout({
+        .logicalWidth = 100,
+        .titleBarHeight = duct::editor_widgets::kDuctToolWindowChromeHeight,
+        .buttonWidth = duct::editor_widgets::kDuctToolWindowControlWidth,
+    });
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+
+    auto provider = controller.BuildHitTestProvider(100, 200, layout.Unwrap());
+
+    ASSERT_TRUE(provider.IsOk()) << provider.GetError().Message();
+    EXPECT_NE(FindRegionRect(provider.Unwrap(), duct::platform::WindowHitTestRegion::MaximizeButton,
+                             28, 6, 36, 22),
+              nullptr);
+    EXPECT_NE(FindRegionRect(provider.Unwrap(), duct::platform::WindowHitTestRegion::Client, 64, 6,
+                             36, 22),
+              nullptr);
+}
+
 } // namespace

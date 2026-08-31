@@ -41,6 +41,7 @@ struct DguiPlatformViewportInfo {
     float dpiScale = 0.0F;
     bool active = false;
     bool focused = false;
+    bool maximized = false;
 };
 
 [[nodiscard]] auto ValidateDguiPlatformViewportInfo(const DguiPlatformViewportInfo& info)

@@ -191,16 +191,19 @@ struct CompositionUiFixture {
         return Result<EditorWorkspaceFrameResult>::Err(std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
+    const auto roots = SceneWorkspaceProductRoots(session.AcceptedState().anchors);
     auto composed = ComposeEditorWorkspaceFrame({
         .paneRegistry = registry,
         .acceptedState = session.AcceptedState(),
         .geometry = geometry,
+        .roots = roots,
         .frame = frame,
         .feedback = session.Feedback(),
         .revision = session.Revision(),
         .geometryGeneration = 7U,
         .frameDeltaSeconds = 1.0F / 60.0F,
         .uiScale = duct::test::MakeUiLayoutScale(),
+        .productShell = true,
     });
     auto ended = frame.End();
     if (composed.IsErr()) {
@@ -281,10 +284,9 @@ TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedSta
         expandedEmittedResize =
             std::ranges::any_of(composed.Unwrap().intents, [](const auto& intent) {
                 const auto* resize = std::get_if<EditorPressWorkspaceResizeIntent>(&intent);
-                const auto* target =
-                    resize == nullptr
-                        ? nullptr
-                        : std::get_if<EditorShellSplitterTarget>(&resize->target);
+                const auto* target = resize == nullptr
+                                         ? nullptr
+                                         : std::get_if<EditorShellSplitterTarget>(&resize->target);
                 return target != nullptr &&
                        target->splitter == EditorWorkspaceShellSplitter::BottomStrip;
             });
@@ -320,10 +322,9 @@ TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedSta
         collapsedEmittedResize =
             std::ranges::any_of(composed.Unwrap().intents, [](const auto& intent) {
                 const auto* resize = std::get_if<EditorPressWorkspaceResizeIntent>(&intent);
-                const auto* target =
-                    resize == nullptr
-                        ? nullptr
-                        : std::get_if<EditorShellSplitterTarget>(&resize->target);
+                const auto* target = resize == nullptr
+                                         ? nullptr
+                                         : std::get_if<EditorShellSplitterTarget>(&resize->target);
                 return target != nullptr &&
                        target->splitter == EditorWorkspaceShellSplitter::BottomStrip;
             });
@@ -495,13 +496,13 @@ TEST(EditorWorkspaceComposition, ActiveResizeEmitsMoveThenReleaseIntents) {
         ASSERT_TRUE(DrawComposition(session, registry, geometry, runtime, ui).IsOk());
     }
     ASSERT_TRUE(session
-                    .PressResize(
-                        {.target = EditorTreeSplitterTarget{
-                             .splitNode = geometry.tree.splitters.front().splitNodeId},
-                         .pointer = pointer,
-                         .baseRevision = 0,
-                         .geometryGeneration = 7},
-                        geometry)
+                    .PressResize({.target =
+                                      EditorTreeSplitterTarget{
+                                          .splitNode = geometry.tree.splitters.front().splitNodeId},
+                                  .pointer = pointer,
+                                  .baseRevision = 0,
+                                  .geometryGeneration = 7},
+                                 geometry)
                     .IsOk());
 
     dgui::test::QueueMousePosition(pointer.x + 20.0F, pointer.y);

@@ -72,7 +72,7 @@ Bottom Strip、状态栏和普通空白区域都不再发布第二套 Outer Targ
 - 源 Pane 已属于目标 Outer 容器时，相同 Outer Target disabled；容器内部排布必须命中 Pane Target。
 
 Outer Left / Right 的直接操作还有一个可见承诺：新 Side 在松手后必须延伸到 Workspace 底部。若当前
-Bottom Strip 覆盖该侧，提交同一个 Candidate 时必须同时调整 Bottom Strip coverage，详见第 8 节。
+Bottom Strip 覆盖该侧，提交同一个 Candidate 时必须同时调整 Bottom Strip coverage，详见第 9 节。
 Outer Side Column 与同方向 Local Side Column 使用同一个 remembered width 求解；root 已存在时内部 Pane
 Split 只划分 Side Column 内部空间，不建立第二份 Side 宽度合同。
 
@@ -102,7 +102,25 @@ Left  Center  Right
 - capability、类别、minimum 或完整 Candidate 非法时，对应 Target disabled；
 - Pane Target 不改变 Bottom Strip coverage。
 
-## 4. 直接宿主与命中规则
+## 4. Floating Tool Window
+
+Floating Tool Window 不是第三种 Dock scope。它只是从同一 Workspace topology 抽出的一棵 Pane tree，
+由原生辅助窗口呈现：
+
+- Pane Tab 或 Pane Group 拖出全部已知宿主并放手，创建一个浮窗；
+- 浮窗可以包含单 Group 或递归 Split，但不能包含 Viewport、Tool Station 或 Bottom Strip 容器状态；
+- Pane Tab / Group Grip 可从浮窗 redock 到 Primary，也可进入另一个浮窗的 Pane Target；
+- 从浮窗抽走部分 tree 时，剩余 tree 保持原宿主；Normalize 后为空才关闭源浮窗；
+- 原生 caption 只移动整个 OS 窗口；它不搬 Pane、不发布 Dock Target；
+- 浮窗 X 只隐藏完整 hosted tree，不改变 Bottom Strip coverage；
+- redock 到 Primary 后的 Local/Outer/Pane 身份只由本次明确 Target 决定，不从浮窗位置推断；
+- 单 Pane 与 Group 使用相同 detach/redock 规则，不允许逐个拖动能做到而 Group 直接拖动做不到。
+
+每个浮窗只有一条紧凑 Chrome：标题、Maximize/Restore、Close。浮窗必须保持 Primary native owner
+关系，不出现在任务栏、不是
+topmost，并在过小 resize 或移到 work area 边缘时保留可取回的 caption。
+
+## 5. 直接宿主与命中规则
 
 每一帧只允许一个直接宿主：
 
@@ -116,7 +134,7 @@ Viewport 状态栏、跨类别 Pane、Workspace 普通空白和窗口边缘。
 指针离开直接宿主时，旧 Target、highlight 和 Preview 当帧清除。Release 时没有高亮 Target 就取消；
 不得按最近位置、拖动方向或历史候选补投。
 
-## 5. Target 尺寸与排列
+## 6. Target 尺寸与排列
 
 所有尺寸均为 logical px，再统一应用 Editor UI Scale。
 
@@ -136,7 +154,7 @@ Viewport 状态栏、跨类别 Pane、Workspace 普通空白和窗口边缘。
 - Local 使用细方向块和普通内框；Outer 使用更强的方向块和加粗内框；
 - highlighted 统一使用 Accent；disabled 使用禁用色但轮廓仍可识别。
 
-## 6. Preview 与提交
+## 7. Preview 与提交
 
 Preview 必须直接回答“现在松手后，Pane 和受影响容器会变成什么样”：
 
@@ -151,7 +169,7 @@ Preview 必须直接回答“现在松手后，Pane 和受影响容器会变成�
 - highlighted Target、选中的 Bottom Strip 状态、Preview 和 Commit 必须来自同一个 Candidate；
 - Release 不允许重新求 target 或修补 Candidate。
 
-## 7. Tool Station 与 Side
+## 8. Tool Station 与 Side
 
 唯一合法横向顺序是：
 
@@ -168,7 +186,7 @@ Tool Station | Left Side? | Main Work Area | Right Side?
 - 不存在 Tool Station 右置状态，也不存在 Pane 位于 Tool Station 左侧的合法状态；
 - 任何 Normalize、Split、Merge、恢复或加载都必须保持这一顺序，否则状态非法。
 
-## 8. Bottom Strip 四种 coverage
+## 9. Bottom Strip 四种 coverage
 
 Bottom Strip 持续保存：
 
@@ -195,7 +213,7 @@ root? + coverage + collapsed + rememberedHeight
 - Side 当前缺席不构成不可兑现；用户仍可明确选择该 coverage，并把它作为休眠状态保留；
 - `root` 缺席时，coverage、collapsed、rememberedHeight 仍然保留。
 
-### 8.1 Outer Side Dock 与 coverage 的冲突规则
+### 9.1 Outer Side Dock 与 coverage 的冲突规则
 
 规则只有一句：**最后一次明确操作决定最终覆盖关系。**
 
@@ -230,7 +248,7 @@ Outer Right 对称地清除右覆盖：
 Side 的产品身份始终不变。清空 Side 不自动恢复旧 coverage，也不复活隐藏历史。单 Pane Drag 与 Group
 Drag 完全一致。
 
-### 8.2 Collapse
+### 9.2 Collapse
 
 - Collapse 折叠整棵 Bottom Strip tree，只保留当前 Tab 行高度的恢复条；
 - Collapse 不关闭 Pane，不改变 Tab 顺序、active、Split 或 coverage；
@@ -238,7 +256,7 @@ Drag 完全一致。
 - 收起状态仍服从同一 coverage；
 - Span Grip 与 Collapse 使用独立命中、手势与 intent。
 
-## 9. Resize、Close、Show 与恢复
+## 10. Resize、Close、Show 与恢复
 
 - Side splitter 包括 Outer Side 外壳边界，以及 Viewport 到 Main root 水平祖先链上的 Local Side 边界；
 - Local Side 拖动在同一事务中更新当前 split ratio 与对应 remembered width，Outer Side 拖动写入同一个
@@ -258,7 +276,7 @@ Drag 完全一致。
   身份分叉：先调整目标 Pane 的 aligned ancestor，再借用其他柔性列；只有完整活动 minimum 不可满足时
   才置灰，Left 与 Right placement 必须对称。
 
-## 10. Persistence
+## 11. Persistence
 
 项目级 `editor_workspace.json` 保存：
 
@@ -267,13 +285,14 @@ Drag 完全一致。
 - Bottom Strip root、coverage、collapsed、rememberedHeight；
 - Tool Station visibility、Context Deck 状态和固定左侧合同所需数据；
 - hidden / recovery state；
-- floating roots 的当前状态。
+- floating Pane tree 与 logical rect；不保存 process-local floating id、DGUI viewport id、platform
+  WindowId 或 native monitor identity。
 
 Tool Station 位置不是用户可变持久化状态。文件使用当前唯一 schema；加载出的 Tool Station 右置、Pane
 位于 Tool Station 左侧、root 重叠或其他非法状态必须显式失败，并进入 deterministic default。不得为本轮
 未发布的错误模型保留兼容转换。
 
-## 11. 默认 Scene Workspace
+## 12. 默认 Scene Workspace
 
 ```text
 Tool Station | Main Work Area: Viewport | Right Side: Hierarchy / Inspector
@@ -286,7 +305,7 @@ Tool Station | Main Work Area: Viewport | Right Side: Hierarchy / Inspector
 - Bottom Strip 初始 coverage 为 LeftAndMain；
 - 用户通过 Viewport 六 Target 明确选择 Local 或 Outer 结果。
 
-## 12. 正式 Editor 人工验收
+## 13. 正式 Editor 人工验收
 
 自动测试不能替代人工 Gate。必须在 100%、125%、150% UI Scale 下逐项验证：
 
@@ -310,6 +329,10 @@ Tool Station | Main Work Area: Viewport | Right Side: Hierarchy / Inspector
 17. Preview、当前高亮、选中的 coverage Target 和最终 Commit 完全一致；
 18. Tool Station、Side、Bottom Strip、状态栏和空白区域不穿透到 Viewport Target；
 19. 重启后容器身份、coverage、collapsed 与 remembered size 精确恢复。
+20. 单 Tab 与 Group 分别 detach，并 redock 到 Primary 与另一个浮窗；
+21. caption move 与 Pane Dock 严格分离，浮窗 X 隐藏完整 hosted tree；
+22. Chrome 在极窄 resize 下仍合法；验证 maximize/restore、Snap、任务栏、owner 遮挡和 work-area 可取回；
+23. 重启后浮窗 tree 与 placement 恢复，runtime/native identity 重新创建。
 
 任何一步要求用户“稍微拉宽一点再试”“多拖几次等 Target 出现”或“根据位置猜 Local/Outer”，都不
 满足本合同。

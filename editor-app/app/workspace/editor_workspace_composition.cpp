@@ -119,27 +119,25 @@ struct CompositionContext {
     std::optional<EditorReleaseBottomStripSpanGripIntent> bottomStripSpanRelease;
 };
 
-void NotePaneGroupDragMove(CompositionContext& context, EditorMovePaneGroupDragIntent intent) {
-    if (intent.destinationPaneGroup.has_value()) {
-        context.paneGroupDragMove = std::move(intent);
-        return;
+[[nodiscard]] auto NodeBelongsToHost(const CompositionContext& context, EditorWorkspaceNodeId node)
+    -> Result<bool> {
+    for (const auto root : context.desc.roots) {
+        DUCT_TRY_ASSIGN(const auto contains, EditorWorkspaceSubtreeContainsNode(
+                                                 context.desc.acceptedState.layout, root, node));
+        if (contains) {
+            return Result<bool>::Ok(true);
+        }
     }
-    if (context.paneGroupDragMove.has_value() &&
-        context.paneGroupDragMove->destinationPaneGroup.has_value()) {
-        return;
-    }
-    context.paneGroupDragMove = std::move(intent);
+    return Result<bool>::Ok(false);
 }
 
-void NotePaneTabMove(CompositionContext& context, EditorMovePaneTabIntent intent) {
-    if (intent.destinationPaneGroup.has_value()) {
-        context.paneTabMove = std::move(intent);
-        return;
+template <typename MoveIntent>
+void KeepTargetedMove(std::optional<MoveIntent>& retained, MoveIntent incoming) {
+    const bool retainedHasTarget =
+        retained.has_value() && retained->destinationPaneGroup.has_value();
+    if (!retainedHasTarget || incoming.destinationPaneGroup.has_value()) {
+        retained = std::move(incoming);
     }
-    if (context.paneTabMove.has_value() && context.paneTabMove->destinationPaneGroup.has_value()) {
-        return;
-    }
-    context.paneTabMove = std::move(intent);
 }
 
 struct ResolvedPaneTab {
@@ -451,36 +449,44 @@ struct ResolvedPaneTab {
             .dragThreshold = 6.0F * context.desc.uiScale.Value(),
             .baseRevision = context.desc.revision,
         });
-        NotePaneGroupDragMove(context, EditorMovePaneGroupDragIntent{
-                                           .pointer = {.x = context.input.pointerPosition.x,
-                                                       .y = context.input.pointerPosition.y},
-                                           .acceptedRevision = context.desc.revision,
-                                       });
+        KeepTargetedMove(context.paneGroupDragMove,
+                         EditorMovePaneGroupDragIntent{
+                             .pointer = {.x = context.input.pointerPosition.x,
+                                         .y = context.input.pointerPosition.y},
+                             .pointerHost = context.desc.pointerHost,
+                             .acceptedRevision = context.desc.revision,
+                         });
     }
     if (groupDragSource && !context.cancelWorkspaceGesture &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
-        NotePaneGroupDragMove(context, EditorMovePaneGroupDragIntent{
-                                           .pointer = {.x = context.input.pointerPosition.x,
-                                                       .y = context.input.pointerPosition.y},
-                                           .destinationIndex = tabStrip.layout.insertionIndex,
-                                           .acceptedRevision = context.desc.revision,
-                                       });
+        KeepTargetedMove(context.paneGroupDragMove,
+                         EditorMovePaneGroupDragIntent{
+                             .pointer = {.x = context.input.pointerPosition.x,
+                                         .y = context.input.pointerPosition.y},
+                             .pointerHost = context.desc.pointerHost,
+                             .destinationIndex = tabStrip.layout.insertionIndex,
+                             .acceptedRevision = context.desc.revision,
+                         });
     }
     if (pointerOverDestinationTabStrip && dropVisual.has_value() &&
         tabStrip.layout.insertionIndex.has_value() && groupGesture != nullptr &&
         !context.cancelWorkspaceGesture &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
-        NotePaneGroupDragMove(context, EditorMovePaneGroupDragIntent{
-                                           .pointer = {.x = context.input.pointerPosition.x,
-                                                       .y = context.input.pointerPosition.y},
-                                           .destinationIndex = tabStrip.layout.insertionIndex,
-                                           .destinationPaneGroup = nodeId,
-                                           .acceptedRevision = context.desc.revision,
-                                       });
+        KeepTargetedMove(context.paneGroupDragMove,
+                         EditorMovePaneGroupDragIntent{
+                             .pointer = {.x = context.input.pointerPosition.x,
+                                         .y = context.input.pointerPosition.y},
+                             .pointerHost = context.desc.pointerHost,
+                             .destinationIndex = tabStrip.layout.insertionIndex,
+                             .destinationPaneGroup = nodeId,
+                             .acceptedRevision = context.desc.revision,
+                         });
     }
     if (groupDragSource && !context.cancelWorkspaceGesture &&
         context.input.primaryPointerReleased) {
         context.paneGroupDragRelease = EditorReleasePaneGroupDragIntent{
+            .pointer = {.x = context.input.pointerPosition.x, .y = context.input.pointerPosition.y},
+            .pointerHost = context.desc.pointerHost,
             .baseRevision = context.desc.revision,
         };
     }
@@ -500,33 +506,39 @@ struct ResolvedPaneTab {
                 .dragThreshold = 6.0F * context.desc.uiScale.Value(),
                 .baseRevision = context.desc.revision,
             });
-            NotePaneTabMove(context, EditorMovePaneTabIntent{
-                                         .pointer = {.x = context.input.pointerPosition.x,
-                                                     .y = context.input.pointerPosition.y},
-                                         .acceptedRevision = context.desc.revision,
-                                     });
+            KeepTargetedMove(context.paneTabMove,
+                             EditorMovePaneTabIntent{
+                                 .pointer = {.x = context.input.pointerPosition.x,
+                                             .y = context.input.pointerPosition.y},
+                                 .pointerHost = context.desc.pointerHost,
+                                 .acceptedRevision = context.desc.revision,
+                             });
         }
     }
     if (gestureSourceIndex.has_value() && !context.cancelWorkspaceGesture &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
-        NotePaneTabMove(context, EditorMovePaneTabIntent{
-                                     .pointer = {.x = context.input.pointerPosition.x,
-                                                 .y = context.input.pointerPosition.y},
-                                     .destinationIndex = tabStrip.layout.insertionIndex,
-                                     .acceptedRevision = context.desc.revision,
-                                 });
+        KeepTargetedMove(context.paneTabMove,
+                         EditorMovePaneTabIntent{
+                             .pointer = {.x = context.input.pointerPosition.x,
+                                         .y = context.input.pointerPosition.y},
+                             .pointerHost = context.desc.pointerHost,
+                             .destinationIndex = tabStrip.layout.insertionIndex,
+                             .acceptedRevision = context.desc.revision,
+                         });
     }
     if (pointerOverDestinationTabStrip && dropVisual.has_value() &&
         tabStrip.layout.insertionIndex.has_value() && !context.cancelWorkspaceGesture &&
         context.desc.feedback.IsPaneTabGestureActive() &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
-        NotePaneTabMove(context, EditorMovePaneTabIntent{
-                                     .pointer = {.x = context.input.pointerPosition.x,
-                                                 .y = context.input.pointerPosition.y},
-                                     .destinationIndex = tabStrip.layout.insertionIndex,
-                                     .destinationPaneGroup = nodeId,
-                                     .acceptedRevision = context.desc.revision,
-                                 });
+        KeepTargetedMove(context.paneTabMove,
+                         EditorMovePaneTabIntent{
+                             .pointer = {.x = context.input.pointerPosition.x,
+                                         .y = context.input.pointerPosition.y},
+                             .pointerHost = context.desc.pointerHost,
+                             .destinationIndex = tabStrip.layout.insertionIndex,
+                             .destinationPaneGroup = nodeId,
+                             .acceptedRevision = context.desc.revision,
+                         });
     }
     if (gestureSourceIndex.has_value() && !context.cancelWorkspaceGesture &&
         context.input.primaryPointerReleased) {
@@ -537,6 +549,8 @@ struct ResolvedPaneTab {
                                         context.input.pointerPosition.y <= sourceRect.max.y;
         context.paneTabRelease = EditorReleasePaneTabIntent{
             .releasedOverSourceTab = releasedOverSource,
+            .pointer = {.x = context.input.pointerPosition.x, .y = context.input.pointerPosition.y},
+            .pointerHost = context.desc.pointerHost,
             .baseRevision = context.desc.revision,
         };
     }
@@ -589,6 +603,10 @@ struct ResolvedPaneTab {
     DUCT_TRY_ASSIGN(auto activeColor,
                     context.dguiContext.ResolveColor(ui_theme::UiColorRole::Accent));
     for (const auto& splitter : context.desc.geometry.tree.splitters) {
+        DUCT_TRY_ASSIGN(const auto belongs, NodeBelongsToHost(context, splitter.splitNodeId));
+        if (!belongs) {
+            continue;
+        }
         if (!IsFiniteNonEmptyRect(splitter.rect)) {
             return CompositionError<void>("Workspace splitter geometry is invalid");
         }
@@ -604,18 +622,17 @@ struct ResolvedPaneTab {
         const std::string splitterId =
             "editor.workspace.splitter." + std::to_string(splitter.splitNodeId.Value());
         const auto* resize = context.desc.feedback.ResizeGesture();
-        const auto* activeTree = resize == nullptr
-                                     ? nullptr
-                                     : std::get_if<EditorTreeSplitterTarget>(&resize->target);
+        const auto* activeTree =
+            resize == nullptr ? nullptr : std::get_if<EditorTreeSplitterTarget>(&resize->target);
         const bool ownsResize =
             activeTree != nullptr && activeTree->splitNode == splitter.splitNodeId;
-        DUCT_TRY_ASSIGN(auto interaction,
-                        context.canvas.HitTarget(
-                            {.id = {.value = splitterId},
-                             .rect = rect,
-                             .disabled = !context.desc.interactionEnabled ||
-                                         (context.desc.feedback.IsWorkspaceGestureActive() &&
-                                          !ownsResize)}));
+        DUCT_TRY_ASSIGN(
+            auto interaction,
+            context.canvas.HitTarget(
+                {.id = {.value = splitterId},
+                 .rect = rect,
+                 .disabled = !context.desc.interactionEnabled ||
+                             (context.desc.feedback.IsWorkspaceGestureActive() && !ownsResize)}));
         if (interaction.hovered || interaction.active) {
             const bool isLeftRight = split->axis == EditorWorkspaceSplitAxis::LeftRight;
             if (!isLeftRight && split->axis != EditorWorkspaceSplitAxis::TopBottom) {
@@ -655,77 +672,79 @@ struct ResolvedPaneTab {
             });
         }
     }
-    for (const auto& splitter : context.desc.geometry.shellSplitters) {
-        if (!IsFiniteNonEmptyRect(splitter.rect)) {
-            return CompositionError<void>("Workspace shell splitter geometry is invalid");
-        }
-        if (!IsShellSplitter(splitter.splitter)) {
-            return CompositionError<void>("Workspace shell splitter identity is invalid");
-        }
-        const bool isLeftRight = splitter.splitter != EditorWorkspaceShellSplitter::BottomStrip;
-        const bool collapsedBottomStrip =
-            splitter.splitter == EditorWorkspaceShellSplitter::BottomStrip &&
-            context.desc.acceptedState.anchors.bottomStrip.root.has_value() &&
-            context.desc.acceptedState.anchors.bottomStrip.collapsed;
-        const auto rect = ToDguiRect(splitter.rect);
-        DUCT_TRY(context.canvas.AddRectFilled(rect.min, rect.max, context.workspaceBackdrop));
-        const std::string splitterId = "editor.workspace.shell_splitter." +
-                                       std::to_string(static_cast<std::uint8_t>(splitter.splitter));
-        const auto* resize = context.desc.feedback.ResizeGesture();
-        const auto* activeShell = resize == nullptr
-                                      ? nullptr
-                                      : std::get_if<EditorShellSplitterTarget>(&resize->target);
-        const bool ownsResize =
-            activeShell != nullptr && activeShell->splitter == splitter.splitter;
-        DUCT_TRY_ASSIGN(auto interaction,
-                        context.canvas.HitTarget(
-                            {.id = {.value = splitterId},
-                             .rect = rect,
-                             .disabled = !context.desc.interactionEnabled ||
-                                         (context.desc.feedback.IsWorkspaceGestureActive() &&
-                                          !ownsResize) ||
-                                         collapsedBottomStrip}));
-        if (interaction.hovered || interaction.active) {
-            DUCT_TRY(dgui::SetPointerCursorShape(
-                context.desc.frame.Context(),
-                isLeftRight ? dgui::DguiPointerCursorShape::ResizeEastWest
-                            : dgui::DguiPointerCursorShape::ResizeNorthSouth));
-            const float thickness =
-                (interaction.active ? kSplitterActiveThickness : kSplitterHoverThickness) *
-                context.desc.uiScale.Value();
-            const dgui::DguiVec2 center{.x = (rect.min.x + rect.max.x) * 0.5F,
-                                        .y = (rect.min.y + rect.max.y) * 0.5F};
-            const dgui::DguiRect line =
-                isLeftRight
-                    ? dgui::DguiRect{.min = {.x = center.x - thickness * 0.5F, .y = rect.min.y},
-                                     .max = {.x = center.x + thickness * 0.5F, .y = rect.max.y}}
-                    : dgui::DguiRect{.min = {.x = rect.min.x, .y = center.y - thickness * 0.5F},
-                                     .max = {.x = rect.max.x, .y = center.y + thickness * 0.5F}};
-            DUCT_TRY(context.canvas.AddRectFilled(line.min, line.max,
-                                                  interaction.active ? activeColor : hoverColor));
-        }
-        if (interaction.active && context.input.primaryPointerPressed) {
-            context.result.intents.emplace_back(EditorPressWorkspaceResizeIntent{
-                .target = EditorShellSplitterTarget{.splitter = splitter.splitter},
-                .pointer = {.x = context.input.pointerPosition.x,
-                            .y = context.input.pointerPosition.y},
-                .baseRevision = context.desc.revision,
-                .geometryGeneration = context.desc.geometryGeneration,
-                .sizeTier = context.desc.sizeTier,
-            });
+    if (context.desc.productShell) {
+        for (const auto& splitter : context.desc.geometry.shellSplitters) {
+            if (!IsFiniteNonEmptyRect(splitter.rect)) {
+                return CompositionError<void>("Workspace shell splitter geometry is invalid");
+            }
+            if (!IsShellSplitter(splitter.splitter)) {
+                return CompositionError<void>("Workspace shell splitter identity is invalid");
+            }
+            const bool isLeftRight = splitter.splitter != EditorWorkspaceShellSplitter::BottomStrip;
+            const bool collapsedBottomStrip =
+                splitter.splitter == EditorWorkspaceShellSplitter::BottomStrip &&
+                context.desc.acceptedState.anchors.bottomStrip.root.has_value() &&
+                context.desc.acceptedState.anchors.bottomStrip.collapsed;
+            const auto rect = ToDguiRect(splitter.rect);
+            DUCT_TRY(context.canvas.AddRectFilled(rect.min, rect.max, context.workspaceBackdrop));
+            const std::string splitterId =
+                "editor.workspace.shell_splitter." +
+                std::to_string(static_cast<std::uint8_t>(splitter.splitter));
+            const auto* resize = context.desc.feedback.ResizeGesture();
+            const auto* activeShell = resize == nullptr
+                                          ? nullptr
+                                          : std::get_if<EditorShellSplitterTarget>(&resize->target);
+            const bool ownsResize =
+                activeShell != nullptr && activeShell->splitter == splitter.splitter;
+            DUCT_TRY_ASSIGN(auto interaction,
+                            context.canvas.HitTarget(
+                                {.id = {.value = splitterId},
+                                 .rect = rect,
+                                 .disabled = !context.desc.interactionEnabled ||
+                                             (context.desc.feedback.IsWorkspaceGestureActive() &&
+                                              !ownsResize) ||
+                                             collapsedBottomStrip}));
+            if (interaction.hovered || interaction.active) {
+                DUCT_TRY(dgui::SetPointerCursorShape(
+                    context.desc.frame.Context(),
+                    isLeftRight ? dgui::DguiPointerCursorShape::ResizeEastWest
+                                : dgui::DguiPointerCursorShape::ResizeNorthSouth));
+                const float thickness =
+                    (interaction.active ? kSplitterActiveThickness : kSplitterHoverThickness) *
+                    context.desc.uiScale.Value();
+                const dgui::DguiVec2 center{.x = (rect.min.x + rect.max.x) * 0.5F,
+                                            .y = (rect.min.y + rect.max.y) * 0.5F};
+                const dgui::DguiRect line =
+                    isLeftRight
+                        ? dgui::DguiRect{.min = {.x = center.x - thickness * 0.5F, .y = rect.min.y},
+                                         .max = {.x = center.x + thickness * 0.5F, .y = rect.max.y}}
+                        : dgui::DguiRect{
+                              .min = {.x = rect.min.x, .y = center.y - thickness * 0.5F},
+                              .max = {.x = rect.max.x, .y = center.y + thickness * 0.5F}};
+                DUCT_TRY(context.canvas.AddRectFilled(
+                    line.min, line.max, interaction.active ? activeColor : hoverColor));
+            }
+            if (interaction.active && context.input.primaryPointerPressed) {
+                context.result.intents.emplace_back(EditorPressWorkspaceResizeIntent{
+                    .target = EditorShellSplitterTarget{.splitter = splitter.splitter},
+                    .pointer = {.x = context.input.pointerPosition.x,
+                                .y = context.input.pointerPosition.y},
+                    .baseRevision = context.desc.revision,
+                    .geometryGeneration = context.desc.geometryGeneration,
+                    .sizeTier = context.desc.sizeTier,
+                });
+            }
         }
     }
-    if (context.desc.feedback.IsResizeGestureActive() &&
-        context.input.primaryPointerDown && !context.input.primaryPointerPressed) {
+    if (context.desc.feedback.IsResizeGestureActive() && context.input.primaryPointerDown &&
+        !context.input.primaryPointerPressed) {
         context.result.intents.emplace_back(EditorMoveWorkspaceResizeIntent{
-            .pointer = {.x = context.input.pointerPosition.x,
-                        .y = context.input.pointerPosition.y},
+            .pointer = {.x = context.input.pointerPosition.x, .y = context.input.pointerPosition.y},
             .acceptedRevision = context.desc.revision,
             .geometryGeneration = context.desc.geometryGeneration,
         });
     }
-    if (context.desc.feedback.IsResizeGestureActive() &&
-        context.input.primaryPointerReleased) {
+    if (context.desc.feedback.IsResizeGestureActive() && context.input.primaryPointerReleased) {
         context.result.intents.emplace_back(
             EditorReleaseWorkspaceResizeIntent{.acceptedRevision = context.desc.revision});
     }
@@ -766,6 +785,9 @@ struct ResolvedPaneTab {
 }
 
 [[nodiscard]] auto DrawDockTargets(const CompositionContext& context) -> Result<void> {
+    if (context.desc.host != context.desc.pointerHost) {
+        return Result<void>::Ok();
+    }
     const auto* paneGesture = context.desc.feedback.PaneTabGesture();
     const auto* groupGesture = context.desc.feedback.PaneGroupDragGesture();
     const std::vector<EditorWorkspaceDockTargetGeometry>* dockTargets = nullptr;
@@ -835,6 +857,9 @@ struct ResolvedPaneTab {
 
 [[nodiscard]] auto DrawBottomStripCoverageTargets(const CompositionContext& context)
     -> Result<void> {
+    if (!context.desc.productShell || context.desc.host != context.desc.pointerHost) {
+        return Result<void>::Ok();
+    }
     const auto* gesture = context.desc.feedback.BottomStripSpanGesture();
     if (gesture == nullptr || gesture->state != EditorWorkspaceGestureState::Dragging) {
         return Result<void>::Ok();
@@ -1010,6 +1035,9 @@ struct BottomStripControlVisual {
 }
 
 [[nodiscard]] auto DrawDockPreview(const CompositionContext& context) -> Result<void> {
+    if (context.desc.host != context.desc.pointerHost) {
+        return Result<void>::Ok();
+    }
     const auto* paneGesture = context.desc.feedback.PaneTabGesture();
     const auto* spanGesture = context.desc.feedback.BottomStripSpanGesture();
     const auto* groupGesture = context.desc.feedback.PaneGroupDragGesture();
@@ -1088,7 +1116,7 @@ struct BottomStripControlVisual {
 
 auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
     -> Result<EditorWorkspaceFrameResult> {
-    if (!desc.frame.IsActive() || desc.geometryGeneration == 0 ||
+    if (!desc.frame.IsActive() || desc.geometryGeneration == 0 || desc.roots.empty() ||
         !std::isfinite(desc.frameDeltaSeconds) || desc.frameDeltaSeconds <= 0.0F ||
         !IsFiniteNonEmptyRect(desc.geometry.scopes.workspace)) {
         return CompositionError<EditorWorkspaceFrameResult>(
@@ -1125,12 +1153,16 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
         .result = result,
         .workspaceBackdrop = workspaceBackdrop,
     };
-    DUCT_TRY(DrawToolStationBackdrop(context));
-    for (const auto root : SceneWorkspaceProductRoots(desc.acceptedState.anchors)) {
+    if (desc.productShell) {
+        DUCT_TRY(DrawToolStationBackdrop(context));
+    }
+    for (const auto root : desc.roots) {
         DUCT_TRY(DrawWorkspaceNode(context, root));
     }
-    DUCT_TRY(DrawBottomStripSpanGrip(context));
-    DUCT_TRY(DrawBottomStripCollapse(context));
+    if (desc.productShell) {
+        DUCT_TRY(DrawBottomStripSpanGrip(context));
+        DUCT_TRY(DrawBottomStripCollapse(context));
+    }
     DUCT_TRY(DrawSplitters(context));
     DUCT_TRY(DrawDockPreview(context));
     DUCT_TRY(DrawDockTargets(context));

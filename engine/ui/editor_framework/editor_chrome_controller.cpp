@@ -499,7 +499,7 @@ auto EditorChromeController::BuildHitTestProvider(
 
 auto EditorChromeController::BuildHitTestProvider(
     std::uint32_t logicalWidth, std::uint32_t logicalHeight,
-    const editor_widgets::DuctSecondaryWindowChromeLayout& layout,
+    const editor_widgets::DuctToolWindowChromeLayout& layout,
     std::span<const editor_widgets::DuctWindowChromeRect> interactiveChromeRects) const
     -> Result<platform::WindowHitTestProvider> {
     if (logicalHeight == 0 ||
@@ -515,7 +515,7 @@ auto EditorChromeController::BuildHitTestProvider(
     if (logicalWidth == 0 ||
         logicalWidth > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()) ||
         titleBar.x != 0 || titleBar.y != 0 || titleBar.width != width ||
-        titleBar.height != layoutTokens_.titleBarHeight || height <= titleBar.height) {
+        titleBar.height <= layoutTokens_.resizeBorder || height <= titleBar.height) {
         return Result<platform::WindowHitTestProvider>::Err(
             ErrorCode::InvalidData,
             "EditorChromeController managed hit-test title bar does not fit the window",
@@ -529,29 +529,23 @@ auto EditorChromeController::BuildHitTestProvider(
         [&](std::string_view name,
             const editor_widgets::DuctWindowChromeRect& rect) -> Result<void> {
         auto valid = ValidateRectBounds(name, rect, static_cast<float>(logicalWidth),
-                                        static_cast<float>(layoutTokens_.titleBarHeight));
+                                        static_cast<float>(titleBar.height));
         if (valid.IsErr()) {
             return valid;
         }
         return ValidateButtonRectAfterTopResize(name, rect, layoutTokens_.resizeBorder);
     };
-    if (layout.minimizeButtonRect.has_value()) {
-        auto valid = validateControl("minimize button", *layout.minimizeButtonRect);
+    if (layout.maximizeButtonRect.has_value()) {
+        auto valid = validateControl("maximize button", *layout.maximizeButtonRect);
         if (valid.IsErr()) {
             return Result<platform::WindowHitTestProvider>::Err(std::move(valid).TakeError());
         }
     }
-    if (layout.returnAllButtonRect.has_value()) {
-        auto valid = validateControl("return all button", *layout.returnAllButtonRect);
+    if (layout.closeButtonRect.has_value()) {
+        auto valid = validateControl("close button", *layout.closeButtonRect);
         if (valid.IsErr()) {
             return Result<platform::WindowHitTestProvider>::Err(std::move(valid).TakeError());
         }
-    }
-    if (auto valid = validateControl("maximize button", layout.maximizeButtonRect); valid.IsErr()) {
-        return Result<platform::WindowHitTestProvider>::Err(std::move(valid).TakeError());
-    }
-    if (auto valid = validateControl("close button", layout.closeButtonRect); valid.IsErr()) {
-        return Result<platform::WindowHitTestProvider>::Err(std::move(valid).TakeError());
     }
     for (const auto& rect : interactiveChromeRects) {
         auto valid = validateControl("interactive chrome region", rect);
@@ -561,7 +555,7 @@ auto EditorChromeController::BuildHitTestProvider(
     }
 
     platform::WindowHitTestProvider provider;
-    provider.fallbackTitleBarHeight = layoutTokens_.titleBarHeight;
+    provider.fallbackTitleBarHeight = titleBar.height;
     provider.fallbackResizeBorder = layoutTokens_.resizeBorder;
     provider.regions.reserve(7 + interactiveChromeRects.size());
     AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTopLeft, 0, 0,
@@ -571,20 +565,15 @@ auto EditorChromeController::BuildHitTestProvider(
                    layoutTokens_.resizeBorder);
     AddHitTestRect(provider, platform::WindowHitTestRegion::ResizeTop, layoutTokens_.resizeBorder,
                    0, width - layoutTokens_.resizeBorder * 2, layoutTokens_.resizeBorder);
-    if (layout.minimizeButtonRect.has_value()) {
+    if (layout.maximizeButtonRect.has_value()) {
         AddHitTestRect(
-            provider, platform::WindowHitTestRegion::Client,
-            WithoutTopResizeBorder(*layout.minimizeButtonRect, layoutTokens_.resizeBorder));
+            provider, platform::WindowHitTestRegion::MaximizeButton,
+            WithoutTopResizeBorder(*layout.maximizeButtonRect, layoutTokens_.resizeBorder));
     }
-    if (layout.returnAllButtonRect.has_value()) {
-        AddHitTestRect(
-            provider, platform::WindowHitTestRegion::Client,
-            WithoutTopResizeBorder(*layout.returnAllButtonRect, layoutTokens_.resizeBorder));
+    if (layout.closeButtonRect.has_value()) {
+        AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
+                       WithoutTopResizeBorder(*layout.closeButtonRect, layoutTokens_.resizeBorder));
     }
-    AddHitTestRect(provider, platform::WindowHitTestRegion::MaximizeButton,
-                   WithoutTopResizeBorder(layout.maximizeButtonRect, layoutTokens_.resizeBorder));
-    AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
-                   WithoutTopResizeBorder(layout.closeButtonRect, layoutTokens_.resizeBorder));
     for (const auto& rect : interactiveChromeRects) {
         AddHitTestRect(provider, platform::WindowHitTestRegion::Client,
                        WithoutTopResizeBorder(rect, layoutTokens_.resizeBorder));

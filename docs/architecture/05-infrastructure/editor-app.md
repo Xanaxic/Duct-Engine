@@ -267,9 +267,8 @@ Startup 产品组合的自动证据包括：`duct_test_editor_startup_visual_spe
 install/package asset staging 仍未完成，当前只宣称 repo-run Windows 产品接线；Linux presentation 保持
 typed-unavailable/headless。
 
-Multi-window 的底层真实交互证据仍由 opt-in `multi_window_lab` 单独产生；它只依赖 engine libraries。
-正式 Editor 当前明确使用 `MultiViewportPolicy::Disabled`。Application supplemental transaction、backend
-Required 模式和 managed auxiliary-host chrome/close substrate 虽然存在，但尚未接入正式产品 Floating
-Host；lab 的 detach/redock 或双 backend 通过不能写成产品 Workspace/Tool Host 验收。
-后续任务仍须核实正式可见交互、错误 UX、布局持久化、managed host close/redock 和人工验收；不得把 lab
-证据直接当作这些产品能力的验收。
+Multi-window 的底层 GPU/平台长期交互证据仍由 opt-in `multi_window_lab` 补充；它只依赖 engine libraries。
+正式 Editor 的 `EditorProductUiHost` 已明确使用 `MultiViewportPolicy::Required`，并接入 Application
+supplemental transaction、managed Floating Tool Window、compact Chrome、close/redock 与 placement
+persistence。Project Manager 保持 Disabled。正式可见交互、错误 UX、多显示器/DPI、任务栏/owner 和
+Chrome 审美仍须走 Editor 人工门；lab 证据不能替代这些产品验收。

@@ -247,13 +247,6 @@ TEST(DuctWindowChromeButton, RejectsInvalidCanvasContractBeforeDrawing) {
         duct::editor_widgets::DuctWindowChromeButton(inactiveContext, inactiveCanvas, emptyRect);
     ASSERT_TRUE(emptyRectResult.IsErr());
     EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
-
-    auto returnAllInProjectManager = desc;
-    returnAllInProjectManager.role = duct::editor_widgets::DuctWindowChromeButtonRole::ReturnAll;
-    auto returnAllResult = duct::editor_widgets::DuctWindowChromeButton(
-        inactiveContext, inactiveCanvas, returnAllInProjectManager);
-    ASSERT_TRUE(returnAllResult.IsErr());
-    EXPECT_EQ(returnAllResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
 TEST(DuctFeedbackBanner, RejectsInvalidCanvasContractBeforeDrawing) {

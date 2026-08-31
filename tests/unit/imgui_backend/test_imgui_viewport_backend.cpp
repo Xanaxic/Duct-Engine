@@ -266,11 +266,19 @@ TEST(ImGuiViewportBackend, ManagedDuctHostUsesCustomChromeAndDefersOsClose) {
     auxiliary.Flags = ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
     platformIo.Platform_CreateWindow(&auxiliary);
     ASSERT_NE(auxiliary.PlatformHandle, nullptr);
+    auto* auxiliaryWindow = static_cast<Window*>(auxiliary.PlatformHandle);
+    ASSERT_NE(auxiliaryWindow, nullptr);
 
     const auto viewportId = ImGuiPlatformViewportId{auxiliary.ID};
-    auto capabilities = harness.viewports.ConfigurePlatformViewportCustomChrome(viewportId);
+    auto capabilities = harness.viewports.ConfigureToolWindow(
+        viewportId, {.minimumWidth = 220, .minimumHeight = 172});
     ASSERT_TRUE(capabilities.IsOk()) << capabilities.GetError().Message();
     EXPECT_TRUE(capabilities.Unwrap().customEditorChrome);
+    platformIo.Platform_SetWindowSize(&auxiliary, ImVec2{100.0F, 80.0F});
+    auto constrainedSize = auxiliaryWindow->GetLogicalSize();
+    ASSERT_TRUE(constrainedSize.IsOk()) << constrainedSize.GetError().Message();
+    EXPECT_GE(constrainedSize.Unwrap().first, 220U);
+    EXPECT_GE(constrainedSize.Unwrap().second, 172U);
 
     duct::platform::WindowHitTestProvider provider;
     provider.regions.push_back({
@@ -280,7 +288,6 @@ TEST(ImGuiViewportBackend, ManagedDuctHostUsesCustomChromeAndDefersOsClose) {
     ASSERT_TRUE(
         harness.viewports.SubmitPlatformViewportHitTest(viewportId, std::move(provider)).IsOk());
 
-    auto* auxiliaryWindow = static_cast<Window*>(auxiliary.PlatformHandle);
     duct::platform::Event closed;
     closed.type = duct::platform::EventType::WindowClose;
     closed.windowId = auxiliaryWindow->Id();
@@ -757,6 +764,64 @@ TEST(ImGuiViewportBackend, FirstShowFailureKeepsAuxiliaryHiddenAndUsesLocalFault
             .IsOk());
 }
 
+TEST(ImGuiViewportBackend, NativeRevealBeforeFirstPresentKeepsAuxiliaryAlive) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0x1A37U);
+    platformIo.Platform_CreateWindow(&auxiliary);
+    platformIo.Renderer_CreateWindow(&auxiliary);
+    auto* auxiliaryWindow = static_cast<Window*>(auxiliary.PlatformHandle);
+    ASSERT_NE(auxiliaryWindow, nullptr);
+    platformIo.Platform_ShowWindow(&auxiliary);
+
+    ASSERT_TRUE(auxiliaryWindow->Show(duct::platform::WindowShowActivation::NoActivate).IsOk());
+    auto targets = harness.viewports.CollectPresentationTargets();
+    ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
+    ASSERT_EQ(targets.Unwrap().size(), 1U);
+    const auto target = targets.Unwrap().front();
+
+    const duct::rhi::PresentationTargetSubmitOutcome outcome = duct::rhi::PresentedTarget{
+        .target = target,
+        .width = 400,
+        .height = 260,
+    };
+    const duct::imgui_backend::SupplementalPresentationFrameReportView report{
+        .progress = duct::rhi::GpuProgressValue{1},
+        .outcomes = std::span{&outcome, 1U},
+        .submitted = true,
+    };
+    ASSERT_TRUE(harness.viewports.ProcessFrameReport(report).IsOk());
+
+    EXPECT_FALSE(auxiliary.PlatformRequestClose);
+    auto visible = auxiliaryWindow->IsVisible();
+    ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
+    EXPECT_TRUE(visible.Unwrap());
+    auto faults = harness.viewports.TakeFaults();
+    ASSERT_TRUE(faults.IsOk());
+    EXPECT_TRUE(faults.Unwrap().empty());
+    targets = harness.viewports.CollectPresentationTargets();
+    ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
+    ASSERT_EQ(targets.Unwrap().size(), 1U);
+    EXPECT_EQ(targets.Unwrap().front(), target);
+
+    platformIo.Renderer_DestroyWindow(&auxiliary);
+    platformIo.Platform_DestroyWindow(&auxiliary);
+    ASSERT_TRUE(
+        harness.viewports.ServiceRetirements(duct::rhi::PresentationRetirementServiceMode::PollOnly)
+            .IsOk());
+}
+
 TEST(ImGuiViewportBackend, ReleaseInjectionPerformsRealCleanupAndQueuesTypedFault) {
     RequiredHarness harness;
     auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
@@ -945,6 +1010,10 @@ TEST(ImGuiViewportBackend, AuxiliaryPresentationEligibilityTracksItsExplicitLife
     targets = harness.viewports.CollectPresentationTargets();
     ASSERT_TRUE(targets.IsOk());
     EXPECT_TRUE(targets.Unwrap().empty());
+    const auto diagnostics = harness.viewports.GetDiagnostics();
+    ASSERT_TRUE(diagnostics.IsOk()) << diagnostics.GetError().Message();
+    EXPECT_EQ(diagnostics.Unwrap().liveAuxiliaryWindows, 0U);
+    EXPECT_EQ(diagnostics.Unwrap().retiringWindowLeases, 0U);
 }
 
 TEST(ImGuiViewportBackend, AcquireSurfaceLostClosesOnlyItsAuxiliaryTarget) {
@@ -1389,6 +1458,13 @@ TEST(ImGuiViewportBackend, RequiredFrameGraphConsumesFinalizedPacketInOnePrepare
         GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
                      << initialized.GetError().Message();
     }
+
+    auto abortedFrame = backend.BeginFrame(window, 1.0F / 60.0F);
+    ASSERT_TRUE(abortedFrame.IsOk()) << abortedFrame.GetError().Message();
+    ImGui::Begin("Required Aborted Frame");
+    ImGui::TextUnformatted("A semantic failure may abort this frame.");
+    ImGui::End();
+    ASSERT_TRUE(backend.AbortFrame(abortedFrame.Unwrap()).IsOk());
 
     auto frame = backend.BeginFrame(window, 1.0F / 60.0F);
     ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();

@@ -55,8 +55,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `DguiWindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
   behavior（包括无导航的全屏 custom-chrome root）以 Duct-owned descriptor 表达；普通 Popup
   同样通过 descriptor 明确 no-move/no-title/no-saved-state 等 host 行为，不由产品层传 native flags。
-- `DguiAuxiliaryHostWindowScope` 用 stable ID、初始 placement、chrome inset 与 taskbar policy 表达受管
-  Workspace/Tool host；它强制独立且无系统装饰的 viewport，只返回 typed viewport identity、DPI、
+- `DguiAuxiliaryHostWindowScope` 用 stable ID、初始 placement、minimum 与 chrome inset 表达受管
+  Floating Tool Window；它强制独立且无系统装饰的 viewport，只返回 typed viewport identity、DPI、
   active/focused/close 和逻辑 geometry。Window、native handle、chrome policy 与关闭事务仍由 backend/产品
   Host owner 管理。
 - `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动
@@ -265,9 +265,8 @@ implementation 依赖仍是未来可收紧项，但不是 public 泄漏，也不
 
 - 不拥有 backend context、RHI device、window、swapchain、font atlas 或 GPU texture lifetime。
 - 不拥有 multi-viewport activation、aux close/redock、target failure 或 mixed-DPI font rebuild 产品策略；
-  Project Manager 与正式 Editor 当前均为 `MultiViewportPolicy::Disabled`。底层 supplemental substrate
-  存在不等于产品启用；未来是否切换及辅助 Host transaction 由批准后的产品/Editor App 路径负责，
-  不能通过改变 DGUI 默认值暗中启用。
+  Project Manager 保持 `MultiViewportPolicy::Disabled`，正式 Editor 由 `EditorProductUiHost` 显式选择
+  `Required`。DGUI 只提供受管 host scope，不能通过默认值或 native docking 暗中创建第二套产品状态。
 - 不拥有 Project Manager、Content Browser、Inspector、Console、settings workflow 或持久化。
 - 不提供旧 gallery、theme gallery、visual-budget/effect compatibility surface；UI0 已移除旧
   DGUI Lab、tool-shell reference、旧 effects/visual-budget API。
