@@ -86,6 +86,60 @@ TEST(EditorWorkspaceLayoutOps, FloatingRootGroupMoveConsumesItsWindowAttachment)
                     .IsOk());
 }
 
+TEST(EditorWorkspaceLayoutOps, NormalizationDropsEmptiedDetachedFloatingSourceTrees) {
+    EditorWorkspaceAcceptedState state;
+    state.anchors.viewportLeaf = AddNode(state.layout.nodes, EditorWorkspaceViewportLeaf{});
+    state.anchors.mainWorkAreaRoot = state.anchors.viewportLeaf;
+    const auto emptiedFirst =
+        AddNode(state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {}, .activePane = {}});
+    const auto emptiedSecond =
+        AddNode(state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {}, .activePane = {}});
+    const auto visiblePane = PaneKey("test.plugin.visible");
+    const auto visible =
+        AddNode(state.layout.nodes,
+                EditorWorkspacePaneGroup{.tabs = {visiblePane}, .activePane = visiblePane});
+    const auto emptiedSplit = AddNode(
+        state.layout.nodes, EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                       .first = emptiedFirst,
+                                                       .second = emptiedSecond,
+                                                       .ratio = 0.5F});
+    (void)emptiedSplit;
+    state.layout.floatingRoots = {
+        {.windowId = EditorFloatingWindowId{1},
+         .root = visible,
+         .logicalRect = {.x = 80.0F, .y = 90.0F, .width = 320.0F, .height = 240.0F}},
+    };
+
+    const auto roots = SceneWorkspaceProductRoots(state.anchors);
+    EXPECT_TRUE(NormalizeEditorWorkspaceLayout(state.layout, roots).IsErr());
+
+    const std::array discardedTrees{emptiedSplit};
+    const auto normalized = NormalizeEditorWorkspaceLayout(state.layout, roots, discardedTrees);
+    ASSERT_TRUE(normalized.IsOk()) << normalized.GetError().Message();
+    ASSERT_EQ(state.layout.floatingRoots.size(), 1U);
+    EXPECT_TRUE(FindPaneGroup(state.layout, state.layout.floatingRoots.front().root) != nullptr);
+    EXPECT_EQ(state.layout.nodes.Nodes().size(), 2U);
+}
+
+TEST(EditorWorkspaceLayoutOps, ExplicitEmptyTreeDiscardStillValidatesSplitTopology) {
+    EditorWorkspaceAcceptedState state;
+    state.anchors.viewportLeaf = AddNode(state.layout.nodes, EditorWorkspaceViewportLeaf{});
+    state.anchors.mainWorkAreaRoot = state.anchors.viewportLeaf;
+    const auto emptiedFirst =
+        AddNode(state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {}, .activePane = {}});
+    const auto emptiedSecond =
+        AddNode(state.layout.nodes, EditorWorkspacePaneGroup{.tabs = {}, .activePane = {}});
+    const auto malformedSplit = AddNode(
+        state.layout.nodes, EditorWorkspaceBinarySplit{.axis = EditorWorkspaceSplitAxis::LeftRight,
+                                                       .first = emptiedFirst,
+                                                       .second = emptiedSecond,
+                                                       .ratio = 1.0F});
+    const auto roots = SceneWorkspaceProductRoots(state.anchors);
+    const std::array discardedTrees{malformedSplit};
+
+    EXPECT_TRUE(NormalizeEditorWorkspaceLayout(state.layout, roots, discardedTrees).IsErr());
+}
+
 TEST(EditorWorkspaceLayoutOps, NestedGroupMovePreservesSourceContainerMembership) {
     auto registry = MakePaneRegistry({
         {.key = "test.panel.a", .category = EditorPaneCategory::Panel},

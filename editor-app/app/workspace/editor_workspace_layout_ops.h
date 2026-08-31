@@ -19,8 +19,10 @@ class EditorWorkspaceNodeRemap final {
 
     std::vector<EditorWorkspaceNodeId> normalizedNodeIds_;
 
-    friend auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
-                                               std::span<const EditorWorkspaceNodeId> productRoots)
+    friend auto
+    NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
+                                   std::span<const EditorWorkspaceNodeId> productRoots,
+                                   std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTrees)
         -> Result<EditorWorkspaceNodeRemap>;
 };
 
@@ -55,10 +57,12 @@ struct EditorWorkspacePaneSplit {
 };
 
 // Product roots remain disjoint container boundaries while empty nodes are removed and unrelated
-// same-axis branches inside each container are canonicalized.
+// same-axis branches inside each container are canonicalized. A caller may explicitly identify an
+// emptied Pane tree that this transaction detached; every other orphan remains invalid.
 [[nodiscard]] auto
 NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
-                               std::span<const EditorWorkspaceNodeId> productRoots)
+                               std::span<const EditorWorkspaceNodeId> productRoots,
+                               std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTrees = {})
     -> Result<EditorWorkspaceNodeRemap>;
 
 [[nodiscard]] auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,

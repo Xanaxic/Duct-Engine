@@ -25,10 +25,6 @@ namespace duct::editor {
 namespace {
 
 constexpr float kBottomStripSpanHoldDurationSeconds = 0.25F;
-constexpr float kFloatingWindowMinimumWidth = 320.0F;
-constexpr float kFloatingWindowMaximumWidth = 900.0F;
-constexpr float kFloatingWindowMinimumHeight = 220.0F;
-constexpr float kFloatingWindowMaximumHeight = 700.0F;
 constexpr float kFloatingWindowPointerOffsetX = 80.0F;
 constexpr float kFloatingWindowPointerOffsetY = 16.0F;
 constexpr float kFloatingWindowPointerWidthRatio = 0.2F;
@@ -73,13 +69,13 @@ template <typename Value> [[nodiscard]] auto SessionError(std::string message) -
     return Result<EditorWorkspaceSizeContract>::Ok(found->contract);
 }
 
-[[nodiscard]] auto ResolveDetachedFloatingWindowRect(const EditorWorkspaceLogicalRect& source,
-                                                     EditorWorkspaceLogicalPoint pointer)
-    -> EditorWorkspaceLogicalRect {
+[[nodiscard]] auto ResolveDetachedFloatingWindowRect(
+    const EditorWorkspaceLogicalRect& source, EditorWorkspaceLogicalPoint pointer,
+    const EditorWorkspaceSizeContract& sizeContract) -> EditorWorkspaceLogicalRect {
     const float width =
-        std::clamp(source.width, kFloatingWindowMinimumWidth, kFloatingWindowMaximumWidth);
+        std::clamp(source.width, sizeContract.emergencyMinimum.width, sizeContract.ideal.width);
     const float height =
-        std::clamp(source.height, kFloatingWindowMinimumHeight, kFloatingWindowMaximumHeight);
+        std::clamp(source.height, sizeContract.emergencyMinimum.height, sizeContract.ideal.height);
     return {
         .x = pointer.x -
              (std::min)(kFloatingWindowPointerOffsetX, width * kFloatingWindowPointerWidthRatio),
@@ -442,9 +438,9 @@ struct DockTargetSelection {
     return Result<PreparedPaneDockSplit>::Ok(std::move(*prepared));
 }
 
-[[nodiscard]] auto FinalizeWorkspaceCommand(EditorWorkspaceAcceptedState& candidate,
-                                            const FrozenEditorPaneRegistry& paneRegistry)
-    -> Result<void>;
+[[nodiscard]] auto FinalizeWorkspaceCommand(
+    EditorWorkspaceAcceptedState& candidate, const FrozenEditorPaneRegistry& paneRegistry,
+    std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTrees = {}) -> Result<void>;
 
 [[nodiscard]] auto SolveCandidateGeometry(const EditorWorkspaceAcceptedState& candidate,
                                           const FrozenEditorPaneRegistry& paneRegistry,
@@ -909,11 +905,12 @@ void RemapOptionalRoot(std::optional<EditorWorkspaceNodeId>& root,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FinalizeWorkspaceCommand(EditorWorkspaceAcceptedState& candidate,
-                                            const FrozenEditorPaneRegistry& paneRegistry)
-    -> Result<void> {
+[[nodiscard]] auto FinalizeWorkspaceCommand(
+    EditorWorkspaceAcceptedState& candidate, const FrozenEditorPaneRegistry& paneRegistry,
+    std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTrees) -> Result<void> {
     const auto roots = SceneWorkspaceProductRoots(candidate.anchors);
-    DUCT_TRY_ASSIGN(auto remap, NormalizeEditorWorkspaceLayout(candidate.layout, roots));
+    DUCT_TRY_ASSIGN(auto remap, NormalizeEditorWorkspaceLayout(candidate.layout, roots,
+                                                               discardedEmptyPaneTrees));
     DUCT_TRY(RemapAcceptedReferences(candidate, remap));
     return ValidateEditorWorkspaceAcceptedState(candidate, paneRegistry);
 }
@@ -1357,12 +1354,13 @@ void RemoveHiddenPane(EditorWorkspaceAcceptedState& candidate, std::size_t hidde
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FinalizeShowCandidate(EditorWorkspaceAcceptedState candidate,
-                                         const FrozenEditorPaneRegistry& paneRegistry,
-                                         const EditorWorkspaceGeometry& geometry,
-                                         EditorWorkspaceSizeTier sizeTier)
+[[nodiscard]] auto
+FinalizeShowCandidate(EditorWorkspaceAcceptedState candidate,
+                      const FrozenEditorPaneRegistry& paneRegistry,
+                      const EditorWorkspaceGeometry& geometry, EditorWorkspaceSizeTier sizeTier,
+                      std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTrees = {})
     -> Result<EditorWorkspaceAcceptedState> {
-    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry));
+    DUCT_TRY(FinalizeWorkspaceCommand(candidate, paneRegistry, discardedEmptyPaneTrees));
     DUCT_TRY(ValidateCommandGeometry(candidate, paneRegistry, geometry, sizeTier));
     return Result<EditorWorkspaceAcceptedState>::Ok(std::move(candidate));
 }
@@ -1748,6 +1746,8 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
             if (recoveryGroupIndex.has_value()) {
                 EditorWorkspaceAcceptedState candidate = accepted_;
                 RemoveHiddenPane(candidate, *hiddenPaneIndex);
+                std::array<EditorWorkspaceNodeId, 1> discardedEmptyPaneTrees{};
+                std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTreeSpan;
                 auto& recoveryGroup = candidate.hidden.floatingGroups[*recoveryGroupIndex];
                 std::unordered_set<std::string> hiddenPaneKeys;
                 for (const auto& hiddenPane : candidate.hidden.panes) {
@@ -1790,15 +1790,10 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
                             "Workspace floating recovery visible root no longer exists");
                     }
                     const auto oldRoot = floatingRoot->root;
-                    const auto logicalRect = floatingRoot->logicalRect;
                     DUCT_TRY(ClearEditorWorkspacePaneTree(candidate.layout, oldRoot));
                     floatingRoot->root = *projectedRoot;
-                    DUCT_TRY_ASSIGN(auto windowId, AllocateFloatingWindowId());
-                    candidate.layout.floatingRoots.push_back({
-                        .windowId = windowId,
-                        .root = oldRoot,
-                        .logicalRect = logicalRect,
-                    });
+                    discardedEmptyPaneTrees.front() = oldRoot;
+                    discardedEmptyPaneTreeSpan = discardedEmptyPaneTrees;
                 }
 
                 if (hiddenPaneKeys.empty()) {
@@ -1809,8 +1804,9 @@ auto EditorWorkspaceSession::ShowPane(const EditorShowPaneIntent& intent,
                     recoveryGroup.placement =
                         EditorWorkspaceVisibleFloatingRecoveryPlacement{.root = *projectedRoot};
                 }
-                auto prepared = FinalizeShowCandidate(std::move(candidate), *paneRegistry_,
-                                                      geometry, intent.sizeTier);
+                auto prepared =
+                    FinalizeShowCandidate(std::move(candidate), *paneRegistry_, geometry,
+                                          intent.sizeTier, discardedEmptyPaneTreeSpan);
                 if (prepared.IsOk()) {
                     return AcceptCandidate(std::move(prepared).Unwrap());
                 }
@@ -2480,11 +2476,32 @@ auto EditorWorkspaceSession::DetachPaneTab(const PaneTabGesture& gesture,
     }
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry_->Find(gesture.feedback.pane));
     if (!HasCapability(descriptor.get().capabilities, EditorPaneCapabilities::Float)) {
+        CancelWorkspaceGesture();
         return Result<void>::Ok();
+    }
+
+    DUCT_TRY_ASSIGN(auto location,
+                    FindVisiblePaneLocation(accepted_.layout, gesture.feedback.pane));
+    if (location.floatingRootIndex.has_value() &&
+        accepted_.layout.floatingRoots[*location.floatingRootIndex].root ==
+            gesture.feedback.sourcePaneGroup) {
+        const auto* sourceNode = FindNode(accepted_.layout, gesture.feedback.sourcePaneGroup);
+        const auto* sourceGroup = sourceNode == nullptr
+                                      ? nullptr
+                                      : std::get_if<EditorWorkspacePaneGroup>(&sourceNode->content);
+        if (sourceGroup == nullptr) {
+            return SessionError<void>("Pane Tab detach source group no longer exists");
+        }
+        if (sourceGroup->tabs.size() == 1U) {
+            CancelWorkspaceGesture();
+            return Result<void>::Ok();
+        }
     }
 
     DUCT_TRY_ASSIGN(const auto sourceRect,
                     FindNodeGeometryRect(geometry, gesture.feedback.sourcePaneGroup));
+    DUCT_TRY_ASSIGN(const auto sourceContract,
+                    FindNodeContract(geometry, gesture.feedback.sourcePaneGroup));
     DUCT_TRY_ASSIGN(auto windowId, AllocateFloatingWindowId());
     EditorWorkspaceAcceptedState candidate = accepted_;
     DUCT_TRY_ASSIGN(auto floatingRoot,
@@ -2493,7 +2510,7 @@ auto EditorWorkspaceSession::DetachPaneTab(const PaneTabGesture& gesture,
     candidate.layout.floatingRoots.push_back({
         .windowId = windowId,
         .root = floatingRoot,
-        .logicalRect = ResolveDetachedFloatingWindowRect(sourceRect, pointer),
+        .logicalRect = ResolveDetachedFloatingWindowRect(sourceRect, pointer, sourceContract),
     });
     DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
     DUCT_TRY_ASSIGN([[maybe_unused]] auto solved,
@@ -2562,7 +2579,11 @@ auto EditorWorkspaceSession::ReleasePaneTab(const EditorReleasePaneTabIntent& in
         }
     }
     if (feedback.state == EditorWorkspaceGestureState::Dragging &&
-        intent.pointerHost.kind == EditorWorkspaceHostKind::Outside && geometry != nullptr) {
+        intent.pointerHost.kind == EditorWorkspaceHostKind::Outside) {
+        if (geometry == nullptr) {
+            CancelWorkspaceGesture();
+            return Result<void>::Ok();
+        }
         return DetachPaneTab(gesture, intent.pointer, *geometry);
     }
     const auto* reorder = gesture.preparedAction.has_value()
@@ -2859,6 +2880,7 @@ auto EditorWorkspaceSession::DetachPaneGroup(const PaneGroupDragGesture& gesture
     for (const auto& pane : panes) {
         DUCT_TRY_ASSIGN(auto descriptor, paneRegistry_->Find(pane));
         if (!HasCapability(descriptor.get().capabilities, EditorPaneCapabilities::Float)) {
+            CancelWorkspaceGesture();
             return Result<void>::Ok();
         }
     }
@@ -2874,6 +2896,8 @@ auto EditorWorkspaceSession::DetachPaneGroup(const PaneGroupDragGesture& gesture
     }
     DUCT_TRY_ASSIGN(const auto sourceRect,
                     FindNodeGeometryRect(geometry, gesture.feedback.sourcePaneGroup));
+    DUCT_TRY_ASSIGN(const auto sourceContract,
+                    FindNodeContract(geometry, gesture.feedback.sourcePaneGroup));
     DUCT_TRY_ASSIGN(auto windowId, AllocateFloatingWindowId());
     EditorWorkspaceAcceptedState candidate = accepted_;
     DUCT_TRY_ASSIGN(auto floatingRoot, ExtractEditorWorkspacePaneGroup(
@@ -2881,7 +2905,7 @@ auto EditorWorkspaceSession::DetachPaneGroup(const PaneGroupDragGesture& gesture
     candidate.layout.floatingRoots.push_back({
         .windowId = windowId,
         .root = floatingRoot,
-        .logicalRect = ResolveDetachedFloatingWindowRect(sourceRect, pointer),
+        .logicalRect = ResolveDetachedFloatingWindowRect(sourceRect, pointer, sourceContract),
     });
     DUCT_TRY(FinalizeWorkspaceCommand(candidate, *paneRegistry_));
     DUCT_TRY_ASSIGN([[maybe_unused]] auto solved,
@@ -2918,7 +2942,11 @@ auto EditorWorkspaceSession::ReleasePaneGroupDrag(const EditorReleasePaneGroupDr
             return AcceptCandidate(std::move(split->candidate));
         }
     }
-    if (intent.pointerHost.kind == EditorWorkspaceHostKind::Outside && geometry != nullptr) {
+    if (intent.pointerHost.kind == EditorWorkspaceHostKind::Outside) {
+        if (geometry == nullptr) {
+            CancelWorkspaceGesture();
+            return Result<void>::Ok();
+        }
         return DetachPaneGroup(gesture, intent.pointer, *geometry);
     }
     CancelWorkspaceGesture();

@@ -531,10 +531,17 @@ struct FloatingToolWindowFrame {
         .minimumSize = minimumHostSize,
     }));
     if (hostFrame.closeRequested) {
-        frame.workspaceIntents.intents.emplace_back(EditorCloseFloatingWindowIntent{
-            .window = acceptedRoot.windowId,
-            .baseRevision = frame.workspaceSession.Revision(),
-        });
+        const bool alreadyQueued = std::ranges::any_of(
+            frame.workspaceIntents.intents, [&](const EditorWorkspaceIntent& intent) {
+                const auto* close = std::get_if<EditorCloseFloatingWindowIntent>(&intent);
+                return close != nullptr && close->window == acceptedRoot.windowId;
+            });
+        if (!alreadyQueued) {
+            frame.workspaceIntents.intents.emplace_back(EditorCloseFloatingWindowIntent{
+                .window = acceptedRoot.windowId,
+                .baseRevision = frame.workspaceSession.Revision(),
+            });
+        }
     }
     if (hostFrame.visible) {
         DUCT_TRY(

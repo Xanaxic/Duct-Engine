@@ -372,7 +372,7 @@ Show、Reset、Close 与 Recovery 使用显式容器身份，不复用屏幕位�
 - Preview、coverage selected state 与 Commit 一致；
 - Primary→floating、floating→Primary、floating→floating 的 Tab/Group transfer；
 - 浮窗 X、源 root 归一化、placement 更新与 runtime id 重建；
-- compact Chrome、minimum/work-area 约束、首帧呈现后显示和安全 retirement；
+- compact Chrome、初始 SizeContract、minimum/work-area 约束、首帧呈现后显示和安全 retirement；
 - schema v4 exact round-trip、损坏输入与原子保存。
 
 正式 Editor 还必须在 100%、125%、150% UI Scale 下完成产品合同的 Primary Dock 与 Floating Tool

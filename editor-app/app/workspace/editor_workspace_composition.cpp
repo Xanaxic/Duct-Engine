@@ -60,8 +60,7 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
 }
 
 [[nodiscard]] auto IsFiniteNonEmptyRect(const EditorWorkspaceLogicalRect& rect) noexcept -> bool {
-    return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
-           std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
+    return dgui::IsFiniteNonEmptyRect(ToDguiRect(rect));
 }
 
 [[nodiscard]] constexpr auto HasCapability(EditorPaneCapabilities capabilities,

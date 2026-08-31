@@ -102,9 +102,9 @@ auto DuctToolWindowChrome(const dgui::DguiContext& context, dgui::DguiCanvas& ca
     const auto& geometry = layout;
     DUCT_TRY(dgui::DrawThemeSurface(context, desc.rect, roles.background, roles.divider, 0.0F));
     if (geometry.titleRect.has_value()) {
+        const std::string title(desc.title);
         DUCT_TRY(dgui::DrawThemeTextClipped(context, OffsetRect(*geometry.titleRect, origin),
-                                            roles.title, std::string(desc.title).c_str(),
-                                            dgui::DguiTextAlign::Left));
+                                            roles.title, title.c_str(), dgui::DguiTextAlign::Left));
     }
     DUCT_TRY_ASSIGN(auto scope, dgui::DguiIdScope::Begin(context, desc.id));
     DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());

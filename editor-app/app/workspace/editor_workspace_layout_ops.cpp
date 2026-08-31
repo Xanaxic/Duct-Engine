@@ -348,7 +348,8 @@ auto EditorWorkspaceSubtreeContainsNode(const EditorWorkspaceLayout& layout,
 }
 
 auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
-                                    std::span<const EditorWorkspaceNodeId> productRoots)
+                                    std::span<const EditorWorkspaceNodeId> productRoots,
+                                    std::span<const EditorWorkspaceNodeId> discardedEmptyPaneTrees)
     -> Result<EditorWorkspaceNodeRemap> {
     const auto sourceNodes = layout.nodes.Nodes();
     std::vector<WorkspaceNodeVisitState> visitStates(sourceNodes.size(),
@@ -387,6 +388,19 @@ auto NormalizeEditorWorkspaceLayout(EditorWorkspaceLayout& layout,
         if (floatingNormalization.Unwrap().viewportCount != 0U) {
             return InvalidLayoutOperation<EditorWorkspaceNodeRemap>(
                 "Workspace normalization cannot retain a viewport in a floating tree");
+        }
+    }
+    for (const auto discardedRoot : discardedEmptyPaneTrees) {
+        auto discardedNormalization = ResolveWorkspaceTreeNormalization(
+            discardedRoot, sourceNodes, visitStates, normalizationByNode, paneKeys);
+        if (discardedNormalization.IsErr()) {
+            return Result<EditorWorkspaceNodeRemap>::Err(
+                std::move(discardedNormalization).TakeError());
+        }
+        if (discardedNormalization.Unwrap().retainedNode.has_value() ||
+            discardedNormalization.Unwrap().viewportCount != 0U) {
+            return InvalidLayoutOperation<EditorWorkspaceNodeRemap>(
+                "Workspace normalization can only discard an explicitly emptied Pane tree");
         }
     }
     if (std::ranges::find(visitStates, WorkspaceNodeVisitState::Unvisited) != visitStates.end()) {

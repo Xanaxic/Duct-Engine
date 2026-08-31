@@ -131,6 +131,10 @@ Chrome 的 title rect 是唯一 caption hit region。按钮 rect 必须从 capti
 每帧将该约束提交给 managed Window；Platform 对未变化值幂等，因此稳定帧不会重复触发原生 frame
 recalculation 或 placement normalization：
 
+首次 detach 的 content extent 按轴将来源 Pane/Group 尺寸限制在当前 tree SizeContract 的
+`emergencyMinimum…ideal` 区间。来源尺寸在合理范围内时保持不变；全宽 Bottom Strip 或全高 Side
+不会把其宿主跨度原样带入新浮窗，也不另设与 Pane 合同脱节的固定最大尺寸。
+
 ```text
 minimum content = floating root emergency minimum
 minimum host height = minimum content height + 28
@@ -205,7 +209,7 @@ X 只执行完整 floating root 的关闭/隐藏。Pane 内部没有第二个系
 - close 隐藏完整浮窗内容；
 - tree + placement round-trip，runtime id 不持久化；
 - Chrome 28/36、窄窗口合法降级、maximize/restore/close；
-- minimum/work-area 约束与命中区域；
+- 初始 SizeContract、minimum/work-area 约束与命中区域；
 - Windows owner relation、无 `WS_EX_APPWINDOW`、连续 create/destroy 不泄漏隐藏 owner；
 - supplemental first-present reveal、fault 与 retirement。
 
