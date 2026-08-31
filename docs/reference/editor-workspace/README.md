@@ -21,10 +21,8 @@
   [`editor-workspace-runtime.md`](../../architecture/04-editor/editor-workspace-runtime.md)
 - 原生窗口宿主：
   [`editor-window-hosts.md`](../../architecture/04-editor/editor-window-hosts.md)
-- 产品交互：
-  [`editor-workspace-product-logic-plan.md`](../../plans/editor-workspace-product-logic-plan.md)
-- 实施与验收：
-  [`editor-workspace-implementation-plan.md`](../../plans/editor-workspace-implementation-plan.md)
+- 平台人工验收：
+  [`editor-startup-multi-window-manual-test-runbook.md`](../../engineering/editor-startup-multi-window-manual-test-runbook.md)
 - 控件视觉：
   [`control-catalog.md`](../editor-ui/control-catalog.md)
 - 当前代码事实：

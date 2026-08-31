@@ -153,17 +153,15 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   新扫描取消旧 worker 并仅保留最新请求，旧结果不得回写。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
-- 正式 `EditorRenderPath` 当前通过 product-owned descriptor 显式选择
-  `MultiViewportPolicy::Disabled`。supplemental owner、target acquisition、multi-viewport UI pass、
-  target-local fault 与 safe-point retirement 能力保留，但在完整的 Workspace/Tool window transaction、
-  persistence、DPI 和恢复合同接入前不得由默认 Editor 强制启用。Project Manager 和开发 fixture 同样
-  `Disabled`；
-  backend 不提供 BestEffort 或 silent fallback。当前批不修改 Preview panel/layout/theme，也尚未声明自定义
-  Workspace/Tool Host chrome 与持久化已实现。
-- `EditorRenderPath` 仍要求每帧已 acquire 的 primary target，不支持 aux-only active batch。底层 backend
-  的 Required 模式能力与 supplemental bridge 只证明 substrate 可用；正式 Editor 当前没有启用 Required。
-  不得把 lab detach/redock 或该桥接写成正式 Editor
-  Workspace/Tool Host、custom chrome 或持久化能力。
+- 正式 Editor 通过 `BuildFormalEditorProductUiHostDesc()` 强制选择
+  `MultiViewportPolicy::Required`；缺少 CrossWindowDrag、supplemental surface/target 或 backend capability
+  时初始化显式失败，不提供 BestEffort 或 silent fallback。Project Manager 继续显式使用 `Disabled`。
+- `EditorRenderPath` 实现正式 supplemental presentation owner；`EditorProductSurface` 将
+  `EditorWorkspaceSession::floatingRoots` materialize 为 managed Floating Tool Window，并接通 Pane
+  detach/redock、custom Chrome、placement persistence、target-local fault 与 safe-point retirement。
+  Primary 暂时 inactive/minimized 时，Application 仍可提交可见 auxiliary target；auxiliary Presented
+  不推进 Primary startup readiness。完整 Windows 双 backend、多显示器与 mixed-DPI 人工矩阵仍是验收
+  边界，不能把当前 v0 写成全平台 certified。
 - `EditorInteractiveResizeController` 是 Product UI Host 的 resize state/presentation owner，状态机固定为
   `Idle -> InteractiveResize -> AwaitingFinalPresent -> Idle`。它从 platform capability 读取 presentation
   owner：Win32 custom chrome 由 Platform native overlay 呈现，Linux SDL custom chrome 才在

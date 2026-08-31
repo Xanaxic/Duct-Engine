@@ -1,5 +1,10 @@
 # Editor Workspace 产品逻辑合同
 
+> **已归档（2026-08-31）**：本文件记录已完成的 Workspace Dock v0 产品逻辑批次，不再是活跃
+> 实施入口。当前运行时合同以
+> [`editor-workspace-runtime.md`](../../architecture/04-editor/editor-workspace-runtime.md) 与
+> [`editor-window-hosts.md`](../../architecture/04-editor/editor-window-hosts.md) 为准。
+
 ## 1. 用户心智只有两层
 
 Editor Workspace 只允许用户理解两种 Dock 结果：

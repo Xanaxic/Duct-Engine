@@ -10,8 +10,10 @@ reported separately
   一致性和 owner-local 故障恢复。
 
 自动 unit/integration/checker/soak 由实现者在提交前统一执行。人工验收不替代自动验证，也不要求修改
-仓库源码。当前 Editor 产品明确保持 `MultiViewportPolicy::Disabled`；M1 的可见验收入口只能是
-engine-only `multi_window_lab`，不得把 lab 通过写成“Editor 已启用多窗口”。
+仓库源码。正式 Editor 当前通过 `EditorProductUiHost` 强制使用 `MultiViewportPolicy::Required`，并已接通
+managed Floating Tool Window、Pane detach/redock、custom Chrome、placement 与 supplemental
+presentation 生命周期。Project Manager 仍保持 `Disabled`；engine-only `multi_window_lab` 继续作为底层
+双 backend gate，但不能替代正式 Editor 的产品人工验收。
 
 当前 `download1.jpg` 衍生背景是本批获准使用的临时图。人工 gate 检查布局、清晰度、动态文案和窗口
 交接，不把它冒充最终 clean master；以后替换用户提供的 3200 x 1800 图时，资产文件名和代码布局不变。
@@ -25,16 +27,16 @@ engine-only `multi_window_lab`，不得把 lab 通过写成“Editor 已启用�
 | H0 历史 probe | `docs/reference/*-probe-baseline.md` | 旧锚点的可行性与 admission baseline | 当前 head、正式产品路径或当前机器验收 |
 | H1 自动 contract | unit/integration/GPU/checker/soak | Platform、RHI、Application、backend contract 与回归 | 人眼视觉、真实鼠标 detach/redock 或正式 Editor 已启用多窗口 |
 | H2 engine-only lab | `multi_window_lab` scripted/manual | foundation 的真实 native auxiliary Window、双 backend detach/redock、故障隔离与生命周期 | Editor panel/layout 产品接线、Editor aux-only frame graph 或产品 UX |
-| H3 Editor product | Project Manager/CLI 启动的 `duct_editor.exe` | S1 Splash → Workspace 正式产品交接 | Editor multi-viewport；当前产品仍明确 Disabled |
+| H3 Editor product | Project Manager/CLI 启动的 `duct_editor.exe` | S1 Splash → Workspace，以及正式 Editor Floating Tool Window 产品接线 | 完整双 backend、多显示器、mixed-DPI 与全平台认证 |
 
-当前审查基线为 `codex/worktree@0670cab2`。该提交只修改 remediation 文档；它之前最新的行为提交为
-`c98adb76`。本次工作区中的 architecture/runbook/remediation 修改仍是纯文档变化，不生成新的可执行
-证据。下文每条历史结果保留原日期、原 commit 或 working-tree 边界；未在当前 head 重跑的结果不得改写为
-“当前 head 新鲜通过”。
+§0.1--§12 保留的是 `codex/worktree@0670cab2` 时代的 foundation/lab 历史证据，不代表当前产品 head。
+当前正式 Editor 产品基线为 `codex/editor-ui-preview@9a0d3b00`：代码已强制 Required 并接通 Workspace
+Floating Tool Window；默认 Windows 非 benchmark CTest 退出 0，Dock 定向测试 94/94 通过，并完成一次
+当前机器的真实交互验收。历史结果仍保留原日期、原 commit 或 working-tree 边界；未在当前 head 重跑的
+硬件组合不得改写为“当前 head 新鲜通过”。
 
-当前 PR 的 multi-window 声明只到 H1/H2：startup presentation、engine/application multi-window
-foundation 与 engine-only lab。正式 Editor 的 multi-viewport、detached tool window、aux-only active
-batch、panel/layout 和产品错误 UX 属后续独立 Editor UI/布局任务。
+当前可声明 H3 v0 产品接线与单机交互通过；尚不能声明 Windows Vulkan/D3D12 全组合、多显示器、
+100/125/150/200% mixed-DPI、X11/Wayland 或 installed distribution 已完成认证。
 
 ### 0.1 历史提交前自动验证记录（2026-07-22）
 
@@ -667,7 +669,7 @@ M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
 
 当前默认 Windows 非 benchmark CTest 全绿；条件性 Skipped 保持原有平台能力语义，不计为失败。
 
-## 13. 当前 head 证据索引（2026-07-24）
+## 13. 当前产品基线证据索引（2026-08-31）
 
 | 证据层级 | 当前可引用结果 | 精确边界 |
 |---|---|---|
@@ -675,9 +677,8 @@ M1-08 等待真实 100%/200% DPI 双显示器环境，不得把 scripted soak、
 | H1 自动 contract | §12 记录的 Windows build、CTest 及定向 GPU/Shader 结果 | 使用各条记录中的日期、日志与修复 commit；本次纯文档修改未重跑 |
 | H2 engine-only lab | §7--§10 记录的双 backend scripted/manual、fault injection、detach/redock 与 resize 结果 | 只验收 foundation/lab；M1-08 的 200% DPI 双显示器仍为 `Not run` |
 | H3 Editor product / S1 | §11 的 Vulkan/D3D12 × Project Manager/CLI 四入口通过；S1-11 startup cancellation 通过 | 只证明 Splash → Workspace；S1-03、S1-12 与完整 S1-09 仍未全项签收 |
-| H3 Editor product / multi-window | `Not enabled` / `Not accepted` | `MultiViewportPolicy::Disabled`；`EditorRenderPath` 不支持 aux-only active batch |
+| H3 Editor product / multi-window | v0 wired；当前机器交互通过 | `EditorProductUiHost` 强制 Required；Workspace Floating Tool Window 已接通；完整硬件矩阵仍未认证 |
 
-因此，本批可以声明“startup product handoff 已有正式 Editor 证据，multi-window foundation/lab 已有
-H1/H2 证据”；不能声明“Editor 已启用多窗口”“detached Editor tool window 已产品化”或“当前 head
-完成了全硬件矩阵认证”。后续 Editor UI/布局重做必须重新建立 H3 multi-window 产品验收，不能继承
-H2 lab 通过作为产品签收。
+因此，当前可以声明“startup product handoff 与 Floating Tool Window v0 已进入正式 Editor 产品路径，
+且当前机器交互通过”；不能声明“所有 backend / DPI / 显示器组合已认证”。后续平台认证仍必须按本手册
+逐项建立 H3 证据，不能用 H2 lab 或单机通过代替完整矩阵。

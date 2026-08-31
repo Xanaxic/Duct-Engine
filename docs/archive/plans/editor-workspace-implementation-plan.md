@@ -1,14 +1,18 @@
 # Editor Workspace 实施与验收计划
 
+> **已归档（2026-08-31）**：本计划对应的 Dock 与 Floating Tool Window v0 已进入正式 Editor
+> 产品路径。当前合同和仍需执行的平台人工矩阵由架构文档与人工验收手册继续持有，本文件不再作为
+> 活跃实施入口。
+
 > 产品合同：
 > [`editor-workspace-product-logic-plan.md`](editor-workspace-product-logic-plan.md)
 >
 > 架构合同：
-> [`editor-workspace-runtime.md`](../architecture/04-editor/editor-workspace-runtime.md)
+> [`editor-workspace-runtime.md`](../../architecture/04-editor/editor-workspace-runtime.md)
 >
 > 视觉合同：
-> [`control-catalog.md`](../reference/editor-ui/control-catalog.md) 与
-> [`duct-editor-dock-architecture.svg`](../reference/editor-workspace/duct-editor-dock-architecture.svg)
+> [`control-catalog.md`](../../reference/editor-ui/control-catalog.md) 与
+> [`duct-editor-dock-architecture.svg`](../../reference/editor-workspace/duct-editor-dock-architecture.svg)
 
 ## 1. 本批目标
 
