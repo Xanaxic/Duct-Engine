@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 原全景快照生成日期：2026-07-26；全局总量与 CV-6 涉及模块已于 2026-08-18 重枚举（engine 总计 154,463 LOC / 887 个 `.h/.cpp` 文件）；其他模块行仍沿用原快照。CV-6 spec 指针同步：2026-08-18。
+> 原全景快照生成日期：2026-07-26；全局总量与 CV-6 涉及模块已于 2026-08-18 重枚举（engine 总计 154,463 LOC / 887 个 `.h/.cpp` 文件）；其他模块行仍沿用原快照。CV-6 spec 指针同步：2026-08-18。第三部分 planned 面于 2026-08-31 按 Editor 产品路径重核（Asset Browser 已有真实 pane，但仍非资产库）。
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -247,7 +247,7 @@ L0 平台
 | 层 | planned / 未实现 feature |
 |----|--------------------------|
 | L12 | localization、debugging、真实网络 session/server/socket |
-| L11 | sequencer、资产浏览器、完整 editor world、多场景 tab、Play Mode |
+| L11 | sequencer、AssetDatabase 支撑的真实资产库（当前 Asset Browser pane 只是 `EditorProjectContentCatalog` 的 content root 文件系统扫描投影，无导入/缩略图/依赖/重命名服务）、Material Graph / Animation / Profiler / Console 的真实 owner、完整 editor world、多场景 tab、Play Mode、viewport mouse picking、keymap.json IO |
 | L10 | blueprint、material-editor |
 | L9 | runtime-ui |
 | L8 | scripting |
