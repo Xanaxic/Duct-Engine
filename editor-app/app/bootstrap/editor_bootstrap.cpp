@@ -1,4 +1,5 @@
 #include "editor_bootstrap.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
 
 #include "editor-app/app/startup/editor_startup_session.h"
 #include "editor-app/app/startup/editor_startup_visual_spec.h"
@@ -7,6 +8,7 @@
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 
@@ -182,6 +184,55 @@ void LogStartupPresentationDiagnostics(EditorStartupSession& session) {
 } // namespace
 
 auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBootstrapPlan> {
+    if (desc.consoleVisualReview && desc.pmVisualPreview) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "--editor-console-visual-review cannot be combined with --pm-visual-preview",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.consoleVisualReview && !HasProjectPath(desc)) {
+        return Result<EditorBootstrapPlan>::Err(ErrorCode::InvalidData,
+                                                "--editor-console-visual-review requires --project",
+                                                duct::ErrorSubsystem::Editor);
+    }
+    if (desc.consoleVisualReview && desc.buildKind == EditorBuildKind::Release) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData, "Console visual review is unavailable in release editor builds",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.sceneVisualReview && desc.pmVisualPreview) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "--editor-scene-visual-review cannot be combined with --pm-visual-preview",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.sceneVisualReview && !HasProjectPath(desc)) {
+        return Result<EditorBootstrapPlan>::Err(ErrorCode::InvalidData,
+                                                "--editor-scene-visual-review requires --project",
+                                                duct::ErrorSubsystem::Editor);
+    }
+    if (desc.sceneVisualReview && desc.buildKind == EditorBuildKind::Release) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData, "Scene visual review is unavailable in release editor builds",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.assetBrowserVisualReview && desc.pmVisualPreview) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "--editor-asset-browser-visual-review cannot be combined with --pm-visual-preview",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.assetBrowserVisualReview && !HasProjectPath(desc)) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData, "--editor-asset-browser-visual-review requires --project",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (desc.assetBrowserVisualReview && desc.buildKind == EditorBuildKind::Release) {
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "Asset Browser visual review is unavailable in release editor builds",
+            duct::ErrorSubsystem::Editor);
+    }
     if (desc.pmVisualPreviewCaptureSync && !desc.pmVisualPreview) {
         return Result<EditorBootstrapPlan>::Err(
             ErrorCode::InvalidData, "--pm-visual-preview-capture-sync requires --pm-visual-preview",
@@ -443,6 +494,9 @@ auto RunEditorBootstrapCoordinator(const EditorBootstrapDesc& desc,
                 .expectedProjectId = workspace.projectId,
                 .engineResourceRoot = desc.engineResourceRoot,
                 .startupTransaction = startupTransaction,
+                .consoleVisualReview = desc.consoleVisualReview,
+                .sceneVisualReview = desc.sceneVisualReview,
+                .assetBrowserVisualReview = desc.assetBrowserVisualReview,
             });
             LogStartupPresentationDiagnostics(startupSession);
             if (runResult.IsErr()) {
@@ -511,14 +565,35 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     resolvedDesc.engineResourceRoot = std::move(resourceRoot).Unwrap();
     const std::filesystem::path startupResourceRoot = *resolvedDesc.engineResourceRoot;
 
-    return detail::RunEditorBootstrapCoordinator(
+    EditorSettingsSession settingsSession;
+    DUCT_TRY_ASSIGN(auto settingsReport, settingsSession.Load());
+    switch (settingsReport.status) {
+    case EditorSettingsLoadStatus::Loaded:
+        break;
+    case EditorSettingsLoadStatus::DefaultsNoPath:
+        DUCT_LOG_INFO(kLogCategory, "No editor settings path: %s", settingsReport.message.c_str());
+        break;
+    case EditorSettingsLoadStatus::DefaultsLoadFailed:
+        DUCT_LOG_WARN(kLogCategory, "Editor settings load failed; using defaults: %s",
+                      settingsReport.message.c_str());
+        break;
+    }
+
+    auto run = detail::RunEditorBootstrapCoordinator(
         resolvedDesc,
         detail::EditorBootstrapOperations{
             .runProjectManager =
-                [](const EditorProjectManagerLaunchDesc& launchDesc) {
-                    return RunProjectManager(launchDesc);
+                [&settingsSession](const EditorProjectManagerLaunchDesc& launchDesc) {
+                    auto resolved = launchDesc;
+                    resolved.settings = &settingsSession;
+                    return RunProjectManager(resolved);
                 },
-            .runEditor = [](const EditorLaunchDesc& launchDesc) { return RunEditor(launchDesc); },
+            .runEditor =
+                [&settingsSession](const EditorLaunchDesc& launchDesc) {
+                    auto resolved = launchDesc;
+                    resolved.settings = &settingsSession;
+                    return RunEditor(resolved);
+                },
             .createStartupSession =
                 [startupResourceRoot](std::vector<app::StartupGateSpec> productPlan,
                                       EditorStartupLaunchSource launchSource) {
@@ -530,6 +605,19 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
                         std::move(productPlan), std::move(visualSpec).Unwrap(), launchSource);
                 },
         });
+    auto persisted = settingsSession.Persist();
+    if (run.IsErr()) {
+        auto failure = std::move(run).TakeError();
+        if (persisted.IsErr()) {
+            failure = std::move(failure).WithRelated(
+                std::move(persisted).TakeError().WithContext("Editor settings persistence"));
+        }
+        return Result<void>::Err(std::move(failure));
+    }
+    if (persisted.IsErr()) {
+        return Result<void>::Err(std::move(persisted).TakeError());
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor

@@ -380,6 +380,8 @@ TEST(EventRouting, HandleEventErrorTreatedAsPassThrough) {
     EXPECT_TRUE(decision.applyToInput)
         << "When HandleEvent errors, event must still be routed to Input (no silent drop)";
     EXPECT_TRUE(decision.handleEventErrored) << "handleEventErrored must be set";
+    EXPECT_NE(decision.handleEventError.find("simulated HandleEvent failure"), std::string::npos)
+        << "HandleEvent diagnostics must survive fail-open routing";
     EXPECT_FALSE(decision.consumed) << "error must not set consumed";
 
     if (decision.applyToInput) {

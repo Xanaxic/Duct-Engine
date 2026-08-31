@@ -1,9 +1,11 @@
 #pragma once
 
+#include "engine/platform/display.h"
 #include "imgui_viewport_backend.h"
 #include "imgui_viewport_callbacks_internal.h"
 
 #include <memory>
+#include <optional>
 
 namespace duct::imgui_backend {
 
@@ -29,9 +31,25 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     void Shutdown() noexcept;
 
     [[nodiscard]] bool IsRequired() const noexcept;
+    [[nodiscard]] auto QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
+        -> Result<ImGuiPlatformViewportInfo>;
+    [[nodiscard]] auto ConfigureToolWindow(ImGuiPlatformViewportId viewport,
+                                           const platform::WindowSizeConstraints& sizeConstraints)
+        -> Result<platform::WindowChromeCapabilities>;
+    [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                     platform::WindowHitTestProvider provider)
+        -> Result<void>;
+    [[nodiscard]] auto MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+        -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
                                           platform::Window& primaryWindow) -> Result<void>;
+    [[nodiscard]] auto ApplySampledPointerState(ImGuiPlatformInput& input,
+                                                platform::Window& primaryWindow,
+                                                platform::DesktopLogicalPosition position,
+                                                std::optional<platform::WindowId> hoveredWindow)
+        -> Result<void>;
     [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
     [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
 

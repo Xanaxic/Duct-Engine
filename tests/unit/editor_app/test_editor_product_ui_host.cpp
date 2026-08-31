@@ -1,4 +1,6 @@
+#include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
+#include "editor-app/app/render/editor_product_ui_backend.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "editor-app/app/render/editor_render_path.h"
 #include "editor-app/app/workbench/editor_workbench.h"
@@ -8,6 +10,7 @@
 #include "engine/application/startup_transaction.h"
 #include "engine/core/error/error_code.h"
 #include "engine/ecs/world.h"
+#include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/scene/scene_world.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
@@ -23,6 +26,36 @@ template <typename T>
 concept HasPublicFontResolver = requires(T& host) { host.FontResolver(); };
 
 static_assert(!HasPublicFontResolver<duct::editor::EditorProductUiHost>);
+
+TEST(EditorProductUiScaleRebuildPolicy, IgnoresUnsignaledPlatformDensityChanges) {
+    auto rebuild =
+        duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.0F, std::nullopt);
+
+    ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
+    EXPECT_FALSE(rebuild.Unwrap());
+}
+
+TEST(EditorProductUiScaleRebuildPolicy, IgnoresSameDisplayScaleNotification) {
+    auto rebuild = duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.0F, 1.5F);
+
+    ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
+    EXPECT_FALSE(rebuild.Unwrap());
+}
+
+TEST(EditorProductUiScaleRebuildPolicy, RebuildsForChangedDisplayScaleNotification) {
+    auto rebuild = duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.0F, 1.0F);
+
+    ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
+    EXPECT_TRUE(rebuild.Unwrap());
+}
+
+TEST(EditorProductUiScaleRebuildPolicy, RebuildsForUserScaleChangeWithoutDisplayNotification) {
+    auto rebuild =
+        duct::editor::detail::ShouldRequestEditorUiScaleRebuild(1.5F, 1.0F, 1.25F, std::nullopt);
+
+    ASSERT_TRUE(rebuild.IsOk()) << rebuild.GetError().Message();
+    EXPECT_TRUE(rebuild.Unwrap());
+}
 
 TEST(EditorRenderPathShutdownPolicy, StartupFailureDiscardsTransientUserState) {
     auto policy = duct::editor::ResolveEditorWorkbenchShutdownPolicy(
@@ -72,6 +105,57 @@ TEST(EditorProductUiHost, InvalidDescriptorRemainsInvalidData) {
     ASSERT_TRUE(initialized.IsErr());
     EXPECT_EQ(initialized.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::Cold);
+}
+
+TEST(EditorProductUiHost, FormalEditorDescriptorRequiresManagedToolWindows) {
+    const auto defaultDesc = duct::editor::EditorProductUiHostDesc{};
+    EXPECT_EQ(defaultDesc.backendOptions.multiViewportPolicy,
+              duct::imgui_backend::MultiViewportPolicy::Disabled);
+
+    const auto editorDesc = duct::editor::BuildFormalEditorProductUiHostDesc("shaders", 2);
+    EXPECT_EQ(editorDesc.backendOptions.multiViewportPolicy,
+              duct::imgui_backend::MultiViewportPolicy::Required);
+    EXPECT_EQ(editorDesc.backendOptions.supplementalPresentMode, duct::rhi::PresentMode::Fifo);
+    EXPECT_GT(editorDesc.backendOptions.multiViewportBudget.maxManagedAuxiliaryWindows, 0U);
+    EXPECT_GT(editorDesc.backendOptions.multiViewportBudget.maxQueuedFaults, 0U);
+}
+
+TEST(EditorProductUiBackend, RequiredModeSuppliesCompleteSupplementalPresentationContract) {
+    duct::platform::Platform platform;
+    duct::platform::Window window;
+    duct::tests::rendering::MockDevice device;
+    device.SetBackend(duct::rhi::Backend::D3D12);
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    duct::app::EngineContext engine{
+        .platform = &platform,
+        .window = &window,
+        .rhiDevice = &device,
+        .primaryPresentationTarget = device.PrimaryPresentationTarget(),
+    };
+    duct::imgui_backend::ImGuiBackendDesc backendDesc;
+    const duct::editor::EditorProductUiBackendOptions options{
+        .multiViewportPolicy = duct::imgui_backend::MultiViewportPolicy::Required,
+        .supplementalPresentMode = duct::rhi::PresentMode::Fifo,
+        .multiViewportBudget =
+            {
+                .maxManagedAuxiliaryWindows = 7,
+                .maxQueuedFaults = 11,
+            },
+    };
+
+    auto configured =
+        duct::editor::ConfigureEditorProductMultiViewportBackend(backendDesc, engine, options);
+
+    ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
+    EXPECT_EQ(backendDesc.multiViewportPolicy, duct::imgui_backend::MultiViewportPolicy::Required);
+    EXPECT_EQ(backendDesc.platform, &platform);
+    EXPECT_EQ(backendDesc.primaryWindow, &window);
+    EXPECT_EQ(backendDesc.primaryPresentationTarget, device.PrimaryPresentationTarget());
+    EXPECT_EQ(backendDesc.supplementalWindowSurfaceIntent,
+              duct::platform::WindowSurfaceIntent::NativeHandleOnly);
+    EXPECT_EQ(backendDesc.supplementalPresentMode, duct::rhi::PresentMode::Fifo);
+    EXPECT_EQ(backendDesc.multiViewportBudget.maxManagedAuxiliaryWindows, 7U);
+    EXPECT_EQ(backendDesc.multiViewportBudget.maxQueuedFaults, 11U);
 }
 
 TEST(EditorProductUiHost, InitializationFailureRollsBackToRetryableColdState) {
@@ -145,8 +229,9 @@ TEST(EditorWorkbenchInitialization, DoesNotRequireFrameScopedTheme) {
         .sceneWorld = &sceneWorld,
     };
     duct::editor::EditorWorkbench workbench;
+    duct::editor::EditorSettingsSession settings;
 
-    auto initialized = workbench.Initialize(engine, {});
+    auto initialized = workbench.Initialize(engine, {.settings = &settings});
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     workbench.Shutdown(engine, duct::editor::EditorWorkbenchShutdownPolicy::PersistUserState);
@@ -192,8 +277,9 @@ TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGate
         .sceneWorld = &sceneWorld,
     };
     duct::editor::EditorWorkbench workbench;
+    duct::editor::EditorSettingsSession settings;
 
-    auto initialized = workbench.Initialize(engine, {}, &editorWriter);
+    auto initialized = workbench.Initialize(engine, {.settings = &settings}, &editorWriter);
 
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     EXPECT_TRUE(

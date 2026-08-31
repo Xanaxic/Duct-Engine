@@ -10,7 +10,15 @@ TARGET_DECL_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 SCOPE_WORDS = {"PUBLIC", "PRIVATE", "INTERFACE", "debug", "optimized", "general"}
-EXCLUDED_DIR_NAMES = {".git", "build", "out", "install", "vcpkg_installed"}
+EXCLUDED_DIR_NAMES = {
+    ".git",
+    ".pytest-managed",
+    ".pytest_cache",
+    "build",
+    "out",
+    "install",
+    "vcpkg_installed",
+}
 ARCHMAP_FIXTURE_MARKER = ("tools", "archmap", "tests", "fixtures")
 
 

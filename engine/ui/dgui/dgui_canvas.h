@@ -1,19 +1,30 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_id.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
+#include <span>
+#include <string>
 #include <string_view>
 
 namespace duct::dgui {
 
 class DguiFrame;
 
-using DguiColor = std::uint32_t;
+enum class DguiCanvasLayer : std::uint8_t {
+    Window = 0,
+    Foreground,
+};
+
+enum class DguiRectRoundedCorners : std::uint8_t {
+    All = 0,
+    Top,
+};
 
 struct DguiUvRect {
     float u0 = 0.0F;
@@ -49,6 +60,16 @@ struct DguiCanvasClipScopeDesc {
     DguiVec2 min{};
     DguiVec2 max{};
     bool intersect = true;
+};
+
+enum class DguiTextElideMode : std::uint8_t {
+    End,
+    Middle,
+};
+
+struct DguiTextElideResult {
+    std::string text;
+    bool elided = false;
 };
 
 class DguiCanvasClipScope final {
@@ -91,14 +112,24 @@ class DguiCanvas final {
     DguiCanvas(DguiCanvas&&) noexcept = default;
     auto operator=(DguiCanvas&&) noexcept -> DguiCanvas& = default;
 
-    [[nodiscard]] static auto Create(DguiFrame& frame) -> Result<DguiCanvas>;
+    [[nodiscard]] static auto Create(DguiFrame& frame,
+                                     DguiCanvasLayer layer = DguiCanvasLayer::Window)
+        -> Result<DguiCanvas>;
 
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;
     }
+    [[nodiscard]] auto Layer() const noexcept -> DguiCanvasLayer { return layer_; }
 
     [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) const
         -> Result<DguiVec2>;
+    // Compatibility assertion for bespoke surfaces that still carry an authored expected size.
+    // The expected size must match font.sizePx; DGUI never rescales a baked font binding.
+    [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
+                                   std::string_view text) const -> Result<DguiVec2>;
+    [[nodiscard]] auto ElideText(const ui_theme::UiFontBinding& font, std::string_view text,
+                                 float maximumWidth, DguiTextElideMode mode) const
+        -> Result<DguiTextElideResult>;
     [[nodiscard]] auto FramebufferScale() const noexcept -> float;
     [[nodiscard]] auto CursorScreenPosition() const noexcept -> DguiVec2;
     [[nodiscard]] auto ContentRegionAvailable() const noexcept -> DguiVec2;
@@ -112,21 +143,40 @@ class DguiCanvas final {
     [[nodiscard]] auto BeginClipScope(const DguiCanvasClipScopeDesc& desc)
         -> Result<DguiCanvasClipScope>;
 
-    [[nodiscard]] auto AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color,
-                                     float rounding = 0.0F) -> Result<void>;
+    [[nodiscard]] auto
+    AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
+                  DguiRectRoundedCorners roundedCorners = DguiRectRoundedCorners::All)
+        -> Result<void>;
+    [[nodiscard]] auto AddRectFilledMultiColor(DguiVec2 min, DguiVec2 max, DguiColor upperLeft,
+                                               DguiColor upperRight, DguiColor lowerRight,
+                                               DguiColor lowerLeft) -> Result<void>;
     [[nodiscard]] auto AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float rounding = 0.0F,
                                float thickness = 1.0F) -> Result<void>;
     [[nodiscard]] auto AddLine(DguiVec2 start, DguiVec2 end, DguiColor color,
                                float thickness = 1.0F) -> Result<void>;
-    [[nodiscard]] auto AddCircleFilled(DguiVec2 center, float radius, DguiColor color)
+    [[nodiscard]] auto AddCircleFilled(DguiVec2 center, float radius, DguiColor color,
+                                       int segments = 0) -> Result<void>;
+    [[nodiscard]] auto AddCircle(DguiVec2 center, float radius, DguiColor color, int segments = 0,
+                                 float thickness = 1.0F) -> Result<void>;
+    [[nodiscard]] auto AddEllipseFilled(DguiVec2 center, DguiVec2 radius, DguiColor color,
+                                        float rotation = 0.0F, int segments = 0) -> Result<void>;
+    [[nodiscard]] auto AddBezierCubic(DguiVec2 start, DguiVec2 control1, DguiVec2 control2,
+                                      DguiVec2 end, DguiColor color, float thickness,
+                                      int segments = 0) -> Result<void>;
+    [[nodiscard]] auto AddConvexPolygonFilled(std::span<const DguiVec2> points, DguiColor color)
         -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
                                DguiColor color, std::string_view text) -> Result<void>;
+    [[nodiscard]] auto AddText(const ui_theme::UiFontBinding& font, float expectedDrawSizePx,
+                               DguiVec2 position, DguiColor color, std::string_view text)
+        -> Result<void>;
     [[nodiscard]] auto AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 position,
                                       DguiColor color, std::string_view text, DguiVec2 clipMin,
                                       DguiVec2 clipMax) -> Result<void>;
     [[nodiscard]] auto AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, DguiVec2 max,
                                 DguiUvRect uv, DguiColor tint) -> Result<void>;
+    [[nodiscard]] auto AddIcon(ui_theme::EditorIconRole role, DguiVec2 min, DguiVec2 max,
+                               DguiColor tint) -> Result<void>;
     [[nodiscard]] auto AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, DguiVec2 p1,
                                     DguiVec2 p2, DguiVec2 p3, DguiUvRect uv, DguiColor tint)
         -> Result<void>;
@@ -139,6 +189,7 @@ class DguiCanvas final {
 
     DguiFrame* frame_ = nullptr;
     std::uint64_t hostFrameSerial_ = 0;
+    DguiCanvasLayer layer_ = DguiCanvasLayer::Window;
 };
 
 [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text)

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
@@ -11,6 +12,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <exception>
@@ -78,6 +80,29 @@ struct ResolvedControlFont {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ValidateTextInputFont(const DguiTextInputFontSource& source,
+                                         std::string_view owner) -> Result<void> {
+    if (const auto* role = std::get_if<ui_theme::UiFontRole>(&source)) {
+        if (static_cast<std::size_t>(*role) >= ui_theme::kUiFontRoleCount) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string(owner) + " font role is out of range",
+                                     duct::ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    if (const auto* binding = std::get_if<ui_theme::UiFontBinding>(&source)) {
+        if (!binding->handle.IsValid() || !std::isfinite(binding->sizePx) ||
+            binding->sizePx <= 0.0F) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string(owner) + " font binding is invalid",
+                                     duct::ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " font source is invalid",
+                             duct::ErrorSubsystem::Editor);
+}
+
 [[nodiscard]] auto ValidateTextInputDesc(const DguiTextInputDesc& desc) -> Result<void> {
     auto id = ValidateDguiId(desc.id, "DGUI text input");
     if (id.IsErr()) {
@@ -99,12 +124,7 @@ struct ResolvedControlFont {
                                  "DGUI multiline text input size is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kUiFontRoleCount) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI text input font role is out of range",
-                                 duct::ErrorSubsystem::Editor);
-    }
-    return Result<void>::Ok();
+    return ValidateTextInputFont(desc.font, "DGUI text input");
 }
 
 [[nodiscard]] auto ValidateTextInputDesc(const DguiDynamicTextInputDesc& desc) -> Result<void> {
@@ -121,7 +141,7 @@ struct ResolvedControlFont {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI dynamic text input width is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    return Result<void>::Ok();
+    return ValidateTextInputFont(desc.font, "DGUI dynamic text input");
 }
 
 struct DynamicTextInputCallbackData {
@@ -137,12 +157,13 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
 
 [[nodiscard]] auto ResolveControlFont(const DguiContext& context, ui_theme::UiFontRole role,
                                       std::string_view owner) -> Result<ResolvedControlFont> {
-    if (context.Ui() == nullptr || context.Ui()->theme == nullptr) {
+    const auto* ui = detail::DguiContextAccess::DrawContext(context);
+    if (ui == nullptr || ui->theme == nullptr) {
         return Result<ResolvedControlFont>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + " requires a theme store",
                                                 duct::ErrorSubsystem::Editor);
     }
-    auto font = ui_theme::TryFont(*context.Ui()->theme, role);
+    auto font = ui_theme::TryFont(*ui->theme, role);
     if (font.IsErr()) {
         return Result<ResolvedControlFont>::Err(std::move(font).TakeError());
     }
@@ -160,6 +181,27 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
         .binding = binding,
         .nativeFont = nativeFont.Unwrap(),
     });
+}
+
+[[nodiscard]] auto ResolveTextInputFont(const DguiContext& context,
+                                        const DguiTextInputFontSource& source,
+                                        std::string_view owner) -> Result<ResolvedControlFont> {
+    if (const auto* role = std::get_if<ui_theme::UiFontRole>(&source)) {
+        return ResolveControlFont(context, *role, owner);
+    }
+    if (const auto* binding = std::get_if<ui_theme::UiFontBinding>(&source)) {
+        auto nativeFont = detail::ResolveNativeFont(binding->handle, owner);
+        if (nativeFont.IsErr()) {
+            return Result<ResolvedControlFont>::Err(std::move(nativeFont).TakeError());
+        }
+        return Result<ResolvedControlFont>::Ok(ResolvedControlFont{
+            .binding = *binding,
+            .nativeFont = nativeFont.Unwrap(),
+        });
+    }
+    return Result<ResolvedControlFont>::Err(ErrorCode::InvalidData,
+                                            std::string(owner) + " font source is invalid",
+                                            duct::ErrorSubsystem::Editor);
 }
 
 class ScopedControlFont final {
@@ -268,17 +310,17 @@ class ScopedControlFont final {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateModalPopupDesc(const DguiPopupDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidatePopupDesc(const DguiPopupDesc& desc) -> Result<void> {
     if (!std::isfinite(desc.initialSize.x) || !std::isfinite(desc.initialSize.y) ||
         desc.initialSize.x < 0.0F || desc.initialSize.y < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI modal popup initial size must be finite and non-negative",
+                                 "DGUI popup initial size must be finite and non-negative",
                                  duct::ErrorSubsystem::Editor);
     }
     if ((desc.initialSize.x == 0.0F) != (desc.initialSize.y == 0.0F)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "DGUI modal popup initial size must provide both dimensions or neither dimension",
+            "DGUI popup initial size must provide both dimensions or neither dimension",
             duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -330,7 +372,13 @@ auto CurrentFramebufferScale(const DguiContext& context) -> Result<float> {
     auto valid = ValidateContext(context, false);
     if (valid.IsErr())
         return Result<float>::Err(std::move(valid).TakeError());
-    const float scale = ImGui::GetIO().DisplayFramebufferScale.x;
+    const auto* ui = detail::DguiContextAccess::DrawContext(context);
+    if (ui == nullptr) {
+        return Result<float>::Err(ErrorCode::InvalidState,
+                                  "DGUI current framebuffer scale requires an active context",
+                                  duct::ErrorSubsystem::Editor);
+    }
+    const float scale = ui->scale.framebufferScale;
     if (!std::isfinite(scale) || scale <= 0.0F) {
         return Result<float>::Err(ErrorCode::InvalidData,
                                   "DGUI framebuffer scale must be positive and finite",
@@ -428,6 +476,32 @@ auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position) -> R
                                  duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCursorScreenPos(ImVec2{position.x, position.y});
+    return Result<void>::Ok();
+}
+
+auto SetPointerCursorShape(const DguiContext& context, DguiPointerCursorShape shape)
+    -> Result<void> {
+    auto valid = ValidateContext(context, false);
+    if (valid.IsErr()) {
+        return valid;
+    }
+
+    ImGuiMouseCursor nativeShape = ImGuiMouseCursor_Arrow;
+    switch (shape) {
+    case DguiPointerCursorShape::Arrow:
+        break;
+    case DguiPointerCursorShape::ResizeNorthSouth:
+        nativeShape = ImGuiMouseCursor_ResizeNS;
+        break;
+    case DguiPointerCursorShape::ResizeEastWest:
+        nativeShape = ImGuiMouseCursor_ResizeEW;
+        break;
+    default:
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI pointer cursor shape is out of range",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    ImGui::SetMouseCursor(nativeShape);
     return Result<void>::Ok();
 }
 
@@ -757,13 +831,45 @@ auto DguiPopupScope::Begin(const DguiContext& context, const DguiPopupDesc& desc
     if (validId.IsErr()) {
         return Result<DguiPopupScope>::Err(std::move(validId).TakeError());
     }
+    auto validDesc = ValidatePopupDesc(desc);
+    if (validDesc.IsErr()) {
+        return Result<DguiPopupScope>::Err(std::move(validDesc).TakeError());
+    }
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
         return Result<DguiPopupScope>::Err(std::move(valid).TakeError());
     }
+    ImGuiWindowFlags flags = ImGuiWindowFlags_None;
+    if (desc.noCollapse) {
+        flags |= ImGuiWindowFlags_NoCollapse;
+    }
+    if (desc.noSavedState) {
+        flags |= ImGuiWindowFlags_NoSavedSettings;
+    }
+    if (desc.noTitleBar) {
+        flags |= ImGuiWindowFlags_NoTitleBar;
+    }
+    if (desc.noResize) {
+        flags |= ImGuiWindowFlags_NoResize;
+    }
+    if (desc.noMove) {
+        flags |= ImGuiWindowFlags_NoMove;
+    }
+    if (desc.noScrollbar) {
+        flags |= ImGuiWindowFlags_NoScrollbar;
+    }
+    if (desc.noScrollWithMouse) {
+        flags |= ImGuiWindowFlags_NoScrollWithMouse;
+    }
+    if (desc.autoResize) {
+        flags |= ImGuiWindowFlags_AlwaysAutoResize;
+    }
+    if (desc.initialSize.x > 0.0F) {
+        ImGui::SetNextWindowSize(ToImVec2(desc.initialSize), ImGuiCond_Appearing);
+    }
     DguiPopupScope scope;
     scope.context_ = &context;
-    scope.interaction_.visible = ImGui::BeginPopup(std::string(desc.stableId).c_str());
+    scope.interaction_.visible = ImGui::BeginPopup(std::string(desc.stableId).c_str(), flags);
     if (scope.interaction_.visible) {
         auto scopeId = context.RegisterSemanticScope(DguiSemanticScopeKind::Popup, true);
         if (scopeId.IsErr()) {
@@ -781,7 +887,7 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
     if (validId.IsErr()) {
         return Result<DguiPopupScope>::Err(std::move(validId).TakeError());
     }
-    auto validDesc = ValidateModalPopupDesc(desc);
+    auto validDesc = ValidatePopupDesc(desc);
     if (validDesc.IsErr()) {
         return Result<DguiPopupScope>::Err(std::move(validDesc).TakeError());
     }
@@ -796,6 +902,21 @@ auto DguiPopupScope::BeginModal(const DguiContext& context, const DguiPopupDesc&
     ImGuiWindowFlags flags = ImGuiWindowFlags_None;
     if (desc.noCollapse) {
         flags |= ImGuiWindowFlags_NoCollapse;
+    }
+    if (desc.noSavedState) {
+        flags |= ImGuiWindowFlags_NoSavedSettings;
+    }
+    if (desc.noResize) {
+        flags |= ImGuiWindowFlags_NoResize;
+    }
+    if (desc.noMove) {
+        flags |= ImGuiWindowFlags_NoMove;
+    }
+    if (desc.noScrollbar) {
+        flags |= ImGuiWindowFlags_NoScrollbar;
+    }
+    if (desc.noScrollWithMouse) {
+        flags |= ImGuiWindowFlags_NoScrollWithMouse;
     }
     if (desc.autoResize) {
         flags |= ImGuiWindowFlags_AlwaysAutoResize;
@@ -1104,8 +1225,8 @@ auto DguiMenuScope::operator=(DguiMenuScope&& other) noexcept -> DguiMenuScope& 
     return *this;
 }
 
-auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label)
-    -> Result<DguiMenuScope> {
+auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label,
+                          ui_theme::UiFontRole fontRole) -> Result<DguiMenuScope> {
     auto validLabel = ValidateMenuLabel(label, "DGUI menu");
     if (validLabel.IsErr()) {
         return Result<DguiMenuScope>::Err(std::move(validLabel).TakeError());
@@ -1114,6 +1235,12 @@ auto DguiMenuScope::Begin(const DguiContext& context, std::string_view label)
     if (valid.IsErr()) {
         return Result<DguiMenuScope>::Err(std::move(valid).TakeError());
     }
+    auto font = ResolveControlFont(context, fontRole, "DGUI menu");
+    if (font.IsErr()) {
+        return Result<DguiMenuScope>::Err(std::move(font).TakeError());
+    }
+    const auto resolvedFont = font.Unwrap();
+    const ScopedControlFont activeFont{resolvedFont.nativeFont, resolvedFont.binding.sizePx};
 
     DguiMenuScope scope;
     scope.context_ = &context;
@@ -1159,11 +1286,40 @@ auto MenuItem(const DguiContext& context, const DguiMenuItemDesc& desc)
     if (valid.IsErr()) {
         return Result<DguiMenuItemResult>::Err(std::move(valid).TakeError());
     }
+    auto font = ResolveControlFont(context, desc.fontRole, "DGUI menu item");
+    if (font.IsErr()) {
+        return Result<DguiMenuItemResult>::Err(std::move(font).TakeError());
+    }
+    const auto resolvedFont = font.Unwrap();
+    const ScopedControlFont activeFont{resolvedFont.nativeFont, resolvedFont.binding.sizePx};
     const std::string label{desc.label};
     const std::string shortcut{desc.shortcut};
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const bool drawSemanticCheck =
+        desc.selected && window->DC.LayoutType == ImGuiLayoutType_Vertical;
+    const ImVec2 itemPosition = window->DC.CursorPos;
+    const float lineTextOffset = window->DC.CurrLineTextBaseOffset;
     const bool activated =
-        ImGui::MenuItem(label.c_str(), shortcut.empty() ? nullptr : shortcut.c_str(), desc.selected,
-                        !desc.disabled);
+        ImGui::MenuItem(label.c_str(), shortcut.empty() ? nullptr : shortcut.c_str(),
+                        drawSemanticCheck ? false : desc.selected, !desc.disabled);
+    if (drawSemanticCheck && (GImGui->LastItemData.StatusFlags & ImGuiItemStatusFlags_Visible)) {
+        const float labelWidth = ImGui::CalcTextSize(label.c_str()).x;
+        const float shortcutWidth =
+            shortcut.empty() ? 0.0F : ImGui::CalcTextSize(shortcut.c_str()).x;
+        const float checkmarkWidth = IM_TRUNC(GImGui->FontSize * 1.20F);
+        auto* columns = &window->DC.MenuColumns;
+        const float minimumWidth =
+            columns->DeclColumns(0.0F, labelWidth, shortcutWidth, checkmarkWidth);
+        const float stretchWidth = std::max(0.0F, ImGui::GetContentRegionAvail().x - minimumWidth);
+        const ImVec2 textPosition{itemPosition.x, itemPosition.y + lineTextOffset};
+        const ImVec2 checkPosition{textPosition.x + columns->OffsetMark + stretchWidth +
+                                       GImGui->FontSize * 0.40F,
+                                   textPosition.y + GImGui->FontSize * 0.134F * 0.5F};
+        const float alpha = desc.disabled ? ImGui::GetStyle().DisabledAlpha : 1.0F;
+        ImGui::RenderCheckMark(window->DrawList, checkPosition,
+                               ImGui::GetColorU32(ImGuiCol_CheckMark, alpha),
+                               GImGui->FontSize * 0.866F);
+    }
     return Result<DguiMenuItemResult>::Ok(DguiMenuItemResult{
         .activated = !desc.disabled && activated,
     });
@@ -1188,7 +1344,7 @@ auto TextInput(const DguiContext& context, const DguiTextInputDesc& desc)
     if (desc.width > 0.0F) {
         ImGui::SetNextItemWidth(desc.width);
     }
-    auto font = ResolveControlFont(context, desc.fontRole, "DGUI text input");
+    auto font = ResolveTextInputFont(context, desc.font, "DGUI text input");
     if (font.IsErr()) {
         return Result<DguiTextInputResult>::Err(std::move(font).TakeError());
     }
@@ -1232,7 +1388,7 @@ auto TextInput(const DguiContext& context, const DguiDynamicTextInputDesc& desc)
     if (desc.width > 0.0F) {
         ImGui::SetNextItemWidth(desc.width);
     }
-    auto font = ResolveControlFont(context, desc.fontRole, "DGUI dynamic text input");
+    auto font = ResolveTextInputFont(context, desc.font, "DGUI dynamic text input");
     if (font.IsErr()) {
         return Result<DguiTextInputResult>::Err(std::move(font).TakeError());
     }
@@ -1301,7 +1457,8 @@ auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     });
 }
 
-auto KeyPressed(const DguiContext& context, DguiKey key) -> Result<DguiKeyPressResult> {
+auto KeyPressed(const DguiContext& context, DguiKey key, bool repeat)
+    -> Result<DguiKeyPressResult> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {
         return Result<DguiKeyPressResult>::Err(std::move(valid).TakeError());
@@ -1311,9 +1468,66 @@ auto KeyPressed(const DguiContext& context, DguiKey key) -> Result<DguiKeyPressR
     case DguiKey::Escape:
         nativeKey = ImGuiKey_Escape;
         break;
+    case DguiKey::A:
+        nativeKey = ImGuiKey_A;
+        break;
+    case DguiKey::E:
+        nativeKey = ImGuiKey_E;
+        break;
+    case DguiKey::Q:
+        nativeKey = ImGuiKey_Q;
+        break;
+    case DguiKey::R:
+        nativeKey = ImGuiKey_R;
+        break;
+    case DguiKey::T:
+        nativeKey = ImGuiKey_T;
+        break;
+    case DguiKey::W:
+        nativeKey = ImGuiKey_W;
+        break;
+    case DguiKey::Insert:
+        nativeKey = ImGuiKey_Insert;
+        break;
+    case DguiKey::Enter:
+        return Result<DguiKeyPressResult>::Ok(
+            DguiKeyPressResult{.pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, repeat) ||
+                                          ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, repeat)});
+    case DguiKey::Tab:
+        nativeKey = ImGuiKey_Tab;
+        break;
+    case DguiKey::UpArrow:
+        nativeKey = ImGuiKey_UpArrow;
+        break;
+    case DguiKey::DownArrow:
+        nativeKey = ImGuiKey_DownArrow;
+        break;
+    default:
+        return Result<DguiKeyPressResult>::Err(ErrorCode::InvalidData,
+                                               "DGUI key query received an unknown key",
+                                               duct::ErrorSubsystem::Editor);
     }
     return Result<DguiKeyPressResult>::Ok(
-        DguiKeyPressResult{.pressed = ImGui::IsKeyPressed(nativeKey)});
+        DguiKeyPressResult{.pressed = ImGui::IsKeyPressed(nativeKey, repeat)});
+}
+
+auto QueryInputState(const DguiContext& context) -> Result<DguiInputState> {
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return Result<DguiInputState>::Err(std::move(valid).TakeError());
+    }
+    const ImGuiIO& io = ImGui::GetIO();
+    return Result<DguiInputState>::Ok(DguiInputState{
+        .textInputActive = io.WantTextInput,
+        .shiftDown = io.KeyShift,
+        .primaryPointerDown = ImGui::IsMouseDown(ImGuiMouseButton_Left),
+        .primaryPointerPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left),
+        .primaryPointerReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Left),
+        .pointerPosition = {.x = io.MousePos.x, .y = io.MousePos.y},
+        .pointerDelta = {.x = io.MouseDelta.x, .y = io.MouseDelta.y},
+        .scrollDelta = {.x = io.MouseWheelH, .y = io.MouseWheel},
+        .pointerViewport = DguiPlatformViewportId{io.MouseHoveredViewport},
+    });
 }
 
 auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void> {

@@ -72,7 +72,7 @@ TEST(EditorInteractiveResizeController, UninitializedPresentationIsAnExplicitNoO
     duct::editor::EditorInteractiveResizeController controller;
     duct::dgui::DguiFrame frame;
 
-    auto result = controller.DrawPresentation(frame, 1.0F);
+    auto result = controller.DrawPresentation(frame);
 
     EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
 }

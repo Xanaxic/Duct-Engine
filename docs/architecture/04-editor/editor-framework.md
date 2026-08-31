@@ -6,12 +6,12 @@ status: v1
 path: engine/ui/editor_framework/
 group: editor-ui
 cmake_targets: [duct_editor_framework]
-depends_on: [core, editor-widgets, dgui, ecs, scene, resource, camera, serialization, platform]
+depends_on: [core, editor-widgets, dgui, ui-runtime, ecs, scene, resource, camera, serialization, platform]
 standards:
   layer-discipline: implements
   result-error-handling: implements
   stable-guid-identity: n/a
-  versioned-persistent-format: n/a
+  versioned-persistent-format: implements
   components-pure-data: n/a
 ---
 
@@ -19,31 +19,30 @@ standards:
 
 ## 职责
 
-跨领域 editor foundation：shell、viewport panel、reflection/edit context、selection、
-command stack，以及 panel/menu/command registries。它持有每帧 borrowed `EditorServices`，
+跨领域 editor foundation：reflection/edit context、selection、command/document/input state、
+native chrome coordination，以及 command registry。它持有每帧 borrowed `EditorServices`，
 但不拥有 Application、backend、native context 或产品 workflow state。
 
 ## UI 边界
 
-- `EditorServices::dguiFrame` 是 panel/shell 绘制的必需 owner；没有 active DGUI frame 直接返回
-  `Err`。
-- `EditorShell` 通过 `DguiWindowScope`、DGUI dockspace owner 和 editor widgets 组织 workspace
-  chrome、panel registry 和 layout；不包含 `<imgui.h>`，不链接 native UI target。
-- `ViewportPanel` 接收 `ui_runtime::UiTextureHandle`，用 DGUI canvas 绘制 viewport texture，
-  反馈 content rect/size 给 render path；不暴露 raw `ImTextureID`。
-- `EditorPanelContext` 只传 Duct-owned texture handle、service bag 和 viewport flags；旧
-  `EditorTextureId` raw seam 已删除。
-- layout manager 只读写 Duct-owned versioned layout blob 和路径，不调用 native DockBuilder/ini
-  API。旧无版本/native layout 文件不会被迁移或覆盖；Load 只返回 explicit recovery report，
-  用户后续显式 Save 才写入新格式。built-in layout descriptor 必须透传当前活动
-  `DguiContext`，由 DGUI 验证 dockspace capability 的 generation 与 frame 归属；framework 不自行
-  推断 native context identity。
+- `EditorServices::dguiFrame` 是 command/product-surface projection 的 active frame borrow；需要绘制的调用者
+  在缺少 active DGUI frame 时返回 `Err`。
+- framework 不定义菜单树或菜单绘制 owner。正式主菜单是 editor-app 内部的
+  `EditorProductMainMenu` composition，只返回 typed intent；稳定命令由 app-private
+  `EditorCommandRouter` 通过 framework `EditorCommandRegistry` 执行。
+- framework 不定义 Pane、Dock topology 或 Workspace persistence。正式 Pane composition、布局事务与
+  `editor_workspace.json` 持久化由 app-private product Workspace owner 管理；DGUI 只提供底层 runtime。
+- `EditorChromeController` 只协调 Duct-owned chrome geometry 与平台命令，不拥有 workspace layout。
 
 ## 服务与状态
 
-`EditorServices` 借用 theme/runtime、reflection、edit context、registries、layout、input、tools、
+`EditorServices` 借用 theme/runtime、reflection、edit context、input、tools、
 documents、project session 和 owner window。panel/widget 只返回本帧 `Result`/interaction，
 命令执行、dirty state、native dialog 和持久化仍由 editor-app/document owners 管理。
+
+`EditorSettings` 是 version 3 的进程级偏好数据合同；`[ui].scale` 只接受
+`100_percent`、`125_percent`、`150_percent`，旧版本缺少该字段时迁移为 100%。framework 只负责
+解析与原子写入，不拥有加载时机、产品切换或 commit point；这些属于 editor-app 的 bootstrap session。
 
 ## 已移除的旧面
 
@@ -53,6 +52,6 @@ controls 提交到 document command stack；不把旧 native implementation 搬�
 
 ## 验证
 
-framework unit tests 只验证 registry/command/reflection/layout/error contracts；native UI
-behavior 由 DGUI tests、editor app smoke 和 fake preview visual baseline 验证。production
-framework 目录的 include/call scan 必须没有 ImGui native access。
+framework unit tests 只验证 command/reflection/input/settings/error contracts；native UI
+behavior 由 DGUI tests、editor app smoke、正式产品交互 gate 和人工视觉验收验证。历史 fake preview
+图片不定义 framework 行为。production framework 目录的 include/call scan 必须没有 ImGui native access。

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,9 +59,8 @@ NATIVE_UI_ALLOWED_PREFIXES = (
     "tests/unit/dgui/",
     "tests/unit/imgui_backend/",
     # These tests deliberately drive real ImGui input to verify public DGUI
-    # widgets/panels; production code remains forbidden from doing so.
+    # widgets; production code remains forbidden from doing so.
     "tests/unit/editor_widgets/",
-    "tests/unit/editor_panels/",
 )
 
 NATIVE_UI_ALLOWED_PATHS = {
@@ -98,6 +98,7 @@ UI_DRAW_CONTEXT_PUBLIC_PREFIXES = (
 )
 
 ALLOWED_IMGUI_CMAKE_PATHS = {
+    "editor-app/app/CMakeLists.txt",
     "engine/ui/dgui/CMakeLists.txt",
     "engine/ui/imgui_backend/CMakeLists.txt",
     "tests/unit/dgui/CMakeLists.txt",
@@ -148,7 +149,6 @@ BACKEND_FRAME_API_ALLOWED_PATHS = {
 
 BACKEND_FRAME_API_SCAN_PREFIXES = (
     "engine/ui/editor_framework/",
-    "engine/ui/editor_panels/",
     "engine/ui/editor_surfaces/",
     "engine/ui/editor_tools/",
     "engine/ui/editor_widgets/",
@@ -168,7 +168,6 @@ LOW_LEVEL_DGUI_HELPER_PATTERNS = (
 
 LOW_LEVEL_DGUI_HELPER_SCAN_PREFIXES = (
     "engine/ui/editor_framework/",
-    "engine/ui/editor_panels/",
     "engine/ui/editor_surfaces/",
     "engine/ui/editor_tools/",
     "engine/ui/editor_widgets/",
@@ -199,6 +198,14 @@ class Violation:
 
 
 @dataclass(frozen=True)
+class AuditFinding:
+    file: str
+    line: int
+    text: str
+    description: str
+
+
+@dataclass(frozen=True)
 class FilePatternRule:
     rel_path: str
     patterns: tuple[tuple[str, str], ...]
@@ -210,13 +217,55 @@ class DirectoryPatternRule:
     patterns: tuple[tuple[str, str], ...]
 
 
+WIDGET_IDENTITY_PATHS = (
+    "engine/ui/editor_widgets/",
+    "engine/ui/dgui/dgui_canvas.h",
+    "engine/ui/dgui/dgui_controls.h",
+    "engine/ui/dgui/dgui_widgets.h",
+)
+INTEGER_ID_FIELD_RE = re.compile(
+    r"\b(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|int|unsigned(?:\s+int)?)\s+"
+    r"[A-Za-z_]\w*(?:Id|ID|id)\b"
+)
+INTEGER_ID_ALIAS_RE = re.compile(
+    r"\busing\s+[A-Za-z_]\w*(?:Id|ID)\s*=\s*"
+    r"(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|int|unsigned(?:\s+int)?)\b"
+)
+INTEGER_ID_WRAPPER_RE = re.compile(
+    r"\bstruct\s+(?!DuctWorkspaceTabId\b)[A-Za-z_]\w*(?:Id|ID)\s*\{"
+    r"[^{}]*\b(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|int|unsigned(?:\s+int)?)\b",
+    re.DOTALL,
+)
+
+DUPLICATE_HELPER_OWNERS = {
+    "WithAlpha": {"engine/ui/dgui/dgui_color.h"},
+    "IsFiniteRect": {
+        "engine/ui/dgui/dgui_layout.h",
+        "engine/ui/dgui/dgui_layout.cpp",
+    },
+    "CenterInRect": {
+        "engine/ui/dgui/dgui_layout.h",
+        "engine/ui/dgui/dgui_layout.cpp",
+    },
+}
+DUPLICATE_HELPER_SCAN_PREFIXES = (
+    "engine/ui/",
+    "editor-app/",
+)
+UI_AUDIT_PREFIXES = (
+    "engine/ui/dgui/",
+    "engine/ui/editor_widgets/",
+    "engine/ui/editor_surfaces/",
+    "editor-app/app/product/",
+)
+MAGIC_LITERAL_RE = re.compile(r"(?<![A-Za-z0-9_])(?:\d+\.\d+F?|\d+F)(?![A-Za-z0-9_])")
+LOCAL_STYLE_STRUCT_RE = re.compile(r"\bstruct\s+\w*(?:Style|Palette|Colors?)\b")
+CANVAS_DRAW_RE = re.compile(r"\b(?:HitTarget|AddRect(?:Filled)?|AddText|AddIcon)\s*\(")
+
+
 PROJECT_MANAGER_SURFACE_PATTERNS = (
     ("DuctPanelHeader(", "Project Manager surface shell must live in shared surface"),
-    ("DuctTextButton(", "Project Manager action buttons must live in shared surface"),
     ("DuctFeedbackBanner(", "Project Manager feedback banners must live in shared surface"),
-    ("DuctEmptyState(", "Project Manager empty state must live in shared surface"),
-    ("DuctProjectRow(", "Project Manager rows must live in shared surface"),
-    ("SearchBox(", "Project Manager search UI must live in shared surface"),
     ("BeginPopupModal", "Project Manager modal UI must live in shared surface"),
     ("##manager_", "Project Manager modal IDs must live in shared surface"),
     ("##modal_", "Project Manager modal IDs must live in shared surface"),
@@ -315,14 +364,6 @@ APP_OWNED_PM_MOCK_TOKENS = (
     "project_manager/mock",
     "project_manager/preview",
 )
-R9_LEGACY_SYMBOL_RULES = {
-    "engine/ui/editor_panels/inspector_panel.h": ("Draw(editor_framework::EditContext",),
-    "engine/ui/editor_panels/inspector_panel.cpp": ("InspectorPanel::Draw(editor_framework::EditContext",),
-    "engine/ui/editor_panels/hierarchy_panel.h": ("Draw(editor_framework::EditContext",),
-    "engine/ui/editor_panels/hierarchy_panel.cpp": ("HierarchyPanel::Draw(editor_framework::EditContext",),
-    "engine/ui/editor_framework/viewport_panel.h": ("Draw(ui_runtime::UiTextureHandle", "MouseInside("),
-    "engine/ui/editor_framework/viewport_panel.cpp": ("ViewportPanel::Draw(ui_runtime::UiTextureHandle",),
-}
 RENDER_PATH_IMPLEMENTATION_PATHS = {
     "editor-app/app/render/editor_render_path.cpp",
     "editor-app/app/render/editor_render_path.h",
@@ -334,6 +375,120 @@ NATIVE_FONT_ATLAS_ALLOWED_PREFIXES = (
     "engine/ui/imgui_backend/",
 )
 NATIVE_FONT_ATLAS_TOKENS = ("ImFontAtlas", "Fonts->", "GetTexDataAs")
+
+UI_SCALE_QUERY_OWNER = "editor-app/app/render/editor_product_ui_host.cpp"
+UI_SCALE_QUERY_SCAN_PREFIXES = (
+    "editor-app/app/render/",
+    "editor-app/app/product/",
+    "editor-app/app/workbench/",
+    "editor-app/app/manager/",
+)
+PRODUCT_FONT_RESOLUTION_SCAN_PREFIXES = (
+    "editor-app/app/product/",
+    "editor-app/app/workbench/",
+    "editor-app/app/manager/",
+    "engine/ui/editor_surfaces/",
+    "engine/ui/editor_widgets/",
+)
+PRODUCT_FONT_RESOLUTION_TOKENS = ("IUiFontResolver", "ResolveFont(", "fontResolver")
+UPPER_UI_FRAMEBUFFER_SCALE_SCAN_PREFIXES = (
+    "editor-app/app/product/",
+    "editor-app/app/manager/",
+    "editor-app/app/workbench/",
+    "engine/ui/editor_surfaces/",
+    "engine/ui/editor_widgets/",
+)
+OBSOLETE_EDITOR_PREVIEW_PREFIX = "editor-app/app/preview/"
+OBSOLETE_EDITOR_PREVIEW_TOKENS = ("EditorUiPreview", "editor_ui_preview", "--editor-preview")
+
+WORKSPACE_LAYOUT_BOUNDARY_PATHS = {
+    "editor-app/app/workspace/editor_pane_identity.h",
+    "editor-app/app/workspace/editor_pane_provider.h",
+    "editor-app/app/workspace/editor_pane_registry.h",
+    "editor-app/app/workspace/editor_pane_registry.cpp",
+    "editor-app/app/workspace/editor_workspace_size.h",
+    "editor-app/app/workspace/editor_workspace_size.cpp",
+    "editor-app/app/workspace/editor_workspace_state.h",
+    "editor-app/app/workspace/editor_workspace_state.cpp",
+    "editor-app/app/workspace/editor_workspace_accepted_state.h",
+    "editor-app/app/workspace/editor_workspace_accepted_state.cpp",
+    "editor-app/app/workspace/editor_workspace_layout_ops.h",
+    "editor-app/app/workspace/editor_workspace_layout_ops.cpp",
+    "editor-app/app/workspace/editor_scene_pane_keys.h",
+    "editor-app/app/workspace/editor_scene_workspace_state.h",
+    "editor-app/app/workspace/editor_scene_workspace_layout_defaults.h",
+    "editor-app/app/workspace/editor_scene_workspace_layout_defaults.cpp",
+    "editor-app/app/workspace/editor_scene_workspace_policy.h",
+    "editor-app/app/workspace/editor_scene_workspace_policy.cpp",
+    "editor-app/app/workspace/editor_workspace_geometry.h",
+    "editor-app/app/workspace/editor_workspace_geometry.cpp",
+    "editor-app/app/workspace/editor_workspace_feedback.h",
+    "editor-app/app/workspace/editor_workspace_session.h",
+    "editor-app/app/workspace/editor_workspace_session.cpp",
+    "editor-app/app/workspace/editor_workspace_intent.h",
+}
+WORKSPACE_LAYOUT_BOUNDARY_RULES = (
+    (
+        re.compile(r"\b(?:EditorDockRegion|DockRegion|Region)\b"),
+        "Workspace layout state uses product tree nodes",
+    ),
+    (
+        re.compile(r"\b(?:EditorWorkspaceKind|WorkspaceKind)\b"),
+        "Scene workspace policy owns product placement rules",
+    ),
+    (
+        re.compile(r'(?:engine/ui/dgui/|\bdgui::|\bDgui[A-Za-z0-9_]*)'),
+        "Immediate Dock View owns DGUI interaction",
+    ),
+    (
+        re.compile(r"\b(?:ImGui[A-Za-z0-9_]*|DockNode|DockBuilder)\b"),
+        "The native UI backend owns ImGui dock implementation",
+    ),
+    (
+        re.compile(r"\b(?:DguiDockSemanticNodeId|SemanticNode[A-Za-z0-9_]*)\b"),
+        "Workspace layout state uses NodeId for node identity",
+    ),
+    (
+        re.compile(r"\b(?:EditorWindowHostId|WindowHostId|NativeHost[A-Za-z0-9_]*|HostId)\b"),
+        "Window host identity belongs to the platform adapter",
+    ),
+    (
+        re.compile(r"\b(?:blob|[A-Za-z_][A-Za-z0-9_]*blob[A-Za-z0-9_]*)\b", re.IGNORECASE),
+        "Workspace persistence serializes product state",
+    ),
+    (
+        re.compile(r"\b(?:runtime|native)(?:id|identity)\b", re.IGNORECASE),
+        "Workspace layout identity uses StableKey, NodeId, and revision",
+    ),
+)
+IMMEDIATE_DOCK_VIEW_BOUNDARY_PATHS = {
+    "editor-app/app/workspace/editor_pane_context.h",
+    "editor-app/app/workspace/editor_workspace_composition.h",
+}
+IMMEDIATE_DOCK_VIEW_BOUNDARY_RULES = (
+    (
+        re.compile(r"\bEditorWorkspaceSession\b"),
+        "The Workspace Session remains the only mutable layout owner",
+    ),
+    (
+        re.compile(r"\bEditorWorkspaceInteractionState\b"),
+        "The Immediate Dock View consumes prepared read-only feedback",
+    ),
+    (
+        re.compile(r"\b(?:Candidate|PreparedPaneDock|EditorWorkspaceCandidate)\b"),
+        "The Immediate Dock View does not consume candidate state",
+    ),
+    (
+        re.compile(
+            r"\b(?:EditorPaneRuntime|EditorWorkspaceRuntime|EditorSceneWorkspaceDocking)\b"
+        ),
+        "The frozen Pane Registry is the only Pane source",
+    ),
+    (
+        re.compile(r"\b(?:DguiDock[A-Za-z0-9_]*|ImGui[A-Za-z0-9_]*|DockNode|DockBuilder)\b"),
+        "The Immediate Dock View does not consume native dock topology",
+    ),
+)
 
 
 def _repo_files(root: Path) -> Iterable[Path]:
@@ -756,17 +911,6 @@ def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
                     )
                 )
 
-        for legacy_symbol in R9_LEGACY_SYMBOL_RULES.get(rel, ()):
-            if legacy_symbol in line:
-                violations.append(
-                    Violation(
-                        rel,
-                        line_no,
-                        legacy_symbol,
-                        "UI migration compatibility overloads must not be reintroduced",
-                    )
-                )
-
         if (
             (rel.startswith("engine/") or rel.startswith("editor-app/") or rel.startswith("runtime-app/"))
             and not any(rel.startswith(prefix) for prefix in NATIVE_FONT_ATLAS_ALLOWED_PREFIXES)
@@ -796,6 +940,271 @@ def _check_ui_remediation_contracts(path: Path, root: Path) -> list[Violation]:
     return violations
 
 
+def _check_ui_environment_ownership(path: Path, root: Path) -> list[Violation]:
+    if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+        return []
+
+    rel = path.relative_to(root).as_posix()
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        if _is_comment_only(line):
+            continue
+        if (
+            any(rel.startswith(prefix) for prefix in UI_SCALE_QUERY_SCAN_PREFIXES)
+            and rel != UI_SCALE_QUERY_OWNER
+            and "GetDisplayScale(" in line
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "EditorProductUiHost is the sole product UI display-scale query owner",
+                )
+            )
+        if any(rel.startswith(prefix) for prefix in PRODUCT_FONT_RESOLUTION_SCAN_PREFIXES):
+            for token in PRODUCT_FONT_RESOLUTION_TOKENS:
+                if token in line:
+                    violations.append(
+                        Violation(
+                            rel,
+                            line_no,
+                            line.strip(),
+                            "product surfaces must consume theme font roles instead of resolving private fonts",
+                        )
+                    )
+        if rel == "engine/ui/ui_runtime/ui_draw_context.h" and (
+            "IUiFontResolver" in line or "fontResolver" in line
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "UiDrawContext must expose the immutable scale environment, not a raw font resolver",
+                )
+            )
+        if (
+            any(rel.startswith(prefix) for prefix in UPPER_UI_FRAMEBUFFER_SCALE_SCAN_PREFIXES)
+            and "FramebufferScale(" in line
+        ):
+            violations.append(
+                Violation(
+                    rel,
+                    line_no,
+                    line.strip(),
+                    "upper UI layers must leave physical-pixel projection to DGUI",
+                )
+            )
+    return violations
+
+
+def _check_removed_editor_preview_path(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    preview_root = root / OBSOLETE_EDITOR_PREVIEW_PREFIX
+    if preview_root.exists():
+        violations.append(
+            Violation(
+                OBSOLETE_EDITOR_PREVIEW_PREFIX,
+                1,
+                OBSOLETE_EDITOR_PREVIEW_PREFIX,
+                "the obsolete Editor preview product path must not be recreated",
+            )
+        )
+    for path in _repo_files(root):
+        rel = path.relative_to(root).as_posix()
+        if not (
+            rel.startswith("editor-app/")
+            or rel.startswith("tests/")
+            or rel.startswith("tools/")
+        ):
+            continue
+        for line_no, line in enumerate(_read_lines(path), start=1):
+            if _is_comment_only(line):
+                continue
+            for token in OBSOLETE_EDITOR_PREVIEW_TOKENS:
+                if token in line:
+                    violations.append(
+                        Violation(
+                            rel,
+                            line_no,
+                            line.strip(),
+                            "the obsolete Editor preview route must not return as a second product UI",
+                        )
+                    )
+    return violations
+
+
+def _check_workspace_layout_boundary(path: Path, root: Path) -> list[Violation]:
+    rel = path.relative_to(root).as_posix()
+    if rel not in WORKSPACE_LAYOUT_BOUNDARY_PATHS:
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        for pattern, description in WORKSPACE_LAYOUT_BOUNDARY_RULES:
+            if pattern.search(line):
+                violations.append(Violation(rel, line_no, line.strip(), description))
+    return violations
+
+
+def _check_immediate_dock_view_boundary(path: Path, root: Path) -> list[Violation]:
+    rel = path.relative_to(root).as_posix()
+    if rel not in IMMEDIATE_DOCK_VIEW_BOUNDARY_PATHS:
+        return []
+
+    violations: list[Violation] = []
+    for line_no, line in enumerate(_read_lines(path), start=1):
+        for pattern, description in IMMEDIATE_DOCK_VIEW_BOUNDARY_RULES:
+            if pattern.search(line):
+                violations.append(Violation(rel, line_no, line.strip(), description))
+    return violations
+
+
+def _strip_comments_and_strings(text: str) -> str:
+    def preserve_newlines(match: re.Match[str]) -> str:
+        return "\n" * match.group(0).count("\n")
+
+    text = re.sub(r"/\*.*?\*/", preserve_newlines, text, flags=re.DOTALL)
+    text = re.sub(r"//[^\r\n]*", "", text)
+    return re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "", text)
+
+
+def _check_widget_integer_identity(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in _repo_files(root):
+        rel = path.relative_to(root).as_posix()
+        if not any(rel == candidate or rel.startswith(candidate) for candidate in WIDGET_IDENTITY_PATHS):
+            continue
+        if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+            continue
+        source = _strip_comments_and_strings(path.read_text(encoding="utf-8", errors="replace"))
+        matches = list(INTEGER_ID_FIELD_RE.finditer(source))
+        matches.extend(INTEGER_ID_ALIAS_RE.finditer(source))
+        matches.extend(INTEGER_ID_WRAPPER_RE.finditer(source))
+        for match in matches:
+            snippet = match.group(0)
+            if rel == "engine/ui/dgui/dgui_canvas.h" and "scopeId" in snippet:
+                continue
+            if (
+                rel == "engine/ui/editor_widgets/duct_widget_action.h"
+                and "DuctWidgetActionId" in snippet
+            ):
+                continue
+            line = source.count("\n", 0, match.start()) + 1
+            violations.append(
+                Violation(
+                    rel,
+                    line,
+                    snippet.splitlines()[0].strip(),
+                    "widget identity must use stable DguiId or a non-integer product identity",
+                )
+            )
+    return violations
+
+
+def _check_duplicate_ui_helpers(root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    for path in _repo_files(root):
+        rel = path.relative_to(root).as_posix()
+        if not any(rel.startswith(prefix) for prefix in DUPLICATE_HELPER_SCAN_PREFIXES):
+            continue
+        if path.suffix not in NATIVE_SOURCE_SUFFIXES:
+            continue
+        source = _strip_comments_and_strings(path.read_text(encoding="utf-8", errors="replace"))
+        for helper, owners in DUPLICATE_HELPER_OWNERS.items():
+            if rel in owners:
+                continue
+            definition = re.compile(
+                rf"\b(?:auto|bool|DguiRect|DguiColor|std::uint32_t)\s+{helper}\s*\("
+                rf"[^;{{}}]*\)\s*(?:noexcept\s*)?(?:->\s*[^;{{}}]+)?\s*\{{",
+                re.DOTALL,
+            )
+            for match in definition.finditer(source):
+                line = source.count("\n", 0, match.start()) + 1
+                violations.append(
+                    Violation(
+                        rel,
+                        line,
+                        match.group(0).splitlines()[0].strip(),
+                        f"{helper} must come from its canonical DGUI owner",
+                    )
+                )
+    return violations
+
+
+def _git_added_ui_lines(root: Path, base_ref: str) -> list[tuple[str, int, str]]:
+    command = [
+        "git",
+        "diff",
+        "--no-ext-diff",
+        "--unified=0",
+        base_ref,
+        "--",
+        *UI_AUDIT_PREFIXES,
+    ]
+    completed = subprocess.run(
+        command,
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(completed.stderr.strip() or "git diff failed")
+
+    added: list[tuple[str, int, str]] = []
+    rel = ""
+    next_line = 0
+    for raw in completed.stdout.splitlines():
+        if raw.startswith("+++ b/"):
+            rel = raw[6:]
+            continue
+        if raw.startswith("@@"):
+            match = re.search(r"\+(\d+)(?:,(\d+))?", raw)
+            next_line = int(match.group(1)) if match else 0
+            continue
+        if raw.startswith("+") and not raw.startswith("+++"):
+            added.append((rel, next_line, raw[1:]))
+            next_line += 1
+        elif raw.startswith(" "):
+            next_line += 1
+    return added
+
+
+def audit_changed_ui(root: Path, base_ref: str) -> list[AuditFinding]:
+    findings: list[AuditFinding] = []
+    control_like_files: set[str] = set()
+    for rel, line, text in _git_added_ui_lines(root, base_ref):
+        stripped = text.strip()
+        if MAGIC_LITERAL_RE.search(stripped):
+            findings.append(
+                AuditFinding(rel, line, stripped, "new UI numeric literal requires review")
+            )
+        if rel.endswith(".cpp") and LOCAL_STYLE_STRUCT_RE.search(stripped):
+            findings.append(
+                AuditFinding(rel, line, stripped, "new local UI style struct requires review")
+            )
+        if CANVAS_DRAW_RE.search(stripped):
+            control_like_files.add(rel)
+
+    for rel in sorted(control_like_files):
+        path = root / rel
+        source = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        if "HitTarget(" in source and re.search(r"\bAdd(?:Rect(?:Filled)?|Text|Icon)\s*\(", source):
+            findings.append(
+                AuditFinding(
+                    rel,
+                    1,
+                    rel,
+                    "changed Canvas path combines hit testing and drawing; review control ownership",
+                )
+            )
+    return findings
+
+
 def check_root(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     for path in _repo_files(root):
@@ -811,14 +1220,25 @@ def check_root(root: Path) -> list[Violation]:
         violations.extend(_check_project_manager_surface_internal_includes(path, root))
         violations.extend(_check_duplicate_project_manager_surface_files(path, root))
         violations.extend(_check_ui_remediation_contracts(path, root))
+        violations.extend(_check_ui_environment_ownership(path, root))
+        violations.extend(_check_workspace_layout_boundary(path, root))
+        violations.extend(_check_immediate_dock_view_boundary(path, root))
     violations.extend(_check_literal_patterns(root))
     violations.extend(_check_project_manager_surface_public_renderer(root))
+    violations.extend(_check_removed_editor_preview_path(root))
+    violations.extend(_check_widget_integer_identity(root))
+    violations.extend(_check_duplicate_ui_helpers(root))
     return violations
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check editor UI architecture boundaries")
     parser.add_argument("--root", default=None, help="Project root directory")
+    parser.add_argument(
+        "--audit-base",
+        default=None,
+        help="Git base revision for report-only changed-lines UI audit",
+    )
     args = parser.parse_args()
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parent.parent
@@ -836,6 +1256,20 @@ def main() -> int:
             print(f"    Rule: {violation.description}")
             print()
         return 1
+
+    if args.audit_base:
+        try:
+            findings = audit_changed_ui(root, args.audit_base)
+        except RuntimeError as error:
+            print(f"Error: UI audit diff failed: {error}", file=sys.stderr)
+            return 1
+        if findings:
+            print(f"REPORT-ONLY UI AUDIT: {len(findings)} FINDING(S):\n")
+            for finding in findings:
+                print(f"  {finding.file}:{finding.line}")
+                print(f"    {finding.text}")
+                print(f"    Audit: {finding.description}")
+                print()
 
     print("All UI architecture boundaries clean. No violations found.")
     return 0

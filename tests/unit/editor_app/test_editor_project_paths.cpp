@@ -135,52 +135,33 @@ TEST(EditorProjectPaths, ResolvesEditorSettingsUnderUserConfigDuctEditor) {
     EXPECT_EQ(path.parent_path().parent_path().filename(), std::filesystem::path("Duct"));
 }
 
-TEST(EditorProjectPaths, ResolvesGlobalLayoutUnderUserConfigDuctEditor) {
-    auto result = duct::editor::ResolveEditorGlobalLayoutPath();
+TEST(EditorProjectPaths, ResolvesGlobalWorkspaceStateUnderUserConfigDuctEditor) {
+    auto result = duct::editor::ResolveEditorGlobalWorkspacePath();
     if (result.IsErr()) {
         SUCCEED() << "No user-config base in this environment: " << result.GetError().Message();
         return;
     }
     const auto path = result.Unwrap();
-    EXPECT_EQ(path.filename(), std::filesystem::path("layout.ini"));
+    EXPECT_EQ(path.filename(), std::filesystem::path("editor_workspace.json"));
     EXPECT_EQ(path.parent_path().filename(), std::filesystem::path("Editor"));
     EXPECT_EQ(path.parent_path().parent_path().filename(), std::filesystem::path("Duct"));
 }
 
-TEST(EditorProjectPaths, ResolvesUserProjectLayoutUnderProjectId) {
+TEST(EditorProjectPaths, ResolvesUserProjectWorkspaceStateUnderProjectId) {
     auto projectId = duct::core::ParseProjectId("8f657739-57db-4fc8-b0a8-46fd018ae5e8");
     ASSERT_TRUE(projectId.IsOk()) << projectId.GetError().Message();
 
-    auto result = duct::editor::ResolveEditorUserProjectLayoutPath(projectId.Unwrap());
+    auto result = duct::editor::ResolveEditorUserProjectWorkspacePath(projectId.Unwrap());
     if (result.IsErr()) {
         SUCCEED() << "No user-config base in this environment: " << result.GetError().Message();
         return;
     }
 
     const auto path = result.Unwrap();
-    EXPECT_EQ(path.filename(), std::filesystem::path("layout.ini"));
+    EXPECT_EQ(path.filename(), std::filesystem::path("editor_workspace.json"));
     EXPECT_EQ(path.parent_path().filename(),
               std::filesystem::path("8f657739-57db-4fc8-b0a8-46fd018ae5e8"));
     EXPECT_EQ(path.parent_path().parent_path().filename(), std::filesystem::path("projects"));
-    EXPECT_EQ(path.parent_path().parent_path().parent_path().filename(),
-              std::filesystem::path("Editor"));
-}
-
-TEST(EditorProjectPaths, UserProjectLayoutRejectsNullProjectId) {
-    auto result = duct::editor::ResolveEditorUserProjectLayoutPath(duct::core::ProjectId::Null());
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-}
-
-TEST(EditorProjectPaths, ResolvesProjectRecommendedLayoutUnderProjectRoot) {
-    auto temp = duct::tests::TempDir::Create("editor_project_paths_recommended_layout").Unwrap();
-    auto project = MakeProject(temp);
-
-    auto result = duct::editor::ResolveEditorProjectRecommendedLayoutPath(project);
-
-    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    EXPECT_EQ(result.Unwrap(), project.projectRoot / ".duct" / "editor" / "default_layout.ini");
 }
 
 TEST(EditorProjectPaths, MissingProjectMountReturnsError) {

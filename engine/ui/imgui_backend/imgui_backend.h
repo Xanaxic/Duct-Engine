@@ -5,7 +5,9 @@
 // descriptors, handles and lifecycle tokens.
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_chrome.h"
 #include "engine/platform/window_types.h"
+#include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_presentation.h"
 #include "engine/rendering/rhi/rhi_types.h"
@@ -14,6 +16,7 @@
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -47,6 +50,41 @@ enum class MultiViewportPolicy : std::uint8_t {
     Disabled = 0,
     Required,
 };
+
+// Opaque backend viewport identity. Consumers never receive ImGuiID or native platform handles;
+// the payload may only be used for process-local backend queries.
+struct ImGuiPlatformViewportId {
+    constexpr ImGuiPlatformViewportId() noexcept = default;
+    explicit constexpr ImGuiPlatformViewportId(std::uint64_t value) noexcept : value_(value) {}
+
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
+    [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
+    friend constexpr auto operator<=>(ImGuiPlatformViewportId,
+                                      ImGuiPlatformViewportId) noexcept = default;
+
+  private:
+    std::uint64_t value_ = 0;
+};
+
+enum class ImGuiPlatformViewportKind : std::uint8_t {
+    Primary,
+    Auxiliary,
+};
+
+struct ImGuiPlatformViewportInfo {
+    ImGuiPlatformViewportId id;
+    platform::WindowId windowId;
+    ImGuiPlatformViewportKind kind = ImGuiPlatformViewportKind::Primary;
+    std::uint32_t logicalWidth = 0;
+    std::uint32_t logicalHeight = 0;
+    float dpiScale = 0.0F;
+    bool active = false;
+    bool focused = false;
+    bool maximized = false;
+};
+
+[[nodiscard]] auto ResolveRequiredMultiViewportSurfaceIntent(rhi::Backend backend)
+    -> Result<platform::WindowSurfaceIntent>;
 
 struct UiTextureBudgetDesc {
     static constexpr std::uint32_t kDefaultMaxTextures = 3;
@@ -169,6 +207,17 @@ class ImGuiBackend {
         -> Result<void>;
 
     [[nodiscard]] bool IsMultiViewportRequired() const noexcept;
+    [[nodiscard]] auto QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
+        -> Result<ImGuiPlatformViewportInfo>;
+    [[nodiscard]] auto ConfigureToolWindow(ImGuiPlatformViewportId viewport,
+                                           const platform::WindowSizeConstraints& sizeConstraints)
+        -> Result<platform::WindowChromeCapabilities>;
+    [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                     platform::WindowHitTestProvider provider)
+        -> Result<void>;
+    [[nodiscard]] auto MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+        -> Result<void>;
     [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
     [[nodiscard]] auto CollectSupplementalPresentationTargets() const
         -> Result<std::vector<rhi::PresentationTargetHandle>>;
@@ -185,7 +234,8 @@ class ImGuiBackend {
         frame_graph::FrameGraph& frameGraph,
         std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
         rhi::FrameResourceContext frameResource, std::uint64_t renderFrameSerial,
-        UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor) -> Result<void>;
+        UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor,
+        std::span<const frame_graph::ResourceHandle> sampledResources = {}) -> Result<void>;
 
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
         -> Result<ui_runtime::UiTextureHandle>;

@@ -12,7 +12,6 @@
 #                               (header + list + action column + modals); shared by
 #                               product path and lab fixture harness
 #   duct_editor_framework (~L10) — Cross-cutting editor infrastructure
-#   duct_editor_panels  (L11)  — Concrete editor panels
 #
 # duct_editor_app (L12) lives in editor-app/app/ and is NOT added here.
 
@@ -24,5 +23,4 @@ add_subdirectory(editor_widgets)
 add_subdirectory(editor_surfaces)
 add_subdirectory(editor_framework)
 add_subdirectory(editor_documents)
-add_subdirectory(editor_panels)
 add_subdirectory(editor_tools)

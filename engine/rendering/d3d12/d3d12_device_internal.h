@@ -162,6 +162,8 @@ struct D3D12Device::Impl {
     [[nodiscard]] auto RefreshCompletedGpuProgress() noexcept -> GpuProgressValue;
     void ReleaseBufferResources(D3D12BufferRecord& record) noexcept;
     void ReleaseTextureResources(D3D12TextureRecord& record) noexcept;
+    void FinalizeRequestedBackingBlockRelease(RhiBackingBlockHandle handle,
+                                              D3D12BackingBlockRecord& record) noexcept;
     void ReleaseCompletedResourceRetirements() noexcept;
     void ReleaseCompletedDescriptorRetirements() noexcept;
     void ReleaseCompletedRetirements() noexcept;

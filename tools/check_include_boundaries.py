@@ -47,6 +47,8 @@ Rule = Tuple[str, List[str], str]
 
 SKIP_DIR_NAMES = {
     ".git",
+    ".pytest-managed",
+    ".pytest_cache",
     "build",
     "Testing",
     "extern",
@@ -787,16 +789,6 @@ RULES: List[Rule] = [
         "editor framework must not include native Dear ImGui or ImGuizmo headers; use DGUI",
     ),
     (
-        "engine/ui/editor_panels/**",
-        [
-            r"<imgui(?:_internal)?\.h>",
-            r'"imgui(?:_internal)?\.h"',
-            r"<ImGuizmo\.h>",
-            r'"ImGuizmo\.h"',
-        ],
-        "editor panels must not include native Dear ImGui or ImGuizmo headers; use DGUI",
-    ),
-    (
         "engine/ui/editor_surfaces/**",
         [
             r"<imgui(?:_internal)?\.h>",
@@ -868,16 +860,6 @@ RULES: List[Rule] = [
             r'"engine/rendering/vulkan/',
         ],
         "engine/ui/editor_ui must not include application, ECS, scene, or Vulkan backend headers",
-    ),
-    # duct_editor_panels (L11): concrete panels — must NOT depend on
-    # any engine/application/ header (L12).  Panels reach engine state only through
-    # EngineContext/services injected by duct_editor_app.
-    (
-        "engine/ui/editor_panels/**",
-        [
-            r'"engine/application/',
-        ],
-        "engine/ui/editor_panels must not include any engine/application (L12) headers",
     ),
     # editor-app/** (duct_editor_app, L12): allowed to depend on
     # duct_application, but must NEVER reach into the internal implementation

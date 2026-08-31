@@ -157,7 +157,7 @@ auto ForwardRenderPipelineInstance::EndFrame(const render::RenderFrameEndContext
     if (backend_) {
         backend_->EndFrame(context.submitted);
     }
-    return Result<void>::Ok();
+    return ReleaseQueuedTransientResources();
 }
 
 void ForwardRenderPipelineInstance::SetFrameResourceContext(
@@ -377,6 +377,28 @@ auto ForwardRenderPipelineInstance::EnsureTransientRuntime(rhi::FrameResourceCon
     return Result<void>::Ok();
 }
 
+auto ForwardRenderPipelineInstance::ReleaseQueuedTransientResources() -> Result<void> {
+    if (!transientPool_.has_value() || !transientPool_->HasQueuedResources()) {
+        return Result<void>::Ok();
+    }
+    if (runtime_.rhiDevice == nullptr || !ledgerSink_.has_value() ||
+        !queuedReleaseToken_.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::NotInitialized,
+            "Forward queued transient release requires the RHI device, ledger sink, and its "
+            "creation-time rollback token",
+            duct::ErrorSubsystem::Rendering);
+    }
+    auto released = transientPool_->ReleaseQueuedResources(*runtime_.rhiDevice, *ledgerSink_,
+                                                           *queuedReleaseToken_);
+    if (released.IsErr()) {
+        return duct::PropagateError(std::move(released).TakeError(),
+                                    "Forward queued transient resource release");
+    }
+    queuedReleaseToken_.reset();
+    return Result<void>::Ok();
+}
+
 auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                           rhi::FrameResourceContext frameResource,
                                                           rhi::GpuRetirementToken rollbackToken)
@@ -411,6 +433,8 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
 
     render_transient_runtime::PhysicalizePolicy policy{
         .enablePhysicalAliasing = true,
+        .replaceIncompatibleCachedSlot = true,
+        .deferRhiResourceRelease = true,
         .debugNamePrefix = "forward_transient",
     };
     if (!rollbackToken.IsValid()) {
@@ -423,20 +447,28 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
         compilePlan, plan, *transientPool_, *runtime_.rhiDevice, *ledgerSink_,
         render::RenderFrameSlot{.value = frameResource.frameSlot}, rollbackToken, policy);
     if (result.IsErr()) {
+        if (transientPool_->HasQueuedResources()) {
+            queuedReleaseToken_ = rollbackToken;
+        }
         return duct::PropagateError(std::move(result).TakeError(),
                                     "ForwardRenderPipeline Physicalize failed");
+    }
+    if (transientPool_->HasQueuedResources()) {
+        queuedReleaseToken_ = rollbackToken;
     }
     auto physicalization = std::move(result).Unwrap().physicalization;
     auto prepare = backend_->PreparePhysicalizedFrame(physicalization);
     if (prepare.IsErr()) {
         auto error = std::move(prepare).TakeError().WithContext(
             "ForwardRenderPipeline physicalized frame preparation failed");
-        auto abort = transientPool_->AbortSlotResources(
-            render::RenderFrameSlot{.value = frameResource.frameSlot}, *runtime_.rhiDevice,
-            *ledgerSink_, rollbackToken);
+        auto abort = transientPool_->QueueAbortSlotResourcesForRelease(
+            render::RenderFrameSlot{.value = frameResource.frameSlot}, *ledgerSink_, rollbackToken);
+        if (transientPool_->HasQueuedResources()) {
+            queuedReleaseToken_ = rollbackToken;
+        }
         if (abort.IsErr()) {
             error = std::move(error).WithRelated(std::move(abort).TakeError().WithContext(
-                "ForwardRenderPipeline physicalized frame rollback failed"));
+                "ForwardRenderPipeline physicalized frame deferred rollback failed"));
         }
         return Result<frame_graph::FrameGraphPhysicalization>::Err(std::move(error));
     }

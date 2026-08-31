@@ -19,10 +19,20 @@ enum class DguiSurfaceRole : std::uint8_t {
     CardSelected,
     Inset,
     Overlay,
+    Control,
+    ControlHover,
+    ControlActive,
+    Accent,
+    AccentHover,
+    AccentActive,
+    Danger,
+    DangerHover,
+    DangerActive,
+    Transparent,
 };
 
 inline constexpr std::size_t kDguiSurfaceRoleCount =
-    static_cast<std::size_t>(DguiSurfaceRole::Overlay) + 1;
+    static_cast<std::size_t>(DguiSurfaceRole::Transparent) + 1;
 
 enum class DguiStrokeRole : std::uint8_t {
     Subtle,
@@ -32,10 +42,12 @@ enum class DguiStrokeRole : std::uint8_t {
     Warning,
     Error,
     Info,
+    Danger,
+    Transparent,
 };
 
 inline constexpr std::size_t kDguiStrokeRoleCount =
-    static_cast<std::size_t>(DguiStrokeRole::Info) + 1;
+    static_cast<std::size_t>(DguiStrokeRole::Transparent) + 1;
 
 enum class DguiTextRole : std::uint8_t {
     Primary,
@@ -47,9 +59,12 @@ enum class DguiTextRole : std::uint8_t {
     Warning,
     Error,
     Info,
+    Danger,
+    OnAccent,
 };
 
-inline constexpr std::size_t kDguiTextRoleCount = static_cast<std::size_t>(DguiTextRole::Info) + 1;
+inline constexpr std::size_t kDguiTextRoleCount =
+    static_cast<std::size_t>(DguiTextRole::OnAccent) + 1;
 
 struct DguiMetrics {
     float grid = 0.0F;

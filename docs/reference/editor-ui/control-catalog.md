@@ -1,0 +1,605 @@
+# Editor UI 控件目录
+
+本文档是 Duct Engine 所有 UI 视觉与交互语言裁定的唯一裁决源。
+
+当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
+Filter 入口、动作角色/操作后果与既有视觉族的映射、Scrollbar 既有区域视觉族，以及 Project Manager
+operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属，Dock Target 的交互几何与状态归属，
+Bottom Strip Span Grip、收起入口与恢复条，以及标准 Checkbox。其余控件类别仍未裁定，禁止从这些
+条目推导其他控件的视觉、区域映射或交互契约。
+
+现有代码事实见[控件语义盘点报告](control-inventory.md)。
+
+## 下拉选择框
+
+### 语义
+
+下拉选择框用于从一组有限候选项中选择一个当前值。用户点击 trigger 后展开候选项，提交某个候选项后更新产品 owner 持有的当前值。
+
+以下控件不属于下拉选择框：
+
+- 点击后执行命令的菜单，例如 Asset Browser Add；
+- 资源或对象选择器，例如 Inspector Asset Property；
+- 项目切换等包含独立产品工作流的入口；
+- 只有下拉外观、尚未定义产品选择语义的展示字段。
+
+### 默认规则
+
+频繁出现、信息权重较低的下拉选择统一使用普通下拉选择框。产品区域不同本身不构成新增视觉变体的理由。
+
+普通下拉选择框的视觉语言固定为：
+
+- 紧凑的小矩形 trigger，轮廓接近直角矩形，只保留极轻微圆角；不得使用卡片式、胶囊式
+  或明显可见的大圆角；
+- trigger 显示当前值，右侧显示向下 chevron；
+- 使用普通控件的背景、边框、文字、hover、pressed、open、focus、disabled 与 selection 主题语义，不使用功能专属颜色；
+- popup 与 option row 使用统一的普通浮层和选择状态；
+- 宽度可以由所在布局决定，但不得因调用位置不同重新发明圆角、颜色、option row 或 popup shell。
+
+普通下拉选择框适用于：
+
+- Project Manager Settings 选择与 Project Sort；
+- Asset Browser Sort；
+- Output Log Channel；
+- Inspector Enum；
+- Scene Context Bar Grid Size 与 Angle Step；
+- Scene Context Deck Choices；
+- Console Context。
+
+### 特殊语义
+
+特殊视觉只允许用于语义本身明显不同、需要更高识别权重的下拉选择框。特殊样式必须在本目录中逐项登记；不得因为控件位于新的 panel、toolbar 或 window 就创建新样式。
+
+#### Debug Configuration
+
+Editor Global Toolbar 的 Debug Configuration 绑定运行与构建配置语义，保留独立于普通下拉选择框的强调样式：
+
+- trigger 与 Debug 运行控制形成同一语义组；
+- 当前配置与 chevron 保持紧凑 toolbar 表达；
+- popup 选中行使用 graphite selected surface、橙色语义强调和左侧强调 rail；
+- 该样式只属于 Debug Configuration，不得扩散到同一 toolbar 的 UI Scale 或其他普通选择。
+
+Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，不属于本条目的 Debug Configuration 特例，也不得暂时套用普通下拉选择框。
+
+### 交互契约
+
+- 点击 trigger 打开或关闭候选项 popup；不得直接循环到下一个值。
+- hover、浏览候选项、点击外部或取消 popup 不提交选择。
+- 点击候选项只提交一次稳定 option identity，并关闭 popup。
+- 控件不拥有产品当前值，不得在 draw 阶段直接改写调用方状态。
+- 产品 dispatcher 成功后，下一帧 model 才显示新值。
+- 产品 backend 拒绝选择时，保留原值并走现有显式错误路径；不得伪装成功、吞掉错误或静默 fallback。
+- Scene Context Bar 与 Scene Context Deck 在产品 backend 尚未接通期间，选择候选项触发现有显式错误属于预期行为；打开、浏览和取消 popup 不应触发该错误。
+
+## 标准 Checkbox
+
+### 语义
+
+Checkbox 投影产品 owner 持有的布尔状态；需要表达聚合状态时可以投影 indeterminate。共享控件只拥有
+方框与状态标记的视觉，不拥有产品值、属性行布局或业务提交。Inspector 与 Project Manager 可以让整行
+参与命中，但仍必须复用同一个 Checkbox 视觉核心。
+
+### 视觉合同
+
+- 方框为 `18 × 18` logical px，使用 `SurfaceInset` 暗色内凹表面、`Border` 边框和 `3` logical px 圆角；
+- checked 使用居中的 `EditorCheck` 正式图标，图标画布为 `12 × 12` logical px，颜色使用 `Accent`；
+  方框不得整块填充 Accent；
+- indeterminate 不显示对勾，改为居中的 `8 × 2` logical px `Accent` 短横；
+- unchecked 只显示方框，不保留透明图标或额外占位绘制；
+- 方框、图标和短横随 UI Scale 缩放。图标与短横的最终像素边界必须对齐，125% / 150% 下不得重新
+  使用任意线段拼接对勾；
+- Inspector、Project Manager 和后续 canvas surface 不得局部重画 Checkbox。DGUI `BoolEdit` 继续是
+  native layout primitive，不作为 canvas surface 的视觉 owner。
+
+### 交互合同
+
+- Checkbox 视觉核心不直接改写调用方状态；调用 Surface 负责稳定命中、disabled/read-only 规则和 typed
+  intent；
+- checked、unchecked 和 indeterminate 只来自当前 finalized 产品状态。一次用户提交不能在 draw 阶段
+  先行改变显示值；
+- disabled/read-only 不提交 intent。所在 Surface 可以禁用整行命中，但不得另造一套 Checkbox 外观。
+
+## Editor 命令菜单
+
+### 语义
+
+命令菜单用于从 Chrome、toolbar 或上下文入口组织命令与带状态动作。它不是下拉选择框：菜单项可以执行命令、打开子菜单，或显式改变一个布尔产品状态；菜单本身不拥有该状态。
+
+当前批准的正式消费者是 Editor 主 Chrome 的 `Window` 菜单。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。
+
+### 视觉合同
+
+命令菜单采用紧凑的 Chrome 延续浮层，密度参考专业桌面编辑器，但只使用 Duct 主题角色：
+
+- 顶层 `Window` popup 按最长根命令及其状态槽、行内 padding 紧凑求宽，不使用任意固定宽度；当前最长根命令是 `Reset Workspace Layout`；子菜单按内容紧凑展开，不继承顶层宽度；
+- 所有分组行和命令行统一使用 `PanelTitle` regular 字体，基准字号 `12` logical px，行高 `24` logical px；不得把 `Ui` 19px 字体或 heading 字体用于命令菜单；
+- popup shell 使用 `4` logical px 内边距、`1` logical px `Border` 边框和 `2` logical px 圆角；不使用卡片阴影、胶囊轮廓或大圆角；
+- 行内水平 padding 为 `8` logical px；分组行使用右侧紧凑 chevron，不加粗、不放大，不绘制独立标题底板；
+- 背景与 Chrome 严格使用同一个 `SurfaceChrome`，普通文字沿用 Chrome 的 `TextSecondary`，disabled 使用 `TextDisabled`；hover 使用 Chrome control 的 `SurfaceControlHover`，pressed/open 使用 `SurfaceActive`；
+- 勾选使用 `Accent`，但整行文字和背景不得变成橙色；未勾选行保留同宽状态槽，避免文字水平跳动；
+- 分隔线使用 `Divider` 的 `1` logical px 中性线，不附加额外标题或大段垂直留白；
+- 所有尺寸随用户 UI Scale 等比缩放，字体继续使用主题 runtime 提供的 generation-bound binding。
+
+### 交互合同
+
+- 点击 Chrome trigger 打开菜单；点击外部或按 Escape 关闭；
+- hover 或点击分组行打开相邻子菜单，子菜单沿用同一视觉合同；
+- 点击普通命令或状态行只提交一次 typed intent，并关闭当前菜单链；draw 阶段不得直接修改产品 owner；
+- 勾选状态只投影当前 finalized 产品状态，不作为 native toggle 真值；
+- disabled 行不提交 intent，仍使用稳定的菜单行几何。
+- 当前页面没有正式 Workspace owner 时，`Window` popup 只显示一行 disabled 的
+  `Workspace Unavailable`；不得继续投影 Scene pane，也不得提交 pane 或 layout intent。
+
+## Workspace 产品 Splitter
+
+Workspace splitter 按产品边界而不是绘制层级分类。Side splitter 包括外层 Side shell，以及 Viewport
+到 Main root 水平祖先链上的 Local Side 边界；两者调整同方向 remembered width，Local Side 同时更新
+承载它的 `BinarySplit` ratio。Bottom shell 调整 remembered height，其余 Pane tree splitter 只调整自身
+ratio。所有类型共享同一套视觉和指针反馈，也都不依赖 DGUI native dock tree。
+
+### 视觉合同
+
+- splitter 分配 `4` logical px 命中区域，该区域在 rest 状态不绘制常驻 surface，继续露出
+  Workspace 的 `SurfaceCanvas` backdrop；
+- pointer hover 时只在命中区域中心绘制 `1` logical px 的 `BorderStrong` 中性灰线；
+- pointer 按下并持续拖动时，中心线使用 `Accent`，宽度增加为 `2` logical px；
+- Left-Right split 的 splitter 为垂直线，使用 East-West resize cursor；Top-Bottom split 的 splitter
+  为水平线，使用 North-South resize cursor；
+- 命中区域、反馈线宽与所有坐标随用户 UI Scale 等比缩放；不得为了扩大命中范围侵入相邻 Pane；
+- 不改变 Pane 背景、边框、tab、tag、dock target 或 native dock splitter 视觉。
+
+### 交互合同
+
+- hover 只改变临时 presentation 和 cursor，不提交产品状态；
+- pointer press 捕获对应 splitter，drag 期间即使 pointer 离开命中区域也保持 active 橙色反馈和
+  resize cursor；
+- pointer release 结束 capture；Side splitter 由 `EditorWorkspaceSession` 根据 finalized Accepted
+  topology 提交 remembered width，Local Side 同时提交 ratio；Bottom shell 提交 remembered height，
+  其余二叉产品树 splitter 只提交 ratio；
+- Panels 外层 splitter 的用户拖动宽度实时停在 `120` logical px，按住时即停止，不在 release 后回弹；
+  二叉产品树 splitter 不使用该固定 floor，其拖动范围由 Geometry 根据两个子树的当前 size contract、
+  splitter 厚度和可用矩形求解。窗口被动缩放可以临时把产品区域压到用户拖动下限以下且不得报错；
+- splitter 不 materialize、产品 interaction disabled 或 region 无面积时，不绘制反馈也不请求 cursor。
+
+## Pane Tab
+
+Pane Tab 是主窗口普通 Pane 叶子的唯一标题与激活入口。单 Pane 和多 Pane 使用同一视觉语言；单 Pane
+不会变成第二套 Panel Header。`DuctPaneTabStrip` 统一拥有度量、排列、省略、间距、Tab chrome 和命中；
+Workspace Composer 只解析 Pane 产品数据，并把控件返回的稳定 Tab 索引翻译成 typed intent。
+
+### 视觉合同
+
+- 使用 `Body` regular 字体，基准字号为 `11` logical px；
+- 上下 padding 各为 `4` logical px，基准总高度为 `19` logical px；
+- 左右 content padding 各为 `8` logical px；
+- Pane 图标基准尺寸为 `11` logical px，图标与标题间距为 `4` logical px；
+- 相邻 Pane Tab 之间保留 `4` logical px 间距；
+- 背景只在左上、右上使用 `4` logical px 圆角，左下、右下保持直角；Tab 底边与内容面
+  使用同一纵向边界，不留中间缝或额外填充条；
+- rest 使用 `TabInactive`，hover 使用 `SurfaceRaisedHover`，active 使用 `SurfaceSelected`；不显示
+  Accent rail；
+- Tab 宽度由图标、标题和固定间距紧凑求得，不平均拉伸填满 Tab Strip；单 Pane 后方保留
+  `SurfaceCanvas` 空白；
+- 可用宽度不足时先省略标题，显示身份与命中矩形必须保持一致；
+- Pane Tab 不显示 `X`，关闭和恢复走 Window 菜单或对应命令。
+
+### 交互合同
+
+- 按下任意 Tab 只建立 Session-owned pointer gesture；在 `6` logical px 统一阈值内放手才提交激活，
+  超过阈值后进入拖动。inactive Tab 不需要先点击激活再开始拖动；
+- Pane 内容 availability 不控制 Tab 是否可激活、移动或隐藏。Unavailable Pane 激活后必须在内容区
+  显示明确原因，不得把 Tab 禁用到用户无法查看原因；
+- 拖动单个 Pane Tab 只移动该 Pane；Tab Group Drag 使用下节独立入口和状态机；
+- 单 Pane 拖动期间源位置保留低透明度占位，鼠标右下方持续显示同规格 Ghost；Ghost 复用 Pane Tab
+  的字体、图标、紧凑宽度和上圆角，不建立第二套视觉；
+- 同组排序只显示一个准确插入线，Preview 期间 Accepted Tab 顺序不变；在合法插入槽放手后由 Session
+  原子提交；进入其他 Primary/浮窗宿主时按其明确 Dock Target 生成 Candidate，离开全部已知宿主放手
+  创建 Floating Tool Window；Escape 或没有 Prepared Candidate 时取消；
+- 产品 interaction disabled 时不产生 Pane Tab gesture 或 activation intent。
+
+## Tab Group Drag 入口
+
+Tab Group Drag 是一个位于同组第一个 Tab 之前的小型工具入口，用于移动整组 Tab。入口与阈值、
+Ghost、Dock Target、Preview、Session 事务和持久化同一路径接入；单 Tab 组不显示该入口。
+
+### 视觉合同
+
+- 只有同一 Tab group 包含两个或以上 Tab 时显示；单 Tab 时完全不显示且不占位；
+- 使用 `EditorDockGroupDrag` 六点图标，图标保持 SVG 原始白色，不根据交互状态做 tint 变色；
+- rest 状态使用与 Asset Browser 下方工具栏一致的 `SurfaceRaised`，让入口向下视觉连通；
+- hover 使用 Editor Undo/Redo 工具按钮相同的 `SurfaceRaisedHover` 暗色底；
+- pointer 按下并持续按住时，按钮底使用 `Accent` 橙色，中间六点图标仍保持白色；
+- 按钮宽度为 `22` logical px，图标画布尺寸为 `16` logical px；按钮只在左上、右上使用
+  `3` logical px 圆角，左下、右下必须为直角；入口必须复用所属 TabBar 的实际纵向度量，
+  顶边、底边与相邻 Tab 对齐，图标在该真实矩形内完整居中，不允许用独立高度或经验像素
+  偏移补偿；
+- 原生 Tab 的 hover/selected 背景不得透过该入口，避免灰色闪烁或与批准状态叠加。
+
+### 交互合同
+
+- 按下入口只建立独立的 Session-owned Group Drag 手势，与 Pane Tab、Bottom Strip Span 互斥；在
+  `6` logical px 统一阈值内放手不改布局；
+- 超过阈值后移动整个 PaneGroup，保留内部 Tab、active Tab 和顺序；Ghost 用同一套 Pane Tab 皮横排
+  只显示图标，当前激活项保持 selected；不得叠层、不得只画一张、也不得复制带标题的整条 Tab 条；
+- 丢到同类别组的中心或 Tab 条时插入整段源 Tab；丢到方向 Target 时整组 Split；离开全部已知宿主放手
+  直接创建 Floating Tool Window。自己这条 Tab 条上放手、普通空白且无 detach 条件或 Escape 都取消；
+  Group 直接 detach/redock 与逐个 Tab 移动后再合并必须产生同一种 topology。
+
+## Floating Tool Window Chrome
+
+Floating Tool Window 是同一 Workspace Pane tree 的原生宿主，不是第二套 Workspace UI。
+
+### 视觉合同
+
+- Chrome 高度 `28` logical px，窗口控制宽度 `36` logical px；
+- 左侧只显示 active Pane 标题；右侧只显示 Maximize/Restore 与 Close；
+- 控制区只显示 Maximize/Restore 与 Close；标题区不叠加宿主类型副标题；
+- active/inactive 复用 Editor Chrome 现有 theme role；底部分隔线为 `1` logical px；
+- 窗口过窄时优先保留合法 caption 与 Close，可选控制退让；不得因标题和按钮放不下返回整帧错误；
+- Chrome 自身只占一层。浮窗内部单 Pane 不重复标题；Tab Group 保留 Pane Tab，Split leaf 使用既有
+  Pane Header/Tab 语言。
+
+### 交互合同
+
+- 原生 caption 只移动整个 OS 窗口；Pane Tab 与 Group Grip 才能改变 Dock topology；
+- caption 中按钮区域必须从拖动命中排除；窗口边缘/角继续提供原生 resize；
+- Maximize/Restore 只改变 native placement；Close 原子隐藏完整 floating root；
+- Close 只隐藏完整 floating root，不改变 Bottom Strip coverage；
+- minimum 来自当前 Pane tree emergency minimum + Chrome；work-area 约束必须保留至少 `28 x 72`
+  logical px 的可取回 caption；
+- 浮窗保持 Primary owner relation，不出现在任务栏、不是 topmost。
+
+## Bottom Strip Span Grip
+
+Bottom Strip Span Grip 是唯一底栏容器自己的宽度选择入口，不属于任何 Pane、Pane Tab 或内部
+PaneGroup。无论 Bottom Strip 内部是一个 Tab Group、左右 Split 还是更多合法 Split，外层右上角始终只
+显示一个 Grip；Bottom Strip 不存在时该控件完全缺席。
+
+### 视觉合同
+
+- Grip 固定贴住完整 Bottom Strip 外框的右上角，属于该容器 Tab 行最右侧的工具入口，不跟随某个内部
+  叶子，不因内部 Split 数量重复绘制；
+- 宽度为 `22` logical px；高度必须使用当前 Pane Tab 条的实际高度，顶边、底边与相邻 Tab 对齐，
+  不得写死独立高度或用经验像素做纵向补偿；
+- 命中矩形仍为 Tab 行最右侧 `22` logical px 宽的整段高度；rest 不画底板和描边，图标直接坐在 Tab
+  条画布上。hover 才铺 `SurfaceRaisedHover`，按下或手势进行中才铺 `Accent`；这两态底板只在左上、
+  右上使用 `3` logical px 圆角，左下、右下保持直角，底边与 Tab / 内容交界齐平；
+- 右上角容器级控制组：Span Grip 紧邻收起/展开入口左侧，收起/展开入口固定最右。两个入口拥有独立
+  图形、命中、状态和 typed intent，不把单击与长按复用成同一按钮的两种产品动作；
+- 图形使用 `EditorBottomStripSpan`：`16` logical px 画布上的开口朝上底边支架。禁止工作区外框、
+  窗口、标题栏、加粗实心底边，也禁止复用 Tab Group Drag 的六点图标；
+- rest 和 hover 的图标使用 `TextSecondary`；按下或手势进行中图标改用 `TextPrimary`，不得把图标
+  刷成 Accent；
+- Bottom Strip 收起后仍复用这一个 Span Grip，不另做第二份收起态 Grip。
+
+### 交互合同
+
+- pointer 按下立即建立 Session-owned Span Gesture 并显示 active 反馈；原地持续按住 `250 ms`，或在此之前
+  移动超过 `6` logical px，都会立即显示四个固定 Target。长按不要求任何移动方向；该计时只属于 Span
+  Gesture 的显式激活，不复用普通 Pane 的范围走廊、Scope 稳定计时或 Pane Tab payload；
+- Target 固定在 Grip 上方，不追随 pointer。四个 Target 的组中心固定，不因 enabled/disabled 或当前
+  容器缺席而偏移；顺序固定为 `[V]`、`[L + V]`、`[V + R]`、`[L + V + R]`；图形中的底边
+  覆盖条必须直接表达各自范围；
+- 四个状态 Target 的 visible rect 固定为 `32 x 32` logical px，hit rect 固定为同中心
+  `40 x 40` logical px。该可见尺寸与 Viewport Outer Target 一致；不得随 Local Target 缩成
+  `24 x 24`；
+- 四个语义槽位始终保留，即使当前 Tool Station 或右侧 Panel 缺席、两个结果暂时具有相同矩形也不
+  去重。当前范围是中性 no-op；Policy 或 Geometry 无法兑现的候选显示 disabled，不高亮、不产生
+  Preview、不提交；所有槽位都不重排；
+- 只有命中 Target 才显示精确 Candidate Preview；Preview 必须等于 release 后提交的完整 Bottom Strip
+  最终矩形，并保留底栏内部 Tab、active Tab、Split 树和比例；
+- 空白处放手、Escape 或 revision 变化都取消。release 不做邻近猜测；
+- Pane Target 与 Viewport Local Target 不修改 Bottom Strip coverage。Viewport Outer Left / Right 是
+  例外：为了兑现新 Side 延伸到 Workspace 底部的明确 Preview，同一 Candidate 分别清除左/右 coverage；
+  Bottom Strip root 缺席时也更新休眠 coverage；
+- Span Gesture 只提交 `bottomStrip.coverage` 并重新求解固定 Workspace Geometry；它不修改 Main/Side/Bottom
+  roots、Tool Station 固定位置或任何内部 Tab/Split。若用户在 Outer Dock 后再次选择 coverage，最后
+  一次明确操作决定最终覆盖关系，Side 的容器身份不变。
+
+## Bottom Strip 收起入口与恢复条
+
+收起/展开是唯一 Bottom Strip 容器的位置能力，不是 Pane、PaneGroup 或任意 Split 叶子的通用能力。
+入口与 Span Grip 组成右上角控制组；收起后整棵底部子树让出高度，只留下一条紧凑恢复条。
+
+### 视觉合同
+
+- 收起/展开入口固定在完整 Bottom Strip 外框右上角最右侧，Span Grip 在它左侧。Bottom Strip 不存在
+  时两个入口都缺席；不因内部 Split 数量重复绘制；
+- 入口宽度为 `22` logical px；高度必须使用当前 Pane Tab 条的实际高度，顶边、底边与相邻 Tab 对齐，
+  不得写死独立高度或用经验像素做纵向补偿；
+- rest 不画底板和描边。hover 铺 `SurfaceRaisedHover`，按下铺 `SurfaceActive`（与命令菜单 pressed
+  同族）。不得使用 `Accent`：橙底留给 Span Grip / Group Drag 等持续手势入口，避免单击开合被读成
+  拖动手势。底板只在左上、右上使用 `3` logical px 圆角，左下、右下保持直角，底边与 Tab / 内容
+  交界齐平；
+- 图形使用身份 chevron，`16` logical px 画布居中：展开态为 `EditorChevronDown`，收起态为
+  `EditorChevronUp`。两枚图标与现有 Chevron 家族同规格（白描边、圆端），经 atlas 与 `AddIcon`
+  绘制；禁止 `AddLine` 自绘 V 形，禁止复用 Context Deck 的 filled collapse 图标，禁止复用 Span
+  Grip 或 Group Drag 图标；
+- rest 和 hover 的图标使用 `TextSecondary`；按下时图标改用 `TextPrimary`，不得把图标刷成 Accent；
+- 收起后 Bottom Strip 外框高度等于当前 Pane Tab 条高度，不画 Pane 内容，也不另做一条空白底边或
+  overlay。内部左右 Split 仍按列画各自现有 Pane Tab 条，不熔成一条总 Tab 条；
+- 恢复条继续使用已批准的 Pane Tab 皮：active、顺序、身份图标和标题都还在。容器级控制组仍贴住
+  外框右上角；Span Grip 图形不因收起更换。
+
+### 交互合同
+
+- 单击收起/展开入口只提交该容器的开合，不建立 Drag 手势，也不与 Span Grip 的按住/拖动共用命中；
+- 收起把整棵 `bottomStrip.root` 子树作为整体折叠，释放高度给上方相邻区域；这不是关闭 Pane，不改
+  Tab 顺序、active 或 Split 结构；
+- 点恢复条上的某个 Tab：展开并激活该 Tab。点朝上 chevron，或点恢复条上不属于 Tab / 控制组的空白：
+  展开并保持收起前的 active。展开不使用 overlay，按记忆高度恢复完整结构；
+- 收起状态下仍接收合法 Utility Tab 合并；不提供局部 Split、整棵底部子树 Split 或无法兑现的展开
+  区域 Split Preview。Preview 只画恢复条中的 Tab 插入槽或目标 Group 高亮。
+
+## Dock Target、范围反馈与 Dock Preview
+
+Dock Target 和 Dock Preview 使用 Editor Graphite 的克制工业风格。Target 外壳使用暗色抬升表面、
+`1` logical px 边框、`5` logical px 圆角和轻微阴影；内部轮廓矩形与方向块分别适配 `24 x 24`
+的 Pane/Local 外壳和 `32 x 32` 的 Outer 外壳。普通状态使用 Graphite 中性色；高亮状态只使用主题
+`Accent`（Duct Orange）及其透明度变体，内部图形使用主文字色。不得引入第二种暖橙、ImGui 蓝色
+或局部硬编码品牌色。Dock Preview 使用同一 `Accent` 的低透明度填充和 `1` logical px 实线边框，
+并严格覆盖 Session 发布的最终 Preview 矩形。
+
+### 交互几何合同
+
+- 普通 Pane Tab 和 Pane Group Drag 只按指针当前命中的直接宿主选择目标：同类别普通 Pane 叶子，或
+  由字面 `viewportLeaf` 求出的 `viewportDockHostRect`。局部 Pane、状态栏和 Bottom Strip 不算
+  Viewport；没有延迟激活、边界滞回或透明穿透；
+- 指针落在跨类别 Pane、Tool Station、Bottom Strip 外壳空白、普通工作区空白、状态栏或窗口边缘时，
+  不显示普通 Dock Target，不把该区域当成透明层继续寻找其他宿主；
+- Pane Target 与 Viewport Local Target 的可见矩形固定为 `24 x 24` logical px；Viewport Outer
+  Target 的可见矩形固定为 `32 x 32` logical px；三者实际 hit rect 均固定为同中心的
+  `40 x 40` logical px。`4` logical px 是相邻 hit rect 的最小空隙；visible rect 和 hit rect 必须
+  独立计算；
+- 普通 Pane 叶子使用以叶子中心为原点的中心、左、右、上、下固定十字槽位。被 Policy 拒绝的槽位
+  以 disabled 状态保留时，其余槽位不重排；
+- Viewport 使用 Local L/R/B 与 Outer L/R/B 六个固定槽位。Local 中心距为 `44` logical px，Outer
+  中心距为 `88` logical px：Left / Right 沿横轴排列，Bottom 沿纵轴排列。槽位先确定 hit center，
+  再按 Local `24 x 24`、Outer `32 x 32` 绘制；尺寸差异不得改变 center。整个模板以
+  `viewportDockHostRect` 居中，不能按 `mainWorkAreaRoot`、状态栏或 Bottom Strip 矩形居中；
+- Local 使用 `3` logical px 方向条和普通内框；Outer 使用 `7` logical px 方向条和加粗内框。两组
+  共享同一颜色与高亮语言，但必须能直接区分；
+- Policy 或完整 Candidate 判定不可用的槽位保留在原位并绘制 disabled；不能删掉两个槽位后把剩余
+  目标偏到一侧，也不能因可用性变化重排；
+- 直接宿主变化时立即清除旧 target highlight 和 Preview；只有命中合法的可见 Dock Target 才能产生
+  高亮和最终 Preview；
+- 同一时刻最多一个宿主、一组目标、一个高亮目标和一个最终 Preview。Geometry 不缩小、夹紧或重排
+  目标；六个 Viewport hit rect 无法完整容纳或发生重叠时整组安全缺席；
+- 所有坐标和尺寸以逻辑像素定义，并随 Editor UI Scale 换算。
+
+### 产品语义
+
+- 普通 Pane 按类别和 capability 显示中心 Tab 合并及合法方向；Pane 内操作继承目标 Pane 的容器身份；
+- Viewport Local L/R/B 永远 Split 字面 `viewportLeaf` 并留在 `mainWorkAreaRoot`。Local Bottom 与
+  Bottom Strip 是否存在无关；已有 Viewport-owned 直接下方分支时 Local Bottom disabled；
+- Viewport Outer L/R/B 分别修改 `leftSideRoot`、`rightSideRoot`、`bottomStrip.root`。Outer Target
+  指向源 Pane 当前所属容器时 disabled；容器内部排布使用 Pane Target；
+- Outer Left / Right 接收具备 Split capability 的 Panel 或 Utility；Outer Bottom 只接收 Utility；
+- Outer Left / Right 必须让对应 Side 延伸到 Workspace 底部，因此同一 Prepared Proposal 分别清除
+  Bottom Strip 的左/右 coverage，并在 Preview 中同时显示 coverage 的最终结果；
+- Local Left / Outer Left 共享左侧 remembered width，Local Right / Outer Right 共享右侧 remembered
+  width。同方向 Preview 的 Side Column 宽度一致，Outer 只增加 Workspace 底部纵向范围；Candidate
+  Column 的 usable minimum 更大时，直接 Dock 与 Tab/Group 合并都在同一 Candidate 中提升对应
+  remembered width；remembered width 是首选值，临时空间收紧只能改变本次实际宽度，不能写小记忆值；
+- Side Target 使用完整 Candidate 做方向无关的容量判断：现有 Side 与 Main 内相邻分支可压到当前
+  size tier minimum，Tool Station 与 Bottom Strip 不参与横向借空间；当前 ratio 或首选宽度暂时放不下
+  不能提前禁用 Target；
+- Bottom Strip root 缺席时，Outer Bottom 创建 root 但复用现有 coverage、collapsed 和
+  rememberedHeight；
+- 现有 Pane 叶子的中心合并、方向 Split 和 splitter resize 保留其容器 root membership。只有明确选择
+  另一 scope target，或命中另一个容器中的 Pane leaf，才改变容器身份；
+- Pane Target 的局部方向 Split 保留现有等分合同；Local Bottom 保留既有以 50/50 为起点、受 minimum
+  夹紧的行为。
+  Viewport Local Left / Right 不使用半屏规则，而以对应 Side remembered width 为首选；首选宽度放不下
+  时使用 Column minimum 与首选值之间的最大可行宽度。只有 Column minimum 超过 Side 最大宽度，或
+  完整 Workspace 的活动 minimum 仍放不下时 Target disabled；
+- target highlight 与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
+  没有 PreparedProposal 就取消，不能从邻近宿主猜测或补投；
+- 宿主判定、目标集合与 PreparedProposal 属于 `EditorWorkspaceSession` 的 Interaction 状态；Geometry
+  只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份交互真值。
+
+Bottom Strip Span Grip 保留 Main、LeftAndMain、MainAndRight、Full 四个固定语义槽位，每个 Target
+可见 `32 x 32`、命中 `40 x 40`。Span Gesture 与 Dock Gesture 不共享宿主或手势状态；但 Outer
+Left/Right 的 Prepared Proposal 必须按产品合同原子更新 coverage，不能把 Side 几何与 coverage 拆成
+两个先后提交。
+
+## Editor Global Toolbar 临时 Settings 入口
+
+Editor Global Toolbar 的 UI Scale 不是普通下拉选择框。当前 Settings 窗口尚未实现，因此使用
+Settings 齿轮图标作为临时入口：
+
+- toolbar 只显示 Settings 齿轮图标，不常驻显示 `UI Scale` 文本 trigger；
+- 点击齿轮打开临时 UI Scale popup，候选项固定为 100%、125%、150%；不提供 Auto 或其他比例；
+- Project Manager Settings 的 Display Scale 与该临时入口编辑同一个全局用户偏好，不得各自保存、
+  投影或解释第二份 scale 状态；Manager 与 Workspace 在同一进程切换时必须延续当前选择；
+- 该 popup 只是在 Settings 窗口缺席期间承载现有 UI Scale 设置的占位方案，不定义未来 Settings
+  窗口的视觉或信息架构；
+- Settings 窗口接入后，UI Scale 应迁入该窗口；不得把当前临时 popup 扩展为第二套 Settings 系统。
+
+## Asset Browser Filter 入口
+
+Asset Browser Filter 是带状态的过滤命令入口，不是普通下拉选择框：
+
+- trigger 使用现有 Asset Filter 图标；过滤生效时由同一图标入口表达 active 状态；
+- 点击图标展开过滤菜单，候选项为 All assets、Static Mesh、Prefab、Material、Texture；
+- 选择 `All assets` 是清除过滤的唯一菜单动作；不得再增加独立文本 `x` 清除按钮；
+- Asset Browser Sort 仍使用普通下拉选择框，Filter 的图标入口不得扩散到 Sort。
+
+## Editor 工作托盘默认高度
+
+Scene Workspace 的 Asset Browser / Console / Output Log 共用底部工作托盘。默认打开 Asset Browser
+时，托盘使用 `420` logical px 的首选高度；Asset Browser 的最小高度为 `260` logical px。两者随
+用户 UI Scale 缩放，用户仍可通过 splitter 在约束范围内调整高度。展开状态的最大高度按
+`max(preferred, min(560 logical px, hostHeight * 45%))` 求解；host 空间不足时使用统一
+effective-minimum 等比压缩规则，不单独发明 Work Tray fallback。
+
+Context Deck 展开/折叠分别固定为 `263` / `40` logical px，不提供 splitter 拉伸。Hierarchy 与
+Inspector 所在右侧 stack 以 `334` logical px 为默认 remembered width，以 `520` logical px 为最大宽度；
+用户 splitter drag 的 `120` logical px floor 属于 Workspace outer interaction policy，不是 pane catalog
+minimum。surface 不得另建局部 clamp 或维护第二份尺寸常量。
+
+字体和图标的物理像素吸附只消费当前 UI generation 的 `UiScaleEnvironment`；surface 不得再次从
+native UI 全局状态查询 framebuffer scale，也不得建立局部 DPI policy。
+
+## Scrollbar
+
+Scrollbar 只在内容真实溢出时出现，并占用 surface 已预留的固定 gutter；当前不批准 overlay
+scrollbar，也不改变原有内容宽度、滚轮方向或滚动范围。
+
+### 既有区域视觉族
+
+- **Work Tray**：Console 与 Output Log 保留整条 `SurfaceInset` gutter、左侧 `Divider` 分界线和
+  内缩 `2` logical px 的中性 thumb；最小 thumb 高度 `24` logical px，圆角 `3` logical px。
+  rest / hover 分别使用 `Border` / `BorderStrong`。
+- **Inspector**：保留 `11` logical px gutter；内部 track 距 gutter 左侧 `3` logical px、上下各
+  `4` logical px，宽 `6` logical px；最小 thumb 高度 `28` logical px，track 与 thumb 圆角均为
+  `3` logical px。颜色使用 `ScrollbarBackground` / `ScrollbarGrab` / `ScrollbarGrabHovered`，并
+  保留迁移前透明度。
+- **Hierarchy**：保留 `10` logical px gutter；内部 track 距 gutter 左侧 `2` logical px、上下各
+  `4` logical px，宽 `6` logical px；最小 thumb 高度 `28` logical px，track 与 thumb 圆角均为
+  `3` logical px。track 使用 `SurfaceInset` 并保留 alpha `150`；thumb 使用 `TextDisabled`，rest / hover
+  保留 alpha `180` / `220`。
+- **Asset Browser**：source tree 与 content 各自保留固定 gutter、整条 `SurfaceInset` 背景、左侧
+  `Divider` 分界线和内缩 `2` logical px 的中性 thumb；最小 thumb 高度 `24` logical px，圆角
+  `3` logical px，rest / hover 使用 `Border` / `BorderStrong`。它与 Work Tray 可以共享内部 gutter
+  recipe，但 public region kind 必须保持独立，不得借 Work Tray 名义消费。
+
+### 所有权与交互合同
+
+- 唯一 canvas owner 是 `editor_widgets::DuctScrollbar(context, canvas, desc)`；它绘制已登记区域的
+  gutter / track / thumb，完成 thumb hit 与拖动换算，并返回本帧 interaction 和物理 offset。
+- surface 继续拥有溢出判定、gutter 预留、wheel 解释、逻辑单位换算、typed intent、Console/Output
+  日志策略和 Output 自动滚到底；widget 不保存跨帧 offset，也不直接修改产品状态。
+- thumb drag 只返回本帧候选 offset；产品 owner 成功处理 typed intent 后，下一帧 model 才投影
+  新位置。interaction disabled 时不得产生拖动结果。
+- 所有几何随用户 UI Scale 等比缩放；不得再次查询 native/global framebuffer scale。
+
+## Editor Workspace Reset 确认模态
+
+`Reset Workspace Layout` 使用紧凑 Editor dialog 规格，不继承 Project Manager 大表单密度：
+
+- `100%` UI Scale 下 modal 为 `400 × 184` logical px，header/body/footer 分别为
+  `48 / 80 / 56` logical px；所有几何只乘一次用户 UI Scale；
+- 标题使用 `PanelTitleStrong`，正文与动作按钮使用 `Body`；不得改用通用
+  `Heading` / `Ui` 字体造成局部放大；
+- Cancel 与 Reset 使用标准 Dialog 视觉，按钮为 `88 × 32` logical px，间距 `8` logical px；
+- 固定结构不提供原生 scrollbar、wheel scroll 或 resize；popup 只提供屏幕原点，产品布局拥有
+  modal/header/body/footer 的尺寸；
+- Reset、Cancel、关闭按钮与 Escape 的事务所有权保持在 Editor product surface。
+
+本条由用户于 2026-08-25 明确批准。
+
+## 动作按钮
+
+动作语义与绘制方式是两件事。V2 统一“这个动作是什么”，不把 Project Manager、Asset Browser、
+Console/Output、Workspace Empty 与 modal footer 强制画成同一种按钮。调用方必须提交动作角色和
+操作后果；控件所在区域再用本节登记的既有视觉族表达它们。
+
+### 动作角色
+
+- **Primary（主要）**：当前页面、modal 或局部操作组中最主要的前进/提交动作；一个操作组通常
+  只有一个。Open Project、Create Project、Save Template 的 Save、Unsaved Changes 的 Save 属于
+  Primary；不能因为按钮位于 footer 右侧或是唯一按钮就自动升级为 Primary。
+- **Secondary（普通）**：需要清晰 affordance、但不是主要前进动作的普通动作。Cancel、Close、
+  Dismiss、Rename、Duplicate、Browse、Open Folder、Save as Template 属于 Secondary。
+- **Utility（工具）**：toolbar、筛选、导航、小型图标、行内辅助等工具动作。PM Filter、Asset
+  toolbar、Console/Output toolbar 与 modal header 关闭钮属于 Utility。
+
+Primary 不等于“橙色实心”，Secondary 不等于某个固定灰色皮肤，Utility 也不等于 Ghost。角色只
+表达动作在当前操作组中的职责；具体外观由视觉族决定。
+
+### 操作后果
+
+- **Normal（普通）**：本次动作不产生破坏性结果。
+- **Destructive Entry（危险入口）**：本次点击只进入明确的二次确认，不提交最终破坏事务。
+- **Destructive Commit（危险提交）**：本次点击直接删除、移除、清空用户持有的数据，或放弃
+  尚未保存的工作；包含确认 modal 的最终按钮以及没有二次确认的危险动作。
+
+Remove from List、Delete Template 与 Reset Recent List 的 surface 入口属于 Destructive Entry；
+对应 confirmation modal 的最终动作属于 Destructive Commit。Unsaved Changes 的 Discard 没有
+二次确认，属于 Destructive Commit。Cancel、Close、Dismiss、导航、过滤与普通设置提交属于
+Normal。关闭临时 UI surface 本身不构成危险操作。
+
+Danger 是操作后果，不是按钮角色或通用视觉变体。不得从按钮文案、颜色或所在 surface 反推
+操作后果，也不得用 Ghost 一类绘制名冒充产品语义。
+
+### 正交状态
+
+disabled、selected、default focus、hover 与 pressed 都是正交状态，不改变动作角色或操作后果。
+Output Log 的 Error/Warning/Info 是内容筛选状态，红/黄/信息色用于状态标记，不表示危险操作。
+
+### 既有视觉族
+
+- **Project Manager 主 surface**：保留迁移前的大按钮结构和图标/文字布局。Primary + Normal 使用
+  原橙色实心主按钮；Secondary + Normal 使用原中性按钮；Destructive Entry 使用原中性底、红色
+  文字/图标、静止中性边框，hover 时才允许红色边框。这里不使用 Destructive Commit。
+- **Project Manager modal footer**：保留迁移前的 footer 尺寸与布局。Primary + Normal 使用原
+  橙色实心按钮；Secondary + Normal 使用原中性按钮；Destructive Commit 使用红色实心按钮；
+  Destructive Entry 使用中性底与红色内容。
+- **标准 dialog button row**：使用 editor_widgets 的标准 dialog 视觉；按角色和后果映射到产品
+  style sheet，但不得把这套视觉反向覆盖上述区域专属视觉族。
+- **Asset Browser toolbar**：保留迁移前的工具条视觉。Add 常驻中性 raised surface 并保留橙色
+  Add 图标；Import 与导航为安静工具动作；Filter/Grid/List 的 selected 使用原底部橙色标记。
+- **Console/Output toolbar**：保留迁移前的文字工具条视觉。静止无常驻按钮块，hover 轻微提亮，
+  selected 使用 raised surface 与 2px 底部标记；Output severity 的标记使用对应状态色。Console
+  Execute 保留紧凑的中性 command 按钮，不套 Project Manager 橙色大按钮。
+- **Workspace Empty**：保留迁移前的中性 control/hover 表达。
+- **modal header 关闭钮**：保留小型安静按钮；静止无常驻皮肤，hover 只做中性提亮，不能使用
+  Danger hover。
+
+### 共同规则与 V2 边界
+
+- PM 的 Button、TextButton、FilterButton 名称不再决定语义；调用点必须显式提交角色与后果；
+- surface 可以保留或实现本目录已登记视觉族的局部 presenter，但不得再定义局部产品语义枚举、
+  tone 或通过颜色推断语义；
+- V2 允许为修复语义错误产生必要的小幅变化，但“统一语义”不授权抹平既有区域视觉语言；
+- V2 只覆盖 Modal 与动作按钮，不得扩散到窗口 chrome、选中色、scrollbar 或 token 全面收敛，
+  也不得为本目录未覆盖的控件现场发明视觉。
+
+## Project Manager Operation Feedback 模态关闭行为
+
+Project Manager operation feedback 模态保留现有视觉，本条目只裁定关闭行为：
+
+- 标题栏关闭按钮、`Dismiss` 按钮和 Escape 必须进入同一 typed dismiss action；
+- dismiss action 由 finalized frame 后的 Project Manager product session 清除 feedback owner 状态；
+  surface 不得只关闭本帧 popup、留下下一帧重新打开的 feedback；
+- 每次用户关闭只提交一次 dismiss action，不得执行其他项目操作；
+- 带 `Reset Recent List` recovery 的 feedback 在进入确认流程时也必须先结束当前 feedback 模态，
+  不能让 feedback 在下一帧覆盖确认模态。
+
+## Editor UI 帧恢复诊断 Banner
+
+当正式 Editor 的一帧 UI 语义绘制失败、render transaction 已恢复并准备显示诊断时，使用唯一的
+`DuctFeedbackBanner` canvas recipe：
+
+- 产品层决定 Banner 何时显示、占据哪个显式矩形、诊断正文是什么，以及成功 present 后何时清除；
+- Banner 使用 `SurfacePopup` 底、`Error` 1px 边框、左侧 4px error rail 和 6px 圆角；
+- 标题固定为 `Editor UI frame recovered`，使用 Heading 字体与 Primary 文字；诊断正文使用 UI
+  字体与 Secondary 文字，并裁剪在显式内容区域内；
+- 本条目是纯显示的恢复诊断，不提供 badge、action、dismiss、toast stack 或通用通知生命周期；
+- 全窗口恢复背景仍由 `EditorRenderPath` 组合。产品层不得重复绘制 Banner 内部底板、边框、rail、
+  标题或正文。
+
+## Project Manager 主内容工作区底板
+
+Project Manager 的主内容工作区使用一整面连续的 `SurfaceToolbar` 中性底板，与项目工具栏的
+背景保持一致。项目列表、列表外的响应式留白和窗口内容边缘不得露出更黑的 application canvas；
+项目卡片、详情面板、顶部导航与 status bar 继续使用各自既有语义角色，本条目不改变这些构件的
+颜色。
+
+## Project Manager 项目 Row 与模板 Card
+
+Project Manager 的两个 selectable item 必须进入标准家族，同时保持当前已经验收的区域像素：
+
+- Projects 页的项目条目属于 **Row** 家族，使用 `DuctRow` 的
+  `ProjectManagerProject` 区域 recipe；
+- Templates 页的模板条目属于 **Card** 家族，使用 `DuctCard` 的
+  `ProjectManagerTemplate` 区域 recipe；
+- 家族 owner 只拥有稳定 `DguiId`、整块 hit、hover、selected 背景与边框；Project Manager
+  surface 继续拥有缩略图、收藏标记、名称、路径、描述、metadata、tag/status 与选择状态；
+- 迁移必须保留原有 `SurfaceRaised` / `SurfaceRaisedHover`、普通 Border、selected Accent、
+  5px 圆角以及 1px / selected 1.5px 边框，不授权统一成 Tree/Property/Log 的皮；
+- Card 当前只准入 Project Manager template 这个真实产品消费者，不得扩张成万能 Card、容器
+  layout 或业务内容 owner。
+
+本条由用户于 2026-08-17 明确批准。

@@ -3,7 +3,9 @@
 #include "engine/core/error/result.h"
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_subtree_snapshot.h"
 
 #include <cstddef>
 #include <functional>
@@ -11,6 +13,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace duct::ecs {
@@ -19,9 +23,28 @@ class World;
 
 namespace duct::scene {
 
+namespace detail {
+class SceneSnapshotOperations;
+} // namespace detail
+
 class SceneWorld {
   public:
     explicit SceneWorld(duct::ecs::World& world);
+
+    [[nodiscard]] auto InitializeSnapshotCodecs() -> duct::Result<void>;
+
+    [[nodiscard]] auto CaptureSubtree(duct::ecs::EntityHandle root)
+        -> duct::Result<SceneSubtreeSnapshot>;
+    [[nodiscard]] auto RestoreSubtree(const SceneSubtreeSnapshot& snapshot) -> duct::Result<void>;
+
+    [[nodiscard]] auto HasSnapshotCodec(duct::ecs::ComponentTypeId type) const noexcept -> bool;
+    [[nodiscard]] auto
+    GetSnapshotCodecDiagnosticName(duct::ecs::ComponentTypeId type) const noexcept
+        -> std::optional<std::string_view>;
+
+    template <typename T, typename SnapshotT, typename CaptureFn, typename RestoreFn>
+    [[nodiscard]] auto RegisterSnapshotCodec(std::string_view diagnosticName, CaptureFn&& capture,
+                                             RestoreFn&& restore) -> duct::Result<void>;
 
     [[nodiscard]] auto GetWorld() noexcept -> duct::ecs::World&;
     [[nodiscard]] auto GetWorld() const noexcept -> const duct::ecs::World&;
@@ -78,7 +101,17 @@ class SceneWorld {
     [[nodiscard]] auto RebuildIndices() -> duct::Result<void>;
     [[nodiscard]] auto GetSceneEntityCount() const -> std::size_t;
 
+    // ── Unknown component records ──
+    // Query the World singleton store; the only public surface for opaque
+    // unknown-component payloads loaded from a scene file. A missing store is
+    // a scene runtime mis-wire: debug/development assert, then treat as empty.
+    [[nodiscard]] auto HasUnknownComponents(duct::core::SceneEntityId id) const -> bool;
+    [[nodiscard]] auto GetUnknownComponents(duct::core::SceneEntityId id) const
+        -> std::vector<UnknownComponentRecord>;
+
   private:
+    friend class detail::SceneSnapshotOperations;
+
     [[nodiscard]] auto SetParentInternal(duct::ecs::EntityHandle child,
                                          duct::ecs::EntityHandle parent,
                                          std::optional<std::size_t> siblingIndex)
@@ -91,6 +124,27 @@ class SceneWorld {
     std::unordered_map<duct::core::SceneEntityId, duct::ecs::EntityHandle,
                        duct::core::SceneEntityIdHash>
         idToEntity_;
+    duct::ecs::ComponentSnapshotRegistry snapshotCodecs_;
+    std::unordered_set<duct::ecs::ComponentTypeId> accountedComponentTypes_;
+    bool snapshotCodecsInitialized_ = false;
 };
+
+template <typename T, typename SnapshotT, typename CaptureFn, typename RestoreFn>
+auto SceneWorld::RegisterSnapshotCodec(std::string_view diagnosticName, CaptureFn&& capture,
+                                       RestoreFn&& restore) -> duct::Result<void> {
+    if (!snapshotCodecsInitialized_) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::NotInitialized,
+            "Scene snapshot codecs must be initialized before registering an extension codec",
+            duct::ErrorSubsystem::Application);
+    }
+    auto registered = snapshotCodecs_.Register<T, SnapshotT>(
+        diagnosticName, std::forward<CaptureFn>(capture), std::forward<RestoreFn>(restore));
+    if (registered.IsErr()) {
+        return registered;
+    }
+    accountedComponentTypes_.insert(duct::ecs::ComponentTypeIdOf<T>());
+    return duct::Result<void>::Ok();
+}
 
 } // namespace duct::scene

@@ -98,6 +98,7 @@ struct TestRenderPathFailureConfig {
     bool failUiDiscard = false;
     bool failRuntimeEnd = false;
     bool failTick = false;
+    bool recoverableTickFailure = false;
     bool failPrepareSubmission = false;
     bool failEarlyLifecycleAbort = false;
     bool physicalizeFrame = false;
@@ -133,7 +134,19 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
             return Result<void>::Err(ErrorCode::BackendFailure, "test tick failed",
                                      duct::ErrorSubsystem::Application);
         }
+        if (cleanupFailures_.recoverableTickFailure && !recoverableTickFailureEmitted_) {
+            recoverableTickFailureEmitted_ = true;
+            recoverableFrameFailure_.emplace(ErrorCode::BackendFailure,
+                                             "test recoverable tick failure",
+                                             duct::ErrorSubsystem::Application);
+        }
         return Result<void>::Ok();
+    }
+
+    auto TakeRecoverableFrameFailure() -> std::optional<duct::Error> override {
+        auto failure = std::move(recoverableFrameFailure_);
+        recoverableFrameFailure_.reset();
+        return failure;
     }
 
     auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> Result<void> override {
@@ -392,6 +405,8 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
 
   private:
     TestRenderPathFailureConfig cleanupFailures_;
+    std::optional<duct::Error> recoverableFrameFailure_;
+    bool recoverableTickFailureEmitted_ = false;
     TestRetirementWaiter retirementWaiter_;
     std::optional<RenderFrameLifecycle> lifecycle_;
     std::optional<FrameToken> activeToken_;
@@ -595,6 +610,53 @@ TEST(ApplicationRenderPathLifecycle, EarlyFailurePreservesRootWhenCleanupSucceed
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     RecoverableFrameFailureAbortsUnsubmittedFrameAndRunsTheNextFrame) {
+    MockDevice device;
+    auto runtime = MakeTestRenderRuntime(TestRenderPathFailureConfig{
+        .recoverableTickFailure = true,
+    });
+    auto& path = *runtime.path;
+    auto context = MakeProductContext(device);
+
+    auto recovered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(recovered.IsOk()) << recovered.GetError().Message();
+    const auto* notPresented = std::get_if<duct::app::RenderFrameNotPresented>(&recovered.Unwrap());
+    ASSERT_NE(notPresented, nullptr);
+    EXPECT_EQ(notPresented->reason,
+              duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure);
+    EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+
+    auto next = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+    ASSERT_TRUE(next.IsOk()) << next.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<duct::app::RenderFramePresented>(next.Unwrap()));
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle, RecoverableFrameFailureStillExposesCleanupFailure) {
+    MockDevice device;
+    auto runtime = MakeTestRenderRuntime(TestRenderPathFailureConfig{
+        .recoverableTickFailure = true,
+        .failEarlyLifecycleAbort = true,
+    });
+    auto context = MakeProductContext(device);
+
+    auto recovered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(recovered.IsErr());
+    EXPECT_EQ(recovered.GetError().Message(), "test recoverable tick failure");
+    ASSERT_EQ(recovered.GetError().RelatedErrors().size(), 1U);
+    EXPECT_EQ(recovered.GetError().RelatedErrors()[0].Message(),
+              "test early lifecycle abort failed");
 }
 
 TEST(ApplicationRenderPathLifecycle, EarlyFailurePreservesSingleLifecycleCleanupFailure) {

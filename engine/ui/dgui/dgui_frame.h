@@ -32,7 +32,6 @@ struct DguiMainViewportResizePresentationDesc {
     std::string_view label{};
     std::uint32_t backgroundColor = 0;
     std::uint32_t labelColor = 0xFFFFFFFFU;
-    float fontSizePx = 0.0F;
 };
 
 class DguiFrame final {
@@ -180,6 +179,7 @@ struct DguiWindowDesc {
     bool noResize = false;
     bool noMove = false;
     bool noBringToFront = false;
+    bool noNavigation = false;
     bool noScrollbar = false;
     bool noScrollWithMouse = false;
     bool noWindowPadding = false;

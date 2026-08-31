@@ -15,6 +15,7 @@ add_library(duct_scene STATIC
     components/render_visibility.h
     components/name_tag.h
     components/scene_id.h
+    components/scene_unknown_component_store.h
     components/camera_view.h
     components/viewport.h
     systems/compute_world_transforms.h
@@ -25,9 +26,13 @@ add_library(duct_scene STATIC
     transform_dirty.cpp
     scene_world.h
     scene_world.cpp
+    scene_subtree_snapshot.h
+    scene_subtree_snapshot.cpp
     scene_serializer.h
     scene_serializer.cpp
     serialization/asset_reflection_bridge.h
+    serialization/scene_component_persistence.h
+    serialization/scene_component_persistence.cpp
 )
 
 target_include_directories(duct_scene PUBLIC
@@ -74,6 +79,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/render_visibility.h
     components/name_tag.h
     components/scene_id.h
+    components/scene_unknown_component_store.h
     components/camera_view.h
     components/viewport.h
     systems/compute_world_transforms.h
@@ -84,7 +90,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     transform_dirty.cpp
     scene_world.h
     scene_world.cpp
+    scene_subtree_snapshot.h
+    scene_subtree_snapshot.cpp
     scene_serializer.h
     scene_serializer.cpp
     serialization/asset_reflection_bridge.h
+    serialization/scene_component_persistence.h
+    serialization/scene_component_persistence.cpp
 )

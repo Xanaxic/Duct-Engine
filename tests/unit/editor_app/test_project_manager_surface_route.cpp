@@ -1,4 +1,5 @@
 #include "editor-app/app/bootstrap/editor_app.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/manager/project_manager_render_path.h"
 #include "editor-app/app/manager/project_manager_surface_route.h"
 
@@ -25,6 +26,25 @@ class RecordingApplicationControl final : public duct::app::IApplicationControl 
 
     int requestCount = 0;
 };
+
+TEST(ProjectManagerWindowTransition, MinimizedWindowDefersSurfaceWork) {
+    const duct::platform::WindowSizeConstraints constraints{
+        .minimumWidth = 760,
+        .minimumHeight = 624,
+    };
+
+    EXPECT_FALSE(detail::CanEnterProjectManagerSurfaceFrame(true, {1360, 980}, constraints));
+}
+
+TEST(ProjectManagerWindowTransition, TransientRestoreExtentDefersSurfaceDraw) {
+    const duct::platform::WindowSizeConstraints constraints{
+        .minimumWidth = 760,
+        .minimumHeight = 624,
+    };
+
+    EXPECT_FALSE(detail::CanEnterProjectManagerSurfaceFrame(false, {160, 28}, constraints));
+    EXPECT_TRUE(detail::CanEnterProjectManagerSurfaceFrame(false, {1360, 980}, constraints));
+}
 
 TEST(ProjectManagerSurfaceRoute, AcceptsStartupWithoutError) {
     auto route = ProjectManagerSurfaceRoute::CreatePreview(ProjectManagerPreviewScenario::Projects,
@@ -328,6 +348,30 @@ TEST(ProjectManagerSurfaceRoute, NewOperationFeedbackRequestsOneScrollReset) {
     EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
 }
 
+TEST(ProjectManagerSurfaceRoute, FinalizedDismissClearsFeedbackOwnerAndPresentationState) {
+    auto temp = duct::tests::TempDir::Create("project_manager_route_dismiss_feedback").Unwrap();
+    ProjectManagerLaunchRequestSink launchSink;
+    auto session =
+        ProjectManagerProductSession::Create(temp.Path() / "recent_projects.toml").Unwrap();
+    session.RecordOperationFailure("Open Project Failed",
+                                   duct::Error{duct::ErrorCode::FileNotFound,
+                                               "Project path does not exist",
+                                               duct::ErrorSubsystem::Editor});
+    ProjectManagerSurfaceState state;
+    detail::SyncProjectManagerOperationFeedbackPresentation(state, true);
+    duct::app::EngineContext engine;
+    std::vector<ProjectManagerExternalIntent> actions;
+    actions.emplace_back(ProjectManagerDismissOperationFeedback{});
+
+    auto committed = detail::CommitProjectManagerProductActions(state, session, launchSink,
+                                                                std::move(actions), engine);
+
+    ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+    EXPECT_FALSE(session.OperationFeedbackView().has_value());
+    EXPECT_FALSE(state.operationFeedbackOpen);
+    EXPECT_FALSE(state.operationFeedbackDetailScrollResetPending);
+}
+
 TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
     auto temp = duct::tests::TempDir::Create("project_manager_route_action_commit").Unwrap();
     ProjectManagerLaunchRequestSink launchSink;
@@ -335,11 +379,12 @@ TEST(ProjectManagerSurfaceRoute, FinalizedEmptyActionFrameCommitsExactlyOnce) {
                                                           launchSink, std::nullopt)
                      .Unwrap();
     duct::app::EngineContext engine;
+    EditorSettingsSession settings;
 
     ASSERT_TRUE(route.BeginActionFrame().IsOk());
     ASSERT_TRUE(route.FinalizeActionFrame().IsOk());
-    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsOk());
-    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsErr());
+    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine, settings).IsOk());
+    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine, settings).IsErr());
 }
 
 TEST(ProjectManagerSurfaceRoute, AbortedActionFrameCannotCommit) {
@@ -349,10 +394,11 @@ TEST(ProjectManagerSurfaceRoute, AbortedActionFrameCannotCommit) {
                                                           launchSink, std::nullopt)
                      .Unwrap();
     duct::app::EngineContext engine;
+    EditorSettingsSession settings;
 
     ASSERT_TRUE(route.BeginActionFrame().IsOk());
     ASSERT_TRUE(route.AbortActionFrame().IsOk());
-    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine).IsErr());
+    EXPECT_TRUE(route.CommitFinalizedFrameActions(engine, settings).IsErr());
 }
 
 TEST(ProjectManagerSurfaceRoute, WorkspaceLaunchRequestsQuitAndStopsRemainingActions) {
@@ -461,27 +507,17 @@ TEST(ProjectManagerSurfaceRoute, PendingNativeDialogDefersCloseUntilOperationCom
 TEST(ProjectManagerSurfaceRoute, PendingNativeDialogConsumesInputButPassesWindowLifecycleEvents) {
     using duct::platform::EventType;
 
-    EXPECT_TRUE(
-        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::KeyDown));
-    EXPECT_TRUE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::MouseButtonDown));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::Quit));
-    EXPECT_FALSE(
-        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::WindowClose));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowFramebufferResize));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowDisplayScaleChanged));
-    EXPECT_FALSE(
-        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(EventType::WindowMoved));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowMinimized));
-    EXPECT_FALSE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowRestored));
-    EXPECT_TRUE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowPointerEnter));
-    EXPECT_TRUE(detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-        EventType::WindowPointerLeave));
+    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::KeyDown));
+    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::MouseButtonDown));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::Quit));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowClose));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowFramebufferResize));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowDisplayScaleChanged));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowMoved));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowMinimized));
+    EXPECT_FALSE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowRestored));
+    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowPointerEnter));
+    EXPECT_TRUE(detail::ShouldConsumeUiInteractionEvent(EventType::WindowPointerLeave));
 }
 
 } // namespace

@@ -1,5 +1,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_runtime.h"
 
+#include "engine/core/error/result_macros.h"
+
 namespace duct::editor {
 
 auto ResolveProjectManagerSurfaceFonts(const ui_theme::UiThemeRuntimeStore& theme)
@@ -29,6 +31,20 @@ auto ResolveProjectManagerSurfaceFonts(const ui_theme::UiThemeRuntimeStore& them
         .ui = ui.Unwrap(),
         .small = small.Unwrap(),
         .mono = mono.Unwrap(),
+    });
+}
+
+auto ResolveProjectManagerSurfaceFonts(const dgui::DguiContext& context)
+    -> Result<ProjectManagerSurfaceFonts> {
+    DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(ui_theme::UiFontRole::Heading));
+    DUCT_TRY_ASSIGN(auto ui, context.ResolveFont(ui_theme::UiFontRole::Ui));
+    DUCT_TRY_ASSIGN(auto small, context.ResolveFont(ui_theme::UiFontRole::Small));
+    DUCT_TRY_ASSIGN(auto mono, context.ResolveFont(ui_theme::UiFontRole::Mono));
+    return Result<ProjectManagerSurfaceFonts>::Ok(ProjectManagerSurfaceFonts{
+        .heading = heading,
+        .ui = ui,
+        .small = small,
+        .mono = mono,
     });
 }
 

@@ -4,7 +4,6 @@
 #include "engine/platform/window.h"
 #include "engine/ui/dgui/dgui_frame.h"
 
-#include <cmath>
 #include <utility>
 
 namespace duct::editor {
@@ -85,22 +84,16 @@ auto EditorInteractiveResizeController::OnFramebufferResized(std::uint32_t width
     return Result<void>::Ok();
 }
 
-auto EditorInteractiveResizeController::DrawPresentation(dgui::DguiFrame& frame,
-                                                         float dpiScale) const -> Result<void> {
+auto EditorInteractiveResizeController::DrawPresentation(dgui::DguiFrame& frame) const
+    -> Result<void> {
     if (!initialized_ || !FreezesInteraction() ||
         presentationOwner_ != platform::WindowInteractiveResizePresentationOwner::ProductUi) {
         return Result<void>::Ok();
-    }
-    if (!std::isfinite(dpiScale) || dpiScale <= 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Interactive resize presentation requires a finite DPI scale",
-                                 duct::ErrorSubsystem::Editor);
     }
     return frame.DrawMainViewportResizePresentation(dgui::DguiMainViewportResizePresentationDesc{
         .label = platform::kInteractiveResizeLabel,
         .backgroundColor = PackColor(platform::kInteractiveResizeBackground),
         .labelColor = PackColor(platform::kInteractiveResizeLabelColor),
-        .fontSizePx = platform::kInteractiveResizeLabelLogicalSize * dpiScale,
     });
 }
 

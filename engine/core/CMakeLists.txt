@@ -85,6 +85,7 @@ add_library(duct_core STATIC
     log/log.h
     log/log_ring_buffer.cpp
     log/log_ring_buffer.h
+    log/recent_log.h
     log/log_sinks.cpp
     log/log_sinks.h
     config/cvar_flags.h
@@ -235,6 +236,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     log/log.h
     log/log_ring_buffer.cpp
     log/log_ring_buffer.h
+    log/recent_log.h
     log/log_sinks.cpp
     log/log_sinks.h
     config/cvar_flags.h

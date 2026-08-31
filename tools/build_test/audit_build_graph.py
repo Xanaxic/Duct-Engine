@@ -14,6 +14,8 @@ from typing import Iterable
 SCHEMA_VERSION = 1
 SKIPPED_DIRS = {
     ".git",
+    ".pytest-managed",
+    ".pytest_cache",
     ".vs",
     ".vscode",
     "__pycache__",

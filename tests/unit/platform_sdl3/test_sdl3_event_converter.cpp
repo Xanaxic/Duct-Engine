@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL_events.h>
 
+#include <cmath>
 #include <cstring>
 #include <gtest/gtest.h>
 #include <limits>
@@ -499,6 +500,38 @@ TEST(Sdl3EventConverter, MouseWheelEvent) {
     EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.desktop.y, 52.5F);
 }
 
+TEST(Sdl3EventConverter, ZeroWindowPointerEventsAreClassifiedAsExpectedUnownedInput) {
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    EXPECT_TRUE(IsUnownedPointerEvent(motion));
+
+    SDL_Event button{};
+    button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    EXPECT_TRUE(IsUnownedPointerEvent(button));
+
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    EXPECT_TRUE(IsUnownedPointerEvent(wheel));
+
+    motion.motion.windowID = 7;
+    EXPECT_FALSE(IsUnownedPointerEvent(motion));
+
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    EXPECT_FALSE(IsUnownedPointerEvent(key));
+}
+
+TEST(Sdl3EventConverter, UnexpectedZeroWindowTargetIncludesEventTypeDiagnostic) {
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    std::vector<Event> out;
+
+    auto converted = ConvertForTest(key, out);
+
+    ASSERT_TRUE(converted.IsErr());
+    EXPECT_NE(std::string(converted.GetError().Message()).find("key-down"), std::string::npos);
+}
+
 // ── Queue overflow becomes explicit Err ──────────────────────────────────────
 // Verifies the converter→queue-push overflow propagation path:
 //   ConvertEvent produces events, they are pushed into a bounded EventQueue,
@@ -575,6 +608,15 @@ TEST(WindowTextInput, UninitializedWindow_GetDisplayScaleReturnsErr) {
     duct::platform::Window win;
     auto result = win.GetDisplayScale();
     EXPECT_TRUE(result.IsErr());
+}
+
+TEST(WindowTextInput, UninitializedWindow_GetPixelDensityReturnsErr) {
+    duct::platform::Window win;
+
+    auto result = win.GetPixelDensity();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::NotInitialized);
 }
 
 // Note on SDL lifecycle tests (start/stop success path and SDL failure mapping):
@@ -675,4 +717,17 @@ TEST(WindowTextInputLive, DisplayScaleSuccessPath) {
     if (scaleResult.IsOk()) {
         EXPECT_GT(scaleResult.Unwrap(), 0.0f);
     }
+}
+
+TEST(WindowTextInputLive, PixelDensitySuccessPath) {
+    std::optional<duct::platform::Platform> platform;
+    std::optional<duct::platform::Window> window;
+    if (!TryCreateLiveWindow(platform, window))
+        GTEST_SKIP() << "No display server (headless); cannot create real SDL_Window.";
+
+    auto density = window->GetPixelDensity();
+
+    ASSERT_TRUE(density.IsOk()) << density.GetError().Message();
+    EXPECT_GT(density.Unwrap(), 0.0F);
+    EXPECT_TRUE(std::isfinite(density.Unwrap()));
 }

@@ -1,7 +1,7 @@
-#include "engine/ui/editor_framework/viewport_panel.h"
+#include "engine/ui/editor_framework/editor_viewport_camera_tuning.h"
 
 int main() {
-    duct::editor_framework::ViewportPanel panel{};
-    (void)panel;
+    duct::editor::EditorViewportCameraTuning tuning{};
+    duct::editor::ClampCameraTuning(tuning);
     return 0;
 }

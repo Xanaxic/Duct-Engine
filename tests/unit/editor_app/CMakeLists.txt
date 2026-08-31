@@ -209,6 +209,167 @@ duct_add_gtest(duct_test_editor_product_ui_host
     LABELS "unit;editor_app"
 )
 
+set(DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES)
+if(UNIX AND NOT APPLE)
+    list(APPEND DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+    )
+endif()
+
+duct_add_gtest(duct_test_editor_product_projection
+    SOURCES test_editor_product_projection.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+    PROPERTIES ${DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES}
+)
+
+duct_add_gtest(duct_test_editor_workspace_product_path
+    SOURCES test_editor_workspace_product_path.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_product_style_sheet
+    SOURCES test_editor_product_style_sheet.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_scene_viewport_integration
+    SOURCES test_editor_scene_viewport_integration.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_scene_panel_integration
+    SOURCES test_editor_scene_panel_integration.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_tools
+        duct_scene
+        duct_ecs
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_delete_integration
+    SOURCES test_editor_delete_integration.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_documents
+        duct_editor_tools
+        duct_editor_framework
+        duct_scene
+        duct_ecs
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_utility_pane_integration
+    SOURCES test_editor_utility_pane_integration.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+        duct_test_shared
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_pane_registry
+    SOURCES test_editor_pane_registry.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_workspace_state
+    SOURCES test_editor_workspace_state.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_workspace_accepted_state
+    SOURCES test_editor_workspace_accepted_state.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_workspace_layout_ops
+    SOURCES test_editor_workspace_layout_ops.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_scene_workspace_layout_defaults
+    SOURCES test_editor_scene_workspace_layout_defaults.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_scene_workspace_policy
+    SOURCES test_editor_scene_workspace_policy.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_workspace_geometry
+    SOURCES test_editor_workspace_geometry.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_workspace_session
+    SOURCES test_editor_workspace_session.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_workspace_codec
+    SOURCES test_editor_workspace_codec.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_scene_pane_providers
+    SOURCES test_editor_scene_pane_providers.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_workspace_composition
+    SOURCES test_editor_workspace_composition.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_project_session
     SOURCES test_editor_project_session.cpp
     LIBS

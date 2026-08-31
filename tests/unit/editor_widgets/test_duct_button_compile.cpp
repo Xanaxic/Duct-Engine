@@ -2,14 +2,14 @@
 
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_widgets/duct_button.h"
-#include "engine/ui/editor_widgets/duct_project_widgets.h"
-#include "engine/ui/editor_widgets/duct_status_pill.h"
+#include "engine/ui/editor_widgets/duct_feedback.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -55,9 +55,9 @@ class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
 
 void ApplyStore(duct::ui_theme::UiThemeRuntimeStore& store) {
     TestFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
     ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
-    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
     auto applied = store.Apply(tokens.Unwrap());
     EXPECT_TRUE(applied.IsOk()) << applied.GetError().Message();
@@ -98,82 +98,27 @@ struct WidgetFixture {
     return duct::dgui::test::BeginFrame(runtime, fixture.ui);
 }
 
-struct ProjectRowDrawResults {
-    duct::editor_widgets::DuctProjectRowResult first{};
-    duct::editor_widgets::DuctProjectRowResult second{};
-    duct::dgui::DguiRect firstActionRect{};
-    duct::dgui::DguiRect secondActionRect{};
-    std::uint32_t firstActionNativeId = 0;
-    std::uint32_t secondActionNativeId = 0;
-};
-
-[[nodiscard]] auto DrawRowsWithTheSamePinActionId(const duct::dgui::DguiContext& context)
-    -> duct::Result<ProjectRowDrawResults> {
-    constexpr duct::editor_widgets::DuctWidgetActionId kPinActionId{.value = 1};
-    auto firstPosition =
-        duct::dgui::SetCursorScreenPosition(context, duct::dgui::DguiVec2{20.0F, 40.0F});
-    if (firstPosition.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(firstPosition).TakeError());
-    }
-    auto first = duct::editor_widgets::DuctProjectRow(
-        context, duct::editor_widgets::DuctProjectRowDesc{
-                     .id = duct::dgui::DguiId{.value = "test.project_row.first"},
-                     .displayName = "Project",
-                     .path = "D:/projects/first",
-                     .favoriteActionId = kPinActionId,
-                     .width = 120.0F,
-                 });
-    if (first.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(first).TakeError());
-    }
-    auto firstActionRect = duct::dgui::LastItemRect(context);
-    if (firstActionRect.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(firstActionRect).TakeError());
-    }
-    const std::uint32_t firstActionNativeId = duct::dgui::ItemId(context);
-
-    auto secondPosition =
-        duct::dgui::SetCursorScreenPosition(context, duct::dgui::DguiVec2{20.0F, 100.0F});
-    if (secondPosition.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(secondPosition).TakeError());
-    }
-    auto second = duct::editor_widgets::DuctProjectRow(
-        context, duct::editor_widgets::DuctProjectRowDesc{
-                     .id = duct::dgui::DguiId{.value = "test.project_row.second"},
-                     .displayName = "Project",
-                     .path = "D:/projects/second",
-                     .favoriteActionId = kPinActionId,
-                     .width = 120.0F,
-                 });
-    if (second.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(second).TakeError());
-    }
-    auto secondActionRect = duct::dgui::LastItemRect(context);
-    if (secondActionRect.IsErr()) {
-        return duct::Result<ProjectRowDrawResults>::Err(std::move(secondActionRect).TakeError());
-    }
-    const std::uint32_t secondActionNativeId = duct::dgui::ItemId(context);
-
-    return duct::Result<ProjectRowDrawResults>::Ok(ProjectRowDrawResults{
-        .first = first.Unwrap(),
-        .second = second.Unwrap(),
-        .firstActionRect = firstActionRect.Unwrap(),
-        .secondActionRect = secondActionRect.Unwrap(),
-        .firstActionNativeId = firstActionNativeId,
-        .secondActionNativeId = secondActionNativeId,
-    });
-}
-
 [[nodiscard]] auto DrawWindowChrome(duct::dgui::DguiFrame& frame)
     -> duct::Result<duct::editor_widgets::DuctWindowChromeResult> {
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    if (canvasResult.IsErr()) {
+        return duct::Result<duct::editor_widgets::DuctWindowChromeResult>::Err(
+            std::move(canvasResult).TakeError());
+    }
+    auto canvas = std::move(canvasResult).Unwrap();
+    const auto origin = canvas.WindowPosition();
     return duct::editor_widgets::DuctWindowChrome(
-        frame, duct::editor_widgets::DuctWindowChromeDesc{
-                   .id = duct::dgui::DguiId{.value = "test.window_chrome"},
-                   .strip = duct::editor_widgets::DuctWindowChromeButtonStripDesc{
-                       .logicalWidth = 320,
-                       .titleBarHeight = 32,
-                       .buttonWidth = 46,
-                   }});
+        frame.Context(), canvas,
+        duct::editor_widgets::DuctWindowChromeDesc{
+            .id = duct::dgui::DguiId{.value = "test.window_chrome"},
+            .rect = duct::dgui::DguiRect{.min = origin,
+                                         .max = duct::dgui::DguiVec2{.x = origin.x + 320.0F,
+                                                                     .y = origin.y + 32.0F}},
+            .strip = duct::editor_widgets::DuctWindowChromeButtonStripDesc{
+                .logicalWidth = 320,
+                .titleBarHeight = 32,
+                .buttonWidth = 46,
+            }});
 }
 
 [[nodiscard]] auto DrawWindowChromeInDguiWindow(duct::dgui::DguiRuntime& runtime,
@@ -260,68 +205,6 @@ struct ProjectRowDrawResults {
 
 } // namespace
 
-TEST(DuctProjectRow, DuplicatePinActionsStayScopedToTheirRows) {
-    duct::dgui::test::ImGuiContextGuard guard;
-    WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-
-    duct::dgui::DguiRect secondActionRect{};
-    {
-        duct::dgui::test::ImGuiWindowScope window{"project row identity", 320.0F, 180.0F};
-        auto frameResult = BeginFrame(runtime, fixture);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-        auto frame = std::move(frameResult).Unwrap();
-        auto rows = DrawRowsWithTheSamePinActionId(frame.Context());
-        auto ended = frame.End();
-
-        ASSERT_TRUE(rows.IsOk()) << rows.GetError().Message();
-        secondActionRect = rows.Unwrap().secondActionRect;
-        EXPECT_NE(rows.Unwrap().firstActionNativeId, rows.Unwrap().secondActionNativeId);
-        EXPECT_LT(rows.Unwrap().firstActionRect.max.y, rows.Unwrap().secondActionRect.min.y)
-            << "first=[" << rows.Unwrap().firstActionRect.min.x << ", "
-            << rows.Unwrap().firstActionRect.min.y << "]-[" << rows.Unwrap().firstActionRect.max.x
-            << ", " << rows.Unwrap().firstActionRect.max.y << "], second=["
-            << rows.Unwrap().secondActionRect.min.x << ", " << rows.Unwrap().secondActionRect.min.y
-            << "]-[" << rows.Unwrap().secondActionRect.max.x << ", "
-            << rows.Unwrap().secondActionRect.max.y << "]";
-        EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    }
-
-    const float clickX = (secondActionRect.min.x + secondActionRect.max.x) * 0.5F;
-    const float clickY = (secondActionRect.min.y + secondActionRect.max.y) * 0.5F;
-    duct::dgui::test::QueueMousePosition(clickX, clickY);
-    duct::dgui::test::QueuePrimaryMouseButton(true);
-    {
-        duct::dgui::test::ImGuiWindowScope window{"project row identity", 320.0F, 180.0F};
-        auto frameResult = BeginFrame(runtime, fixture);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-        auto frame = std::move(frameResult).Unwrap();
-        auto rows = DrawRowsWithTheSamePinActionId(frame.Context());
-        auto ended = frame.End();
-
-        ASSERT_TRUE(rows.IsOk()) << rows.GetError().Message();
-        EXPECT_FALSE(duct::editor_widgets::IsValid(rows.Unwrap().first.clickedActionId));
-        EXPECT_FALSE(duct::editor_widgets::IsValid(rows.Unwrap().second.clickedActionId));
-        EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    }
-
-    duct::dgui::test::QueueMousePosition(clickX, clickY);
-    duct::dgui::test::QueuePrimaryMouseButton(false);
-    {
-        duct::dgui::test::ImGuiWindowScope window{"project row identity", 320.0F, 180.0F};
-        auto frameResult = BeginFrame(runtime, fixture);
-        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-        auto frame = std::move(frameResult).Unwrap();
-        auto rows = DrawRowsWithTheSamePinActionId(frame.Context());
-        auto ended = frame.End();
-
-        ASSERT_TRUE(rows.IsOk()) << rows.GetError().Message();
-        EXPECT_FALSE(duct::editor_widgets::IsValid(rows.Unwrap().first.clickedActionId));
-        EXPECT_EQ(rows.Unwrap().second.clickedActionId.value, 1U);
-        EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    }
-}
-
 TEST(DuctWindowChrome, ProducesTypedActionsForEveryButton) {
     const auto geometry = duct::editor_widgets::DuctWindowChromeButtonStrip(
         duct::editor_widgets::DuctWindowChromeButtonStripDesc{
@@ -339,67 +222,135 @@ TEST(DuctWindowChrome, ProducesTypedActionsForEveryButton) {
               duct::editor_widgets::DuctWindowChromeAction::Close);
 }
 
-TEST(DuctButtonCompile, TextButtonRequiresActiveDguiContext) {
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.text_button.inactive"};
-    desc.label = "Primary";
-    desc.variant = duct::editor_widgets::DuctButtonVariant::Primary;
+TEST(DuctWindowChromeButton, RejectsInvalidCanvasContractBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+    duct::editor_widgets::DuctWindowChromeButtonDesc desc{
+        .id = {.value = "test.window_control"},
+        .rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 56.0F, .y = 42.0F}},
+        .kind = duct::editor_widgets::DuctWindowChromeButtonKind::ProjectManager,
+        .role = duct::editor_widgets::DuctWindowChromeButtonRole::Minimize,
+        .scale = duct::test::MakeUiLayoutScale(),
+    };
 
-    const auto result =
-        duct::editor_widgets::DuctTextButton(duct::dgui::DguiFrame{}.Context(), desc);
+    auto missingId = desc;
+    missingId.id = {};
+    auto missingIdResult =
+        duct::editor_widgets::DuctWindowChromeButton(inactiveContext, inactiveCanvas, missingId);
+    ASSERT_TRUE(missingIdResult.IsErr());
+    EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto emptyRect = desc;
+    emptyRect.rect.max = emptyRect.rect.min;
+    auto emptyRectResult =
+        duct::editor_widgets::DuctWindowChromeButton(inactiveContext, inactiveCanvas, emptyRect);
+    ASSERT_TRUE(emptyRectResult.IsErr());
+    EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DuctFeedbackBanner, RejectsInvalidCanvasContractBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+    duct::editor_widgets::DuctFeedbackBannerDesc desc{
+        .id = {.value = "test.feedback_banner"},
+        .rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 310.0F, .y = 200.0F}},
+        .diagnostic = "test diagnostic",
+    };
+
+    auto missingId = desc;
+    missingId.id = {};
+    auto missingIdResult =
+        duct::editor_widgets::DuctFeedbackBanner(inactiveContext, inactiveCanvas, missingId);
+    ASSERT_TRUE(missingIdResult.IsErr());
+    EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto emptyRect = desc;
+    emptyRect.rect.max = emptyRect.rect.min;
+    auto emptyRectResult =
+        duct::editor_widgets::DuctFeedbackBanner(inactiveContext, inactiveCanvas, emptyRect);
+    ASSERT_TRUE(emptyRectResult.IsErr());
+    EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto missingDiagnostic = desc;
+    missingDiagnostic.diagnostic = {};
+    auto missingDiagnosticResult = duct::editor_widgets::DuctFeedbackBanner(
+        inactiveContext, inactiveCanvas, missingDiagnostic);
+    ASSERT_TRUE(missingDiagnosticResult.IsErr());
+    EXPECT_EQ(missingDiagnosticResult.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+[[nodiscard]] auto MakeDialogButtonDesc() -> duct::editor_widgets::DuctButtonDesc {
+    return {
+        .id = {.value = "test.dialog.button"},
+        .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 140.0F, .y = 72.0F}},
+        .kind = duct::editor_widgets::DuctButtonKind::Dialog,
+        .semantics = {.role = duct::editor_widgets::DuctActionRole::Primary},
+        .label = "Primary",
+        .scale = duct::test::MakeUiLayoutScale(),
+    };
+}
+
+TEST(DuctButton, RejectsInvalidStaticContractsBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+
+    auto missingId = MakeDialogButtonDesc();
+    missingId.id = {};
+    auto missingIdResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, missingId);
+    ASSERT_TRUE(missingIdResult.IsErr());
+    EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto emptyRect = MakeDialogButtonDesc();
+    emptyRect.rect = {};
+    auto emptyRectResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, emptyRect);
+    ASSERT_TRUE(emptyRectResult.IsErr());
+    EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto missingLabel = MakeDialogButtonDesc();
+    missingLabel.label = {};
+    auto missingLabelResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, missingLabel);
+    ASSERT_TRUE(missingLabelResult.IsErr());
+    EXPECT_EQ(missingLabelResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto invalidSemantics = MakeDialogButtonDesc();
+    invalidSemantics.semantics.role = static_cast<duct::editor_widgets::DuctActionRole>(255);
+    auto invalidSemanticsResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, invalidSemantics);
+    ASSERT_TRUE(invalidSemanticsResult.IsErr());
+    EXPECT_EQ(invalidSemanticsResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(invalidSemanticsResult.GetError().Message().find("semantics"),
+              std::string_view::npos);
+
+    auto utilityDialog = MakeDialogButtonDesc();
+    utilityDialog.semantics.role = duct::editor_widgets::DuctActionRole::Utility;
+    auto utilityDialogResult =
+        duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, utilityDialog);
+    ASSERT_TRUE(utilityDialogResult.IsErr());
+    EXPECT_EQ(utilityDialogResult.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DuctButton, AssetTreatmentsAreExplicitAndLimitedToAssetToolbar) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+
+    auto dialog = MakeDialogButtonDesc();
+    dialog.assetTreatment = duct::editor_widgets::DuctButtonAssetTreatment::Navigation;
+
+    auto result = duct::editor_widgets::DuctButton(inactiveContext, inactiveCanvas, dialog);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("active DGUI context"), std::string_view::npos);
+    EXPECT_NE(result.GetError().Message().find("asset treatment"), std::string_view::npos);
 }
 
-TEST(DuctButtonCompile, IconButtonRequiresActiveDguiContext) {
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.icon_button.inactive"};
-    desc.label = "Duct Logo";
-    desc.iconRole = duct::ui_theme::EditorIconRole::DuctLogo;
-
-    const auto result =
-        duct::editor_widgets::DuctIconButton(duct::dgui::DguiFrame{}.Context(), desc);
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("active DGUI context"), std::string_view::npos);
-}
-
-TEST(DuctButtonCompile, InvalidVariantReturnsErrForAllButtonKinds) {
-    duct::dgui::test::ImGuiContextGuard guard;
-    WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-    auto frame = std::move(frameResult).Unwrap();
-
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.invalid_variant"};
-    desc.label = "Invalid Variant";
-    desc.variant = static_cast<duct::editor_widgets::DuctButtonVariant>(255);
-
-    const auto text = duct::editor_widgets::DuctTextButton(frame.Context(), desc);
-    ASSERT_TRUE(text.IsErr());
-    EXPECT_EQ(text.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(text.GetError().Message().find("variant"), std::string_view::npos);
-
-    const auto icon = duct::editor_widgets::DuctIconButton(frame.Context(), desc);
-    ASSERT_TRUE(icon.IsErr());
-    EXPECT_EQ(icon.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(icon.GetError().Message().find("variant"), std::string_view::npos);
-
-    const auto tool = duct::editor_widgets::DuctToolButton(frame.Context(), desc);
-    ASSERT_TRUE(tool.IsErr());
-    EXPECT_EQ(tool.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(tool.GetError().Message().find("variant"), std::string_view::npos);
-
-    auto aborted = frame.Abort();
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
-}
-
-TEST(DuctButtonCompile, ToolButtonWithRasterIconDrawsInActiveWindow) {
+TEST(DuctButton, DialogKindDrawsWithoutOwningProductState) {
     duct::dgui::test::ImGuiContextGuard guard;
     duct::dgui::test::ImGuiWindowScope window{"editor widget button", 240.0F, 120.0F};
     WidgetFixture fixture;
@@ -407,15 +358,12 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconDrawsInActiveWindow) {
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.tool_button"};
-    desc.label = "Duct Logo";
-    desc.iconRole = duct::ui_theme::EditorIconRole::DuctLogo;
-    desc.variant = duct::editor_widgets::DuctButtonVariant::Secondary;
-    desc.state = duct::editor_widgets::DuctButtonStateFlags::Selected |
-                 duct::editor_widgets::DuctButtonStateFlags::Disabled;
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
 
-    const auto result = duct::editor_widgets::DuctToolButton(frame.Context(), desc);
+    const auto result =
+        duct::editor_widgets::DuctButton(frame.Context(), canvas, MakeDialogButtonDesc());
     auto ended = frame.End();
 
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
@@ -423,20 +371,28 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconDrawsInActiveWindow) {
     EXPECT_FALSE(result.Unwrap().clicked);
 }
 
-TEST(DuctButtonCompile, ToolButtonInvalidIconRoleIsReportedBeforeLiveContext) {
+TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
     duct::dgui::test::ImGuiContextGuard guard;
+    duct::dgui::test::ImGuiWindowScope window{"invalid asset button", 240.0F, 120.0F};
     WidgetFixture fixture;
     duct::dgui::DguiRuntime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
 
-    duct::editor_widgets::DuctButtonDesc desc{};
-    desc.id = duct::dgui::DguiId{.value = "test.invalid_icon"};
-    desc.label = "Invalid Icon";
-    desc.iconRole = static_cast<duct::ui_theme::EditorIconRole>(255);
-
-    const auto result = duct::editor_widgets::DuctToolButton(frame.Context(), desc);
+    duct::editor_widgets::DuctButtonDesc desc{
+        .id = {.value = "test.invalid_icon"},
+        .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 48.0F, .y = 64.0F}},
+        .kind = duct::editor_widgets::DuctButtonKind::AssetToolbar,
+        .semantics = {.role = duct::editor_widgets::DuctActionRole::Utility},
+        .presentation = duct::editor_widgets::DuctButtonPresentation::Icon,
+        .iconRole = static_cast<duct::ui_theme::EditorIconRole>(255),
+        .scale = duct::test::MakeUiLayoutScale(),
+    };
+    const auto result = duct::editor_widgets::DuctButton(frame.Context(), canvas, desc);
     auto aborted = frame.Abort();
 
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
@@ -444,15 +400,4 @@ TEST(DuctButtonCompile, ToolButtonInvalidIconRoleIsReportedBeforeLiveContext) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetError().Message().find("icon role"), std::string_view::npos);
     EXPECT_EQ(result.GetError().Message().find("live ImGui context"), std::string_view::npos);
-}
-
-TEST(DuctStatusPill, RequiresActiveDguiContext) {
-    const auto result = duct::editor_widgets::DuctStatusPill(
-        duct::dgui::DguiFrame{}.Context(), duct::editor_widgets::DuctStatusPillDesc{
-                                               .label = "Workspace",
-                                           });
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("active DGUI"), std::string_view::npos);
 }

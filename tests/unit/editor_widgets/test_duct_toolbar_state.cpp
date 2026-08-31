@@ -1,81 +1,95 @@
 #include "engine/ui/editor_widgets/duct_toolbar.h"
+#include "tests/support/ui_layout_scale_test_support.h"
+
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_frame.h"
 
 #include <gtest/gtest.h>
 
-#include <string_view>
-
 namespace {
 
-using duct::editor_widgets::DuctToolbarItemDesc;
-using duct::editor_widgets::DuctToolbarItemFlags;
-using duct::editor_widgets::DuctToolbarItemId;
-using duct::editor_widgets::DuctToolbarState;
-using duct::editor_widgets::IsValid;
+duct::editor_widgets::DuctToolbarDesc MakeAssetToolbarDesc() {
+    return {
+        .id = {.value = "test.toolbar.asset"},
+        .rect = {.min = {.x = 8.0F, .y = 12.0F}, .max = {.x = 320.0F, .y = 41.0F}},
+        .kind = duct::editor_widgets::DuctToolbarKind::AssetBrowser,
+        .scale = duct::test::MakeUiLayoutScale(),
+    };
+}
 
-constexpr DuctToolbarItemId kTranslateItem{.value = 2U};
-constexpr DuctToolbarItemId kRotateItem{.value = 3U};
-constexpr DuctToolbarItemId kScaleItem{.value = 4U};
+duct::editor_widgets::DuctToolbarItemDesc MakeGlobalFileItemDesc() {
+    return {
+        .id = {.value = "test.toolbar.global.new"},
+        .rect = {.min = {.x = 8.0F, .y = 12.0F}, .max = {.x = 36.0F, .y = 40.0F}},
+        .kind = duct::editor_widgets::DuctToolbarItemKind::GlobalFileCommand,
+        .iconRole = duct::ui_theme::EditorIconRole::EditorNew,
+        .scale = duct::test::MakeUiLayoutScale(),
+    };
+}
 
 } // namespace
 
-TEST(DuctToolbarState, DefaultsToNoSelectedItem) {
-    const DuctToolbarState state{};
+TEST(DuctToolbar, RejectsInvalidCanvasContractsBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
 
-    EXPECT_FALSE(IsValid(state.activeItemId));
+    auto missingId = MakeAssetToolbarDesc();
+    missingId.id = {};
+    const auto missingIdResult =
+        duct::editor_widgets::DuctToolbar(inactiveContext, inactiveCanvas, missingId);
+    ASSERT_TRUE(missingIdResult.IsErr());
+    EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto emptyRect = MakeAssetToolbarDesc();
+    emptyRect.rect = {};
+    const auto emptyRectResult =
+        duct::editor_widgets::DuctToolbar(inactiveContext, inactiveCanvas, emptyRect);
+    ASSERT_TRUE(emptyRectResult.IsErr());
+    EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto invalidKind = MakeAssetToolbarDesc();
+    invalidKind.kind = static_cast<duct::editor_widgets::DuctToolbarKind>(255);
+    const auto invalidKindResult =
+        duct::editor_widgets::DuctToolbar(inactiveContext, inactiveCanvas, invalidKind);
+    ASSERT_TRUE(invalidKindResult.IsErr());
+    EXPECT_EQ(invalidKindResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
-TEST(DuctToolbarState, ActivatesEnabledItem) {
-    DuctToolbarState state{};
+TEST(DuctToolbarItem, RejectsInvalidCanvasContractsBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
 
-    const auto result = ActivateToolbarItem(state, DuctToolbarItemDesc{
-                                                       .itemId = kTranslateItem,
-                                                       .label = "Translate",
-                                                   });
+    auto missingId = MakeGlobalFileItemDesc();
+    missingId.id = {};
+    const auto missingIdResult =
+        duct::editor_widgets::DuctToolbarItem(inactiveContext, inactiveCanvas, missingId);
+    ASSERT_TRUE(missingIdResult.IsErr());
+    EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    EXPECT_TRUE(result.Unwrap().activated);
-    EXPECT_EQ(result.Unwrap().activeItemId, kTranslateItem);
-    EXPECT_EQ(state.activeItemId, kTranslateItem);
-}
+    auto emptyRect = MakeGlobalFileItemDesc();
+    emptyRect.rect = {};
+    const auto emptyRectResult =
+        duct::editor_widgets::DuctToolbarItem(inactiveContext, inactiveCanvas, emptyRect);
+    ASSERT_TRUE(emptyRectResult.IsErr());
+    EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
-TEST(DuctToolbarState, RejectsDisabledItemActivation) {
-    DuctToolbarState state{};
-    state.activeItemId = kRotateItem;
+    auto invalidKind = MakeGlobalFileItemDesc();
+    invalidKind.kind = static_cast<duct::editor_widgets::DuctToolbarItemKind>(255);
+    const auto invalidKindResult =
+        duct::editor_widgets::DuctToolbarItem(inactiveContext, inactiveCanvas, invalidKind);
+    ASSERT_TRUE(invalidKindResult.IsErr());
+    EXPECT_EQ(invalidKindResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    const auto result = ActivateToolbarItem(state, DuctToolbarItemDesc{
-                                                       .itemId = kScaleItem,
-                                                       .label = "Scale",
-                                                       .flags = DuctToolbarItemFlags::Disabled,
-                                                   });
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("disabled"), std::string_view::npos);
-    EXPECT_EQ(state.activeItemId, kRotateItem);
-}
-
-TEST(DuctToolbarState, RequiresStableLabel) {
-    DuctToolbarState state{};
-
-    const auto result = ActivateToolbarItem(state, DuctToolbarItemDesc{
-                                                       .itemId = kTranslateItem,
-                                                   });
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("label"), std::string_view::npos);
-}
-
-TEST(DuctToolbarState, RejectsMissingItemId) {
-    DuctToolbarState state{};
-    state.activeItemId = kRotateItem;
-
-    const auto result = ActivateToolbarItem(state, DuctToolbarItemDesc{
-                                                       .label = "Invalid",
-                                                   });
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("item id"), std::string_view::npos);
-    EXPECT_EQ(state.activeItemId, kRotateItem);
+    duct::editor_widgets::DuctToolbarItemDesc missingText{
+        .id = {.value = "test.toolbar.context.text"},
+        .rect = {.min = {.x = 8.0F, .y = 12.0F}, .max = {.x = 51.0F, .y = 32.0F}},
+        .kind = duct::editor_widgets::DuctToolbarItemKind::ContextText,
+        .scale = duct::test::MakeUiLayoutScale(),
+    };
+    const auto missingTextResult =
+        duct::editor_widgets::DuctToolbarItem(inactiveContext, inactiveCanvas, missingText);
+    ASSERT_TRUE(missingTextResult.IsErr());
+    EXPECT_EQ(missingTextResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }

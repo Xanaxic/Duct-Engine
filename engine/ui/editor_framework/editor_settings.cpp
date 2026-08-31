@@ -18,12 +18,14 @@ namespace {
 constexpr log::Category kLogCategory{"EditorSettings"};
 
 // ---------------------------------------------------------------------------
-// TOML keys (schema v2). Keys use snake_case to match .ductproj / engine.toml
+// TOML keys (schema v3). Keys use snake_case to match .ductproj / engine.toml
 // conventions (content_root, default_scene, ...).
 // ---------------------------------------------------------------------------
 constexpr std::string_view kSectionViewportCamera = "viewport_camera";
 constexpr std::string_view kSectionWindow = "window";
+constexpr std::string_view kSectionUi = "ui";
 constexpr std::string_view kKeyVersion = "version";
+constexpr std::string_view kKeyUiScale = "scale";
 constexpr std::string_view kKeyMoveSpeed = "move_speed";
 constexpr std::string_view kKeyBoostMultiplier = "boost_multiplier";
 constexpr std::string_view kKeyMouseSensitivity = "mouse_sensitivity";
@@ -39,6 +41,9 @@ constexpr std::string_view kKeyWindowMaximized = "maximized";
 constexpr std::string_view kChromeNativeDecorated = "native_decorated";
 constexpr std::string_view kChromeBorderless = "borderless";
 constexpr std::string_view kChromeCustomEditor = "custom_editor_chrome";
+constexpr std::string_view kUiScale100 = "100_percent";
+constexpr std::string_view kUiScale125 = "125_percent";
+constexpr std::string_view kUiScale150 = "150_percent";
 
 // Format a float with enough precision to round-trip exactly.
 [[nodiscard]] auto FormatFloat(float value) -> std::string {
@@ -81,6 +86,39 @@ constexpr std::string_view kChromeCustomEditor = "custom_editor_chrome";
         duct::ErrorSubsystem::Editor);
 }
 
+[[nodiscard]] auto FormatUiScale(ui_runtime::UiUserScale scale) -> Result<std::string_view> {
+    switch (scale) {
+    case ui_runtime::UiUserScale::Percent100:
+        return Result<std::string_view>::Ok(kUiScale100);
+    case ui_runtime::UiUserScale::Percent125:
+        return Result<std::string_view>::Ok(kUiScale125);
+    case ui_runtime::UiUserScale::Percent150:
+        return Result<std::string_view>::Ok(kUiScale150);
+    }
+    return Result<std::string_view>::Err(
+        ErrorCode::InvalidData, "editor_settings.toml: invalid UI scale", ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto ParseUiScale(std::string_view value) -> Result<ui_runtime::UiUserScale> {
+    auto parsed = config::parse::ParseQuotedString(value);
+    if (parsed.IsErr()) {
+        return Result<ui_runtime::UiUserScale>::Err(std::move(parsed).TakeError());
+    }
+    const auto& scale = parsed.Unwrap();
+    if (scale == kUiScale100) {
+        return Result<ui_runtime::UiUserScale>::Ok(ui_runtime::UiUserScale::Percent100);
+    }
+    if (scale == kUiScale125) {
+        return Result<ui_runtime::UiUserScale>::Ok(ui_runtime::UiUserScale::Percent125);
+    }
+    if (scale == kUiScale150) {
+        return Result<ui_runtime::UiUserScale>::Ok(ui_runtime::UiUserScale::Percent150);
+    }
+    return Result<ui_runtime::UiUserScale>::Err(
+        ErrorCode::InvalidData, "editor_settings.toml: invalid UI scale '" + scale + "'",
+        ErrorSubsystem::Editor);
+}
+
 [[nodiscard]] auto ParseSignedInt(std::string_view value, std::string_view key) -> Result<int> {
     int parsed = 0;
     const char* begin = value.data();
@@ -117,6 +155,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
     // Start from defaults so missing fields stay at their struct defaults.
     s.viewportCamera = defaults.viewportCamera;
     s.window = defaults.window;
+    s.uiScale = defaults.uiScale;
     bool sawVersion = false;
     bool sawWindowPlacementField = false;
     bool sawWindowX = false;
@@ -215,6 +254,17 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
             continue;
         }
 
+        if (currentSection == kSectionUi) {
+            if (key == kKeyUiScale) {
+                auto parsed = ParseUiScale(value);
+                if (parsed.IsErr()) {
+                    return Result<EditorSettings>::Err(std::move(parsed).TakeError());
+                }
+                s.uiScale = parsed.Unwrap();
+            }
+            continue;
+        }
+
         // [window].
         if (currentSection == kSectionWindow) {
             if (key == kKeyChromeMode) {
@@ -299,8 +349,15 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
 
 auto SaveEditorSettingsAtomic(const EditorSettings& settings, const std::filesystem::path& path)
     -> Result<void> {
+    auto formattedUiScale = FormatUiScale(settings.uiScale);
+    if (formattedUiScale.IsErr()) {
+        return Result<void>::Err(std::move(formattedUiScale).TakeError());
+    }
     std::ostringstream out;
     out << kKeyVersion << " = " << EditorSettings::kCurrentVersion << "\n";
+    out << "\n";
+    out << "[" << kSectionUi << "]\n";
+    out << kKeyUiScale << " = \"" << formattedUiScale.Unwrap() << "\"\n";
     out << "\n";
     out << "[" << kSectionViewportCamera << "]\n";
     out << kKeyMoveSpeed << " = " << FormatFloat(settings.viewportCamera.moveSpeed) << "\n";

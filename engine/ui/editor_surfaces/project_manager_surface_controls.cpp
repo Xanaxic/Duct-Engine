@@ -3,14 +3,22 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_controls_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
+#include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_checkbox.h"
+#include "engine/ui/editor_widgets/duct_search_field.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace duct::editor::detail::controls {
 
@@ -20,22 +28,15 @@ namespace duct::editor::detail::controls {
     return measured.IsOk() ? measured.Unwrap() : dgui::DguiVec2{};
 }
 
-[[nodiscard]] auto SnapTextPosition(const dgui::DguiCanvas& canvas,
-                                    const dgui::DguiVec2& pos) noexcept -> dgui::DguiVec2 {
-    const float value = canvas.FramebufferScale();
-    return dgui::DguiVec2{std::round(pos.x * value) / value, std::round(pos.y * value) / value};
-}
-
 void DrawText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
               const dgui::DguiVec2& pos, dgui::DguiColor color, std::string_view text) noexcept {
-    canvas.AddText(font, SnapTextPosition(canvas, pos), color, text).Unwrap();
+    canvas.AddText(font, pos, color, text).Unwrap();
 }
 
 void DrawClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& font,
                      const dgui::DguiVec2& pos, dgui::DguiColor color, std::string_view text,
                      const dgui::DguiVec2& clipMin, const dgui::DguiVec2& clipMax) noexcept {
-    canvas.AddTextClipped(font, SnapTextPosition(canvas, pos), color, text, clipMin, clipMax)
-        .Unwrap();
+    canvas.AddTextClipped(font, pos, color, text, clipMin, clipMax).Unwrap();
 }
 
 [[nodiscard]] auto BadgeColors(const ProjectManagerCanvasContext& context,
@@ -62,18 +63,7 @@ void DrawClippedText(dgui::DguiCanvas& canvas, const ui_theme::UiFontBinding& fo
 [[nodiscard]] auto DrawIcon(const ProjectManagerCanvasContext& context,
                             ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
                             const dgui::DguiVec2& max, dgui::DguiColor tint) -> Result<void> {
-    auto icon = context.icons.Icon(role);
-    if (icon.IsErr()) {
-        return duct::PropagateError(std::move(icon).TakeError(), "ProjectManager surface icon");
-    }
-    const auto desc = icon.Unwrap();
-    context.canvas
-        .AddImage(desc.texture, min, max,
-                  dgui::DguiUvRect{
-                      .u0 = desc.uv.u0, .v0 = desc.uv.v0, .u1 = desc.uv.u1, .v1 = desc.uv.v1},
-                  tint)
-        .Unwrap();
-    return Result<void>::Ok();
+    return context.canvas.AddIcon(role, min, max, tint);
 }
 
 void DrawControlFrame(const ProjectManagerCanvasContext& context, const dgui::DguiVec2& min,
@@ -84,8 +74,11 @@ void DrawControlFrame(const ProjectManagerCanvasContext& context, const dgui::Dg
     const dgui::DguiColor border =
         active ? context.colors.accent
                : (hovered ? context.colors.borderStrong : context.colors.border);
-    context.canvas.AddRectFilled(min, max, fill, 4.0F).Unwrap();
-    context.canvas.AddRect(min, max, border, 4.0F, active ? 1.5F : 1.0F).Unwrap();
+    context.canvas.AddRectFilled(min, max, fill, Scaled(context, 4.0F)).Unwrap();
+    context.canvas
+        .AddRect(min, max, border, Scaled(context, 4.0F),
+                 active ? Scaled(context, 1.5F) : Scaled(context, 1.0F))
+        .Unwrap();
 }
 
 } // namespace duct::editor::detail::controls
@@ -96,14 +89,14 @@ using namespace detail::controls;
 
 auto ProjectManagerBadgeWidth(const ProjectManagerCanvasContext& context,
                               std::string_view label) noexcept -> float {
-    return TextSize(context.fonts.small, label).x + 20.0F;
+    return TextSize(context.fonts.small, label).x + Scaled(context, 20.0F);
 }
 
 void DrawProjectManagerPanelFrame(const ProjectManagerCanvasContext& context, dgui::DguiVec2 min,
                                   dgui::DguiVec2 max, bool border) noexcept {
-    context.canvas.AddRectFilled(min, max, context.colors.panel, 5.0F).Unwrap();
+    context.canvas.AddRectFilled(min, max, context.colors.panel, Scaled(context, 5.0F)).Unwrap();
     if (border) {
-        context.canvas.AddRect(min, max, context.colors.border, 5.0F).Unwrap();
+        context.canvas.AddRect(min, max, context.colors.border, Scaled(context, 5.0F)).Unwrap();
     }
 }
 
@@ -120,260 +113,116 @@ void DrawProjectManagerBadge(const ProjectManagerCanvasContext& context, std::st
                              ProjectManagerTagTone tone, dgui::DguiVec2 min) noexcept {
     const auto colors = BadgeColors(context, tone);
     const float width = ProjectManagerBadgeWidth(context, label);
-    const dgui::DguiVec2 max{min.x + width, min.y + 28.0F};
-    context.canvas.AddRectFilled(min, max, colors[0], 4.0F).Unwrap();
-    context.canvas.AddRect(min, max, colors[1], 4.0F).Unwrap();
+    const float height = Scaled(context, 28.0F);
+    const dgui::DguiVec2 max{min.x + width, min.y + height};
+    context.canvas.AddRectFilled(min, max, colors[0], Scaled(context, 4.0F)).Unwrap();
+    context.canvas.AddRect(min, max, colors[1], Scaled(context, 4.0F)).Unwrap();
     const dgui::DguiVec2 size = TextSize(context.fonts.small, label);
-    DrawText(
-        context.canvas, context.fonts.small,
-        dgui::DguiVec2{min.x + (width - size.x) * 0.5F, min.y + (28.0F - size.y) * 0.5F - 1.0F},
-        colors[2], label);
+    DrawText(context.canvas, context.fonts.small,
+             dgui::DguiVec2{min.x + (width - size.x) * 0.5F,
+                            min.y + (height - size.y) * 0.5F - Scaled(context, 1.0F)},
+             colors[2], label);
 }
 
-auto DrawProjectManagerButton(const ProjectManagerCanvasContext& context,
-                              const ProjectManagerButtonDesc& desc) -> Result<bool> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = desc.stableId},
-        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
-        .disabled = !desc.enabled,
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(std::move(hit).TakeError());
+auto DrawProjectManagerActionButton(const ProjectManagerCanvasContext& context,
+                                    const ProjectManagerActionButtonDesc& desc) -> Result<bool> {
+    if (context.dgui == nullptr) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager action requires an active DGUI context",
+                                 ErrorSubsystem::Editor);
     }
-    const bool clicked = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-    const bool active = hit.Unwrap().active;
-
-    dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
-    dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
-    dgui::DguiColor foreground = desc.enabled ? context.colors.text : context.colors.muted;
-    if (desc.tone == ProjectManagerButtonTone::Primary && desc.enabled) {
-        fill = hovered ? context.colors.accentHover : context.colors.accent;
-        border = fill;
-        foreground = context.colors.textOnAccent;
-    } else if (desc.tone == ProjectManagerButtonTone::Danger && desc.enabled) {
-        foreground = context.colors.error;
-        border = hovered ? context.colors.error : context.colors.border;
+    auto drawn = editor_widgets::DuctButton(
+        *context.dgui, context.canvas,
+        {
+            .id = {.value = desc.stableId == nullptr ? std::string_view{}
+                                                     : std::string_view{desc.stableId}},
+            .rect = {.min = desc.min, .max = desc.max},
+            .kind = editor_widgets::DuctButtonKind::ProjectManagerMain,
+            .semantics = desc.semantics,
+            .presentation = desc.drawIcon ? editor_widgets::DuctButtonPresentation::IconAndText
+                                          : editor_widgets::DuctButtonPresentation::Text,
+            .contentLayout = desc.contentLayout == ProjectManagerButtonContentLayout::ActionColumns
+                                 ? editor_widgets::DuctButtonContentLayout::ActionColumns
+                                 : editor_widgets::DuctButtonContentLayout::Centered,
+            .iconTone = desc.iconTone == ProjectManagerButtonIconTone::Accent
+                            ? editor_widgets::DuctButtonIconTone::Accent
+                            : editor_widgets::DuctButtonIconTone::Inherit,
+            .label = desc.label,
+            .iconRole = desc.iconRole,
+            .disabled = !desc.enabled,
+            .scale = context.uiScale,
+        });
+    if (drawn.IsErr()) {
+        return Result<bool>::Err(std::move(drawn).TakeError());
     }
-    if (active && desc.tone != ProjectManagerButtonTone::Primary) {
-        fill = context.colors.popup;
-    }
-    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
-    context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
-
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
-    float iconX = 0.0F;
-    float textX = 0.0F;
-    if (!desc.drawIcon) {
-        textX = desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F;
-    } else if (desc.contentLayout == ProjectManagerButtonContentLayout::ActionColumns) {
-        auto content = ResolveProjectManagerAdaptiveActionContentLayout(
-            desc.max.x - desc.min.x, kProjectManagerButtonIconSize,
-            kProjectManagerButtonIconTextGap, labelSize.x, kProjectManagerButtonHorizontalInset);
-        if (content.IsErr()) {
-            return Result<bool>::Err(std::move(content).TakeError());
-        }
-        iconX = desc.min.x + content.Unwrap().iconX;
-        textX = desc.min.x + content.Unwrap().textX;
-    } else {
-        auto content = ResolveProjectManagerCenteredContentLayout(
-            desc.max.x - desc.min.x, kProjectManagerButtonIconSize,
-            kProjectManagerButtonIconTextGap, labelSize.x);
-        if (content.IsErr()) {
-            return Result<bool>::Err(std::move(content).TakeError());
-        }
-        iconX = desc.min.x + content.Unwrap().iconX;
-        textX = desc.min.x + content.Unwrap().textX;
-    }
-
-    auto vertical = ResolveProjectManagerButtonVerticalLayout(
-        desc.max.y - desc.min.y, kProjectManagerButtonIconSize, labelSize.y);
-    if (vertical.IsErr()) {
-        return Result<bool>::Err(std::move(vertical).TakeError());
-    }
-    if (desc.drawIcon) {
-        const dgui::DguiVec2 iconMin{iconX, desc.min.y + vertical.Unwrap().iconY};
-        const dgui::DguiColor iconForeground = desc.iconTone == ProjectManagerButtonIconTone::Accent
-                                                   ? context.colors.accent
-                                                   : foreground;
-        auto icon = DrawIcon(context, desc.iconRole, iconMin,
-                             dgui::DguiVec2{iconMin.x + kProjectManagerButtonIconSize,
-                                            iconMin.y + kProjectManagerButtonIconSize},
-                             iconForeground);
-        if (icon.IsErr()) {
-            return Result<bool>::Err(std::move(icon).TakeError());
-        }
-    }
-    DrawClippedText(context.canvas, context.fonts.ui,
-                    dgui::DguiVec2{textX, desc.min.y + vertical.Unwrap().textY}, foreground,
-                    desc.label,
-                    dgui::DguiVec2{desc.min.x + kProjectManagerButtonHorizontalInset, desc.min.y},
-                    dgui::DguiVec2{desc.max.x - kProjectManagerButtonHorizontalInset, desc.max.y});
-    return Result<bool>::Ok(clicked);
+    return Result<bool>::Ok(drawn.Unwrap().clicked);
 }
 
-auto DrawProjectManagerTextButton(const ProjectManagerCanvasContext& context,
-                                  const ProjectManagerTextButtonDesc& desc) -> Result<bool> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = desc.stableId},
-        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
-        .disabled = !desc.enabled,
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(std::move(hit).TakeError());
+auto DrawProjectManagerTextAction(const ProjectManagerCanvasContext& context,
+                                  const ProjectManagerTextActionDesc& desc) -> Result<bool> {
+    if (context.dgui == nullptr) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager text action requires an active DGUI context",
+                                 ErrorSubsystem::Editor);
     }
-    const bool pressed = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-    const bool active = hit.Unwrap().active;
-
-    dgui::DguiColor fill = hovered ? context.colors.controlHover : context.colors.control;
-    dgui::DguiColor border = hovered ? context.colors.borderStrong : context.colors.border;
-    dgui::DguiColor foreground = desc.enabled ? context.colors.text : context.colors.muted;
-    if (desc.tone == ProjectManagerButtonTone::Primary && desc.enabled) {
-        fill = hovered ? context.colors.accentHover : context.colors.accent;
-        border = fill;
-        foreground = context.colors.textOnAccent;
-    } else if (desc.tone == ProjectManagerButtonTone::Danger && desc.enabled) {
-        fill = hovered ? context.colors.dangerHover : context.colors.danger;
-        border = fill;
-        foreground = context.colors.textOnAccent;
+    auto drawn = editor_widgets::DuctButton(
+        *context.dgui, context.canvas,
+        {
+            .id = {.value = desc.stableId == nullptr ? std::string_view{}
+                                                     : std::string_view{desc.stableId}},
+            .rect = {.min = desc.min, .max = desc.max},
+            .kind = editor_widgets::DuctButtonKind::ProjectManagerModalFooter,
+            .semantics = desc.semantics,
+            .label = desc.label,
+            .disabled = !desc.enabled,
+            .scale = context.uiScale,
+        });
+    if (drawn.IsErr()) {
+        return Result<bool>::Err(std::move(drawn).TakeError());
     }
-    if (active && desc.tone == ProjectManagerButtonTone::Secondary) {
-        fill = context.colors.popup;
-    }
-    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
-    context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
-    DrawClippedText(
-        context.canvas, context.fonts.ui,
-        dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
-                       desc.min.y + (desc.max.y - desc.min.y - labelSize.y) * 0.5F - 1.0F},
-        foreground, desc.label, desc.min, desc.max);
-    return Result<bool>::Ok(pressed);
+    return Result<bool>::Ok(drawn.Unwrap().clicked);
 }
 
-auto DrawProjectManagerFilterButton(const ProjectManagerCanvasContext& context,
-                                    const ProjectManagerFilterButtonDesc& desc) -> Result<bool> {
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = desc.stableId},
-        .rect = dgui::DguiRect{.min = desc.min, .max = desc.max},
-    });
-    if (hit.IsErr()) {
-        return Result<bool>::Err(std::move(hit).TakeError());
+auto DrawProjectManagerFilterAction(const ProjectManagerCanvasContext& context,
+                                    const ProjectManagerFilterActionDesc& desc) -> Result<bool> {
+    if (context.dgui == nullptr) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager filter requires an active DGUI context",
+                                 ErrorSubsystem::Editor);
     }
-    const bool clicked = hit.Unwrap().pressed;
-    const bool hovered = hit.Unwrap().hovered;
-
-    const dgui::DguiColor fill =
-        desc.selected ? context.colors.surfaceSelected
-                      : (hovered ? context.colors.controlHover : context.colors.control);
-    const dgui::DguiColor border = desc.selected ? context.colors.accent : context.colors.border;
-    context.canvas.AddRectFilled(desc.min, desc.max, fill, 4.0F).Unwrap();
-    context.canvas.AddRect(desc.min, desc.max, border, 4.0F).Unwrap();
-    const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, desc.label);
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{desc.min.x + (desc.max.x - desc.min.x - labelSize.x) * 0.5F,
-                            desc.min.y + (desc.max.y - desc.min.y - labelSize.y) * 0.5F - 1.0F},
-             desc.selected ? context.colors.accent : context.colors.secondary, desc.label);
-    return Result<bool>::Ok(clicked);
-}
-
-auto DrawProjectManagerModalHeader(const ProjectManagerCanvasContext& context,
-                                   const ProjectManagerModalHeaderDesc& desc)
-    -> Result<ProjectManagerModalHeaderResult> {
-    if (desc.fillBody) {
-        context.canvas.AddRectFilled(desc.min, desc.max, context.colors.modal, 6.0F).Unwrap();
+    auto drawn = editor_widgets::DuctButton(
+        *context.dgui, context.canvas,
+        {
+            .id = {.value = desc.stableId == nullptr ? std::string_view{}
+                                                     : std::string_view{desc.stableId}},
+            .rect = {.min = desc.min, .max = desc.max},
+            .kind = editor_widgets::DuctButtonKind::ProjectManagerMain,
+            .semantics = desc.semantics,
+            .label = desc.label,
+            .selected = desc.selected,
+            .scale = context.uiScale,
+        });
+    if (drawn.IsErr()) {
+        return Result<bool>::Err(std::move(drawn).TakeError());
     }
-    context.canvas.AddRectFilled(desc.min, desc.headerMax, context.colors.modalHeader, 6.0F)
-        .Unwrap();
-    const float headerLineY = desc.headerLineY > 0.0F ? desc.headerLineY : desc.headerMax.y;
-    context.canvas
-        .AddLine(dgui::DguiVec2{desc.min.x, headerLineY}, dgui::DguiVec2{desc.max.x, headerLineY},
-                 context.colors.border)
-        .Unwrap();
-    DrawText(context.canvas, context.fonts.heading, desc.titlePos, context.colors.text, desc.title);
-
-    const dgui::DguiVec2 closeMin{desc.max.x - 48.0F, desc.min.y + 11.0F};
-    const dgui::DguiVec2 closeMax{desc.max.x - 12.0F, closeMin.y + 36.0F};
-    auto closeHit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = desc.closeStableId},
-        .rect = dgui::DguiRect{.min = closeMin, .max = closeMax},
-    });
-    if (closeHit.IsErr()) {
-        return Result<ProjectManagerModalHeaderResult>::Err(std::move(closeHit).TakeError());
-    }
-    const bool closeHovered = closeHit.Unwrap().hovered;
-    if (closeHovered) {
-        context.canvas.AddRectFilled(closeMin, closeMax, context.colors.controlHover, 4.0F)
-            .Unwrap();
-    }
-    constexpr float kCloseIconSize = 20.0F;
-    const dgui::DguiVec2 closeIconMin{closeMin.x + 8.0F, closeMin.y + 8.0F};
-    auto closeIcon =
-        DrawIcon(context, ui_theme::EditorIconRole::ChromeClose, closeIconMin,
-                 dgui::DguiVec2{closeIconMin.x + kCloseIconSize, closeIconMin.y + kCloseIconSize},
-                 closeHovered ? context.colors.text : context.colors.secondary);
-    if (closeIcon.IsErr()) {
-        return Result<ProjectManagerModalHeaderResult>::Err(std::move(closeIcon).TakeError());
-    }
-
-    return Result<ProjectManagerModalHeaderResult>::Ok(
-        ProjectManagerModalHeaderResult{.closeClicked = closeHit.Unwrap().pressed});
-}
-
-void DrawProjectManagerModalFooter(const ProjectManagerCanvasContext& context,
-                                   dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept {
-    context.canvas.AddRectFilled(footerMin, max, context.colors.modalFooter, 6.0F).Unwrap();
-    context.canvas.AddLine(footerMin, dgui::DguiVec2{max.x, footerMin.y}, context.colors.border)
-        .Unwrap();
+    return Result<bool>::Ok(drawn.Unwrap().clicked);
 }
 
 auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context, const char* stableId,
                                    const char* hint, char* buffer, std::size_t bufferSize,
                                    dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.search, 4.0F).Unwrap();
-    context.canvas.AddRect(min, max, context.colors.border, 4.0F).Unwrap();
-    const float height = max.y - min.y;
-    constexpr float kIconSize = 24.0F;
-    const dgui::DguiVec2 searchIconMin{min.x + 12.0F, min.y + (height - kIconSize) * 0.5F};
-    auto searchIcon =
-        DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSearch, searchIconMin,
-                 dgui::DguiVec2{searchIconMin.x + kIconSize, searchIconMin.y + kIconSize},
-                 context.colors.muted);
-    if (searchIcon.IsErr()) {
-        return searchIcon;
-    }
-
-    auto cursor =
-        dgui::SetCursorScreenPosition(*context.dgui, dgui::DguiVec2{min.x + 42.0F, min.y});
-    if (cursor.IsErr()) {
-        return cursor;
-    }
-    auto itemWidth = dgui::SetNextItemWidth(*context.dgui, max.x - min.x - 50.0F);
-    if (itemWidth.IsErr()) {
-        return itemWidth;
-    }
-    const dgui::DguiVec2 inputPadding{0.0F,
-                                      std::max(0.0F, (height - context.fonts.ui.sizePx) * 0.5F)};
-    auto inputStyleResult = dgui::DguiStyleScope::Begin(
-        *context.dgui, dgui::DguiStyleScopeDesc{
-                           .preset = dgui::DguiStylePreset::TransparentInput,
-                           .padding = inputPadding,
-                           .firstColor = context.colors.transparentOverlay,
-                       });
-    if (inputStyleResult.IsErr()) {
-        return Result<void>::Err(std::move(inputStyleResult).TakeError());
-    }
-    auto inputStyle = std::move(inputStyleResult).Unwrap();
-    auto input = dgui::TextInput(*context.dgui, dgui::DguiTextInputDesc{
-                                                    .id = dgui::DguiId{.value = stableId},
-                                                    .placeholder = hint,
-                                                    .buffer = buffer,
-                                                    .bufferSize = bufferSize,
-                                                    .width = max.x - min.x - 50.0F,
-                                                });
-    if (input.IsErr()) {
-        return Result<void>::Err(std::move(input).TakeError());
+    auto field = editor_widgets::DuctSearchField(
+        *context.dgui, context.canvas,
+        {.id = {.value = stableId == nullptr ? std::string_view{} : std::string_view{stableId}},
+         .rect = {.min = min, .max = max},
+         .kind = editor_widgets::DuctSearchFieldKind::ProjectManager,
+         .placeholder = hint == nullptr ? std::string_view{} : std::string_view{hint},
+         .buffer = buffer,
+         .bufferSize = bufferSize,
+         .font = ui_theme::UiFontRole::Ui,
+         .scale = context.uiScale});
+    if (field.IsErr()) {
+        return Result<void>::Err(std::move(field).TakeError());
     }
     return Result<void>::Ok();
 }
@@ -381,93 +230,47 @@ auto DrawProjectManagerSearchField(const ProjectManagerCanvasContext& context, c
 auto DrawProjectManagerSelect(const ProjectManagerCanvasContext& context, const char* stableId,
                               std::span<const char* const> items, int& selectedIndex,
                               dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void> {
-    if (items.empty()) {
+    if (stableId == nullptr || *stableId == '\0' || items.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ProjectManager surface select requires options",
+                                 "ProjectManager surface select requires an id and options",
                                  duct::ErrorSubsystem::Editor);
     }
-    selectedIndex = std::clamp(selectedIndex, 0, static_cast<int>(items.size()) - 1);
+    if (selectedIndex < 0 || selectedIndex >= static_cast<int>(items.size())) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager surface select value is outside its option set",
+                                 duct::ErrorSubsystem::Editor);
+    }
 
-    auto hit = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
-        .id = dgui::DguiId{.value = stableId},
-        .rect = dgui::DguiRect{.min = min, .max = max},
-    });
-    if (hit.IsErr()) {
-        return Result<void>::Err(std::move(hit).TakeError());
+    std::vector<std::string> optionIds;
+    optionIds.reserve(items.size());
+    for (std::size_t index = 0; index < items.size(); ++index) {
+        optionIds.push_back(std::string(stableId) + ".option." + std::to_string(index));
     }
-    const std::string popupId = std::string(stableId) + ".popup";
-    const bool hovered = hit.Unwrap().hovered;
-    auto popupOpen = dgui::IsPopupOpen(*context.dgui, popupId);
-    if (popupOpen.IsErr()) {
-        return Result<void>::Err(std::move(popupOpen).TakeError());
+    std::vector<editor_widgets::DuctSelectOptionDesc> options;
+    options.reserve(items.size());
+    for (std::size_t index = 0; index < items.size(); ++index) {
+        options.push_back({.id = {.value = optionIds[index]}, .label = items[index]});
     }
-    const bool active = hit.Unwrap().active || popupOpen.Unwrap();
-    if (hit.Unwrap().pressed) {
-        auto opened = dgui::OpenPopup(*context.dgui, popupId);
-        if (opened.IsErr()) {
-            return opened;
+    auto selection = editor_widgets::DuctSelect(
+        *context.dgui, context.canvas,
+        {.id = {.value = stableId},
+         .rect = {.min = min, .max = max},
+         .options = options,
+         .selectedOption = options[static_cast<std::size_t>(selectedIndex)].id,
+         .fontRole = ui_theme::UiFontRole::Ui});
+    if (selection.IsErr()) {
+        return Result<void>::Err(std::move(selection).TakeError());
+    }
+    if (selection.Unwrap().committedOption.has_value()) {
+        const auto selected = std::ranges::find(options, selection.Unwrap().committedOption->value,
+                                                [](const auto& option) { return option.id.value; });
+        if (selected == options.end()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "ProjectManager surface select committed an unknown option identity",
+                duct::ErrorSubsystem::Editor);
         }
-    }
-
-    DrawControlFrame(context, min, max, hovered, active);
-    const char* selected = items[static_cast<std::size_t>(selectedIndex)];
-    const dgui::DguiVec2 selectedSize = TextSize(context.fonts.ui, selected);
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{min.x + 14.0F, min.y + (max.y - min.y - selectedSize.y) * 0.5F - 1.0F},
-             context.colors.text, selected);
-    constexpr float kChevronSize = 20.0F;
-    const dgui::DguiVec2 chevronMin{max.x - 30.0F, min.y + (max.y - min.y - kChevronSize) * 0.5F};
-    auto chevron =
-        DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerSortChevron, chevronMin,
-                 dgui::DguiVec2{chevronMin.x + kChevronSize, chevronMin.y + kChevronSize},
-                 context.colors.secondary);
-
-    auto popupPlacement =
-        dgui::SetNextWindowPosition(*context.dgui, dgui::DguiVec2{min.x, max.y + 4.0F});
-    if (popupPlacement.IsErr()) {
-        return popupPlacement;
-    }
-    auto popupSize = dgui::SetNextWindowSize(*context.dgui, dgui::DguiVec2{max.x - min.x, 0.0F});
-    if (popupSize.IsErr()) {
-        return popupSize;
-    }
-    auto popupStyleResult =
-        dgui::DguiStyleScope::Begin(*context.dgui, dgui::DguiStyleScopeDesc{
-                                                       .preset = dgui::DguiStylePreset::Popup,
-                                                       .padding = dgui::DguiVec2{6.0F, 6.0F},
-                                                       .firstColor = context.colors.popup,
-                                                       .secondColor = context.colors.popupBorder,
-                                                   });
-    if (popupStyleResult.IsErr()) {
-        return Result<void>::Err(std::move(popupStyleResult).TakeError());
-    }
-    auto popupStyle = std::move(popupStyleResult).Unwrap();
-    auto popupScopeResult =
-        dgui::DguiPopupScope::Begin(*context.dgui, dgui::DguiPopupDesc{.stableId = popupId});
-    if (popupScopeResult.IsErr()) {
-        return Result<void>::Err(std::move(popupScopeResult).TakeError());
-    }
-    auto popupScope = std::move(popupScopeResult).Unwrap();
-    if (popupScope.IsVisible()) {
-        for (int index = 0; index < static_cast<int>(items.size()); ++index) {
-            auto option = dgui::SelectOption(
-                *context.dgui,
-                dgui::DguiSelectOptionDesc{
-                    .id = dgui::DguiId{.value = popupId + "." + std::to_string(index)},
-                    .label = items[static_cast<std::size_t>(index)],
-                    .selected = selectedIndex == index,
-                });
-            if (option.IsErr()) {
-                return Result<void>::Err(std::move(option).TakeError());
-            }
-            if (option.Unwrap().interaction.pressed) {
-                selectedIndex = index;
-            }
-        }
-    }
-
-    if (chevron.IsErr()) {
-        return chevron;
+        selectedIndex = static_cast<int>(std::distance(options.begin(), selected));
     }
     return Result<void>::Ok();
 }
@@ -475,11 +278,12 @@ auto DrawProjectManagerSelect(const ProjectManagerCanvasContext& context, const 
 auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context, const char* stableId,
                                  std::string& value, dgui::DguiVec2 min, dgui::DguiVec2 max)
     -> Result<ProjectManagerPathFieldResult> {
-    constexpr float kBrowseWidth = 44.0F;
-    constexpr float kControlGap = 8.0F;
-    const dgui::DguiVec2 fieldMax{max.x - kBrowseWidth - kControlGap, max.y};
+    const float browseWidth = Scaled(context, 44.0F);
+    const float controlGap = Scaled(context, 8.0F);
+    const dgui::DguiVec2 fieldMax{max.x - browseWidth - controlGap, max.y};
 
-    context.canvas.AddRectFilled(min, fieldMax, context.colors.control, 4.0F).Unwrap();
+    context.canvas.AddRectFilled(min, fieldMax, context.colors.control, Scaled(context, 4.0F))
+        .Unwrap();
     auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
         return Result<ProjectManagerPathFieldResult>::Err(std::move(cursor).TakeError());
@@ -494,7 +298,8 @@ auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context, con
             .preset = dgui::DguiStylePreset::TransparentInput,
             .padding =
                 dgui::DguiVec2{
-                    12.0F, std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
+                    Scaled(context, 12.0F),
+                    std::max(0.0F, (fieldMax.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
             .firstColor = context.colors.transparentOverlay,
         });
     if (inputStyleResult.IsErr()) {
@@ -520,10 +325,10 @@ auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context, con
         .AddRect(min, fieldMax,
                  fieldActive ? context.colors.accent
                              : (fieldHovered ? context.colors.borderStrong : context.colors.border),
-                 4.0F, fieldActive ? 1.5F : 1.0F)
+                 Scaled(context, 4.0F), fieldActive ? Scaled(context, 1.5F) : Scaled(context, 1.0F))
         .Unwrap();
 
-    const dgui::DguiVec2 browseMin{max.x - kBrowseWidth, min.y};
+    const dgui::DguiVec2 browseMin{max.x - browseWidth, min.y};
     const std::string browseId = std::string(stableId) + ".browse";
     auto browse = context.canvas.HitTarget(dgui::DguiHitTargetDesc{
         .id = dgui::DguiId{.value = browseId},
@@ -535,11 +340,11 @@ auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context, con
     const bool browseHovered = browse.Unwrap().hovered;
     const bool browseActive = browse.Unwrap().active;
     DrawControlFrame(context, browseMin, max, browseHovered, browseActive);
-    constexpr float kIconSize = 20.0F;
-    const dgui::DguiVec2 iconMin{browseMin.x + (kBrowseWidth - kIconSize) * 0.5F,
-                                 browseMin.y + (max.y - min.y - kIconSize) * 0.5F};
+    const float iconSize = Scaled(context, 20.0F);
+    const dgui::DguiVec2 iconMin{browseMin.x + (browseWidth - iconSize) * 0.5F,
+                                 browseMin.y + (max.y - min.y - iconSize) * 0.5F};
     auto icon = DrawIcon(context, ui_theme::EditorIconRole::ProjectManagerOpenFolder, iconMin,
-                         dgui::DguiVec2{iconMin.x + kIconSize, iconMin.y + kIconSize},
+                         dgui::DguiVec2{iconMin.x + iconSize, iconMin.y + iconSize},
                          browseHovered ? context.colors.text : context.colors.secondary);
     if (icon.IsErr()) {
         return Result<ProjectManagerPathFieldResult>::Err(std::move(icon).TakeError());
@@ -551,7 +356,7 @@ auto DrawProjectManagerPathField(const ProjectManagerCanvasContext& context, con
 auto DrawProjectManagerTextField(const ProjectManagerCanvasContext& context, const char* stableId,
                                  char* buffer, std::size_t bufferSize, dgui::DguiVec2 min,
                                  dgui::DguiVec2 max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F).Unwrap();
+    context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)).Unwrap();
     auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
         return cursor;
@@ -565,7 +370,7 @@ auto DrawProjectManagerTextField(const ProjectManagerCanvasContext& context, con
         dgui::DguiStyleScopeDesc{
             .preset = dgui::DguiStylePreset::TransparentInput,
             .padding =
-                dgui::DguiVec2{12.0F,
+                dgui::DguiVec2{Scaled(context, 12.0F),
                                std::max(0.0F, (max.y - min.y - context.fonts.ui.sizePx) * 0.5F)},
             .firstColor = context.colors.transparentOverlay,
         });
@@ -592,7 +397,7 @@ auto DrawProjectManagerTextField(const ProjectManagerCanvasContext& context, con
         .AddRect(min, max,
                  active ? context.colors.accent
                         : (hovered ? context.colors.borderStrong : context.colors.border),
-                 4.0F, active ? 1.5F : 1.0F)
+                 Scaled(context, 4.0F), active ? Scaled(context, 1.5F) : Scaled(context, 1.0F))
         .Unwrap();
     return Result<void>::Ok();
 }
@@ -600,17 +405,18 @@ auto DrawProjectManagerTextField(const ProjectManagerCanvasContext& context, con
 auto DrawProjectManagerMultilineField(const ProjectManagerCanvasContext& context,
                                       const char* stableId, char* buffer, std::size_t bufferSize,
                                       dgui::DguiVec2 min, dgui::DguiVec2 max) -> Result<void> {
-    context.canvas.AddRectFilled(min, max, context.colors.control, 4.0F).Unwrap();
+    context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)).Unwrap();
     auto cursor = dgui::SetCursorScreenPosition(*context.dgui, min);
     if (cursor.IsErr()) {
         return cursor;
     }
     auto inputStyleResult = dgui::DguiStyleScope::Begin(
-        *context.dgui, dgui::DguiStyleScopeDesc{
-                           .preset = dgui::DguiStylePreset::TransparentInput,
-                           .padding = dgui::DguiVec2{12.0F, 10.0F},
-                           .firstColor = context.colors.transparentOverlay,
-                       });
+        *context.dgui,
+        dgui::DguiStyleScopeDesc{
+            .preset = dgui::DguiStylePreset::TransparentInput,
+            .padding = dgui::DguiVec2{Scaled(context, 12.0F), Scaled(context, 10.0F)},
+            .firstColor = context.colors.transparentOverlay,
+        });
     if (inputStyleResult.IsErr()) {
         return Result<void>::Err(std::move(inputStyleResult).TakeError());
     }
@@ -636,7 +442,7 @@ auto DrawProjectManagerMultilineField(const ProjectManagerCanvasContext& context
         .AddRect(min, max,
                  active ? context.colors.accent
                         : (hovered ? context.colors.borderStrong : context.colors.border),
-                 4.0F, active ? 1.5F : 1.0F)
+                 Scaled(context, 4.0F), active ? Scaled(context, 1.5F) : Scaled(context, 1.0F))
         .Unwrap();
     return Result<void>::Ok();
 }
@@ -657,46 +463,42 @@ auto DrawProjectManagerCheckboxRow(const ProjectManagerCanvasContext& context, c
     }
     const bool hovered = hit.Unwrap().hovered;
     if (hovered) {
-        context.canvas.AddRectFilled(min, max, context.colors.popup, 3.0F).Unwrap();
+        context.canvas.AddRectFilled(min, max, context.colors.popup, Scaled(context, 3.0F))
+            .Unwrap();
     }
     context.canvas
-        .AddLine(dgui::DguiVec2{min.x, max.y - 1.0F}, dgui::DguiVec2{max.x, max.y - 1.0F},
-                 context.colors.divider)
+        .AddLine(dgui::DguiVec2{min.x, max.y - Scaled(context, 1.0F)},
+                 dgui::DguiVec2{max.x, max.y - Scaled(context, 1.0F)}, context.colors.divider,
+                 Scaled(context, 1.0F))
         .Unwrap();
 
-    constexpr float kBoxSize = 18.0F;
-    const dgui::DguiVec2 boxMin{min.x, min.y + (max.y - min.y - kBoxSize) * 0.5F};
-    const dgui::DguiVec2 boxMax{boxMin.x + kBoxSize, boxMin.y + kBoxSize};
-    context.canvas
-        .AddRectFilled(boxMin, boxMax,
-                       value ? context.colors.checkboxOnFill : context.colors.control, 3.0F)
-        .Unwrap();
-    context.canvas
-        .AddRect(boxMin, boxMax, value ? context.colors.accent : context.colors.borderStrong, 3.0F)
-        .Unwrap();
-    if (value) {
-        context.canvas
-            .AddLine(dgui::DguiVec2{boxMin.x + 4.0F, boxMin.y + 9.0F},
-                     dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F}, context.colors.textOnAccent,
-                     2.0F)
-            .Unwrap();
-        context.canvas
-            .AddLine(dgui::DguiVec2{boxMin.x + 7.5F, boxMin.y + 12.5F},
-                     dgui::DguiVec2{boxMin.x + 14.0F, boxMin.y + 5.5F}, context.colors.textOnAccent,
-                     2.0F)
-            .Unwrap();
+    const float boxSize = Scaled(context, 18.0F);
+    const dgui::DguiVec2 boxMin{min.x, min.y + (max.y - min.y - boxSize) * 0.5F};
+    const dgui::DguiVec2 boxMax{boxMin.x + boxSize, boxMin.y + boxSize};
+    if (context.dgui == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager Checkbox requires an active DGUI context",
+                                 ErrorSubsystem::Editor);
     }
+    DUCT_TRY(editor_widgets::DrawDuctCheckbox(
+        *context.dgui, context.canvas,
+        {.rect = {.min = boxMin, .max = boxMax},
+         .state = value ? editor_widgets::DuctCheckboxState::Checked
+                        : editor_widgets::DuctCheckboxState::Unchecked,
+         .scale = context.uiScale}));
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.small, label);
     DrawText(context.canvas, context.fonts.small,
-             dgui::DguiVec2{boxMax.x + 10.0F, min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
+             dgui::DguiVec2{boxMax.x + Scaled(context, 10.0F),
+                            min.y + (max.y - min.y - labelSize.y) * 0.5F - Scaled(context, 1.0F)},
              required ? context.colors.secondary : context.colors.text, label);
     if (required) {
         constexpr std::string_view kRequired = "Required";
         const dgui::DguiVec2 requiredSize = TextSize(context.fonts.small, kRequired);
-        DrawText(context.canvas, context.fonts.small,
-                 dgui::DguiVec2{max.x - requiredSize.x,
-                                min.y + (max.y - min.y - requiredSize.y) * 0.5F - 1.0F},
-                 context.colors.muted, kRequired);
+        DrawText(
+            context.canvas, context.fonts.small,
+            dgui::DguiVec2{max.x - requiredSize.x,
+                           min.y + (max.y - min.y - requiredSize.y) * 0.5F - Scaled(context, 1.0F)},
+            context.colors.muted, kRequired);
     }
     return Result<void>::Ok();
 }
@@ -720,27 +522,29 @@ auto DrawProjectManagerToggle(const ProjectManagerCanvasContext& context, const 
     const char* stateLabel = value ? "On" : "Off";
     const dgui::DguiVec2 stateSize = TextSize(context.fonts.ui, stateLabel);
     DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{min.x + 14.0F, min.y + (max.y - min.y - stateSize.y) * 0.5F - 1.0F},
+             dgui::DguiVec2{min.x + Scaled(context, 14.0F),
+                            min.y + (max.y - min.y - stateSize.y) * 0.5F - Scaled(context, 1.0F)},
              value ? context.colors.text : context.colors.secondary, stateLabel);
 
-    constexpr float kTrackWidth = 46.0F;
-    constexpr float kTrackHeight = 24.0F;
-    const dgui::DguiVec2 trackMin{max.x - 14.0F - kTrackWidth,
-                                  min.y + (max.y - min.y - kTrackHeight) * 0.5F};
-    const dgui::DguiVec2 trackMax{trackMin.x + kTrackWidth, trackMin.y + kTrackHeight};
+    const float trackWidth = Scaled(context, 46.0F);
+    const float trackHeight = Scaled(context, 24.0F);
+    const dgui::DguiVec2 trackMin{max.x - Scaled(context, 14.0F) - trackWidth,
+                                  min.y + (max.y - min.y - trackHeight) * 0.5F};
+    const dgui::DguiVec2 trackMax{trackMin.x + trackWidth, trackMin.y + trackHeight};
     context.canvas
         .AddRectFilled(trackMin, trackMax,
                        value ? context.colors.toggleOnFill : context.colors.toggleOffFill,
-                       kTrackHeight * 0.5F)
+                       trackHeight * 0.5F)
         .Unwrap();
     context.canvas
         .AddRect(trackMin, trackMax, value ? context.colors.accent : context.colors.borderStrong,
-                 kTrackHeight * 0.5F)
+                 trackHeight * 0.5F)
         .Unwrap();
-    constexpr float kKnobRadius = 8.0F;
-    const float knobX = value ? trackMax.x - 12.0F : trackMin.x + 12.0F;
+    const float knobRadius = Scaled(context, 8.0F);
+    const float knobX =
+        value ? trackMax.x - Scaled(context, 12.0F) : trackMin.x + Scaled(context, 12.0F);
     context.canvas
-        .AddCircleFilled(dgui::DguiVec2{knobX, (trackMin.y + trackMax.y) * 0.5F}, kKnobRadius,
+        .AddCircleFilled(dgui::DguiVec2{knobX, (trackMin.y + trackMax.y) * 0.5F}, knobRadius,
                          value ? context.colors.accent : context.colors.secondary)
         .Unwrap();
     return Result<void>::Ok();
@@ -749,19 +553,23 @@ auto DrawProjectManagerToggle(const ProjectManagerCanvasContext& context, const 
 void DrawProjectManagerSectionHeader(const ProjectManagerCanvasContext& context,
                                      std::string_view label, dgui::DguiVec2 min,
                                      float width) noexcept {
-    constexpr float kAccentWidth = 3.0F;
-    constexpr float kAccentHeight = 18.0F;
+    const float accentWidth = Scaled(context, 3.0F);
+    const float accentHeight = Scaled(context, 18.0F);
     context.canvas
-        .AddRectFilled(dgui::DguiVec2{min.x, min.y + 6.0F},
-                       dgui::DguiVec2{min.x + kAccentWidth, min.y + 6.0F + kAccentHeight},
-                       context.colors.accent, 1.0F)
+        .AddRectFilled(
+            dgui::DguiVec2{min.x, min.y + Scaled(context, 6.0F)},
+            dgui::DguiVec2{min.x + accentWidth, min.y + Scaled(context, 6.0F) + accentHeight},
+            context.colors.accent, Scaled(context, 1.0F))
         .Unwrap();
-    DrawText(context.canvas, context.fonts.ui, dgui::DguiVec2{min.x + 12.0F, min.y + 5.0F},
+    DrawText(context.canvas, context.fonts.ui,
+             dgui::DguiVec2{min.x + Scaled(context, 12.0F), min.y + Scaled(context, 5.0F)},
              context.colors.text, label);
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
     context.canvas
-        .AddLine(dgui::DguiVec2{min.x + 24.0F + labelSize.x, min.y + 15.0F},
-                 dgui::DguiVec2{min.x + width, min.y + 15.0F}, context.colors.border)
+        .AddLine(dgui::DguiVec2{min.x + Scaled(context, 24.0F) + labelSize.x,
+                                min.y + Scaled(context, 15.0F)},
+                 dgui::DguiVec2{min.x + width, min.y + Scaled(context, 15.0F)},
+                 context.colors.border, Scaled(context, 1.0F))
         .Unwrap();
 }
 
@@ -769,12 +577,15 @@ void DrawProjectManagerRowLabel(const ProjectManagerCanvasContext& context, std:
                                 dgui::DguiVec2 min, dgui::DguiVec2 max,
                                 float controlLeft) noexcept {
     const dgui::DguiVec2 labelSize = TextSize(context.fonts.ui, label);
-    DrawText(context.canvas, context.fonts.ui,
-             dgui::DguiVec2{min.x, min.y + (max.y - min.y - labelSize.y) * 0.5F - 1.0F},
-             context.colors.secondary, label);
+    DrawText(
+        context.canvas, context.fonts.ui,
+        dgui::DguiVec2{min.x, min.y + (max.y - min.y - labelSize.y) * 0.5F - Scaled(context, 1.0F)},
+        context.colors.secondary, label);
     context.canvas
-        .AddLine(dgui::DguiVec2{min.x, max.y - 1.0F},
-                 dgui::DguiVec2{controlLeft - 16.0F, max.y - 1.0F}, context.colors.divider)
+        .AddLine(
+            dgui::DguiVec2{min.x, max.y - Scaled(context, 1.0F)},
+            dgui::DguiVec2{controlLeft - Scaled(context, 16.0F), max.y - Scaled(context, 1.0F)},
+            context.colors.divider, Scaled(context, 1.0F))
         .Unwrap();
 }
 

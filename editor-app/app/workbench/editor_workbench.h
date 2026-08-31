@@ -2,13 +2,12 @@
 
 #include "editor-app/app/workbench/document/editor_dirty_document_state.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
-
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/ui/editor_framework/edit_context.h"
-#include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_services.h"
+#include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -31,6 +30,7 @@ class RenderRuntimeInstance;
 namespace duct::platform {
 struct Event;
 class Input;
+class Window;
 } // namespace duct::platform
 
 namespace duct::editor_framework {
@@ -44,6 +44,8 @@ class DguiFrame;
 namespace duct::editor {
 
 class EditorToolManager;
+class EditorSettingsSession;
+class IEditorManagedWindowPlatform;
 
 enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
     PersistUserState,
@@ -51,8 +53,10 @@ enum class EditorWorkbenchShutdownPolicy : std::uint8_t {
 };
 
 struct EditorWorkbenchDesc {
-    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::PreviewGraphite;
-    float dpiScale = 1.0F;
+    bool consoleVisualReview = false;
+    bool sceneVisualReview = false;
+    bool assetBrowserVisualReview = false;
+    EditorSettingsSession* settings = nullptr;
 };
 
 struct EditorFrameDesc {
@@ -68,6 +72,7 @@ struct EditorFrameDesc {
 
 struct EditorDrawContext {
     render_runtime::RenderRuntimeInstance* scenePreview = nullptr;
+    IEditorManagedWindowPlatform* managedWindows = nullptr;
     ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
 };
@@ -91,24 +96,17 @@ class EditorWorkbench {
     [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorWorkbenchDesc& desc,
                                   app::StartupGateWriter* startupGates = nullptr) -> Result<void>;
 
-    /// Load persisted dock layout once after the ImGui backend has created and
-    /// made its context current, but before the first frame draws windows.
-    [[nodiscard]] auto LoadLayoutIfNeeded() -> Result<void>;
-
-    /// Capture live dock placement and panel visibility before the active DGUI
-    /// generation is destroyed. This is memory-only and never reloads disk.
-    [[nodiscard]] auto CaptureLayoutSnapshot() const
-        -> Result<editor_framework::EditorLayoutSnapshot>;
-
-    /// Restore a previously captured layout after a new DGUI generation has
-    /// been initialized and made current.
-    [[nodiscard]] auto RestoreLayoutSnapshot(const editor_framework::EditorLayoutSnapshot& snapshot)
+    /// Construct the product Workspace once from persisted Accepted state or the deterministic
+    /// Scene default before the first product frame.
+    [[nodiscard]] auto LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHeight)
         -> Result<void>;
 
     [[nodiscard]] auto PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
                                                 std::uint32_t fallbackViewportWidth,
                                                 std::uint32_t fallbackViewportHeight)
         -> Result<EditorViewportSize>;
+    [[nodiscard]] auto SubmitScenePreviewCamera(render_runtime::RenderRuntimeInstance& scenePreview)
+        -> Result<void>;
 
     [[nodiscard]] auto BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
         -> Result<void>;
@@ -132,6 +130,8 @@ class EditorWorkbench {
 
     [[nodiscard]] auto PendingDocumentAction() const noexcept
         -> const std::optional<EditorPendingDocumentActionState>&;
+
+    [[nodiscard]] auto UiScale() const -> Result<ui_runtime::UiUserScale>;
 
     void Shutdown(app::EngineContext& engine, EditorWorkbenchShutdownPolicy policy) noexcept;
 

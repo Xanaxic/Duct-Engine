@@ -1301,6 +1301,7 @@
         "core",
         "editor-widgets",
         "dgui",
+        "ui-runtime",
         "ecs",
         "scene",
         "resource",
@@ -1314,7 +1315,7 @@
         "layer-discipline": "implements",
         "result-error-handling": "implements",
         "stable-guid-identity": "n/a",
-        "versioned-persistent-format": "n/a",
+        "versioned-persistent-format": "implements",
         "components-pure-data": "n/a"
       }
     },
@@ -1347,9 +1348,7 @@
       "layer": 11,
       "title": "Editor",
       "status": "v0",
-      "cmake_targets": [
-        "duct_editor_panels"
-      ],
+      "cmake_targets": [],
       "doc": "04-editor/11-editor.md",
       "depends_on": [
         "core",
@@ -1518,7 +1517,6 @@
         "render-runtime",
         "render-pipeline-forward",
         "pipeline-cache",
-        "editor",
         "editor-framework",
         "editor-tools",
         "editor-project",
@@ -1527,7 +1525,8 @@
         "imgui-backend",
         "ui-theme",
         "ui-runtime",
-        "startup-presentation"
+        "startup-presentation",
+        "camera"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1561,6 +1560,57 @@
         "result-error-handling": "implements",
         "stable-guid-identity": "implements",
         "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "editor-window-hosts",
+      "layer": 12,
+      "title": "Editor Window Hosts",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "04-editor/editor-window-hosts.md",
+      "depends_on": [
+        "core",
+        "platform",
+        "application",
+        "imgui-backend",
+        "dgui",
+        "ui-runtime"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "n/a",
+        "result-error-handling": "n/a",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "editor-workspace-runtime",
+      "layer": 12,
+      "title": "Editor Workspace Runtime",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "04-editor/editor-workspace-runtime.md",
+      "depends_on": [
+        "core",
+        "editor-framework",
+        "editor-widgets",
+        "dgui",
+        "ui-runtime"
+      ],
+      "depends_on_planned": [
+        "editor-window-hosts"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "n/a",
+        "result-error-handling": "n/a",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
         "components-pure-data": "n/a"
       }
     },
@@ -2663,6 +2713,11 @@
     },
     {
       "from": "editor-framework",
+      "to": "ui-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-framework",
       "to": "ecs",
       "kind": "depends_on"
     },
@@ -2943,11 +2998,6 @@
     },
     {
       "from": "editor-app",
-      "to": "editor",
-      "kind": "depends_on"
-    },
-    {
-      "from": "editor-app",
       "to": "editor-framework",
       "kind": "depends_on"
     },
@@ -2992,6 +3042,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-app",
+      "to": "camera",
+      "kind": "depends_on"
+    },
+    {
       "from": "editor-project",
       "to": "core",
       "kind": "depends_on"
@@ -3010,6 +3065,66 @@
       "from": "editor-project",
       "to": "ecs",
       "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "platform",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "application",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "imgui-backend",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "dgui",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-window-hosts",
+      "to": "ui-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "editor-framework",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "editor-widgets",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "dgui",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "ui-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "editor-window-hosts",
+      "kind": "depends_on_planned"
     },
     {
       "from": "localization",
@@ -3202,6 +3317,8 @@
       "debugging",
       "editor-app",
       "editor-project",
+      "editor-window-hosts",
+      "editor-workspace-runtime",
       "localization",
       "networking",
       "replication",

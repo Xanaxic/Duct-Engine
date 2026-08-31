@@ -1,108 +1,77 @@
 #pragma once
-
-#include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
-#include "engine/ui/editor_widgets/duct_button.h"
-#include "engine/ui/ui_theme/ui_theme_tokens.h"
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_id.h"
+#include "engine/ui/dgui/dgui_widgets.h"
+#include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
-#include <cstddef>
 #include <cstdint>
-#include <span>
+#include <string_view>
 
 namespace duct::editor_widgets {
 
-struct DuctToolbarItemId {
-    std::uint32_t value = 0;
+enum class DuctToolbarKind : std::uint8_t {
+    AssetBrowser,
+    Console,
+    OutputLog,
+    Global,
+    Context,
+    ContextSegmentedGroup,
 };
 
-[[nodiscard]] constexpr auto operator==(DuctToolbarItemId lhs, DuctToolbarItemId rhs) noexcept
-    -> bool {
-    return lhs.value == rhs.value;
-}
-
-[[nodiscard]] constexpr auto operator!=(DuctToolbarItemId lhs, DuctToolbarItemId rhs) noexcept
-    -> bool {
-    return !(lhs == rhs);
-}
-
-[[nodiscard]] constexpr auto IsValid(DuctToolbarItemId id) noexcept -> bool {
-    return id.value != 0U;
-}
-
-enum class DuctToolbarItemFlags : std::uint32_t {
-    None = 0,
-    Disabled = 1U << 0U,
+enum class DuctToolbarItemKind : std::uint8_t {
+    GlobalFileCommand,
+    GlobalHistoryCommand,
+    GlobalDebugSession,
+    ContextObjectMode,
+    ContextText,
+    ContextLeadingIconText,
+    ContextToggleIcon,
 };
 
-[[nodiscard]] constexpr auto operator|(DuctToolbarItemFlags lhs, DuctToolbarItemFlags rhs) noexcept
-    -> DuctToolbarItemFlags {
-    return static_cast<DuctToolbarItemFlags>(static_cast<std::uint32_t>(lhs) |
-                                             static_cast<std::uint32_t>(rhs));
-}
-
-[[nodiscard]] constexpr auto operator&(DuctToolbarItemFlags lhs, DuctToolbarItemFlags rhs) noexcept
-    -> DuctToolbarItemFlags {
-    return static_cast<DuctToolbarItemFlags>(static_cast<std::uint32_t>(lhs) &
-                                             static_cast<std::uint32_t>(rhs));
-}
-
-[[nodiscard]] constexpr auto HasFlag(DuctToolbarItemFlags flags, DuctToolbarItemFlags flag) noexcept
-    -> bool {
-    return (static_cast<std::uint32_t>(flags & flag) != 0U);
-}
-
-enum class DuctToolbarItemVisual : std::uint8_t {
-    Text,
-    Icon,
-    IconAndText,
-};
-
-struct DuctToolbarState {
-    DuctToolbarItemId activeItemId{};
-};
-
-struct DuctToolbarItemDesc {
-    DuctToolbarItemId itemId{};
-    const char* label = nullptr;
-    DuctToolbarItemFlags flags = DuctToolbarItemFlags::None;
-    DuctToolbarItemVisual visual = DuctToolbarItemVisual::Text;
-    ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
-    float width = 0.0F;
-    float height = 0.0F;
-};
-
-struct DuctToolbarActivationResult {
-    bool activated = false;
-    DuctToolbarItemId activeItemId{};
-};
-
-struct DuctToolbarItemResult {
-    bool clicked = false;
-    bool activated = false;
-    DuctToolbarItemId activeItemId{};
-    DuctButtonInteractionState interactionState = DuctButtonInteractionState::Idle;
+enum class DuctToolbarItemIconTone : std::uint8_t {
+    Default,
+    Muted,
 };
 
 struct DuctToolbarDesc {
-    std::span<const DuctToolbarItemDesc> items{};
-    bool horizontal = true;
+    dgui::DguiId id{};
+    dgui::DguiRect rect{};
+    DuctToolbarKind kind = DuctToolbarKind::AssetBrowser;
+    ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctToolbarResult {
-    bool activated = false;
-    DuctToolbarItemId activeItemId{};
-    std::size_t activatedIndex = static_cast<std::size_t>(-1);
+struct DuctToolbarResult {};
+
+struct DuctToolbarItemDesc {
+    dgui::DguiId id{};
+    dgui::DguiRect rect{};
+    DuctToolbarItemKind kind = DuctToolbarItemKind::GlobalFileCommand;
+    ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
+    DuctToolbarItemIconTone iconTone = DuctToolbarItemIconTone::Default;
+    std::string_view label{};
+    bool selected = false;
+    bool disabled = false;
+    ui_runtime::UiLayoutScale scale;
 };
 
-[[nodiscard]] auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& item)
-    -> Result<DuctToolbarActivationResult>;
+struct DuctToolbarItemResult {
+    dgui::DguiInteractionResult interaction{};
+    dgui::DguiButtonInteractionState interactionState = dgui::DguiButtonInteractionState::Idle;
+    bool clicked = false;
+};
 
-[[nodiscard]] auto DuctToolbarItem(const dgui::DguiContext& context, DuctToolbarState& state,
-                                   const DuctToolbarItemDesc& item)
-    -> Result<DuctToolbarItemResult>;
-
-[[nodiscard]] auto DuctToolbar(const dgui::DguiContext& context, DuctToolbarState& state,
+/// Draws one catalog Toolbar chrome region. Asset, Console/Output, Global, and Context retain
+/// their registered regional pixels; action semantics and product layout remain in the caller.
+[[nodiscard]] auto DuctToolbar(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                const DuctToolbarDesc& desc) -> Result<DuctToolbarResult>;
+
+/// Draws one standard toolbar item with the registered Global or Context regional pixels. Product
+/// state remains with the caller; this recipe only owns canvas interaction and chrome.
+[[nodiscard]] auto DuctToolbarItem(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                                   const DuctToolbarItemDesc& desc)
+    -> Result<DuctToolbarItemResult>;
 
 } // namespace duct::editor_widgets

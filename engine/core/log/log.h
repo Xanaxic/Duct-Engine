@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -31,6 +32,7 @@ struct LogConfig {
     bool enableFileSink = true;
     const char* filePath = "duct_engine.log";
     bool truncateFile = false;
+    std::size_t recentEntryCapacity = 2048;
 };
 
 struct LogHealth {

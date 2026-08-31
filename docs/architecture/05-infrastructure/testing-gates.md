@@ -65,7 +65,6 @@ only when compatible self-hosted runners are explicitly registered.
 | GPU evidence planning | `.github/workflows/ci.yml`, `tools/ci/classify_changed_paths.py` | a manual `CI` run emits a non-blocking summary when fresh local GPU evidence is advised |
 | Strict GPU rendering | `.github/workflows/gpu-rendering.yml`, `tools/ci/run_gpu_rendering_gate.py`, `tools/ci/rendering_gpu_gate_manifest.json` | isolated workflow dispatch on a future registered Windows GPU runner; it does not fan out hosted Linux jobs |
 | Fixed-runner performance gate | `.github/workflows/benchmark-performance.yml`, `tools/benchmark/*` | isolated workflow dispatch on a fixed baseline runner; builds `duct_benchmarks`, runs `release-benchmark`, aggregates results, and compares with `compare_results.py --gate` |
-| Project Manager baseline integrity | `tools/ui_visual/project_manager_visual_baselines.py`, `tools/tests/test_project_manager_visual_baselines.py` | the normal Python tools/unit gate validates corpus completeness, hashes, provenance and fail-closed approval behavior; it does not capture windows or approve new images |
 
 Hosted Ubuntu CI does not run Windows MSVC, Windows clang-cl, GPU/window tests, golden image tests,
 or performance thresholds. GPU correctness is a local certification result unless a compatible
@@ -89,11 +88,6 @@ Hosted Linux dependency provisioning follows an explicit lifecycle:
 These caches are dependency/compiler acceleration state, not uploaded CMake build trees or product
 artifacts. GitHub cache eviction and job cancellation can still remove or prevent cache state, so a
 cache hit is an optimization rather than correctness evidence.
-
-Project Manager exact-RGBA comparison is a Windows reference-environment gate. Its checked-in corpus
-is versioned under `docs/reference/editor-ui/project-manager-preview/matrix-v4/`; the matrix runner
-validates the complete approved manifest before comparing. Automated capture/compare lane wiring and
-the 100%/150% manual interaction gate are PM4 C4 work, not part of the hosted Ubuntu gate.
 
 ## Current Local Gates
 

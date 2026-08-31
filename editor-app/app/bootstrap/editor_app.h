@@ -5,15 +5,15 @@
 
 // duct_editor_app — editor application entry point.
 //
-// Application-layer boundary for the editor.  This library wraps
+// Application-layer boundary for the editor. This library wraps
 // duct_application by injecting EditorRenderPath as the RenderPathFactory and
-// wiring duct_editor_panels into the application lifecycle.
+// wiring the formal EditorWorkbench product path into the application lifecycle.
 //
 // It is the ONLY place in the editor that is allowed to include
 // engine/application headers.  Panels and widgets MUST NOT depend on
 // this library.
 //
-// Layer: L12 (depends on duct_application, duct_editor_panels)
+// Layer: L12 (depends on duct_application and lower editor foundations)
 // Namespace: duct::editor
 //
 // Forbidden includes in this file and its TUs:
@@ -30,6 +30,8 @@
 #include <variant>
 
 namespace duct::editor {
+
+class EditorSettingsSession;
 
 struct ProjectManagerUserExit {
     constexpr auto operator==(const ProjectManagerUserExit&) const noexcept -> bool = default;
@@ -99,6 +101,10 @@ struct EditorLaunchDesc {
     // Created and terminalized by the bootstrap coordinator. RunEditor/Application borrow shared
     // ownership only until Ready/Failed/Aborted and never expose it to EngineContext or Workbench.
     std::shared_ptr<app::StartupTransaction> startupTransaction;
+    bool consoleVisualReview = false;
+    bool sceneVisualReview = false;
+    bool assetBrowserVisualReview = false;
+    EditorSettingsSession* settings = nullptr;
 };
 
 struct EditorWorkspaceUserExit {
@@ -122,6 +128,7 @@ struct EditorProjectManagerLaunchDesc {
     bool visualPreviewCaptureSync = false;
     ProjectManagerPreviewScenario visualPreviewScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
+    EditorSettingsSession* settings = nullptr;
 };
 
 /// Build and run the editor application: injects EditorRenderPath via

@@ -256,33 +256,82 @@ TEST(ImGuiFontRegistry, ClearReusesLogicalSlotWithNewGeneration) {
     owner.Destroy();
 }
 
-TEST(BuildDuctGraphiteFontAssets, ResolvesRepoFontsThroughVfs) {
+TEST(ImGuiFontRegistry, RebuiltFramebufferDensityKeepsLogicalTextMeasurable) {
     duct::io::VFS vfs;
     ASSERT_TRUE(vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0}).IsOk());
 
-    auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 2.0F);
+    ImGuiFontRegistry registry;
+    for (const float framebufferDensity : {1.5F, 1.0F}) {
+        ImGuiContextOwner owner;
+        ASSERT_TRUE(owner.Create().IsOk());
+        auto fonts =
+            duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 1.0F, framebufferDensity);
+        ASSERT_TRUE(fonts.IsOk()) << fonts.GetError().Message();
+        ASSERT_TRUE(registry.AddFontAssets(owner.Get(), fonts.Unwrap()).IsOk());
+
+        ImGui::SetCurrentContext(owner.Get());
+        unsigned char* pixels = nullptr;
+        int width = 0;
+        int height = 0;
+        ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+        ASSERT_NE(pixels, nullptr);
+
+        auto binding = registry.ResolveFont(duct::ui_theme::UiFontSpec{
+            .family = "Inter",
+            .style = "Regular",
+            .sizePx = 11.0F,
+        });
+        ASSERT_TRUE(binding.IsOk()) << binding.GetError().Message();
+        const std::string key = duct::ui_theme::UiFontHandleKey(binding.Unwrap().handle);
+        ImFont* nativeFont = nullptr;
+        for (ImFont* font : ImGui::GetIO().Fonts->Fonts) {
+            if (font != nullptr && key == font->GetDebugName()) {
+                nativeFont = font;
+                break;
+            }
+        }
+        ASSERT_NE(nativeFont, nullptr);
+        const ImVec2 measured =
+            nativeFont->CalcTextSizeA(binding.Unwrap().sizePx, FLT_MAX, 0.0F, "Settings");
+        EXPECT_GT(measured.x, 0.0F);
+        EXPECT_GT(measured.y, 0.0F);
+
+        registry.Clear();
+        owner.Destroy();
+    }
+}
+
+TEST(BuildDuctGraphiteFontAssets, SeparatesLogicalSizeFromFramebufferDensity) {
+    duct::io::VFS vfs;
+    ASSERT_TRUE(vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0}).IsOk());
+
+    auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 1.25F, 1.5F);
 
     ASSERT_TRUE(fonts.IsOk()) << fonts.GetError().Message();
-    ASSERT_EQ(fonts.Unwrap().size(), 8u);
+    ASSERT_EQ(fonts.Unwrap().size(), 11u);
     EXPECT_EQ(fonts.Unwrap()[0].family, "Inter");
     EXPECT_EQ(fonts.Unwrap()[0].style, "SemiBold");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[0].sizePx, 56.0F);
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[0].sizePx, 35.0F);
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[0].rasterizerDensity, 1.5F);
+    EXPECT_EQ(fonts.Unwrap()[4].family, "JetBrains Mono");
+    EXPECT_EQ(fonts.Unwrap()[4].style, "Regular");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[4].sizePx, 16.25F);
     EXPECT_EQ(fonts.Unwrap()[5].family, "Inter");
     EXPECT_EQ(fonts.Unwrap()[5].style, "Medium");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[5].sizePx, 48.0F);
-    EXPECT_EQ(fonts.Unwrap()[6].family, "Inter");
-    EXPECT_EQ(fonts.Unwrap()[6].style, "Regular");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[6].sizePx, 38.0F);
-    EXPECT_EQ(fonts.Unwrap()[7].family, "JetBrains Mono");
-    EXPECT_EQ(fonts.Unwrap()[7].style, "Regular");
-    EXPECT_FLOAT_EQ(fonts.Unwrap()[7].sizePx, 26.0F);
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[5].sizePx, 20.0F);
+    EXPECT_EQ(fonts.Unwrap()[8].family, "Inter");
+    EXPECT_EQ(fonts.Unwrap()[8].style, "SemiBold");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[8].sizePx, 15.0F);
+    EXPECT_EQ(fonts.Unwrap()[10].family, "Inter");
+    EXPECT_EQ(fonts.Unwrap()[10].style, "Regular");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[10].sizePx, 12.5F);
 }
 
 TEST(BuildDuctGraphiteFontAssets, InvalidDpiReturnsErr) {
     duct::io::VFS vfs;
     ASSERT_TRUE(vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0}).IsOk());
 
-    auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 0.0F);
+    auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 0.0F, 1.0F);
 
     ASSERT_TRUE(fonts.IsErr());
     EXPECT_EQ(fonts.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -296,13 +345,16 @@ TEST(ImGuiIconAtlas, LoadUploadsPngTextureAndSampler) {
         atlas.Load(device, RepoRoot() / "resources/engine/ui/icons/duct_editor_icons.png");
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    // The atlas height tracks how the packer lays out the icon set, so it moves
+    // whenever roles are added or removed. Assert the invariant (RGBA8 storage
+    // matches the decoded extent) rather than a literal that goes stale.
     EXPECT_EQ(atlas.GetWidth(), 512u);
-    EXPECT_EQ(atlas.GetHeight(), 98u);
+    EXPECT_GT(atlas.GetHeight(), 0u);
     EXPECT_TRUE(atlas.GetTexture().IsValid());
     EXPECT_TRUE(atlas.GetSampler().IsValid());
 
     const auto& storage = device.GetTextureStorage(atlas.GetTexture());
-    EXPECT_EQ(storage.size(), 512u * 98u * 4u);
+    EXPECT_EQ(storage.size(), atlas.GetWidth() * atlas.GetHeight() * 4u);
 
     atlas.Shutdown();
 }

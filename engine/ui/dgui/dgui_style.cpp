@@ -97,6 +97,16 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
         setSurface(DguiSurfaceRole::CardSelected, UiColorRole::SurfaceControlHover),
         setSurface(DguiSurfaceRole::Inset, UiColorRole::SurfaceInset),
         setSurface(DguiSurfaceRole::Overlay, UiColorRole::SurfaceChrome),
+        setSurface(DguiSurfaceRole::Control, UiColorRole::SurfaceControl),
+        setSurface(DguiSurfaceRole::ControlHover, UiColorRole::SurfaceControlHover),
+        setSurface(DguiSurfaceRole::ControlActive, UiColorRole::SurfaceActive),
+        setSurface(DguiSurfaceRole::Accent, UiColorRole::Accent),
+        setSurface(DguiSurfaceRole::AccentHover, UiColorRole::AccentHovered),
+        setSurface(DguiSurfaceRole::AccentActive, UiColorRole::AccentActive),
+        setSurface(DguiSurfaceRole::Danger, UiColorRole::Danger),
+        setSurface(DguiSurfaceRole::DangerHover, UiColorRole::DangerHovered),
+        setSurface(DguiSurfaceRole::DangerActive, UiColorRole::DangerActive),
+        setSurface(DguiSurfaceRole::Transparent, UiColorRole::OverlayTransparent),
         setStroke(DguiStrokeRole::Subtle, UiColorRole::Border),
         setStroke(DguiStrokeRole::Strong, UiColorRole::BorderStrong),
         setStroke(DguiStrokeRole::Accent, UiColorRole::Accent),
@@ -104,6 +114,8 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
         setStroke(DguiStrokeRole::Warning, UiColorRole::Warning),
         setStroke(DguiStrokeRole::Error, UiColorRole::Error),
         setStroke(DguiStrokeRole::Info, UiColorRole::Info),
+        setStroke(DguiStrokeRole::Danger, UiColorRole::Danger),
+        setStroke(DguiStrokeRole::Transparent, UiColorRole::OverlayTransparent),
         setText(DguiTextRole::Primary, UiColorRole::TextPrimary),
         setText(DguiTextRole::Secondary, UiColorRole::TextSecondary),
         setText(DguiTextRole::Muted, UiColorRole::TextSecondary),
@@ -113,6 +125,8 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
         setText(DguiTextRole::Warning, UiColorRole::Warning),
         setText(DguiTextRole::Error, UiColorRole::Error),
         setText(DguiTextRole::Info, UiColorRole::Info),
+        setText(DguiTextRole::Danger, UiColorRole::Danger),
+        setText(DguiTextRole::OnAccent, UiColorRole::TextOnAccent),
     };
     for (auto& mapping : mappings) {
         if (mapping.IsErr()) {
@@ -143,7 +157,17 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
     if (borderWidth.IsErr()) {
         return Result<DguiStyle>::Err(std::move(borderWidth).TakeError());
     }
+    auto controlHeight = FetchMetric(theme, UiMetricRole::ControlHeight);
+    if (controlHeight.IsErr()) {
+        return Result<DguiStyle>::Err(std::move(controlHeight).TakeError());
+    }
+    auto sectionSpacing = FetchMetric(theme, UiMetricRole::SectionSpacing);
+    if (sectionSpacing.IsErr()) {
+        return Result<DguiStyle>::Err(std::move(sectionSpacing).TakeError());
+    }
     const float rounding = borderRadius.Unwrap();
+    // Unique chain: authored UiMetricRole → DguiMetrics (visual approval 2026-08-13).
+    // DockTabPadding stays on the Dock theme path until Dock unfreeze.
     style.metrics = DguiMetrics{
         .grid = grid,
         .radiusXs = rounding * 0.5F,
@@ -158,8 +182,8 @@ auto ResolveDguiStyle(const ui_theme::UiThemeRuntimeStore& theme) -> Result<Dgui
         .padXl = padding + grid * 2.0F,
         .gapXs = grid * 0.5F,
         .gapSm = grid,
-        .gapMd = grid * 2.0F,
-        .controlHeight = row,
+        .gapMd = sectionSpacing.Unwrap(),
+        .controlHeight = controlHeight.Unwrap(),
         .toolbarHeight = row + toolbar * 2.0F,
         .rowHeight = row,
     };

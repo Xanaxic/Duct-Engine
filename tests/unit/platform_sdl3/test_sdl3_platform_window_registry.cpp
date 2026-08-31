@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -51,14 +52,30 @@ using duct::platform::WindowInitialVisibility;
 using duct::platform::WindowLogicalPosition;
 using duct::platform::WindowPointerInputMode;
 using duct::platform::WindowShowActivation;
+using duct::platform::WindowSizeConstraints;
 using duct::platform::WindowSurfaceIntent;
 using duct::platform::WindowTaskbarMode;
+using duct::platform::WindowWorkAreaPolicy;
 
 #if defined(_WIN32)
 constexpr UINT_PTR kChainedWindowSubclassId = 0x54455354;
+constexpr UINT_PTR kConstraintWindowSubclassId = 0x53495A45;
+
+struct WindowFrameTransitionCounter {
+    std::uint32_t count = 0;
+};
 
 LRESULT CALLBACK ChainedWindowSubclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
                                            UINT_PTR, DWORD_PTR) {
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+
+LRESULT CALLBACK ConstraintWindowSubclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+                                              UINT_PTR, DWORD_PTR referenceData) {
+    auto* counter = reinterpret_cast<WindowFrameTransitionCounter*>(referenceData);
+    if (counter != nullptr && (message == WM_NCCALCSIZE || message == WM_WINDOWPOSCHANGING)) {
+        ++counter->count;
+    }
     return DefSubclassProc(hwnd, message, wParam, lParam);
 }
 #endif
@@ -94,11 +111,79 @@ LRESULT CALLBACK ChainedWindowSubclassProc(HWND hwnd, UINT message, WPARAM wPara
     return count;
 }
 
+struct NativeCreationEventInjection {
+    std::atomic<bool> allowInjection{true};
+    std::atomic<bool> injected{false};
+    std::atomic<bool> pushSucceeded{false};
+};
+
+constexpr std::int32_t kNativeCreationMovedX = -12'345;
+constexpr std::int32_t kNativeCreationMovedY = 23'456;
+
+bool SDLCALL InjectWindowEventDuringNativeCreation(void* userdata, SDL_Event* event) {
+    auto& injection = *static_cast<NativeCreationEventInjection*>(userdata);
+    if (!injection.allowInjection.load(std::memory_order_acquire) ||
+        event->type < SDL_EVENT_WINDOW_FIRST || event->type > SDL_EVENT_WINDOW_LAST ||
+        event->window.windowID == 0) {
+        return true;
+    }
+
+    bool expected = false;
+    if (!injection.injected.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        return true;
+    }
+
+    SDL_Event moved{};
+    moved.window.type = SDL_EVENT_WINDOW_MOVED;
+    moved.window.timestamp = event->common.timestamp;
+    moved.window.windowID = event->window.windowID;
+    moved.window.data1 = kNativeCreationMovedX;
+    moved.window.data2 = kNativeCreationMovedY;
+    injection.pushSucceeded.store(SDL_PushEvent(&moved), std::memory_order_release);
+    return true;
+}
+
 } // namespace
 
 TEST(SdlPlatformWindowRegistry, DefaultWindowHasInvalidTypedIdentity) {
     const Window window;
     EXPECT_FALSE(window.Id().IsValid());
+}
+
+TEST(SdlPlatformWindowRegistry, EventsQueuedDuringNativeCreationBelongToNewWindow) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    NativeCreationEventInjection injection;
+    ASSERT_TRUE(SDL_AddEventWatch(InjectWindowEventDuringNativeCreation, &injection));
+    auto windowResult = platform->CreateWindow(WindowDesc{
+        .title = "M1 Native Creation Event Boundary",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = WindowInitialVisibility::Visible,
+    });
+    injection.allowInjection.store(false, std::memory_order_release);
+    SDL_RemoveEventWatch(InjectWindowEventDuringNativeCreation, &injection);
+
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    if (!injection.injected.load(std::memory_order_acquire)) {
+        GTEST_SKIP() << "SDL backend emitted no window event during native creation";
+    }
+    ASSERT_TRUE(injection.pushSucceeded.load(std::memory_order_acquire));
+    Window window = std::move(windowResult).Unwrap();
+
+    auto poll = platform->PollEvents();
+    ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
+    const auto moved = std::find_if(
+        platform->GetEvents().begin(), platform->GetEvents().end(), [&](const Event& event) {
+            return event.type == EventType::WindowMoved && event.windowId == window.Id() &&
+                   event.data.windowMoved.x == kNativeCreationMovedX &&
+                   event.data.windowMoved.y == kNativeCreationMovedY;
+        });
+    EXPECT_NE(moved, platform->GetEvents().end());
 }
 
 TEST(SdlPlatformWindowRegistry, PlatformRejectsInvalidApplicationMetadata) {
@@ -412,7 +497,8 @@ TEST(SdlPlatformWindowRegistry, CrossWindowCaptureDefersNonForegroundWindow) {
     auto capture = platform.SetPointerCapture(window.Id());
     if (capabilities.Unwrap().crossWindowPointerCapture) {
         ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
-        EXPECT_EQ(capture.Unwrap(), duct::platform::PointerCaptureUpdateOutcome::DeferredFocusChanged);
+        EXPECT_EQ(capture.Unwrap(),
+                  duct::platform::PointerCaptureUpdateOutcome::DeferredFocusChanged);
         EXPECT_TRUE(platform.SetPointerCapture(std::nullopt).IsOk());
     } else {
         ASSERT_TRUE(capture.IsErr());
@@ -670,6 +756,115 @@ TEST(SdlPlatformWindowRegistry, WindowStateControlsValidateAndReachNativeWindow)
 }
 
 #if defined(_WIN32)
+TEST(SdlPlatformWindowRegistry, RepeatedSizeConstraintsDoNotRecalculateTheNativeFrame) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    const WindowSizeConstraints initialConstraints{
+        .minimumWidth = 320,
+        .minimumHeight = 220,
+        .workAreaPolicy = WindowWorkAreaPolicy::KeepAccessible,
+        .accessibleTitleBarHeight = 28,
+        .accessibleHorizontalSpan = 72,
+    };
+    auto windowResult = platform->CreateWindow(WindowDesc{
+        .title = "M1 Idempotent Size Constraints",
+        .width = 640,
+        .height = 480,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .chromeMode = WindowChromeMode::CustomEditorChrome,
+        .sizeConstraints = initialConstraints,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+        .taskbarMode = WindowTaskbarMode::Utility,
+    });
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    Window window = std::move(windowResult).Unwrap();
+
+    auto nativeResult = window.GetNativeHandle();
+    ASSERT_TRUE(nativeResult.IsOk()) << nativeResult.GetError().Message();
+    auto* native = static_cast<SDL_Window*>(nativeResult.Unwrap());
+    const SDL_PropertiesID properties = SDL_GetWindowProperties(native);
+    ASSERT_NE(properties, 0U);
+    HWND hwnd = static_cast<HWND>(
+        SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    ASSERT_NE(hwnd, nullptr);
+
+    WindowFrameTransitionCounter counter;
+    ASSERT_TRUE(SetWindowSubclass(hwnd, ConstraintWindowSubclassProc, kConstraintWindowSubclassId,
+                                  reinterpret_cast<DWORD_PTR>(&counter)));
+
+    ASSERT_TRUE(window.SetSizeConstraints(initialConstraints).IsOk());
+    EXPECT_EQ(counter.count, 0U);
+
+    auto changedConstraints = initialConstraints;
+    changedConstraints.minimumWidth = 360;
+    ASSERT_TRUE(window.SetSizeConstraints(changedConstraints).IsOk());
+    EXPECT_GT(counter.count, 0U);
+
+    EXPECT_TRUE(
+        RemoveWindowSubclass(hwnd, ConstraintWindowSubclassProc, kConstraintWindowSubclassId));
+}
+
+TEST(SdlPlatformWindowRegistry, Win32OwnedUtilityKeepsTheProductOwnerAcrossRecreation) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+
+    auto ownerResult = CreateWindow(*platform, "M1 Utility Owner");
+    ASSERT_TRUE(ownerResult.IsOk()) << ownerResult.GetError().Message();
+    Window owner = std::move(ownerResult).Unwrap();
+    auto ownerNative = owner.GetNativeHandle();
+    ASSERT_TRUE(ownerNative.IsOk()) << ownerNative.GetError().Message();
+    auto* ownerSdl = static_cast<SDL_Window*>(ownerNative.Unwrap());
+    const SDL_PropertiesID ownerProperties = SDL_GetWindowProperties(ownerSdl);
+    ASSERT_NE(ownerProperties, 0U);
+    HWND ownerHwnd = static_cast<HWND>(
+        SDL_GetPointerProperty(ownerProperties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    ASSERT_NE(ownerHwnd, nullptr);
+
+    for (int iteration = 0; iteration < 2; ++iteration) {
+        auto toolResult = platform->CreateWindow(WindowDesc{
+            .title = "M1 Owned Utility",
+            .width = 320,
+            .height = 240,
+            .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+            .initialVisibility = WindowInitialVisibility::Deferred,
+            .taskbarMode = WindowTaskbarMode::Utility,
+            .parent = owner.Id(),
+        });
+        ASSERT_TRUE(toolResult.IsOk()) << toolResult.GetError().Message();
+        Window tool = std::move(toolResult).Unwrap();
+        auto toolNative = tool.GetNativeHandle();
+        ASSERT_TRUE(toolNative.IsOk()) << toolNative.GetError().Message();
+        auto* toolSdl = static_cast<SDL_Window*>(toolNative.Unwrap());
+        EXPECT_EQ(SDL_GetWindowParent(toolSdl), ownerSdl);
+
+        const SDL_PropertiesID toolProperties = SDL_GetWindowProperties(toolSdl);
+        ASSERT_NE(toolProperties, 0U);
+        HWND toolHwnd = static_cast<HWND>(
+            SDL_GetPointerProperty(toolProperties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+        ASSERT_NE(toolHwnd, nullptr);
+        EXPECT_EQ(GetWindow(toolHwnd, GW_OWNER), ownerHwnd);
+        EXPECT_EQ(GetWindowLongPtrW(toolHwnd, GWL_EXSTYLE) & WS_EX_APPWINDOW, 0);
+    }
+
+    auto standaloneResult = CreateWindow(*platform, "M1 Utility Follow-up");
+    ASSERT_TRUE(standaloneResult.IsOk()) << standaloneResult.GetError().Message();
+    Window standalone = std::move(standaloneResult).Unwrap();
+    auto standaloneNative = standalone.GetNativeHandle();
+    ASSERT_TRUE(standaloneNative.IsOk()) << standaloneNative.GetError().Message();
+    auto* standaloneSdl = static_cast<SDL_Window*>(standaloneNative.Unwrap());
+    const SDL_PropertiesID standaloneProperties = SDL_GetWindowProperties(standaloneSdl);
+    ASSERT_NE(standaloneProperties, 0U);
+    HWND standaloneHwnd = static_cast<HWND>(
+        SDL_GetPointerProperty(standaloneProperties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    ASSERT_NE(standaloneHwnd, nullptr);
+    EXPECT_EQ(GetWindow(standaloneHwnd, GW_OWNER), nullptr);
+}
+
 TEST(SdlPlatformWindowRegistry, Win32PointerPassthroughUsesNativeHitTestingAndRestoresNormal) {
     std::optional<Platform> platform;
     if (!TryCreatePlatform(platform)) {
@@ -943,6 +1138,28 @@ TEST(SdlPlatformWindowRegistry, OutOfOrderParentLeaseDestructionKeepsChildNative
     auto visible = child.IsVisible();
     ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
     EXPECT_FALSE(visible.Unwrap());
+}
+
+TEST(SdlPlatformWindowRegistry, UnownedPointerMotionDoesNotDegradeEventPolling) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL platform";
+    }
+    auto initialPoll = platform->PollEvents();
+    ASSERT_TRUE(initialPoll.IsOk()) << initialPoll.GetError().Message();
+
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.timestamp = SDL_GetTicksNS();
+    motion.motion.windowID = 0;
+    motion.motion.x = 12.0F;
+    motion.motion.y = 18.0F;
+    ASSERT_TRUE(SDL_PushEvent(&motion));
+
+    auto poll = platform->PollEvents();
+
+    ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
+    EXPECT_EQ(std::ranges::count(platform->GetEvents(), EventType::MouseMove, &Event::type), 0);
 }
 
 TEST(SdlPlatformWindowRegistry, TwoLiveWindowsHaveDistinctTypedIdentitiesAndMoveKeepsLease) {

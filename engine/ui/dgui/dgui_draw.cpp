@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
@@ -17,11 +18,6 @@ namespace {
 
 [[nodiscard]] auto IsFinite(float value) noexcept -> bool {
     return std::isfinite(value);
-}
-
-[[nodiscard]] auto IsFiniteRect(DguiRect rect) noexcept -> bool {
-    return IsFinite(rect.min.x) && IsFinite(rect.min.y) && IsFinite(rect.max.x) &&
-           IsFinite(rect.max.y);
 }
 
 [[nodiscard]] auto IsNonEmptyRect(DguiRect rect) noexcept -> bool {
@@ -60,7 +56,7 @@ struct ResolvedFontBinding {
 };
 
 [[nodiscard]] auto ValidateContext(const DguiContext& ctx) -> Result<void> {
-    if (!ctx.IsActive() || ctx.Ui() == nullptr) {
+    if (!ctx.IsActive()) {
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI draw requires a DguiContext",
                                  duct::ErrorSubsystem::Editor);
     }
@@ -78,17 +74,18 @@ struct ResolvedFontBinding {
 
 [[nodiscard]] auto ResolveFontBinding(const DguiContext& ctx, ui_theme::UiFontRole role,
                                       const char* owner) -> Result<ResolvedFontBinding> {
-    if (!ctx.IsActive() || ctx.Ui() == nullptr) {
+    if (!ctx.IsActive()) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + ": DguiContext is unavailable",
                                                 duct::ErrorSubsystem::Editor);
     }
-    if (ctx.Ui()->theme == nullptr) {
+    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    if (ui == nullptr || ui->theme == nullptr) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + ": theme store is unavailable",
                                                 duct::ErrorSubsystem::Editor);
     }
-    const ui_theme::UiThemeRuntimeTokens* theme = ctx.Ui()->theme->Current();
+    const ui_theme::UiThemeRuntimeTokens* theme = ui->theme->Current();
     if (theme == nullptr) {
         return Result<ResolvedFontBinding>::Err(ErrorCode::InvalidData,
                                                 std::string(owner) + ": theme store is empty",
@@ -255,11 +252,17 @@ auto DrawThemeSurface(const DguiContext& ctx, const DguiRect& rect, ui_theme::Ui
     if (validRadius.IsErr()) {
         return validRadius;
     }
-    auto fill = ui_theme::TryColor(*ctx.Ui()->theme, fillRole);
+    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    if (ui == nullptr || ui->theme == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DrawThemeSurface requires an active theme",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto fill = ui_theme::TryColor(*ui->theme, fillRole);
     if (fill.IsErr()) {
         return duct::PropagateError(std::move(fill).TakeError(), "DrawThemeSurface fill");
     }
-    auto stroke = ui_theme::TryColor(*ctx.Ui()->theme, strokeRole);
+    auto stroke = ui_theme::TryColor(*ui->theme, strokeRole);
     if (stroke.IsErr()) {
         return duct::PropagateError(std::move(stroke).TakeError(), "DrawThemeSurface stroke");
     }
@@ -384,11 +387,20 @@ auto DrawTextClipped(const DguiContext& ctx, const DguiRect& rect, DguiTextRole 
     }
 
     const auto resolved = binding.Unwrap();
-    const DguiRect snapped = SnapRectToPixelGrid(rect);
+    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    if (ui == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DrawTextClipped requires an active draw context",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    const float framebufferScale = ui->scale.framebufferScale;
+    const DguiRect snapped = SnapRectToFramebufferPixelGrid(rect, framebufferScale);
     const ScopedFontBinding scopedFont{resolved.nativeFont, resolved.binding.sizePx};
     const ImVec2 textSize = ImGui::CalcTextSize(text);
-    const float x = SnapToPixel(TextXForAlign(snapped, textSize, align));
-    const float y = SnapToPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F);
+    const float x =
+        SnapToFramebufferPixel(TextXForAlign(snapped, textSize, align), framebufferScale);
+    const float y = SnapToFramebufferPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F,
+                                           framebufferScale);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(ToImVec2(snapped.min), ToImVec2(snapped.max), true);
     drawList->AddText(ImVec2{x, y}, ToImColor(TextColor(ctx.Style(), role)), text);
@@ -412,7 +424,13 @@ auto DrawThemeTextClipped(const DguiContext& ctx, const DguiRect& rect,
                                  "DrawThemeTextClipped: invalid text or alignment",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto color = ui_theme::TryColor(*ctx.Ui()->theme, colorRole);
+    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    if (ui == nullptr || ui->theme == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "DrawThemeTextClipped requires an active theme",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    auto color = ui_theme::TryColor(*ui->theme, colorRole);
     if (color.IsErr()) {
         return duct::PropagateError(std::move(color).TakeError(), "DrawThemeTextClipped color");
     }
@@ -420,12 +438,15 @@ auto DrawThemeTextClipped(const DguiContext& ctx, const DguiRect& rect,
     if (binding.IsErr()) {
         return Result<void>::Err(std::move(binding).TakeError());
     }
-    const DguiRect snapped = SnapRectToPixelGrid(rect);
+    const float framebufferScale = ui->scale.framebufferScale;
+    const DguiRect snapped = SnapRectToFramebufferPixelGrid(rect, framebufferScale);
     const auto resolved = binding.Unwrap();
     const ScopedFontBinding scopedFont{resolved.nativeFont, resolved.binding.sizePx};
     const ImVec2 textSize = ImGui::CalcTextSize(text);
-    const float x = SnapToPixel(TextXForAlign(snapped, textSize, align));
-    const float y = SnapToPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F);
+    const float x =
+        SnapToFramebufferPixel(TextXForAlign(snapped, textSize, align), framebufferScale);
+    const float y = SnapToFramebufferPixel(snapped.min.y + (snapped.Height() - textSize.y) * 0.5F,
+                                           framebufferScale);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(ToImVec2(snapped.min), ToImVec2(snapped.max), true);
     drawList->AddText(ImVec2{x, y}, ToImColor(color.Unwrap()), text);
@@ -443,7 +464,8 @@ auto DrawIcon(const DguiContext& ctx, ui_theme::EditorIconRole role, const DguiR
     if (validRect.IsErr()) {
         return validRect;
     }
-    if (ctx.Ui()->icons == nullptr) {
+    const auto* ui = detail::DguiContextAccess::DrawContext(ctx);
+    if (ui == nullptr || ui->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "DrawIcon: icon registry is unavailable",
                                  duct::ErrorSubsystem::Editor);
     }
@@ -452,12 +474,13 @@ auto DrawIcon(const DguiContext& ctx, ui_theme::EditorIconRole role, const DguiR
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto icon = ctx.Ui()->icons->Icon(role);
+    const float framebufferScale = ui->scale.framebufferScale;
+    auto icon = ui->icons->Icon(role, ui->scale.fontRasterScale);
     if (icon.IsErr()) {
         return duct::PropagateError(std::move(icon).TakeError(), "DrawIcon: icon role unavailable");
     }
 
-    const DguiRect snapped = SnapRectToPixelGrid(rect);
+    const DguiRect snapped = SnapRectToFramebufferPixelGrid(rect, framebufferScale);
     const ui_runtime::UiIconDesc iconDesc = icon.Unwrap();
     ImGui::GetWindowDrawList()->AddImage(
         static_cast<ImTextureID>(iconDesc.texture.Pack()), ToImVec2(snapped.min),

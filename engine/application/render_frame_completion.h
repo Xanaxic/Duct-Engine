@@ -8,6 +8,7 @@
 namespace duct::app {
 
 enum class FrameNotPresentedReason : std::uint8_t {
+    RecoverableRenderPathFailure,
     PresentationUnavailableBeforeSubmission,
     PresentationOutOfDateAfterSubmission,
     PresentationOccludedAfterSubmission,

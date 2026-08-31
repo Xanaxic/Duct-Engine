@@ -21,11 +21,12 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
                       const dgui::DguiVec2& canvasSize, const ProjectManagerContentView& content,
                       ProjectManagerSurfaceState& state, ProjectManagerSurfaceResult& surfaceResult)
     -> Result<void> {
-    auto layoutResult = ResolveProjectManagerSaveTemplateModalLayout(canvasSize.x, canvasSize.y);
+    auto layoutResult = ResolveProjectManagerSaveTemplateModalLayout(
+        canvasSize.x / context.uiScale.Value(), canvasSize.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
-    const auto layout = layoutResult.Unwrap();
+    const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
     state.saveTemplateSourceProjectIndex = std::clamp(
         state.saveTemplateSourceProjectIndex, 0, static_cast<int>(content.projects.size()) - 1);
 
@@ -75,23 +76,17 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
 
-        auto header = DrawProjectManagerModalHeader(
-            Controls(modalContext), ProjectManagerModalHeaderDesc{
-                                        .closeStableId = "pm.save_template.close_header",
-                                        .title = "Save as Template",
-                                        .min = min,
-                                        .max = max,
-                                        .headerMax = headerMax,
-                                        .titlePos = dgui::DguiVec2{min.x + 20.0F, min.y + 17.0F},
-                                    });
-        if (header.IsErr()) {
-            return Result<void>::Err(std::move(header).TakeError());
+        auto modalShell =
+            DrawStructuredModalShell(modalContext, "pm.save_template.close_header",
+                                     "Save as Template", min, max, headerMax, footerMin);
+        if (modalShell.IsErr()) {
+            return Result<void>::Err(std::move(modalShell).TakeError());
         }
         auto escape = EscapePressed(context);
         if (escape.IsErr()) {
             return Result<void>::Err(std::move(escape).TakeError());
         }
-        if (header.Unwrap().closeClicked || escape.Unwrap().pressed) {
+        if (modalShell.Unwrap().closeClicked || escape.Unwrap().pressed) {
             state.saveTemplateOpen = false;
             auto closed = CloseCurrentPopup(context);
             if (closed.IsErr()) {
@@ -132,20 +127,22 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
             const dgui::DguiVec2 childOrigin = context.canvas.WindowPosition();
             const dgui::DguiVec2 leftMin{childOrigin.x + layout.contentPadding,
                                          childOrigin.y + layout.contentPadding};
-            const dgui::DguiVec2 rightMin{leftMin.x + layout.leftColumn.width + 28.0F, leftMin.y};
+            const dgui::DguiVec2 rightMin{
+                leftMin.x + layout.leftColumn.width + Scaled(context, 28.0F), leftMin.y};
             const float leftRight = leftMin.x + layout.leftColumn.width;
             const float rightRight = rightMin.x + layout.rightColumn.width;
-            const float dividerX = leftRight + 14.0F;
+            const float dividerX = leftRight + Scaled(context, 14.0F);
             modalContext.canvas
                 .AddLine(dgui::DguiVec2{dividerX, leftMin.y},
-                         dgui::DguiVec2{dividerX, footerMin.y - 20.0F}, context.colors.border)
+                         dgui::DguiVec2{dividerX, footerMin.y - Scaled(context, 20.0F)},
+                         context.colors.border)
                 .Unwrap();
 
             const auto projectNames = SelectNames(content.projects);
             Text(modalContext.canvas, context.fonts.small, leftMin, context.colors.secondary,
                  "Source Project");
-            const dgui::DguiVec2 sourceMin{leftMin.x, leftMin.y + 25.0F};
-            const dgui::DguiVec2 sourceMax{leftRight, sourceMin.y + 44.0F};
+            const dgui::DguiVec2 sourceMin{leftMin.x, leftMin.y + Scaled(context, 25.0F)};
+            const dgui::DguiVec2 sourceMax{leftRight, sourceMin.y + Scaled(context, 44.0F)};
             auto source =
                 DrawSettingsSelect(modalContext, "pm_save_template_source", projectNames,
                                    state.saveTemplateSourceProjectIndex, sourceMin, sourceMax);
@@ -155,15 +152,16 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
             const ProjectManagerProjectView& selectedProject =
                 content.projects[static_cast<std::size_t>(state.saveTemplateSourceProjectIndex)];
             ClippedText(modalContext.canvas, context.fonts.small,
-                        dgui::DguiVec2{leftMin.x, sourceMax.y + 9.0F}, context.colors.muted,
-                        selectedProject.path, dgui::DguiVec2{leftMin.x, sourceMax.y},
-                        dgui::DguiVec2{leftRight, sourceMax.y + 28.0F});
+                        dgui::DguiVec2{leftMin.x, sourceMax.y + Scaled(context, 9.0F)},
+                        context.colors.muted, selectedProject.path,
+                        dgui::DguiVec2{leftMin.x, sourceMax.y},
+                        dgui::DguiVec2{leftRight, sourceMax.y + Scaled(context, 28.0F)});
 
-            const float nameLabelY = leftMin.y + 108.0F;
+            const float nameLabelY = leftMin.y + Scaled(context, 108.0F);
             Text(modalContext.canvas, context.fonts.small, dgui::DguiVec2{leftMin.x, nameLabelY},
                  context.colors.secondary, "Template Name");
-            const dgui::DguiVec2 nameMin{leftMin.x, nameLabelY + 25.0F};
-            const dgui::DguiVec2 nameMax{leftRight, nameMin.y + 44.0F};
+            const dgui::DguiVec2 nameMin{leftMin.x, nameLabelY + Scaled(context, 25.0F)};
+            const dgui::DguiVec2 nameMax{leftRight, nameMin.y + Scaled(context, 44.0F)};
             auto nameInput =
                 DrawNewProjectInput(modalContext, "save_template_name", state.saveTemplateName,
                                     sizeof(state.saveTemplateName), nameMin, nameMax);
@@ -175,17 +173,20 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
             nameInvalid = !nameMissing && HasInvalidProjectNameCharacter(templateName);
             if (nameMissing || nameInvalid) {
                 Text(modalContext.canvas, context.fonts.small,
-                     dgui::DguiVec2{leftMin.x, nameMax.y + 7.0F}, context.colors.error,
+                     dgui::DguiVec2{leftMin.x, nameMax.y + Scaled(context, 7.0F)},
+                     context.colors.error,
                      nameMissing ? "Enter a template name"
                                  : "Template name contains invalid path characters");
             }
 
-            const float descriptionLabelY = leftMin.y + 216.0F;
+            const float descriptionLabelY = leftMin.y + Scaled(context, 216.0F);
             Text(modalContext.canvas, context.fonts.small,
                  dgui::DguiVec2{leftMin.x, descriptionLabelY}, context.colors.secondary,
                  "Description");
-            const dgui::DguiVec2 descriptionMin{leftMin.x, descriptionLabelY + 25.0F};
-            const dgui::DguiVec2 descriptionMax{leftRight, descriptionMin.y + 96.0F};
+            const dgui::DguiVec2 descriptionMin{leftMin.x,
+                                                descriptionLabelY + Scaled(context, 25.0F)};
+            const dgui::DguiVec2 descriptionMax{leftRight,
+                                                descriptionMin.y + Scaled(context, 96.0F)};
             auto descriptionInput = DrawPreviewMultilineInput(
                 modalContext, "save_template_description", state.saveTemplateDescription,
                 sizeof(state.saveTemplateDescription), descriptionMin, descriptionMax);
@@ -195,8 +196,8 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
 
             DrawSettingsSectionHeader(modalContext, "Template Contents", rightMin,
                                       layout.rightColumn.width);
-            float toggleY = rightMin.y + 42.0F;
-            constexpr float kToggleHeight = 46.0F;
+            float toggleY = rightMin.y + Scaled(context, 42.0F);
+            const float toggleHeight = Scaled(context, 46.0F);
             const auto recordToggleError = [&result](Result<void>&& toggle) {
                 if (result.IsOk() && toggle.IsErr()) {
                     result = Result<void>::Err(std::move(toggle).TakeError());
@@ -205,25 +206,25 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
             recordToggleError(DrawTemplateContentToggle(
                 modalContext, "pm.save_template.include_content", "Content",
                 state.saveTemplateIncludeContent, false, dgui::DguiVec2{rightMin.x, toggleY},
-                dgui::DguiVec2{rightRight, toggleY + kToggleHeight}));
-            toggleY += kToggleHeight;
+                dgui::DguiVec2{rightRight, toggleY + toggleHeight}));
+            toggleY += toggleHeight;
             recordToggleError(DrawTemplateContentToggle(
                 modalContext, "pm.save_template.include_config", "Config",
                 state.saveTemplateIncludeConfig, false, dgui::DguiVec2{rightMin.x, toggleY},
-                dgui::DguiVec2{rightRight, toggleY + kToggleHeight}));
-            toggleY += kToggleHeight;
+                dgui::DguiVec2{rightRight, toggleY + toggleHeight}));
+            toggleY += toggleHeight;
             recordToggleError(DrawTemplateContentToggle(
                 modalContext, "pm.save_template.include_default_scene", "Default Scene",
                 state.saveTemplateIncludeDefaultScene, false, dgui::DguiVec2{rightMin.x, toggleY},
-                dgui::DguiVec2{rightRight, toggleY + kToggleHeight}));
-            toggleY += kToggleHeight;
+                dgui::DguiVec2{rightRight, toggleY + toggleHeight}));
+            toggleY += toggleHeight;
             bool manifestIncluded = true;
             recordToggleError(DrawTemplateContentToggle(
                 modalContext, "pm.save_template.include_project_manifest", "Project Manifest",
                 manifestIncluded, true, dgui::DguiVec2{rightMin.x, toggleY},
-                dgui::DguiVec2{rightRight, toggleY + kToggleHeight}));
+                dgui::DguiVec2{rightRight, toggleY + toggleHeight}));
 
-            const float detailsY = toggleY + kToggleHeight + 24.0F;
+            const float detailsY = toggleY + toggleHeight + Scaled(context, 24.0F);
             Text(modalContext.canvas, context.fonts.small, dgui::DguiVec2{rightMin.x, detailsY},
                  context.colors.secondary, "Template Type");
             const dgui::DguiVec2 typeSize = TextSize(context.fonts.small, "Custom");
@@ -231,15 +232,15 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
                  dgui::DguiVec2{rightRight - typeSize.x, detailsY}, context.colors.accent,
                  "Custom");
             Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{rightMin.x, detailsY + 32.0F}, context.colors.secondary,
-                 "Compatible Engine");
+                 dgui::DguiVec2{rightMin.x, detailsY + Scaled(context, 32.0F)},
+                 context.colors.secondary, "Compatible Engine");
             const dgui::DguiVec2 engineSize =
                 TextSize(context.fonts.small, content.summary.customTemplateEngineText);
             Text(modalContext.canvas, context.fonts.small,
-                 dgui::DguiVec2{rightRight - engineSize.x, detailsY + 32.0F}, context.colors.text,
-                 content.summary.customTemplateEngineText);
-            auto scrollCursor =
-                SetCanvasCursor(context, dgui::DguiVec2{childOrigin.x, childOrigin.y + 425.0F});
+                 dgui::DguiVec2{rightRight - engineSize.x, detailsY + Scaled(context, 32.0F)},
+                 context.colors.text, content.summary.customTemplateEngineText);
+            auto scrollCursor = SetCanvasCursor(
+                context, dgui::DguiVec2{childOrigin.x, childOrigin.y + Scaled(context, 425.0F)});
             if (scrollCursor.IsErr()) {
                 result = scrollCursor;
             } else {
@@ -252,35 +253,41 @@ DrawSaveTemplateModal(const DrawContext& context, const dgui::DguiVec2& origin,
         CloseDguiScope(childScope, result);
         CloseDguiScope(childStyle, result);
 
-        DrawProjectManagerModalFooter(Controls(modalContext), footerMin, max);
-        constexpr float kTextButtonHorizontalPadding = 5.0F;
+        const float textButtonHorizontalPadding = Scaled(context, 5.0F);
         auto cancelWidthResult = ResolveProjectManagerTextButtonWidth(
-            88.0F, TextSize(context.fonts.ui, "Cancel").x, kTextButtonHorizontalPadding);
+            Scaled(context, 88.0F), TextSize(context.fonts.ui, "Cancel").x,
+            textButtonHorizontalPadding);
         if (cancelWidthResult.IsErr()) {
             return Result<void>::Err(std::move(cancelWidthResult).TakeError());
         }
         auto saveWidthResult = ResolveProjectManagerTextButtonWidth(
-            132.0F, TextSize(context.fonts.ui, "Save Template").x, kTextButtonHorizontalPadding);
+            Scaled(context, 132.0F), TextSize(context.fonts.ui, "Save Template").x,
+            textButtonHorizontalPadding);
         if (saveWidthResult.IsErr()) {
             return Result<void>::Err(std::move(saveWidthResult).TakeError());
         }
 
-        const dgui::DguiVec2 saveMax{max.x - 20.0F, max.y - 11.0F};
-        const dgui::DguiVec2 saveMin{saveMax.x - saveWidthResult.Unwrap(), saveMax.y - 42.0F};
-        const dgui::DguiVec2 cancelMax{saveMin.x - 8.0F, saveMax.y};
+        const dgui::DguiVec2 saveMax{max.x - Scaled(context, 20.0F),
+                                     max.y - Scaled(context, 11.0F)};
+        const dgui::DguiVec2 saveMin{saveMax.x - saveWidthResult.Unwrap(),
+                                     saveMax.y - Scaled(context, 42.0F)};
+        const dgui::DguiVec2 cancelMax{saveMin.x - Scaled(context, 8.0F), saveMax.y};
         const dgui::DguiVec2 cancelMin{cancelMax.x - cancelWidthResult.Unwrap(), saveMin.y};
         const std::string footerSummary = std::string("Custom Template  ·  ") +
                                           std::string(content.summary.customTemplateEngineText);
-        ClippedText(modalContext.canvas, context.fonts.small,
-                    dgui::DguiVec2{min.x + 20.0F, footerMin.y + 24.0F}, context.colors.secondary,
-                    footerSummary, dgui::DguiVec2{min.x + 20.0F, footerMin.y},
-                    dgui::DguiVec2{cancelMin.x - 8.0F, max.y});
+        ClippedText(
+            modalContext.canvas, context.fonts.small,
+            dgui::DguiVec2{min.x + Scaled(context, 20.0F), footerMin.y + Scaled(context, 24.0F)},
+            context.colors.secondary, footerSummary,
+            dgui::DguiVec2{min.x + Scaled(context, 20.0F), footerMin.y},
+            dgui::DguiVec2{cancelMin.x - Scaled(context, 8.0F), max.y});
 
         const bool saveEnabled = !nameMissing && !nameInvalid;
-        auto cancel = TextButton(modalContext, "pm_save_template_cancel", "Cancel", cancelMin,
-                                 cancelMax, ButtonTone::Secondary);
-        auto save = TextButton(modalContext, "pm_save_template_save", "Save Template", saveMin,
-                               saveMax, ButtonTone::Primary, saveEnabled);
+        auto cancel =
+            TextAction(modalContext, "pm_save_template_cancel", "Cancel", cancelMin, cancelMax, {});
+        auto save =
+            TextAction(modalContext, "pm_save_template_save", "Save Template", saveMin, saveMax,
+                       {.role = editor_widgets::DuctActionRole::Primary}, saveEnabled);
         if (cancel.IsErr() || save.IsErr()) {
             auto& error = cancel.IsErr() ? cancel : save;
             return Result<void>::Err(std::move(error).TakeError());

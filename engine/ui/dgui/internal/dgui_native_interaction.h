@@ -15,6 +15,8 @@ namespace duct::dgui::detail {
 [[nodiscard]] auto SubmitNativeInvisibleButton(const char* nativeId, float width, float height,
                                                bool disabled = false) noexcept
     -> DguiInteractionResult;
+[[nodiscard]] auto CaptureNativePointerInteraction(bool hovered, bool disabled = false) noexcept
+    -> DguiInteractionResult;
 
 [[nodiscard]] auto NativeItemHovered() noexcept -> bool;
 [[nodiscard]] auto NativeItemActive() noexcept -> bool;

@@ -1,0 +1,714 @@
+#include "engine/camera/camera_component.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/typed_guid.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/ecs/world.h"
+#include "engine/resource/resource_handle.h"
+#include "engine/scene/components/camera_view.h"
+#include "engine/scene/components/environment.h"
+#include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/render_visibility.h"
+#include "engine/scene/components/scene_id.h"
+#include "engine/scene/components/scene_unknown_component_store.h"
+#include "engine/scene/components/viewport.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_world.h"
+#include "engine/serialization/reflection_registry.h"
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace {
+
+struct UnregisteredComponent {
+    std::uint32_t value = 0;
+};
+
+struct FailingRestoreComponent {
+    std::uint32_t value = 0;
+};
+
+using duct::ecs::EntityHandle;
+using Snapshot = duct::scene::SceneSubtreeSnapshot;
+
+auto Initialize(duct::scene::SceneWorld& sceneWorld) -> void {
+    ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
+}
+
+auto QueueSnapshot(const duct::ecs::World& world)
+    -> std::pair<std::vector<EntityHandle>, std::unordered_set<EntityHandle, EntityHandle::Hash>> {
+    const auto queueResult = world.GetSingleton<duct::scene::TransformDirtyQueue>();
+    EXPECT_TRUE(queueResult.IsOk());
+    if (queueResult.IsErr()) {
+        return {};
+    }
+    return {queueResult.Unwrap().get().entities, queueResult.Unwrap().get().queued};
+}
+
+auto CaptureAndDestroy(duct::scene::SceneWorld& sceneWorld, EntityHandle entity)
+    -> duct::Result<Snapshot> {
+    auto captureResult = sceneWorld.CaptureSubtree(entity);
+    if (captureResult.IsErr()) {
+        return duct::Result<Snapshot>::Err(std::move(captureResult).TakeError());
+    }
+    auto snapshot = std::move(captureResult).Unwrap();
+    auto destroyResult = sceneWorld.DestroyEntity(entity);
+    if (destroyResult.IsErr()) {
+        return duct::Result<Snapshot>::Err(std::move(destroyResult).TakeError());
+    }
+    return duct::Result<Snapshot>::Ok(std::move(snapshot));
+}
+
+struct SiblingFixture {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld;
+    EntityHandle external = EntityHandle::Null();
+    EntityHandle root = EntityHandle::Null();
+    EntityHandle externalSibling = EntityHandle::Null();
+    EntityHandle firstChild = EntityHandle::Null();
+    EntityHandle secondChild = EntityHandle::Null();
+
+    SiblingFixture() : sceneWorld(world) {}
+
+    void Setup() {
+        Initialize(sceneWorld);
+        external = sceneWorld.CreateEntity().Unwrap();
+        root = sceneWorld.CreateEntity().Unwrap();
+        externalSibling = sceneWorld.CreateEntity().Unwrap();
+        firstChild = sceneWorld.CreateEntity().Unwrap();
+        secondChild = sceneWorld.CreateEntity().Unwrap();
+        ASSERT_TRUE(sceneWorld.SetParent(root, external).IsOk());
+        ASSERT_TRUE(sceneWorld.SetParent(externalSibling, external).IsOk());
+        ASSERT_TRUE(sceneWorld.SetParent(firstChild, root).IsOk());
+        ASSERT_TRUE(sceneWorld.SetParent(secondChild, root).IsOk());
+    }
+};
+
+TEST(SceneSubtreeSnapshot, CaptureRequiresExplicitInitialization) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+
+    const auto result = sceneWorld.CaptureSubtree(entity);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::NotInitialized);
+    EXPECT_EQ(world.GetEntityCount(), 1U);
+    EXPECT_TRUE(world.IsEntityValid(entity));
+}
+
+TEST(SceneSubtreeSnapshot, InitializeSnapshotCodecsIsIdempotent) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+
+    const auto secondInitialization = sceneWorld.InitializeSnapshotCodecs();
+
+    ASSERT_TRUE(secondInitialization.IsOk());
+}
+
+TEST(SceneSubtreeSnapshot, CaptureRejectsUnregisteredComponentWithoutMutation) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        world.AddComponent<UnregisteredComponent>(entity, UnregisteredComponent{17}).IsOk());
+    const auto sceneId = sceneWorld.GetSceneId(entity).value();
+
+    const auto result = sceneWorld.CaptureSubtree(entity);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::ComponentTypeNotFound);
+    const auto message = std::string(result.GetError().Message());
+    const auto diagnostic =
+        std::string(duct::ecs::detail::ComponentDiagnosticName<UnregisteredComponent>());
+    EXPECT_NE(message.find(diagnostic), std::string::npos);
+    EXPECT_NE(message.find(duct::core::FormatGuid(sceneId)), std::string::npos);
+    EXPECT_EQ(world.GetEntityCount(), 1U);
+    EXPECT_TRUE(world.IsEntityValid(entity));
+    EXPECT_TRUE(world.HasComponent<UnregisteredComponent>(entity));
+}
+
+TEST(SceneSubtreeSnapshot, RestoreRestoresPersistentIds) {
+    SiblingFixture fixture;
+    fixture.Setup();
+
+    const auto externalId = fixture.sceneWorld.GetSceneId(fixture.external).value();
+    const auto rootId = fixture.sceneWorld.GetSceneId(fixture.root).value();
+    const auto firstChildId = fixture.sceneWorld.GetSceneId(fixture.firstChild).value();
+    const auto secondChildId = fixture.sceneWorld.GetSceneId(fixture.secondChild).value();
+    auto snapshotResult = CaptureAndDestroy(fixture.sceneWorld, fixture.root);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+
+    ASSERT_TRUE(fixture.sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    const auto restoredRoot = fixture.sceneWorld.FindBySceneId(rootId);
+    ASSERT_TRUE(restoredRoot.has_value());
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(*restoredRoot).value(), rootId);
+    const auto restoredChildren = fixture.sceneWorld.GetChildren(*restoredRoot);
+    ASSERT_EQ(restoredChildren.size(), 2U);
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(restoredChildren[0]).value(), firstChildId);
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(restoredChildren[1]).value(), secondChildId);
+    EXPECT_TRUE(fixture.sceneWorld.FindBySceneId(externalId).has_value());
+}
+
+TEST(SceneSubtreeSnapshot, RestoreRestoresSiblingOrder) {
+    SiblingFixture fixture;
+    fixture.Setup();
+    const auto rootId = fixture.sceneWorld.GetSceneId(fixture.root).value();
+    const auto externalId = fixture.sceneWorld.GetSceneId(fixture.external).value();
+    const auto externalSiblingId = fixture.sceneWorld.GetSceneId(fixture.externalSibling).value();
+    const auto firstChildId = fixture.sceneWorld.GetSceneId(fixture.firstChild).value();
+    const auto secondChildId = fixture.sceneWorld.GetSceneId(fixture.secondChild).value();
+    auto snapshotResult = CaptureAndDestroy(fixture.sceneWorld, fixture.root);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+
+    ASSERT_TRUE(fixture.sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    const auto restoredRoot = fixture.sceneWorld.FindBySceneId(rootId).value();
+    const auto restoredChildren = fixture.sceneWorld.GetChildren(restoredRoot);
+    ASSERT_EQ(restoredChildren.size(), 2U);
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(restoredChildren[0]).value(), firstChildId);
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(restoredChildren[1]).value(), secondChildId);
+    const auto restoredExternalChildren =
+        fixture.sceneWorld.GetChildren(fixture.sceneWorld.FindBySceneId(externalId).value());
+    ASSERT_EQ(restoredExternalChildren.size(), 2U);
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(restoredExternalChildren[0]).value(), rootId);
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(restoredExternalChildren[1]).value(),
+              externalSiblingId);
+}
+
+TEST(SceneSubtreeSnapshot, RestoreRestoresUnknownBytes) {
+    SiblingFixture fixture;
+    fixture.Setup();
+    const auto rootId = fixture.sceneWorld.GetSceneId(fixture.root).value();
+    auto& unknownStore =
+        fixture.world.GetSingleton<duct::scene::SceneUnknownComponentStore>().Unwrap().get();
+    const std::vector<std::byte> expectedPayload{std::byte{0x01}, std::byte{0xA0}, std::byte{0xFF}};
+    unknownStore.byEntity[rootId] = {duct::scene::UnknownComponentRecord{
+        .typeHash = 0xAA55, .schemaVersion = 9, .payload = expectedPayload}};
+
+    auto snapshotResult = CaptureAndDestroy(fixture.sceneWorld, fixture.root);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    ASSERT_TRUE(fixture.sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    const auto restoredUnknown = fixture.sceneWorld.GetUnknownComponents(rootId);
+    ASSERT_EQ(restoredUnknown.size(), 1U);
+    EXPECT_EQ(restoredUnknown[0].typeHash, 0xAA55U);
+    EXPECT_EQ(restoredUnknown[0].schemaVersion, 9U);
+    EXPECT_EQ(restoredUnknown[0].payload, expectedPayload);
+}
+
+TEST(SceneSubtreeSnapshot, RestoreRestoresName) {
+    SiblingFixture fixture;
+    fixture.Setup();
+    ASSERT_TRUE(fixture.sceneWorld.SetName(fixture.root, "SnapshotRoot").IsOk());
+    const auto rootId = fixture.sceneWorld.GetSceneId(fixture.root).value();
+    auto snapshotResult = CaptureAndDestroy(fixture.sceneWorld, fixture.root);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+
+    ASSERT_TRUE(fixture.sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    EXPECT_EQ(fixture.sceneWorld.GetName(fixture.sceneWorld.FindBySceneId(rootId).value()),
+              "SnapshotRoot");
+}
+
+TEST(SceneSubtreeSnapshot, RestoreRestoresTag) {
+    SiblingFixture fixture;
+    fixture.Setup();
+    ASSERT_TRUE(fixture.sceneWorld.SetTag(fixture.root, "SnapshotTag").IsOk());
+    const auto rootId = fixture.sceneWorld.GetSceneId(fixture.root).value();
+    auto snapshotResult = CaptureAndDestroy(fixture.sceneWorld, fixture.root);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+
+    ASSERT_TRUE(fixture.sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    const auto restored = fixture.sceneWorld.FindByTag("SnapshotTag");
+    ASSERT_TRUE(restored.has_value());
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(*restored).value(), rootId);
+}
+
+TEST(SceneSubtreeSnapshot, RestoreIdCollisionDoesNotMutateIndicesOrDirtyQueue) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto source = sceneWorld.CreateEntity().Unwrap();
+    const auto sourceId = sceneWorld.GetSceneId(source).value();
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, source);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    const auto occupant = sceneWorld.CreateEntityWithId(sourceId).Unwrap();
+    const auto countBefore = world.GetEntityCount();
+    const auto queueBefore = QueueSnapshot(world);
+
+    const auto result = sceneWorld.RestoreSubtree(snapshot);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(world.GetEntityCount(), countBefore);
+    EXPECT_EQ(sceneWorld.FindBySceneId(sourceId).value(), occupant);
+    const auto queueAfter = QueueSnapshot(world);
+    EXPECT_EQ(queueAfter.first, queueBefore.first);
+    EXPECT_EQ(queueAfter.second, queueBefore.second);
+}
+
+TEST(SceneSubtreeSnapshot, RestoreTagCollisionDoesNotMutateExistingEntity) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto source = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetTag(source, "occupied-tag").IsOk());
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, source);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    const auto occupant = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetTag(occupant, "occupied-tag").IsOk());
+    const auto countBefore = world.GetEntityCount();
+    const auto queueBefore = QueueSnapshot(world);
+
+    const auto result = sceneWorld.RestoreSubtree(snapshot);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(world.GetEntityCount(), countBefore);
+    EXPECT_EQ(sceneWorld.FindByTag("occupied-tag").value(), occupant);
+    const auto queueAfter = QueueSnapshot(world);
+    EXPECT_EQ(queueAfter.first, queueBefore.first);
+    EXPECT_EQ(queueAfter.second, queueBefore.second);
+}
+
+TEST(SceneSubtreeSnapshot, RestoreMissingExternalParentDoesNotMutateWorld) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto external = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetParent(child, external).IsOk());
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, child);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    ASSERT_TRUE(sceneWorld.DestroyEntity(external).IsOk());
+    const auto countBefore = world.GetEntityCount();
+    const auto queueBefore = QueueSnapshot(world);
+
+    const auto result = sceneWorld.RestoreSubtree(snapshot);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);
+    EXPECT_EQ(world.GetEntityCount(), countBefore);
+    const auto queueAfter = QueueSnapshot(world);
+    EXPECT_EQ(queueAfter.first, queueBefore.first);
+    EXPECT_EQ(queueAfter.second, queueBefore.second);
+}
+
+TEST(SceneSubtreeSnapshot, RestoreRollbackRestoresDirtyQueueExactly) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto codecResult =
+        sceneWorld.RegisterSnapshotCodec<FailingRestoreComponent, std::uint32_t>(
+            "test::FailingRestoreComponent",
+            [](const FailingRestoreComponent& value) -> duct::Result<std::uint32_t> {
+                return duct::Result<std::uint32_t>::Ok(value.value);
+            },
+            [](duct::ecs::World&, EntityHandle, const std::uint32_t&) -> duct::Result<void> {
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "intentional restore failure",
+                                               duct::ErrorSubsystem::Application);
+            });
+    ASSERT_TRUE(codecResult.IsOk());
+
+    const auto source = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        world.AddComponent<FailingRestoreComponent>(source, FailingRestoreComponent{3}).IsOk());
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, source);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    const auto survivor = sceneWorld.CreateEntity().Unwrap();
+    auto& queue = world.GetSingleton<duct::scene::TransformDirtyQueue>().Unwrap().get();
+    queue.entities = {survivor};
+    queue.queued = {survivor};
+    const auto entityCountBefore = world.GetEntityCount();
+    const auto queueBefore = QueueSnapshot(world);
+
+    const auto result = sceneWorld.RestoreSubtree(snapshot);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetEntityCount(), entityCountBefore);
+    EXPECT_FALSE(sceneWorld.FindBySceneId(snapshot.RootId()).has_value());
+    const auto queueAfter = QueueSnapshot(world);
+    EXPECT_EQ(queueAfter.first, queueBefore.first);
+    EXPECT_EQ(queueAfter.second, queueBefore.second);
+}
+
+TEST(SceneSubtreeSnapshot, RestorePreservesResourceRefAssetIdsAndClearsCachedHandles) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    duct::scene::MeshRenderer mesh;
+    mesh.meshRef.assetId = duct::core::AssetId{11, 12};
+    mesh.materialRef.assetId = duct::core::AssetId{13, 14};
+    mesh.meshRef.CacheHandle({3, 4});
+    mesh.materialRef.CacheHandle({5, 6});
+    ASSERT_TRUE(world.AddComponent<duct::scene::MeshRenderer>(entity, mesh).IsOk());
+    duct::scene::EnvironmentComponent environment;
+    environment.environment.assetId = duct::core::AssetId{15, 16};
+    environment.environment.CacheHandle({7, 8});
+    ASSERT_TRUE(world.AddComponent<duct::scene::EnvironmentComponent>(entity, environment).IsOk());
+
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, entity);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    ASSERT_TRUE(sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    const auto restored = sceneWorld.FindBySceneId(snapshot.RootId()).value();
+    const auto* restoredMesh = world.TryGetComponent<duct::scene::MeshRenderer>(restored);
+    const auto* restoredEnvironment =
+        world.TryGetComponent<duct::scene::EnvironmentComponent>(restored);
+    ASSERT_NE(restoredMesh, nullptr);
+    ASSERT_NE(restoredEnvironment, nullptr);
+    EXPECT_EQ(restoredMesh->meshRef.assetId, mesh.meshRef.assetId);
+    EXPECT_EQ(restoredMesh->materialRef.assetId, mesh.materialRef.assetId);
+    EXPECT_TRUE(restoredMesh->meshRef.GetCachedHandle().IsNull());
+    EXPECT_TRUE(restoredMesh->materialRef.GetCachedHandle().IsNull());
+    EXPECT_EQ(restoredEnvironment->environment.assetId, environment.environment.assetId);
+    EXPECT_TRUE(restoredEnvironment->environment.GetCachedHandle().IsNull());
+}
+
+TEST(SceneSubtreeSnapshot, RestoreDoesNotRestoreRenderVisibility) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world
+                    .AddComponent<duct::scene::RenderVisibility>(
+                        entity, duct::scene::RenderVisibility{false, 99})
+                    .IsOk());
+
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, entity);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    ASSERT_TRUE(sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    const auto restored = sceneWorld.FindBySceneId(snapshot.RootId()).value();
+    EXPECT_FALSE(world.HasComponent<duct::scene::RenderVisibility>(restored));
+}
+
+TEST(SceneSubtreeSnapshot, RestoreDoesNotMutateSceneCameraView) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    auto& view = world.SetSingleton<duct::scene::SceneCameraView>();
+    view.hasActiveCamera = true;
+    view.cameraPosition = {1.0F, 2.0F, 3.0F};
+    const auto viewBefore = view;
+
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, entity);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    ASSERT_TRUE(sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    EXPECT_EQ(view.hasActiveCamera, viewBefore.hasActiveCamera);
+    EXPECT_EQ(view.cameraPosition, viewBefore.cameraPosition);
+}
+
+TEST(SceneSubtreeSnapshot, RestoreDoesNotMutateSceneViewport) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    auto& viewport = world.SetSingleton<duct::scene::SceneViewport>();
+    viewport.aspectRatio = 1.25F;
+    const auto viewportBefore = viewport;
+
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, entity);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    ASSERT_TRUE(sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    EXPECT_EQ(viewport.aspectRatio, viewportBefore.aspectRatio);
+}
+
+TEST(SceneSubtreeSnapshot, DestroyRejectsStaleChildReferenceBeforeMutation) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    const auto countBefore = world.GetEntityCount();
+    const auto staleChild = EntityHandle{999, 1};
+    ASSERT_TRUE(world.AddComponent<duct::scene::Children>(root, duct::scene::Children{{staleChild}})
+                    .IsOk());
+
+    const auto result = sceneWorld.DestroyEntity(root);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);
+    EXPECT_EQ(world.GetEntityCount(), countBefore);
+    EXPECT_TRUE(world.IsEntityValid(root));
+}
+
+TEST(SceneSubtreeSnapshot, DestroyRejectsDuplicateChildReferenceBeforeMutation) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    const auto countBefore = world.GetEntityCount();
+    ASSERT_TRUE(
+        world.AddComponent<duct::scene::Children>(root, duct::scene::Children{{child, child}})
+            .IsOk());
+
+    const auto result = sceneWorld.DestroyEntity(root);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetEntityCount(), countBefore);
+    EXPECT_TRUE(world.IsEntityValid(root));
+    EXPECT_TRUE(world.IsEntityValid(child));
+}
+
+TEST(SceneSubtreeSnapshot, DestroyRejectsSceneIdIndexMismatchBeforeMutation) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto indexedId = sceneWorld.GetSceneId(entity).value();
+    const duct::core::SceneEntityId replacementId{42, 99};
+    auto* sceneId = world.TryGetComponent<duct::scene::SceneId>(entity);
+    ASSERT_NE(sceneId, nullptr);
+    sceneId->value = replacementId;
+    const auto countBefore = world.GetEntityCount();
+
+    const auto result = sceneWorld.DestroyEntity(entity);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetEntityCount(), countBefore);
+    EXPECT_TRUE(world.IsEntityValid(entity));
+    EXPECT_FALSE(sceneWorld.FindBySceneId(indexedId).has_value());
+    EXPECT_EQ(sceneWorld.GetSceneId(entity).value(), replacementId);
+}
+
+TEST(SceneSubtreeSnapshot, DestroyRejectsDuplicateSceneIdBeforeMutation) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto first = sceneWorld.CreateEntity().Unwrap();
+    const auto second = sceneWorld.CreateEntity().Unwrap();
+    const auto duplicateId = sceneWorld.GetSceneId(first).value();
+    auto* secondSceneId = world.TryGetComponent<duct::scene::SceneId>(second);
+    ASSERT_NE(secondSceneId, nullptr);
+    secondSceneId->value = duplicateId;
+    const auto countBefore = world.GetEntityCount();
+
+    const auto result = sceneWorld.DestroyEntity(first);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(world.GetEntityCount(), countBefore);
+    EXPECT_TRUE(world.IsEntityValid(first));
+    EXPECT_TRUE(world.IsEntityValid(second));
+}
+
+TEST(SceneSubtreeSnapshot, DestroyRejectsParentChildrenMismatchBeforeMutation) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    const auto countBefore = world.GetEntityCount();
+    ASSERT_TRUE(
+        world.AddComponent<duct::scene::Children>(root, duct::scene::Children{{child}}).IsOk());
+
+    const auto result = sceneWorld.DestroyEntity(root);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetEntityCount(), countBefore);
+    EXPECT_TRUE(world.IsEntityValid(root));
+    EXPECT_TRUE(world.IsEntityValid(child));
+}
+
+TEST(SceneSubtreeSnapshot, DestroyRejectsHierarchyCycleBeforeMutation) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    const auto countBefore = world.GetEntityCount();
+    ASSERT_TRUE(world.AddComponent<duct::scene::Parent>(root, duct::scene::Parent{child}).IsOk());
+    ASSERT_TRUE(world.AddComponent<duct::scene::Parent>(child, duct::scene::Parent{root}).IsOk());
+    ASSERT_TRUE(
+        world.AddComponent<duct::scene::Children>(root, duct::scene::Children{{child}}).IsOk());
+    ASSERT_TRUE(
+        world.AddComponent<duct::scene::Children>(child, duct::scene::Children{{root}}).IsOk());
+
+    const auto result = sceneWorld.DestroyEntity(root);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetEntityCount(), countBefore);
+    EXPECT_TRUE(world.IsEntityValid(root));
+    EXPECT_TRUE(world.IsEntityValid(child));
+}
+
+TEST(SceneSubtreeSnapshot, DestroyClearsSubtreeUnknownRecords) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetParent(child, root).IsOk());
+    const auto rootId = sceneWorld.GetSceneId(root).value();
+    const auto childId = sceneWorld.GetSceneId(child).value();
+    auto& store = world.GetSingleton<duct::scene::SceneUnknownComponentStore>().Unwrap().get();
+    store.byEntity[rootId] = {duct::scene::UnknownComponentRecord{.typeHash = 1}};
+    store.byEntity[childId] = {duct::scene::UnknownComponentRecord{.typeHash = 2}};
+
+    ASSERT_TRUE(sceneWorld.DestroyEntity(root).IsOk());
+
+    EXPECT_FALSE(sceneWorld.HasUnknownComponents(rootId));
+    EXPECT_FALSE(sceneWorld.HasUnknownComponents(childId));
+}
+
+TEST(SceneSubtreeSnapshot, DestroyRemovesSubtreeFromDirtyQueue) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetParent(child, root).IsOk());
+
+    ASSERT_TRUE(sceneWorld.DestroyEntity(root).IsOk());
+
+    const auto& queue = world.GetSingleton<duct::scene::TransformDirtyQueue>().Unwrap().get();
+    EXPECT_TRUE(queue.entities.empty());
+    EXPECT_TRUE(queue.queued.empty());
+}
+
+TEST(SceneSubtreeSnapshot, CameraUnregisteredCaptureFails) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    duct::camera::CameraComponent camera;
+    camera.projection = duct::camera::ProjectionType::Orthographic;
+    ASSERT_TRUE(world.AddComponent<duct::camera::CameraComponent>(entity, camera).IsOk());
+
+    const auto result = sceneWorld.CaptureSubtree(entity);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::ComponentTypeNotFound);
+}
+
+TEST(SceneSubtreeSnapshot, CameraSnapshotRegistrationIsIdempotent) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+
+    ASSERT_TRUE(duct::camera::RegisterCameraSceneSnapshot(sceneWorld).IsOk());
+    const auto secondRegistration = duct::camera::RegisterCameraSceneSnapshot(sceneWorld);
+
+    ASSERT_TRUE(secondRegistration.IsOk());
+    const auto diagnosticName = sceneWorld.GetSnapshotCodecDiagnosticName(
+        duct::ecs::ComponentTypeIdOf<duct::camera::CameraComponent>());
+    ASSERT_TRUE(diagnosticName.has_value());
+    EXPECT_EQ(*diagnosticName, "duct::camera::CameraComponent");
+}
+
+TEST(SceneSubtreeSnapshot, CameraSnapshotRegistrationRejectsConflictingCodec) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto conflictingRegistration =
+        sceneWorld
+            .RegisterSnapshotCodec<duct::camera::CameraComponent, duct::camera::CameraComponent>(
+                "test::ConflictingCamera",
+                [](const duct::camera::CameraComponent& value)
+                    -> duct::Result<duct::camera::CameraComponent> {
+                    return duct::Result<duct::camera::CameraComponent>::Ok(value);
+                },
+                [](duct::ecs::World&, duct::ecs::EntityHandle, const duct::camera::CameraComponent&)
+                    -> duct::Result<void> { return duct::Result<void>::Ok(); });
+    ASSERT_TRUE(conflictingRegistration.IsOk());
+
+    const auto result = duct::camera::RegisterCameraSceneSnapshot(sceneWorld);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    const auto diagnosticName = sceneWorld.GetSnapshotCodecDiagnosticName(
+        duct::ecs::ComponentTypeIdOf<duct::camera::CameraComponent>());
+    ASSERT_TRUE(diagnosticName.has_value());
+    EXPECT_EQ(*diagnosticName, "test::ConflictingCamera");
+}
+
+TEST(SceneSubtreeSnapshot, CameraRoundTripRestoresAllFields) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    ASSERT_TRUE(duct::camera::RegisterCameraSceneSnapshot(sceneWorld).IsOk());
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    duct::camera::CameraComponent camera;
+    camera.projection = duct::camera::ProjectionType::Orthographic;
+    camera.fovY = 1.1F;
+    camera.nearPlane = 0.25F;
+    camera.farPlane = 250.0F;
+    camera.orthoSize = 42.0F;
+    camera.priority = -7;
+    camera.active = false;
+    ASSERT_TRUE(world.AddComponent<duct::camera::CameraComponent>(entity, camera).IsOk());
+
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, entity);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    ASSERT_TRUE(sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    const auto restored = sceneWorld.FindBySceneId(snapshot.RootId()).value();
+    const auto* restoredCamera = world.TryGetComponent<duct::camera::CameraComponent>(restored);
+    ASSERT_NE(restoredCamera, nullptr);
+    EXPECT_EQ(restoredCamera->projection, camera.projection);
+    EXPECT_EQ(restoredCamera->fovY, camera.fovY);
+    EXPECT_EQ(restoredCamera->nearPlane, camera.nearPlane);
+    EXPECT_EQ(restoredCamera->farPlane, camera.farPlane);
+    EXPECT_EQ(restoredCamera->orthoSize, camera.orthoSize);
+    EXPECT_EQ(restoredCamera->priority, camera.priority);
+    EXPECT_EQ(restoredCamera->active, camera.active);
+}
+
+TEST(SceneSubtreeSnapshot, CameraPersistenceRemainsForbidden) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    duct::camera::CameraComponent camera;
+    ASSERT_TRUE(world.AddComponent<duct::camera::CameraComponent>(entity, camera).IsOk());
+
+    duct::core::TypeRegistry typeRegistry;
+    duct::serial::ReflectionRegistry reflection(typeRegistry);
+    ASSERT_TRUE(duct::camera::CameraComponent::RegisterReflection(reflection).IsOk());
+    ASSERT_TRUE(duct::camera::RegisterCameraScenePersistence(typeRegistry).IsOk());
+    duct::scene::SceneSerializer serializer(typeRegistry);
+
+    const auto saveResult = serializer.Save(sceneWorld);
+
+    ASSERT_TRUE(saveResult.IsErr());
+    EXPECT_NE(std::string(saveResult.GetError().Message()).find("forbidden"), std::string::npos);
+}
+
+} // namespace

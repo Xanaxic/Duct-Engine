@@ -121,6 +121,7 @@ void VulkanResourceManager::Shutdown() noexcept {
             gpuAllocator_.Release(entry.allocation);
             entry.inUse = false;
             entry.livePlacedResourceCount = 0;
+            entry.releaseRequested = false;
         }
     }
     backingBlocks_.clear();
@@ -325,7 +326,7 @@ auto VulkanResourceManager::CaptureResourceLeakReport() const -> RhiResourceLeak
             .bytes = entry.desc.size,
             .handleIndex = index,
             .handleGeneration = entry.generation,
-            .lateDestroy = entry.livePlacedResourceCount > 0,
+            .lateDestroy = entry.releaseRequested,
         });
     }
     return report;
@@ -441,9 +442,8 @@ auto VulkanResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
         .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
-        .backingBlockAlignment =
-            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
-                       backingBlockAlignment_),
+        .backingBlockAlignment = (std::max)(
+            static_cast<std::uint64_t>(nativeRequirements.alignment), backingBlockAlignment_),
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
@@ -499,9 +499,8 @@ auto VulkanResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
         .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
-        .backingBlockAlignment =
-            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
-                       backingBlockAlignment_),
+        .backingBlockAlignment = (std::max)(
+            static_cast<std::uint64_t>(nativeRequirements.alignment), backingBlockAlignment_),
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
@@ -661,19 +660,10 @@ void VulkanResourceManager::ReleaseBackingBlock(RhiBackingBlockHandle handle) no
         return;
     }
     if (entry.livePlacedResourceCount != 0) {
-        DUCT_LOG_ERROR(log::Category{"Vulkan"},
-                       "ReleaseBackingBlock rejected backing block with %u live placed resources: "
-                       "name=%s",
-                       entry.livePlacedResourceCount,
-                       entry.debugName.empty() ? "(unnamed)" : entry.debugName.c_str());
+        entry.releaseRequested = true;
         return;
     }
-    gpuAllocator_.Release(entry.allocation);
-    entry.desc = RhiBackingBlockDesc{};
-    entry.debugName.clear();
-    entry.inUse = false;
-    ++entry.generation;
-    freeBackingBlockIndices_.push_back(handle.index);
+    ReleaseBackingBlockNow(handle.index);
 }
 
 auto VulkanResourceManager::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
@@ -693,9 +683,10 @@ auto VulkanResourceManager::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc)
                                          duct::ErrorSubsystem::Rendering);
     }
     auto& backing = backingBlocks_[desc.backingBlock.index];
-    if (!backing.inUse || backing.generation != desc.backingBlock.generation) {
+    if (!backing.inUse || backing.generation != desc.backingBlock.generation ||
+        backing.releaseRequested) {
         return Result<BufferHandle>::Err(ErrorCode::InvalidData,
-                                         "CreatePlacedBuffer: backing block handle is stale",
+                                         "CreatePlacedBuffer: backing block is stale or retiring",
                                          duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc, backing.desc);
@@ -759,9 +750,10 @@ auto VulkanResourceManager::CreatePlacedTexture(const RhiPlacedTextureDesc& desc
                                           duct::ErrorSubsystem::Rendering);
     }
     auto& backing = backingBlocks_[desc.backingBlock.index];
-    if (!backing.inUse || backing.generation != desc.backingBlock.generation) {
+    if (!backing.inUse || backing.generation != desc.backingBlock.generation ||
+        backing.releaseRequested) {
         return Result<TextureHandle>::Err(ErrorCode::InvalidData,
-                                          "CreatePlacedTexture: backing block handle is stale",
+                                          "CreatePlacedTexture: backing block is stale or retiring",
                                           duct::ErrorSubsystem::Rendering);
     }
     auto validation = Validate(desc, backing.desc);
@@ -1290,6 +1282,23 @@ void VulkanResourceManager::DestroySamplerNow(std::uint32_t index) noexcept {
     freeSamplerIndices_.push_back(index);
 }
 
+void VulkanResourceManager::ReleaseBackingBlockNow(std::uint32_t index) noexcept {
+    if (index >= backingBlocks_.size()) {
+        return;
+    }
+    auto& entry = backingBlocks_[index];
+    if (!entry.inUse || entry.livePlacedResourceCount != 0) {
+        return;
+    }
+    gpuAllocator_.Release(entry.allocation);
+    entry.desc = RhiBackingBlockDesc{};
+    entry.debugName.clear();
+    entry.inUse = false;
+    entry.releaseRequested = false;
+    ++entry.generation;
+    freeBackingBlockIndices_.push_back(index);
+}
+
 void VulkanResourceManager::QueueRetiredObject(RetiredObjectKind kind, std::uint32_t index) {
     if (retirementBuckets_.empty()) {
         DUCT_LOG_ERROR(log::Category{"Vulkan"},
@@ -1342,6 +1351,9 @@ void VulkanResourceManager::ReleasePlacedBackingReference(RhiBackingBlockHandle 
         return;
     }
     --backing.livePlacedResourceCount;
+    if (backing.livePlacedResourceCount == 0 && backing.releaseRequested) {
+        ReleaseBackingBlockNow(backingBlock.index);
+    }
 }
 
 } // namespace duct::rhi::vulkan

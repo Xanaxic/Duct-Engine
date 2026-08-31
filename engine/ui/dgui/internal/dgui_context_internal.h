@@ -6,9 +6,12 @@
 
 namespace duct::dgui::detail {
 
-[[nodiscard]] auto BuildDguiContext(DguiRuntime& runtime,
-                                    ui_runtime::UiHostFrameToken hostToken,
-                                    const ui_runtime::UiDrawContext& ui)
-    -> Result<DguiContext>;
+struct DguiContextAccess final {
+    [[nodiscard]] static auto DrawContext(const DguiContext& context) noexcept
+        -> const ui_runtime::UiDrawContext*;
+};
+
+[[nodiscard]] auto BuildDguiContext(DguiRuntime& runtime, ui_runtime::UiHostFrameToken hostToken,
+                                    const ui_runtime::UiDrawContext& ui) -> Result<DguiContext>;
 
 } // namespace duct::dgui::detail

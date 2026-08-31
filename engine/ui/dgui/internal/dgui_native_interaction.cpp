@@ -9,6 +9,7 @@ auto CaptureNativeInteraction(bool pressed, bool edited, bool disabled) noexcept
     const bool hovered = !disabled && ImGui::IsItemHovered();
     return DguiInteractionResult{
         .pressed = !disabled && pressed,
+        .contextPressed = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right),
         .doublePressed = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
         .hovered = hovered,
         .active = !disabled && ImGui::IsItemActive(),
@@ -26,6 +27,18 @@ auto SubmitNativeInvisibleButton(const char* nativeId, float width, float height
                                  bool disabled) noexcept -> DguiInteractionResult {
     const bool pressed = ImGui::InvisibleButton(nativeId, ImVec2{width, height});
     return CaptureNativeInteraction(pressed, false, disabled);
+}
+
+auto CaptureNativePointerInteraction(bool hovered, bool disabled) noexcept
+    -> DguiInteractionResult {
+    const bool enabledHover = !disabled && hovered;
+    return DguiInteractionResult{
+        .pressed = enabledHover && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
+        .contextPressed = enabledHover && ImGui::IsMouseClicked(ImGuiMouseButton_Right),
+        .doublePressed = enabledHover && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
+        .hovered = enabledHover,
+        .active = enabledHover && ImGui::IsMouseDown(ImGuiMouseButton_Left),
+    };
 }
 
 auto NativeItemHovered() noexcept -> bool {

@@ -70,6 +70,7 @@ struct Window::Impl {
     WindowChromeMode chromeMode_ = WindowChromeMode::NativeDecorated;
     WindowPointerInputMode pointerInputMode_ = WindowPointerInputMode::Normal;
     WindowSizeConstraints sizeConstraints_{};
+    bool sizeConstraintsApplied_ = false;
     Uint32 interactiveResizeEventType_ = 0;
     bool interactiveResizeActive_ = false;
     std::optional<WindowHitTestProvider> hitTestProvider_;

@@ -20,6 +20,15 @@ constexpr duct::platform::KeyModifierFlags kCtrl{
     return event;
 }
 
+[[nodiscard]] auto MakePlainKeyDown(duct::platform::KeyCode key, bool repeat = false)
+    -> duct::platform::Event {
+    duct::platform::Event event;
+    event.type = duct::platform::EventType::KeyDown;
+    event.data.key.key = static_cast<std::int32_t>(key);
+    event.data.key.repeat = repeat;
+    return event;
+}
+
 TEST(EditorShortcuts, WantCaptureKeyboardConsumesWithoutAction) {
     const auto decision = duct::editor::ResolveEditorShortcut(
         MakeKeyDown(duct::platform::KeyCode::Z), true, true, true, false);
@@ -71,6 +80,46 @@ TEST(EditorShortcuts, CtrlSRequestsSaveWhenAvailable) {
 TEST(EditorShortcuts, CtrlSWithoutSaveTargetStillConsumes) {
     const auto decision = duct::editor::ResolveEditorShortcut(
         MakeKeyDown(duct::platform::KeyCode::S), false, false, false, false);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
+}
+
+TEST(EditorShortcuts, DeleteRequestsDeleteWhenSelectionAvailable) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakePlainKeyDown(duct::platform::KeyCode::Delete), false, true, false, false, true);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::Delete);
+}
+
+TEST(EditorShortcuts, DeleteWithoutSelectionStillConsumes) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakePlainKeyDown(duct::platform::KeyCode::Delete), false, true, false, false, false);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
+}
+
+TEST(EditorShortcuts, WantCaptureKeyboardConsumesDeleteWithoutAction) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakePlainKeyDown(duct::platform::KeyCode::Delete), true, true, false, false, true);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
+}
+
+TEST(EditorShortcuts, ActiveMergeGestureConsumesDeleteWithoutAction) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakePlainKeyDown(duct::platform::KeyCode::Delete), false, true, false, false, false);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
+}
+
+TEST(EditorShortcuts, ActiveToolTransactionConsumesDeleteWithoutAction) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakePlainKeyDown(duct::platform::KeyCode::Delete), false, true, false, false, false);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);

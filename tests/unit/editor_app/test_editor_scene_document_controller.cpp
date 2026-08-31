@@ -5,6 +5,7 @@
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
 
 #include "engine/core/config/project_config.h"
+#include "engine/core/hash/crc32.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_serializer.h"
@@ -122,6 +123,75 @@ struct ControllerHarness {
     }
     const auto& payload = bytes.Unwrap();
     return duct::editor::WriteBinaryFileAtomic(path, std::span<const std::byte>{payload});
+}
+
+void AppendU32Le(std::vector<std::byte>& data, std::uint32_t value) {
+    data.push_back(static_cast<std::byte>(value & 0xFFU));
+    data.push_back(static_cast<std::byte>((value >> 8U) & 0xFFU));
+    data.push_back(static_cast<std::byte>((value >> 16U) & 0xFFU));
+    data.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
+}
+
+void AppendU64Le(std::vector<std::byte>& data, std::uint64_t value) {
+    for (int shift = 0; shift < 64; shift += 8) {
+        data.push_back(static_cast<std::byte>((value >> shift) & 0xFFULL));
+    }
+}
+
+void AppendSceneEntityIdLe(std::vector<std::byte>& data, duct::core::SceneEntityId id) {
+    AppendU64Le(data, id.hi);
+    AppendU64Le(data, id.lo);
+}
+
+// Appends one unknown component record to a v6 scene file, preserving every
+// existing byte and computing the payload CRC.
+void AppendUnknownRecord(std::vector<std::byte>& data, duct::core::SceneEntityId entity,
+                         std::uint64_t typeHash, std::uint32_t schemaVersion,
+                         const std::vector<std::byte>& payload) {
+    const auto entityCount =
+        static_cast<std::uint32_t>(data[8]) | (static_cast<std::uint32_t>(data[9]) << 8) |
+        (static_cast<std::uint32_t>(data[10]) << 16) | (static_cast<std::uint32_t>(data[11]) << 24);
+    std::size_t offset = 12 + static_cast<std::size_t>(entityCount) * 16;
+    const auto metadataSize = static_cast<std::uint32_t>(data[offset]) |
+                              (static_cast<std::uint32_t>(data[offset + 1]) << 8) |
+                              (static_cast<std::uint32_t>(data[offset + 2]) << 16) |
+                              (static_cast<std::uint32_t>(data[offset + 3]) << 24);
+    const std::size_t recordCountPos = offset + 4 + metadataSize;
+
+    std::vector<std::byte> result;
+    result.insert(result.end(), data.begin(),
+                  data.begin() + static_cast<std::ptrdiff_t>(recordCountPos));
+    const auto recordCount = static_cast<std::uint32_t>(data[recordCountPos]) |
+                             (static_cast<std::uint32_t>(data[recordCountPos + 1]) << 8) |
+                             (static_cast<std::uint32_t>(data[recordCountPos + 2]) << 16) |
+                             (static_cast<std::uint32_t>(data[recordCountPos + 3]) << 24);
+    AppendU32Le(result, recordCount + 1U);
+    result.insert(result.end(), data.begin() + static_cast<std::ptrdiff_t>(recordCountPos + 4),
+                  data.end());
+
+    AppendSceneEntityIdLe(result, entity);
+    AppendU64Le(result, typeHash);
+    AppendU32Le(result, schemaVersion);
+    AppendU32Le(result, static_cast<std::uint32_t>(payload.size()));
+    AppendU32Le(result, duct::core::Crc32(std::span<const std::byte>{payload}));
+    result.insert(result.end(), payload.begin(), payload.end());
+    data = std::move(result);
+}
+
+// One-entity v6 scene with an appended unknown record; returns the entity id.
+auto MakeUnknownRecordSceneBytes(duct::scene::SceneSerializer& serializer,
+                                 duct::core::SceneEntityId& outEntityId) -> std::vector<std::byte> {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld{world};
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    outEntityId = sceneWorld.GetSceneId(entity).value();
+
+    auto saved = serializer.Save(sceneWorld);
+    EXPECT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    auto data = saved.Unwrap();
+    const std::vector<std::byte> payload{std::byte{0xAB}, std::byte{0xCD}, std::byte{0xEF}};
+    AppendUnknownRecord(data, outEntityId, 0xDEADBEEFU, 3U, payload);
+    return data;
 }
 
 } // namespace
@@ -280,8 +350,7 @@ TEST(EditorSceneDocumentController, OpenSceneLoadsIntoTempWorldThenReplacesDocum
 }
 
 TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
-    auto temp =
-        duct::tests::TempDir::Create("editor_document_controller_inactive_dirty").Unwrap();
+    auto temp = duct::tests::TempDir::Create("editor_document_controller_inactive_dirty").Unwrap();
     const auto contentRoot = temp.Subpath("Project/Content");
     const auto currentPath = contentRoot / "Scenes" / "Current.ductscene";
     ControllerHarness harness;
@@ -290,9 +359,8 @@ TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
     ASSERT_TRUE(active.IsValid());
 
     auto inactiveDirtyDoc = duct::editor::EditorSceneDocument::Create(
-        duct::editor::EditorSceneDocumentSource::Unsaved("Scratch.ductscene"),
-        harness.sceneWorld, harness.serializer, harness.commandStack, harness.ProjectContentRoot(),
-        9001, true);
+        duct::editor::EditorSceneDocumentSource::Unsaved("Scratch.ductscene"), harness.sceneWorld,
+        harness.serializer, harness.commandStack, harness.ProjectContentRoot(), 9001, true);
     ASSERT_TRUE(inactiveDirtyDoc.IsOk()) << inactiveDirtyDoc.GetError().Message();
     auto inactiveHandle = harness.documents.Register(std::move(inactiveDirtyDoc).Unwrap());
     ASSERT_TRUE(inactiveHandle.IsOk()) << inactiveHandle.GetError().Message();
@@ -312,4 +380,101 @@ TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
 
     EXPECT_TRUE(controller.HasUnsavedDocument());
     EXPECT_FALSE(controller.CanSaveSceneNow());
+}
+
+TEST(EditorSceneDocumentController, OpenSceneCarriesUnknownComponentLoadReport) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_doc_controller_unknown_open").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto target = contentRoot / "Scenes" / "Opened.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    const auto handle = harness.RegisterUnsaved(false);
+    ASSERT_TRUE(handle.IsValid());
+
+    duct::core::SceneEntityId entityId{};
+    auto bytes = MakeUnknownRecordSceneBytes(harness.serializer, entityId);
+    ASSERT_TRUE(
+        duct::editor::WriteBinaryFileAtomic(target, std::span<const std::byte>{bytes}).IsOk());
+    auto controller = harness.Controller();
+
+    auto opened = controller.OpenScene(target);
+
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    auto result = std::move(opened).Unwrap();
+    EXPECT_EQ(result.status, duct::editor::OpenSceneDocumentStatus::Opened);
+    EXPECT_TRUE(result.report.HasUnknownComponents());
+    ASSERT_EQ(result.report.unknownComponents.size(), 1u);
+    EXPECT_EQ(result.report.unknownComponents[0].typeHash, 0xDEADBEEFU);
+    EXPECT_EQ(result.report.unknownComponents[0].schemaVersion, 3u);
+    EXPECT_EQ(result.report.unknownComponents[0].count, 1u);
+    ASSERT_EQ(result.report.unknownComponents[0].entities.size(), 1u);
+    EXPECT_EQ(result.report.unknownComponents[0].entities[0], entityId);
+    // The opaque payload is live in the new world's store.
+    EXPECT_TRUE(harness.sceneWorld.HasUnknownComponents(entityId));
+}
+
+TEST(EditorSceneDocumentController, OpenSceneFailureKeepsPreviousUnknownStore) {
+    auto temp =
+        duct::tests::TempDir::Create("editor_scene_doc_controller_rollback_unknown").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto currentPath = contentRoot / "Scenes" / "Current.ductscene";
+    const auto invalidPath = contentRoot / "Scenes" / "Invalid.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+
+    duct::core::SceneEntityId entityId{};
+    auto bytes = MakeUnknownRecordSceneBytes(harness.serializer, entityId);
+    auto loaded = harness.serializer.Load(harness.sceneWorld, bytes);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_TRUE(loaded.Unwrap().HasUnknownComponents());
+    EXPECT_TRUE(harness.sceneWorld.HasUnknownComponents(entityId));
+
+    const auto handle = harness.RegisterProjectScene(currentPath, "Scenes/Current.ductscene");
+    ASSERT_TRUE(handle.IsValid());
+    const std::vector<std::byte> invalidBytes{std::byte{'b'}, std::byte{'a'}, std::byte{'d'}};
+    ASSERT_TRUE(
+        duct::editor::WriteBinaryFileAtomic(invalidPath, std::span<const std::byte>{invalidBytes})
+            .IsOk());
+    auto controller = harness.Controller();
+
+    auto opened = controller.OpenScene(invalidPath);
+
+    ASSERT_TRUE(opened.IsErr());
+    // Old world and its unknown store are fully restored.
+    EXPECT_EQ(harness.world.GetEntityCount(), 1u);
+    EXPECT_TRUE(harness.sceneWorld.HasUnknownComponents(entityId));
+    auto records = harness.sceneWorld.GetUnknownComponents(entityId);
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].typeHash, 0xDEADBEEFU);
+    EXPECT_EQ(records[0].payload,
+              (std::vector<std::byte>{std::byte{0xAB}, std::byte{0xCD}, std::byte{0xEF}}));
+}
+
+TEST(EditorSceneDocumentController, OpenSceneSwitchDoesNotLeakPreviousUnknownStore) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_doc_controller_switch_unknown").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto currentPath = contentRoot / "Scenes" / "Current.ductscene";
+    const auto target = contentRoot / "Scenes" / "Opened.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+
+    duct::core::SceneEntityId entityId{};
+    auto bytes = MakeUnknownRecordSceneBytes(harness.serializer, entityId);
+    auto loaded = harness.serializer.Load(harness.sceneWorld, bytes);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_TRUE(harness.sceneWorld.HasUnknownComponents(entityId));
+
+    const auto handle = harness.RegisterProjectScene(currentPath, "Scenes/Current.ductscene");
+    ASSERT_TRUE(handle.IsValid());
+    ASSERT_TRUE(SaveFixtureSceneFile(harness.serializer, target, 2).IsOk());
+    auto controller = harness.Controller();
+
+    auto opened = controller.OpenScene(target);
+
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    EXPECT_EQ(opened.Unwrap().status, duct::editor::OpenSceneDocumentStatus::Opened);
+    EXPECT_EQ(harness.world.GetEntityCount(), 2u);
+    // The old scene's opaque records do not leak into the new world.
+    EXPECT_FALSE(harness.sceneWorld.HasUnknownComponents(entityId));
+    EXPECT_TRUE(harness.sceneWorld.GetUnknownComponents(entityId).empty());
 }

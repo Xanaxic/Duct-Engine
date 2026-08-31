@@ -1,15 +1,18 @@
 #include "editor_app.h"
 #include "editor_app_internal.h"
 
+#include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/manager/project_manager_render_path.h"
 #include "editor-app/app/render/editor_render_path.h"
+#include "editor-app/app/render/editor_ui_scale_policy.h"
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"
 #include "engine/application/engine_resources.h"
 #include "engine/application/render_path.h"
 #include "engine/core/config/engine_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/window_chrome.h"
 
@@ -197,19 +200,20 @@ auto detail::ResolveSuccessfulEditorRunOutcome(
 }
 
 auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspaceRunOutcome> {
+    if (launchDesc.settings == nullptr) {
+        return Result<EditorWorkspaceRunOutcome>::Err(
+            ErrorCode::InvalidData, "Editor launch requires the bootstrap settings session",
+            ErrorSubsystem::Editor);
+    }
     app::ApplicationDesc desc;
     desc.projectPath = launchDesc.projectPath;
     desc.expectedProjectId = launchDesc.expectedProjectId;
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
     desc.windowChromeMode = DefaultEditorWindowChromeMode();
-    desc.windowSizeConstraints = platform::WindowSizeConstraints{
-        .minimumWidth = 960,
-        .minimumHeight = 640,
-        .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
-        .accessibleTitleBarHeight = 64,
-        .accessibleHorizontalSpan = 64,
-    };
+    desc.pointerRoutingPolicy = platform::PointerRoutingPolicy::CrossWindowDrag;
+    DUCT_TRY_ASSIGN(desc.windowSizeConstraints,
+                    ResolveEditorWindowSizeConstraints(launchDesc.settings->Settings().uiScale));
 #if defined(DUCT_PLATFORM_WINDOWS)
     desc.initialFramePolicy = launchDesc.startupTransaction != nullptr
                                   ? app::ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame
@@ -222,8 +226,16 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
                                       ? EditorRenderPathStartupGates()
                                       : std::span<const app::StartupGateSpec>{};
     desc.renderPathFactory =
-        [](app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
-        auto pathResult = EditorRenderPath::Create(std::move(context));
+        [consoleVisualReview = launchDesc.consoleVisualReview,
+         sceneVisualReview = launchDesc.sceneVisualReview,
+         assetBrowserVisualReview = launchDesc.assetBrowserVisualReview,
+         settings = launchDesc.settings](
+            app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
+        auto pathResult = EditorRenderPath::Create(
+            std::move(context), {.consoleVisualReview = consoleVisualReview,
+                                 .sceneVisualReview = sceneVisualReview,
+                                 .assetBrowserVisualReview = assetBrowserVisualReview,
+                                 .settings = settings});
         if (pathResult.IsErr()) {
             return Result<app::RenderPathRuntimeContract>::Err(std::move(pathResult).TakeError());
         }
@@ -275,6 +287,12 @@ auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<EditorWorkspa
 
 auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
     -> duct::Result<ProjectManagerRunResult> {
+    if (launchDesc.settings == nullptr) {
+        return Result<ProjectManagerRunResult>::Err(
+            ErrorCode::InvalidData,
+            "Project Manager launch requires the bootstrap settings session",
+            ErrorSubsystem::Editor);
+    }
     ProjectManagerLaunchRequestSink launchRequestSink;
     {
         const platform::WindowChromeMode windowChromeMode = DefaultProjectManagerWindowChromeMode();
@@ -285,13 +303,8 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
         desc.renderPathRequiresEngineResources = true;
         desc.windowChromeMode = windowChromeMode;
         desc.windowSystemPreference = DefaultProjectManagerWindowSystemPreference();
-        desc.windowSizeConstraints = platform::WindowSizeConstraints{
-            .minimumWidth = 760,
-            .minimumHeight = 624,
-            .workAreaPolicy = platform::WindowWorkAreaPolicy::KeepAccessible,
-            .accessibleTitleBarHeight = 64,
-            .accessibleHorizontalSpan = 64,
-        };
+        DUCT_TRY_ASSIGN(desc.windowSizeConstraints, ResolveProjectManagerWindowSizeConstraints(
+                                                        launchDesc.settings->Settings().uiScale));
         desc.renderPathFactory =
             [launchDesc, &launchRequestSink, windowChromeMode](
                 app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
@@ -304,6 +317,7 @@ auto RunProjectManager(const EditorProjectManagerLaunchDesc& launchDesc)
                 .visualPreviewTarget = launchDesc.visualPreviewTarget,
                 .launchRequestSink = launchDesc.visualPreview ? nullptr : &launchRequestSink,
                 .windowChromeMode = windowChromeMode,
+                .settings = launchDesc.settings,
             };
             auto pathResult = ProjectManagerRenderPath::Create(
                 context.engine, std::string(context.shaderDirectory), std::move(pathDesc));

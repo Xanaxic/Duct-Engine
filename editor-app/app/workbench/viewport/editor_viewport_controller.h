@@ -3,9 +3,11 @@
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 
 #include "engine/core/error/result.h"
+#include "engine/platform/window_id.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/rendering/rhi/rhi_types.h"
+#include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstdint>
@@ -16,10 +18,6 @@
 namespace duct::render_runtime {
 class RenderRuntimeInstance;
 } // namespace duct::render_runtime
-
-namespace duct::editor_framework {
-class ViewportPanel;
-} // namespace duct::editor_framework
 
 namespace duct::editor {
 
@@ -33,6 +31,12 @@ struct EditorViewportPreviewDiagnostic {
     std::string message;
     bool previewEnvironmentInvalidated = false;
     bool rebuildDeferred = false;
+};
+
+struct EditorViewportPaneObservation {
+    platform::WindowId window;
+    EditorSceneViewportPaneGeometry geometry{};
+    EditorViewportSize renderSize{};
 };
 
 class EditorViewportController {
@@ -50,11 +54,16 @@ class EditorViewportController {
 
     [[nodiscard]] auto LastValidCameraSize() const noexcept
         -> const std::optional<EditorViewportSize>&;
+    [[nodiscard]] auto CurrentPane() const noexcept
+        -> const std::optional<EditorViewportPaneObservation>&;
 
     [[nodiscard]] auto SubmitSceneCameraView(render_runtime::RenderRuntimeInstance& scenePreview)
         -> Result<void>;
 
-    void ObserveViewportPanelSize(const editor_framework::ViewportPanel* viewportPanel) noexcept;
+    void BeginViewportLayoutFrame() noexcept;
+    [[nodiscard]] auto ObserveViewportPane(platform::WindowId window,
+                                           const EditorSceneViewportPaneGeometry& geometry)
+        -> Result<void>;
 
     [[nodiscard]] auto ApplyViewportRenderSize(render_runtime::RenderRuntimeInstance& scenePreview,
                                                std::uint32_t fallbackWidth,
@@ -74,7 +83,9 @@ class EditorViewportController {
   private:
     EditorViewportCameraState camera_{};
     std::optional<EditorViewportSize> lastValidCameraSize_;
+    std::optional<EditorViewportSize> currentFrameRenderSize_;
     std::optional<EditorViewportSize> lastAppliedRenderSize_;
+    std::optional<EditorViewportPaneObservation> currentPane_;
     render_overlays::AnalyticGridOverlayConfig gridConfig_{};
     EditorViewportPreviewDiagnostic previewDiagnostic_{};
 };

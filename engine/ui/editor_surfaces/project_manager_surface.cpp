@@ -3,6 +3,8 @@
 #include "engine/ui/editor_surfaces/project_list_projection_internal.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/ui/editor_widgets/duct_window_chrome.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -35,57 +37,70 @@ auto DrawProjectManagerChrome(dgui::DguiFrame& frame, const ProjectManagerSurfac
                  dgui::DguiVec2{chromeMax.x, chromeMax.y}, context.colors.border)
         .Unwrap();
 
-    const float brandX = windowOrigin.x + kProjectManagerChromeBrandInset;
-    auto logo = Icon(context, ui_theme::EditorIconRole::DuctLogo,
-                     dgui::DguiVec2{brandX, windowOrigin.y + 8.0F},
-                     dgui::DguiVec2{brandX + kProjectManagerChromeLogoSize,
-                                    windowOrigin.y + 8.0F + kProjectManagerChromeLogoSize},
-                     0xFFFFFFFFU);
+    const float brandX = windowOrigin.x + Scaled(context, kProjectManagerChromeBrandInset);
+    const float logoSize = Scaled(context, kProjectManagerChromeLogoSize);
+    const float logoTop = windowOrigin.y + Scaled(context, 8.0F);
+    auto logo = Icon(context, ui_theme::EditorIconRole::DuctLogo, dgui::DguiVec2{brandX, logoTop},
+                     dgui::DguiVec2{brandX + logoSize, logoTop + logoSize}, 0xFFFFFFFFU);
     if (logo.IsErr()) {
         return Result<ProjectManagerChromeResult>::Err(std::move(logo).TakeError());
     }
-    const dgui::DguiVec2 wordmarkMin{brandX + 58.0F, windowOrigin.y + 22.0F};
-    auto wordmark = Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
-                         dgui::DguiVec2{wordmarkMin.x + kProjectManagerChromeWordmarkWidth,
-                                        wordmarkMin.y + kProjectManagerChromeWordmarkHeight},
-                         0xFFFFFFFFU);
+    const dgui::DguiVec2 wordmarkMin{brandX + Scaled(context, 58.0F),
+                                     windowOrigin.y + Scaled(context, 22.0F)};
+    auto wordmark =
+        Icon(context, ui_theme::EditorIconRole::DuctWordmark, wordmarkMin,
+             dgui::DguiVec2{wordmarkMin.x + Scaled(context, kProjectManagerChromeWordmarkWidth),
+                            wordmarkMin.y + Scaled(context, kProjectManagerChromeWordmarkHeight)},
+             0xFFFFFFFFU);
     if (wordmark.IsErr()) {
         return Result<ProjectManagerChromeResult>::Err(std::move(wordmark).TakeError());
     }
-    Text(context.canvas, context.fonts.ui, dgui::DguiVec2{brandX + 192.0F, windowOrigin.y + 22.0F},
+    Text(context.canvas, context.fonts.ui,
+         dgui::DguiVec2{brandX + Scaled(context, 192.0F), windowOrigin.y + Scaled(context, 22.0F)},
          context.colors.secondary, "Project Manager");
 
     const float buttonY = windowOrigin.y;
-    const float closeX = windowOrigin.x + windowSize.x - kProjectManagerChromeButtonWidth;
-    const float maximizeX = closeX - kProjectManagerChromeButtonWidth;
-    const float minimizeX = maximizeX - kProjectManagerChromeButtonWidth;
+    const float buttonWidth = Scaled(context, kProjectManagerChromeButtonWidth);
+    const float closeX = windowOrigin.x + windowSize.x - buttonWidth;
+    const float maximizeX = closeX - buttonWidth;
+    const float minimizeX = maximizeX - buttonWidth;
 
-    ProjectManagerChromeResult result{};
-    auto minimize = DrawChromeButton(
-        context, "pm.chrome.minimize", ui_theme::EditorIconRole::ChromeMinimize,
-        dgui::DguiVec2{minimizeX, buttonY}, desc.height, context.colors.controlHover);
-    if (minimize.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(minimize).TakeError());
-    }
-    result.minimize = minimize.Unwrap();
+    const auto drawButton = [&](const char* stableId,
+                                editor_widgets::DuctWindowChromeButtonRole role,
+                                float x) -> Result<bool> {
+        DUCT_TRY_ASSIGN(auto button,
+                        editor_widgets::DuctWindowChromeButton(
+                            *context.dgui, context.canvas,
+                            editor_widgets::DuctWindowChromeButtonDesc{
+                                .id = dgui::DguiId{.value = stableId},
+                                .rect =
+                                    dgui::DguiRect{
+                                        .min = {.x = x, .y = buttonY},
+                                        .max = {.x = x + buttonWidth, .y = buttonY + desc.height},
+                                    },
+                                .kind = editor_widgets::DuctWindowChromeButtonKind::ProjectManager,
+                                .role = role,
+                                .maximized = desc.maximized,
+                                .scale = context.uiScale,
+                            }));
+        return Result<bool>::Ok(button.pressed);
+    };
 
-    auto maximize = DrawChromeButton(context, "pm.chrome.maximize",
-                                     desc.maximized ? ui_theme::EditorIconRole::ChromeUnmaximize
-                                                    : ui_theme::EditorIconRole::ChromeMaximize,
-                                     dgui::DguiVec2{maximizeX, buttonY}, desc.height,
-                                     context.colors.controlHover);
-    if (maximize.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(maximize).TakeError());
-    }
-    result.maximizeOrRestore = maximize.Unwrap();
-
-    auto close =
-        DrawChromeButton(context, "pm.chrome.close", ui_theme::EditorIconRole::ChromeClose,
-                         dgui::DguiVec2{closeX, buttonY}, desc.height, context.colors.dangerHover);
-    if (close.IsErr()) {
-        return Result<ProjectManagerChromeResult>::Err(std::move(close).TakeError());
-    }
-    result.close = close.Unwrap();
+    DUCT_TRY_ASSIGN(const bool minimize,
+                    drawButton("pm.chrome.minimize",
+                               editor_widgets::DuctWindowChromeButtonRole::Minimize, minimizeX));
+    DUCT_TRY_ASSIGN(const bool maximize,
+                    drawButton("pm.chrome.maximize",
+                               editor_widgets::DuctWindowChromeButtonRole::MaximizeOrRestore,
+                               maximizeX));
+    DUCT_TRY_ASSIGN(
+        const bool close,
+        drawButton("pm.chrome.close", editor_widgets::DuctWindowChromeButtonRole::Close, closeX));
+    const ProjectManagerChromeResult result{
+        .minimize = minimize,
+        .maximizeOrRestore = maximize,
+        .close = close,
+    };
     return Result<ProjectManagerChromeResult>::Ok(result);
 }
 
@@ -114,11 +129,12 @@ auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfa
     }
     const dgui::DguiVec2 origin{windowOrigin.x, windowOrigin.y + contentTopInset};
     const dgui::DguiVec2 size{windowSize.x, windowSize.y - contentTopInset};
-    auto layoutResult = ResolveProjectManagerSurfaceLayout(size.x, size.y);
+    auto layoutResult = ResolveProjectManagerSurfaceLayout(size.x / context.uiScale.Value(),
+                                                           size.y / context.uiScale.Value());
     if (layoutResult.IsErr()) {
         return Result<ProjectManagerSurfaceResult>::Err(std::move(layoutResult).TakeError());
     }
-    const auto layout = layoutResult.Unwrap();
+    const auto layout = ScaleLayout(layoutResult.Unwrap(), context.uiScale);
     state.activeTab = std::clamp(state.activeTab, 0, 1);
     if (content.projects.empty()) {
         state.selectedIndex = -1;
@@ -188,7 +204,7 @@ auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfa
                                              .summary = startupError->summary,
                                              .detail = startupError->detail,
                                          },
-                                         true, state);
+                                         true, state, surfaceResult);
         if (startup.IsErr()) {
             return Result<ProjectManagerSurfaceResult>::Err(std::move(startup).TakeError());
         }
@@ -199,7 +215,8 @@ auto DrawProjectManagerSurface(dgui::DguiFrame& frame, const ProjectManagerSurfa
                 "ProjectManager operation feedback state requires presentation data",
                 duct::ErrorSubsystem::Editor);
         }
-        auto feedback = DrawFeedbackModal(context, origin, size, *operationFeedback, false, state);
+        auto feedback = DrawFeedbackModal(context, origin, size, *operationFeedback, false, state,
+                                          surfaceResult);
         if (feedback.IsErr()) {
             return Result<ProjectManagerSurfaceResult>::Err(std::move(feedback).TakeError());
         }

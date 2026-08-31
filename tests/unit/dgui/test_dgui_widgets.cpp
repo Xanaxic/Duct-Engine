@@ -72,13 +72,13 @@ class ImGuiContextGuard {
 [[nodiscard]] auto ApplyThemeStore(duct::ui_theme::UiThemeRuntimeStore& store)
     -> duct::Result<void> {
     StubFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
     if (source.IsErr()) {
         return duct::Result<void>::Err(std::move(source).TakeError().Code(),
                                        "ApplyThemeStore: source failed",
                                        duct::ErrorSubsystem::Editor);
     }
-    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     if (tokens.IsErr()) {
         return duct::Result<void>::Err(std::move(tokens).TakeError().Code(),
                                        "ApplyThemeStore: token resolve failed",
@@ -334,27 +334,6 @@ TEST(DguiWidgets, InvalidButtonVariantReturnsErrBeforeDrawing) {
     EXPECT_NE(result.GetError().Message().find("variant"), std::string_view::npos);
 }
 
-TEST(DguiWidgets, InvalidStatusBadgeKindReturnsErr) {
-    ImGuiContextGuard guard;
-    WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-    auto frame = std::move(frameResult).Unwrap();
-
-    auto result = duct::dgui::StatusBadge(frame.Context(),
-                                          duct::dgui::DguiStatusBadgeDesc{
-                                              .label = "Unknown",
-                                              .kind = static_cast<duct::dgui::DguiStatusKind>(255),
-                                          });
-    auto aborted = frame.Abort();
-
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetError().Message().find("status"), std::string_view::npos);
-}
-
 TEST(DguiWidgets, IconButtonRequiresActiveDguiContext) {
     auto result =
         duct::dgui::IconButton(duct::dgui::DguiFrame{}.Context(),
@@ -435,105 +414,36 @@ TEST(DguiWidgets, DisabledButtonCannotClick) {
     EXPECT_EQ(result.Unwrap().interactionState, duct::dgui::DguiButtonInteractionState::Disabled);
 }
 
-TEST(DguiWidgets, FoundationShellsValidateInputs) {
-    ImGuiContextGuard guard;
-    WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-    auto frame = std::move(frameResult).Unwrap();
-
-    EXPECT_TRUE(duct::dgui::DenseRow(frame.Context(), duct::dgui::DguiDenseRowDesc{}).IsErr());
-    EXPECT_TRUE(duct::dgui::Card(
-                    frame.Context(),
-                    duct::dgui::DguiCardDesc{.id = duct::dgui::DguiId{.value = "test.invalid_card"},
-                                             .label = "Card",
-                                             .width = -1.0F})
-                    .IsErr());
-    EXPECT_TRUE(
-        duct::dgui::SidebarItem(frame.Context(), duct::dgui::DguiSidebarItemDesc{}).IsErr());
-    std::array<char, 4> query{};
-    EXPECT_TRUE(duct::dgui::SearchBox(frame.Context(),
-                                      duct::dgui::DguiSearchBoxDesc{
-                                          .id = duct::dgui::DguiId{.value = "test.invalid_search"},
-                                          .label = "Search",
-                                          .buffer = query.data(),
-                                          .bufferSize = 0,
-                                      })
-                    .IsErr());
-    auto aborted = frame.Abort();
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+TEST(DguiWidgets, ButtonInteractionStateDisablesBeforeForcedOrHover) {
+    const duct::dgui::DguiInteractionResult hit{.hovered = true, .active = true};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(
+                  hit, true, true, duct::dgui::DguiButtonInteractionState::Pressed),
+              duct::dgui::DguiButtonInteractionState::Disabled);
 }
 
-TEST(DguiWidgets, ValidFoundationShellsDrawInImGuiFrame) {
-    ImGuiContextGuard guard;
-    WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    BeginWindow();
-    auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-    auto frame = std::move(frameResult).Unwrap();
-    std::array<char, 16> query{};
-
-    auto row =
-        duct::dgui::DenseRow(frame.Context(), duct::dgui::DguiDenseRowDesc{
-                                                  .id = duct::dgui::DguiId{.value = "test.row"},
-                                                  .label = "Scene",
-                                                  .detail = "default.ductscene",
-                                                  .status = "Ready",
-                                              });
-    auto card =
-        duct::dgui::Card(frame.Context(), duct::dgui::DguiCardDesc{
-                                              .id = duct::dgui::DguiId{.value = "test.card"},
-                                              .label = "Project",
-                                              .detail = "Duct Engine",
-                                          });
-    auto sidebar = duct::dgui::SidebarItem(frame.Context(),
-                                           duct::dgui::DguiSidebarItemDesc{
-                                               .id = duct::dgui::DguiId{.value = "test.sidebar"},
-                                               .label = "Assets",
-                                               .selected = true,
-                                           });
-    auto search =
-        duct::dgui::SearchBox(frame.Context(), duct::dgui::DguiSearchBoxDesc{
-                                                   .id = duct::dgui::DguiId{.value = "test.search"},
-                                                   .label = "Search",
-                                                   .buffer = query.data(),
-                                                   .bufferSize = query.size(),
-                                               });
-
-    auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    EndWindow();
-    EXPECT_TRUE(row.IsOk()) << row.GetError().Message();
-    EXPECT_TRUE(card.IsOk()) << card.GetError().Message();
-    EXPECT_TRUE(sidebar.IsOk()) << sidebar.GetError().Message();
-    EXPECT_TRUE(search.IsOk()) << search.GetError().Message();
+TEST(DguiWidgets, ButtonInteractionStateForcedStateOverridesHover) {
+    const duct::dgui::DguiInteractionResult hit{.hovered = true};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(
+                  hit, false, false, duct::dgui::DguiButtonInteractionState::Selected),
+              duct::dgui::DguiButtonInteractionState::Selected);
 }
 
-TEST(DguiWidgets, DenseRowClipsLongLabelAndDetailInNarrowWidth) {
-    ImGuiContextGuard guard;
-    WidgetFixture fixture;
-    duct::dgui::DguiRuntime runtime;
-    BeginWindow();
-    auto frameResult = BeginFrame(runtime, fixture);
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-    auto frame = std::move(frameResult).Unwrap();
+TEST(DguiWidgets, ButtonInteractionStatePressedBeatsHoveredAndSelected) {
+    const duct::dgui::DguiInteractionResult hit{.hovered = true, .active = true};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(hit, false, true),
+              duct::dgui::DguiButtonInteractionState::Pressed);
+}
 
-    auto row = duct::dgui::DenseRow(
-        frame.Context(),
-        duct::dgui::DguiDenseRowDesc{
-            .id = duct::dgui::DguiId{.value = "test.long_row"},
-            .label = "A very long label that must not turn clipped text into invalid geometry",
-            .detail = "Additional detail that may have no remaining space",
-            .status = "Ready",
-            .width = 120.0F,
-        });
+TEST(DguiWidgets, ButtonInteractionStateHoveredBeatsSelected) {
+    const duct::dgui::DguiInteractionResult hit{.hovered = true};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(hit, false, true),
+              duct::dgui::DguiButtonInteractionState::Hovered);
+}
 
-    auto ended = frame.End();
-    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    EndWindow();
-    EXPECT_TRUE(row.IsOk()) << row.GetError().Message();
+TEST(DguiWidgets, ButtonInteractionStateSelectedBeatsIdle) {
+    const duct::dgui::DguiInteractionResult hit{};
+    EXPECT_EQ(duct::dgui::ResolveDguiButtonInteractionState(hit, false, true),
+              duct::dgui::DguiButtonInteractionState::Selected);
 }
 
 TEST(DguiVirtualList, RejectsInvalidBeginDesc) {

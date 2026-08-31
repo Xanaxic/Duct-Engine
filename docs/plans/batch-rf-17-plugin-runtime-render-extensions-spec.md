@@ -1,6 +1,14 @@
 # Batch RF-17 — Plugin Runtime and Render Extensions Spec
 
-> Status: active executable spec
+> Status: **direction anchor — 实现已推迟（2026-08-17）**。方向保留有效，但在存在**第二个真实
+> extension 消费者**之前不得开工实现。当前扩展点实例只有一个 pipeline（Forward）、一个 overlay
+> （analytic grid）、一个 importer（glTF）、一个项目模板（empty-project）；此时写下 §6 的十一项
+> 契约与十一态生命周期，只会得到一套单用户状态机。裁决与理由见
+> [`extension-boundary-convergence-plan.md`](extension-boundary-convergence-plan.md) §5.2。
+> 先按该计划 §6 只收口 scene component persistence（XB-1，见
+> XB-1 Scene Component Persistence（`2ff45cfb`；已完成并归档），
+> 不新建 `engine/plugin/**`，也不提前给 pane / transport 建单注册者表。动态加载按
+> OVR-010 永久排除在 runtime 渲染路径之外，不是本 spec 的后续阶段。
 > Depends on: RF-16
 > Scope: engine plugin runtime and rendering extension registration through manifest/version/lifecycle
 > Language: Chinese

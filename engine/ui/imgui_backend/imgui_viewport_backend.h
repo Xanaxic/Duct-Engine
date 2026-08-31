@@ -22,6 +22,9 @@ namespace duct::imgui_backend {
 
 class ImGuiPlatformInput;
 class ImGuiViewportOwner;
+namespace detail {
+struct ImGuiViewportPointerStateAccess;
+} // namespace detail
 
 // Owns the Dear ImGui PlatformIO/RendererIO multi-viewport adapter. Native
 // windows and presentation targets remain Duct-owned; no SDL/API-private type
@@ -43,6 +46,17 @@ class ImGuiViewportBackend {
     void Shutdown() noexcept;
 
     [[nodiscard]] bool IsRequired() const noexcept;
+    [[nodiscard]] auto QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
+        -> Result<ImGuiPlatformViewportInfo>;
+    [[nodiscard]] auto ConfigureToolWindow(ImGuiPlatformViewportId viewport,
+                                           const platform::WindowSizeConstraints& sizeConstraints)
+        -> Result<platform::WindowChromeCapabilities>;
+    [[nodiscard]] auto SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                     platform::WindowHitTestProvider provider)
+        -> Result<void>;
+    [[nodiscard]] auto MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+        -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     // Refreshes physical desktop position/hover after queued events, then applies the cursor to the
     // actual hovered Duct viewport. Required mode must call this immediately before
@@ -73,6 +87,7 @@ class ImGuiViewportBackend {
 
   private:
     friend struct detail::ImGuiBackendFaultInjectionAccess;
+    friend struct detail::ImGuiViewportPointerStateAccess;
 
     [[nodiscard]] auto ArmFailureInjection(SupplementalPresentationFaultStage stage)
         -> Result<void>;

@@ -1,33 +1,56 @@
 add_library(duct_editor_widgets STATIC
     editor_widgets.h
     editor_widgets.cpp
-    duct_badge.h
-    duct_badge.cpp
+    duct_action.h
     duct_button.h
     duct_button.cpp
+    duct_card.h
+    duct_card.cpp
+    duct_checkbox.h
+    duct_checkbox.cpp
+    duct_dialog_button_row.h
+    duct_dialog_button_row.cpp
+    duct_structured_modal.h
+    duct_structured_modal.cpp
+    duct_select.h
+    duct_select.cpp
+    duct_search_field.h
+    duct_search_field.cpp
+    duct_scrollbar.h
+    duct_scrollbar.cpp
+    duct_row.h
+    duct_row.cpp
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
-    duct_status_pill.h
-    duct_status_pill.cpp
-    duct_shell_chrome.h
-    duct_shell_chrome.cpp
     duct_window_chrome.h
     duct_window_chrome.cpp
-    duct_tab_bar.h
-    duct_tab_bar.cpp
+    duct_tool_window_chrome.h
+    duct_tool_window_chrome.cpp
+    duct_workspace_tab_strip.h
+    duct_workspace_tab_strip.cpp
+    duct_compact_divider.h
+    duct_compact_divider.cpp
+    duct_pane_tab_style.h
+    duct_pane_tab_style.cpp
+    duct_pane_tab_strip.h
+    duct_pane_tab_strip.cpp
+    duct_dock_empty_state.h
+    duct_dock_empty_state.cpp
+    duct_raised_surface.h
+    duct_raised_surface.cpp
+    duct_inspector_section_header.h
+    duct_inspector_section_header.cpp
+    duct_tool_rail.h
+    duct_tool_rail.cpp
+    duct_tab.h
+    duct_tab.cpp
     duct_toolbar.h
     duct_toolbar.cpp
     duct_panel_shell.h
     duct_panel_shell.cpp
     duct_feedback.h
     duct_feedback.cpp
-    duct_project_card.h
-    duct_project_card.cpp
-    duct_project_widgets.h
-    duct_project_widgets.cpp
-    duct_viewport_chrome.h
-    duct_viewport_chrome.cpp
     editor_viewport_rect.h
     editor_gizmo.h
     editor_gizmo.cpp
@@ -54,33 +77,56 @@ duct_target_precompiled_headers(duct_editor_widgets)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_widgets.h
     editor_widgets.cpp
-    duct_badge.h
-    duct_badge.cpp
+    duct_action.h
     duct_button.h
     duct_button.cpp
+    duct_card.h
+    duct_card.cpp
+    duct_checkbox.h
+    duct_checkbox.cpp
+    duct_dialog_button_row.h
+    duct_dialog_button_row.cpp
+    duct_structured_modal.h
+    duct_structured_modal.cpp
+    duct_select.h
+    duct_select.cpp
+    duct_search_field.h
+    duct_search_field.cpp
+    duct_scrollbar.h
+    duct_scrollbar.cpp
+    duct_row.h
+    duct_row.cpp
     duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
-    duct_status_pill.h
-    duct_status_pill.cpp
-    duct_shell_chrome.h
-    duct_shell_chrome.cpp
     duct_window_chrome.h
     duct_window_chrome.cpp
-    duct_tab_bar.h
-    duct_tab_bar.cpp
+    duct_tool_window_chrome.h
+    duct_tool_window_chrome.cpp
+    duct_workspace_tab_strip.h
+    duct_workspace_tab_strip.cpp
+    duct_compact_divider.h
+    duct_compact_divider.cpp
+    duct_pane_tab_style.h
+    duct_pane_tab_style.cpp
+    duct_pane_tab_strip.h
+    duct_pane_tab_strip.cpp
+    duct_dock_empty_state.h
+    duct_dock_empty_state.cpp
+    duct_raised_surface.h
+    duct_raised_surface.cpp
+    duct_inspector_section_header.h
+    duct_inspector_section_header.cpp
+    duct_tool_rail.h
+    duct_tool_rail.cpp
+    duct_tab.h
+    duct_tab.cpp
     duct_toolbar.h
     duct_toolbar.cpp
     duct_panel_shell.h
     duct_panel_shell.cpp
     duct_feedback.h
     duct_feedback.cpp
-    duct_project_card.h
-    duct_project_card.cpp
-    duct_project_widgets.h
-    duct_project_widgets.cpp
-    duct_viewport_chrome.h
-    duct_viewport_chrome.cpp
     editor_viewport_rect.h
     editor_gizmo.h
     editor_gizmo.cpp

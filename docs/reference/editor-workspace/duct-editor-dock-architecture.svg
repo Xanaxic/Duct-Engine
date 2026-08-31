@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1540" viewBox="0 0 1600 1540">
+  <defs>
+    <style>
+      .canvas { fill: #101316; }
+      .panel { fill: #171b20; stroke: #343b44; stroke-width: 2; }
+      .box { fill: #22272e; stroke: #4b5563; stroke-width: 1.5; }
+      .blue { fill: #172331; stroke: #58a6ff; stroke-width: 1.8; }
+      .orange { fill: #2b2119; stroke: #f7931a; stroke-width: 1.8; }
+      .green { fill: #17271f; stroke: #3fb950; stroke-width: 1.8; }
+      .purple { fill: #211c2f; stroke: #bc8cff; stroke-width: 1.8; }
+      .heading { fill: #f0f3f6; font: 700 30px "Microsoft YaHei", sans-serif; }
+      .panel-title { fill: #f0f3f6; font: 700 22px "Microsoft YaHei", sans-serif; }
+      .title { fill: #f0f3f6; font: 700 16px "Microsoft YaHei", sans-serif; }
+      .body { fill: #c7ced6; font: 14px "Microsoft YaHei", sans-serif; }
+      .small { fill: #9da7b3; font: 13px "Microsoft YaHei", sans-serif; }
+      .mono { fill: #d7dde5; font: 13px Consolas, "Microsoft YaHei", monospace; }
+      .accent { fill: #f7931a; font: 700 14px "Microsoft YaHei", sans-serif; }
+      .line { fill: none; stroke: #7d8590; stroke-width: 2; marker-end: url(#arrow); }
+      .line-orange { fill: none; stroke: #f7931a; stroke-width: 2; marker-end: url(#arrow-orange); }
+      .dash { fill: none; stroke: #59636f; stroke-width: 1.5; stroke-dasharray: 7 5; }
+    </style>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#7d8590"/>
+    </marker>
+    <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#f7931a"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="0" y="0" width="1600" height="1540"/>
+  <text x="40" y="52" class="heading">Duct Editor Dock — Fixed Runtime Contract</text>
+  <text x="40" y="82" class="small">Tool Station 永久最左 · Viewport 内六 Target · Preview = Commit · Primary / Floating 共用一份 Pane topology</text>
+
+  <rect class="panel" x="40" y="110" rx="12" width="740" height="430"/>
+  <text x="70" y="150" class="panel-title">01  固定拓扑与容器身份</text>
+  <text x="70" y="180" class="small">唯一合法横向顺序；不存在 Tool Station 右置或 Pane 在其左侧</text>
+
+  <rect class="orange" x="70" y="220" rx="8" width="128" height="132"/>
+  <text x="88" y="270" class="title">Tool Station</text>
+  <text x="92" y="300" class="small">固定最左</text>
+  <rect class="blue" x="218" y="220" rx="8" width="142" height="132"/>
+  <text x="244" y="270" class="title">Left Side?</text>
+  <text x="242" y="300" class="small">Outer 容器</text>
+  <rect class="purple" x="380" y="220" rx="8" width="220" height="132"/>
+  <text x="425" y="270" class="title">Main Work Area</text>
+  <text x="420" y="300" class="small">Viewport + Local</text>
+  <rect class="blue" x="620" y="220" rx="8" width="130" height="132"/>
+  <text x="638" y="270" class="title">Right Side?</text>
+  <text x="636" y="300" class="small">Outer 容器</text>
+
+  <rect class="green" x="218" y="385" rx="8" width="532" height="85"/>
+  <text x="240" y="419" class="title">Bottom Strip coverage</text>
+  <text x="240" y="447" class="small">按四状态覆盖连续横向区域；Main 始终包含全部 Local Pane</text>
+  <text x="70" y="505" class="body">Split / Merge / Normalize / Resize 不改变 Local、Side 或 Bottom 的容器身份。</text>
+
+  <rect class="panel" x="820" y="110" rx="12" width="740" height="430"/>
+  <text x="850" y="150" class="panel-title">02  Viewport 六 Target 与尺寸</text>
+  <text x="850" y="180" class="small">全部位于字面 Viewport；Outer 是结果 scope，不是屏幕外 Target</text>
+  <rect class="box" x="870" y="205" rx="12" width="640" height="290"/>
+  <text x="1146" y="237" class="title">Viewport</text>
+
+  <rect class="blue" x="952" y="310" rx="6" width="52" height="52"/>
+  <rect class="purple" x="1058" y="316" rx="6" width="40" height="40"/>
+  <rect class="purple" x="1282" y="316" rx="6" width="40" height="40"/>
+  <rect class="blue" x="1376" y="310" rx="6" width="52" height="52"/>
+  <rect class="purple" x="1170" y="374" rx="6" width="40" height="40"/>
+  <rect class="blue" x="1164" y="428" rx="6" width="52" height="52"/>
+
+  <text x="924" y="294" class="small">Outer L · 32</text>
+  <text x="1044" y="294" class="small">Local L · 24</text>
+  <text x="1268" y="294" class="small">Local R · 24</text>
+  <text x="1358" y="294" class="small">Outer R · 32</text>
+  <text x="1222" y="400" class="small">Local Bottom · 24</text>
+  <text x="1228" y="460" class="small">Outer Bottom · 32</text>
+  <text x="885" y="260" class="body">所有 hit rect：40 x 40；大小差异不移动 center</text>
+  <text x="850" y="520" class="small">disabled 保留槽位；不消失、不去重、不偏左；UI Scale 统一换算</text>
+
+  <rect class="panel" x="40" y="580" rx="12" width="740" height="600"/>
+  <text x="70" y="620" class="panel-title">03  Bottom Strip 四状态与联动</text>
+  <text x="70" y="650" class="small">四状态 Target visible 32 x 32 · hit 40 x 40 · 与 Outer Target 同尺寸</text>
+
+  <rect class="green" x="70" y="690" rx="8" width="150" height="92"/>
+  <rect class="green" x="240" y="690" rx="8" width="150" height="92"/>
+  <rect class="green" x="410" y="690" rx="8" width="150" height="92"/>
+  <rect class="green" x="580" y="690" rx="8" width="150" height="92"/>
+  <text x="117" y="724" class="title">[V]</text>
+  <text x="274" y="724" class="title">[L + V]</text>
+  <text x="443" y="724" class="title">[V + R]</text>
+  <text x="598" y="724" class="title">[L + V + R]</text>
+  <text x="98" y="755" class="small">Main</text>
+  <text x="263" y="755" class="small">LeftAndMain</text>
+  <text x="428" y="755" class="small">MainAndRight</text>
+  <text x="636" y="755" class="small">Full</text>
+
+  <rect class="orange" x="70" y="825" rx="8" width="320" height="160"/>
+  <text x="92" y="858" class="title">Outer Left：清除左覆盖</text>
+  <text x="92" y="892" class="mono">Main        → Main</text>
+  <text x="92" y="920" class="mono">Left+Main   → Main</text>
+  <text x="92" y="948" class="mono">Main+Right  → Main+Right</text>
+  <text x="92" y="976" class="mono">Full        → Main+Right</text>
+  <rect class="orange" x="410" y="825" rx="8" width="320" height="160"/>
+  <text x="432" y="858" class="title">Outer Right：清除右覆盖</text>
+  <text x="432" y="892" class="mono">Main        → Main</text>
+  <text x="432" y="920" class="mono">Left+Main   → Left+Main</text>
+  <text x="432" y="948" class="mono">Main+Right  → Main</text>
+  <text x="432" y="976" class="mono">Full        → Left+Main</text>
+
+  <text x="70" y="1035" class="body">最后一次明确操作获胜：之后再选 coverage，可再次覆盖 Side，但 Side 身份不变。</text>
+  <text x="70" y="1065" class="small">Bottom root 缺席时也更新休眠 coverage；清空 Side 不自动恢复历史状态。</text>
+  <text x="70" y="1095" class="small">Collapse 保留 coverage / Tab / active / Split；收起条仍服从同一覆盖关系。</text>
+  <text x="70" y="1135" class="accent">Preview 必须同时显示 Side 高度与 Bottom Strip 最终覆盖范围</text>
+
+  <rect class="panel" x="820" y="580" rx="12" width="740" height="600"/>
+  <text x="850" y="620" class="panel-title">04  一个 Candidate、一份真值</text>
+
+  <rect class="orange" x="850" y="665" rx="8" width="680" height="175"/>
+  <text x="875" y="700" class="title">EditorWorkspaceSession owns Prepared Proposal</text>
+  <text x="875" y="735" class="mono">clone → extract → apply target → update coverage</text>
+  <text x="875" y="765" class="mono">→ normalize → validate → geometry → preview</text>
+  <text x="875" y="805" class="body">highlight = coverage selected state = Preview = atomic Commit</text>
+
+  <rect class="blue" x="850" y="875" rx="8" width="325" height="120"/>
+  <text x="875" y="910" class="title">不透明命中边界</text>
+  <text x="875" y="940" class="small">Pane · Tool Station · Bottom Strip</text>
+  <text x="875" y="968" class="small">状态栏 · 跨类别 Pane · 普通空白</text>
+  <rect class="purple" x="1205" y="875" rx="8" width="325" height="120"/>
+  <text x="1230" y="910" class="title">Persistence schema v4</text>
+  <text x="1230" y="940" class="small">固定拓扑 · nullable roots · coverage</text>
+  <text x="1230" y="968" class="small">exact fields · atomic save · single schema</text>
+
+  <rect class="green" x="850" y="1030" rx="8" width="680" height="105"/>
+  <text x="875" y="1065" class="title">完成门槛</text>
+  <text x="875" y="1095" class="body">自动矩阵通过 + 100% / 125% / 150% 正式 Editor 人工 Gate</text>
+  <text x="875" y="1122" class="small">自动测试不能替代用户对 Target、Preview 与最终布局的人工验收。</text>
+
+  <rect class="panel" x="40" y="1210" rx="12" width="1520" height="285"/>
+  <text x="70" y="1250" class="panel-title">05  Floating Tool Window — 同一拓扑，不是第二套 Workspace</text>
+
+  <rect class="purple" x="70" y="1280" rx="8" width="420" height="145"/>
+  <text x="95" y="1315" class="title">Primary Editor Window</text>
+  <text x="95" y="1345" class="small">Tool Station + Main / Left / Right / Bottom</text>
+  <text x="95" y="1375" class="mono">EditorWorkspaceSession owns NodeArena</text>
+  <text x="95" y="1405" class="small">Pane Tab / Group Grip 改 topology</text>
+
+  <rect class="blue" x="650" y="1280" rx="8" width="420" height="145"/>
+  <text x="675" y="1315" class="title">Floating Tool Window</text>
+  <text x="675" y="1345" class="small">one Pane tree root · managed native host</text>
+  <text x="675" y="1375" class="mono">Chrome 28 · controls 36 · max/restore + close</text>
+  <text x="675" y="1405" class="small">caption 只移动 OS Window</text>
+
+  <path class="line-orange" d="M500 1330 C550 1290, 590 1290, 640 1330"/>
+  <path class="line" d="M640 1385 C590 1425, 550 1425, 500 1385"/>
+  <text x="523" y="1287" class="accent">detach</text>
+  <text x="534" y="1450" class="small">explicit redock</text>
+
+  <rect class="green" x="1130" y="1280" rx="8" width="400" height="145"/>
+  <text x="1155" y="1315" class="title">Native lifecycle</text>
+  <text x="1155" y="1345" class="small">Primary-owned · no taskbar · not topmost</text>
+  <text x="1155" y="1375" class="small">hidden → first Presented → Show → retire</text>
+  <text x="1155" y="1405" class="small">tree + placement persist; runtime ids do not</text>
+
+  <text x="70" y="1470" class="body">Primary → Floating、Floating → Primary、Floating → Floating 全部复用同一 Candidate / Normalize / Validate / Commit。</text>
+</svg>

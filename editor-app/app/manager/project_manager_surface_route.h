@@ -37,6 +37,7 @@ namespace duct::editor {
 
 class EditorChromeController;
 class EditorProductUiHost;
+class EditorSettingsSession;
 class ProjectManagerLaunchRequestSink;
 
 enum class ProjectManagerVisualTargetGeometryKind : std::uint8_t {
@@ -122,7 +123,11 @@ class ProjectManagerSurfaceRoute final {
     [[nodiscard]] auto BeginActionFrame() -> Result<void>;
     [[nodiscard]] auto AbortActionFrame() -> Result<void>;
     [[nodiscard]] auto FinalizeActionFrame() -> Result<void>;
-    [[nodiscard]] auto CommitFinalizedFrameActions(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto CommitFinalizedFrameActions(app::EngineContext& engine,
+                                                   EditorSettingsSession& settings) -> Result<void>;
+    void SetUiScaleProjection(ui_runtime::UiUserScale scale) noexcept {
+        state_.settingsDisplayScale = scale;
+    }
     [[nodiscard]] auto RequestedVisualTarget() const noexcept
         -> std::optional<ProjectManagerVisualTarget>;
     [[nodiscard]] auto CurrentVisualTargetSnapshot() const noexcept

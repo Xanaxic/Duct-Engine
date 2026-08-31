@@ -18,6 +18,8 @@
 #include "engine/application/supplemental_presentation_path.h"
 #include "engine/platform/event.h"
 
+#include <string>
+
 namespace duct::app {
 
 /// Output of the per-event routing decision.
@@ -48,6 +50,9 @@ struct EventRouteDecision {
     /// True when HandleEvent returned Err (treated as PassThrough).
     /// The game loop can use this to emit a warning log.
     bool handleEventErrored = false;
+
+    /// Full diagnostic retained when HandleEvent fails open.
+    std::string handleEventError{};
 
     /// The primary window lost focus and global Input must release held controls this frame.
     bool releasePrimaryInputForFocusLoss = false;

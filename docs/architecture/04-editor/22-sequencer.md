@@ -16,6 +16,8 @@ standards:
 
 # L11: Sequencer (Cinematic & Timeline)
 
+> **状态：** docs-only / `planned`。无 CMake target，无实现代码。本文是规划文档，不是现行实现说明。
+
 ## 职责
 
 提供过场动画和时序编辑系统：相机动画、物体运动、属性变化、事件触发、与蓝图交互。基于时间轴（Timeline）编辑，支持多轨道并行。

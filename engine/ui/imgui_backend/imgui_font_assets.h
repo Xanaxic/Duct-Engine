@@ -23,10 +23,12 @@ struct UiFontAssetDesc {
     std::string style;
     std::filesystem::path path;
     float sizePx = 13.0F;
+    float rasterizerDensity = 1.0F;
     UiFontGlyphCoverage glyphCoverage = UiFontGlyphCoverage::DefaultLatin;
 };
 
-[[nodiscard]] auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
+[[nodiscard]] auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float userScale,
+                                               float framebufferScale)
     -> Result<std::vector<UiFontAssetDesc>>;
 
 } // namespace duct::imgui_backend

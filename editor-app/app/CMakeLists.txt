@@ -6,6 +6,8 @@ set(DUCT_EDITOR_APP_SOURCES
     bootstrap/editor_bootstrap.cpp
     bootstrap/editor_project_paths.h
     bootstrap/editor_project_paths.cpp
+    bootstrap/editor_settings_session.h
+    bootstrap/editor_settings_session.cpp
     bootstrap/editor_startup_gates.h
     bootstrap/editor_startup_gates.cpp
     startup/editor_startup_visual_spec.h
@@ -46,10 +48,92 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_ui_frame_session.cpp
     render/editor_interactive_resize_controller.h
     render/editor_interactive_resize_controller.cpp
+    render/editor_ui_scale_policy.h
+    render/editor_ui_scale_policy.cpp
     render/editor_ui_runtime_assets.h
     render/editor_ui_runtime_assets.cpp
     render/editor_render_path.h
     render/editor_render_path.cpp
+    product/editor_domain_session.h
+    product/editor_domain_session.cpp
+    product/editor_product_frame_snapshot.h
+    product/editor_product_frame_snapshot.cpp
+    product/editor_product_style_sheet.h
+    product/editor_product_style_sheet.cpp
+    product/editor_product_surface.h
+    product/editor_product_surface.cpp
+    product/composition/editor_product_main_menu.h
+    product/composition/editor_product_main_menu.cpp
+    product/composition/editor_product_layout.h
+    product/composition/editor_product_layout.cpp
+    product/composition/editor_scene_product_units.h
+    product/composition/editor_scene_product_units.cpp
+    product/development/editor_console_visual_review.h
+    product/development/editor_console_visual_review.cpp
+    product/development/editor_scene_visual_review.h
+    product/development/editor_scene_visual_review.cpp
+    product/development/editor_asset_browser_visual_review.h
+    product/development/editor_asset_browser_visual_review.cpp
+    product/projection/editor_scene_projector.h
+    product/projection/editor_scene_projector.cpp
+    product/projection/editor_hierarchy_projector.h
+    product/projection/editor_hierarchy_projector.cpp
+    product/projection/editor_inspector_projector.h
+    product/projection/editor_inspector_projector.cpp
+    product/projection/editor_scene_controls_projector.h
+    product/projection/editor_scene_controls_projector.cpp
+    product/projection/editor_asset_browser_projector.h
+    product/projection/editor_asset_browser_projector.cpp
+    product/projection/editor_output_log_projector.h
+    product/projection/editor_output_log_projector.cpp
+    product/dispatch/editor_scene_intent_dispatcher.h
+    product/dispatch/editor_scene_intent_dispatcher.cpp
+    product/dispatch/editor_hierarchy_intent_dispatcher.h
+    product/dispatch/editor_hierarchy_intent_dispatcher.cpp
+    product/dispatch/editor_inspector_intent_route.h
+    product/dispatch/editor_inspector_intent_route.cpp
+    product/dispatch/editor_inspector_intent_dispatcher.h
+    product/dispatch/editor_inspector_intent_dispatcher.cpp
+    product/dispatch/editor_scene_controls_intent_dispatcher.h
+    product/dispatch/editor_scene_controls_intent_dispatcher.cpp
+    product/dispatch/editor_asset_browser_intent_dispatcher.h
+    product/dispatch/editor_asset_browser_intent_dispatcher.cpp
+    product/dispatch/editor_output_log_intent_dispatcher.h
+    product/dispatch/editor_output_log_intent_dispatcher.cpp
+    workspace/editor_pane_identity.h
+    workspace/editor_workspace_size.h
+    workspace/editor_workspace_size.cpp
+    workspace/editor_pane_provider.h
+    workspace/editor_pane_context.h
+    workspace/editor_pane_registry.h
+    workspace/editor_pane_registry.cpp
+    workspace/editor_workspace_state.h
+    workspace/editor_workspace_state.cpp
+    workspace/editor_workspace_accepted_state.h
+    workspace/editor_workspace_accepted_state.cpp
+    workspace/editor_workspace_layout_ops.h
+    workspace/editor_workspace_layout_ops.cpp
+    workspace/editor_scene_pane_keys.h
+    workspace/editor_scene_pane_frame_context.h
+    workspace/editor_scene_pane_frame_context.cpp
+    workspace/editor_scene_pane_providers.h
+    workspace/editor_scene_pane_providers.cpp
+    workspace/editor_scene_workspace_state.h
+    workspace/editor_scene_workspace_layout_defaults.h
+    workspace/editor_scene_workspace_layout_defaults.cpp
+    workspace/editor_scene_workspace_policy.h
+    workspace/editor_scene_workspace_policy.cpp
+    workspace/editor_workspace_geometry.h
+    workspace/editor_workspace_geometry.cpp
+    workspace/editor_workspace_candidate_solver.cpp
+    workspace/editor_workspace_intent.h
+    workspace/editor_workspace_feedback.h
+    workspace/editor_workspace_composition.h
+    workspace/editor_workspace_composition.cpp
+    workspace/editor_workspace_session.h
+    workspace/editor_workspace_session.cpp
+    workspace/editor_workspace_codec.h
+    workspace/editor_workspace_codec.cpp
     workbench/editor_workbench.h
     workbench/editor_workbench.cpp
     workbench/command/editor_command_router.h
@@ -71,8 +155,6 @@ set(DUCT_EDITOR_APP_SOURCES
     workbench/document/editor_dirty_document_state.h
     workbench/document/editor_pending_close_surface.h
     workbench/document/editor_pending_close_surface.cpp
-    workbench/settings/editor_settings_controller.h
-    workbench/settings/editor_settings_controller.cpp
     workbench/viewport/editor_viewport_camera.h
     workbench/viewport/editor_viewport_camera.cpp
     workbench/viewport/editor_viewport_controller.h
@@ -90,14 +172,14 @@ target_include_directories(duct_editor_app PUBLIC
 target_compile_features(duct_editor_app PUBLIC cxx_std_20)
 
 # duct_editor_app is the only library in the editor stack that may depend on
-# duct_application.  All other editor libs (panels, widgets, etc.) must NOT.
+# duct_application. All lower editor libraries must NOT.
 target_link_libraries(duct_editor_app
     PUBLIC  duct_application
             duct_render_runtime
             duct_render_overlays
-            duct_editor_panels
     PRIVATE duct_core
             duct_jobs
+            duct_camera
             duct_editor_framework
             duct_editor_tools
             duct_editor_project

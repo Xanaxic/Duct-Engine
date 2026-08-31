@@ -21,6 +21,13 @@
       "padding": 2,
       "virtualPath": "/engine/ui/icons/duct_editor_icons.png",
       "output": "resources/engine/ui/icons/duct_editor_icons.png"
+    },
+    {
+      "name": "duct_editor_icons_2x",
+      "width": 1024,
+      "padding": 4,
+      "virtualPath": "/engine/ui/icons/duct_editor_icons_2x.png",
+      "output": "resources/engine/ui/icons/duct_editor_icons_2x.png"
     }
   ],
   "icons": [
@@ -61,179 +68,1670 @@
       ]
     },
     {
+      "role": "DuctEditorWordmark",
+      "displayName": "Duct Editor Wordmark",
+      "class": "brand",
+      "source": "brand/brand-duct-editor-wordmark-512.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_brand_1x",
+          "scale": 1,
+          "rasterLongestEdge": 256
+        },
+        {
+          "atlas": "duct_editor_brand_2x",
+          "scale": 2,
+          "rasterLongestEdge": 512
+        }
+      ]
+    },
+    {
       "role": "ChromeMinimize",
       "displayName": "Chrome Minimize",
       "class": "icon",
       "source": "icons/20/icon-window-minimize-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ChromeMaximize",
       "displayName": "Chrome Maximize",
       "class": "icon",
       "source": "icons/20/icon-window-maximize-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ChromeUnmaximize",
       "displayName": "Chrome Unmaximize",
       "class": "icon",
       "source": "icons/20/icon-window-restore-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ChromeClose",
       "displayName": "Chrome Close",
       "class": "icon",
       "source": "icons/20/icon-window-close-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorNew",
+      "displayName": "Editor New",
+      "class": "icon",
+      "source": "icons/20/icon-new-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorOpen",
+      "displayName": "Editor Open",
+      "class": "icon",
+      "source": "icons/20/icon-open-folder-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSave",
+      "displayName": "Editor Save",
+      "class": "icon",
+      "source": "icons/20/icon-save-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorUndo",
+      "displayName": "Editor Undo",
+      "class": "icon",
+      "source": "icons/20/icon-undo-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorRedo",
+      "displayName": "Editor Redo",
+      "class": "icon",
+      "source": "icons/20/icon-redo-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorScene",
+      "displayName": "Editor Scene",
+      "class": "icon",
+      "source": "icons/20/icon-scene-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorMaterials",
+      "displayName": "Editor Materials",
+      "class": "icon",
+      "source": "icons/20/icon-materials-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAnimation",
+      "displayName": "Editor Animation",
+      "class": "icon",
+      "source": "icons/20/icon-animation-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorProfiler",
+      "displayName": "Editor Profiler",
+      "class": "icon",
+      "source": "icons/20/icon-profiler-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorRun",
+      "displayName": "Editor Run",
+      "class": "icon",
+      "source": "icons/20/icon-run-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorChevronDown",
+      "displayName": "Editor Chevron Down",
+      "class": "icon",
+      "source": "icons/20/icon-editor-chevron-down-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorChevronLeft",
+      "displayName": "Editor Chevron Left",
+      "class": "icon",
+      "source": "icons/20/icon-editor-chevron-left-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorChevronRight",
+      "displayName": "Editor Chevron Right",
+      "class": "icon",
+      "source": "icons/20/icon-editor-chevron-right-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorChevronUp",
+      "displayName": "Editor Chevron Up",
+      "class": "icon",
+      "source": "icons/20/icon-editor-chevron-up-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorMore",
+      "displayName": "Editor More",
+      "class": "icon",
+      "source": "icons/20/icon-editor-more-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSearch",
+      "displayName": "Editor Search",
+      "class": "icon",
+      "source": "icons/20/icon-editor-search-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSettings",
+      "displayName": "Editor Settings",
+      "class": "icon",
+      "source": "icons/20/icon-editor-settings-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorProject",
+      "displayName": "Editor Project",
+      "class": "icon",
+      "source": "icons/20/icon-editor-project-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorObject",
+      "displayName": "Editor Object",
+      "class": "icon",
+      "source": "icons/20/icon-editor-object-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorGeometry",
+      "displayName": "Editor Geometry",
+      "class": "icon",
+      "source": "icons/20/icon-editor-geometry-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorWorld",
+      "displayName": "Editor World",
+      "class": "icon",
+      "source": "icons/20/icon-editor-world-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorPivot",
+      "displayName": "Editor Pivot",
+      "class": "icon",
+      "source": "icons/20/icon-editor-pivot-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorGridSnap",
+      "displayName": "Editor Grid Snap",
+      "class": "icon",
+      "source": "icons/20/icon-editor-grid-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAngleSnap",
+      "displayName": "Editor Angle Snap",
+      "class": "icon",
+      "source": "icons/20/icon-editor-angle-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorVertex",
+      "displayName": "Editor Vertex",
+      "class": "icon",
+      "source": "icons/20/icon-editor-vertex-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSurfaceSnap",
+      "displayName": "Editor Surface Snap",
+      "class": "icon",
+      "source": "icons/20/icon-editor-surface-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorXRay",
+      "displayName": "Editor X-Ray",
+      "class": "icon",
+      "source": "icons/20/icon-editor-xray-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorLock",
+      "displayName": "Editor Lock",
+      "class": "icon",
+      "source": "icons/20/icon-editor-lock-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorUnlock",
+      "displayName": "Editor Unlock",
+      "class": "icon",
+      "source": "icons/20/icon-editor-unlock-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSelect",
+      "displayName": "Editor Select",
+      "class": "icon",
+      "source": "icons/20/icon-editor-select-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorMove",
+      "displayName": "Editor Move",
+      "class": "icon",
+      "source": "icons/20/icon-editor-move-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorRotate",
+      "displayName": "Editor Rotate",
+      "class": "icon",
+      "source": "icons/20/icon-editor-rotate-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorScale",
+      "displayName": "Editor Scale",
+      "class": "icon",
+      "source": "icons/20/icon-editor-scale-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorTransform",
+      "displayName": "Editor Transform",
+      "class": "icon",
+      "source": "icons/20/icon-editor-transform-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorCreateGeometry",
+      "displayName": "Editor Create Geometry",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorCreateBox",
+      "displayName": "Editor Create Box",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-box-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorCreatePlane",
+      "displayName": "Editor Create Plane",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-plane-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorCreateSphere",
+      "displayName": "Editor Create Sphere",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-sphere-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorCreateCylinder",
+      "displayName": "Editor Create Cylinder",
+      "class": "icon",
+      "source": "icons/20/icon-editor-create-cylinder-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorMesh",
+      "displayName": "Editor Mesh",
+      "class": "icon",
+      "source": "icons/20/icon-editor-mesh-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorMaterialTool",
+      "displayName": "Editor Material Tool",
+      "class": "icon",
+      "source": "icons/20/icon-materials-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorEntity",
+      "displayName": "Editor Entity",
+      "class": "icon",
+      "source": "icons/20/icon-editor-entity-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorLight",
+      "displayName": "Editor Light",
+      "class": "icon",
+      "source": "icons/20/icon-editor-light-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorVolume",
+      "displayName": "Editor Volume",
+      "class": "icon",
+      "source": "icons/20/icon-editor-volume-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSpline",
+      "displayName": "Editor Spline",
+      "class": "icon",
+      "source": "icons/20/icon-animation-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorView",
+      "displayName": "Editor View",
+      "class": "icon",
+      "source": "icons/20/icon-editor-view-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorShading",
+      "displayName": "Editor Shading",
+      "class": "icon",
+      "source": "icons/20/icon-editor-shading-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorVisibility",
+      "displayName": "Editor Visibility",
+      "class": "icon",
+      "source": "icons/20/icon-editor-visibility-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorVisibilityOff",
+      "displayName": "Editor Visibility Off",
+      "class": "icon",
+      "source": "icons/20/icon-editor-visibility-off-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorCamera",
+      "displayName": "Editor Camera",
+      "class": "icon",
+      "source": "icons/20/icon-editor-camera-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorViewportLayout",
+      "displayName": "Editor Viewport Layout",
+      "class": "icon",
+      "source": "icons/20/icon-editor-layout-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorContextDeck",
+      "displayName": "Editor Context Deck",
+      "class": "icon",
+      "source": "icons/20/icon-editor-context-deck-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorContextDeckCollapsed",
+      "displayName": "Editor Context Deck Collapsed",
+      "class": "icon",
+      "source": "icons/20/icon-editor-context-deck-collapsed-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorPanel",
+      "displayName": "Editor Panel",
+      "class": "icon",
+      "source": "icons/20/icon-editor-panel-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSceneRoot",
+      "displayName": "Editor Scene Root",
+      "class": "icon",
+      "source": "icons/20/icon-editor-scene-root-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorCollection",
+      "displayName": "Editor Collection",
+      "class": "icon",
+      "source": "icons/20/icon-editor-collection-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorLayer",
+      "displayName": "Editor Layer",
+      "class": "icon",
+      "source": "icons/20/icon-editor-layer-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSelectionSet",
+      "displayName": "Editor Selection Set",
+      "class": "icon",
+      "source": "icons/20/icon-editor-selection-set-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAssetFolder",
+      "displayName": "Editor Asset Folder",
+      "class": "icon",
+      "source": "icons/20/icon-editor-asset-folder-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorPrefab",
+      "displayName": "Editor Prefab",
+      "class": "icon",
+      "source": "icons/20/icon-editor-prefab-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorConsole",
+      "displayName": "Editor Console",
+      "class": "icon",
+      "source": "icons/20/icon-editor-console-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorOutput",
+      "displayName": "Editor Output",
+      "class": "icon",
+      "source": "icons/20/icon-editor-output-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorDockGroupDrag",
+      "displayName": "Editor Dock Group Drag",
+      "class": "icon",
+      "source": "icons/20/icon-editor-dock-group-drag-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorBottomStripSpan",
+      "displayName": "Editor Bottom Strip Span",
+      "class": "icon",
+      "source": "icons/20/icon-editor-bottom-strip-span-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAssetBrowser",
+      "displayName": "Editor Asset Browser",
+      "class": "icon",
+      "source": "icons/20/icon-editor-asset-browser-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAssetAdd",
+      "displayName": "Editor Asset Add",
+      "class": "icon",
+      "source": "icons/20/icon-editor-asset-add-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAssetImport",
+      "displayName": "Editor Asset Import",
+      "class": "icon",
+      "source": "icons/20/icon-import-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorBreadcrumbRight",
+      "displayName": "Editor Breadcrumb Right",
+      "class": "icon",
+      "source": "icons/20/icon-editor-breadcrumb-right-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorFolderUp",
+      "displayName": "Editor Folder Up",
+      "class": "icon",
+      "source": "icons/20/icon-editor-folder-up-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorHistoryBack",
+      "displayName": "Editor History Back",
+      "class": "icon",
+      "source": "icons/20/icon-editor-history-back-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorHistoryForward",
+      "displayName": "Editor History Forward",
+      "class": "icon",
+      "source": "icons/20/icon-editor-history-forward-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAssetList",
+      "displayName": "Editor Asset List",
+      "class": "icon",
+      "source": "icons/20/icon-editor-list-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAssetTile",
+      "displayName": "Editor Asset Tile",
+      "class": "icon",
+      "source": "icons/20/icon-editor-tile-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAssetFilter",
+      "displayName": "Editor Asset Filter",
+      "class": "icon",
+      "source": "icons/20/icon-editor-filter-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorPlay",
+      "displayName": "Editor Play",
+      "class": "icon",
+      "source": "icons/20/icon-editor-play-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorPause",
+      "displayName": "Editor Pause",
+      "class": "icon",
+      "source": "icons/20/icon-editor-pause-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorStop",
+      "displayName": "Editor Stop",
+      "class": "icon",
+      "source": "icons/20/icon-editor-stop-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerSettings",
       "displayName": "Project Manager Settings",
       "class": "icon",
       "source": "icons/20/icon-settings-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerNewProject",
       "displayName": "Project Manager New Project",
       "class": "icon",
       "source": "icons/20/icon-plus-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerImport",
       "displayName": "Project Manager Import",
       "class": "icon",
       "source": "icons/20/icon-import-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerScanFolder",
       "displayName": "Project Manager Scan Folder",
       "class": "icon",
       "source": "icons/20/icon-folder-search-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerSearch",
       "displayName": "Project Manager Search",
       "class": "icon",
       "source": "icons/20/icon-search-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerSortChevron",
       "displayName": "Project Manager Sort Chevron",
       "class": "icon",
       "source": "icons/20/icon-chevron-down-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerFavoriteOutline",
       "displayName": "Project Manager Favorite Outline",
       "class": "icon",
       "source": "icons/20/icon-star-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerFavoriteFilled",
       "displayName": "Project Manager Favorite Filled",
       "class": "icon",
       "source": "icons/20/icon-star-20-filled.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerPlay",
       "displayName": "Project Manager Play",
       "class": "icon",
       "source": "icons/20/icon-play-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerOpenFolder",
       "displayName": "Project Manager Open Folder",
       "class": "icon",
       "source": "icons/20/icon-folder-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerDuplicate",
       "displayName": "Project Manager Duplicate",
       "class": "icon",
       "source": "icons/20/icon-copy-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerSaveAsTemplate",
       "displayName": "Project Manager Save As Template",
       "class": "icon",
       "source": "icons/20/icon-save-as-template-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerRename",
       "displayName": "Project Manager Rename",
       "class": "icon",
       "source": "icons/20/icon-pencil-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerRemove",
       "displayName": "Project Manager Remove",
       "class": "icon",
       "source": "icons/20/icon-trash-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerMissingPath",
       "displayName": "Project Manager Missing Path",
       "class": "icon",
       "source": "icons/20/icon-error-circle-20-filled.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "ProjectManagerUpdate",
       "displayName": "Project Manager Update",
       "class": "icon",
       "source": "icons/20/icon-cloud-download-20-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "TemplateEmptyProject",
       "displayName": "Template Empty Project",
       "class": "icon",
       "source": "icons/48/icon-template-empty-project-48-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "TemplateBasic3D",
       "displayName": "Template Basic 3D",
       "class": "icon",
       "source": "icons/48/icon-template-basic-3d-48-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "TemplateMaterialLab",
       "displayName": "Template Material Lab",
       "class": "icon",
       "source": "icons/48/icon-template-material-lab-48-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "TemplateFirstPerson",
       "displayName": "Template First Person",
       "class": "icon",
       "source": "icons/48/icon-template-first-person-48-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     },
     {
       "role": "TemplatePhysicsSandbox",
       "displayName": "Template Physics Sandbox",
       "class": "icon",
       "source": "icons/48/icon-template-physics-sandbox-48-regular.svg",
-      "atlas": "duct_editor_icons"
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorCheck",
+      "displayName": "Editor Check",
+      "class": "icon",
+      "source": "icons/20/icon-editor-check-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     }
   ]
 }

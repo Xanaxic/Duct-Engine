@@ -434,6 +434,7 @@
       "configuration": "Debug",
       "filter": {
         "exclude": {
+          "name": "^duct_bench_.*_NOT_BUILT$",
           "label": "benchmark"
         }
       },
@@ -452,6 +453,7 @@
       },
       "filter": {
         "exclude": {
+          "name": "^duct_bench_.*_NOT_BUILT$",
           "label": "benchmark"
         }
       },

@@ -1,5 +1,6 @@
 #include "editor-app/app/bootstrap/editor_app.h"
 #include "editor-app/app/bootstrap/editor_bootstrap.h"
+#include "editor-app/app/render/editor_ui_scale_policy.h"
 #include "editor-app/app/startup/editor_startup_session_internal.h"
 
 #include "engine/application/startup_gates.h"
@@ -20,6 +21,39 @@
 #include <vector>
 
 namespace {
+
+TEST(EditorUiScalePolicy, WindowMinimumTracksUserScale) {
+    const auto scale100 =
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UiUserScale::Percent100);
+    const auto scale125 =
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UiUserScale::Percent125);
+    const auto scale150 =
+        duct::editor::ResolveEditorWindowSizeConstraints(duct::ui_runtime::UiUserScale::Percent150);
+
+    ASSERT_TRUE(scale100.IsOk()) << scale100.GetError().Message();
+    ASSERT_TRUE(scale125.IsOk()) << scale125.GetError().Message();
+    ASSERT_TRUE(scale150.IsOk()) << scale150.GetError().Message();
+    EXPECT_EQ(scale100.Unwrap().minimumWidth, 960U);
+    EXPECT_EQ(scale100.Unwrap().minimumHeight, 680U);
+    EXPECT_EQ(scale125.Unwrap().minimumWidth, 1200U);
+    EXPECT_EQ(scale125.Unwrap().minimumHeight, 850U);
+    EXPECT_EQ(scale150.Unwrap().minimumWidth, 1440U);
+    EXPECT_EQ(scale150.Unwrap().minimumHeight, 1020U);
+    EXPECT_EQ(scale100.Unwrap().workAreaPolicy,
+              duct::platform::WindowWorkAreaPolicy::KeepAccessible);
+
+    const auto manager125 = duct::editor::ResolveProjectManagerWindowSizeConstraints(
+        duct::ui_runtime::UiUserScale::Percent125);
+    ASSERT_TRUE(manager125.IsOk()) << manager125.GetError().Message();
+    EXPECT_EQ(manager125.Unwrap().minimumWidth, 950U);
+    EXPECT_EQ(manager125.Unwrap().minimumHeight, 780U);
+}
+
+TEST(EditorUiScalePolicy, WindowMinimumRejectsInvalidChoice) {
+    const auto invalid = duct::editor::ResolveEditorWindowSizeConstraints(
+        static_cast<duct::ui_runtime::UiUserScale>(255));
+    EXPECT_TRUE(invalid.IsErr());
+}
 
 auto CreateValidProject(duct::tests::TempDir& temp) -> std::filesystem::path {
     duct::editor_project::CreateProjectTemplateDesc desc{
@@ -399,6 +433,84 @@ TEST(EditorBootstrap, ReleaseVisualPreviewUsesTypedStartupError) {
     EXPECT_EQ(plan.managerStartupError->summary,
               "Visual preview is unavailable in release editor builds.");
     EXPECT_TRUE(plan.managerStartupError->detail.empty());
+}
+
+TEST(EditorBootstrap, ConsoleVisualReviewRequiresDirectDevelopmentWorkspace) {
+    duct::editor::EditorBootstrapDesc desc;
+    desc.consoleVisualReview = true;
+
+    auto missingProject = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(missingProject.IsErr());
+    EXPECT_EQ(missingProject.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.projectPath = "ConsoleReview.ductproj";
+    desc.pmVisualPreview = true;
+    auto mixedPreviews = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(mixedPreviews.IsErr());
+    EXPECT_EQ(mixedPreviews.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.pmVisualPreview = false;
+    desc.buildKind = duct::editor::EditorBuildKind::Release;
+    auto release = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(release.IsErr());
+    EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.buildKind = duct::editor::EditorBuildKind::Development;
+    auto development = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(development.IsOk()) << development.GetError().Message();
+    EXPECT_EQ(development.Unwrap().mode, duct::editor::EditorBootstrapMode::Workspace);
+}
+
+TEST(EditorBootstrap, SceneVisualReviewRequiresDirectDevelopmentWorkspace) {
+    duct::editor::EditorBootstrapDesc desc;
+    desc.sceneVisualReview = true;
+
+    auto missingProject = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(missingProject.IsErr());
+    EXPECT_EQ(missingProject.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.projectPath = "SceneReview.ductproj";
+    desc.pmVisualPreview = true;
+    auto mixedPreviews = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(mixedPreviews.IsErr());
+    EXPECT_EQ(mixedPreviews.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.pmVisualPreview = false;
+    desc.buildKind = duct::editor::EditorBuildKind::Release;
+    auto release = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(release.IsErr());
+    EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.buildKind = duct::editor::EditorBuildKind::Development;
+    auto development = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(development.IsOk()) << development.GetError().Message();
+    EXPECT_EQ(development.Unwrap().mode, duct::editor::EditorBootstrapMode::Workspace);
+}
+
+TEST(EditorBootstrap, AssetBrowserVisualReviewRequiresDirectDevelopmentWorkspace) {
+    duct::editor::EditorBootstrapDesc desc;
+    desc.assetBrowserVisualReview = true;
+
+    auto missingProject = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(missingProject.IsErr());
+    EXPECT_EQ(missingProject.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.projectPath = "AssetBrowserReview.ductproj";
+    desc.pmVisualPreview = true;
+    auto mixedPreviews = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(mixedPreviews.IsErr());
+    EXPECT_EQ(mixedPreviews.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.pmVisualPreview = false;
+    desc.buildKind = duct::editor::EditorBuildKind::Release;
+    auto release = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(release.IsErr());
+    EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    desc.buildKind = duct::editor::EditorBuildKind::Development;
+    auto development = duct::editor::ResolveEditorBootstrap(desc);
+    ASSERT_TRUE(development.IsOk()) << development.GetError().Message();
+    EXPECT_EQ(development.Unwrap().mode, duct::editor::EditorBootstrapMode::Workspace);
 }
 
 TEST(EditorBootstrap, CaptureSyncRequiresProtectedVisualPreview) {

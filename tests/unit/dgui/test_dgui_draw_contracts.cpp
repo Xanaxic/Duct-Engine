@@ -2,7 +2,6 @@
 
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
-#include "engine/ui/dgui/dgui_dock_layout_service.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -14,6 +13,8 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -85,11 +86,11 @@ class ImGuiContextGuard {
                                    duct::ui_runtime::UiTexturePolicy& texturePolicy)
     -> duct::Result<duct::ui_runtime::UiDrawContext> {
     FontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::PreviewGraphite);
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
     if (source.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(std::move(source).TakeError());
     }
-    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
     if (tokens.IsErr()) {
         return duct::Result<duct::ui_runtime::UiDrawContext>::Err(std::move(tokens).TakeError());
     }
@@ -149,6 +150,35 @@ void EndTestWindow() {
     ImGui::Render();
 }
 
+[[nodiscard]] auto IsValidUtf8(std::string_view text) noexcept -> bool {
+    std::size_t index = 0;
+    while (index < text.size()) {
+        const auto lead = static_cast<unsigned char>(text[index]);
+        std::size_t length = 0;
+        if (lead <= 0x7FU) {
+            length = 1;
+        } else if ((lead & 0xE0U) == 0xC0U) {
+            length = 2;
+        } else if ((lead & 0xF0U) == 0xE0U) {
+            length = 3;
+        } else if ((lead & 0xF8U) == 0xF0U) {
+            length = 4;
+        } else {
+            return false;
+        }
+        if (index + length > text.size()) {
+            return false;
+        }
+        for (std::size_t continuation = 1; continuation < length; ++continuation) {
+            if ((static_cast<unsigned char>(text[index + continuation]) & 0xC0U) != 0x80U) {
+                return false;
+            }
+        }
+        index += length;
+    }
+    return true;
+}
+
 [[nodiscard]] auto DrawViewportImageFrame(duct::dgui::DguiRuntime& runtime,
                                           const duct::ui_runtime::UiDrawContext& draw)
     -> duct::Result<duct::dgui::DguiViewportImageResult> {
@@ -200,8 +230,7 @@ TEST(DguiDrawContracts, InvalidContextReturnsErr) {
 
 TEST(DguiDrawContracts, MainViewportResizePresentationRequiresActiveFrame) {
     auto result = duct::dgui::DguiFrame{}.DrawMainViewportResizePresentation(
-        duct::dgui::DguiMainViewportResizePresentationDesc{.label = "Resizing...",
-                                                           .fontSizePx = 16.0F});
+        duct::dgui::DguiMainViewportResizePresentationDesc{.label = "Resizing..."});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);
@@ -244,7 +273,7 @@ TEST(DguiDrawContracts, MainViewportResizePresentationRejectsTransparentBackgrou
     auto frame = std::move(frameResult).Unwrap();
     auto result =
         frame.DrawMainViewportResizePresentation(duct::dgui::DguiMainViewportResizePresentationDesc{
-            .label = "Resizing...", .backgroundColor = 0x00131313U, .fontSizePx = 16.0F});
+            .label = "Resizing...", .backgroundColor = 0x00131313U});
     auto aborted = frame.Abort();
     ImGui::EndFrame();
 
@@ -276,7 +305,6 @@ TEST(DguiDrawContracts, MainViewportResizePresentationUsesForegroundDrawList) {
             .label = "Resizing...",
             .backgroundColor = IM_COL32(19, 19, 18, 255),
             .labelColor = IM_COL32(214, 214, 210, 255),
-            .fontSizePx = 16.0F,
         });
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -311,9 +339,8 @@ TEST(DguiDrawContracts, MainViewportResizePresentationRejectsOpenDguiWindowScope
     ASSERT_TRUE(scopeResult.IsOk()) << scopeResult.GetError().Message();
     auto scope = std::move(scopeResult).Unwrap();
 
-    auto result =
-        frame.DrawMainViewportResizePresentation(duct::dgui::DguiMainViewportResizePresentationDesc{
-            .label = "Resizing...", .fontSizePx = 16.0F});
+    auto result = frame.DrawMainViewportResizePresentation(
+        duct::dgui::DguiMainViewportResizePresentationDesc{.label = "Resizing..."});
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidState);
@@ -420,48 +447,6 @@ TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
     EndTestWindow();
 }
 
-TEST(DguiDockLayout, DockspaceRequiresStableIdentityAndPositiveSize) {
-    duct::dgui::DguiDockLayoutService service;
-    auto emptyId = service.BeginDockspace(
-        duct::dgui::DguiFrame{}.Context(),
-        duct::dgui::DguiDockspaceDesc{.stableId = "", .size = {.x = 100.0F, .y = 100.0F}});
-    ASSERT_TRUE(emptyId.IsErr());
-    EXPECT_EQ(emptyId.GetError().Code(), duct::ErrorCode::InvalidData);
-
-    auto invalidSize =
-        service.BeginDockspace(duct::dgui::DguiFrame{}.Context(),
-                               duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.dockspace",
-                                                             .size = {.x = 0.0F, .y = 100.0F}});
-    ASSERT_TRUE(invalidSize.IsErr());
-    EXPECT_EQ(invalidSize.GetError().Code(), duct::ErrorCode::InvalidData);
-}
-
-TEST(DguiDockLayout, DockspaceReturnsOpaqueHandleInsideActiveWindow) {
-    ImGuiContextGuard guard;
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-    duct::dgui::DguiRuntime runtime;
-    duct::ui_theme::UiThemeRuntimeStore theme;
-    duct::ui_runtime::UiIconRegistry icons;
-    duct::ui_runtime::UiTexturePolicy texturePolicy;
-    auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
-
-    BeginTestWindow();
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
-    auto frame = std::move(frameResult).Unwrap();
-    duct::dgui::DguiDockLayoutService service;
-    auto result = service.BeginDockspace(
-        frame.Context(), duct::dgui::DguiDockspaceDesc{.stableId = "duct.test.dockspace",
-                                                       .size = {.x = 128.0F, .y = 96.0F}});
-    auto aborted = frame.Abort();
-    EndTestWindow();
-
-    EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
-    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    EXPECT_TRUE(result.Unwrap().IsValid());
-}
-
 TEST(DguiDrawContracts, MeasureTextUsesRequestedFontRoleSize) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -486,6 +471,74 @@ TEST(DguiDrawContracts, MeasureTextUsesRequestedFontRoleSize) {
     ASSERT_TRUE(heading.IsOk()) << heading.GetError().Message();
     ASSERT_TRUE(small.IsOk()) << small.GetError().Message();
     EXPECT_GT(heading.Unwrap().y, small.Unwrap().y);
+}
+
+TEST(DguiDrawContracts, TextElisionIsMeasuredUtf8SafeAndSupportsEndAndMiddleModes) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    ASSERT_NE(theme.Current(), nullptr);
+    const auto& font =
+        theme.Current()->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Ui)];
+
+    constexpr std::string_view kAscii = "Documents/VeryLongSceneName.ductscene";
+    auto asciiWidth = canvas.MeasureText(font, kAscii);
+    ASSERT_TRUE(asciiWidth.IsOk()) << asciiWidth.GetError().Message();
+    const float narrowWidth = asciiWidth.Unwrap().x * 0.55F;
+    auto end = canvas.ElideText(font, kAscii, narrowWidth, duct::dgui::DguiTextElideMode::End);
+    ASSERT_TRUE(end.IsOk()) << end.GetError().Message();
+    EXPECT_TRUE(end.Unwrap().elided);
+    EXPECT_NE(end.Unwrap().text.find("\xE2\x80\xA6"), std::string::npos);
+    auto endWidth = canvas.MeasureText(font, end.Unwrap().text);
+    ASSERT_TRUE(endWidth.IsOk()) << endWidth.GetError().Message();
+    EXPECT_LE(endWidth.Unwrap().x, narrowWidth);
+
+    auto middle =
+        canvas.ElideText(font, kAscii, narrowWidth, duct::dgui::DguiTextElideMode::Middle);
+    ASSERT_TRUE(middle.IsOk()) << middle.GetError().Message();
+    EXPECT_TRUE(middle.Unwrap().elided);
+    EXPECT_NE(middle.Unwrap().text.find("\xE2\x80\xA6"), std::string::npos);
+    EXPECT_EQ(middle.Unwrap().text.back(), kAscii.back());
+
+    constexpr std::string_view kCjk =
+        "\xE7\xBC\x96\xE8\xBE\x91\xE5\x99\xA8\xE5\xB8\x83\xE5\xB1\x80\xE6\x81\xA2\xE5\xA4\x8D";
+    constexpr std::string_view kEmoji = "Dock-\xF0\x9F\x9A\x80-\xF0\x9F\x8C\x8A-Workspace";
+    for (const std::string_view sample : std::array{kCjk, kEmoji}) {
+        auto sampleWidth = canvas.MeasureText(font, sample);
+        ASSERT_TRUE(sampleWidth.IsOk()) << sampleWidth.GetError().Message();
+        const float sampleMaximumWidth = sampleWidth.Unwrap().x * 0.5F;
+        auto elided = canvas.ElideText(font, sample, sampleMaximumWidth,
+                                       duct::dgui::DguiTextElideMode::Middle);
+        ASSERT_TRUE(elided.IsOk()) << elided.GetError().Message();
+        EXPECT_TRUE(elided.Unwrap().elided);
+        EXPECT_TRUE(IsValidUtf8(elided.Unwrap().text));
+    }
+
+    auto zero = canvas.ElideText(font, kAscii, 0.0F, duct::dgui::DguiTextElideMode::End);
+    ASSERT_TRUE(zero.IsOk()) << zero.GetError().Message();
+    EXPECT_TRUE(zero.Unwrap().elided);
+    EXPECT_EQ(zero.Unwrap().text, "");
+    auto exact =
+        canvas.ElideText(font, kAscii, asciiWidth.Unwrap().x, duct::dgui::DguiTextElideMode::End);
+    ASSERT_TRUE(exact.IsOk()) << exact.GetError().Message();
+    EXPECT_FALSE(exact.Unwrap().elided);
+    EXPECT_EQ(exact.Unwrap().text, kAscii);
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
 }
 
 TEST(DguiDrawContracts, TextWrappedUsesRequestedFontRoleSize) {
@@ -601,6 +654,129 @@ TEST(DguiDrawContracts, CanvasBindsActiveFrameSerial) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, CanvasAndControlsUseTheImmutableFrameScaleProjection) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+    draw.Unwrap().scale = {
+        .framebufferScale = 1.5F,
+        .userScale = 1.0F,
+        .fontRasterScale = 1.5F,
+    };
+    ImGui::GetIO().DisplayFramebufferScale = ImVec2{2.0F, 2.0F};
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvas = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvas.IsOk()) << canvas.GetError().Message();
+    auto controlScale = duct::dgui::CurrentFramebufferScale(frame.Context());
+    ASSERT_TRUE(controlScale.IsOk()) << controlScale.GetError().Message();
+
+    EXPECT_FLOAT_EQ(canvas.Unwrap().FramebufferScale(), 1.5F);
+    EXPECT_FLOAT_EQ(controlScale.Unwrap(), 1.5F);
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, ForegroundCanvasRoutesDrawsAndRejectsInteraction) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ImDrawList* window = ImGui::GetWindowDrawList();
+    ImDrawList* foreground = ImGui::GetForegroundDrawList();
+    ASSERT_NE(window, nullptr);
+    ASSERT_NE(foreground, nullptr);
+    const int windowVerticesBefore = window->VtxBuffer.Size;
+    const int foregroundVerticesBefore = foreground->VtxBuffer.Size;
+
+    auto canvasResult =
+        duct::dgui::DguiCanvas::Create(frame, duct::dgui::DguiCanvasLayer::Foreground);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    EXPECT_EQ(canvas.Layer(), duct::dgui::DguiCanvasLayer::Foreground);
+    auto drawn =
+        canvas.AddRectFilled({.x = 1.0F, .y = 1.0F}, {.x = 10.0F, .y = 10.0F}, 0xFFFFFFFFU);
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_EQ(window->VtxBuffer.Size, windowVerticesBefore);
+    EXPECT_GT(foreground->VtxBuffer.Size, foregroundVerticesBefore);
+
+    auto hit = canvas.HitTarget(duct::dgui::DguiHitTargetDesc{
+        .id = duct::dgui::DguiId{.value = "duct.test.foreground.hit"},
+        .rect = TestRect(),
+    });
+    EXPECT_TRUE(hit.IsErr());
+    auto image = canvas.ViewportImage(duct::dgui::DguiViewportImageDesc{
+        .id = duct::dgui::DguiId{.value = "duct.test.foreground.image"},
+        .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000100000001ULL),
+        .rect = TestRect(),
+    });
+    EXPECT_TRUE(image.IsErr());
+    auto invalidLayer =
+        duct::dgui::DguiCanvas::Create(frame, static_cast<duct::dgui::DguiCanvasLayer>(255));
+    EXPECT_TRUE(invalidLayer.IsErr());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, ForegroundCanvasClipScopeUsesForegroundStack) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ImDrawList* window = ImGui::GetWindowDrawList();
+    ImDrawList* foreground = ImGui::GetForegroundDrawList();
+    ASSERT_NE(window, nullptr);
+    ASSERT_NE(foreground, nullptr);
+    const int windowClipDepth = window->_ClipRectStack.Size;
+    const int foregroundClipDepth = foreground->_ClipRectStack.Size;
+    auto canvasResult =
+        duct::dgui::DguiCanvas::Create(frame, duct::dgui::DguiCanvasLayer::Foreground);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto clipResult = canvas.BeginClipScope(duct::dgui::DguiCanvasClipScopeDesc{
+        .min = {.x = 1.0F, .y = 1.0F},
+        .max = {.x = 20.0F, .y = 20.0F},
+    });
+    ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetError().Message();
+    auto clip = std::move(clipResult).Unwrap();
+    EXPECT_EQ(window->_ClipRectStack.Size, windowClipDepth);
+    EXPECT_EQ(foreground->_ClipRectStack.Size, foregroundClipDepth + 1);
+    EXPECT_TRUE(clip.End().IsOk());
+    EXPECT_EQ(foreground->_ClipRectStack.Size, foregroundClipDepth);
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, CanvasRejectsInactiveFrame) {
     duct::dgui::DguiFrame frame;
 
@@ -610,14 +786,7 @@ TEST(DguiDrawContracts, CanvasRejectsInactiveFrame) {
     EXPECT_NE(canvas.GetError().Message().find("active DguiFrame"), std::string_view::npos);
 }
 
-TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
-    duct::dgui::DguiCanvas inactiveCanvas;
-
-    EXPECT_TRUE(inactiveCanvas
-                    .AddRectFilled(duct::dgui::DguiVec2{1.0F, 1.0F},
-                                   duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU)
-                    .IsErr());
-
+TEST(DguiDrawContracts, CanvasFilledRectangleValidatesRoundedCornerSelection) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
     duct::ui_theme::UiThemeRuntimeStore theme;
@@ -635,13 +804,151 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
     auto canvas = std::move(canvasResult).Unwrap();
 
     EXPECT_TRUE(canvas
+                    .AddRectFilled({.x = 12.0F, .y = 1.0F}, {.x = 24.0F, .y = 10.0F}, 0xFFFFFFFFU,
+                                   4.0F, duct::dgui::DguiRectRoundedCorners::Top)
+                    .IsOk());
+    EXPECT_TRUE(canvas
+                    .AddRectFilled({.x = 26.0F, .y = 1.0F}, {.x = 38.0F, .y = 10.0F}, 0xFFFFFFFFU,
+                                   4.0F, static_cast<duct::dgui::DguiRectRoundedCorners>(255))
+                    .IsErr());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+
+    EXPECT_TRUE(inactiveCanvas
+                    .AddRectFilled(duct::dgui::DguiVec2{1.0F, 1.0F},
+                                   duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU)
+                    .IsErr());
+    EXPECT_TRUE(inactiveCanvas
+                    .AddRectFilledMultiColor(duct::dgui::DguiVec2{1.0F, 1.0F},
+                                             duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU,
+                                             0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU)
+                    .IsErr());
+    EXPECT_TRUE(
+        inactiveCanvas.AddCircle(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F)
+            .IsErr());
+    EXPECT_TRUE(
+        inactiveCanvas.AddEllipseFilled({.x = 5.0F, .y = 5.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU)
+            .IsErr());
+    EXPECT_TRUE(inactiveCanvas
+                    .AddBezierCubic({.x = 1.0F, .y = 1.0F}, {.x = 2.0F, .y = 1.0F},
+                                    {.x = 3.0F, .y = 2.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU,
+                                    1.0F)
+                    .IsErr());
+    constexpr std::array<duct::dgui::DguiVec2, 4> kInactiveDiamond{
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 9.0F, .y = 5.0F},
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 9.0F},
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 5.0F},
+    };
+    EXPECT_TRUE(inactiveCanvas.AddConvexPolygonFilled(kInactiveDiamond, 0xFFFFFFFFU).IsErr());
+
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    const auto* themeTokens = theme.Current();
+    ASSERT_NE(themeTokens, nullptr);
+    const auto font = themeTokens->fonts[static_cast<std::size_t>(duct::ui_theme::UiFontRole::Ui)];
+
+    EXPECT_TRUE(canvas
                     .AddRectFilled(duct::dgui::DguiVec2{1.0F, 1.0F},
                                    duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFFFFFFFFU)
                     .IsOk());
     EXPECT_TRUE(canvas
+                    .AddRectFilledMultiColor(duct::dgui::DguiVec2{1.0F, 1.0F},
+                                             duct::dgui::DguiVec2{10.0F, 10.0F}, 0xFF0000FFU,
+                                             0xFF00FF00U, 0xFFFF0000U, 0xFFFFFFFFU)
+                    .IsOk());
+    EXPECT_TRUE(canvas
+                    .AddRectFilledMultiColor(duct::dgui::DguiVec2{10.0F, 1.0F},
+                                             duct::dgui::DguiVec2{1.0F, 10.0F}, 0xFF0000FFU,
+                                             0xFF00FF00U, 0xFFFF0000U, 0xFFFFFFFFU)
+                    .IsErr());
+    EXPECT_TRUE(
+        canvas.AddCircleFilled(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16).IsOk());
+    EXPECT_TRUE(
+        canvas.AddCircle(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 16, 1.0F).IsOk());
+    EXPECT_TRUE(
+        canvas.AddCircle(duct::dgui::DguiVec2{5.0F, 5.0F}, 4.0F, 0xFFFFFFFFU, 2, 1.0F).IsErr());
+    EXPECT_TRUE(
+        canvas
+            .AddEllipseFilled({.x = 5.0F, .y = 5.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU, 0.0F, 16)
+            .IsOk());
+    EXPECT_TRUE(canvas.AddEllipseFilled({.x = 5.0F, .y = 5.0F}, {.x = 0.0F, .y = 2.0F}, 0xFFFFFFFFU)
+                    .IsErr());
+    EXPECT_TRUE(canvas
+                    .AddBezierCubic({.x = 1.0F, .y = 1.0F}, {.x = 2.0F, .y = 1.0F},
+                                    {.x = 3.0F, .y = 2.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU,
+                                    1.0F)
+                    .IsOk());
+    EXPECT_TRUE(canvas
+                    .AddBezierCubic({.x = 1.0F, .y = 1.0F}, {.x = 2.0F, .y = 1.0F},
+                                    {.x = 3.0F, .y = 2.0F}, {.x = 4.0F, .y = 2.0F}, 0xFFFFFFFFU,
+                                    0.0F)
+                    .IsErr());
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kInactiveDiamond, 0xFFFFFFFFU).IsOk());
+    constexpr std::array<duct::dgui::DguiVec2, 2> kTooFewPoints{
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 2.0F, .y = 2.0F},
+    };
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kTooFewPoints, 0xFFFFFFFFU).IsErr());
+    constexpr std::array<duct::dgui::DguiVec2, 5> kConcavePoints{
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F}, duct::dgui::DguiVec2{.x = 9.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 5.0F}, duct::dgui::DguiVec2{.x = 9.0F, .y = 9.0F},
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 9.0F},
+    };
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kConcavePoints, 0xFFFFFFFFU).IsErr());
+    constexpr std::array<duct::dgui::DguiVec2, 4> kCollinearEdge{
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 9.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = 5.0F, .y = 9.0F},
+    };
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kCollinearEdge, 0xFFFFFFFFU).IsErr());
+    constexpr std::array<duct::dgui::DguiVec2, 3> kNonFinitePolygon{
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 1.0F},
+        duct::dgui::DguiVec2{.x = (std::numeric_limits<float>::infinity)(), .y = 5.0F},
+        duct::dgui::DguiVec2{.x = 1.0F, .y = 9.0F},
+    };
+    EXPECT_TRUE(canvas.AddConvexPolygonFilled(kNonFinitePolygon, 0xFFFFFFFFU).IsErr());
+    EXPECT_TRUE(canvas
                     .AddText(duct::ui_theme::UiFontBinding{}, duct::dgui::DguiVec2{1.0F, 1.0F},
                              0xFFFFFFFFU, "bad font")
                     .IsErr());
+    auto measuredAtBindingSize = canvas.MeasureText(font, font.sizePx, "binding draw size");
+    ASSERT_TRUE(measuredAtBindingSize.IsOk()) << measuredAtBindingSize.GetError().Message();
+    EXPECT_GT(measuredAtBindingSize.Unwrap().x, 0.0F);
+    EXPECT_TRUE(canvas
+                    .AddText(font, font.sizePx, duct::dgui::DguiVec2{1.0F, 1.0F}, 0xFFFFFFFFU,
+                             "binding draw size")
+                    .IsOk());
+    EXPECT_TRUE(canvas.MeasureText(font, font.sizePx + 1.0F, "resampled draw size").IsErr());
+    EXPECT_TRUE(canvas
+                    .AddText(font, font.sizePx + 1.0F, duct::dgui::DguiVec2{1.0F, 1.0F},
+                             0xFFFFFFFFU, "resampled draw size")
+                    .IsErr());
+    EXPECT_TRUE(canvas.MeasureText(font, 0.0F, "invalid draw size").IsErr());
+    EXPECT_TRUE(
+        canvas
+            .AddText(font, 0.0F, duct::dgui::DguiVec2{1.0F, 1.0F}, 0xFFFFFFFFU, "invalid draw size")
+            .IsErr());
     EXPECT_TRUE(canvas
                     .AddImage(duct::ui_runtime::UiTextureHandle{}, duct::dgui::DguiVec2{1.0F, 1.0F},
                               duct::dgui::DguiVec2{10.0F, 10.0F}, duct::dgui::DguiUvRect{},
@@ -650,6 +957,65 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, CanvasIconPreservesTheRequestedPackedTint) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const int vertexCount = drawList->VtxBuffer.Size;
+    constexpr duct::dgui::DguiColor kTint = 0xA14F3827U;
+
+    auto icon = canvas.AddIcon(duct::ui_theme::EditorIconRole::EditorSelect,
+                               {.x = 10.0F, .y = 20.0F}, {.x = 28.0F, .y = 38.0F}, kTint);
+    ASSERT_TRUE(icon.IsOk()) << icon.GetError().Message();
+    ASSERT_EQ(drawList->VtxBuffer.Size, vertexCount + 4);
+    for (int index = vertexCount; index < drawList->VtxBuffer.Size; ++index) {
+        EXPECT_EQ(drawList->VtxBuffer[index].col, kTint);
+    }
+
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, CanvasIconRejectsAnUnavailableRole) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    const auto icon =
+        canvas.AddIcon(static_cast<duct::ui_theme::EditorIconRole>(255), {.x = 10.0F, .y = 20.0F},
+                       {.x = 28.0F, .y = 38.0F}, 0xFFFFFFFFU);
+    ASSERT_TRUE(icon.IsErr());
+    EXPECT_EQ(icon.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    EXPECT_TRUE(frame.End().IsOk());
     EndTestWindow();
 }
 
@@ -781,6 +1147,7 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementSupportsBorderlessCustomChromeRoot)
                                    .noResize = true,
                                    .noMove = true,
                                    .noBringToFront = true,
+                                   .noNavigation = true,
                                    .noScrollbar = true,
                                    .noScrollWithMouse = true,
                                    .noWindowBorder = true,
@@ -799,14 +1166,50 @@ TEST(DguiDrawContracts, MainWorkAreaPlacementSupportsBorderlessCustomChromeRoot)
     constexpr ImGuiWindowFlags kRequiredFlags =
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
-        ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_MenuBar;
+        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav |
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+        ImGuiWindowFlags_MenuBar;
     EXPECT_EQ(nativeWindow->Flags & kRequiredFlags, kRequiredFlags);
 
     EXPECT_TRUE(window.End().IsOk());
     EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowBorderSize, 3.0F);
     EXPECT_TRUE(frame.End().IsOk());
     ImGui::Render();
+}
+
+TEST(DguiDrawContracts, NonModalPopupHonorsWindowBehaviorDescriptor) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.popup.behavior").IsOk());
+    auto popupResult = duct::dgui::DguiPopupScope::Begin(
+        frame.Context(), duct::dgui::DguiPopupDesc{.stableId = "duct.test.popup.behavior",
+                                                   .initialSize = {173.0F, 91.0F},
+                                                   .noCollapse = true,
+                                                   .noSavedState = true,
+                                                   .noTitleBar = true,
+                                                   .noMove = true});
+    ASSERT_TRUE(popupResult.IsOk()) << popupResult.GetError().Message();
+    auto popup = std::move(popupResult).Unwrap();
+    ASSERT_TRUE(popup.IsVisible());
+    ImGuiWindow* nativeWindow = ImGui::GetCurrentWindowRead();
+    ASSERT_NE(nativeWindow, nullptr);
+    constexpr ImGuiWindowFlags kRequiredFlags =
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove;
+    EXPECT_EQ(nativeWindow->Flags & kRequiredFlags, kRequiredFlags);
+    EXPECT_TRUE(popup.End().IsOk());
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
 }
 
 TEST(DguiDrawContracts, ControlScopesRejectMissingStableId) {
@@ -998,6 +1401,46 @@ TEST(DguiDrawContracts, ModalPopupRepeatOpenIsIdempotentAndPreservesDraft) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, ModalPopupHonorsWindowBehaviorDescriptor) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.modal.behavior").IsOk());
+    auto modalResult = duct::dgui::DguiPopupScope::BeginModal(
+        frame.Context(), duct::dgui::DguiPopupDesc{.stableId = "duct.test.modal.behavior",
+                                                   .title = "Behavior Modal",
+                                                   .initialSize = {.x = 240.0F, .y = 120.0F},
+                                                   .noSavedState = true,
+                                                   .noResize = true,
+                                                   .noMove = true,
+                                                   .noScrollbar = true,
+                                                   .noScrollWithMouse = true,
+                                                   .autoResize = false});
+    ASSERT_TRUE(modalResult.IsOk()) << modalResult.GetError().Message();
+    auto modal = std::move(modalResult).Unwrap();
+    ASSERT_TRUE(modal.IsVisible());
+    ImGuiWindow* nativeWindow = ImGui::GetCurrentWindowRead();
+    ASSERT_NE(nativeWindow, nullptr);
+    constexpr ImGuiWindowFlags kRequiredFlags =
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    EXPECT_EQ(nativeWindow->Flags & kRequiredFlags, kRequiredFlags);
+
+    EXPECT_TRUE(duct::dgui::CloseCurrentPopup(frame.Context()).IsOk());
+    EXPECT_TRUE(modal.End().IsOk());
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, ModalPopupRejectsDifferentModalInTheSameFrame) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -1110,6 +1553,33 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
         frame.Context(), duct::dgui::DguiDynamicTextInputDesc{
                              .id = duct::dgui::DguiId{.value = "test.dynamic_input"},
                          });
+    char validBuffer[16]{};
+    std::string validDynamicValue;
+    auto invalidInputRole = duct::dgui::TextInput(
+        frame.Context(), duct::dgui::DguiTextInputDesc{
+                             .id = duct::dgui::DguiId{.value = "test.input.invalid_role"},
+                             .buffer = validBuffer,
+                             .bufferSize = std::size(validBuffer),
+                             .font = static_cast<duct::ui_theme::UiFontRole>(255),
+                         });
+    auto invalidInputBinding = duct::dgui::TextInput(
+        frame.Context(), duct::dgui::DguiTextInputDesc{
+                             .id = duct::dgui::DguiId{.value = "test.input.invalid_binding"},
+                             .buffer = validBuffer,
+                             .bufferSize = std::size(validBuffer),
+                             .font = duct::ui_theme::UiFontBinding{},
+                         });
+    auto staleDynamicBinding = duct::dgui::TextInput(
+        frame.Context(),
+        duct::dgui::DguiDynamicTextInputDesc{
+            .id = duct::dgui::DguiId{.value = "test.dynamic_input.stale_binding"},
+            .value = &validDynamicValue,
+            .font =
+                duct::ui_theme::UiFontBinding{
+                    .handle = duct::ui_theme::UiFontHandle{.slot = 9, .generation = 9},
+                    .sizePx = 11.0F,
+                },
+        });
     auto missingId = duct::dgui::SelectOption(frame.Context(), duct::dgui::DguiSelectOptionDesc{
                                                                    .label = "Option",
                                                                });
@@ -1132,6 +1602,9 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
 
     EXPECT_TRUE(missingBuffer.IsErr());
     EXPECT_TRUE(missingDynamicValue.IsErr());
+    EXPECT_TRUE(invalidInputRole.IsErr());
+    EXPECT_TRUE(invalidInputBinding.IsErr());
+    EXPECT_TRUE(staleDynamicBinding.IsErr());
     EXPECT_TRUE(missingId.IsErr());
     EXPECT_TRUE(missingLabel.IsErr());
     EXPECT_TRUE(invalidFont.IsErr());
@@ -1140,6 +1613,59 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, TextInputUsesExplicitFontBindingSize) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+    char themeValue[16]{};
+    char explicitValue[16]{};
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    ASSERT_TRUE(
+        duct::dgui::SetCursorScreenPosition(frame.Context(), {.x = 10.0F, .y = 10.0F}).IsOk());
+    auto themeInput = duct::dgui::TextInput(
+        frame.Context(), duct::dgui::DguiTextInputDesc{
+                             .id = duct::dgui::DguiId{.value = "test.input.theme_font"},
+                             .buffer = themeValue,
+                             .bufferSize = std::size(themeValue),
+                             .width = 100.0F,
+                         });
+    ASSERT_TRUE(themeInput.IsOk()) << themeInput.GetError().Message();
+    auto themeRect = duct::dgui::LastItemRect(frame.Context());
+    ASSERT_TRUE(themeRect.IsOk()) << themeRect.GetError().Message();
+
+    ASSERT_TRUE(
+        duct::dgui::SetCursorScreenPosition(frame.Context(), {.x = 10.0F, .y = 60.0F}).IsOk());
+    auto explicitInput = duct::dgui::TextInput(
+        frame.Context(),
+        duct::dgui::DguiTextInputDesc{
+            .id = duct::dgui::DguiId{.value = "test.input.explicit_font"},
+            .buffer = explicitValue,
+            .bufferSize = std::size(explicitValue),
+            .font =
+                duct::ui_theme::UiFontBinding{
+                    .handle = duct::ui_theme::UiFontHandle{.slot = 1, .generation = 1},
+                    .sizePx = 11.0F,
+                },
+            .width = 100.0F,
+        });
+    ASSERT_TRUE(explicitInput.IsOk()) << explicitInput.GetError().Message();
+    auto explicitRect = duct::dgui::LastItemRect(frame.Context());
+    ASSERT_TRUE(explicitRect.IsOk()) << explicitRect.GetError().Message();
+
+    EXPECT_LT(explicitRect.Unwrap().max.y - explicitRect.Unwrap().min.y,
+              themeRect.Unwrap().max.y - themeRect.Unwrap().min.y);
+    EXPECT_TRUE(frame.End().IsOk());
     EndTestWindow();
 }
 
@@ -1273,6 +1799,39 @@ TEST(DguiDrawContracts, FrameEndRejectsOpenSemanticScope) {
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, TransparentInputStyleCanOverrideTextAndPlaceholderColors) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    constexpr ImU32 kText = IM_COL32(188, 188, 188, 255);
+    constexpr ImU32 kPlaceholder = IM_COL32(120, 120, 120, 255);
+    auto styleResult = duct::dgui::DguiStyleScope::Begin(
+        frame.Context(), duct::dgui::DguiStyleScopeDesc{
+                             .preset = duct::dgui::DguiStylePreset::TransparentInput,
+                             .padding = duct::dgui::DguiVec2{4.0F, 5.0F},
+                             .secondColor = kText,
+                             .thirdColor = kPlaceholder,
+                         });
+    ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetError().Message();
+    auto style = std::move(styleResult).Unwrap();
+    EXPECT_EQ(ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_Text)), kText);
+    EXPECT_EQ(ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)),
+              kPlaceholder);
+    EXPECT_TRUE(style.End().IsOk());
+    EXPECT_TRUE(frame.End().IsOk());
     EndTestWindow();
 }
 
@@ -1587,6 +2146,9 @@ TEST(DguiDrawContracts, ControlLayoutRequiresActiveContext) {
 
     EXPECT_TRUE(
         duct::dgui::SetCursorScreenPosition(context, duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
+    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(
+                    context, duct::dgui::DguiPointerCursorShape::ResizeEastWest)
+                    .IsErr());
     EXPECT_TRUE(duct::dgui::SetNextItemWidth(context, 10.0F).IsErr());
     EXPECT_TRUE(
         duct::dgui::SetNextWindowPosition(context, duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
@@ -1594,6 +2156,7 @@ TEST(DguiDrawContracts, ControlLayoutRequiresActiveContext) {
     EXPECT_TRUE(duct::dgui::Spacing(context).IsErr());
     EXPECT_TRUE(
         duct::dgui::KeyPressed(inactiveFrame.Context(), duct::dgui::DguiKey::Escape).IsErr());
+    EXPECT_TRUE(duct::dgui::QueryInputState(inactiveFrame.Context()).IsErr());
     EXPECT_TRUE(duct::dgui::Dummy(context, duct::dgui::DguiVec2{1.0F, 1.0F}).IsErr());
 }
 
@@ -1625,6 +2188,13 @@ TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
     EXPECT_TRUE(
         duct::dgui::SetCursorScreenPosition(frame.Context(), duct::dgui::DguiVec2{4.0F, 4.0F})
             .IsOk());
+    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(
+                    frame.Context(), duct::dgui::DguiPointerCursorShape::ResizeEastWest)
+                    .IsOk());
+    EXPECT_EQ(ImGui::GetMouseCursor(), ImGuiMouseCursor_ResizeEW);
+    EXPECT_TRUE(duct::dgui::SetPointerCursorShape(
+                    frame.Context(), static_cast<duct::dgui::DguiPointerCursorShape>(255))
+                    .IsErr());
     EXPECT_TRUE(duct::dgui::SetNextItemWidth(frame.Context(), 20.0F).IsOk());
     EXPECT_TRUE(duct::dgui::SetNextWindowPosition(frame.Context(), duct::dgui::DguiVec2{8.0F, 8.0F})
                     .IsOk());
@@ -1635,6 +2205,72 @@ TEST(DguiDrawContracts, CanvasLayoutAndDguiKeyQueriesValidatePublicInputs) {
     ASSERT_TRUE(key.IsOk()) << key.GetError().Message();
     EXPECT_FALSE(key.Unwrap().pressed);
     EXPECT_TRUE(duct::dgui::Dummy(frame.Context(), duct::dgui::DguiVec2{1.0F, 1.0F}).IsOk());
+
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnership) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiKey_Q, true);
+    io.AddKeyEvent(ImGuiKey_A, true);
+    io.AddKeyEvent(ImGuiKey_Insert, true);
+    io.AddKeyEvent(ImGuiKey_Enter, true);
+    io.AddKeyEvent(ImGuiKey_Tab, true);
+    io.AddKeyEvent(ImGuiKey_UpArrow, true);
+    io.AddKeyEvent(ImGuiKey_DownArrow, true);
+    io.AddKeyEvent(ImGuiMod_Shift, true);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    BeginTestWindow();
+    io.WantTextInput = true;
+
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    io.MousePos = ImVec2{143.0F, 287.0F};
+    io.MouseDelta = ImVec2{-4.0F, 9.0F};
+    io.MouseWheelH = -0.5F;
+    io.MouseWheel = 1.25F;
+    io.DisplayFramebufferScale = ImVec2{2.0F, 2.0F};
+
+    for (const auto key :
+         {duct::dgui::DguiKey::Q, duct::dgui::DguiKey::A, duct::dgui::DguiKey::Insert,
+          duct::dgui::DguiKey::Enter, duct::dgui::DguiKey::Tab, duct::dgui::DguiKey::UpArrow,
+          duct::dgui::DguiKey::DownArrow}) {
+        auto pressed = duct::dgui::KeyPressed(frame.Context(), key, false);
+        ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+        EXPECT_TRUE(pressed.Unwrap().pressed);
+    }
+    auto notPressed = duct::dgui::KeyPressed(frame.Context(), duct::dgui::DguiKey::W, false);
+    ASSERT_TRUE(notPressed.IsOk()) << notPressed.GetError().Message();
+    EXPECT_FALSE(notPressed.Unwrap().pressed);
+    EXPECT_TRUE(
+        duct::dgui::KeyPressed(frame.Context(), static_cast<duct::dgui::DguiKey>(255), false)
+            .IsErr());
+
+    auto input = duct::dgui::QueryInputState(frame.Context());
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    EXPECT_TRUE(input.Unwrap().textInputActive);
+    EXPECT_TRUE(input.Unwrap().shiftDown);
+    EXPECT_TRUE(input.Unwrap().primaryPointerDown);
+    EXPECT_TRUE(input.Unwrap().primaryPointerPressed);
+    EXPECT_FALSE(input.Unwrap().primaryPointerReleased);
+    EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.x, 143.0F);
+    EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.y, 287.0F);
+    EXPECT_FLOAT_EQ(input.Unwrap().pointerDelta.x, -4.0F);
+    EXPECT_FLOAT_EQ(input.Unwrap().pointerDelta.y, 9.0F);
+    EXPECT_FLOAT_EQ(input.Unwrap().scrollDelta.x, -0.5F);
+    EXPECT_FLOAT_EQ(input.Unwrap().scrollDelta.y, 1.25F);
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
@@ -1690,6 +2326,108 @@ TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
         EXPECT_TRUE(menuBar.End().IsOk());
     }
 
+    EXPECT_TRUE(window.End().IsOk());
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+}
+
+TEST(DguiDrawContracts, CommandMenuPopupUsesCompactPanelTypographyAndRowHeight) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGui::NewFrame();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto windowResult = duct::dgui::DguiWindowScope::Begin(
+        frame, duct::dgui::DguiWindowDesc{.stableId = "duct.test.command_menu.window",
+                                          .title = "Command Menu Window",
+                                          .noSavedState = true});
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    auto window = std::move(windowResult).Unwrap();
+
+    ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.command_menu.popup").IsOk());
+    ASSERT_TRUE(duct::dgui::SetNextWindowSize(frame.Context(), {.x = 168.0F, .y = 0.0F}).IsOk());
+    auto styleResult = duct::dgui::DguiStyleScope::Begin(
+        frame.Context(), {.preset = duct::dgui::DguiStylePreset::CommandMenuPopup});
+    ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetError().Message();
+    auto style = std::move(styleResult).Unwrap();
+    const auto chrome = duct::ui_theme::TryColor(theme, duct::ui_theme::UiColorRole::SurfaceChrome);
+    const auto chromeText =
+        duct::ui_theme::TryColor(theme, duct::ui_theme::UiColorRole::TextSecondary);
+    ASSERT_TRUE(chrome.IsOk()) << chrome.GetError().Message();
+    ASSERT_TRUE(chromeText.IsOk()) << chromeText.GetError().Message();
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().Colors[ImGuiCol_PopupBg].x, chrome.Unwrap().x);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().Colors[ImGuiCol_PopupBg].y, chrome.Unwrap().y);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().Colors[ImGuiCol_PopupBg].z, chrome.Unwrap().z);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().Colors[ImGuiCol_Text].x, chromeText.Unwrap().x);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().Colors[ImGuiCol_Text].y, chromeText.Unwrap().y);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().Colors[ImGuiCol_Text].z, chromeText.Unwrap().z);
+    auto popupResult = duct::dgui::DguiPopupScope::Begin(
+        frame.Context(), {.stableId = "duct.test.command_menu.popup", .autoResize = true});
+    ASSERT_TRUE(popupResult.IsOk()) << popupResult.GetError().Message();
+    auto popup = std::move(popupResult).Unwrap();
+    ASSERT_TRUE(popup.IsVisible());
+
+    auto item =
+        duct::dgui::MenuItem(frame.Context(), {.label = "Reset Workspace Layout",
+                                               .fontRole = duct::ui_theme::UiFontRole::PanelTitle});
+    ASSERT_TRUE(item.IsOk()) << item.GetError().Message();
+    EXPECT_FLOAT_EQ(ImGui::GetItemRectSize().y, 24.0F);
+    auto invalidFont = duct::dgui::MenuItem(
+        frame.Context(),
+        {.label = "Invalid",
+         .fontRole = static_cast<duct::ui_theme::UiFontRole>(duct::ui_theme::kUiFontRoleCount)});
+    EXPECT_TRUE(invalidFont.IsErr());
+
+    EXPECT_TRUE(popup.End().IsOk());
+    EXPECT_TRUE(style.End().IsOk());
+    EXPECT_TRUE(window.End().IsOk());
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+}
+
+TEST(DguiDrawContracts, CommandMenuPopupPaddingFollowsDguiMetrics) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGui::NewFrame();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto windowResult = duct::dgui::DguiWindowScope::Begin(
+        frame, duct::dgui::DguiWindowDesc{.stableId = "duct.test.command_menu.metrics.window",
+                                          .title = "Command Menu Metrics Window",
+                                          .noSavedState = true});
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    auto window = std::move(windowResult).Unwrap();
+
+    const auto& metrics = frame.Context().Style().metrics;
+    auto styleResult = duct::dgui::DguiStyleScope::Begin(
+        frame.Context(), {.preset = duct::dgui::DguiStylePreset::CommandMenuPopup});
+    ASSERT_TRUE(styleResult.IsOk()) << styleResult.GetError().Message();
+    auto style = std::move(styleResult).Unwrap();
+
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowPadding.x, metrics.padXs);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowPadding.y, metrics.padXs);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().FramePadding.x, metrics.padSm);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().ItemSpacing.x, metrics.padXs);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().PopupRounding, metrics.radiusXs);
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowBorderSize, metrics.border);
+
+    EXPECT_TRUE(style.End().IsOk());
     EXPECT_TRUE(window.End().IsOk());
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();

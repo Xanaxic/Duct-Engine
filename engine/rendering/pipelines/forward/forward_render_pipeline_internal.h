@@ -98,6 +98,7 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
 
     [[nodiscard]] auto EnsureTransientRuntime(rhi::FrameResourceContext frameResource)
         -> Result<void>;
+    [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
 
     ForwardSceneRuntimeContext runtime_;
     std::unique_ptr<TraditionalGeometryBackend> backend_;
@@ -105,6 +106,7 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     ForwardPipelineFrameStateMachine frameState_;
     std::optional<render_transient_runtime::TransientResourcePool> transientPool_;
     std::optional<render_transient_runtime::GpuRuntimeLedgerSink> ledgerSink_;
+    std::optional<rhi::GpuRetirementToken> queuedReleaseToken_;
     render::RenderFrameLifecycle* frameLifecycle_ = nullptr;
 };
 

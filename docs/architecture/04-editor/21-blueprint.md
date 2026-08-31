@@ -16,6 +16,8 @@ standards:
 
 # L10: Visual Scripting (Blueprint)
 
+> **状态：** docs-only / `planned`。无 CMake target，无实现代码。本文是规划文档，不是现行实现说明。
+
 ## 职责
 
 提供基于节点图的可视化脚本系统，允许设计师在不写 C++/Lua 代码的情况下创建游戏逻辑。类比 Unreal Blueprint——通过连线图定义事件、函数、变量和流程控制。

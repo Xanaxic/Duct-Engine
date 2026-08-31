@@ -10,8 +10,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace duct::editor {
+
+class EditorSettingsSession;
 
 namespace detail {
 
@@ -24,9 +27,10 @@ class ProjectManagerNativeDialogCloseGuard {
     bool closeDeferred_ = false;
 };
 
-[[nodiscard]] auto
-ShouldConsumeProjectManagerEventWhileNativeDialogPending(platform::EventType eventType) noexcept
-    -> bool;
+[[nodiscard]] auto ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept -> bool;
+[[nodiscard]] auto CanEnterProjectManagerSurfaceFrame(
+    bool windowMinimized, std::pair<std::uint32_t, std::uint32_t> logicalSize,
+    const platform::WindowSizeConstraints& constraints) noexcept -> bool;
 
 } // namespace detail
 
@@ -40,6 +44,7 @@ struct ProjectManagerRenderPathDesc {
     std::optional<ProjectManagerVisualTarget> visualPreviewTarget;
     ProjectManagerLaunchRequestSink* launchRequestSink = nullptr;
     platform::WindowChromeMode windowChromeMode = platform::WindowChromeMode::NativeDecorated;
+    EditorSettingsSession* settings = nullptr;
 };
 
 class ProjectManagerRenderPath final : public app::IRenderPath,

@@ -1,10 +1,11 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/ui_theme/ui_theme.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstddef>
 #include <span>
@@ -12,12 +13,12 @@
 namespace duct::ui_runtime {
 
 struct EditorUiRuntimeDesc {
-    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::PreviewGraphite;
+    ui_theme::UiThemeId themeId = ui_theme::UiThemeId::EditorGraphite;
     ui_theme::IUiFontResolver* fontResolver = nullptr;
     std::span<const UiIconAtlasDesc> iconAtlases{};
     UiIconManifestDesc iconManifest{};
     UiTexturePolicyDesc texturePolicy{};
-    float dpiScale = 1.0F;
+    UiScaleEnvironment scale{};
 };
 
 class EditorUiRuntime {
@@ -37,14 +38,10 @@ class EditorUiRuntime {
     [[nodiscard]] auto IconRegistry() const noexcept -> const UiIconRegistry&;
     [[nodiscard]] auto TexturePolicy() const noexcept -> const UiTexturePolicy&;
     [[nodiscard]] auto CreateDrawContext() const -> Result<UiDrawContext>;
-    // Re-resolves and re-applies a theme source (colors/spacing/rounding/border
-    // only — fonts are not re-resolved) against the font resolver and DPI scale
-    // captured at Initialize time. Additive to Initialize: does not change its
-    // behavior. Intended for live theme tuning / experiments that hold a
-    // mutable EditorThemeSourceTokens draft and want same-frame preview
-    // updates without rebaking fonts.
-    [[nodiscard]] auto ReapplyTheme(const ui_theme::UiThemeSourceTokens& src)
-        -> Result<void>;
+    // Re-resolves and re-applies a theme source against the resolver and scale
+    // environment captured at Initialize time. Font handles must resolve to the
+    // already baked generation; this does not rebuild backend raster assets.
+    [[nodiscard]] auto ReapplyTheme(const ui_theme::UiThemeSourceTokens& src) -> Result<void>;
 
   private:
     bool initialized_ = false;
@@ -52,7 +49,7 @@ class EditorUiRuntime {
     UiIconRegistry iconRegistry_{};
     UiTexturePolicy texturePolicy_{};
     ui_theme::IUiFontResolver* fontResolver_ = nullptr;
-    float dpiScale_ = 1.0F;
+    UiScaleEnvironment scale_{};
 };
 
 } // namespace duct::ui_runtime

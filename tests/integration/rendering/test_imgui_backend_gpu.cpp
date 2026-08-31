@@ -36,6 +36,7 @@
 #include <string_view>
 
 #include <filesystem>
+#include <optional>
 
 #ifndef DUCT_SHADER_DIR
 #define DUCT_SHADER_DIR "../../../../shaders"
@@ -494,19 +495,17 @@ TEST(EditorProductUiHostGpuIntegration, ExercisesFrameDpiRebuildAndShutdownLifec
     ASSERT_TRUE(host.FinalizeFrame(std::move(discardedSession).Unwrap()).IsOk());
     ASSERT_TRUE(host.DiscardFinalizedFrame().IsOk());
 
-    auto dpiScale = window.GetDisplayScale();
-    ASSERT_TRUE(dpiScale.IsOk()) << dpiScale.GetError().Message();
-    ASSERT_TRUE(host.RequestDpiRebuild(dpiScale.Unwrap()).IsOk());
+    ASSERT_TRUE(host.RequestScaleRebuild(window, 1.25F, std::nullopt).IsOk());
     auto frozenResize = host.HandleFramebufferResized(0, 0);
     ASSERT_TRUE(frozenResize.IsOk()) << frozenResize.GetError().Message();
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::RebuildPending);
     auto missingDevice = engine;
     missingDevice.rhiDevice = nullptr;
-    auto rejectedDestroy = host.RebuildAfterDrain(missingDevice, dpiScale.Unwrap());
+    auto rejectedDestroy = host.RebuildAfterDrain(missingDevice);
     ASSERT_TRUE(rejectedDestroy.IsErr());
     EXPECT_EQ(host.State(), duct::editor::EditorUiHostState::RebuildPending);
     EXPECT_TRUE(host.HasLiveGeneration());
-    ASSERT_TRUE(host.RebuildAfterDrain(engine, dpiScale.Unwrap()).IsOk());
+    ASSERT_TRUE(host.RebuildAfterDrain(engine).IsOk());
     auto staleUpdate = host.UpdateTextureForCurrentFrame(
         oldTextureHandle.Unwrap(), hostTexture.uploaded.texture, hostTexture.uploaded.sampler, 0);
     ASSERT_TRUE(staleUpdate.IsErr());

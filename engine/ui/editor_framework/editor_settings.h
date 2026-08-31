@@ -4,8 +4,10 @@
 //
 // Owner: duct_editor_framework (spec §2.4).
 // Path:  <UserConfig>/Duct/Editor/editor_settings.toml
-// Schema v1 (TOML):
-//   version = 1
+// Schema v3 (TOML):
+//   version = 3
+//   [ui]
+//   scale = "100_percent" | "125_percent" | "150_percent"
 //   [viewport_camera]
 //   move_speed = …
 //   …
@@ -26,15 +28,15 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/window_chrome.h"
 #include "engine/ui/editor_framework/editor_viewport_camera_tuning.h"
+#include "engine/ui/ui_runtime/ui_user_scale.h"
 
 #include <filesystem>
 #include <optional>
 
 namespace duct::editor_framework {
 
-/// Aggregated user-level editor settings.
-/// Currently holds camera tuning. Additional editor preferences should be added
-/// as explicit schema fields.
+/// Aggregated user-level editor settings. Process-global UI preferences, camera
+/// tuning, and window state are explicit versioned schema fields.
 struct EditorWindowSettings {
 #if defined(DUCT_PLATFORM_WINDOWS)
     duct::platform::WindowChromeMode chromeMode =
@@ -46,9 +48,10 @@ struct EditorWindowSettings {
 };
 
 struct EditorSettings {
-    static constexpr int kCurrentVersion = 2;
+    static constexpr int kCurrentVersion = 3;
 
     int version = kCurrentVersion;
+    ui_runtime::UiUserScale uiScale = ui_runtime::UiUserScale::Percent100;
     duct::editor::EditorViewportCameraTuning viewportCamera{};
     EditorWindowSettings window{};
 };

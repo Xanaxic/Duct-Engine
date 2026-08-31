@@ -44,6 +44,14 @@ def test_native_dialog_backend_internal_header_is_platform_owned(tmp_path: Path)
     )
 
 
+def test_source_discovery_ignores_pytest_managed_fixtures(tmp_path: Path) -> None:
+    module = _load_module()
+    production = _write_source(tmp_path, "editor-app/app/production.cpp")
+    _write_source(tmp_path, ".pytest-managed/fixture/editor-app/app/generated.cpp")
+
+    assert module.find_source_files(tmp_path) == [production]
+
+
 def test_native_dialog_backend_internal_header_allows_platform_and_unit_tests(
     tmp_path: Path,
 ) -> None:

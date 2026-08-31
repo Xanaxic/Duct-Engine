@@ -5,6 +5,7 @@ from pathlib import Path
 
 from archmap.cli import main
 from archmap.checks import run_checks
+from archmap.cmake_introspect import parse_target_links
 from archmap.fixture_validation import create_bad_fixture, create_good_fixture, create_warn_fixture
 from archmap.generate import render_architecture_json, render_map, render_module_registry, write_outputs
 from archmap.parser import parse_docs
@@ -79,6 +80,25 @@ def test_non_module_architecture_docs_are_not_reparsed(tmp_path: Path) -> None:
     errors = [violation for violation in run_checks(graph, cmake_root=root) if violation.severity == "error"]
 
     assert errors == []
+
+
+def test_cmake_introspection_ignores_pytest_managed_fixtures(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "CMakeLists.txt").write_text(
+        "target_link_libraries(duct_platform PRIVATE duct_core)\n",
+        encoding="utf-8",
+    )
+    pytest_fixture = root / ".pytest-managed" / "fixture"
+    pytest_fixture.mkdir(parents=True)
+    (pytest_fixture / "CMakeLists.txt").write_text(
+        "target_link_libraries(duct_platform PRIVATE duct_application)\n",
+        encoding="utf-8",
+    )
+
+    links = parse_target_links(root, {"duct_platform", "duct_core", "duct_application"})
+
+    assert links == {"duct_platform": {"duct_core"}}
 
 
 def test_generated_check_does_not_write_when_docs_are_invalid(tmp_path: Path) -> None:

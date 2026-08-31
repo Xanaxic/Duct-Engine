@@ -159,6 +159,18 @@ auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::EditorBootstr
             outArgs.pmVisualPreview = true;
             continue;
         }
+        if (arg == DUCT_NATIVE_ARG("--editor-console-visual-review")) {
+            outArgs.consoleVisualReview = true;
+            continue;
+        }
+        if (arg == DUCT_NATIVE_ARG("--editor-scene-visual-review")) {
+            outArgs.sceneVisualReview = true;
+            continue;
+        }
+        if (arg == DUCT_NATIVE_ARG("--editor-asset-browser-visual-review")) {
+            outArgs.assetBrowserVisualReview = true;
+            continue;
+        }
         if (arg == DUCT_NATIVE_ARG("--pm-visual-preview-capture-sync")) {
             outArgs.pmVisualPreview = true;
             outArgs.pmVisualPreviewCaptureSync = true;
@@ -232,7 +244,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    auto result = duct::editor::RunEditorBootstrap(launchArgs);
+    duct::Result<void> result = duct::editor::RunEditorBootstrap(launchArgs);
     if (result.IsErr()) {
         std::cerr << "Editor exited with error: " << result.GetError().Message() << '\n';
         return 1;

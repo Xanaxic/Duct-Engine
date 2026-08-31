@@ -1,61 +1,46 @@
 #pragma once
-
-#include "engine/ui/dgui/dgui_context.h"
-#include "engine/ui/dgui/dgui_id.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
-#include "engine/ui/editor_widgets/duct_widget_action.h"
-#include "engine/ui/ui_theme/ui_theme_tokens.h"
-
-#include <span>
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_id.h"
+#include <cstdint>
+#include <string_view>
 
 namespace duct::editor_widgets {
 
-enum class DuctPanelHeaderState {
-    Normal,
-    Active,
-    Dirty,
-    Error,
+enum class DuctPanelHeaderKind : std::uint8_t {
+    Inspector,
+    Workspace,
 };
 
 struct DuctPanelHeaderDesc {
     dgui::DguiId id{};
-    const char* title = nullptr;
-    const char* subtitle = nullptr;
-    DuctPanelHeaderState state = DuctPanelHeaderState::Normal;
-    bool hasLeadingIcon = false;
-    ui_theme::EditorIconRole leadingIconRole = ui_theme::EditorIconRole::DuctLogo;
-    std::span<const DuctWidgetActionDesc> actions{};
-    // Total grouped header width, including optional icon, status badge, and actions.
-    float width = 0.0F;
+    dgui::DguiRect rect{};
+    DuctPanelHeaderKind kind = DuctPanelHeaderKind::Inspector;
+    std::string_view title{};
+    ui_runtime::UiLayoutScale scale;
 };
 
-struct DuctPanelHeaderResult {
-    bool hovered = false;
-    DuctWidgetActionId clickedActionId{};
+struct DuctPanelHeaderResult {};
+
+struct DuctHeaderDropShadowDesc {
+    dgui::DguiRect headerRect{};
+    ui_runtime::UiLayoutScale scale;
 };
 
-// Draws a grouped header row and does not leave DGUI inline layout state active for the caller.
-[[nodiscard]] auto DuctPanelHeader(const dgui::DguiContext& context,
+/// Draws the shared downward-fading edge shadow used below top chrome. This is a visual recipe
+/// shared by separate Header, Tab, and Toolbar families; it does not make those controls one
+/// family.
+[[nodiscard]] auto DrawDuctHeaderDropShadow(const dgui::DguiContext& context,
+                                            dgui::DguiCanvas& canvas,
+                                            const DuctHeaderDropShadowDesc& desc) -> Result<void>;
+
+/// Draws one ordinary panel header. Catalog PanelHeader is pending, so regional pixels stay as
+/// they are: Inspector keeps title + more glyph; Workspace keeps chrome and optional title.
+/// Hierarchy tabs, Console/Asset toolbars, and Work Tray strips are not this family.
+[[nodiscard]] auto DuctPanelHeader(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                    const DuctPanelHeaderDesc& desc)
     -> Result<DuctPanelHeaderResult>;
-
-struct DuctEmptyStateDesc {
-    dgui::DguiId id{};
-    ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
-    bool hasIcon = false;
-    const char* title = nullptr;
-    const char* detail = nullptr;
-    const DuctWidgetActionDesc* primaryAction = nullptr;
-    const DuctWidgetActionDesc* secondaryAction = nullptr;
-    float width = 0.0F;
-};
-
-struct DuctEmptyStateResult {
-    DuctWidgetActionId clickedActionId{};
-};
-
-[[nodiscard]] auto DuctEmptyState(const dgui::DguiContext& context, const DuctEmptyStateDesc& desc)
-    -> Result<DuctEmptyStateResult>;
 
 } // namespace duct::editor_widgets

@@ -12,9 +12,12 @@
 // RHI frame slot supplied by the product frame driver during BuildFrameGraph.
 
 #include "engine/application/render_path.h"
+#include "engine/application/supplemental_presentation_path.h"
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace duct::app {
 struct RenderPathCreateContext;
@@ -23,6 +26,14 @@ struct RenderPathCreateContext;
 namespace duct::editor {
 
 enum class EditorWorkbenchShutdownPolicy : std::uint8_t;
+class EditorSettingsSession;
+
+struct EditorRenderPathDesc {
+    bool consoleVisualReview = false;
+    bool sceneVisualReview = false;
+    bool assetBrowserVisualReview = false;
+    EditorSettingsSession* settings = nullptr;
+};
 
 [[nodiscard]] auto
 ResolveEditorWorkbenchShutdownPolicy(duct::app::RenderPathShutdownDisposition disposition)
@@ -30,12 +41,14 @@ ResolveEditorWorkbenchShutdownPolicy(duct::app::RenderPathShutdownDisposition di
 
 class EditorRenderPath final : public duct::app::IRenderPath,
                                public duct::app::IRenderFrameLifecyclePath,
-                               public duct::app::IRenderFramePhysicalizationPath {
+                               public duct::app::IRenderFramePhysicalizationPath,
+                               public duct::app::ISupplementalPresentationPath {
   public:
     /// Factory. Validates the context, creates the inner RenderRuntimeInstance
     /// in ViewportTexture mode, and allocates the ImGuiBackend (not yet
     /// initialised). Returns Err on any failure.
-    [[nodiscard]] static auto Create(duct::app::RenderPathCreateContext context)
+    [[nodiscard]] static auto Create(duct::app::RenderPathCreateContext context,
+                                     const EditorRenderPathDesc& desc = {})
         -> duct::Result<std::unique_ptr<EditorRenderPath>>;
 
     EditorRenderPath() noexcept;
@@ -47,6 +60,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     // IRenderPath overrides
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     auto Tick(duct::app::EngineContext& engine) -> duct::Result<void> override;
+    [[nodiscard]] auto TakeRecoverableFrameFailure() -> std::optional<duct::Error> override;
     auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> duct::Result<void> override;
     void OnFramebufferResized(duct::app::EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;
@@ -75,6 +89,18 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     [[nodiscard]] auto PresentRenderFrame() -> duct::Result<void> override;
     [[nodiscard]] auto RetireRenderFrame() -> duct::Result<void> override;
     [[nodiscard]] auto CurrentRenderFrameSlot() const -> duct::Result<std::uint32_t> override;
+
+    [[nodiscard]] bool
+    OwnsSupplementalWindow(duct::platform::WindowId window) const noexcept override;
+    [[nodiscard]] auto CollectPresentationTargets(duct::app::EngineContext& engine)
+        -> duct::Result<std::vector<duct::rhi::PresentationTargetHandle>> override;
+    [[nodiscard]] auto OnSupplementalPresentationFrameResult(
+        duct::app::EngineContext& engine,
+        const duct::app::SupplementalPresentationFrameResult& result)
+        -> duct::Result<void> override;
+    [[nodiscard]] auto
+    ServiceSupplementalPresentationRetirementsAtSafePoint(duct::app::EngineContext& engine)
+        -> duct::Result<void> override;
 
     [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph& graph,
                                              duct::app::RenderFrameResourceContext frameResource,

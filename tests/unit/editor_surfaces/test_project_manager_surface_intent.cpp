@@ -72,8 +72,12 @@ TEST(ProjectManagerExternalIntent, StoresEveryNonModalIntentAlternative) {
         .target = ProjectManagerBrowseTarget::NewProjectLocation,
     });
     result.intents.emplace_back(ProjectManagerRequestResetRecentIndex{});
+    result.intents.emplace_back(ProjectManagerDismissOperationFeedback{});
+    result.intents.emplace_back(ProjectManagerSelectUiScale{
+        .scale = duct::ui_runtime::UiUserScale::Percent150,
+    });
 
-    ASSERT_EQ(result.intents.size(), 12U);
+    ASSERT_EQ(result.intents.size(), 14U);
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestImportProject>(result.intents[0]));
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestScanFolder>(result.intents[1]));
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestCancelScan>(result.intents[2]));
@@ -88,6 +92,9 @@ TEST(ProjectManagerExternalIntent, StoresEveryNonModalIntentAlternative) {
     EXPECT_EQ(std::get<ProjectManagerBrowseProjectLocation>(result.intents[10]).target,
               ProjectManagerBrowseTarget::NewProjectLocation);
     EXPECT_TRUE(std::holds_alternative<ProjectManagerRequestResetRecentIndex>(result.intents[11]));
+    EXPECT_TRUE(std::holds_alternative<ProjectManagerDismissOperationFeedback>(result.intents[12]));
+    EXPECT_EQ(std::get<ProjectManagerSelectUiScale>(result.intents[13]).scale,
+              duct::ui_runtime::UiUserScale::Percent150);
 }
 
 TEST(ProjectManagerExternalIntent, OwnsStableIdsAfterSourceStorageChanges) {

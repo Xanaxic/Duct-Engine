@@ -115,9 +115,12 @@ Retiring 后才允许 parent retirement。正常 owner 必须按 child-before-pa
 不得让 SDL 的递归 parent destruction 造成 child UAF。
 
 `WindowSizeConstraints` 以逻辑像素声明最小尺寸和工作区可达策略。平台默认 `320 x 200`；
-Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor 使用 `960 x 640`。
-Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在
-`WM_EXITSIZEMOVE` 后归一化到最近显示器工作区；跨屏拖拽过程中不钳制位置。
+100% user scale 时 Project Manager 使用 `760 x 624`（包含 64px 标题栏），Workspace editor 使用
+`960 x 680`；更高 user scale 的产品最小值由 editor-app policy 解析后通过同一 typed constraints API
+提交。Platform 不解释用户偏好，只按当前窗口 DPI 把 logical constraints 转换为 native bounds。重复提交
+完全相同的约束是幂等操作，不得重复触发 native frame recalculation 或非交互 resize transition。
+Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在 `WM_EXITSIZEMOVE`、DPI 变化及显示器/
+工作区变化后归一化到最近显示器工作区；跨屏拖拽过程中不钳制位置。
 
 `WindowHitTestProvider::maximizeButtonPaintPolicy` 只声明 maximize button 的绘制 owner，不改变
 命中语义。默认 `PlatformRendered` 保持既有窗口行为；Project Manager 使用 `ClientDrawn`，由 DGUI
@@ -161,8 +164,9 @@ non-interactive suppression，不得伪装成交互拖边。产品发起的异�
 `WindowChromeCapabilities::interactiveResizePresentationOwner` 是 resize presentation 的 exactly-once
 合同：Win32 custom chrome 由 Platform native child overlay 呈现，SDL Linux custom chrome 由 Product UI
 在正常帧中呈现；native decorated window 仍由 Platform/desktop 负责。两种 custom executor 共用
-`kInteractiveResizeBackground`、`kInteractiveResizeLabelColor`、`kInteractiveResizeLabelLogicalSize` 和
-`kInteractiveResizeLabel`，产品层不得再按平台宏复制颜色、字号或文案。
+`kInteractiveResizeBackground`、`kInteractiveResizeLabelColor` 和 `kInteractiveResizeLabel`；Product UI
+通过 theme `ResizePresentation` role 消费与 `kInteractiveResizeLabelLogicalSize` 相同的 16px 已烘焙
+binding，产品层不得再按平台宏复制颜色、字号或文案，也不得重采样其他 font role。
 
 Win32 API 失败在调用点立即捕获 `GetLastError()`，DWM/COM 失败保留原始 `HRESULT`；两者通过
 Platform-local error factory 写入 `NativeErrorCode`，不得在后续清理调用之后重新读取或只拼进
@@ -187,7 +191,8 @@ SDL3 使用 Properties API 替代旧版 flag 系统，所有窗口属性通过 `
 | 窗口属性 | `SDL_PropertiesID` | `SDL_GetWindowProperties()` 获取 |
 | 显示模式 | `SDL_DisplayMode` | 包含 pixelW/H、refreshRate、pixelDensity |
 | 显示 ID | `SDL_DisplayID` | 多显示器枚举 |
-| DPI 缩放 | `SDL_GetWindowDisplayScale()` | 逻辑像素 → 物理像素比例 |
+| Window pixel density | `SDL_GetWindowPixelDensity()` | framebuffer pixel 与 window logical coordinate 的单次查询比例 |
+| Content/display scale | `SDL_GetWindowDisplayScale()` | pixel density 与显示内容缩放的组合 |
 | 窗口标志 | `SDL_WINDOW_HIGH_PIXEL_DENSITY` 等 | Properties 中设置 |
 | 全屏切换 | `SDL_SetWindowFullscreen()` | true=桌面模式, false=窗口 |
 | Client chrome hit-test | `SDL_SetWindowHitTest()` | Linux X11/Wayland 由当前 SDL video backend 执行拖拽/resize |
@@ -289,7 +294,9 @@ backend 边界。
 mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有效 `WindowId` 进入 public
 `Event`；unknown/stale/retired native target 只做有界诊断并丢弃。process `Quit` 的 typed ID 无效，且
 只有 process `Quit` 设置 `Platform::ShouldQuit()`；`WindowClose` 只产生 targeted event，由上层 owner
-决定 primary/auxiliary close policy。
+决定 primary/auxiliary close policy。SDL 明确允许 mouse motion/button/wheel 的 `windowID` 在没有 mouse
+focus 时为零；这类 unowned pointer event 没有合法 Duct target，Platform 直接丢弃且不把正常的无焦点
+输入升级为 poll failure。其它 targeted event 的零 ID 仍返回包含 SDL event type 的显式错误。
 
 多窗口 lifecycle facts 同样经过 registry：`WindowMoved` 携 virtual-desktop logical position（负值合法），
 `WindowPointerEnter` / `WindowPointerLeave`、`WindowMinimized` / `WindowRestored` 携 typed target。它们从
@@ -907,19 +914,19 @@ EventQueue (固定大小 ring buffer):
 
 | source / consumer | 当前真实路径 | WindowId 政策 | M1 边界裁决 |
 |---|---|---|---|
-| SDL close/resize/focus/key/mouse/text | `sdl3_event_converter.cpp` 在 registry resolve 后构造 `Event` | process Quit 之外必须是 live typed target | Platform boundary 已闭合 |
+| SDL close/resize/focus/key/mouse/text | `sdl3_event_converter.cpp` 在 registry resolve 后构造 `Event` | process Quit 之外必须是 live typed target；SDL 允许的零-ID unowned pointer event 在 pump 边界丢弃 | Platform boundary 已闭合 |
 | Win32 / generic interactive resize | native/custom signal 先携 SDL window ID 回到 `Platform::PollEvents()`，再走同一 registry | begin/end 也必须 targeted | Platform boundary 已闭合 |
 | `Window::RequestClose()` | 只向 SDL queue 注入该 lease 的 native close request；converter 再生成 typed close | 不直接设置 process quit | Platform boundary 已闭合 |
 | `Platform::ShouldQuit()` | 只在 `SDL_EVENT_QUIT` 后为 true | `WindowClose` 永不修改 | Platform boundary 已闭合 |
 | `application/event_routing.cpp` | process Quit、primary close 与 supplemental owner 是三个 closed route；live unowned non-primary event fail closed | primary 以 `EngineContext::primaryWindowId` 比较；aux 必须由唯一 captured owner claim | M1-C 已闭合 |
 | `WindowResizeCoordinator` / presentation target resize | coordinator 只观察 primary；supplemental resize 只进入 owning render path/target | 每次都按 typed WindowId/target identity 配对 | M1-C/RHI v3 已闭合 |
-| Editor UI host / ImGui input | 当前产品 Disabled 保持 primary-only；Required lab 按 WindowId 将 aux 事件只交 viewport owner | aux input 不进入 global `Input`，primary 未消费 input 才进入 | M1-D/M1-E engine seam 已闭合；Editor 产品仍未 opt-in |
+| Editor UI host / ImGui input | Project Manager Disabled 保持 primary-only；正式 Editor 与 Required lab 按 WindowId 将 aux 事件只交 viewport owner | aux input 不进入 global `Input`，primary 未消费 input 才进入 | M1-D/M1-E engine seam 与 Editor 产品 opt-in 已闭合 |
 | `labs/*` | lab 是 deletable leaf；`multi_window_lab` 复用真实 Application/Platform route，少数 native proof 有自有隔离 loop | 不建立第二套产品 event bus | 只提供证据，不是产品 source |
 
 Platform contract test 可以直接创建 2/4 个 hidden ordinary windows；Application 的
-primary/supplemental owner map 现已落地。当前 Editor 仍显式选择 single-window/Disabled，不得把 engine
-seam 存在写成产品 opt-in；任何 future product 也不得通过 Platform broadcast 或让 global `Input` 接收
-所有 target 来绕过唯一 owner。
+primary/supplemental owner map 现已落地。正式 Editor 显式选择 Required 并作为唯一 supplemental owner；
+Project Manager 保持 single-window/Disabled。任何 future product 也不得通过 Platform broadcast 或让
+global `Input` 接收所有 target 来绕过唯一 owner。
 
 ```text
 当前 Application 顺序:
@@ -1130,10 +1137,12 @@ Result<void> ConvertEvent(const SDL_Event& sdlEvent,
 // SDL_EVENT_TEXT_INPUT  → 1..N TextInput events (split on code-point boundary)
 // SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED → 1 event if scale != 0.0f, else Err
 // targeted event 缺 resolved WindowId 或 native ID 与 context 不一致 → Err；converter 不自行查 registry。
+// SDL 明确允许的零-ID mouse motion/button/wheel 在 PollEvents 进入 converter 前作为 unowned input 丢弃。
 
 // ── Platform::PollEvents()（platform.h）────────────────────────────
 Result<void> PollEvents();
-// 转换器 Err 和 event queue overflow 均作为显式 Err 返回，不再 warn-and-drop。
+// 转换器 Err 和 event queue overflow 均作为显式 Err 返回；Platform 不重复记录同一错误，
+// post-ready Application owner 统一记录一次并决定继续运行。
 // 只有 process Quit 设置 Platform::ShouldQuit()；WindowClose 只产生 targeted event。
 // unknown/stale/retired SDL window target 做有界 diagnostic 后丢弃，不广播、不退出。
 

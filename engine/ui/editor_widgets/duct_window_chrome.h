@@ -1,7 +1,8 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
-#include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_id.h"
 
 #include <cstdint>
@@ -30,6 +31,33 @@ struct DuctWindowChromeButtonStripResult {
     DuctWindowChromeRect closeButtonRect{};
 };
 
+enum class DuctWindowChromeButtonKind : std::uint8_t {
+    ProjectManager,
+    MainWindow,
+    ToolWindow,
+};
+
+enum class DuctWindowChromeButtonRole : std::uint8_t {
+    Minimize,
+    MaximizeOrRestore,
+    Close,
+};
+
+struct DuctWindowChromeButtonDesc {
+    dgui::DguiId id{};
+    dgui::DguiRect rect{};
+    DuctWindowChromeButtonKind kind = DuctWindowChromeButtonKind::ProjectManager;
+    DuctWindowChromeButtonRole role = DuctWindowChromeButtonRole::Minimize;
+    bool maximized = false;
+    bool interactionEnabled = true;
+    ui_runtime::UiLayoutScale scale;
+};
+
+struct DuctWindowChromeButtonResult {
+    dgui::DguiInteractionResult interaction{};
+    bool pressed = false;
+};
+
 enum class DuctWindowChromeAction : std::uint8_t {
     None,
     Minimize,
@@ -39,6 +67,7 @@ enum class DuctWindowChromeAction : std::uint8_t {
 
 struct DuctWindowChromeDesc {
     dgui::DguiId id{};
+    dgui::DguiRect rect{};
     DuctWindowChromeButtonStripDesc strip{};
 };
 
@@ -50,7 +79,13 @@ struct DuctWindowChromeResult {
 [[nodiscard]] auto DuctWindowChromeButtonStrip(const DuctWindowChromeButtonStripDesc& desc)
     -> Result<DuctWindowChromeButtonStripResult>;
 
-[[nodiscard]] auto DuctWindowChrome(dgui::DguiFrame& frame, const DuctWindowChromeDesc& desc)
+[[nodiscard]] auto DuctWindowChromeButton(const dgui::DguiContext& context,
+                                          dgui::DguiCanvas& canvas,
+                                          const DuctWindowChromeButtonDesc& desc)
+    -> Result<DuctWindowChromeButtonResult>;
+
+[[nodiscard]] auto DuctWindowChrome(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                                    const DuctWindowChromeDesc& desc)
     -> Result<DuctWindowChromeResult>;
 
 } // namespace duct::editor_widgets

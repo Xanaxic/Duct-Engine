@@ -9,10 +9,6 @@ namespace duct::app {
 struct EngineContext;
 } // namespace duct::app
 
-namespace duct::config {
-struct Project;
-} // namespace duct::config
-
 namespace duct::editor {
 
 struct EditorDefaultSceneLoadPath {
@@ -33,9 +29,9 @@ struct EditorDefaultSceneLoadPath {
 /// environment (so the caller can fall back to in-memory defaults).
 [[nodiscard]] auto ResolveEditorSettingsPath() -> Result<std::filesystem::path>;
 
-/// Resolve the global-user editor layout file path:
-///   <UserConfig>/Duct/Editor/layout.ini
-[[nodiscard]] auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path>;
+/// Resolve the global-user product Workspace state path:
+///   <UserConfig>/Duct/Editor/editor_workspace.json
+[[nodiscard]] auto ResolveEditorGlobalWorkspacePath() -> Result<std::filesystem::path>;
 
 /// Resolve the global-user recent projects index path:
 ///   <UserConfig>/Duct/Editor/recent_projects.toml
@@ -46,14 +42,9 @@ struct EditorDefaultSceneLoadPath {
 [[nodiscard]] auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId)
     -> Result<std::filesystem::path>;
 
-/// Resolve the machine-local project layout file path:
-///   <UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini
-[[nodiscard]] auto ResolveEditorUserProjectLayoutPath(core::ProjectId projectId)
-    -> Result<std::filesystem::path>;
-
-/// Resolve the project-recommended layout file path:
-///   <ProjectRoot>/.duct/editor/default_layout.ini
-[[nodiscard]] auto ResolveEditorProjectRecommendedLayoutPath(const config::Project& project)
+/// Resolve the machine-local product Workspace state path:
+///   <UserConfig>/Duct/Editor/projects/<ProjectId>/editor_workspace.json
+[[nodiscard]] auto ResolveEditorUserProjectWorkspacePath(core::ProjectId projectId)
     -> Result<std::filesystem::path>;
 
 } // namespace duct::editor

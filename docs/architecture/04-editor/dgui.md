@@ -46,34 +46,112 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `DguiRuntime` 在首个 frame 为当前 lifecycle 分配进程内单调且不回绕的 generation，`Reset()`
   使该 generation 失效。generation 空间耗尽返回 `PoolExhausted`，禁止以 native context 地址作为
   lifecycle identity，因为 allocator 可以在 backend rebuild 后复用同一地址。
-- `DguiDockspaceHandle` 是当前 DGUI generation 与 host frame 内的 opaque capability。
-  `ApplyBuiltInLayout` / `ResetLayout` 必须同时接收活动 `DguiContext`，并校验 runtime generation、
-  host frame serial 与 native context；旧 generation、旧 frame 或其他 context 的 handle 必须显式
-  返回 `InvalidData`。pending native dock layout 也绑定同一 runtime generation，不能泄漏到重建后的
-  context。
+- `DguiDockRuntime` 以 opaque host/pane/node identity 管理独立消费者的 docking lifecycle，并在
+  transaction copy 上校验 topology 后提交；正式 Editor Workspace 不调用该设施，产品状态只保存到
+  `editor_workspace.json`。
+- `DguiDockRuntime` 可在已 materialize 且包含多个 native Tab 的 leaf 上提交 leading accessory；
+  该 seam 只保留 Tab 栏几何、绘制批准的控件状态并返回 typed interaction，不解释整组拖拽，
+  也不得直接产生 topology event 或布局事务。
 - `DguiWindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
-  behavior 以 Duct-owned descriptor 表达。
+  behavior（包括无导航的全屏 custom-chrome root）以 Duct-owned descriptor 表达；普通 Popup
+  同样通过 descriptor 明确 no-move/no-title/no-saved-state 等 host 行为，不由产品层传 native flags。
+- `DguiAuxiliaryHostWindowScope` 用 stable ID、初始 placement、minimum 与 chrome inset 表达受管
+  Floating Tool Window；它强制独立且无系统装饰的 viewport，只返回 typed viewport identity、DPI、
+  active/focused/close 和逻辑 geometry。Window、native handle、chrome policy 与关闭事务仍由 backend/产品
+  Host owner 管理。
 - `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动
   `DguiFrame` 创建并绑定其 serial。Canvas 负责 bespoke surface 所需的 geometry draw、font
   binding、opaque texture、受控 hit-target 和 clip RAII scope；control、layout、popup/modal/child
   scope 与键盘查询由 `dgui_controls` 提供，并返回 `Result` / typed result，不允许裸
   `void`/`bool` native-style escape。上层不得手动 Push/Pop、Begin/End 或读取 native
   last-item 状态。
+- `DguiContext` 的 public semantic seam 只提供颜色、字体、metric 和 icon-role 校验；完整
+  `UiDrawContext` 只能由 `engine/ui/dgui/internal/` 的 DGUI access seam 读取。产品、surface、
+  widget 和 public facade 不取得 raw theme/icon/texture-policy 资源，也不存在 public `Ui()`
+  逃生口。`BuildDguiContext()` 在 context/frame 激活前验证完整 `UiScaleEnvironment`，失败时
+  显式返回带 DGUI context/frame 语义的错误，并留下 no active frame。
+- `DguiContext::LayoutScale()` 是活动 frame 内把 `UiScaleEnvironment` 投影为 `UiLayoutScale` 的唯一
+  DGUI seam。surface 和 widget 只能向下传递这个 typed value，不得重新读取 settings、查询平台 DPI、
+  保存第二份比例或在描述对象里补 `1.0F`。不依赖活动 frame 的纯布局/codec 入口必须由产品 owner
+  显式传入同一个 `UiLayoutScale`。
+- `DguiKey` / `KeyPressed` 只暴露 backend-neutral 按键事实，并显式控制 repeat；
+  `DguiInputState` / `QueryInputState` 暴露文本输入占用、修饰键、screen-space pointer
+  position/delta 与单帧 scroll delta；scroll delta 是 backend-neutral 输入量，不随 DPI 缩放。
+  DGUI 不解释编辑器快捷键、拖拽或滚动行为，工具选择和命令优先级仍由产品 surface 拥有。
+- `DguiPointerCursorShape` / `SetPointerCursorShape` 是 splitter 等 bespoke surface 使用的 typed
+  host seam；产品层只选择 Duct-owned cursor 语义，不接触 native cursor enum，也不把 cursor 请求
+  伪装成业务 intent。
+- Canvas 的绘制层由 `DguiCanvasLayer` 显式声明：`Window` 允许绘制与 hit-target，`Foreground`
+  只允许绘制。clip scope 必须在创建它的同一绘制层闭合；产品层不得取得或切换 native draw list。
+- Canvas text primitive 以 `UiFontBinding::sizePx` 作为唯一实际逻辑字号；surface 不得把同一个
+  opaque font handle 以另一个字号重采样。保留的 expected-size overload 只用于验证 surface 的局部
+  metric 与 binding 相等，不相等时返回 `InvalidData`，不会缩放绘制；
+  DGUI 在 native draw boundary 只使用当前 `UiDrawContext::scale.framebufferScale` 把文字基线吸附到
+  物理像素，禁止再次查询 native/global framebuffer scale。surface 不得先按逻辑整数取整，否则
+  125% / 150% DPI 会把文字重新推回子像素位置。
+- Canvas icon primitive 接受 typed `EditorIconRole` 与精确 packed tint，由 DGUI 在 native boundary
+  内按 framebuffer scale × user scale 选择 icon 密度档，并按 framebuffer scale 把目标矩形吸附到物理像素；上层
+  不得固定查询 1x variant，也不得再次取得 raw texture id 来重画同一图标。
+- Canvas 的 filled ellipse、cubic Bezier 与 filled convex polygon primitive 接受 Duct-owned
+  点、半径、颜色、旋转、thickness 和 segment 参数；DGUI 在提交前拒绝非有限坐标、非正
+  半径/线宽、非法 segment、少于三个顶点及非严格凸序列，上层 graph/preview surface 不接触
+  native draw list。
+- `WithAlpha` is the unique packed-alpha helper on canvas colors. `IsFiniteRect` /
+  `IsFiniteNonEmptyRect` / `InsetRect` / `CenterInRect` / `AlignInRect` are the unique geometry
+  helpers in `dgui_layout`. `DguiColumn` / `Column` is an ephemeral, pure-Rect vertical cursor:
+  `Column` accepts only finite, non-inverted input (zero extent is valid); `Take` accepts finite,
+  non-negative heights within the remaining height, returns the top slice, and advances only on
+  success; `Remaining()` returns the unsliced rect without pixel snapping. Callers must not keep
+  local copies or add a retained/product layout state around it.
+- `ResolveDguiStyle()` is the unique mapping from authored `UiMetricRole` into `DguiMetrics`.
+  Callers that already have `DguiContext` must read `Style().metrics` instead of duplicating
+  those formulas. Current mapping: `ItemSpacing` → `grid` / `padSm` / `gapSm`; `PanelPadding` →
+  `padMd`; `BorderRadius` → `radiusSm` (and derived `radiusXs/Md/Lg`); `BorderWidth` → `border`;
+  `RowHeight` → `rowHeight`; `ControlHeight` → `controlHeight`; `SectionSpacing` → `gapMd`;
+  `ToolbarPadding` → `toolbarHeight = RowHeight + 2×ToolbarPadding`. Canvas panel rounding
+  uses 4 to match `BorderRadius` / `radiusSm` (user visual approval 2026-08-13). Modal and
+  scrollbar rounding 6 stay Recipe, not a new Foundation radius tier. `DockTabPadding` stays
+  on the Dock theme path until Dock unfreeze. Do not add a third token table.
+- `MakeSrgbDeltaOverlay` 是批准过的 sRGB8 明暗带算法，只负责可复用颜色计算；它不决定 divider、
+  panel 或 Inspector 的使用范围，视觉语义仍由上层 widget 明确选择。
 - `DguiTextInputDesc` 保留调用方提供固定缓冲区的兼容合同；需要无业务容量上限的单行文本时使用
   `DguiDynamicTextInputDesc`，由调用方拥有 `std::string`，DGUI 在 private native callback 中同步扩容。
+  两者通过同一个 `DguiTextInputFontSource` 选择 semantic font role 或精确 opaque font binding；默认仍为
+  `Ui` role。显式 binding 必须在当前 atlas 中有效并携带正的有限像素尺寸，失效时返回错误，禁止静默
+  回退到 theme font。
   vcpkg 的 Dear ImGui 必须启用 `wchar32`，避免编辑非 BMP Unicode code point 时损坏 UTF-8 数据；
   字体图集是否包含对应显示字形是独立的 presentation 能力。上层不得通过预分配超大 C buffer 或
   直接调用 native input API 模拟动态输入。
-- `dgui::Button`、`IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem`、
-  `SearchBox` 是 semantic widgets；返回 `Result` 和本帧交互结果。
+- `DguiMenuScope` / `MenuItem` 接受显式 semantic font role；默认 `Ui` 只保留兼容语义，正式
+  Editor 命令菜单必须使用 `PanelTitle`。`CommandMenuPopup` style preset 把控件目录批准的紧凑
+  行高（recipe，1x = 24）、Chrome surface、hover/pressed、checkmark 和 separator 主题角色投影到
+  private native style stack；window/frame padding、popup rounding 与 border 走 `DguiMetrics`
+  （`padXs` / `padSm` / `radiusXs` / `border`）。产品 composition 不得直接 Push/Pop native style
+  或依赖当前 native font。
+- `dgui::Button` / `IconButton` 是仍有正式 ImGui-layout recipe 消费的 semantic primitives；
+  返回 `Result` 和本帧交互结果。零消费者的 `StatusBadge` / `DenseRow` / `Card` /
+  `SidebarItem` / `SearchBox` 已在 UL-13 删除，不保留“将来用”的 cursor API。
+- `DguiInteractionResult` is the unique per-frame hit/hover/pressed/focused fact.
+  `ResolveDguiButtonInteractionState()` is the unique visual interpretation
+  (Disabled > forcedState > Pressed > Hovered > Selected > Idle). Callers must not keep a
+  second Idle/Hover/Press enum. `DuctToolRail` hover/press chrome reads `DguiStyle`
+  (`CardHover` / `Inset`) from that state; selected stripe stays a ToolRail recipe.
+- Ordinary editor Tab chrome is `editor_widgets::DuctTab` (`context + canvas + rect + DguiId`).
+  Workspace drag/overflow/context menu stay on `DuctWorkspaceTabStrip`. Dock tabs stay frozen.
+- Ordinary editor PanelHeader chrome is `editor_widgets::DuctPanelHeader` (`context + canvas + rect + DguiId`).
+  Hierarchy tabs, Console/Asset toolbars, and Work Tray strips are not this family.
+- Ordinary editor action buttons are `editor_widgets::DuctButton` (`context + canvas + rect + DguiId`).
+  Catalog regional kinds stay separate. `dgui::Button` is the ImGui-layout primitive, not the canvas owner.
+- Ordinary canvas scrollbars are `editor_widgets::DuctScrollbar`. DGUI only supplies canvas drawing and
+  `DguiInteractionResult`; surface overflow, wheel policy and typed scroll intent remain above DGUI.
 - `DguiFrame::ObserveSemanticTarget()` 是 dev/tooling 使用的单目标、单帧 geometry probe；
   `DguiCanvas::HitTarget` 可记录实际 logical hit rect，`DguiChildScope` 可记录 native vertical
   scrollbar thumb rect。thumb geometry 使用当前 native window 的 scrollbar frame、content/visible
   size、scroll position 与 style minimum grab size，不由产品层估算。probe 不拥有跨帧状态，未绘制的
   target 通过 query 返回显式错误；产品 interaction 仍只走正常 DGUI input path。
 - `DguiFrame::DrawMainViewportResizePresentation()` 是全 client viewport、foreground z-order 的实色
-  resize presentation seam。它接受 Duct-owned label/color/font-size 描述，要求 opaque background，
-  使用 theme 的 heading font，并要求 active frame、有效 main viewport 且所有 DGUI window scopes 已
+  resize presentation seam。它接受 Duct-owned label/color 描述，要求 opaque background，
+  使用 theme 的 `ResizePresentation` font binding 及其逻辑字号，并要求 active frame、有效 main viewport 且所有 DGUI window scopes 已
   关闭；它不拥有 resize 状态、事件分类、
   平台选择或产品 workflow。当前正式消费者是 Linux SDL custom chrome 下的 `EditorProductUiHost`。
 - DGUI public headers 只暴露 Duct-owned types；native headers 仅允许出现在 `duct_dgui` private
@@ -81,12 +159,88 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   interaction 只有 `internal/dgui_native_interaction.cpp` 可以读取。该所有权由
   `tools/check_ui_architecture_boundaries.py` 执法。
 
+## 当前 v0 Typed Dock Runtime 合同
+
+本节描述 **当前已实现** 的 Dock 合同，不代表批准后的 Workspace 产品 SSOT。当前 runtime 确实从
+native tree/window membership capture semantic topology，并支持 host-scoped opaque layout blob；正式
+Workspace 也仍会消费这些 observation。这个事实在目标迁移完成前不能被文档抹掉。
+
+正式 Workspace 通过 typed host/pane runtime 使用 Dear ImGui docking：
+
+- opaque `DguiDockHostId`、`DguiDockPaneId`、`DguiDockSemanticNodeId`；
+- host/pane RAII scope 和 pane content rect；
+- `DguiDockHostDesc::capabilities` 分离 `UserSplit` 与 `NativeTabExtraction`。后者只表示 native tab 可暂时
+  离开当前 node，不表示产品接受永久浮动。每个 typed host 仍以独立 native window class 隔离；
+- `DguiDockHostDesc::splitResize` 是窄的 native child-splitter 交互下限：以 logical px 输入并只在用户实时
+  拖动 splitter 时投影到 native style。它不是 pane catalog minimum、outer-region constraint 或持久化
+  topology 规则；host 被窗口缩放到不足空间时允许合法欠尺寸。Panels/Utilities 等外部尺寸仍由产品 shell
+  求解；
+- native docking 只处理同一 host 内的 tab reorder、允许的 split/merge/collapse 和 active tab。host
+  capability 与 window class 在 native dock builder、dockspace flags 和 pane window class 三处一致投影；
+  unclassed window 和不同 host class pane 不得进入该 host；未声明 `NativeTabExtraction` 的 host 使用
+  native no-undocking policy；
+- semantic topology snapshot/event，包括 dock/undock/move/collapse/focus/visibility。每次 capture 以
+  当前 native tree 和 window membership 为事实源重建 semantic/native binding；上一份 binding 只作为
+  节点形状兼容时的身份提示，不作为存活拓扑。native tab drag 期间 runtime 在 private state 中锁存
+  source/target pane 及其 semantic leaf；merge 后即使 Dear ImGui 删除 child 并把目标内容提升到 parent
+  native ID，合并 leaf 仍继承稳定 target pane 的 semantic identity，split/root identity 不得被重解释成
+  populated leaf。Dear ImGui 分阶段提交 dock 操作期间，如果 tree、tab bar 和 window membership 尚未形成
+  可验证快照，runtime 返回成功并保留上一份稳定 snapshot，下一帧继续自然收敛；
+- settled native capture 统一经过 `CanonicalizeDguiDockTopology()`：删除非 persistent 空 leaf、递归收折只剩
+  一个 child 的 split，并保留产品 topology 明确声明的 persistent Documents leaf。若 canonical topology 与
+  native tree 不同，DGUI 立即裁剪失效 binding，并在下一次 `BeginHost` 从产品提交的 semantic topology 延迟
+  rematerialize；active drag 或 `rawFloating` 过渡期间禁止该清理；
+- `InsertDguiDockPaneRelative()` 是与移除/收折对称的纯 semantic topology mutation：调用方提供新 pane、
+  已存在 sibling pane 以及 Tab 或相对 Split 描述，DGUI 在 transaction copy 上完成 leaf 插入/包裹、事件 diff
+  和完整验证。DGUI 不解释 Editor Pane instance、return anchor、region preset 或产品恢复策略；
+- pane presentation 显式分为 `Hidden`、`Transitioning`、`Ready`。native geometry、viewport 或 DPI 尚未
+  materialize 时是 `Transitioning`，不是错误；有限的 zero-extent content rect 是合法 `Ready` 输入，
+  pane-local surface 必须自行 totalize narrow/zero geometry；
+- current-frame geometry 和 typed platform viewport identity；
+- `DguiDockPaneDesc::requestFocus` 是一次提交的 typed focus 请求；产品 owner仍负责 active pane/tab 状态，
+  DGUI 只在对应 native pane Begin 时请求 focus；
+- host-scoped opaque layout capture/restore；
+- capture 以 pane 所属 native tree 的 root 是否仍为当前 typed host 判定 dock membership；抽出的 loose
+  window 或 detached native dock-node root 统一报告为 `rawFloating`。DGUI 不决定该状态能否提交，也不在
+  当前路径创建 Tool Host；
+
+Host/pane scope 的显式 `End()` 保持严格且可失败；析构与 move-overwrite 只执行 no-throw rollback，关闭
+native/semantic scope 并把 cleanup contract failure 延迟到下一次 `BeginHost` 显式返回。RAII cleanup
+不得调用 `terminate`，所以 surface/UI frame 错误仍能进入 Editor 的 abort-current-frame、保留上一帧并
+显示错误横幅的恢复路径。
+
+所有 Dear ImGui docking/internal API 继续限制在 DGUI `.cpp`；DGUI public header 以及更上层不得暴露
+`ImGuiID`、`ImGuiViewport`、`ImGuiDockNode` 或 native payload结构。DGUI 拥有 pane dock tree/native
+geometry，不拥有 Workspace instance/tab order、Window Host close workflow、产品 persistence schema 或
+domain action。
+
+空 leaf、单 child split、持久 Documents drop target 等 collapse policy 由 DGUI topology domain 统一
+canonicalize，并以产品 semantic preset 的 persistent 声明为准，不能依赖 undocumented native cleanup。
+产品 shell 的固定种子 property 门以
+4,096 组 host extent/UI Scale/shell state 验证有限、非负、无重叠 geometry；DGUI 不复制该 outer-layout
+公式。native docking 回归门通过 ImGui 的真实 drag payload 覆盖 native tab-bar 双向
+extraction/regroup 后目标 leaf identity、same-host split、canonical rematerialization、redock、
+cross-host reject 与 100/125/150% logical splitter floor；测试不得用直接改 semantic snapshot 代替用户操作。
+
+## 与产品布局的边界
+
+产品布局以 `editor-workspace-runtime.md` 为准。DGUI dock runtime 可以画 Tab、分割条和命中，也可以
+回报指针、拖动、焦点和几何；不能把 native tree 写成产品布局，也不能把 DockNode / ImGuiID / ini /
+blob 送进布局文件。
+
+当前正式路径仍在消费 Region Host 与 capture/restore。替换产品布局时整段改掉，不保留 blob 双读。
+
+因此，“当前 native capture 是事实源”与“目标产品 topology 是 SSOT”是明确的迁移前后关系，不是两套
+合同同时生效。
+
 ## Native host 依赖账
 
-Dear ImGui 在本模块中是 host，不是产品 widget 真相源。当前 `engine/ui/dgui/**` 的 34 个
-`.cpp/.h` 共 6,245 行、221 次 `ImGui::` 调用；14 个文件直接 include `imgui.h`，其中
-`imgui_internal.h` 仍只在 `dgui_controls.cpp`、`dgui_dock_layout_service.cpp`、
-`dgui_frame.cpp` 与 `internal/dgui_native_window.h` 四处出现。依赖按六类处理：
+Dear ImGui 在本模块中是 host，不是产品 widget 真相源。当前 `engine/ui/dgui/**` 的 49 个
+`.cpp/.h`；17 个文件直接 include `imgui.h`，其中
+`imgui_internal.h` 只在 `dgui_auxiliary_host_window.cpp`、`dgui_controls.cpp`、
+`dgui_dock_runtime.cpp`、`dgui_frame.cpp`、
+`dgui_scoped_dock_layout.cpp`、`internal/dgui_native_style.cpp` 与
+`internal/dgui_native_window.h` 七处出现。不存在 `dgui_dock_layout_service.cpp`。依赖按六类处理：
 
 | 类别 | DGUI owner | 处置 |
 |------|------------|------|
@@ -104,14 +258,15 @@ geometry 仍必须显式返回 `Err`。
 
 Native header 边界采用默认拒绝：生产树只有 `engine/ui/dgui/**`、
 `engine/ui/imgui_backend/**` 与三份点名认证 lab render-path 文件可直接使用 native UI；
-owner 单测和点名 GPU integration test 是测试例外。DGUI 顶层三个 `imgui_internal.h`
+owner 单测和点名 GPU integration test 是测试例外。DGUI 顶层六个 `imgui_internal.h`
 implementation 依赖仍是未来可收紧项，但不是 public 泄漏，也不得为了目录外观重写 docking。
 
 ## 非职责
 
 - 不拥有 backend context、RHI device、window、swapchain、font atlas 或 GPU texture lifetime。
 - 不拥有 multi-viewport activation、aux close/redock、target failure 或 mixed-DPI font rebuild 产品策略；
-  当前 Editor/Project Manager 继续以 backend Disabled policy 消费相同 DGUI contract。
+  Project Manager 保持 `MultiViewportPolicy::Disabled`，正式 Editor 由 `EditorProductUiHost` 显式选择
+  `Required`。DGUI 只提供受管 host scope，不能通过默认值或 native docking 暗中创建第二套产品状态。
 - 不拥有 Project Manager、Content Browser、Inspector、Console、settings workflow 或持久化。
 - 不提供旧 gallery、theme gallery、visual-budget/effect compatibility surface；UI0 已移除旧
   DGUI Lab、tool-shell reference、旧 effects/visual-budget API。
@@ -130,13 +285,13 @@ backend.BeginFrame
   -> backend.EndFrame / Render
 ```
 
-engine unit tests 覆盖 DGUI frame/layout/style/draw/widget contracts；正式 Project Manager surface
-与 dev-only preview scenario 共用受保护视觉基准，boundary checker 强制 production editor 不得
-直接调用 native UI。
+engine unit tests 覆盖 DGUI frame/layout/style/draw/widget contracts；正式 Editor 与 Project Manager
+共同消费 `EditorGraphite` runtime tokens，boundary checker 强制 production editor 不得直接调用
+native UI。开发 scenario 只提供确定性交互/截图输入，不提供另一套 style 或 golden-image 权威。
 
 ## 设计决策
 
-DGUI 是“谁能画 native UI”的唯一答案，而不是又一套页面状态层。`DguiCanvas` 允许正式
-Project Manager surface 保留经 preview oracle 批准的精确布局，同时把 draw list、popup、
-text input、font atlas 和 texture conversion 锁在 DGUI 内部；这让后续替换 native substrate
-不需要重写 Project Manager workflow。
+DGUI 是“谁能画 native UI”的唯一答案，而不是又一套页面状态层。`DguiCanvas` 让正式产品 surface
+在 Duct-owned 几何与语义主题合同上绘制，同时把 draw list、popup、text input、font atlas 和 texture
+conversion 锁在 DGUI 内部；这让后续替换 native substrate 不需要重写产品 workflow。历史 preview
+截图不参与 DGUI contract。

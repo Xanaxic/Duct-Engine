@@ -58,6 +58,18 @@ duct_add_gtest(duct_test_widget
     assert data["findings"] == []
 
 
+def test_audit_build_graph_ignores_pytest_managed_fixtures(tmp_path: Path) -> None:
+    _write(
+        tmp_path / ".pytest-managed" / "fixture" / "CMakeLists.txt",
+        "duct_add_gtest(duct_test_fixture SOURCES fixture.cpp)\n",
+    )
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["findings"] == []
+
+
 def test_audit_build_graph_skips_runtime_test_helper_template_add_tests(
     tmp_path: Path,
 ) -> None:

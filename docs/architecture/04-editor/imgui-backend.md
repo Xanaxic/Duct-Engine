@@ -27,7 +27,8 @@ draw data 交给 RHI renderer。editor、Project Manager、widgets、surfaces �
 ## Public boundary
 
 `imgui_backend.h` 只暴露 Duct-owned descriptors、`UiTextureHandle`、font resolver、input
-capture state、typed supplemental-presentation facts/diagnostics 以及
+capture state、typed platform viewport → `WindowId` facts、受管 viewport 的 custom-chrome/hit-test/window
+action、typed supplemental-presentation facts/diagnostics 以及
 `UiHostFrameToken` / `UiBackendFinalizedFrameToken`。native context、draw list、font pointer、
 ImGui flags 和 RHI binding 细节都留在 `.cpp`/private helpers。实验室的一次性 failure injection
 通过单独的 `imgui_backend_fault_injection_internal.h` 暴露，不是产品 API。PlatformIO/Renderer
@@ -63,21 +64,24 @@ Window/RHI 操作、fault policy 和 retirement state 均不进入 callback 文�
 
 ## Multi-viewport policy
 
-`MultiViewportPolicy::Disabled` 是默认值，也是当前 Editor、Project Manager 和 runtime 产品的显式
-策略：不安装 viewport callbacks/flags，不创建第二个 OS window。`Required` 只允许在创建 Platform 时已
+`MultiViewportPolicy::Disabled` 是默认值，也是 Project Manager 与 runtime 产品的显式策略：不安装
+viewport callbacks/flags，不创建第二个 OS window。正式 Editor 的 `EditorProductUiHost` 显式选择
+`Required`；`Required` 还由 `labs/multi_window_lab` 验证。它只允许在创建 Platform 时已
 选择 `PointerRoutingPolicy::CrossWindowDrag`、且 Platform/RHI capabilities、primary Window/target identity、
 backend 对应 surface intent 全部成立时初始化；任何缺项返回 `Err`，不存在 BestEffort 或 silent fallback。
 
 Required 路径的所有 secondary viewport 都是真实 Duct owner：Platform callback 创建 deferred-visible
 move-only `Window` lease，renderer callback 在同一个 `RHIDevice` 上创建 Follower
-`PresentationTargetHandle`。ImGui 只在对应 target 首次产生 `PresentedTarget` 后执行 native `Show`，
-因此不会先暴露空 backbuffer。close/redock 先 release target，再由 GPU + WSI retirement ticket 保持
+`PresentationTargetHandle`。viewport owner 只在对应 target 首次产生 `PresentedTarget` 后执行 native
+`Show`；若平台已提前原生 reveal，则接受观测到的可见状态而不重复调用严格的 `Show()`，因此不会把
+健康窗口误判为 first-show fault。close/redock 先 release target，再由 GPU + WSI retirement ticket 保持
 Window lease，ticket 完成前禁止析构 native Window；正常路径不在 callback/destructor 中调用
 device-wide wait。每帧边界只执行 `PollOnly`；若 backend 返回 shared-present-queue drain requirement，
 Required product/lab owner 必须在无 active ImGui frame、无 active presentation batch 的 lifecycle safe point
 显式调用 `AllowPresentQueueDrain`。该 safe point 由 Application 在 render transaction 成功返回终态
-之后统一调用，`multi_window_lab` 只消费正式 supplemental contract，不再从 `Tick()` 维护
-第二套入口；Editor 的 Disabled 路径不会产生 aux drain。
+之后统一调用。`Required` 路径由 `multi_window_lab` 消费同一 supplemental contract，不从
+`Tick()` 维护第二套入口；正式 Editor 与 lab 共用同一 supplemental contract，Project Manager 保持
+Disabled。
 
 owned auxiliary 使用单一 presentation 状态机：
 `Hidden -> AwaitingFirstPresent -> Visible <-> Minimized -> Retiring`。只有
@@ -86,6 +90,11 @@ owned auxiliary 使用单一 presentation 状态机：
 `AwaitingFirstPresent`，`NotPresentedTarget` 保持该状态，首次 `PresentedTarget` 完成 native show
 并推进到 `Visible`；typed minimize/restore 事件驱动 `Visible <-> Minimized`。terminal target 或
 platform fault 在请求关闭 viewport 的同时推进到 `Retiring`，避免关闭窗口继续 acquire/present。
+
+DGUI 受管辅助 host 以 `NoAutoMerge + NoDecoration` 的 private native marker 创建；backend 将该组合映射为
+`CustomEditorChrome`，普通 undecorated viewport 仍是 `Borderless`。OS close 对受管 host 只设置 typed
+close request，不立即进入 retirement；产品必须先提交 workspace return 或 pane hide，再停止绘制该 host，
+随后沿正常 renderer/platform destroy 顺序释放 target 与 Window。native handle 不越过 backend。
 
 `MultiViewportBudgetDesc` 同时约束 live + retiring auxiliary Window lease 和 typed fault queue；达到
 managed-window budget 后新 viewport fail closed，达到 fault budget 后 sticky fatal，两个容器都不得
@@ -102,11 +111,17 @@ identity/owner corruption、无法 exactly-once terminalize、release/cleanup �
 Disabled。
 
 绝对桌面鼠标、hovered viewport、跨窗口 capture、focus、cursor、per-window DPI、monitor snapshot 和
-IME 都按 typed `WindowId` 路由。Required 路径在 queued event 处理完成后、`ImGui::NewFrame()` 前重新采样
+IME 都按 typed `WindowId` 路由。`ImGuiPlatformViewportId` 仅作为 process-local opaque query key，查询只返回
+primary/auxiliary、logical extent、DPI、active/focused 和 `WindowId`，不暴露 `ImGuiID` 或 native handle。
+Required 路径在 queued event 处理完成后、`ImGui::NewFrame()` 前重新采样
 物理 desktop pointer 与 hovered Duct window；该 snapshot 必须覆盖 capture source event 的窗口身份，且
 Win32 hit-test 忽略 `NoInputs` dragged viewport，保证 restore 后和跨窗口拖拽期间 docking target 仍由鼠标
 实际下方 viewport 决定。一个 ImGui context 的 mixed-DPI 字体锐度仍是未来 UI owner 的产品策略；当前
 contract 保证坐标、framebuffer scale、candidate rect 和 target extent 事实真实，不冒充视觉 polish。
+生产路径先从 Platform 获取 position 与 hovered `WindowId` snapshot，再调用同一个 private/internal
+pointer-state apply seam；该 seam 不扩大 public `ImGuiViewportBackend` API。primary 与已注册 auxiliary
+window 的固定 position/`WindowId` 映射由确定性测试直接断言 `io.MousePos` 与
+`MouseHoveredViewport`，另保留真实 OS/window snapshot smoke 覆盖 captured auxiliary event。
 
 默认 UI texture budget 是固定值；超限返回显式错误，禁止隐式扩容、每帧 reset descriptor 或
 固定 texture ceiling 由初始化描述显式提供；backend 不会静默扩容，也不拥有任何视觉 quality/effect tier。
@@ -134,6 +149,7 @@ handle，不能维护第二份 generation tracker。
 backend unit tests 覆盖 token 生命周期、font/texture registry、Disabled/Required flag ordering、
 main borrow、aux platform-operation/first-present/`SurfaceLost` target-local fault、failure injection、
 bounded diagnostics 和 retirement error paths；GPU integration test 覆盖真实 RHI upload/update/render。隔离的
-`multi_window_lab` 负责 Vulkan/D3D12 detach/redock、resize、close、pacing、DPI/IME 与长期循环人工/真实
-GPU gate。产品 smoke 仍须另外验证 Editor 和 Project Manager 通过 DGUI 进入 backend；lab 通过不等于
-当前 Editor 已启用 multi-viewports。
+`multi_window_lab` 负责 Vulkan/D3D12 pacing、DPI/IME 与长期循环人工/真实 GPU gate。`Required` 初始化、
+typed viewport mapping、managed custom-chrome bridge、close deferral 和 supplemental render-path bridge
+由 backend 单测、lab 与正式 Editor Floating Tool Window 产品路径共同消费；产品 topology、detach/redock、
+Chrome 与 placement 由 Editor Workspace/Window Host 文档裁决。

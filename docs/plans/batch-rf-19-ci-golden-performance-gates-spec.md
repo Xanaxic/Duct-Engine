@@ -24,6 +24,10 @@
 - `CMakePresets.json` contains `debug-msvc-vcpkg-ninja-gpu` and `debug-gpu`.
 - Existing GPU integration tests live under `tests/integration/rendering/**` and are gated by `DUCT_ENABLE_GPU_TESTS`; strict CI must configure `debug-msvc-vcpkg-ninja-gpu-assets` and treat zero-test, disabled, skipped, asset-missing, driver/display preflight failure as hard failures.
 - `tools/check_include_boundaries.py`, ArchMap, and benchmark directories exist.
+- SGG-1~SGG-5 已把 strict GPU skip/false-pass、validation 与 artifact 合同落到 CI。
+  仍未闭合的是 **SGG-6**：startup handoff / foundation lab 不等于正式 `duct_editor.exe`
+  Workspace 产品 GPU E2E。该项从已归档的 strict-gpu 台账继承到本规格，等 Editor 产品
+  路径稳定后再设计，不得用 lab 绿冒充产品 E2E。
 
 ## 4. Gate model
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 // Private translation-unit seam for the Project Manager surface. Product adapters must consume
 // DrawProjectManagerSurface instead of including this header.
@@ -11,6 +12,7 @@
 
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_widgets/duct_structured_modal.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -22,7 +24,6 @@
 namespace duct::editor::detail {
 
 using TagTone = ProjectManagerTagTone;
-using ButtonTone = ProjectManagerButtonTone;
 using ButtonContentLayout = ProjectManagerButtonContentLayout;
 using ButtonIconTone = ProjectManagerButtonIconTone;
 
@@ -38,14 +39,128 @@ inline constexpr float kProjectManagerChromeWordmarkWidth = 112.0F;
 inline constexpr float kProjectManagerChromeWordmarkHeight = 20.0F;
 inline constexpr float kProjectManagerChromeBrandInset = 6.0F;
 inline constexpr float kProjectManagerChromeButtonWidth = 46.0F;
-inline constexpr float kProjectManagerChromeIconSize = 20.0F;
 
 struct DrawContext {
     const dgui::DguiContext* dgui = nullptr;
     mutable dgui::DguiCanvas canvas{};
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
+    ui_runtime::UiLayoutScale uiScale;
 };
+
+[[nodiscard]] inline auto Scaled(const DrawContext& context, float value) noexcept -> float {
+    return value * context.uiScale.Value();
+}
+
+[[nodiscard]] inline auto Scaled(const ProjectManagerCanvasContext& context, float value) noexcept
+    -> float {
+    return value * context.uiScale.Value();
+}
+
+[[nodiscard]] inline auto ScaleRect(ProjectManagerRect rect,
+                                    ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerRect {
+    return ScaleProjectManagerRect(rect, scale);
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerSurfaceLayout layout,
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerSurfaceLayout {
+    layout.navigation = ScaleRect(layout.navigation, scale);
+    layout.toolbar = ScaleRect(layout.toolbar, scale);
+    layout.projectList = ScaleRect(layout.projectList, scale);
+    layout.detailPanel = ScaleRect(layout.detailPanel, scale);
+    layout.statusBar = ScaleRect(layout.statusBar, scale);
+    layout.outerMargin *= scale.Value();
+    layout.panelGap *= scale.Value();
+    layout.projectRowHeight *= scale.Value();
+    layout.projectRowGap *= scale.Value();
+    layout.thumbnailSize *= scale.Value();
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerTemplateToolbarLayout layout,
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerTemplateToolbarLayout {
+    layout.allFilter = ScaleRect(layout.allFilter, scale);
+    layout.builtInFilter = ScaleRect(layout.builtInFilter, scale);
+    layout.customFilter = ScaleRect(layout.customFilter, scale);
+    layout.search = ScaleRect(layout.search, scale);
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerSettingsModalLayout layout,
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerSettingsModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    layout.contentPadding *= scale.Value();
+    layout.controlWidth *= scale.Value();
+    layout.rowHeight *= scale.Value();
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerNewProjectModalLayout layout,
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerNewProjectModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    layout.leftColumn = ScaleRect(layout.leftColumn, scale);
+    layout.rightColumn = ScaleRect(layout.rightColumn, scale);
+    layout.dividerX *= scale.Value();
+    layout.contentPadding *= scale.Value();
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerSaveTemplateModalLayout layout,
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerSaveTemplateModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    layout.leftColumn = ScaleRect(layout.leftColumn, scale);
+    layout.rightColumn = ScaleRect(layout.rightColumn, scale);
+    layout.dividerX *= scale.Value();
+    layout.contentPadding *= scale.Value();
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerConfirmationModalLayout layout,
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerConfirmationModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerStartupErrorModalLayout layout,
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerStartupErrorModalLayout {
+    layout.modal = ScaleRect(layout.modal, scale);
+    layout.header = ScaleRect(layout.header, scale);
+    layout.content = ScaleRect(layout.content, scale);
+    layout.footer = ScaleRect(layout.footer, scale);
+    layout.summary = ScaleRect(layout.summary, scale);
+    layout.detail = ScaleRect(layout.detail, scale);
+    return layout;
+}
+
+[[nodiscard]] inline auto ScaleLayout(ProjectManagerTemplateDetailActionsLayout layout,
+                                      ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerTemplateDetailActionsLayout {
+    layout.create = ScaleRect(layout.create, scale);
+    layout.openFolder = ScaleRect(layout.openFolder, scale);
+    layout.deleteTemplate = ScaleRect(layout.deleteTemplate, scale);
+    layout.compatibleEngineY *= scale.Value();
+    return layout;
+}
 
 [[nodiscard]] auto Controls(const DrawContext& context) noexcept -> ProjectManagerCanvasContext;
 [[nodiscard]] auto MakeDrawContext(dgui::DguiFrame& frame, const ProjectManagerSurfaceFonts& fonts)
@@ -85,18 +200,22 @@ void CloseDguiScope(dgui::DguiPopupScope& scope, Result<void>& result);
 [[nodiscard]] auto Icon(const DrawContext& context, ui_theme::EditorIconRole role,
                         const dgui::DguiVec2& min, const dgui::DguiVec2& max, dgui::DguiColor tint)
     -> Result<void>;
-[[nodiscard]] auto DrawChromeButton(const DrawContext& context, const char* stableId,
-                                    ui_theme::EditorIconRole icon, const dgui::DguiVec2& min,
-                                    float height, dgui::DguiColor hoverColor) -> Result<bool>;
-[[nodiscard]] auto Button(const DrawContext& context, const char* id, std::string_view label,
-                          ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
-                          const dgui::DguiVec2& max, ButtonTone tone,
-                          ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
-                          ButtonIconTone iconTone = ButtonIconTone::Inherit, bool drawIcon = true)
+[[nodiscard]] auto
+DrawStructuredModalShell(const DrawContext& context, const char* closeStableId,
+                         std::string_view title, const dgui::DguiVec2& min,
+                         const dgui::DguiVec2& max, const dgui::DguiVec2& headerMax,
+                         const dgui::DguiVec2& footerMin, float headerDividerOffsetY = 0.0F)
+    -> Result<editor_widgets::DuctStructuredModalResult>;
+[[nodiscard]] auto ActionButton(const DrawContext& context, const char* id, std::string_view label,
+                                ui_theme::EditorIconRole role, const dgui::DguiVec2& min,
+                                const dgui::DguiVec2& max,
+                                editor_widgets::DuctActionSemantics semantics,
+                                ButtonContentLayout contentLayout = ButtonContentLayout::Centered,
+                                bool drawIcon = true) -> Result<bool>;
+[[nodiscard]] auto TextAction(const DrawContext& context, const char* id, std::string_view label,
+                              const dgui::DguiVec2& min, const dgui::DguiVec2& max,
+                              editor_widgets::DuctActionSemantics semantics, bool enabled = true)
     -> Result<bool>;
-[[nodiscard]] auto TextButton(const DrawContext& context, const char* id, std::string_view label,
-                              const dgui::DguiVec2& min, const dgui::DguiVec2& max, ButtonTone tone,
-                              bool enabled = true) -> Result<bool>;
 
 void CopyPreviewBuffer(char* destination, std::size_t capacity, std::string_view source);
 void DrawEmptyState(const DrawContext& context, std::string_view title,
@@ -175,7 +294,8 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
 [[nodiscard]] auto DrawFeedbackModal(const DrawContext& context, const dgui::DguiVec2& origin,
                                      const dgui::DguiVec2& canvasSize,
                                      ProjectManagerOperationFeedbackView feedback, bool startup,
-                                     ProjectManagerSurfaceState& state) -> Result<void>;
+                                     ProjectManagerSurfaceState& state,
+                                     ProjectManagerSurfaceResult& surfaceResult) -> Result<void>;
 [[nodiscard]] auto DrawNavigation(const DrawContext& context, const dgui::DguiVec2& origin,
                                   const ProjectManagerSurfaceLayout& layout,
                                   ProjectManagerSurfaceState& state) -> Result<void>;

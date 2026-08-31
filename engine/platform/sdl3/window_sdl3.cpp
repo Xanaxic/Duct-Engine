@@ -472,6 +472,26 @@ auto Window::GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::
         {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)});
 }
 
+auto Window::GetPixelDensity() const -> Result<float> {
+    if (!impl_) {
+        return Result<float>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                  duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("GetPixelDensity");
+    if (validation.IsErr()) {
+        return Result<float>::Err(std::move(validation).TakeError());
+    }
+
+    const float density = SDL_GetWindowPixelDensity(impl_->window_);
+    if (!std::isfinite(density) || density <= 0.0F) {
+        return Result<float>::Err(ErrorCode::PlatformFailure,
+                                  std::string("SDL_GetWindowPixelDensity failed: ") +
+                                      SDL_GetError(),
+                                  duct::ErrorSubsystem::Platform);
+    }
+    return Result<float>::Ok(density);
+}
+
 auto Window::GetPosition() const -> Result<WindowLogicalPosition> {
     if (!impl_) {
         return Result<WindowLogicalPosition>::Err(
@@ -1185,6 +1205,9 @@ auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Res
     if (validation.IsErr()) {
         return validation;
     }
+    if (impl_->sizeConstraintsApplied_ && constraints == impl_->sizeConstraints_) {
+        return Result<void>::Ok();
+    }
 #if !defined(_WIN32)
     auto transition = impl_->PushNonInteractiveResizeTransition();
     if (transition.IsErr()) {
@@ -1198,10 +1221,12 @@ auto Window::SetSizeConstraints(const WindowSizeConstraints& constraints) -> Res
                                  duct::ErrorSubsystem::Platform);
     }
     impl_->sizeConstraints_ = constraints;
+    impl_->sizeConstraintsApplied_ = true;
 #if defined(_WIN32)
     if (impl_->hwnd_ != nullptr) {
         SetWindowPos(impl_->hwnd_, nullptr, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        impl_->NormalizeWin32CustomChromePlacement();
     }
 #endif
     return Result<void>::Ok();

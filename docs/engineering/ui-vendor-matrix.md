@@ -60,8 +60,8 @@
 | Runtime dependency allowed | yes |
 | Persistent data ownership | Duct owns identity / document / command / serialization / project ownership |
 | Replacement strategy | DGUI is the replacement seam: a future native UI backend can change without changing widgets, surfaces, or app workflow |
-| Known limitations | 当前 Editor/Project Manager 产品显式保持 `MultiViewportPolicy::Disabled`；Required adapter 只由 engine-only `multi_window_lab` / explicit future product opt-in 使用。docking-experimental 内部 API 非稳定，scripted lab 用 `IMGUI_VERSION_NUM == 19280` compile lock 强制升级时重新审查。Windows Vulkan/D3D12 是本批目标；X11/Wayland 尚未认证，不能标 supported。 |
-| Verification test | `duct_test_imgui_viewport_backend` 覆盖 Disabled/Required callbacks、typed faults、budgets 与 retirement；`multi_window_lab` 提供双 backend 真实 detach/redock gate；`tools/check_include_boundaries.py` 持续校验 |
+| Known limitations | Project Manager 仍显式使用 `MultiViewportPolicy::Disabled`；正式 Editor 通过 `EditorProductUiHost` 强制选择 `Required`，并消费 managed Floating Tool Window 产品路径。docking-experimental 内部 API 非稳定，scripted lab 用 `IMGUI_VERSION_NUM == 19280` compile lock 强制升级时重新审查。Windows Vulkan/D3D12 的完整多显示器与 mixed-DPI 人工矩阵尚未认证；X11/Wayland 仍未验证，不能标 supported。 |
+| Verification test | `duct_test_imgui_viewport_backend` 覆盖 Disabled/Required callbacks、typed faults、budgets 与 retirement；`duct_test_editor_product_ui_host` 锁定正式 Editor 的 Required 策略；Workspace Session/Product Path 测试覆盖 detach/redock 与宿主生命周期；`multi_window_lab` 保留双 backend foundation gate；`tools/check_include_boundaries.py` 持续校验 |
 
 ### 2. FreeType
 

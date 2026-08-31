@@ -178,7 +178,9 @@ def policy_violations(relative_path: Path, source: str) -> list[Violation]:
                 )
             )
 
-    string_literal = re.compile(r'"(?:\\.|[^"\\])*:\s*"')
+    string_literal = re.compile(
+        r'(?:u8|u|U|L)?"(?P<body>(?:\\.|[^"\\])*)"'
+    )
     call_pattern = re.compile(r"\b(?P<name>PropagateError|WithContext)\s*\(")
     for match in call_pattern.finditer(code):
         opening = code.find("(", match.start())
@@ -191,6 +193,8 @@ def policy_violations(relative_path: Path, source: str) -> list[Violation]:
             continue
         context_start, context_end = arguments[context_index]
         for literal in string_literal.finditer(source, context_start, context_end):
+            if not literal.group("body").rstrip().endswith(":"):
+                continue
             violations.append(
                 Violation(
                     path=relative_path,

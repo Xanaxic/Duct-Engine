@@ -28,6 +28,8 @@ struct WindowSizeConstraints {
     WindowWorkAreaPolicy workAreaPolicy = WindowWorkAreaPolicy::None;
     std::uint32_t accessibleTitleBarHeight = 32;
     std::uint32_t accessibleHorizontalSpan = 64;
+
+    auto operator==(const WindowSizeConstraints&) const noexcept -> bool = default;
 };
 
 enum class WindowHitTestRegion : std::uint8_t {

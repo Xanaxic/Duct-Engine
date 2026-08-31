@@ -2,6 +2,7 @@
 
 #include "event_routing.h"
 
+#include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 #include "engine/platform/input.h"
 
@@ -32,6 +33,7 @@ auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath, E
         if (routeResult.IsErr()) {
             // Error → treat as PassThrough; do not silently drop the event.
             d.handleEventErrored = true;
+            d.handleEventError = FormatError(routeResult.GetError());
         } else if (!isSystemEvent && routeResult.Unwrap() == EventRouteResult::Consumed) {
             d.consumed = true;
         }

@@ -29,10 +29,17 @@ namespace {
            static_cast<platform::KeyCode>(event.data.key.key) == platform::KeyCode::Escape;
 }
 
+[[nodiscard]] auto IsDeleteShortcut(const platform::Event& event) noexcept -> bool {
+    return event.type == platform::EventType::KeyDown &&
+           static_cast<platform::KeyCode>(event.data.key.key) == platform::KeyCode::Delete &&
+           event.data.key.modifiers.bits == 0;
+}
+
 } // namespace
 
 auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboard, bool canSave,
-                           bool canUndo, bool canRedo) noexcept -> EditorShortcutDecision {
+                           bool canUndo, bool canRedo, bool canDelete) noexcept
+    -> EditorShortcutDecision {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
 
@@ -65,6 +72,13 @@ auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboar
             return EditorShortcutDecision{.route = ER::Consumed};
         }
         return EditorShortcutDecision{.route = ER::Consumed, .action = EditorShortcutAction::Redo};
+    }
+    if (IsDeleteShortcut(event)) {
+        if (event.data.key.repeat || !canDelete) {
+            return EditorShortcutDecision{.route = ER::Consumed};
+        }
+        return EditorShortcutDecision{.route = ER::Consumed,
+                                      .action = EditorShortcutAction::Delete};
     }
     if (IsEscapeShortcut(event)) {
         return EditorShortcutDecision{.route = ER::Consumed};

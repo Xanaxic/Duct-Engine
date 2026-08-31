@@ -1,4 +1,6 @@
 #include "project_manager_render_path.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "editor-app/app/render/editor_ui_scale_policy.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
@@ -10,9 +12,11 @@
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
+#include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -21,6 +25,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -149,8 +154,7 @@ auto detail::ProjectManagerNativeDialogCloseGuard::TakeDeferredQuitRequest(
     return true;
 }
 
-auto detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
-    platform::EventType eventType) noexcept -> bool {
+auto detail::ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept -> bool {
     using ET = platform::EventType;
     switch (eventType) {
     case ET::Quit:
@@ -179,6 +183,13 @@ auto detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(
     return true;
 }
 
+auto detail::CanEnterProjectManagerSurfaceFrame(
+    bool windowMinimized, std::pair<std::uint32_t, std::uint32_t> logicalSize,
+    const platform::WindowSizeConstraints& constraints) noexcept -> bool {
+    return !windowMinimized && logicalSize.first >= constraints.minimumWidth &&
+           logicalSize.second >= constraints.minimumHeight;
+}
+
 struct ProjectManagerRenderPath::Impl {
     std::string shaderDir;
     std::unique_ptr<EditorProductUiHost> uiHost;
@@ -197,11 +208,58 @@ struct ProjectManagerRenderPath::Impl {
     ProjectManagerPreviewScenario surfaceScenario = ProjectManagerPreviewScenario::Projects;
     std::optional<ProjectManagerVisualTargetSnapshot> pendingVisualTargetSnapshot;
     std::uint64_t visualPreviewPresentedFrame = 0;
-    std::optional<float> pendingDpiScale;
     EditorChromeController chromeController;
     detail::ProjectManagerNativeDialogCloseGuard nativeDialogCloseGuard;
+    EditorSettingsSession* settings = nullptr;
+    std::optional<ui_runtime::UiUserScale> appliedUiScale;
+    std::optional<float> pendingPrimaryDisplayScale;
 
-    void ResetProductUiState() noexcept { haveLastTime = false; }
+    [[nodiscard]] auto ApplyUserScalePolicy(platform::Window& window) -> Result<void> {
+        if (settings == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Project Manager settings session is unavailable",
+                                     ErrorSubsystem::Editor);
+        }
+        const auto scale = settings->Settings().uiScale;
+        DUCT_TRY_ASSIGN(const float multiplier, ui_runtime::ResolveUiUserScaleMultiplier(scale));
+        DUCT_TRY_ASSIGN(const auto constraints, ResolveProjectManagerWindowSizeConstraints(scale));
+        DUCT_TRY(window.SetSizeConstraints(constraints));
+        DUCT_TRY_ASSIGN(auto placement, window.GetPlacement());
+        if (!placement.maximized && (placement.width < constraints.minimumWidth ||
+                                     placement.height < constraints.minimumHeight)) {
+            placement.width = std::max(placement.width, constraints.minimumWidth);
+            placement.height = std::max(placement.height, constraints.minimumHeight);
+            DUCT_TRY(window.SetPlacement(placement));
+        }
+
+        auto chromeTokens = chromeController.LayoutTokens();
+        chromeTokens.titleBarHeight = static_cast<std::int32_t>(
+            std::lround(ProjectManagerSurfaceRoute::ChromeHeight() * multiplier));
+        chromeTokens.buttonWidth = static_cast<std::int32_t>(std::lround(46.0F * multiplier));
+        chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
+        DUCT_TRY(chromeController.SetLayoutTokens(chromeTokens));
+        appliedUiScale = scale;
+        return Result<void>::Ok();
+    }
+
+    void ResetProductUiState() noexcept {
+        haveLastTime = false;
+        pendingPrimaryDisplayScale.reset();
+    }
+
+    [[nodiscard]] auto CanDrawSurface(platform::Window& window) const -> Result<bool> {
+        if (settings == nullptr) {
+            return Result<bool>::Err(ErrorCode::InvalidState,
+                                     "Project Manager settings session is unavailable",
+                                     ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(const bool windowMinimized, window.IsMinimized());
+        DUCT_TRY_ASSIGN(const auto logicalSize, window.GetLogicalSize());
+        DUCT_TRY_ASSIGN(const auto constraints,
+                        ResolveProjectManagerWindowSizeConstraints(settings->Settings().uiScale));
+        return Result<bool>::Ok(
+            detail::CanEnterProjectManagerSurfaceFrame(windowMinimized, logicalSize, constraints));
+    }
 
     [[nodiscard]] auto EnsureProductUiHostInitialized(app::EngineContext& engine) -> Result<void> {
         if (uiHost != nullptr && uiHost->IsInitialized()) {
@@ -213,17 +271,28 @@ struct ProjectManagerRenderPath::Impl {
                                      duct::ErrorSubsystem::Editor);
         }
 
+        if (settings == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Project Manager settings session is unavailable",
+                                     ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(const float userScale,
+                        ui_runtime::ResolveUiUserScaleMultiplier(settings->Settings().uiScale));
         auto initialized = uiHost->Initialize(
             engine, EditorProductUiHostDesc{
                         .shaderDir = shaderDir,
                         .framesInFlight = setupDesc.framesInFlight.maxFramesInFlight,
                         .ownerName = "ProjectManager",
+                        .backendOptions =
+                            {
+                                .multiViewportPolicy = imgui_backend::MultiViewportPolicy::Disabled,
+                            },
+                        .initialUserScale = userScale,
                     });
         if (initialized.IsErr()) {
             ResetProductUiState();
             return initialized;
         }
-
         auto subscriber = EnsureUiHostRetirementSubscription();
         if (subscriber.IsErr()) {
             return subscriber;
@@ -281,39 +350,54 @@ struct ProjectManagerRenderPath::Impl {
         if (uiHost == nullptr || !uiHost->IsInitialized()) {
             return Result<void>::Ok();
         }
-        auto dpiScale = engine.window->GetDisplayScale();
-        if (dpiScale.IsErr()) {
-            return duct::PropagateError(std::move(dpiScale).TakeError(),
-                                        "ProjectManager dpi scale");
+        if (!appliedUiScale.has_value() || *appliedUiScale != settings->Settings().uiScale) {
+            DUCT_TRY(ApplyUserScalePolicy(*engine.window));
+        }
+        DUCT_TRY_ASSIGN(const bool canDrawSurface, CanDrawSurface(*engine.window));
+        if (!canDrawSurface) {
+            return Result<void>::Ok();
         }
         const bool rebuildPending = uiHost->State() == EditorUiHostState::RebuildPending;
-        const bool dpiChanged = std::abs(dpiScale.Unwrap() - uiHost->DpiScale()) > 0.01F;
-        if (rebuildPending || dpiChanged) {
+        bool scaleChanged = rebuildPending;
+        std::optional<float> notifiedDisplayScale;
+        if (!rebuildPending) {
+            if (settings == nullptr) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Project Manager settings session is unavailable",
+                                         ErrorSubsystem::Editor);
+            }
+            DUCT_TRY_ASSIGN(const float userScale,
+                            ui_runtime::ResolveUiUserScaleMultiplier(settings->Settings().uiScale));
+            notifiedDisplayScale = pendingPrimaryDisplayScale;
+            pendingPrimaryDisplayScale.reset();
+            auto scaleChangedResult = uiHost->WouldScaleChange(userScale, notifiedDisplayScale);
+            if (scaleChangedResult.IsErr()) {
+                return duct::PropagateError(std::move(scaleChangedResult).TakeError(),
+                                            "ProjectManager UI scale change detection");
+            }
+            scaleChanged = std::move(scaleChangedResult).Unwrap();
+        }
+        if (scaleChanged) {
             if (!rebuildPending) {
-                auto requested = uiHost->RequestDpiRebuild(dpiScale.Unwrap());
+                DUCT_TRY_ASSIGN(const float userScale, ui_runtime::ResolveUiUserScaleMultiplier(
+                                                           settings->Settings().uiScale));
+                auto requested =
+                    uiHost->RequestScaleRebuild(*engine.window, userScale, notifiedDisplayScale);
                 if (requested.IsErr()) {
                     return duct::PropagateError(std::move(requested).TakeError(),
-                                                "ProjectManager DPI rebuild request");
+                                                "ProjectManager UI scale rebuild request");
                 }
-                pendingDpiScale = dpiScale.Unwrap();
-            }
-            if (!pendingDpiScale.has_value()) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "ProjectManager lost the requested scale for a pending DPI rebuild",
-                    duct::ErrorSubsystem::Editor);
             }
             auto drained = DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
                 return duct::PropagateError(std::move(drained).TakeError(),
                                             "ProjectManager DPI drain");
             }
-            auto rebuilt = uiHost->RebuildAfterDrain(engine, *pendingDpiScale);
+            auto rebuilt = uiHost->RebuildAfterDrain(engine);
             if (rebuilt.IsErr()) {
                 return duct::PropagateError(std::move(rebuilt).TakeError(),
                                             "ProjectManager DPI rebuild");
             }
-            pendingDpiScale.reset();
             return Result<void>::Ok();
         }
 
@@ -322,16 +406,16 @@ struct ProjectManagerRenderPath::Impl {
 
     [[nodiscard]] auto DrawManager(app::EngineContext& engine, EditorUiFrameSession& uiSession)
         -> Result<void> {
-        const bool customChrome =
-            chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
-        const float chromeInset =
-            customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
-                         : 0.0F;
         auto dguiFrameResult = uiSession.ActiveDguiFrame();
         if (dguiFrameResult.IsErr()) {
             return Result<void>::Err(std::move(dguiFrameResult).TakeError());
         }
         auto& dguiFrame = dguiFrameResult.Unwrap().get();
+        const bool customChrome =
+            chromeController.ChromeMode() == platform::WindowChromeMode::CustomEditorChrome;
+        const float chromeInset =
+            customChrome ? static_cast<float>(chromeController.LayoutTokens().titleBarHeight)
+                         : 0.0F;
         auto windowResult = dgui::DguiWindowScope::Begin(
             dguiFrame, dgui::DguiWindowDesc{
                            .stableId = "duct.project_manager",
@@ -402,6 +486,12 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
             "ProjectManager visual target requires protected capture synchronization",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.settings == nullptr) {
+        return Result<std::unique_ptr<ProjectManagerRenderPath>>::Err(
+            ErrorCode::InvalidData,
+            "ProjectManager render path requires the bootstrap settings session",
+            ErrorSubsystem::Editor);
+    }
     auto setupDescResult = BuildProjectManagerSetupDesc(context);
     if (setupDescResult.IsErr()) {
         return duct::PropagateError(std::move(setupDescResult).TakeError(),
@@ -415,17 +505,6 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
     auto path = std::make_unique<ProjectManagerRenderPath>();
     path->impl_ = std::make_unique<Impl>();
-
-    auto chromeTokens = path->impl_->chromeController.LayoutTokens();
-    chromeTokens.titleBarHeight =
-        static_cast<std::int32_t>(ProjectManagerSurfaceRoute::ChromeHeight());
-    chromeTokens.buttonWidth = 46;
-    chromeTokens.dragWidth = std::numeric_limits<std::int32_t>::max();
-    auto chromeTokensResult = path->impl_->chromeController.SetLayoutTokens(chromeTokens);
-    if (chromeTokensResult.IsErr()) {
-        return duct::PropagateError(std::move(chromeTokensResult).TakeError(),
-                                    "ProjectManager chrome layout");
-    }
 
     editor_framework::EditorWindowSettings windowSettings;
     windowSettings.chromeMode = desc.windowChromeMode;
@@ -447,6 +526,8 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
 
     path->impl_->shaderDir = shaderDir;
+    path->impl_->settings = desc.settings;
+    DUCT_TRY(path->impl_->ApplyUserScalePolicy(*context.window));
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->visualPreviewCaptureSync = desc.visualPreviewCaptureSync;
     const auto surfaceScenario =
@@ -478,6 +559,7 @@ auto ProjectManagerRenderPath::Create(app::EngineContext& context, const std::st
     }
     path->impl_->surfaceRoute =
         std::make_unique<ProjectManagerSurfaceRoute>(std::move(route).Unwrap());
+    path->impl_->surfaceRoute->SetUiScaleProjection(desc.settings->Settings().uiScale);
 
     DUCT_LOG_INFO(kLogCategory, desc.visualPreview
                                     ? "Project Manager mock-backed dev scenario created"
@@ -494,18 +576,21 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     if (init.IsErr()) {
         return init;
     }
-    auto advancedOperations = impl_->surfaceRoute->AdvancePendingOperations(engine);
-    if (advancedOperations.IsErr()) {
-        return advancedOperations;
-    }
-    if (impl_->nativeDialogCloseGuard.TakeDeferredQuitRequest(
-            impl_->surfaceRoute->HasPendingNativeDialog())) {
-        if (engine.applicationControl == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ProjectManager deferred close requires application control",
-                                     duct::ErrorSubsystem::Editor);
+    if (impl_->surfaceRoute != nullptr) {
+        auto advancedOperations = impl_->surfaceRoute->AdvancePendingOperations(engine);
+        if (advancedOperations.IsErr()) {
+            return advancedOperations;
         }
-        engine.applicationControl->RequestQuit();
+        if (impl_->nativeDialogCloseGuard.TakeDeferredQuitRequest(
+                impl_->surfaceRoute->HasPendingNativeDialog())) {
+            if (engine.applicationControl == nullptr) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ProjectManager deferred close requires application control",
+                    duct::ErrorSubsystem::Editor);
+            }
+            engine.applicationControl->RequestQuit();
+        }
     }
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
@@ -518,24 +603,35 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
+    DUCT_TRY_ASSIGN(const bool drawSurface, impl_->CanDrawSurface(*engine.window));
+
     auto sessionResult = impl_->uiHost->BeginFrame(*engine.window, dt);
     if (sessionResult.IsErr()) {
         return Result<void>::Err(std::move(sessionResult).TakeError());
     }
     auto uiSession = std::move(sessionResult).Unwrap();
 
-    auto actionFrame = impl_->surfaceRoute->BeginActionFrame();
-    if (actionFrame.IsErr()) {
-        auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
-        if (aborted.IsErr()) {
-            return aborted;
+    if (!drawSurface) {
+        return impl_->uiHost->FinalizeFrame(std::move(uiSession));
+    }
+
+    if (impl_->surfaceRoute != nullptr) {
+        auto actionFrame = impl_->surfaceRoute->BeginActionFrame();
+        if (actionFrame.IsErr()) {
+            auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
+            if (aborted.IsErr()) {
+                return aborted;
+            }
+            return actionFrame;
         }
-        return actionFrame;
     }
 
     auto draw = impl_->DrawManager(engine, uiSession);
     if (draw.IsErr()) {
-        auto actionsAborted = impl_->surfaceRoute->AbortActionFrame();
+        Result<void> actionsAborted = Result<void>::Ok();
+        if (impl_->surfaceRoute != nullptr) {
+            actionsAborted = impl_->surfaceRoute->AbortActionFrame();
+        }
         auto aborted = impl_->uiHost->AbortFrame(std::move(uiSession));
         if (actionsAborted.IsErr()) {
             return actionsAborted;
@@ -548,21 +644,26 @@ auto ProjectManagerRenderPath::Tick(app::EngineContext& engine) -> Result<void> 
 
     auto end = impl_->uiHost->FinalizeFrame(std::move(uiSession));
     if (end.IsErr()) {
-        auto actionsAborted = impl_->surfaceRoute->AbortActionFrame();
+        Result<void> actionsAborted = Result<void>::Ok();
+        if (impl_->surfaceRoute != nullptr) {
+            actionsAborted = impl_->surfaceRoute->AbortActionFrame();
+        }
         if (actionsAborted.IsErr()) {
             return actionsAborted;
         }
         return Result<void>::Err(std::move(end).TakeError());
     }
-    auto actionsFinalized = impl_->surfaceRoute->FinalizeActionFrame();
-    if (actionsFinalized.IsErr()) {
-        return actionsFinalized;
+    if (impl_->surfaceRoute != nullptr) {
+        auto actionsFinalized = impl_->surfaceRoute->FinalizeActionFrame();
+        if (actionsFinalized.IsErr()) {
+            return actionsFinalized;
+        }
+        auto committed = impl_->surfaceRoute->CommitFinalizedFrameActions(engine, *impl_->settings);
+        if (committed.IsErr()) {
+            return committed;
+        }
+        impl_->pendingVisualTargetSnapshot = impl_->surfaceRoute->CurrentVisualTargetSnapshot();
     }
-    auto committed = impl_->surfaceRoute->CommitFinalizedFrameActions(engine);
-    if (committed.IsErr()) {
-        return committed;
-    }
-    impl_->pendingVisualTargetSnapshot = impl_->surfaceRoute->CurrentVisualTargetSnapshot();
     return Result<void>::Ok();
 }
 
@@ -970,21 +1071,23 @@ auto ProjectManagerRenderPath::CurrentRenderFrameSlot() const -> Result<std::uin
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }
 
-auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& /*engine*/,
-                                           const platform::Event& event)
+auto ProjectManagerRenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& event)
     -> Result<app::EventRouteResult> {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
 
     const bool hasPendingNativeDialog =
         impl_->surfaceRoute != nullptr && impl_->surfaceRoute->HasPendingNativeDialog();
-    if (hasPendingNativeDialog &&
-        detail::ShouldConsumeProjectManagerEventWhileNativeDialogPending(event.type)) {
+    if (hasPendingNativeDialog && detail::ShouldConsumeUiInteractionEvent(event.type)) {
         return Result<ER>::Ok(ER::Consumed);
     }
 
     if (!impl_->uiHost) {
         return Result<ER>::Ok(ER::PassThrough);
+    }
+    if (event.type == ET::WindowDisplayScaleChanged && engine.window != nullptr &&
+        event.windowId == engine.window->Id()) {
+        impl_->pendingPrimaryDisplayScale = event.data.windowDisplayScale.scale;
     }
     auto eventResult = impl_->uiHost->ProcessEvent(event);
     if (eventResult.IsErr()) {

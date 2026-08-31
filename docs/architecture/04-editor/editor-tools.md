@@ -37,8 +37,7 @@ Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移�
 - `duct_ecs`：`EntityHandle`、`ComponentEditorRegistry`。
 - `duct_core`：`SceneEntityId`、`Result`、`ErrorCode`、math。
 
-不依赖 `duct_application`（L12），不依赖 `duct_editor_panels`（同层 L11 ——
-tools 被 panels 消费，不反向）。
+不依赖 `duct_application`（L12）。
 
 ## 当前 v0
 

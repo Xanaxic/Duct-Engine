@@ -27,7 +27,7 @@ struct EditorInputFrameDesc {
     const platform::Input& input;
     /// Active contexts ordered high-priority → low-priority.
     std::span<const EditorInputContext> activeContexts;
-    /// True when the mouse pointer is inside the ViewportPanel rect.
+    /// True when the mouse pointer is inside the active viewport pane rect.
     bool viewportHovered = false;
     /// True when ImGui wants text input (io.WantCaptureKeyboard).
     /// Non-TextEditing context actions are fully suppressed when true.

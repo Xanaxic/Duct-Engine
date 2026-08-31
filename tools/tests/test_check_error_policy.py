@@ -157,6 +157,18 @@ def test_rejects_legacy_colon_context(tmp_path: Path) -> None:
     assert all("context" in violation.message for violation in violations)
 
 
+def test_allows_ternary_context_without_colon_suffix(tmp_path: Path) -> None:
+    check_error_policy = load_module()
+    write_source(
+        tmp_path,
+        "editor-app/app/render/editor_render_path.cpp",
+        'auto error = std::move(root).WithContext(recovering ? "Recovery failed"\n'
+        '                                                   : "Render failed");\n',
+    )
+
+    assert check_error_policy.check_root(tmp_path) == []
+
+
 def test_rejects_unbraced_try_assign_control_flow(tmp_path: Path) -> None:
     check_error_policy = load_module()
     write_source(

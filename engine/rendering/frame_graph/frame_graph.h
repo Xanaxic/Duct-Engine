@@ -78,14 +78,18 @@ struct FrameGraphAliasBarrier {
 struct FrameGraphPhysicalization {
     std::unordered_map<ResourceHandle, rhi::TextureHandle> textureHandles;
     std::unordered_map<ResourceHandle, rhi::BufferHandle> bufferHandles;
+    // Physical resources cached by the transient pool retain their RHI state across frames even
+    // though the new logical transient declaration starts with undefined contents. Execute uses
+    // this map only to replace a logical Undefined source on the resource's first barrier.
+    std::unordered_map<ResourceHandle, rhi::ResourceState> initialStates;
     std::vector<FrameGraphAliasHazard> aliasHazards;
     // Ready-to-emit aliasing barriers. The physicalize step fills these when physical aliasing
     // is enabled; Execute emits them before first use of the after-resource.
     std::vector<FrameGraphAliasBarrier> aliasBarriers;
 
     [[nodiscard]] auto IsEmpty() const noexcept -> bool {
-        return textureHandles.empty() && bufferHandles.empty() && aliasHazards.empty() &&
-               aliasBarriers.empty();
+        return textureHandles.empty() && bufferHandles.empty() && initialStates.empty() &&
+               aliasHazards.empty() && aliasBarriers.empty();
     }
 };
 

@@ -90,7 +90,6 @@ enum class UiColorRole {
     TagErrorFill,
     TagErrorBorder,
     TagErrorText,
-    CheckboxOnFill,
     ToggleOnFill,
     ToggleOffFill,
     Viewport,
@@ -123,11 +122,17 @@ enum class UiFontRole {
     Ui,
     Small,
     Mono,
+    ResizePresentation,
+    ChromeTitle,
+    PanelTitle,
+    PanelTitleStrong,
+    Body,
+    Annotation,
 };
-constexpr std::size_t kUiFontRoleCount = static_cast<std::size_t>(UiFontRole::Mono) + 1;
+constexpr std::size_t kUiFontRoleCount = static_cast<std::size_t>(UiFontRole::Annotation) + 1;
 
 enum class UiThemeId {
-    PreviewGraphite,
+    EditorGraphite,
 };
 
 struct UiSrgb8Color {
@@ -164,6 +169,8 @@ struct UiFontHandle {
 
 struct UiFontBinding {
     UiFontHandle handle{};
+    // Logical draw size: authored size * user scale. The backend-owned font source carries
+    // framebuffer scale separately as rasterizer density; DGUI never requests a second size.
     float sizePx = 0.0F;
 };
 
@@ -177,8 +184,8 @@ struct UiThemeSourceTokens {
     float modalDimOpacity = 0.68F;
 };
 
-// Runtime tokens contain linear colors, DPI-scaled metrics, and opaque font
-// bindings.  No native object or pointer may be added to this structure.
+// Runtime tokens contain linear colors, user-scaled logical metrics, and
+// opaque font bindings whose sizePx is also expressed in logical units.
 struct UiThemeRuntimeTokens {
     std::array<duct::math::float4, kUiColorRoleCount> colors{};
     std::array<float, kUiMetricRoleCount> metrics{};

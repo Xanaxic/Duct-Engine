@@ -13,7 +13,7 @@ namespace duct::ui_theme {
                                             float a = 1.0F) noexcept -> duct::math::float4;
 [[nodiscard]] auto LinearColorToSrgb8(const duct::math::float4& linear) noexcept -> UiSrgb8Color;
 
-[[nodiscard]] auto MakePreviewGraphiteSource() -> UiThemeSourceTokens;
+[[nodiscard]] auto MakeEditorGraphiteSource() -> UiThemeSourceTokens;
 [[nodiscard]] auto MakeThemeSource(UiThemeId id) -> Result<UiThemeSourceTokens>;
 
 class IUiFontResolver {
@@ -22,8 +22,8 @@ class IUiFontResolver {
     [[nodiscard]] virtual auto ResolveFont(const UiFontSpec& spec) -> Result<UiFontBinding> = 0;
 };
 
-[[nodiscard]] auto ResolveThemeTokens(const UiThemeSourceTokens& source,
-                                      IUiFontResolver& fonts, float dpiScale)
+[[nodiscard]] auto ResolveThemeTokens(const UiThemeSourceTokens& source, IUiFontResolver& fonts,
+                                      float userScale, float framebufferScale)
     -> Result<UiThemeRuntimeTokens>;
 
 class UiThemeRuntimeStore {
@@ -38,9 +38,13 @@ class UiThemeRuntimeStore {
     [[nodiscard]] auto Apply(const UiThemeRuntimeTokens& tokens) -> Result<void>;
     void Reset() noexcept;
     [[nodiscard]] auto Current() const noexcept -> const UiThemeRuntimeTokens*;
+    // Monotonic process-local revision of successfully applied runtime tokens.
+    // Consumers use it only to invalidate derived caches; it is not persisted.
+    [[nodiscard]] auto Revision() const noexcept -> std::uint64_t;
 
   private:
     bool hasValue_ = false;
+    std::uint64_t revision_ = 0;
     UiThemeRuntimeTokens tokens_{};
 };
 

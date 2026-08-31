@@ -2,10 +2,13 @@
 
 #include "engine/core/error/error_code.h"
 #include "log_sinks.h"
+#include "recent_log.h"
 
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <deque>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -34,6 +37,10 @@ bool gImplicitConsoleOnly = false;
 LogHealth gHealth;
 std::optional<Error> gPendingFailure;
 ConsoleSink gEmergencyConsoleSink;
+std::deque<RecentLogEntry> gRecentEntries;
+std::size_t gRecentEntryCapacity = LogConfig{}.recentEntryCapacity;
+std::uint64_t gRecentEvictedEntryCount = 0;
+std::uint64_t gRecentNextSequence = 1;
 
 std::string VFormatMessage(const char* format, va_list args) {
     va_list argsCopy;
@@ -66,6 +73,27 @@ bool ShouldWrite(Level level, const Category& category) {
 void ResetSessionHealth() {
     gHealth = LogHealth{};
     gPendingFailure.reset();
+}
+
+void ResetRecentEntries(std::size_t capacity) {
+    gRecentEntries.clear();
+    gRecentEntryCapacity = capacity;
+    gRecentEvictedEntryCount = 0;
+    gRecentNextSequence = 1;
+}
+
+void RecordRecentEntry(const LogEntry& entry) {
+    if (gRecentEntryCapacity == 0U ||
+        gRecentNextSequence == std::numeric_limits<std::uint64_t>::max()) {
+        ++gRecentEvictedEntryCount;
+        return;
+    }
+    if (gRecentEntries.size() == gRecentEntryCapacity) {
+        gRecentEntries.pop_front();
+        ++gRecentEvictedEntryCount;
+    }
+    gRecentEntries.push_back(
+        RecentLogEntry{.sequence = gRecentNextSequence++, .entry = OwnedLogEntry::From(entry)});
 }
 
 void RecordError(Error error) {
@@ -149,6 +177,7 @@ void WriteEntry(Level level, const Category& category, const char* file, int lin
         .file = file,
         .line = line,
     };
+    RecordRecentEntry(entry);
 
     if (!gInitialized) {
         MarkImplicitConsoleOnly();
@@ -223,6 +252,7 @@ Result<void> Init(const LogConfig& config) {
     }
 
     ResetSessionHealth();
+    ResetRecentEntries(config.recentEntryCapacity);
     gImplicitConsoleOnly = false;
 
     if (config.enableConsoleSink) {
@@ -261,6 +291,7 @@ Result<void> Shutdown() {
     gCategoryLevels.clear();
     gInitialized = false;
     gImplicitConsoleOnly = false;
+    ResetRecentEntries(LogConfig{}.recentEntryCapacity);
     SyncHealthState();
     if (result.IsErr()) {
         return result;
@@ -321,6 +352,16 @@ LogHealth GetHealth() {
     std::scoped_lock lock(gLoggerMutex);
     SyncHealthState();
     return gHealth;
+}
+
+RecentLogSnapshot SnapshotRecentLogEntries() {
+    std::scoped_lock lock(gLoggerMutex);
+    return RecentLogSnapshot{
+        .entries = {gRecentEntries.begin(), gRecentEntries.end()},
+        .capacity = gRecentEntryCapacity,
+        .evictedEntryCount = gRecentEvictedEntryCount,
+        .nextSequence = gRecentNextSequence,
+    };
 }
 
 } // namespace duct::log

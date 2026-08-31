@@ -183,15 +183,15 @@ auto UiIconRegistry::Icon(ui_theme::EditorIconRole role) const -> Result<UiIconD
     return Icon(role, 1.0F);
 }
 
-auto UiIconRegistry::Icon(ui_theme::EditorIconRole role, float framebufferScale) const
+auto UiIconRegistry::Icon(ui_theme::EditorIconRole role, float rasterScale) const
     -> Result<UiIconDesc> {
     if (!hasValue_) {
         return Result<UiIconDesc>::Err(ErrorCode::InvalidData, "UiIconRegistry is empty",
                                        duct::ErrorSubsystem::Editor);
     }
-    if (!std::isfinite(framebufferScale) || framebufferScale <= 0.0F) {
+    if (!std::isfinite(rasterScale) || rasterScale <= 0.0F) {
         return Result<UiIconDesc>::Err(ErrorCode::InvalidData,
-                                       "UiIconRegistry: framebuffer scale must be positive",
+                                       "UiIconRegistry: raster scale must be positive",
                                        duct::ErrorSubsystem::Editor);
     }
 
@@ -210,7 +210,7 @@ auto UiIconRegistry::Icon(ui_theme::EditorIconRole role, float framebufferScale)
     }
 
     const auto selected =
-        std::lower_bound(variants.begin(), variants.end(), framebufferScale,
+        std::lower_bound(variants.begin(), variants.end(), rasterScale,
                          [](const UiIconVariantDesc& variant, float requestedScale) {
                              return variant.scale < requestedScale;
                          });

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstdint>
@@ -16,7 +17,6 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor toolbar = 0;
     ProjectManagerColor panel = 0;
     ProjectManagerColor inset = 0;
-    ProjectManagerColor card = 0;
     ProjectManagerColor cardHover = 0;
     ProjectManagerColor control = 0;
     ProjectManagerColor controlHover = 0;
@@ -40,8 +40,6 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor metadata = 0;
     ProjectManagerColor thumbnail = 0;
     ProjectManagerColor modal = 0;
-    ProjectManagerColor modalHeader = 0;
-    ProjectManagerColor modalFooter = 0;
     ProjectManagerColor modalSidebar = 0;
     ProjectManagerColor modalSidebarInset = 0;
     ProjectManagerColor modalAccent = 0;
@@ -70,12 +68,13 @@ struct ProjectManagerSurfaceColors {
     ProjectManagerColor tagErrorFill = 0;
     ProjectManagerColor tagErrorBorder = 0;
     ProjectManagerColor tagErrorText = 0;
-    ProjectManagerColor checkboxOnFill = 0;
     ProjectManagerColor toggleOnFill = 0;
     ProjectManagerColor toggleOffFill = 0;
 };
 
-[[nodiscard]] auto ResolveProjectManagerSurfaceColors(
-    const ui_theme::UiThemeRuntimeStore& theme) -> Result<ProjectManagerSurfaceColors>;
+[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const ui_theme::UiThemeRuntimeStore& theme)
+    -> Result<ProjectManagerSurfaceColors>;
+[[nodiscard]] auto ResolveProjectManagerSurfaceColors(const dgui::DguiContext& context)
+    -> Result<ProjectManagerSurfaceColors>;
 
 } // namespace duct::editor

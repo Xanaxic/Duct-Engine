@@ -1,6 +1,8 @@
 #include "engine/ui/dgui/dgui_frame.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_style.h"
@@ -23,6 +25,11 @@ namespace {
 
 std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
 
+[[nodiscard]] auto NativeCanvasDrawList(DguiCanvasLayer layer) noexcept -> ImDrawList* {
+    return layer == DguiCanvasLayer::Foreground ? ImGui::GetForegroundDrawList()
+                                                : ImGui::GetWindowDrawList();
+}
+
 [[nodiscard]] auto AllocateRuntimeGeneration() noexcept -> Result<std::uint64_t> {
     std::uint64_t candidate = gNextRuntimeGeneration.load(std::memory_order_relaxed);
     while (candidate != 0 &&
@@ -35,11 +42,6 @@ std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
                                           duct::ErrorSubsystem::Editor);
     }
     return Result<std::uint64_t>::Ok(candidate);
-}
-
-[[nodiscard]] auto IsFiniteNonEmptyRect(DguiRect rect) noexcept -> bool {
-    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
-           std::isfinite(rect.max.y) && rect.max.x > rect.min.x && rect.max.y > rect.min.y;
 }
 
 [[nodiscard]] auto ValidateWindowDesc(const DguiWindowDesc& desc) -> Result<void> {
@@ -109,13 +111,18 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
         ImGui::TreePop();
         break;
     case DguiSemanticScopeKind::Clip:
-        ImGui::GetWindowDrawList()->PopClipRect();
+        NativeCanvasDrawList(static_cast<DguiCanvasLayer>(variant))->PopClipRect();
         break;
     case DguiSemanticScopeKind::Disabled:
         ImGui::EndDisabled();
         break;
     case DguiSemanticScopeKind::Id:
         ImGui::PopID();
+        break;
+    case DguiSemanticScopeKind::DockHost:
+    case DguiSemanticScopeKind::DockPane:
+    case DguiSemanticScopeKind::AuxiliaryHostWindow:
+        // Their owning runtimes close the corresponding native scopes.
         break;
     }
 }
@@ -442,9 +449,9 @@ auto DguiFrame::DrawMainViewportResizePresentation(
                                  "DguiFrame resize presentation requires closed window scopes",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (desc.label.empty() || !std::isfinite(desc.fontSizePx) || desc.fontSizePx <= 0.0F) {
+    if (desc.label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DguiFrame resize presentation requires a label and font size",
+                                 "DguiFrame resize presentation requires a label",
                                  duct::ErrorSubsystem::Editor);
     }
     if ((desc.backgroundColor & 0xFF000000U) != 0xFF000000U) {
@@ -468,13 +475,13 @@ auto DguiFrame::DrawMainViewportResizePresentation(
             duct::ErrorSubsystem::Editor);
     }
 
-    const auto* ui = context_.Ui();
+    const auto* ui = detail::DguiContextAccess::DrawContext(context_);
     if (ui == nullptr || ui->theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DguiFrame resize presentation requires a theme store",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto fontBinding = ui_theme::TryFont(*ui->theme, ui_theme::UiFontRole::Heading);
+    auto fontBinding = ui_theme::TryFont(*ui->theme, ui_theme::UiFontRole::ResizePresentation);
     if (fontBinding.IsErr()) {
         return Result<void>::Err(std::move(fontBinding).TakeError());
     }
@@ -487,8 +494,9 @@ auto DguiFrame::DrawMainViewportResizePresentation(
     const char* textBegin = desc.label.data();
     const char* textEnd = textBegin + desc.label.size();
     ImFont* font = nativeFont.Unwrap();
-    const ImVec2 textSize = font->CalcTextSizeA(desc.fontSizePx, std::numeric_limits<float>::max(),
-                                                0.0F, textBegin, textEnd);
+    const float fontSizePx = fontBinding.Unwrap().sizePx;
+    const ImVec2 textSize = font->CalcTextSizeA(fontSizePx, std::numeric_limits<float>::max(), 0.0F,
+                                                textBegin, textEnd);
     const ImVec2 textPosition{
         viewport->Pos.x + (viewport->Size.x - textSize.x) * 0.5F,
         viewport->Pos.y + (viewport->Size.y - textSize.y) * 0.5F,
@@ -498,7 +506,7 @@ auto DguiFrame::DrawMainViewportResizePresentation(
         viewport->Pos,
         ImVec2{viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y},
         static_cast<ImU32>(desc.backgroundColor));
-    foreground->AddText(font, desc.fontSizePx, textPosition, static_cast<ImU32>(desc.labelColor),
+    foreground->AddText(font, fontSizePx, textPosition, static_cast<ImU32>(desc.labelColor),
                         textBegin, textEnd);
     return Result<void>::Ok();
 }
@@ -709,6 +717,8 @@ auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
         flags |= ImGuiWindowFlags_NoMove;
     if (desc.noBringToFront)
         flags |= ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if (desc.noNavigation)
+        flags |= ImGuiWindowFlags_NoNav;
     if (desc.noScrollbar)
         flags |= ImGuiWindowFlags_NoScrollbar;
     if (desc.noScrollWithMouse)

@@ -1,56 +1,24 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_id.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_widgets/duct_widget_action.h"
-#include "engine/ui/ui_theme/ui_theme_tokens.h"
-
 #include <cstdint>
-#include <span>
+#include <string_view>
 
 namespace duct::editor_widgets {
 
-enum class DuctFeedbackKind {
-    Info,
-    Warning,
-    Error,
-    Success,
-};
-
 struct DuctFeedbackBannerDesc {
     dgui::DguiId id{};
-    DuctFeedbackKind kind = DuctFeedbackKind::Info;
-    const char* message = nullptr;
-    // Optional short badge text; defaults to the severity name instead of duplicating message.
-    const char* severityLabel = nullptr;
-    const DuctWidgetActionDesc* action = nullptr;
-    // Total grouped width, including the message row, severity badge, and optional action rail.
-    float width = 0.0F;
+    dgui::DguiRect rect{};
+    std::string_view diagnostic{};
 };
 
-struct DuctFeedbackBannerResult {
-    DuctWidgetActionId clickedActionId{};
-};
-
-[[nodiscard]] auto DuctFeedbackBanner(const dgui::DguiContext& context,
-                                      const DuctFeedbackBannerDesc& desc)
-    -> Result<DuctFeedbackBannerResult>;
-
-struct DuctToastDesc {
-    dgui::DguiId id{};
-    DuctFeedbackKind kind = DuctFeedbackKind::Info;
-    const char* message = nullptr;
-};
-
-struct DuctToastStackDesc {
-    std::span<const DuctToastDesc> toasts{};
-    float width = 0.0F;
-};
-
-[[nodiscard]] auto DuctToastStack(const dgui::DguiContext& context, const DuctToastStackDesc& desc)
-    -> Result<void>;
+[[nodiscard]] auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
+                                      const DuctFeedbackBannerDesc& desc) -> Result<void>;
 
 enum class DuctModalSurfaceActionSlot : std::uint8_t {
     None,

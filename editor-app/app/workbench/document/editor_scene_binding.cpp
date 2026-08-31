@@ -28,30 +28,30 @@ auto RequireEmptyWorld(scene::SceneWorld& sceneWorld, const char* operation) -> 
 } // namespace
 
 auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSerializer& serializer,
-                             EditorSceneBinding& binding) -> Result<void> {
+                             EditorSceneBinding& binding) -> Result<scene::SceneLoadReport> {
     if (engine.project == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Project is required to open default scene",
-                                 duct::ErrorSubsystem::Editor);
+        return Result<scene::SceneLoadReport>::Err(ErrorCode::InvalidData,
+                                                   "Project is required to open default scene",
+                                                   duct::ErrorSubsystem::Editor);
     }
     if (engine.vfs == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VFS is required to open project default scene",
-                                 duct::ErrorSubsystem::Editor);
+        return Result<scene::SceneLoadReport>::Err(ErrorCode::InvalidData,
+                                                   "VFS is required to open project default scene",
+                                                   duct::ErrorSubsystem::Editor);
     }
     if (engine.sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneWorld is required to open project default scene",
-                                 duct::ErrorSubsystem::Editor);
+        return Result<scene::SceneLoadReport>::Err(
+            ErrorCode::InvalidData, "SceneWorld is required to open project default scene",
+            duct::ErrorSubsystem::Editor);
     }
     if (auto empty = RequireEmptyWorld(*engine.sceneWorld, "OpenProjectDefaultScene");
         empty.IsErr()) {
-        return empty;
+        return Result<scene::SceneLoadReport>::Err(std::move(empty).TakeError());
     }
 
     auto loadPath = ResolveEditorDefaultSceneLoadPath(engine);
     if (loadPath.IsErr()) {
-        return Result<void>::Err(std::move(loadPath).TakeError());
+        return Result<scene::SceneLoadReport>::Err(std::move(loadPath).TakeError());
     }
 
     binding = EditorSceneBinding{};
@@ -61,30 +61,30 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::SceneSeria
         const std::string virtualPath = "/project/" + engine.project->defaultScene.generic_string();
         auto bytes = engine.vfs->ReadBinary(virtualPath);
         if (bytes.IsErr()) {
-            return Result<void>::Err(std::move(bytes).TakeError());
+            return Result<scene::SceneLoadReport>::Err(std::move(bytes).TakeError());
         }
 
         auto load = serializer.Load(*engine.sceneWorld, bytes.Unwrap());
         if (load.IsErr()) {
-            return Result<void>::Err(std::move(load).TakeError());
+            return Result<scene::SceneLoadReport>::Err(std::move(load).TakeError());
         }
 
         binding.loadedFromDisk = true;
         binding.requiresInitialSave = false;
-        return Result<void>::Ok();
+        return Result<scene::SceneLoadReport>::Ok(std::move(load).Unwrap());
     }
 
     binding.loadedFromDisk = false;
     binding.requiresInitialSave = true;
-    return Result<void>::Ok();
+    return Result<scene::SceneLoadReport>::Ok(scene::SceneLoadReport{});
 }
 
 auto OpenEditorStartupScene(app::EngineContext& engine, const scene::SceneSerializer& serializer,
-                            EditorSceneBinding& binding) -> Result<void> {
+                            EditorSceneBinding& binding) -> Result<scene::SceneLoadReport> {
     if (engine.sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SceneWorld is required to open editor startup scene",
-                                 duct::ErrorSubsystem::Editor);
+        return Result<scene::SceneLoadReport>::Err(
+            ErrorCode::InvalidData, "SceneWorld is required to open editor startup scene",
+            duct::ErrorSubsystem::Editor);
     }
 
     if (engine.project != nullptr) {
@@ -93,13 +93,13 @@ auto OpenEditorStartupScene(app::EngineContext& engine, const scene::SceneSerial
 
     if (auto empty = RequireEmptyWorld(*engine.sceneWorld, "OpenEditorStartupScene");
         empty.IsErr()) {
-        return empty;
+        return Result<scene::SceneLoadReport>::Err(std::move(empty).TakeError());
     }
 
     // No-project startup is an intended editor mode, not a failed project-open
     // fallback. Keep the world truly empty and leave Save without a target.
     binding = EditorSceneBinding{};
-    return Result<void>::Ok();
+    return Result<scene::SceneLoadReport>::Ok(scene::SceneLoadReport{});
 }
 
 auto CanSaveEditorScene(const app::EngineContext& engine,

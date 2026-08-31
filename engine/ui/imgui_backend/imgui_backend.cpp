@@ -23,8 +23,24 @@
 #include <exception>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace duct::imgui_backend {
+
+auto ResolveRequiredMultiViewportSurfaceIntent(rhi::Backend backend)
+    -> Result<platform::WindowSurfaceIntent> {
+    switch (backend) {
+    case rhi::Backend::Vulkan:
+        return Result<platform::WindowSurfaceIntent>::Ok(
+            platform::WindowSurfaceIntent::VulkanSurface);
+    case rhi::Backend::D3D12:
+        return Result<platform::WindowSurfaceIntent>::Ok(
+            platform::WindowSurfaceIntent::NativeHandleOnly);
+    }
+    return Result<platform::WindowSurfaceIntent>::Err(
+        ErrorCode::InvalidData, "Unknown RHI backend for required ImGui multi-viewport surface",
+        ErrorSubsystem::Editor);
+}
 
 struct ImGuiBackend::Impl {
     bool initialized_ = false;
@@ -361,10 +377,11 @@ auto ImGuiBackend::AbortFrame(ui_runtime::UiHostFrameToken token) -> Result<void
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
     ImGui::EndFrame();
+    auto viewportResult = impl_->viewports_.UpdateAfterRender();
     impl_->frameStarted_ = false;
     impl_->activeFrame_ = ui_runtime::UiHostFrameToken{};
     impl_->finalizedFrame_ = UiBackendFinalizedFrameToken{};
-    return Result<void>::Ok();
+    return viewportResult;
 }
 
 auto ImGuiBackend::DiscardFinalizedFrame(UiBackendFinalizedFrameToken token) -> Result<void> {
@@ -538,6 +555,32 @@ bool ImGuiBackend::IsMultiViewportRequired() const noexcept {
     return impl_->viewports_.IsRequired();
 }
 
+auto ImGuiBackend::QueryPlatformViewport(ImGuiPlatformViewportId viewport) const
+    -> Result<ImGuiPlatformViewportInfo> {
+    return impl_->viewports_.QueryPlatformViewport(viewport);
+}
+
+auto ImGuiBackend::ConfigureToolWindow(ImGuiPlatformViewportId viewport,
+                                       const platform::WindowSizeConstraints& sizeConstraints)
+    -> Result<platform::WindowChromeCapabilities> {
+    return impl_->viewports_.ConfigureToolWindow(viewport, sizeConstraints);
+}
+
+auto ImGuiBackend::SubmitPlatformViewportHitTest(ImGuiPlatformViewportId viewport,
+                                                 platform::WindowHitTestProvider provider)
+    -> Result<void> {
+    return impl_->viewports_.SubmitPlatformViewportHitTest(viewport, std::move(provider));
+}
+
+auto ImGuiBackend::MinimizePlatformViewport(ImGuiPlatformViewportId viewport) -> Result<void> {
+    return impl_->viewports_.MinimizePlatformViewport(viewport);
+}
+
+auto ImGuiBackend::MaximizeOrRestorePlatformViewport(ImGuiPlatformViewportId viewport)
+    -> Result<void> {
+    return impl_->viewports_.MaximizeOrRestorePlatformViewport(viewport);
+}
+
 bool ImGuiBackend::OwnsSupplementalWindow(platform::WindowId window) const noexcept {
     return impl_->viewports_.OwnsSupplementalWindow(window);
 }
@@ -589,7 +632,8 @@ auto ImGuiBackend::BuildMultiViewportFrameGraph(
     frame_graph::FrameGraph& frameGraph,
     std::span<const rhi::AcquiredPresentationTarget> acquiredTargets,
     rhi::FrameResourceContext frameResource, std::uint64_t renderFrameSerial,
-    UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor) -> Result<void> {
+    UiBackendFinalizedFrameToken token, rhi::ClearColor clearColor,
+    std::span<const frame_graph::ResourceHandle> sampledResources) -> Result<void> {
     if (!impl_->initialized_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -736,6 +780,29 @@ auto ImGuiBackend::BuildMultiViewportFrameGraph(
                 failure = std::move(failure).WithRelated(std::move(cleanup).TakeError());
             }
             return Result<void>::Err(std::move(failure));
+        }
+        for (const auto resource : sampledResources) {
+            if (resource == frame_graph::kInvalidResourceHandle) {
+                auto failure =
+                    Error(ErrorCode::InvalidData, "Multi-viewport UI sampled resource is invalid",
+                          ErrorSubsystem::Editor);
+                auto cleanup = finishPrepared();
+                if (cleanup.IsErr()) {
+                    failure = std::move(failure).WithRelated(std::move(cleanup).TakeError());
+                }
+                return Result<void>::Err(std::move(failure));
+            }
+            auto read = builder.Read(resource, rhi::ResourceState::ShaderRead,
+                                     frame_graph::FrameAccessStage::FragmentShader,
+                                     frame_graph::FrameQueueIntent::Graphics);
+            if (read.IsErr()) {
+                auto failure = std::move(read).TakeError();
+                auto cleanup = finishPrepared();
+                if (cleanup.IsErr()) {
+                    failure = std::move(failure).WithRelated(std::move(cleanup).TakeError());
+                }
+                return Result<void>::Err(std::move(failure));
+            }
         }
         auto attachment =
             builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);

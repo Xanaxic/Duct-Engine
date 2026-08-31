@@ -3,10 +3,11 @@
 #include <atomic>
 #include <cstdint>
 
-// Scheduler-local runtime type identity.
+// ECS process-local runtime component identity.
 //
-// These ids exist ONLY to let the ECS scheduler reason about component/resource
-// access conflicts and system ordering within a single process run. They are:
+// These ids exist ONLY for in-process ECS reasoning (scheduler access
+// conflicts, ECB diagnostics, World storage metadata, and session-only
+// component snapshots). They are:
 //   - runtime-only: assigned lazily on first use, monotonically increasing;
 //   - NOT stable across runs, builds, or compilers;
 //   - NOT persisted to assets, saves, scenes, or sent over a network.
@@ -30,8 +31,7 @@ namespace detail {
 
 /// A per-type token: the address is unique for each instantiated type T and is
 /// stable for the lifetime of the process. No RTTI involved.
-template <typename T>
-auto RuntimeTypeToken() noexcept -> const void* {
+template <typename T> auto RuntimeTypeToken() noexcept -> const void* {
     static const char kToken = 0;
     return &kToken;
 }
@@ -40,14 +40,12 @@ auto RuntimeTypeToken() noexcept -> const void* {
 /// (component vs resource) gets its own counter via a distinct Tag type, so a
 /// component and a resource can share a numeric value without colliding in
 /// their respective id spaces.
-template <typename Tag>
-auto NextRuntimeId() noexcept -> std::uint32_t {
+template <typename Tag> auto NextRuntimeId() noexcept -> std::uint32_t {
     static std::atomic<std::uint32_t> counter{0};
     return counter.fetch_add(1, std::memory_order_relaxed);
 }
 
-template <typename Tag, typename T>
-auto RuntimeTypeId() noexcept -> std::uint32_t {
+template <typename Tag, typename T> auto RuntimeTypeId() noexcept -> std::uint32_t {
     // One id per (Tag, T) pair, assigned on first use and cached thereafter.
     static const std::uint32_t kId = NextRuntimeId<Tag>();
     (void)RuntimeTypeToken<T>(); // keep token instantiated for debuggers
@@ -59,15 +57,14 @@ struct ResourceDomainTag {};
 
 } // namespace detail
 
-/// Runtime id for component type T (process-local, scheduler use only).
-template <typename T>
-auto ComponentTypeIdOf() noexcept -> ComponentTypeId {
+/// Runtime id for component type T (process-local; shared by the scheduler,
+/// ECB, World storage metadata, and session-only component snapshots).
+template <typename T> auto ComponentTypeIdOf() noexcept -> ComponentTypeId {
     return detail::RuntimeTypeId<detail::ComponentDomainTag, T>();
 }
 
 /// Runtime id for resource/singleton type T (process-local, scheduler use only).
-template <typename T>
-auto ResourceTypeIdOf() noexcept -> ResourceTypeId {
+template <typename T> auto ResourceTypeIdOf() noexcept -> ResourceTypeId {
     return detail::RuntimeTypeId<detail::ResourceDomainTag, T>();
 }
 

@@ -4,12 +4,14 @@
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_id.h"
+#include "engine/ui/dgui/dgui_platform_viewport.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace duct::dgui {
 
@@ -35,6 +37,15 @@ namespace duct::dgui {
 [[nodiscard]] auto SetCursorScreenPosition(const DguiContext& context, DguiVec2 position)
     -> Result<void>;
 
+enum class DguiPointerCursorShape : std::uint8_t {
+    Arrow,
+    ResizeNorthSouth,
+    ResizeEastWest,
+};
+
+[[nodiscard]] auto SetPointerCursorShape(const DguiContext& context, DguiPointerCursorShape shape)
+    -> Result<void>;
+
 [[nodiscard]] auto TextLabel(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextDisabled(const DguiContext& context, std::string_view text) -> Result<void>;
 [[nodiscard]] auto TextWrapped(const DguiContext& context, std::string_view text,
@@ -48,6 +59,7 @@ namespace duct::dgui {
 struct DguiMenuItemDesc {
     std::string_view label{};
     std::string_view shortcut{};
+    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
     bool selected = false;
     bool disabled = false;
 };
@@ -56,12 +68,14 @@ struct DguiMenuItemResult {
     bool activated = false;
 };
 
+using DguiTextInputFontSource = std::variant<ui_theme::UiFontRole, ui_theme::UiFontBinding>;
+
 struct DguiTextInputDesc {
     DguiId id{};
     std::string_view placeholder{};
     char* buffer = nullptr;
     std::size_t bufferSize = 0;
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    DguiTextInputFontSource font = ui_theme::UiFontRole::Ui;
     float width = 0.0F;
     DguiVec2 multilineSize{};
     bool multiline = false;
@@ -71,7 +85,7 @@ struct DguiDynamicTextInputDesc {
     DguiId id{};
     std::string_view placeholder{};
     std::string* value = nullptr;
-    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui;
+    DguiTextInputFontSource font = ui_theme::UiFontRole::Ui;
     float width = 0.0F;
 };
 
@@ -91,15 +105,41 @@ struct DguiSelectOptionResult {
 
 enum class DguiKey : std::uint8_t {
     Escape,
+    A,
+    E,
+    Q,
+    R,
+    T,
+    W,
+    Insert,
+    Enter,
+    Tab,
+    UpArrow,
+    DownArrow,
 };
 
 struct DguiKeyPressResult {
     bool pressed = false;
 };
 
+struct DguiInputState {
+    bool textInputActive = false;
+    bool shiftDown = false;
+    bool primaryPointerDown = false;
+    bool primaryPointerPressed = false;
+    bool primaryPointerReleased = false;
+    // Pointer geometry is reported in framebuffer/screen coordinates. Scroll delta is a
+    // backend-neutral per-frame input amount and must not be multiplied by DPI scale.
+    DguiVec2 pointerPosition{};
+    DguiVec2 pointerDelta{};
+    DguiVec2 scrollDelta{};
+    DguiPlatformViewportId pointerViewport{};
+};
+
 enum class DguiStylePreset : std::uint8_t {
     TransparentInput,
     Popup,
+    CommandMenuPopup,
     ModalPopup,
     ChildList,
 };
@@ -121,6 +161,12 @@ struct DguiPopupDesc {
     std::string_view title{};
     DguiVec2 initialSize{};
     bool noCollapse = true;
+    bool noSavedState = true;
+    bool noTitleBar = true;
+    bool noResize = false;
+    bool noMove = false;
+    bool noScrollbar = false;
+    bool noScrollWithMouse = false;
     bool autoResize = false;
     bool closeOnEscape = true;
     bool activateDefaultActionOnEnter = false;
@@ -320,7 +366,8 @@ class DguiMenuScope final {
     DguiMenuScope(DguiMenuScope&& other) noexcept;
     auto operator=(DguiMenuScope&& other) noexcept -> DguiMenuScope&;
 
-    [[nodiscard]] static auto Begin(const DguiContext& context, std::string_view label)
+    [[nodiscard]] static auto Begin(const DguiContext& context, std::string_view label,
+                                    ui_theme::UiFontRole fontRole = ui_theme::UiFontRole::Ui)
         -> Result<DguiMenuScope>;
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
     [[nodiscard]] auto End() -> Result<void>;
@@ -340,8 +387,9 @@ class DguiMenuScope final {
     -> Result<DguiTextInputResult>;
 [[nodiscard]] auto SelectOption(const DguiContext& context, const DguiSelectOptionDesc& desc)
     -> Result<DguiSelectOptionResult>;
-[[nodiscard]] auto KeyPressed(const DguiContext& context, DguiKey key)
+[[nodiscard]] auto KeyPressed(const DguiContext& context, DguiKey key, bool repeat = true)
     -> Result<DguiKeyPressResult>;
+[[nodiscard]] auto QueryInputState(const DguiContext& context) -> Result<DguiInputState>;
 [[nodiscard]] auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void>;
 [[nodiscard]] auto CloseCurrentPopup(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool>;

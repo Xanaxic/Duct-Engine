@@ -6,6 +6,8 @@ add_library(duct_ecs STATIC
     world.cpp
     system.h
     system.cpp
+    component_snapshot.h
+    component_snapshot.cpp
     scheduler_type_id.h
     scheduler.h
     scheduler.cpp
@@ -18,7 +20,6 @@ add_library(duct_ecs STATIC
     component_inspector_registry.cpp
     component_editor_registry.h
     component_editor_registry.cpp
-    # Additional source files added by subsequent tasks
 )
 
 target_include_directories(duct_ecs PUBLIC
@@ -53,6 +54,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     world.cpp
     system.h
     system.cpp
+    component_snapshot.h
+    component_snapshot.cpp
     scheduler_type_id.h
     scheduler.h
     scheduler.cpp
@@ -65,5 +68,4 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     component_inspector_registry.cpp
     component_editor_registry.h
     component_editor_registry.cpp
-    # Additional source files added by subsequent tasks
 )

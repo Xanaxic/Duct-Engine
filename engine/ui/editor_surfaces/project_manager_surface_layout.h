@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_surfaces/project_manager_responsive.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include <string_view>
 
@@ -13,6 +14,16 @@ struct ProjectManagerRect {
     float width = 0.0F;
     float height = 0.0F;
 };
+
+[[nodiscard]] inline auto ScaleProjectManagerRect(ProjectManagerRect rect,
+                                                  ui_runtime::UiLayoutScale scale) noexcept
+    -> ProjectManagerRect {
+    rect.x *= scale.Value();
+    rect.y *= scale.Value();
+    rect.width *= scale.Value();
+    rect.height *= scale.Value();
+    return rect;
+}
 
 struct ProjectManagerSurfaceLayout {
     ui::ProjectManagerResponsiveClass responsiveClass = ui::ProjectManagerResponsiveClass::Wide;

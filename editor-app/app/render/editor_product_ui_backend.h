@@ -5,6 +5,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <cstddef>
@@ -18,17 +19,31 @@ struct EngineContext;
 
 namespace duct::editor {
 
+struct EditorProductUiBackendOptions {
+    imgui_backend::MultiViewportPolicy multiViewportPolicy =
+        imgui_backend::MultiViewportPolicy::Disabled;
+    rhi::PresentMode supplementalPresentMode = rhi::PresentMode::Fifo;
+    imgui_backend::MultiViewportBudgetDesc multiViewportBudget{};
+};
+
+// Applies the complete product-owned multi-viewport contract to a backend descriptor. Disabled
+// mode intentionally leaves all supplemental ownership fields empty; Required mode fails unless
+// every Application-owned platform/presentation dependency is available.
+[[nodiscard]] auto ConfigureEditorProductMultiViewportBackend(
+    imgui_backend::ImGuiBackendDesc& backendDesc, const app::EngineContext& engine,
+    const EditorProductUiBackendOptions& options) -> Result<void>;
+
 struct EditorProductUiBackendInitResult {
     std::vector<ui_runtime::UiIconAtlasDesc> iconAtlases{};
     ui_runtime::UiTexturePolicyDesc texturePolicy{};
-    float dpiScale = 1.0F;
+    ui_runtime::UiScaleEnvironment scale{};
     std::uint32_t framesInFlight = 0;
 };
 
-[[nodiscard]] auto
-InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine,
-                                 std::uint32_t framesInFlight, std::string_view shaderDir,
-                                 std::string_view ownerName)
+[[nodiscard]] auto InitializeEditorProductUiBackend(
+    imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine, std::uint32_t framesInFlight,
+    std::string_view shaderDir, std::string_view ownerName,
+    const EditorProductUiBackendOptions& options, const ui_runtime::UiScaleEnvironment& scale)
     -> Result<EditorProductUiBackendInitResult>;
 
 } // namespace duct::editor

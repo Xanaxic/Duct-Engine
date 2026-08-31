@@ -599,6 +599,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .maxFramesInFlight = 2,
             .preferredPresentMode = ToRhiPresentMode(config.rendering.vsync),
             .preferredBackend = backendSelection.rhiBackend,
+            .requireSwapchainTransferSrc = desc.requireSwapchainTransferSource,
         };
 
         auto deviceResult = rhi::CreateRHIDevice(rhiConfig, window);

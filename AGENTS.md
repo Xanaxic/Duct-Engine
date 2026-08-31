@@ -177,24 +177,42 @@ doubt, build the real thing.
    surface, or hides errors behind fallback behavior, stop and fix the architecture boundary first.
    Before marking architecture work complete, check: contract, entry path, ownership, invalid
    states, failure behavior, and evidence from a test, executable scenario, or manual gate.
-6. Stop and ask when a decision cannot be made safely from repo evidence. Autonomy is expected for
+6. Root-cause correction must replace the wrong model at its owning boundary with the correct
+   model. Do not preserve a rejected design as patches, compatibility-shaped glue, special cases,
+   renamed leftovers, or explanatory residue. Remove its current footprint from implementation,
+   tests, CMake, names, comments, docs, fixtures, and product-facing descriptions; Git history is
+   the record of what was removed. Names, comments, docs, commit/PR titles, and change descriptions
+   must state the current contract and intent directly, not advertise the absence of a rejected
+   alternative (for example, "without X", "non-legacy X", or a long explanation of why X is not
+   used). Preserve historical context only when it is required for compatibility, data migration,
+   incident diagnosis, or an irreversible architecture decision, and place it in the dedicated
+   migration record, incident record, or ADR. This rule applies to the entire repository, including
+   `editor-ui-preview`: correct the actual visual/interaction model and remove rejected UI residue
+   instead of turning the rejected attempt into new labels, comments, docs, or exception paths.
+   Root-cause scope ends when the correct owning path and its dependent contract are restored; it
+   does not authorize unrelated cleanup or feature expansion.
+7. Stop and ask when a decision cannot be made safely from repo evidence. Autonomy is expected for
    routine implementation details, local refactors, and verifiable fixes; it is not permission to
    invent product behavior, architecture boundaries, persistence semantics, platform contracts, or
    user workflow. When two plausible directions would create different long-term contracts, pause
    and ask a concise question instead of quietly choosing one to keep moving.
-7. Keep naming/style aligned with project conventions and `.clang-format`.
-8. Update docs when public APIs, dependencies, or workflows change.
-9. Verify with build/test commands before claiming completion whenever feasible.
-10. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
+8. Keep naming/style aligned with project conventions and `.clang-format`.
+9. Update docs when public APIs, dependencies, or workflows change.
+10. Verify with build/test commands before claiming completion whenever feasible.
+11. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
    enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
    duplication.
 
 ## Convergence Period (CV batches)
 
-The repository is in the convergence period defined by `docs/plans/convergence-remediation-plan.md`.
+The repository is in the convergence period defined by `docs/engineering/project-coding-overrides.md`.
 New facilities must have a current consumer on the default product path; modules, tests, or docs
-alone do not prove closure. Detailed freezes and admission rules live in
-`docs/engineering/project-coding-overrides.md`; do not duplicate them here.
+alone do not prove closure. Do not duplicate those freeze and admission rules here.
+
+Editor UI expression-layer work is gated by `docs/engineering/ui-language-contract.md`.
+It does not replace DGUI/ImGui and does not unfreeze Dock. Do not start UL-1+
+implementation until the contract status is `approved`. Production artifacts must follow the
+durable product vocabulary rules below.
 
 ## labs/ Sandbox Rules
 
@@ -224,6 +242,28 @@ Labs are not built by default; explicitly enable them with `cmake ... -DDUCT_BUI
   dependencies. Same-layer modules communicate through interfaces.
 - **Components are pure data**: No logic in ECS components.
 - **Public headers must be self-contained**: No implicit includes.
+
+### Durable Product Vocabulary (Non-Negotiable)
+
+- Production artifacts must describe the current domain contract, owner, action, or state. This
+  applies to identifiers, namespaces, type and file names, comments, test suites and cases,
+  fixtures, runtime diagnostics, logs, configuration keys, and user-visible text.
+- Do not encode development chronology or task bookkeeping into production artifacts. Prohibited
+  generation labels include `V1` / `V2` / `V3`, `New` / `Old`, `Legacy`, `Compat`, `Temporary`,
+  phase or stage names, batch or ticket identifiers, and replacement or remediation labels.
+- Name a concept by what it is, not by the rejected alternative it excludes. Do not introduce
+  negative migration names such as `WithoutX`, `NonLegacyX`, `NoOldX`, or comments and diagnostics
+  that explain obsolete implementations. Git history, plans, ADRs, migration records, and incident
+  records carry that historical context.
+- Version words and numbers are allowed only when version identity is part of a real external
+  contract, such as a persisted schema, network protocol, file format, ABI, or standards-defined
+  algorithm. The name must identify that contract rather than an implementation generation.
+- Tests must name durable behavior or an invariant from the same domain viewpoint as the code under
+  test. Comments and diagnostics must state the active owner and contract directly.
+- Before handoff, search all touched production and test files for process vocabulary and either
+  replace it with domain vocabulary or document the external-contract exception. Compatibility
+  aliases are not allowed unless an approved compatibility or data-migration contract requires
+  them.
 
 ## Architecture Doc Changes (archmap)
 

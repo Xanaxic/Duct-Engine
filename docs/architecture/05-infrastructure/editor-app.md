@@ -6,7 +6,7 @@ status: v1
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation]
+depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -60,10 +60,21 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - `ProjectManagerRenderPath` 创建 DGUI frame/window，并固定委托 app-private
   `ProjectManagerSurfaceRoute` 进入唯一 `DrawProjectManagerSurface` renderer。无参数正式入口、
   startup-error 与 `--pm-visual-preview` 共用同一 Product UI Host、DGUI runtime/backend、GPU
-  lifecycle 和 composition tree；dev-only preview 参数只覆盖确定性 scenario/capture 行为。
+  lifecycle、`EditorGraphite` 主题和 composition tree；dev-only preview 参数只覆盖确定性
+  scenario/capture 行为，不得覆盖主题或充当视觉基准。
   capture-sync 可额外携带 typed `--pm-visual-preview-target <id>`；route 从同帧 chrome hit-test
   provider 或 DGUI semantic probe 取得 logical rect，RenderPath 只在该 UI frame 成功 Present 后输出
   app-private target record。target 不兼容 scenario、缺 capture-sync 或 geometry kind 不匹配均显式失败。
+- Workspace Editor 的 `--editor-console-visual-review`、`--editor-scene-visual-review` 与
+  `--editor-asset-browser-visual-review` 是可组合的 app-private development fixtures；三者均要求
+  `--project`，Release 与 Project Manager preview 明确拒绝。Asset Browser fixture 在正式 Workspace
+  composition 中提供足量目录、资产与独立 UI state，使 source/content 两处真实 overflow；其 typed
+  intents 只提交给 fixture owner，Import/Create 等 IO capabilities 保持 fail-closed。未启用 fixture 时
+  Asset Browser 仍只消费真实项目 `Content` 扫描与正式 dispatcher。
+- 正式 Editor 的 `EditorProductUiHost` 实现 typed managed-window platform bridge；
+  `EditorWindowHostRuntime` 为每个 Workspace/Tool host 独立配置 Duct custom chrome、提交 hit-test，并把
+  Workspace close 映射为 return transaction、Tool close 映射为 hide transaction。状态迁移提交前 host 不得
+  销毁；正式 Workspace reducer 对该 runtime 的消费仍由后续任务接入。
 - 正式 `ProjectManagerSurfaceRoute` 拥有 app-private product session，读取 global-user
   `recent_projects.toml`，把真实 ProjectIndex/empty/index-error 映射到唯一 surface，并在 finalized
   DGUI frame 后执行 project IO、owner-window async native dialog、recovery 和 filesystem action。
@@ -126,6 +137,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - `RunEditorBootstrap()` 在进入 Manager/Workspace coordinator 前解析一次产品 engine resource root，
   并把同一 resolved root 显式传入两种 Application。Project Manager 不依赖 frame-scoped theme 来完成
   Workspace 初始化，也不通过 cwd、默认路径或 silent fallback 猜测资源根。
+- `RunEditorBootstrap()` 同时创建唯一 bootstrap-lifetime `EditorSettingsSession`：进程内只加载一次
+  `editor_settings.toml`，Manager 与 Workspace 的 launch descriptor、render path、surface projection 和
+  window size policy 都借用该 owner。Project Manager Settings 与 Workspace 临时 Settings 齿轮提交的是
+  同一个 `UiUserScale`；选择在下一帧触发同一 `EditorProductUiHost` generation rebuild，并在 coordinator
+  终止后由 session 原子保存一次。Workbench 与各 surface 不得再次加载、保存或持有第二份 settings。
 - Project Manager product session 是错误展示边界：反馈摘要与详情只呈现用户可行动的消息、
   subsystem/code、native code 和 related error，不显示 `source_location` 的 `.cpp`、行号、函数签名或
   内部 context；完整 `FormatError()` 诊断写入 `ProjectManager` 日志，不得通过删减 core `Error` 合同来
@@ -137,16 +153,15 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   新扫描取消旧 worker 并仅保留最新请求，旧结果不得回写。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
-- 当前 `EditorProductUiBackend` 显式把 `MultiViewportPolicy` 固定为 `Disabled`，Application 也保留
-  `SingleWindowDefault` pointer routing。M1 已提供 future product opt-in 所需的 Application supplemental
-  contract 和 backend Required implementation，但 Editor/Project Manager 不能靠配置字段、默认值变化或
-  lab 成功自行开启；未来启用必须先在 Application 创建时选择 `CrossWindowDrag`，并在 S1 transaction
-  `Ready`、native Loading 已关闭且产品错误/布局策略明确后的安全边界接入。M1 不修改现有 panel、dock
-  layout、toolbar、custom chrome 或持久化格式。
-- 2026-07-24 范围裁决：正式 Editor UI/布局将由后续独立任务推翻重做；本批只交付 startup presentation、
-  engine/application multi-window foundation 与 `multi_window_lab` 证据。`EditorRenderPath` 仍要求
-  已 acquire 的 primary target，不支持 aux-only active batch；不得把 lab detach/redock 或 Application
-  supplemental contract 写成正式 Editor tool-window 产品能力。
+- 正式 Editor 通过 `BuildFormalEditorProductUiHostDesc()` 强制选择
+  `MultiViewportPolicy::Required`；缺少 CrossWindowDrag、supplemental surface/target 或 backend capability
+  时初始化显式失败，不提供 BestEffort 或 silent fallback。Project Manager 继续显式使用 `Disabled`。
+- `EditorRenderPath` 实现正式 supplemental presentation owner；`EditorProductSurface` 将
+  `EditorWorkspaceSession::floatingRoots` materialize 为 managed Floating Tool Window，并接通 Pane
+  detach/redock、custom Chrome、placement persistence、target-local fault 与 safe-point retirement。
+  Primary 暂时 inactive/minimized 时，Application 仍可提交可见 auxiliary target；auxiliary Presented
+  不推进 Primary startup readiness。完整 Windows 双 backend、多显示器与 mixed-DPI 人工矩阵仍是验收
+  边界，不能把当前 v0 写成全平台 certified。
 - `EditorInteractiveResizeController` 是 Product UI Host 的 resize state/presentation owner，状态机固定为
   `Idle -> InteractiveResize -> AwaitingFinalPresent -> Idle`。它从 platform capability 读取 presentation
   owner：Win32 custom chrome 由 Platform native overlay 呈现，Linux SDL custom chrome 才在
@@ -185,12 +200,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
    Open/Create owner。
 10. Manager/Workspace 是同一进程中的顺序 Application lifetime，不是 Workspace 内项目热切换；
     两个 Application 不得重叠、泄漏 singleton 或跳过 shutdown。
-11. visual target snapshot 必须来自当前 preview UI frame，且只能随成功 Present 的 frame marker 对外；
+11. dev capture target snapshot 必须来自当前 fixture UI frame，且只能随成功 Present 的 frame marker 对外；
     snapshot 使用最终 client input coordinate，capture harness 直接使用其 center，不得再按 DPI 二次缩放；
     chrome target 还必须通过
     `WM_NCHITTEST` 返回产品实际提交的 region（minimize/close 为 client-owned，maximize 为
     `HTMAXBUTTON`），禁止回退到 manifest 手写坐标。只在特定窗口状态真实存在的 DGUI target 必须由
-    manifest 显式限定 `windowStates`；不存在的 target 不得用固定坐标伪造覆盖。
+  manifest 显式限定 `windowStates`；不存在的 target 不得用固定坐标伪造覆盖。
 12. Project Manager scan worker 不得持有 product session、controller、`EngineContext` 或 frame-local
     borrow；取消只通过 worker-owned atomic flag 协作。关闭 route 时必须请求取消，JobSystem shutdown
     负责 drain 已接收的 worker，任何取消或过期 generation 都不得提交 ProjectIndex draft。
@@ -208,7 +223,8 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 16. `EditorRenderPath` 只把 Application-owned shutdown disposition 映射成 Workbench policy：
     `NormalExit` / `RuntimeFailure` 保持 `PersistUserState`，`StartupFailed` 使用
     `DiscardTransientState`；未知 disposition 显式失败。Workbench 不依赖 `StartupTransaction`，且
-    `editor_settings.toml` 的唯一 commit point 已收敛到 shutdown，启动中相机调速只更新内存状态。
+    只把相机与窗口状态写回 bootstrap settings session；`editor_settings.toml` 的唯一 commit point 是
+    bootstrap coordinator 的进程级 terminal path，Manager/Workspace 切换期间不得写盘。
 17. Workspace run outcome 是 closed variant：`EditorWorkspaceUserExit` 结束 coordinator；
     `EditorWorkspaceStartupFailed` 必须携 typed gate ID 与原始 `Error` 并回到 Manager；外层 `Err` 保持 fatal。
     direct CLI failure 不得生成虚假 recent/create recovery，连续失败不得复用上一轮 recovery。managed
@@ -216,16 +232,29 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 18. Editor startup gate IDs/text catalog 与 frozen plan 一一对应；render-path writer 必须在 factory 返回前
     耗尽且不得存入 RenderPath/Workbench。只有 Application-owned handoff writer 可以跨帧；Ready/Failed/
     Aborted 后 transaction 不再保活任何 Application、Window 或未来 startup-presentation resource。
+19. 产品最小窗口尺寸与用户/accessibility scale 使用同一份 policy。Workspace 在 100% / 125% / 150%
+    分别为 `960×680` / `1200×850` / `1440×1020`；Project Manager 分别为
+    `760×624` / `950×780` / `1140×936`。platform framebuffer DPI 仍只由 Window 转换。scale
+    transaction 在 UI generation rebuild 前更新约束，最大化窗口的 restore 不能回到容纳不下当前
+    semantic UI 的旧 normal placement；普通窗口若小于新最小值则由产品事务显式扩展，不允许 surface
+    以 `DuctToolRail` overlap 错误接管整帧，也不允许 widget 临时隐藏或重排工具动作。
+20. Project Manager 的 bespoke geometry 与字体、图标、custom chrome 必须消费同一 frame user scale；
+    responsive layout resolver 在 design logical units 中求解后整体投影。surface 不得查询 framebuffer
+    scale 做文本吸附；physical-pixel projection 只属于 DGUI。
+21. Product UI framebuffer-scale rebuild 是 event-qualified transaction：只有 primary window 的
+    `WindowDisplayScaleChanged` 携带与当前 generation 不同的 scale 才能触发；用户 scale 变化仍可独立触发。
+    最小化/恢复期间的 transient logical/framebuffer extent 或裸 `GetPixelDensity()` 样本不能创建新
+    generation。Project Manager 在 minimized 或小于正式 minimum constraints 的过渡 extent 上仍开始并
+    finalize 空 UI frame，但不解析 scale、不绘制 surface，也不执行 chrome action。
 
 ## 验证
 
 `duct_editor.exe --pm-visual-preview`、`--pm-visual-preview-scenario <id>` 与 capture-only
-`--pm-visual-preview-target <id>` 是同一正式 surface 的 dev-only visual oracle 入口；
-`docs/reference/editor-ui/` 保存基准截图/颜色 ledger。v4 Project Manager corpus 由版本化 manifest
-锁定 matrix/source/environment/asset/PNG SHA256，compare 前必须通过 completeness checker；baseline
-候选只能生成在 `build/`，批准与提升是独立人工步骤。全量
-CMake/CTest、include-boundary checker、UI architecture checker 和 icon-role generator check
-必须通过。
+`--pm-visual-preview-target <id>` 只是同一正式 surface 的 dev-only 确定性 fixture/capture 入口。
+它们不拥有 palette、不携带 checked-in golden image，也不得反向定义产品布局或颜色。主题由
+`EditorGraphite` token tests 锁定；视觉验收在当前正式产品 build 上人工执行并保留本次证据，不把旧截图
+登记为永久 oracle。全量 CMake/CTest、include-boundary checker、UI architecture checker 和 icon-role
+generator check 必须通过。
 
 Startup 产品组合的自动证据包括：`duct_test_editor_startup_visual_spec` 3/3、
 `duct_test_editor_startup_session` 18/18、`duct_test_editor_bootstrap` 22/22、Windows-only
@@ -236,7 +265,8 @@ Startup 产品组合的自动证据包括：`duct_test_editor_startup_visual_spe
 install/package asset staging 仍未完成，当前只宣称 repo-run Windows 产品接线；Linux presentation 保持
 typed-unavailable/headless。
 
-Multi-window 的真实交互证据由 opt-in `multi_window_lab` 单独产生；它只依赖 engine libraries。lab 的
-detach/redock 或双 backend 通过不能写成 Editor 产品已启用。未来 Editor UI/布局重做任务必须重新核实
-arbitrary acquired target set、aux-only graph、产品 multi-viewport 开关、错误 UX、布局持久化、启动后
-启用时机和正式人工验收；不得把本次 lab 证据直接当作产品验收。
+Multi-window 的底层 GPU/平台长期交互证据仍由 opt-in `multi_window_lab` 补充；它只依赖 engine libraries。
+正式 Editor 的 `EditorProductUiHost` 已明确使用 `MultiViewportPolicy::Required`，并接入 Application
+supplemental transaction、managed Floating Tool Window、compact Chrome、close/redock 与 placement
+persistence。Project Manager 保持 Disabled。正式可见交互、错误 UX、多显示器/DPI、任务栏/owner 和
+Chrome 审美仍须走 Editor 人工门；lab 证据不能替代这些产品验收。

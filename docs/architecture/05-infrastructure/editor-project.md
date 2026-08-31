@@ -55,8 +55,8 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - ProjectIndex v1 的 project file/root 字段保持原 schema，但文本编码明确为 UTF-8：load 通过
   `PathFromUtf8` 进入 native path，save 通过 `PathToGenericUtf8` 输出 forward-slash UTF-8；无效 UTF-8
   作为 corrupt v1 data 返回显式错误，ProjectId identity 不受路径编码影响。
-- 不再离线生成 `.duct/editor/default_layout.ini`。Workspace 首次打开时由真实
-  `EditorShell` / `EditorLayoutManager` 在真实 dockspace 上应用内置默认布局。
+- 项目模板不生成 Workspace 状态文件。正式 Workspace 在缺少用户态
+  `editor_workspace.json` 时使用 product owner 的 deterministic Scene default。
 - 严格事务策略 `RequireMissingTarget` 以 rename 为唯一 commit point；commit 前失败只清理本调用拥有的
   staging，cleanup 失败作为 primary error 的 related error 返回。正式 Project Manager Create 显式使用
   该策略。
@@ -90,8 +90,7 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - **项目启动由 app/bootstrap 拥有**：本模块返回 project/config/index 结果，不拥有 Application quit、
   Manager teardown、Workspace 创建或运行时项目切换。当前产品只支持顺序 Manager → Workspace handoff，
   不支持 Workspace 内热切换或 per-project registry 隔离。
-- **default_layout.ini 不由模板服务生成**：避免用 transient ImGui context 序列化空/错误布局。
-  默认布局属于 Workspace Shell 的运行时 layout path。
+- **Workspace 布局不由模板服务生成**：布局是机器本地的用户态产品状态，不属于项目模板内容。
 - **跨平台提交原语属于 core IO**：`RenameDirectoryNoReplace` 在 Windows/Linux 提供原子且不覆盖目标的
   目录 rename；不允许退化成存在性检查加普通 rename。`LoadProject(filesystem::path)` 是内部 native-path
   主入口，窄字符 overload 仅为 UTF-8 兼容 adapter；Manager 的 Open/Import/Scan/Refresh 均直接传递

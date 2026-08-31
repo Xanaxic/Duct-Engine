@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -7,6 +8,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_model.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_runtime.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_style.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
@@ -16,12 +18,6 @@
 #include <string_view>
 
 namespace duct::editor {
-
-enum class ProjectManagerButtonTone : std::uint8_t {
-    Primary,
-    Secondary,
-    Danger,
-};
 
 enum class ProjectManagerButtonContentLayout : std::uint8_t {
     Centered,
@@ -36,39 +32,40 @@ enum class ProjectManagerButtonIconTone : std::uint8_t {
 struct ProjectManagerCanvasContext {
     const dgui::DguiContext* dgui = nullptr;
     dgui::DguiCanvas& canvas;
-    const ui_runtime::UiIconRegistry& icons;
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
+    ui_runtime::UiLayoutScale uiScale;
 };
 
-struct ProjectManagerButtonDesc {
+struct ProjectManagerActionButtonDesc {
     const char* stableId = nullptr;
     std::string_view label{};
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     dgui::DguiVec2 min{};
     dgui::DguiVec2 max{};
-    ProjectManagerButtonTone tone = ProjectManagerButtonTone::Secondary;
+    editor_widgets::DuctActionSemantics semantics{};
     ProjectManagerButtonContentLayout contentLayout = ProjectManagerButtonContentLayout::Centered;
     ProjectManagerButtonIconTone iconTone = ProjectManagerButtonIconTone::Inherit;
     bool drawIcon = true;
     bool enabled = true;
 };
 
-struct ProjectManagerTextButtonDesc {
+struct ProjectManagerTextActionDesc {
     const char* stableId = nullptr;
     std::string_view label{};
     dgui::DguiVec2 min{};
     dgui::DguiVec2 max{};
-    ProjectManagerButtonTone tone = ProjectManagerButtonTone::Secondary;
+    editor_widgets::DuctActionSemantics semantics{};
     bool enabled = true;
 };
 
-struct ProjectManagerFilterButtonDesc {
+struct ProjectManagerFilterActionDesc {
     const char* stableId = nullptr;
     std::string_view label{};
     bool selected = false;
     dgui::DguiVec2 min{};
     dgui::DguiVec2 max{};
+    editor_widgets::DuctActionSemantics semantics{.role = editor_widgets::DuctActionRole::Utility};
 };
 
 struct ProjectManagerTagDesc {
@@ -114,21 +111,6 @@ struct ProjectManagerTemplateCardResult {
     bool clicked = false;
 };
 
-struct ProjectManagerModalHeaderDesc {
-    const char* closeStableId = nullptr;
-    std::string_view title{};
-    dgui::DguiVec2 min{};
-    dgui::DguiVec2 max{};
-    dgui::DguiVec2 headerMax{};
-    dgui::DguiVec2 titlePos{};
-    float headerLineY = 0.0F;
-    bool fillBody = true;
-};
-
-struct ProjectManagerModalHeaderResult {
-    bool closeClicked = false;
-};
-
 struct ProjectManagerNavigationTabDesc {
     const char* stableId = nullptr;
     std::string_view label{};
@@ -154,6 +136,7 @@ struct ProjectManagerToolbarActionDesc {
     std::string_view label{};
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     float width = 0.0F;
+    editor_widgets::DuctActionSemantics semantics{.role = editor_widgets::DuctActionRole::Utility};
     ProjectManagerButtonIconTone iconTone = ProjectManagerButtonIconTone::Inherit;
     bool enabled = true;
 };
@@ -281,15 +264,16 @@ void DrawProjectManagerCenteredMessage(const ProjectManagerCanvasContext& contex
 void DrawProjectManagerBadge(const ProjectManagerCanvasContext& context, std::string_view label,
                              ProjectManagerTagTone tone, dgui::DguiVec2 min) noexcept;
 
-[[nodiscard]] auto DrawProjectManagerButton(const ProjectManagerCanvasContext& context,
-                                            const ProjectManagerButtonDesc& desc) -> Result<bool>;
-
-[[nodiscard]] auto DrawProjectManagerTextButton(const ProjectManagerCanvasContext& context,
-                                                const ProjectManagerTextButtonDesc& desc)
+[[nodiscard]] auto DrawProjectManagerActionButton(const ProjectManagerCanvasContext& context,
+                                                  const ProjectManagerActionButtonDesc& desc)
     -> Result<bool>;
 
-[[nodiscard]] auto DrawProjectManagerFilterButton(const ProjectManagerCanvasContext& context,
-                                                  const ProjectManagerFilterButtonDesc& desc)
+[[nodiscard]] auto DrawProjectManagerTextAction(const ProjectManagerCanvasContext& context,
+                                                const ProjectManagerTextActionDesc& desc)
+    -> Result<bool>;
+
+[[nodiscard]] auto DrawProjectManagerFilterAction(const ProjectManagerCanvasContext& context,
+                                                  const ProjectManagerFilterActionDesc& desc)
     -> Result<bool>;
 
 [[nodiscard]] auto DrawProjectManagerProjectRow(const ProjectManagerCanvasContext& context,
@@ -299,13 +283,6 @@ void DrawProjectManagerBadge(const ProjectManagerCanvasContext& context, std::st
 [[nodiscard]] auto DrawProjectManagerTemplateCard(const ProjectManagerCanvasContext& context,
                                                   const ProjectManagerTemplateCardDesc& desc)
     -> Result<ProjectManagerTemplateCardResult>;
-
-[[nodiscard]] auto DrawProjectManagerModalHeader(const ProjectManagerCanvasContext& context,
-                                                 const ProjectManagerModalHeaderDesc& desc)
-    -> Result<ProjectManagerModalHeaderResult>;
-
-void DrawProjectManagerModalFooter(const ProjectManagerCanvasContext& context,
-                                   dgui::DguiVec2 footerMin, dgui::DguiVec2 max) noexcept;
 
 [[nodiscard]] auto DrawProjectManagerNavigation(const ProjectManagerCanvasContext& context,
                                                 const ProjectManagerNavigationDesc& desc)

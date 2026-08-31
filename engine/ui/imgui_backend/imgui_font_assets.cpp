@@ -2,7 +2,10 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/vfs.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -24,11 +27,14 @@ namespace {
 
 } // namespace
 
-auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
+auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float userScale, float framebufferScale)
     -> Result<std::vector<UiFontAssetDesc>> {
-    if (dpiScale <= 0.0F) {
+    if (!std::isfinite(userScale) || userScale <= 0.0F || userScale > 8.0F ||
+        !std::isfinite(framebufferScale) || framebufferScale <= 0.0F || framebufferScale > 8.0F ||
+        userScale * framebufferScale > 8.0F) {
         return Result<std::vector<UiFontAssetDesc>>::Err(
-            ErrorCode::InvalidData, "Duct Graphite font dpiScale must be positive",
+            ErrorCode::InvalidData,
+            "Duct Graphite font user, framebuffer, and composite scales must be in (0,8]",
             duct::ErrorSubsystem::Editor);
     }
 
@@ -49,58 +55,44 @@ auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
         return Result<std::vector<UiFontAssetDesc>>::Err(std::move(jetBrainsMono).TakeError());
     }
 
+    const auto source = ui_theme::MakeEditorGraphiteSource();
     std::vector<UiFontAssetDesc> fonts;
-    fonts.reserve(8);
-    fonts.push_back(UiFontAssetDesc{
-        .family = "Inter",
-        .style = "SemiBold",
-        .path = interSemiBold.Unwrap(),
-        .sizePx = 28.0F * dpiScale,
-    });
-    fonts.push_back(UiFontAssetDesc{
-        .family = "Inter",
-        .style = "SemiBold",
-        .path = interSemiBold.Unwrap(),
-        .sizePx = 22.0F * dpiScale,
-    });
-    fonts.push_back(UiFontAssetDesc{
-        .family = "Inter",
-        .style = "Medium",
-        .path = interMedium.Unwrap(),
-        .sizePx = 15.0F * dpiScale,
-    });
-    fonts.push_back(UiFontAssetDesc{
-        .family = "Inter",
-        .style = "Regular",
-        .path = interRegular.Unwrap(),
-        .sizePx = 14.0F * dpiScale,
-    });
-    fonts.push_back(UiFontAssetDesc{
-        .family = "Inter",
-        .style = "Regular",
-        .path = interRegular.Unwrap(),
-        .sizePx = 12.0F * dpiScale,
-    });
-    // Product surfaces may use these larger typography steps directly. Keep them as
-    // independently baked fonts: scaling a smaller static-atlas glyph makes the whole UI soft.
-    fonts.push_back(UiFontAssetDesc{
-        .family = "Inter",
-        .style = "Medium",
-        .path = interMedium.Unwrap(),
-        .sizePx = 24.0F * dpiScale,
-    });
-    fonts.push_back(UiFontAssetDesc{
-        .family = "Inter",
-        .style = "Regular",
-        .path = interRegular.Unwrap(),
-        .sizePx = 19.0F * dpiScale,
-    });
-    fonts.push_back(UiFontAssetDesc{
-        .family = "JetBrains Mono",
-        .style = "Regular",
-        .path = jetBrainsMono.Unwrap(),
-        .sizePx = 13.0F * dpiScale,
-    });
+    fonts.reserve(source.fonts.size());
+    for (const auto& spec : source.fonts) {
+        const std::filesystem::path* path = nullptr;
+        if (spec.family == "Inter" && spec.style == "Regular") {
+            path = &interRegular.Unwrap();
+        } else if (spec.family == "Inter" && spec.style == "Medium") {
+            path = &interMedium.Unwrap();
+        } else if (spec.family == "Inter" && spec.style == "SemiBold") {
+            path = &interSemiBold.Unwrap();
+        } else if (spec.family == "JetBrains Mono" && spec.style == "Regular") {
+            path = &jetBrainsMono.Unwrap();
+        } else {
+            return Result<std::vector<UiFontAssetDesc>>::Err(
+                ErrorCode::InvalidData,
+                "Duct Graphite theme references an unmapped font asset " + spec.family + "/" +
+                    spec.style,
+                duct::ErrorSubsystem::Editor);
+        }
+
+        const float logicalSize = spec.sizePx * userScale;
+        const auto duplicate =
+            std::find_if(fonts.begin(), fonts.end(), [&](const UiFontAssetDesc& existing) {
+                return existing.family == spec.family && existing.style == spec.style &&
+                       std::abs(existing.sizePx - logicalSize) <= 0.01F;
+            });
+        if (duplicate != fonts.end()) {
+            continue;
+        }
+        fonts.push_back(UiFontAssetDesc{
+            .family = spec.family,
+            .style = spec.style,
+            .path = *path,
+            .sizePx = logicalSize,
+            .rasterizerDensity = framebufferScale,
+        });
+    }
     return Result<std::vector<UiFontAssetDesc>>::Ok(std::move(fonts));
 }
 

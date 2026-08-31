@@ -7,6 +7,8 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -104,6 +106,22 @@ class ImGuiWindowScope {
     auto operator=(const ImGuiWindowScope&) -> ImGuiWindowScope& = delete;
 };
 
+struct DrawListPositionSnapshot {
+    float x = 0.0F;
+    float y = 0.0F;
+};
+
+struct DrawListQuadSnapshot {
+    DrawListPositionSnapshot topLeft{};
+    DrawListPositionSnapshot topRight{};
+    DrawListPositionSnapshot bottomRight{};
+    DrawListPositionSnapshot bottomLeft{};
+    std::uint8_t topLeftAlpha = 0;
+    std::uint8_t topRightAlpha = 0;
+    std::uint8_t bottomRightAlpha = 0;
+    std::uint8_t bottomLeftAlpha = 0;
+};
+
 [[nodiscard]] inline auto WindowDrawListContainsClipRect(const char* windowName, float minX,
                                                          float minY, float maxX, float maxY,
                                                          float tolerance = 0.01F) -> bool {
@@ -123,6 +141,47 @@ class ImGuiWindowScope {
         }
     }
     return false;
+}
+
+[[nodiscard]] inline auto WindowDrawListVertexCount(const char* windowName)
+    -> std::optional<std::size_t> {
+    if (windowName == nullptr || ImGui::GetCurrentContext() == nullptr) {
+        return std::nullopt;
+    }
+    const ImGuiWindow* window = ImGui::FindWindowByName(windowName);
+    if (window == nullptr || window->DrawList == nullptr) {
+        return std::nullopt;
+    }
+
+    return static_cast<std::size_t>(window->DrawList->VtxBuffer.Size);
+}
+
+[[nodiscard]] inline auto WindowDrawListQuadAt(const char* windowName, std::size_t baseIndex)
+    -> std::optional<DrawListQuadSnapshot> {
+    const auto vertexCount = WindowDrawListVertexCount(windowName);
+    if (!vertexCount.has_value() || baseIndex > *vertexCount || *vertexCount - baseIndex < 4U) {
+        return std::nullopt;
+    }
+
+    const ImGuiWindow* window = ImGui::FindWindowByName(windowName);
+    if (window == nullptr || window->DrawList == nullptr) {
+        return std::nullopt;
+    }
+
+    const ImDrawVert* vertices = window->DrawList->VtxBuffer.Data + baseIndex;
+    const auto alpha = [](ImU32 color) noexcept -> std::uint8_t {
+        return static_cast<std::uint8_t>((color >> 24U) & 0xFFU);
+    };
+    return DrawListQuadSnapshot{
+        .topLeft = {.x = vertices[0].pos.x, .y = vertices[0].pos.y},
+        .topRight = {.x = vertices[1].pos.x, .y = vertices[1].pos.y},
+        .bottomRight = {.x = vertices[2].pos.x, .y = vertices[2].pos.y},
+        .bottomLeft = {.x = vertices[3].pos.x, .y = vertices[3].pos.y},
+        .topLeftAlpha = alpha(vertices[0].col),
+        .topRightAlpha = alpha(vertices[1].col),
+        .bottomRightAlpha = alpha(vertices[2].col),
+        .bottomLeftAlpha = alpha(vertices[3].col),
+    };
 }
 
 [[nodiscard]] inline auto BeginFrame(DguiRuntime& runtime, const ui_runtime::UiDrawContext& ui)

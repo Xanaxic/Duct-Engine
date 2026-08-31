@@ -16,6 +16,8 @@ standards:
 
 # L10: Material & Shader Editor
 
+> **状态：** docs-only / `planned`。无 CMake target，无实现代码。本文是规划文档，不是现行实现说明。
+
 ## 职责
 
 提供可视化材质编辑器和 Shader 编辑器。美术/TA 可以拖拽节点创建材质，无需手写代码。生成材质资产，最终编译为 GPU Shader。

@@ -109,12 +109,16 @@ Duct 的 icon 最终是**光栅 atlas**（PNG，见 §11 管线），不是运�
 里 `stroke="currentColor"` 那种"CSS 直接控色"语义在这里不成立 —— resvg 光栅化时必须给
 一个具体颜色。Duct 用**运行时 tint 代替 currentColor**：
 
-- `icon` 源文件应使用**中性色**（推荐纯白 `#FFFFFF`）作为 stroke/fill，并保留 alpha。
+- `icon` 源文件的 stroke/fill 用中性白 `#FFFFFF`。源文件 alpha 只表达字形相对透明底的
+  轮廓；明暗、灰、橙、红由绘制时的 theme tint 决定。
 - 光栅化产物进入 atlas 后，绘制时按 `engine/ui/dgui/dgui_draw.cpp` 的 `DrawIcon()` /
   `TextColor(style, tint)` 对纹理做 per-draw tint 乘色 —— 这就是光栅管线下
   `currentColor` 的等价物：源文件保持中性白，theme 在绘制时决定实际颜色
   （灰、hover 橙、危险红等）。
-- 不要在 `icon` 源文件里烘焙具体的灰/橙/红；那是 theme 的职责，不是 icon 源文件的职责。
+- 工作区身份插画可以保留作者色：`Scene`、`Materials`、`Animation`、`Profiler`。它们按
+  插画交付，不走功能图标的中性白。
+- Debug session 的 Run 标使用信号色 `#57D879`。绘制时用白 tint 让源色原样出来；session
+  进行中换 Stop，由 theme error tint 上色。
 - `brand` 资产允许 hardcode 真实品牌色（例如 Duct 橙 `#DD5E21`、深色底 `#050505`），因为
   brand 不参与 theme tint。
 

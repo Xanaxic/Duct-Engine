@@ -24,8 +24,8 @@ void D3D12Device::Impl::ReleaseBufferResources(D3D12BufferRecord& record) noexce
         gpuAllocator_.Release(record.allocation);
     }
     if (record.backingBlock.IsValid()) {
-        auto backing =
-            registries_.backingBlocks.Lookup(record.backingBlock, "ReleaseBuffer backing");
+        const RhiBackingBlockHandle backingHandle = record.backingBlock;
+        auto backing = registries_.backingBlocks.Lookup(backingHandle, "ReleaseBuffer backing");
         if (backing.IsOk()) {
             D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
             auto release =
@@ -33,6 +33,8 @@ void D3D12Device::Impl::ReleaseBufferResources(D3D12BufferRecord& record) noexce
             if (release.IsErr()) {
                 DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing live count invariant violated");
+            } else {
+                FinalizeRequestedBackingBlockRelease(backingHandle, backingRecord);
             }
         } else {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, backing.GetError());
@@ -52,8 +54,8 @@ void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noex
         gpuAllocator_.Release(record.allocation);
     }
     if (record.backingBlock.IsValid()) {
-        auto backing =
-            registries_.backingBlocks.Lookup(record.backingBlock, "ReleaseTexture backing");
+        const RhiBackingBlockHandle backingHandle = record.backingBlock;
+        auto backing = registries_.backingBlocks.Lookup(backingHandle, "ReleaseTexture backing");
         if (backing.IsOk()) {
             D3D12BackingBlockRecord& backingRecord = backing.Unwrap().get();
             auto release =
@@ -61,6 +63,8 @@ void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noex
             if (release.IsErr()) {
                 DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing live count invariant violated");
+            } else {
+                FinalizeRequestedBackingBlockRelease(backingHandle, backingRecord);
             }
         } else {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, backing.GetError());
@@ -68,6 +72,15 @@ void D3D12Device::Impl::ReleaseTextureResources(D3D12TextureRecord& record) noex
         }
         record.backingBlock.Reset();
     }
+}
+
+void D3D12Device::Impl::FinalizeRequestedBackingBlockRelease(
+    RhiBackingBlockHandle handle, D3D12BackingBlockRecord& record) noexcept {
+    if (!record.releaseRequested || record.livePlacedResourceCount != 0) {
+        return;
+    }
+    gpuAllocator_.Release(record.allocation);
+    registries_.backingBlocks.Destroy(handle);
 }
 
 void D3D12Device::Impl::ReleaseCompletedResourceRetirements() noexcept {
@@ -455,6 +468,7 @@ auto D3D12Device::AllocateBackingBlock(const RhiBackingBlockDesc& desc)
     record.allocation = std::move(backingAllocation);
     record.desc = desc;
     record.debugName = D3D12DebugName(desc.debugName);
+    record.releaseRequested = false;
     return Result<RhiBackingBlockHandle>::Ok(handle);
 }
 
@@ -468,15 +482,11 @@ void D3D12Device::ReleaseBackingBlock(RhiBackingBlockHandle handle) noexcept {
     }
     D3D12BackingBlockRecord& record = recordResult.Unwrap().get();
     if (record.livePlacedResourceCount != 0) {
-        DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "ReleaseBackingBlock rejected backing block with %u live placed resources: "
-                       "name=%s",
-                       record.livePlacedResourceCount,
-                       record.debugName.empty() ? "(unnamed)" : record.debugName.c_str());
+        record.releaseRequested = true;
         return;
     }
-    impl_->gpuAllocator_.Release(record.allocation);
-    impl_->registries_.backingBlocks.Destroy(handle);
+    record.releaseRequested = true;
+    impl_->FinalizeRequestedBackingBlockRelease(handle, record);
 }
 
 auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<BufferHandle> {
@@ -496,6 +506,12 @@ auto D3D12Device::CreatePlacedBuffer(const RhiPlacedBufferDesc& desc) -> Result<
         return Result<BufferHandle>::Err(std::move(backingResult).TakeError());
     }
     D3D12BackingBlockRecord& backing = backingResult.Unwrap().get();
+    if (backing.releaseRequested) {
+        return Result<BufferHandle>::Err(
+            ErrorCode::InvalidState,
+            "D3D12 CreatePlacedBuffer rejected a backing block pending release",
+            duct::ErrorSubsystem::Rendering);
+    }
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
         return Result<BufferHandle>::Err(std::move(validation).TakeError());
@@ -561,6 +577,12 @@ auto D3D12Device::CreatePlacedTexture(const RhiPlacedTextureDesc& desc) -> Resul
         return Result<TextureHandle>::Err(std::move(backingResult).TakeError());
     }
     D3D12BackingBlockRecord& backing = backingResult.Unwrap().get();
+    if (backing.releaseRequested) {
+        return Result<TextureHandle>::Err(
+            ErrorCode::InvalidState,
+            "D3D12 CreatePlacedTexture rejected a backing block pending release",
+            duct::ErrorSubsystem::Rendering);
+    }
     auto validation = Validate(desc, backing.desc);
     if (validation.IsErr()) {
         return Result<TextureHandle>::Err(std::move(validation).TakeError());

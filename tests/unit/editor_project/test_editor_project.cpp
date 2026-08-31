@@ -115,11 +115,20 @@ TEST(EditorProjectTemplate, DefaultSceneRoundTripsAsZeroEntities) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
     duct::scene::SceneSerializer serializer(typeRegistry);
-    auto loadResult = serializer.Load(sceneWorld, ReadBinaryFile(scenePath));
+    auto sceneBytes = ReadBinaryFile(scenePath);
+    auto loadResult = serializer.Load(sceneWorld, sceneBytes);
 
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     EXPECT_EQ(world.GetEntityCount(), 0u);
     EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
+
+    // The template blob must carry the current format version.
+    ASSERT_GE(sceneBytes.size(), 8u);
+    const auto version = static_cast<std::uint32_t>(sceneBytes[4]) |
+                         (static_cast<std::uint32_t>(sceneBytes[5]) << 8) |
+                         (static_cast<std::uint32_t>(sceneBytes[6]) << 16) |
+                         (static_cast<std::uint32_t>(sceneBytes[7]) << 24);
+    EXPECT_EQ(version, duct::scene::kSceneFormatVersion);
 }
 
 TEST(EditorProjectTemplate, ProjectNameValidatorDefinesPortableUtf8Contract) {

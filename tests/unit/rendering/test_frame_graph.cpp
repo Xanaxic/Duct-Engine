@@ -1325,6 +1325,33 @@ TEST(FrameGraph, ExecuteRejectsLiveTransientTextureBarrierWithoutPhysicalResourc
     EXPECT_FALSE(executed);
 }
 
+TEST(FrameGraph, ReusedTransientPhysicalStateReplacesLogicalUndefinedBarrierSource) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto transient = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(builder
+                    .BeginPass("reuse_transient_output", duct::frame_graph::PassType::Graphics,
+                               OkCallback(), {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(transient, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+
+    duct::frame_graph::FrameGraphPhysicalization physicalization;
+    physicalization.textureHandles.emplace(transient, duct::rhi::TextureHandle{71, 3});
+    physicalization.initialStates.emplace(transient, duct::rhi::ResourceState::ShaderRead);
+
+    MockDevice device;
+    MockCommandList cmdList;
+    auto result = graph.Execute(device, cmdList, physicalization);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_EQ(cmdList.events.size(), 1U);
+    EXPECT_EQ(cmdList.events[0].before, duct::rhi::ResourceState::ShaderRead);
+    EXPECT_EQ(cmdList.events[0].after, duct::rhi::ResourceState::ColorAttachment);
+}
+
 TEST(FrameGraph, CompileProducesConservativeNoReuseAliasPolicy) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();

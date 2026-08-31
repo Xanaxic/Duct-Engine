@@ -132,15 +132,18 @@ auto ProjectManagerProductSession::HandleFinalizedIntent(ProjectManagerExternalI
     return std::visit(
         [this, &context](auto&& action) -> Result<ProjectManagerProductEffect> {
             using Action = std::remove_cvref_t<decltype(action)>;
-            if constexpr (std::is_same_v<Action, ProjectManagerRequestResetRecentIndex> ||
-                          std::is_same_v<Action, ProjectManagerRequestImportProject> ||
-                          std::is_same_v<Action, ProjectManagerRequestScanFolder> ||
-                          std::is_same_v<Action, ProjectManagerRequestCancelScan> ||
-                          std::is_same_v<Action, ProjectManagerBrowseProjectLocation> ||
-                          std::is_same_v<Action, ProjectManagerOpenProject> ||
-                          std::is_same_v<Action, ProjectManagerCreateProject> ||
-                          std::is_same_v<Action, ProjectManagerOpenProjectFolder> ||
-                          std::is_same_v<Action, ProjectManagerRemoveProject>) {
+            if constexpr (std::is_same_v<Action, ProjectManagerDismissOperationFeedback>) {
+                ClearFeedback();
+                return Result<ProjectManagerProductEffect>::Ok(std::monostate{});
+            } else if constexpr (std::is_same_v<Action, ProjectManagerRequestResetRecentIndex> ||
+                                 std::is_same_v<Action, ProjectManagerRequestImportProject> ||
+                                 std::is_same_v<Action, ProjectManagerRequestScanFolder> ||
+                                 std::is_same_v<Action, ProjectManagerRequestCancelScan> ||
+                                 std::is_same_v<Action, ProjectManagerBrowseProjectLocation> ||
+                                 std::is_same_v<Action, ProjectManagerOpenProject> ||
+                                 std::is_same_v<Action, ProjectManagerCreateProject> ||
+                                 std::is_same_v<Action, ProjectManagerOpenProjectFolder> ||
+                                 std::is_same_v<Action, ProjectManagerRemoveProject>) {
                 return HandleIntent(std::forward<decltype(action)>(action), context);
             } else {
                 RecordUnavailable();

@@ -22,6 +22,18 @@ duct_add_gtest(duct_test_create_entity_command
     LABELS unit
 )
 
+duct_add_gtest(duct_test_delete_entity_command
+    SOURCES test_delete_entity_command.cpp
+    LIBS
+        duct_core
+        duct_ecs
+        duct_scene
+        duct_camera
+        duct_editor_framework
+        duct_editor_documents
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_reparent_entity_command
     SOURCES test_reparent_entity_command.cpp
     LIBS

@@ -35,35 +35,19 @@ def test_product_include_of_labs_header_is_rejected(tmp_path: Path) -> None:
     assert any("must not include labs" in violation.description for violation in violations)
 
 
-def test_project_manager_render_path_surface_duplication_is_rejected(tmp_path: Path) -> None:
-    module = _load_module()
-    _write(
-        tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
-        "void Draw() { DuctProjectRow(); SearchBox(); }\n",
-    )
-
-    violations = module.check_root(tmp_path)
-
-    assert any("rows must live" in violation.description for violation in violations)
-    assert any("search UI must live" in violation.description for violation in violations)
-
-
 def test_project_manager_render_path_widget_family_duplication_is_rejected(
     tmp_path: Path,
 ) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
-        "void Draw() { DuctPanelHeader(); DuctTextButton(); DuctFeedbackBanner(); "
-        "DuctEmptyState(); BeginPopupModal(); }\n",
+        "void Draw() { DuctPanelHeader(); DuctFeedbackBanner(); BeginPopupModal(); }\n",
     )
 
     violations = module.check_root(tmp_path)
 
     assert any("surface shell" in violation.description for violation in violations)
-    assert any("action buttons" in violation.description for violation in violations)
     assert any("feedback banners" in violation.description for violation in violations)
-    assert any("empty state" in violation.description for violation in violations)
     assert any("modal UI" in violation.description for violation in violations)
 
 
@@ -245,6 +229,28 @@ def test_upper_layer_direct_imgui_call_is_rejected(tmp_path: Path) -> None:
     violations = module.check_root(tmp_path)
 
     assert any("must not call Dear ImGui" in violation.description for violation in violations)
+
+
+def test_upper_layer_framebuffer_scale_projection_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/illegal_text_snap.cpp",
+        "float Snap(DguiCanvas& canvas) { return canvas.FramebufferScale(); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("physical-pixel projection" in violation.description for violation in violations)
+
+
+def test_dgui_owns_framebuffer_scale_projection(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_canvas.cpp",
+        "float Scale() { return FramebufferScale(); }\n",
+    )
+
+    assert module.check_root(tmp_path) == []
 
 
 def test_dgui_native_implementation_is_explicitly_allowed(tmp_path: Path) -> None:
@@ -563,12 +569,8 @@ def test_project_manager_surface_symbols_are_confined_to_formal_route(tmp_path: 
     )
 
 
-def test_r9_compatibility_symbols_and_unregister_serial_are_rejected(tmp_path: Path) -> None:
+def test_caller_supplied_unregister_serial_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
-    _write(
-        tmp_path / "engine/ui/editor_framework/viewport_panel.h",
-        "auto Draw(ui_runtime::UiTextureHandle texture);\nbool MouseInside();\n",
-    )
     _write(
         tmp_path / "engine/ui/imgui_backend/illegal_unregister.h",
         "auto RequestUnregister(UiTextureHandle id, std::uint64_t frameSerial);\n",
@@ -576,5 +578,284 @@ def test_r9_compatibility_symbols_and_unregister_serial_are_rejected(tmp_path: P
 
     violations = module.check_root(tmp_path)
 
-    assert sum("compatibility overloads" in violation.description for violation in violations) == 2
     assert any("caller-supplied frame serials" in violation.description for violation in violations)
+
+
+def test_only_product_ui_host_may_query_product_display_scale(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/render/editor_render_path.cpp",
+        "auto scale = window.GetDisplayScale();\n",
+    )
+    _write(
+        tmp_path / "editor-app/app/render/editor_product_ui_host.cpp",
+        "auto scale = window.GetDisplayScale();\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("sole product UI display-scale" in v.description for v in violations) == 1
+    assert any(v.file.endswith("editor_render_path.cpp") for v in violations)
+
+
+def test_product_surface_private_font_resolution_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/product/private_typography.cpp",
+        "void Build(IUiFontResolver& fontResolver) { fontResolver.ResolveFont({}); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("consume theme font roles" in v.description for v in violations)
+
+
+def test_ui_draw_context_raw_font_resolver_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/ui_runtime/ui_draw_context.h",
+        "struct UiDrawContext { IUiFontResolver* fontResolver; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("immutable scale environment" in v.description for v in violations)
+
+
+def test_obsolete_editor_preview_route_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/preview/editor_ui_preview_surface.cpp",
+        "void DrawEditorUiPreview() {}\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert any("obsolete Editor preview" in v.description for v in violations)
+
+
+def test_widget_integer_identity_is_rejected(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_widgets/illegal_widget.h",
+        "struct NumericWidgetId { std::uint32_t value; };\n"
+        "struct WidgetDesc { std::uint64_t controlId; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("widget identity" in v.description for v in violations) == 2
+
+
+def test_typed_action_and_canvas_scope_ids_are_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_widgets/duct_widget_action.h",
+        "struct DuctWidgetActionId { std::uint32_t value; };\n",
+    )
+    _write(
+        tmp_path / "engine/ui/dgui/dgui_canvas.h",
+        "struct ClipScope { std::uint64_t scopeId_; };\n",
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
+def test_duplicate_ui_helper_definitions_are_rejected_but_calls_are_allowed(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/illegal_geometry.cpp",
+        "auto IsFiniteRect(DguiRect rect) noexcept -> bool { return true; }\n"
+        "auto Draw() { return dgui::CenterInRect({}, {}); }\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    assert sum("canonical DGUI owner" in v.description for v in violations) == 1
+
+
+def test_changed_ui_numeric_audit_is_report_only(tmp_path: Path, monkeypatch) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "engine/ui/editor_surfaces/example.cpp",
+        "struct LocalStyle {};\nvoid Draw() { HitTarget(); AddRect(8.0F); }\n",
+    )
+    monkeypatch.setattr(
+        module,
+        "_git_added_ui_lines",
+        lambda _root, _base: [
+            ("engine/ui/editor_surfaces/example.cpp", 1, "struct LocalStyle {};"),
+            (
+                "engine/ui/editor_surfaces/example.cpp",
+                2,
+                "void Draw() { HitTarget(); AddRect(8.0F); }",
+            ),
+        ],
+    )
+
+    findings = module.audit_changed_ui(tmp_path, "base")
+
+    assert any("numeric literal" in finding.description for finding in findings)
+    assert any("local UI style struct" in finding.description for finding in findings)
+    assert any("control ownership" in finding.description for finding in findings)
+
+
+def test_audit_findings_do_not_change_cli_exit_code(tmp_path: Path, monkeypatch) -> None:
+    module = _load_module()
+    monkeypatch.setattr(
+        module,
+        "audit_changed_ui",
+        lambda _root, _base: [module.AuditFinding("surface.cpp", 7, "8.0F", "review")],
+    )
+    monkeypatch.setattr(sys, "argv", [str(MODULE_PATH), "--root", str(tmp_path), "--audit-base", "base"])
+
+    assert module.main() == 0
+
+
+def test_workspace_layout_boundary_reports_cross_boundary_types(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_state.h",
+        "struct InvalidWorkspaceState {\n"
+        "    EditorDockRegion region;\n"
+        "    EditorWorkspaceKind workspaceKind;\n"
+        "    DguiDockHostId dockHost;\n"
+        "    ImGuiDockNode* dockNode;\n"
+        "    DguiDockSemanticNodeId semanticNode;\n"
+        "    EditorWindowHostId nativeHost;\n"
+        "    DguiScopedDockLayoutBlob layoutBlob;\n"
+        "    std::uint64_t runtimeId;\n"
+        "};\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "Workspace layout state uses product tree nodes" in descriptions
+    assert "Scene workspace policy owns product placement rules" in descriptions
+    assert "Immediate Dock View owns DGUI interaction" in descriptions
+    assert "The native UI backend owns ImGui dock implementation" in descriptions
+    assert "Workspace layout state uses NodeId for node identity" in descriptions
+    assert "Window host identity belongs to the platform adapter" in descriptions
+    assert "Workspace persistence serializes product state" in descriptions
+    assert "Workspace layout identity uses StableKey, NodeId, and revision" in descriptions
+
+
+def test_workspace_layout_boundary_checks_comments(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_session.cpp",
+        "// Region stores DguiDock topology blob.\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "Workspace layout state uses product tree nodes" in descriptions
+    assert "Immediate Dock View owns DGUI interaction" in descriptions
+    assert "Workspace persistence serializes product state" in descriptions
+
+
+def test_workspace_layout_boundary_checks_pane_registry_contract(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_pane_registry.h",
+        "struct EditorPaneDescriptor { EditorDockRegion region; DguiDockHostId dockHost; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "Workspace layout state uses product tree nodes" in descriptions
+    assert "Immediate Dock View owns DGUI interaction" in descriptions
+
+
+def test_workspace_layout_boundary_checks_scene_layout_defaults(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path
+        / "editor-app/app/workspace/editor_scene_workspace_layout_defaults.h",
+        "struct SceneDefaults { DguiDockHostId dockHost; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "Immediate Dock View owns DGUI interaction" in descriptions
+
+
+def test_workspace_layout_boundary_checks_accepted_state_contract(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_accepted_state.h",
+        "struct AcceptedState { DguiDockHostId dockHost; };\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "Immediate Dock View owns DGUI interaction" in descriptions
+
+
+def test_workspace_layout_boundary_accepts_product_state_types(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_state.h",
+        "struct EditorPaneStableKey {};\n"
+        "struct NodeId {};\n"
+        "struct BinarySplit { NodeId first; NodeId second; float ratio; };\n"
+        "struct PaneGroup { EditorPaneStableKey active; };\n"
+        "struct EditorWorkspaceState { NodeId primaryRoot; };\n",
+    )
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_session.cpp",
+        "void CommitPreparedProposal() {}\n",
+    )
+
+    assert module.check_root(tmp_path) == []
+
+
+def test_immediate_dock_view_boundary_rejects_layout_owners_and_native_topology(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_composition.h",
+        "struct InvalidComposition {\n"
+        "    EditorWorkspaceSession* session;\n"
+        "    EditorWorkspaceInteractionState interaction;\n"
+        "    Candidate candidate;\n"
+        "    EditorPaneRuntime* paneRuntime;\n"
+        "    DguiDockRuntime* dockRuntime;\n"
+        "    ImGuiDockNode* dockNode;\n"
+        "};\n",
+    )
+
+    violations = module.check_root(tmp_path)
+
+    descriptions = {violation.description for violation in violations}
+    assert "The Workspace Session remains the only mutable layout owner" in descriptions
+    assert "The Immediate Dock View consumes prepared read-only feedback" in descriptions
+    assert "The Immediate Dock View does not consume candidate state" in descriptions
+    assert "The frozen Pane Registry is the only Pane source" in descriptions
+    assert "The Immediate Dock View does not consume native dock topology" in descriptions
+
+
+def test_immediate_dock_view_boundary_accepts_read_only_composition_contract(
+    tmp_path: Path,
+) -> None:
+    module = _load_module()
+    _write(
+        tmp_path / "editor-app/app/workspace/editor_workspace_composition.h",
+        "struct EditorWorkspaceFrameDesc {\n"
+        "    const FrozenEditorPaneRegistry& paneRegistry;\n"
+        "    const EditorWorkspaceAcceptedState& acceptedState;\n"
+        "    const EditorWorkspaceGeometry& geometry;\n"
+        "    EditorWorkspaceDockFeedbackView dockFeedback;\n"
+        "    dgui::DguiFrame& frame;\n"
+        "};\n",
+    )
+
+    assert module.check_root(tmp_path) == []

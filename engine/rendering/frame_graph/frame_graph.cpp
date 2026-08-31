@@ -153,6 +153,13 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
             duct::ErrorSubsystem::Rendering);
     }
     const std::string resourceName = record->name.empty() ? "<unnamed>" : record->name;
+    rhi::ResourceState physicalBefore = ToRhiResourceState(barrier.srcState);
+    if (barrier.srcState == FrameResourceState::Undefined) {
+        const auto physicalInitial = physicalization.initialStates.find(barrier.resource);
+        if (physicalInitial != physicalization.initialStates.end()) {
+            physicalBefore = physicalInitial->second;
+        }
+    }
     if (IsTextureBarrierResource(record->kind)) {
         rhi::RenderingAttachmentTarget target{};
         if (record->kind == FrameGraphResourceKind::ImportedPresentationTarget) {
@@ -188,7 +195,7 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
         return Result<rhi::ResourceBarrierDesc>::Ok(rhi::ResourceBarrierDesc{
             .kind = rhi::ResourceBarrierKind::Texture,
             .texture = target,
-            .before = ToRhiResourceState(barrier.srcState),
+            .before = physicalBefore,
             .after = ToRhiResourceState(barrier.dstState),
             .debugName = barrier.reason.c_str(),
         });
@@ -217,7 +224,7 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
         return Result<rhi::ResourceBarrierDesc>::Ok(rhi::ResourceBarrierDesc{
             .kind = rhi::ResourceBarrierKind::Buffer,
             .buffer = physicalBuffer,
-            .before = ToRhiResourceState(barrier.srcState),
+            .before = physicalBefore,
             .after = ToRhiResourceState(barrier.dstState),
             .debugName = barrier.reason.c_str(),
         });

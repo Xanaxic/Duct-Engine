@@ -103,9 +103,7 @@ Rationale:
 This section records both the substrate decision and the current isolation boundary:
 `duct_jobs` exists, Application ownership has landed, renderer CPU culling is the first runtime
 consumer, and Project Manager folder discovery is the first editor/tool consumer. ECS scheduler and
-resource consumers still land in later batches. The phased adoption
-sequence (substrate → facade → Application ownership → ECS scheduler foundation → opt-in
-parallelism) lives in `docs/plans/job-system-scheduler-foundation-plan.md`.
+resource consumers still land in later batches.
 
 ## API Shape
 

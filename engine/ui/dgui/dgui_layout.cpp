@@ -12,7 +12,87 @@ namespace {
     return rect.max.x >= rect.min.x && rect.max.y >= rect.min.y;
 }
 
+[[nodiscard]] auto AlignAxis(float origin, float outerSize, float innerSize,
+                             DguiAlign align) noexcept -> float {
+    switch (align) {
+    case DguiAlign::Start:
+        return origin;
+    case DguiAlign::Center:
+        return origin + (outerSize - innerSize) * 0.5F;
+    case DguiAlign::End:
+        return origin + (outerSize - innerSize);
+    }
+    return origin;
+}
+
 } // namespace
+
+auto IsFiniteRect(DguiRect rect) noexcept -> bool {
+    return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
+           std::isfinite(rect.max.y);
+}
+
+auto IsFiniteNonEmptyRect(DguiRect rect) noexcept -> bool {
+    return IsFiniteRect(rect) && rect.Width() > 0.0F && rect.Height() > 0.0F;
+}
+
+auto InsetRect(DguiRect rect, float left, float top, float right, float bottom) noexcept
+    -> DguiRect {
+    return DguiRect{
+        .min = DguiVec2{.x = rect.min.x + left, .y = rect.min.y + top},
+        .max = DguiVec2{.x = rect.max.x - right, .y = rect.max.y - bottom},
+    };
+}
+
+auto InsetRect(DguiRect rect, float horizontal, float vertical) noexcept -> DguiRect {
+    return InsetRect(rect, horizontal, vertical, horizontal, vertical);
+}
+
+auto CenterInRect(DguiRect outer, DguiVec2 size) noexcept -> DguiRect {
+    return AlignInRect(outer, size, DguiAlign::Center, DguiAlign::Center);
+}
+
+auto AlignInRect(DguiRect outer, DguiVec2 size, DguiAlign horizontal, DguiAlign vertical) noexcept
+    -> DguiRect {
+    const float x = AlignAxis(outer.min.x, outer.Width(), size.x, horizontal);
+    const float y = AlignAxis(outer.min.y, outer.Height(), size.y, vertical);
+    return DguiRect{
+        .min = DguiVec2{.x = x, .y = y},
+        .max = DguiVec2{.x = x + size.x, .y = y + size.y},
+    };
+}
+
+auto Column(DguiRect rect) -> Result<DguiColumn> {
+    if (!IsFiniteRect(rect) || rect.max.x < rect.min.x || rect.max.y < rect.min.y) {
+        return Result<DguiColumn>::Err(ErrorCode::InvalidData,
+                                       "Column: rect must be finite and non-inverted",
+                                       duct::ErrorSubsystem::Editor);
+    }
+    return Result<DguiColumn>::Ok(DguiColumn(rect));
+}
+
+auto DguiColumn::Take(float height) -> Result<DguiRect> {
+    if (!std::isfinite(height) || height < 0.0F || height > remaining_.Height()) {
+        return Result<DguiRect>::Err(
+            ErrorCode::InvalidData,
+            "Column: height must be finite, non-negative, and within the remaining rect",
+            duct::ErrorSubsystem::Editor);
+    }
+
+    const float maxY = height == 0.0F ? remaining_.min.y : remaining_.min.y + height;
+    if (!std::isfinite(maxY) || maxY > remaining_.max.y) {
+        return Result<DguiRect>::Err(ErrorCode::InvalidData,
+                                     "Column: height produces an invalid remaining rect",
+                                     duct::ErrorSubsystem::Editor);
+    }
+
+    const DguiRect taken{
+        .min = remaining_.min,
+        .max = DguiVec2{.x = remaining_.max.x, .y = maxY},
+    };
+    remaining_.min.y = maxY;
+    return Result<DguiRect>::Ok(taken);
+}
 
 auto SnapToPixel(float value) noexcept -> float {
     return std::round(value);
@@ -22,6 +102,27 @@ auto SnapRectToPixelGrid(DguiRect rect) noexcept -> DguiRect {
     return DguiRect{
         .min = DguiVec2{.x = SnapToPixel(rect.min.x), .y = SnapToPixel(rect.min.y)},
         .max = DguiVec2{.x = SnapToPixel(rect.max.x), .y = SnapToPixel(rect.max.y)},
+    };
+}
+
+auto SnapToFramebufferPixel(float value, float framebufferScale) noexcept -> float {
+    if (!std::isfinite(value) || !std::isfinite(framebufferScale) || framebufferScale <= 0.0F) {
+        return value;
+    }
+    return std::round(value * framebufferScale) / framebufferScale;
+}
+
+auto SnapToFramebufferPixelGrid(DguiVec2 value, float framebufferScale) noexcept -> DguiVec2 {
+    return {
+        .x = SnapToFramebufferPixel(value.x, framebufferScale),
+        .y = SnapToFramebufferPixel(value.y, framebufferScale),
+    };
+}
+
+auto SnapRectToFramebufferPixelGrid(DguiRect rect, float framebufferScale) noexcept -> DguiRect {
+    return {
+        .min = SnapToFramebufferPixelGrid(rect.min, framebufferScale),
+        .max = SnapToFramebufferPixelGrid(rect.max, framebufferScale),
     };
 }
 

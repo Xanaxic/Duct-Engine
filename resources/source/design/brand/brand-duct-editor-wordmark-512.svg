@@ -1,0 +1,122 @@
+<svg
+  width="704"
+  height="88"
+  viewBox="0 0 704 88"
+  fill="none"
+  xmlns="http://www.w3.org/2000/svg"
+  role="img"
+  aria-labelledby="title desc"
+>
+  <title id="title">DUCT EDITOR wordmark</title>
+  <desc id="desc">Compact Duct Editor wordmark with metallic DUCT lettering and orange EDITOR lettering.</desc>
+
+  <defs>
+    <path id="duct-shape" fill-rule="evenodd" d="
+      M18 18
+      H54
+      C69 18 78 27 78 43
+      C78 59 69 68 54 68
+      H18
+      Z
+
+      M34 31
+      V55
+      H51
+      C58 55 62 51 62 43
+      C62 35 58 31 51 31
+      Z
+
+      M90 18
+      H106
+      V52
+      C106 56 109 59 113 59
+      H133
+      C137 59 140 56 140 52
+      V18
+      H156
+      V53
+      C156 63 148 68 136 68
+      H110
+      C98 68 90 63 90 53
+      Z
+
+      M169 31
+      C169 22 176 18 187 18
+      H229
+      V31
+      H191
+      C187 31 185 33 185 37
+      V49
+      C185 53 187 55 191 55
+      H229
+      V68
+      H187
+      C176 68 169 64 169 55
+      Z
+
+      M241 18
+      H302
+      V32
+      H279
+      V68
+      H263
+      V32
+      H241
+      Z
+    "/>
+
+    <clipPath id="clip-duct">
+      <use href="#duct-shape"/>
+    </clipPath>
+
+    <linearGradient id="metal-base" x1="0" y1="18" x2="310" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#DFD5C5"/>
+      <stop offset="0.20" stop-color="#C7BDAF"/>
+      <stop offset="0.42" stop-color="#F0E6D7"/>
+      <stop offset="0.66" stop-color="#C7BDAF"/>
+      <stop offset="0.84" stop-color="#E3D9C9"/>
+      <stop offset="1" stop-color="#BDB4A7"/>
+    </linearGradient>
+
+    <linearGradient id="metal-depth" x1="0" y1="18" x2="0" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF8EC" stop-opacity="0.20"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.03"/>
+      <stop offset="1" stop-color="#211E1A" stop-opacity="0.14"/>
+    </linearGradient>
+
+    <linearGradient id="editor-orange" x1="328" y1="18" x2="678" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF8A24"/>
+      <stop offset="0.52" stop-color="#FF7417"/>
+      <stop offset="1" stop-color="#F05E0E"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#clip-duct)">
+    <rect x="0" y="0" width="310" height="86" fill="url(#metal-base)"/>
+    <rect x="0" y="0" width="310" height="86" fill="url(#metal-depth)"/>
+  </g>
+
+  <path
+    fill="url(#editor-orange)"
+    fill-rule="evenodd"
+    d="
+      M328 18 H374 V31 H344 V37 H369 V49 H344 V55 H374 V68 H328 Z
+
+      M386 18 H414 C430 18 439 27 439 43 C439 59 430 68 414 68 H386 Z
+      M402 31 V55 H411 C419 55 423 51 423 43 C423 35 419 31 411 31 Z
+
+      M451 18 H467 V68 H451 Z
+
+      M479 18 H535 V32 H515 V68 H499 V32 H479 Z
+
+      M563 18 H594 C607 18 614 26 614 39 V47 C614 60 607 68 594 68 H563
+      C550 68 543 60 543 47 V39 C543 26 550 18 563 18 Z
+      M564 31 C560 31 559 34 559 39 V47 C559 52 560 55 564 55 H593
+      C597 55 598 52 598 47 V39 C598 34 597 31 593 31 Z
+
+      M626 18 H656 C668 18 674 24 674 35 C674 43 671 48 665 51
+      L678 68 H659 L649 53 H642 V68 H626 Z
+      M642 30 V42 H654 C657 42 659 40 659 36 C659 32 657 30 654 30 Z
+    "
+  />
+</svg>

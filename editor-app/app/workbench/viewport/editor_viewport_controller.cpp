@@ -3,8 +3,9 @@
 #include "engine/core/error/error_code.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
-#include "engine/ui/editor_framework/viewport_panel.h"
-
+#include "engine/ui/dgui/dgui_layout.h"
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace duct::editor {
@@ -59,6 +60,11 @@ auto EditorViewportController::LastValidCameraSize() const noexcept
     return lastValidCameraSize_;
 }
 
+auto EditorViewportController::CurrentPane() const noexcept
+    -> const std::optional<EditorViewportPaneObservation>& {
+    return currentPane_;
+}
+
 auto EditorViewportController::SubmitSceneCameraView(
     render_runtime::RenderRuntimeInstance& scenePreview) -> Result<void> {
     if (!lastValidCameraSize_.has_value()) {
@@ -73,26 +79,42 @@ auto EditorViewportController::SubmitSceneCameraView(
     return scenePreview.SetExternalCameraView(view.Unwrap());
 }
 
-void EditorViewportController::ObserveViewportPanelSize(
-    const editor_framework::ViewportPanel* viewportPanel) noexcept {
-    if (viewportPanel == nullptr) {
-        return;
-    }
-    const std::uint32_t panelW = viewportPanel->ContentWidth();
-    const std::uint32_t panelH = viewportPanel->ContentHeight();
-    if (panelW == 0 || panelH == 0) {
-        return;
-    }
+void EditorViewportController::BeginViewportLayoutFrame() noexcept {
+    currentFrameRenderSize_.reset();
+    currentPane_.reset();
+}
 
-    lastValidCameraSize_ = EditorViewportSize{.width = panelW, .height = panelH};
+auto EditorViewportController::ObserveViewportPane(platform::WindowId window,
+                                                   const EditorSceneViewportPaneGeometry& geometry)
+    -> Result<void> {
+    if (!window.IsValid() || !geometry.visible || !dgui::IsFiniteNonEmptyRect(geometry.imageRect) ||
+        !std::isfinite(geometry.dpiScale) || geometry.dpiScale <= 0.0F) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Editor viewport observation requires a window and visible image geometry",
+            duct::ErrorSubsystem::Editor);
+    }
+    const auto physicalWidth = static_cast<std::uint32_t>(
+        std::max(1.0F, std::round(geometry.imageRect.Width() * geometry.dpiScale)));
+    const auto physicalHeight = static_cast<std::uint32_t>(
+        std::max(1.0F, std::round(geometry.imageRect.Height() * geometry.dpiScale)));
+    const EditorViewportSize renderSize{.width = physicalWidth, .height = physicalHeight};
+    currentPane_ = EditorViewportPaneObservation{
+        .window = window,
+        .geometry = geometry,
+        .renderSize = renderSize,
+    };
+    currentFrameRenderSize_ = renderSize;
+    lastValidCameraSize_ = renderSize;
+    return Result<void>::Ok();
 }
 
 auto EditorViewportController::ApplyViewportRenderSize(
     render_runtime::RenderRuntimeInstance& scenePreview, std::uint32_t fallbackWidth,
     std::uint32_t fallbackHeight) -> Result<EditorViewportSize> {
     EditorViewportSize target{.width = fallbackWidth, .height = fallbackHeight};
-    if (lastValidCameraSize_.has_value()) {
-        target = *lastValidCameraSize_;
+    if (currentFrameRenderSize_.has_value()) {
+        target = *currentFrameRenderSize_;
     }
     if (target.width == 0 || target.height == 0) {
         return Result<EditorViewportSize>::Err(

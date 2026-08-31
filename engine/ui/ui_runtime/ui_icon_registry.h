@@ -1,8 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/ui_theme/ui_theme_tokens.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
+#include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <array>
 #include <cstddef>
@@ -66,7 +66,7 @@ class UiIconRegistry {
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto AtlasInfo(std::size_t atlasIndex = 0) const -> Result<UiIconAtlasDesc>;
     [[nodiscard]] auto Icon(ui_theme::EditorIconRole role) const -> Result<UiIconDesc>;
-    [[nodiscard]] auto Icon(ui_theme::EditorIconRole role, float framebufferScale) const
+    [[nodiscard]] auto Icon(ui_theme::EditorIconRole role, float rasterScale) const
         -> Result<UiIconDesc>;
 
   private:

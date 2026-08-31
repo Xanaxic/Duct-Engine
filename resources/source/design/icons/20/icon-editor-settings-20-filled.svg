@@ -1,0 +1,15 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="20"
+  height="20"
+  viewBox="0 0 20 20"
+  fill="none"
+>
+  <path
+    fill="#FFFFFF"
+    fill-rule="evenodd"
+    clip-rule="evenodd"
+    transform="scale(.8333333333)"
+    d="M9.8 3.5h4.4l.7 2.1 1.7.9 2.1-.5 2.2 3.8-1.5 1.6v1.9l1.5 1.6-2.2 3.8-2.1-.5-1.7 1-.7 2.1H9.8l-.7-2.1-1.7-1-2.1.5-2.2-3.8 1.5-1.6v-1.9L3.1 9.8 5.3 6l2.1.5 1.7-.9.7-2.1ZM12 9.4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"
+  />
+</svg>

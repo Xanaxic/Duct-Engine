@@ -19,9 +19,8 @@ standards:
 
 ## 职责
 
-具体编辑器文档类型及其命令上下文的实现层。每个文档类型（Scene / Material / Blueprint / …）
-提供自己的 `IEditorCommandContext` 子类，持有该文档类型命令在 apply/revert 时所需的活态，
-并实现该文档类型的具体 `IEditorCommand` 子类。
+具体编辑器文档类型及其命令上下文的实现层。当前 v0 只有 Scene 文档/命令实现。
+`EditorDocumentType` 的 Material / Blueprint / Prefab / Animation / Graph / Timeline 没有对应实现类，不得把枚举成员写成已实现文档类型。
 
 本模块是 `duct_editor_framework` 之上的一层具体实现：framework 提供 document-agnostic 的
 `IEditorCommand` / `IEditorCommandContext` / `EditorCommandStack` 抽象，documents 提供场景
@@ -35,7 +34,7 @@ standards:
 - `duct_ecs`：`ComponentEditorRegistry`、`EntityHandle`。
 - `duct_core`：`SceneEntityId`、`PropertyInfo`、`Result`、`ErrorCode`。
 
-不依赖 `duct_application`（L12）、`duct_editor_panels`（L11）、`duct_imgui_backend`（L7）。
+不依赖 `duct_application`（L12）或 `duct_imgui_backend`（L7）。
 
 ## 当前 v0
 
@@ -57,14 +56,13 @@ standards:
   (`Bool`/`Int32`/`Float32`/`Float3`/`Enum`)；非平凡或引用型属性返回显式错误。
 - `SetTransformCommand`：同样以 `SceneEntityId` 寻址，通过 `SceneWorld::SetTransform`
   写回并进入统一 transform dirty queue。
+- `DeleteEntityCommand`：只保存 root `SceneEntityId` 与 move-only
+  `SceneSubtreeSnapshot`。`Create` 在同一 SceneWorld 上完成捕获，`Apply` 销毁，`Revert` 恢复，
+  `Redo` 通过持久 ID 再次销毁；未登记组件或任一 SceneWorld 预检失败时不产生命令或不增加历史。
 
-当前没有 `DeleteEntityCommand`。现有 `SceneSerializer` 只支持向空 World 加载整场景固定组件
-集合，ECS 也没有 fail-closed 的任意组件枚举/快照/恢复合同，不能安全实现递归子树删除的
-完整 undo。正式实施合同见
-`docs/plans/batch-cv-6-delete-subtree-snapshot-spec.md`：它不是可独立提前合并的前置地基，
-只在 Editor 重写进入可编辑 Hierarchy 时激活，并要求 ECS 快照、Scene 事务恢复、
-`DeleteEntityCommand` 与默认产品 Delete consumer 同批闭合。禁止在 documents 层维护固定
-组件白名单或复制 SceneSerializer 格式。
+递归删除的组件枚举、快照、恢复和层级事务由 ECS/SceneWorld 所有，documents 不维护固定组件
+白名单，也不复制 `SceneSerializer` 文件格式。`SceneSerializer` 仍只负责 scene 文件的
+load/save；`DeleteEntityCommand` 的 undo/redo 不经过 serializer。
 
 ## 设计决策
 

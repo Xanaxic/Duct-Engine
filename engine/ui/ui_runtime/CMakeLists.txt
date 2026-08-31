@@ -3,6 +3,10 @@ add_library(duct_ui_runtime STATIC
     ui_frame_contract.h
     ui_resource_handles.h
     ui_draw_context.h
+    ui_scale_environment.h
+    ui_scale_environment.cpp
+    ui_user_scale.h
+    ui_user_scale.cpp
     ui_icon_registry.h
     ui_icon_registry.cpp
     ui_texture_policy.h
@@ -30,6 +34,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     ui_frame_contract.h
     ui_resource_handles.h
     ui_draw_context.h
+    ui_scale_environment.h
+    ui_scale_environment.cpp
+    ui_user_scale.h
+    ui_user_scale.cpp
     ui_icon_registry.h
     ui_icon_registry.cpp
     ui_texture_policy.h

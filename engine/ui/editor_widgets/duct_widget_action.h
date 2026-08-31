@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
@@ -18,11 +18,13 @@ struct DuctWidgetActionId {
 struct DuctWidgetActionDesc {
     DuctWidgetActionId actionId{};
     const char* label = nullptr;
-    DuctButtonVariant variant = DuctButtonVariant::Secondary;
+    DuctActionSemantics semantics{};
     bool disabled = false;
     bool iconOnly = false;
     bool hasIcon = false;
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
+    float width = 0.0F;
+    float height = 0.0F;
 };
 
 } // namespace duct::editor_widgets

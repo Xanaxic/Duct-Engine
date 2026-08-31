@@ -141,13 +141,13 @@ auto ResolveEditorSettingsPath() -> Result<std::filesystem::path> {
                                              "editor_settings.toml");
 }
 
-auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path> {
+auto ResolveEditorGlobalWorkspacePath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(base).TakeError());
     }
     return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
-                                             "layout.ini");
+                                             "editor_workspace.json");
 }
 
 auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path> {
@@ -173,25 +173,14 @@ auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId) -> Result<std:
                                              "projects" / core::FormatGuid(projectId));
 }
 
-auto ResolveEditorUserProjectLayoutPath(core::ProjectId projectId)
+auto ResolveEditorUserProjectWorkspacePath(core::ProjectId projectId)
     -> Result<std::filesystem::path> {
     auto projectDir = ResolveEditorUserProjectConfigDir(projectId);
     if (projectDir.IsErr()) {
         return Result<std::filesystem::path>::Err(std::move(projectDir).TakeError());
     }
-    return Result<std::filesystem::path>::Ok(std::move(projectDir).Unwrap() / "layout.ini");
-}
-
-auto ResolveEditorProjectRecommendedLayoutPath(const config::Project& project)
-    -> Result<std::filesystem::path> {
-    if (project.projectRoot.empty()) {
-        return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidPath,
-            "Cannot resolve project-recommended layout path without project root",
-            duct::ErrorSubsystem::Editor);
-    }
-    return Result<std::filesystem::path>::Ok(project.projectRoot / ".duct" / "editor" /
-                                             "default_layout.ini");
+    return Result<std::filesystem::path>::Ok(std::move(projectDir).Unwrap() /
+                                             "editor_workspace.json");
 }
 
 } // namespace duct::editor
