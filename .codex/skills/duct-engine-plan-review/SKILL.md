@@ -1,9 +1,13 @@
 ---
 name: duct-engine-plan-review
-description: Review Duct-Engine implementation plans for architectural drift, shortcut design, missing constraints, repo-truth errors, weak handoff quality, and violations of AGENTS.md or agent-coding-guidelines. Use when the user asks to review a plan, review plan direction, check whether a plan went off track, validate critiques before editing, harden a Markdown plan, or do multi-round plan review.
+description: Review Duct-Engine implementation plans for architectural drift, shortcut design, missing constraints, repo-truth errors, weak handoff quality, and violations of AGENTS.md or agent-coding-guidelines. This is the plan-target specialization of the generic duct-review-chain protocol. Use when the user asks to review a plan, review plan direction, check whether a plan went off track, validate critiques before editing, or harden a Markdown plan.
 ---
 
 # Duct Engine Plan Review
+
+## Protocol Alignment
+
+This skill is the plan-review specialization of the generic `duct-review-chain` protocol. It follows the same protocol rules — model-agnostic, single round by default, reviewers review only, main agent verifies every finding before editing — and specializes only the scope, the checklist, and the output modes. If this document and `duct-review-chain` conflict, `duct-review-chain` wins on protocol; this document wins on plan-specific checks.
 
 ## Purpose
 
@@ -29,7 +33,7 @@ Use repo evidence, not the plan's claims, as the source of truth.
 - Do not accept a critique until it is verified against the current repo and current plan text.
 - If the user says `只给结论，不要改`, do not edit files.
 - If the user says `验证是否属实，如属实，请修改`, verify each point first, then patch only confirmed issues.
-- For `查漏补缺` or multi-round requests, run separate passes for repo truth, architecture, edge cases, and handoff clarity.
+- For `查漏补缺` requests, run separate passes for repo truth, architecture, edge cases, and handoff clarity within the single round. A second round is only for verifying fixes and follows the `duct-review-chain` rules.
 
 ## What To Check
 

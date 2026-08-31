@@ -1,14 +1,14 @@
 # Duct Engine Codex Skills
 
 This directory mirrors the project-specific Codex skills used for Duct-Engine planning,
-plan review, implementation, and staged review.
+plan review, implementation, and review.
 
 ## Skills
 
 - `duct-engine-plan`: write repo-grounded, industrial-quality implementation plans.
 - `duct-engine-plan-review`: review plans for drift, shortcuts, missing constraints, and repo-truth errors.
 - `duct-engine-task-executor`: implement approved Duct-Engine plans while following project docs.
-- `duct-review-chain`: run the staged multi-agent engineering review chain.
+- `duct-review-chain`: run the generic model-agnostic engineering review protocol (code diffs, plans, docs).
 
 ## Install on another machine
 
