@@ -234,10 +234,11 @@ display hotplug/topology event 后重新调用即可得到新拓扑，不缓存 
 覆盖，真实 SDL 查询也验证 owned refresh。
 
 `Platform::GetMultiWindowCapabilities() -> Result<MultiWindowCapabilities>` 返回当前 Duct public path 已闭合
-的能力，而不是 SDL/native 理论上可能支持的能力。false 是 fail-closed 合同。Windows 当前九项能力全真；
+的能力，而不是 SDL/native 理论上可能支持的能力。false 是 fail-closed 合同。Windows 当前十项能力全真；
 X11 在真实 capability probe 前只声明 top-level、absolute position、per-window DPI、utility 与 parent，pointer
-四项保持 false；Wayland 只声明 top-level、per-window DPI 与 parent，明确不声明 absolute/global position、
-hovered identity、capture、passthrough 或 utility。未知 backend 全部 false。
+五项（global position、hovered identity、capture、relative mode、passthrough）保持 false；Wayland 只声明
+top-level、per-window DPI 与 parent，明确不声明 absolute/global position、hovered identity、capture、relative
+mode、passthrough 或 utility。未知 backend 全部 false。
 capability 表示 backend operation 已闭合，不代表当前 Platform lifetime 已选择 `CrossWindowDrag`，也不能被
 误用为“Required multi-viewports 已 ready”。
 
@@ -274,6 +275,19 @@ false；`Input` 与当前单窗口 ImGui input adapter 只消费 local。
 controller 记录 typed owner 与 native window，并在最后一个 button-up、window focus loss、event-pipeline fault、
 Window retirement/destruction 和 Platform shutdown 释放。native release 失败不会清除仍活跃的逻辑 owner，
 也不会允许另一窗口夺取 capture；错误显式返回，native window cleanup 延后到 SDL shutdown 以避免悬空指针。
+
+`Window::SetRelativePointerMode(WindowRelativePointerMode::{Absolute, Relative})` 是与上面的短时 capture
+互相独立的 per-window gesture facility，不要求 `CrossWindowDrag`。`Relative` 隐藏光标、把光标约束在窗口内，
+并在窗口与桌面边缘继续产生 motion，因此编辑器可以按住右键甩视角而不在边缘停住。相对模式生效期间 SDL 仍会
+填充的绝对 x/y 描述的是约束本身而非用户意图，`sdl3_event_converter.cpp` 的唯一打点处因此把 `hasLocal` /
+`hasDesktop` 置 false，只保留 `dx` / `dy`；`Input` 与 ImGui input adapter 的既有 validity 守卫使光标在相对
+模式期间原地冻结。同一时刻只有一个 live window 能持有相对模式，`Platform` 在 focus loss、Window
+retirement/destruction、process `Quit`、event-pipeline fault 与 shutdown 上强制释放，异常退出不会留下永久
+隐藏的光标。SDL 不会自行恢复进入相对模式前的光标位置，controller 因此在 `Begin()` 快照 window-local 位置
+并在关闭前 warp 回去。能力位是 `MultiWindowCapabilities::relativePointerMode`：Windows 为 true，
+X11/Wayland 在真实 probe 前保持 fail-closed，不支持时返回显式 unsupported error 而不是伪装成功。
+若析构时 native release 失败且 relative controller 仍保留该 Window owner，Window 不得销毁 controller
+借用的 `SDL_Window*`；native cleanup 与 pointer capture 使用同一安全判定，延后到 Platform 的 SDL shutdown。
 
 `WindowDesc::pointerInputMode` 与 `Window::SetPointerInputMode()` 只控制 pointer hit-test，不改变 keyboard/IME
 owner。当前只有 Win32 闭合 `Passthrough`：Duct 的 per-window subclass 在 native-decorated 与 custom-chrome
@@ -369,7 +383,7 @@ filename，不直接 include SDL/Win32。
 
 平台实现文件按 backend-private 边界拆分：`sdl3/platform_sdl3.cpp` 拥有 SDL init/shutdown、
 event pump 和 `Platform::CreateWindow()` composition；`sdl3/pointer_routing_sdl3_internal.*` 拥有 scoped SDL
-pointer hints 与 typed capture state machine；`sdl3/event_wait_sdl3_internal.*` 拥有 bounded wait native
+pointer hints、typed capture state machine 与 typed relative-pointer state machine；`sdl3/event_wait_sdl3_internal.*` 拥有 bounded wait native
 boundary 与共享 event-pump reentrancy guard；`sdl3/display_snapshot_sdl3_internal.*` 负责 display
 查询、归一化与 invariant validation，`sdl3/multi_window_capabilities_sdl3_internal.*` 负责 active video
 backend 的 fail-closed capability resolution；`sdl3/window_sdl3.cpp` 拥有 `Window`

@@ -42,6 +42,12 @@ namespace {
          .occludedBottom = desc.contentRect.max.y});
 }
 
+[[nodiscard]] auto ContainsPoint(const dgui::DguiRect& rect, dgui::DguiVec2 point) noexcept
+    -> bool {
+    return std::isfinite(point.x) && std::isfinite(point.y) && point.x >= rect.min.x &&
+           point.x < rect.max.x && point.y >= rect.min.y && point.y < rect.max.y;
+}
+
 } // namespace
 
 auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc) -> Result<void> {
@@ -78,8 +84,9 @@ auto BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& des
             IsFiniteNonInverted(imageInteraction.rect) ? imageInteraction.rect : desc.contentRect,
         .dpiScale = 1.0F,
         .visible = true,
-        .paneFocused = false,
-        .paneHovered = false,
+        // The viewport image is the pane's only focusable item, so its focus is the pane's focus.
+        .paneFocused = imageInteraction.focused,
+        .paneHovered = ContainsPoint(desc.contentRect, desc.input.pointerPosition),
         .imageFocused = imageInteraction.focused,
         .imageHovered = imageInteraction.hovered,
         .imageActive = imageInteraction.active,

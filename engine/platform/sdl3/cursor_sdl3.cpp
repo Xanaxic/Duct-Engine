@@ -1,5 +1,7 @@
 #include "engine/platform/sdl3/window_sdl3_internal.h"
 
+#include "engine/platform/sdl3/pointer_routing_sdl3_internal.h"
+
 #include <SDL3/SDL.h>
 
 #include <array>
@@ -113,6 +115,52 @@ auto Window::SetCursorVisible(bool visible) -> Result<void> {
     }
     impl_->cursorVisible_ = visible;
     return Result<void>::Ok();
+}
+
+auto Window::SetRelativePointerMode(WindowRelativePointerMode mode) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("SetRelativePointerMode");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    detail::SdlRelativePointerController* controller =
+        impl_->platformLifetime_ ? impl_->platformLifetime_->relativePointer : nullptr;
+    if (controller == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Relative pointer mode requires a live Platform owner",
+                                 duct::ErrorSubsystem::Platform);
+    }
+
+    switch (mode) {
+    case WindowRelativePointerMode::Relative:
+        return controller->Begin(impl_->id_, impl_->window_);
+    case WindowRelativePointerMode::Absolute:
+        return controller->ReleaseIfOwned(impl_->id_);
+    }
+    return Result<void>::Err(ErrorCode::InvalidData, "Unknown relative pointer mode",
+                             duct::ErrorSubsystem::Platform);
+}
+
+auto Window::IsRelativePointerModeActive() const -> Result<bool> {
+    if (!impl_) {
+        return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("IsRelativePointerModeActive");
+    if (validation.IsErr()) {
+        return Result<bool>::Err(std::move(validation).TakeError());
+    }
+    const detail::SdlRelativePointerController* controller =
+        impl_->platformLifetime_ ? impl_->platformLifetime_->relativePointer : nullptr;
+    if (controller == nullptr) {
+        return Result<bool>::Err(ErrorCode::InvalidState,
+                                 "Relative pointer mode requires a live Platform owner",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    return Result<bool>::Ok(controller->IsActiveFor(impl_->id_));
 }
 
 } // namespace duct::platform

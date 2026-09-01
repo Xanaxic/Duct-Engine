@@ -175,7 +175,9 @@ TEST(ViewportNavIntegration, RmbWheelUpGeometricSpeedAdjustDirties) {
     EXPECT_FLOAT_EQ(tuning.moveSpeed, startSpeed * tuning.speedAdjustFactor);
 }
 
-// Mouse drag with RMB held yaws/pitches the camera.
+// Mouse drag with RMB held yaws/pitches the camera in the natural direction:
+// mouse right -> look right (yaw decreases in Y-up right-handed), mouse down ->
+// look down (pitch decreases).
 TEST(ViewportNavIntegration, RmbMouseDragRotatesCamera) {
     NavHarness h;
     platform::Input input;
@@ -186,8 +188,8 @@ TEST(ViewportNavIntegration, RmbMouseDragRotatesCamera) {
     h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/false, /*mouseDx=*/50.0F,
             /*mouseDy=*/20.0F, 1.0F / 60.0F, camera, tuning);
 
-    EXPECT_NE(camera.yawRadians, 0.0F);
-    EXPECT_NE(camera.pitchRadians, 0.0F);
+    EXPECT_LT(camera.yawRadians, 0.0F);
+    EXPECT_LT(camera.pitchRadians, 0.0F);
 }
 
 } // namespace

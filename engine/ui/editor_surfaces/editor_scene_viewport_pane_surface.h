@@ -3,6 +3,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
@@ -43,6 +44,9 @@ struct EditorSceneViewportPaneDesc {
     EditorSceneViewportTextureSlot texture{};
     dgui::DguiId imageId{.value = "editor.scene_viewport.image"};
     ui_runtime::UiLayoutScale uiScale;
+    // Screen-space pointer facts used to report pane hover. The pane reads this geometrically and
+    // never registers a hit target for it, so reporting hover cannot steal input from the image.
+    dgui::DguiInputState input{};
     bool interactionEnabled = true;
 };
 

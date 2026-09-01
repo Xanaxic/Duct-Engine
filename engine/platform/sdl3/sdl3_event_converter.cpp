@@ -31,6 +31,13 @@ namespace {
 [[nodiscard]] auto PopulatePointerPosition(float localX, float localY,
                                            const SdlEventWindowContext& windowContext,
                                            PointerEventPositionData& outPosition) -> Result<void> {
+    if (windowContext.relativePointerActive) {
+        // Relative mode confines the OS cursor and keeps reporting motion past the edges; the
+        // absolute coordinates SDL still fills in describe the confinement, not the user's intent.
+        // Reporting no position is the truthful answer, and every downstream consumer already
+        // guards on hasLocal / hasDesktop.
+        return Result<void>::Ok();
+    }
     if (!std::isfinite(localX) || !std::isfinite(localY)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SDL pointer event contains a non-finite local position",

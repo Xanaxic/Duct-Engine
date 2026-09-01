@@ -66,13 +66,29 @@ TEST(EditorSceneViewportPaneSurface, GeometryCarriesDpiAndImageInteraction) {
 
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
     EXPECT_FLOAT_EQ(geometry.Unwrap().dpiScale, 1.0F);
-    EXPECT_FALSE(geometry.Unwrap().paneFocused);
-    EXPECT_FALSE(geometry.Unwrap().paneHovered);
+    EXPECT_TRUE(geometry.Unwrap().paneFocused);
     EXPECT_TRUE(geometry.Unwrap().imageFocused);
     EXPECT_TRUE(geometry.Unwrap().imageHovered);
     EXPECT_TRUE(geometry.Unwrap().imageActive);
     EXPECT_FLOAT_EQ(geometry.Unwrap().imageRect.Width(), 740.0F);
     EXPECT_FLOAT_EQ(geometry.Unwrap().imageRect.Height(), 560.0F);
+}
+
+TEST(EditorSceneViewportPaneSurface, PaneHoverFollowsTheScreenSpacePointerNotTheImageItem) {
+    auto desc = ValidDesc();
+    // The pane rect is (20,30)-(820,630); the pointer sits inside it but the image item itself
+    // reports no interaction, which is exactly the case the viewport input gate cares about.
+    desc.input.pointerPosition = {.x = 400.0F, .y = 300.0F};
+
+    auto inside = BuildEditorSceneViewportPaneGeometry(desc, {});
+    ASSERT_TRUE(inside.IsOk()) << inside.GetError().Message();
+    EXPECT_TRUE(inside.Unwrap().paneHovered);
+    EXPECT_FALSE(inside.Unwrap().imageHovered);
+
+    desc.input.pointerPosition = {.x = 900.0F, .y = 300.0F};
+    auto outside = BuildEditorSceneViewportPaneGeometry(desc, {});
+    ASSERT_TRUE(outside.IsOk()) << outside.GetError().Message();
+    EXPECT_FALSE(outside.Unwrap().paneHovered);
 }
 
 TEST(EditorSceneViewportPaneSurface, VisualHarnessRetainsTexturelessPreviewContract) {

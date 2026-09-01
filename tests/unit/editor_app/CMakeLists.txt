@@ -249,6 +249,16 @@ duct_add_gtest(duct_test_editor_scene_viewport_integration
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_viewport_input_router
+    SOURCES test_editor_viewport_input_router.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_framework
+        duct_platform
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_scene_panel_integration
     SOURCES test_editor_scene_panel_integration.cpp
     LIBS

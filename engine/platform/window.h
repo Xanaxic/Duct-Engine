@@ -128,6 +128,24 @@ class Window {
     // failures are returned as Err.
     [[nodiscard]] auto SetCursorVisible(bool visible) -> Result<void>;
 
+    // ── Relative pointer mode ────────────────────────────────────────────────
+
+    // Enter or leave relative pointer mode for this window. Relative mode hides
+    // the cursor and reports continuous motion past the window and desktop
+    // edges; mouse events carry no absolute position while it is active.
+    //
+    // At most one live window may hold relative mode at a time. Platform force
+    // releases it on focus loss, window retirement, process quit, event-pump
+    // failure, and teardown, so an abnormal exit cannot strand a hidden cursor.
+    // Calling with the mode already in effect for this window is a no-op.
+    // Backends without the relativePointerMode capability return an explicit
+    // unsupported error rather than silently reporting success.
+    [[nodiscard]] auto SetRelativePointerMode(WindowRelativePointerMode mode) -> Result<void>;
+
+    // Returns whether this live window currently holds relative pointer mode.
+    // Retiring, stale, and uninitialized leases return Err rather than false.
+    [[nodiscard]] auto IsRelativePointerModeActive() const -> Result<bool>;
+
     // ── Display / content scale ──────────────────────────────────────────────
 
     // Query the current display/content scale for this window.

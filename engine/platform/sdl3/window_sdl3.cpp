@@ -174,6 +174,16 @@ auto BeginSdlWindowRetirement(SdlWindowRegistry& registry, WindowId id, SDL_Wind
     return Result<WindowRetirementBeginReport>::Ok(std::move(report));
 }
 
+auto PointerOwnersReleased(const SdlPlatformLifetimeState& lifetime, WindowId id) noexcept -> bool {
+    const auto captureTarget = lifetime.pointerCapture != nullptr
+                                   ? lifetime.pointerCapture->Target()
+                                   : std::optional<WindowId>{};
+    const auto relativeTarget = lifetime.relativePointer != nullptr
+                                    ? lifetime.relativePointer->Target()
+                                    : std::optional<WindowId>{};
+    return captureTarget != id && relativeTarget != id;
+}
+
 } // namespace detail
 
 Window::Impl::Impl(SDL_Window* w, Uint32 interactiveResizeEventType, WindowId id,
@@ -209,13 +219,19 @@ Window::Impl::~Impl() {
         return;
     }
     bool nativeDestroySafe = true;
+    if (platformLifetime_->relativePointer != nullptr) {
+        auto relativeRelease = platformLifetime_->relativePointer->ReleaseIfOwned(id_);
+        if (relativeRelease.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, relativeRelease.GetError());
+        }
+    }
     if (platformLifetime_->pointerCapture != nullptr) {
         auto captureRelease = platformLifetime_->pointerCapture->ReleaseIfOwned(id_);
         if (captureRelease.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
-            nativeDestroySafe = platformLifetime_->pointerCapture->Target() != id_;
         }
     }
+    nativeDestroySafe = nativeDestroySafe && detail::PointerOwnersReleased(*platformLifetime_, id_);
 #if defined(_WIN32)
     DisableWin32CustomChrome();
     auto subclassRelease = ReleaseWin32WindowSubclass();
@@ -819,6 +835,16 @@ auto Window::BeginRetirement() -> Result<WindowRetirementBeginReport> {
         return Result<WindowRetirementBeginReport>::Err(std::move(validation).TakeError());
     }
 
+    if (impl_->platformLifetime_->relativePointer != nullptr) {
+        auto relativeRelease =
+            impl_->platformLifetime_->relativePointer->ReleaseIfOwned(impl_->id_);
+        if (relativeRelease.IsErr()) {
+            return Result<WindowRetirementBeginReport>::Err(
+                std::move(relativeRelease)
+                    .TakeError()
+                    .WithContext("BeginRetirement could not release relative pointer mode"));
+        }
+    }
     if (impl_->platformLifetime_->pointerCapture != nullptr) {
         auto captureRelease = impl_->platformLifetime_->pointerCapture->ReleaseIfOwned(impl_->id_);
         if (captureRelease.IsErr()) {
