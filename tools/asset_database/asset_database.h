@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -19,6 +20,8 @@ namespace duct::asset_database {
 
 inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 3;
 inline constexpr std::uint32_t kSourceMetaVersion = 1;
+inline constexpr std::string_view kAssetDatabaseDirectoryName = ".duct";
+inline constexpr std::string_view kAssetDatabaseFileName = "assets.json";
 
 struct SourceMeta {
     duct::core::AssetId assetId{};
@@ -52,12 +55,10 @@ class AssetDatabase {
                                          const std::filesystem::path& latestOutputPath)
         -> Result<duct::core::AssetId>;
 
-    [[nodiscard]] auto RecordArtifact(duct::core::AssetId assetId,
-                                      const duct::core::Sha256Digest& sourceContentHash,
-                                      std::string importerProfile, std::string platform,
-                                      std::string format,
-                                      const std::filesystem::path& latestOutputPath)
-        -> Result<duct::core::ArtifactId>;
+    [[nodiscard]] auto
+    RecordArtifact(duct::core::AssetId assetId, const duct::core::Sha256Digest& sourceContentHash,
+                   std::string importerProfile, std::string platform, std::string format,
+                   const std::filesystem::path& latestOutputPath) -> Result<duct::core::ArtifactId>;
 
     [[nodiscard]] auto GetEntries() const noexcept -> const std::vector<AssetDatabaseEntry>& {
         return entries_;
@@ -72,7 +73,9 @@ class AssetDatabase {
 };
 
 [[nodiscard]] auto CreateAssetDatabase(std::filesystem::path projectRoot) -> Result<AssetDatabase>;
-[[nodiscard]] auto LoadOrCreateAssetDatabase(const std::filesystem::path& path)
+[[nodiscard]] auto AssetDatabasePathForProject(const std::filesystem::path& projectRoot)
+    -> std::filesystem::path;
+[[nodiscard]] auto LoadOrCreateProjectAssetDatabase(const std::filesystem::path& projectRoot)
     -> Result<AssetDatabase>;
 [[nodiscard]] auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes)
     -> Result<AssetDatabase>;

@@ -916,8 +916,8 @@ After this batch, the next asset-pipeline steps should be:
 
 1. Enable FBX through the existing Assimp backend with dedicated tests.
 2. Enable OBJ only if it has a clear use case; do not hand-write the parser.
-3. Import glTF material metadata into `.ductmaterial`.
-4. Import texture files into `.ducttexture`.
+3. Import glTF material metadata into `.ductmat`.
+4. Import texture files into `.ducttex`.
 5. Add `.ductasset` metadata wrapper for source-derived intermediate assets.
 6. Add `.ductbundle` cook format with dependency table and compression.
 7. Add optional dedicated `cgltf` backend only if Assimp glTF behavior proves too broad or too slow.

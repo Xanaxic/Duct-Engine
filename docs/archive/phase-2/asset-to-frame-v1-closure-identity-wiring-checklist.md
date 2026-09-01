@@ -44,7 +44,7 @@
 | B15 Async Loading Contract v0 | `resource_load_status.h`、`resource_load_queue.{h,cpp}` + `test_resource_load_queue.cpp` | `f4f74ab` |
 | B16 Camera Contract & System | `engine/camera/**`、`scene::SceneCameraView` / `SceneViewport` 共享契约、`RenderViewData.hasActiveCamera` | `b956ad4` |
 | B17 Postprocess Skeleton | `duct_postprocess` target、`AddTonemapPass()`、`test_postprocess.cpp` | `6f0931d` |
-| B19 MaterialResource v1 | `ValidateMaterial()`、`.ductmaterial` v0/v1 双版本读取、v1 写出（含全部 4 个 texture AssetId） | `558c3bd`、`e1830b2` |
+| B19 MaterialResource v1 | `ValidateMaterial()`、`.ductmat` v0/v1 双版本读取、v1 写出（含全部 4 个 texture AssetId） | `558c3bd`、`e1830b2` |
 | B20 SceneRenderer Material GPU v1 | `GpuMaterialCache` 五绑定布局、独立 fallback texture、`DrawCommand` PBR 字段 | `558c3bd`、`36ce904`、`e1830b2` |
 | Identity Refactor | `core::Guid` (UUIDv4)、`AssetId` 别名、`tools/asset_database/`、`.ductmanifest` v2 canonical UUID 串 | `387990a` |
 
@@ -213,7 +213,7 @@ private:
 
 - `TempDir::Create("a2f")` → mount 到 VFS `/asset_to_frame`。
 - 用 `core::GenerateGuidV4()` 产生 mesh / texture / material 三个 AssetId。
-- 用 `WriteMeshToBytes()` / `WriteTextureToBytes()` / `WriteMaterialToBytes()` 写出 `.ductmesh` / `.ducttexture` / `.ductmaterial` 到 temp dir。
+- 用 `WriteMeshToBytes()` / `WriteTextureToBytes()` / `WriteMaterialToBytes()` 写出 `.ductmesh` / `.ducttex` / `.ductmat` 到 temp dir。
 - 在代码里手搭 `AssetManifest{ manifestVersion=2, rootMeshAssetId=mesh, assets={mesh,texture,material}, dependencies={ material→texture, usage=Albedo } }`。
 - `ValidateAssetManifest` → `MountAssetManifest` → `BuildLoadPlan`。
 - 按 `LoadPlan.batches` 顺序对每个 node 调用 `LoadResourceNow<T>`（dispatch by `node.kind` → MeshResource / TextureResource / MaterialResource）。

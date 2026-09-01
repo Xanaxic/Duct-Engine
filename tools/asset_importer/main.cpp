@@ -1,6 +1,8 @@
+#include "engine/core/config/project_config.h"
 #include "engine/core/identity/artifact_id.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/resource/asset_manifest.h"
+#include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "material_asset_output.h"
 #include "mesh_import.h"
@@ -50,18 +52,26 @@ struct FinalizeState {
 };
 
 void PrintUsage() {
-    std::printf("Usage: duct_asset_importer --input <path> --output <path> --asset-db <path> "
+    std::printf("Usage: duct_asset_importer --input <path> --output <path> --project <path> "
                 "[--force] [--importer-profile <name>]\n");
-    std::printf("       duct_asset_importer -i <path> -o <path> --asset-db <path> [-f] "
+    std::printf("       duct_asset_importer -i <path> -o <path> --project <path> [-f] "
                 "[--importer-profile <name>]\n");
     std::printf("\n");
     std::printf("Supported input formats: .gltf, .glb\n");
-    std::printf("Output format: .ductmesh (with .ducttexture / .ductmaterial sidecars)\n");
+    std::printf("Output format: %.*s (with %.*s / %.*s sidecars)\n",
+                static_cast<int>(duct::resource::kMeshFileExtension.size()),
+                duct::resource::kMeshFileExtension.data(),
+                static_cast<int>(duct::resource::kTextureFileExtension.size()),
+                duct::resource::kTextureFileExtension.data(),
+                static_cast<int>(duct::resource::kMaterialFileExtension.size()),
+                duct::resource::kMaterialFileExtension.data());
     std::printf("\n");
     std::printf("Options:\n");
     std::printf("  --input, -i    Input glTF/GLB file path\n");
-    std::printf("  --output, -o   Output .ductmesh file path\n");
-    std::printf("  --asset-db     Project asset database JSON path\n");
+    std::printf("  --output, -o   Output %.*s file path\n",
+                static_cast<int>(duct::resource::kMeshFileExtension.size()),
+                duct::resource::kMeshFileExtension.data());
+    std::printf("  --project      Project .ductproj file path\n");
     std::printf("  --importer-profile Importer profile name (default: gltf-default-v1)\n");
     std::printf("  --force, -f    Overwrite existing output files\n");
     std::printf("  --help, -h     Print this help\n");
@@ -448,7 +458,7 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
 auto main(int argc, char* argv[]) -> int {
     std::filesystem::path inputPath;
     std::filesystem::path outputPath;
-    std::filesystem::path assetDatabasePath;
+    std::filesystem::path projectPath;
     std::string importerProfile(duct::asset_importer::kDefaultImporterProfile);
     bool force = false;
 
@@ -468,13 +478,13 @@ auto main(int argc, char* argv[]) -> int {
                 return 1;
             }
             outputPath = argv[++i];
-        } else if (std::strcmp(argv[i], "--asset-db") == 0) {
+        } else if (std::strcmp(argv[i], "--project") == 0) {
             if (i + 1 >= argc) {
-                std::fprintf(stderr, "Error: --asset-db requires a value\n");
+                std::fprintf(stderr, "Error: --project requires a value\n");
                 PrintUsage();
                 return 1;
             }
-            assetDatabasePath = argv[++i];
+            projectPath = argv[++i];
         } else if (std::strcmp(argv[i], "--importer-profile") == 0) {
             if (i + 1 >= argc) {
                 std::fprintf(stderr, "Error: --importer-profile requires a value\n");
@@ -498,18 +508,31 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
-    if (inputPath.empty() || outputPath.empty() || assetDatabasePath.empty()) {
-        std::fprintf(stderr, "Error: --input, --output, and --asset-db are required\n");
+    if (inputPath.empty() || outputPath.empty() || projectPath.empty()) {
+        std::fprintf(stderr, "Error: --input, --output, and --project are required\n");
         PrintUsage();
         return 1;
     }
 
     // Validate output extension
-    if (GetOutputExtension(outputPath) != ".ductmesh") {
-        std::fprintf(stderr, "Error: output extension must be .ductmesh (got \"%s\")\n",
+    if (GetOutputExtension(outputPath) != duct::resource::kMeshFileExtension) {
+        std::fprintf(stderr, "Error: output extension must be %.*s (got \"%s\")\n",
+                     static_cast<int>(duct::resource::kMeshFileExtension.size()),
+                     duct::resource::kMeshFileExtension.data(),
                      GetOutputExtension(outputPath).c_str());
         return 1;
     }
+
+    auto projectResult = duct::config::LoadProject(projectPath);
+    if (projectResult.IsErr()) {
+        std::fprintf(stderr, "Error loading project [%s]: %s\n",
+                     duct::ErrorCodeName(projectResult.GetError().Code()).data(),
+                     std::string(projectResult.GetError().Message()).c_str());
+        return 1;
+    }
+    auto project = std::move(projectResult).Unwrap();
+    const auto assetDatabasePath =
+        duct::asset_database::AssetDatabasePathForProject(project.projectRoot);
 
     auto sourceBytesResult = ReadFileBytes(inputPath);
     if (sourceBytesResult.IsErr()) {
@@ -533,7 +556,8 @@ auto main(int argc, char* argv[]) -> int {
 
     auto& importData = importResult.Unwrap();
 
-    auto assetDatabaseResult = duct::asset_database::LoadOrCreateAssetDatabase(assetDatabasePath);
+    auto assetDatabaseResult =
+        duct::asset_database::LoadOrCreateProjectAssetDatabase(project.projectRoot);
     if (assetDatabaseResult.IsErr()) {
         std::fprintf(stderr, "Error loading asset database [%s]: %s\n",
                      duct::ErrorCodeName(assetDatabaseResult.GetError().Code()).data(),

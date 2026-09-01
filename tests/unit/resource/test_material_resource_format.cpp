@@ -244,13 +244,13 @@ TEST(MaterialResourceFormat, SizeMismatch) {
 TEST(MaterialResourceFormat, LoadThroughResourceRegistry) {
     auto tempDir = CreateTempDir();
     auto bytes = MakeValidBytes();
-    WriteBinaryFile(tempDir / "test.ductmaterial", bytes);
+    WriteBinaryFile(tempDir / "test.ductmat", bytes);
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
     duct::resource::ResourceRegistry registry(vfs);
-    auto loadResult = registry.Load<duct::resource::MaterialResource>("/test/test.ductmaterial");
+    auto loadResult = registry.Load<duct::resource::MaterialResource>("/test/test.ductmat");
     ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 

@@ -6,6 +6,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "tests/shared/importer_project.h"
 #include "tools/asset_importer/material_asset_output.h"
 
 #include <gtest/gtest.h>
@@ -159,10 +160,9 @@ auto RunImporter(std::span<const std::string> args) -> int {
 }
 
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
-    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
+    const auto projectPath = duct::tests::CreateImporterProject(input.parent_path());
     return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                output.string(), "--asset-db",
-                                                assetDatabasePath.string()});
+                                                output.string(), "--project", projectPath.string()});
 }
 
 // Minimal BMP writer.
@@ -392,7 +392,7 @@ static void TestI1_ImportWithTextureProducesSidecars() {
     RemoveTempDir(tempDir);
 }
 
-// I2: .ducttexture is valid, LoadFromBytes succeeds, w/h > 0, format = SRGB.
+// I2: .ducttex is valid, LoadFromBytes succeeds, w/h > 0, format = SRGB.
 
 static void TestI2_DuctTextureValid() {
     auto tempDir = CreateTempDir();
@@ -422,7 +422,7 @@ static void TestI2_DuctTextureValid() {
     RemoveTempDir(tempDir);
 }
 
-// I3: .ductmaterial is valid and baseColorFactor matches source values.
+// I3: .ductmat is valid and baseColorFactor matches source values.
 
 static void TestI3_DuctMaterialValid() {
     auto tempDir = CreateTempDir();
@@ -655,11 +655,11 @@ static void TestI6_AssetRegistryWithGuidIds() {
         EXPECT_TRUE(r.IsOk());
     }
     {
-        auto r = registry.RegisterAsset(texId, "/assets/model_0.ducttexture", texHash);
+        auto r = registry.RegisterAsset(texId, "/assets/model_0.ducttex", texHash);
         EXPECT_TRUE(r.IsOk());
     }
     {
-        auto r = registry.RegisterAsset(matId, "/assets/model_0.ductmaterial", matHash);
+        auto r = registry.RegisterAsset(matId, "/assets/model_0.ductmat", matHash);
         EXPECT_TRUE(r.IsOk());
     }
     EXPECT_TRUE(registry.GetEntryCount() == 3);
@@ -675,13 +675,13 @@ static void TestI6_AssetRegistryWithGuidIds() {
         auto pathResult = registry.GetPath(texId);
         ASSERT_TRUE(pathResult.IsOk());
         std::string_view p = std::move(pathResult).Unwrap();
-        EXPECT_TRUE(p == "/assets/model_0.ducttexture");
+        EXPECT_TRUE(p == "/assets/model_0.ducttex");
     }
     {
         auto pathResult = registry.GetPath(matId);
         ASSERT_TRUE(pathResult.IsOk());
         std::string_view p = std::move(pathResult).Unwrap();
-        EXPECT_TRUE(p == "/assets/model_0.ductmaterial");
+        EXPECT_TRUE(p == "/assets/model_0.ductmat");
     }
 
     // Verify GetRegisteredTypeHash returns correct type hashes.
@@ -777,9 +777,10 @@ static void TestI8_ForceOverwritesAllOutputs() {
     }
 
     // Run importer with --force.
+    const auto projectPath = duct::tests::CreateImporterProject(tempDir);
     const int exitCode = RunImporter(std::vector<std::string>{
-        "--input", glbPath.string(), "--output", meshPath.string(), "--asset-db",
-        (tempDir / "project.ductassets").string(), "--force"});
+        "--input", glbPath.string(), "--output", meshPath.string(), "--project",
+        projectPath.string(), "--force"});
     EXPECT_TRUE(exitCode == 0);
 
     // All files should now be valid (LoadFromBytes succeeds for each).
@@ -970,11 +971,11 @@ static void TestI12_EmbeddedTexturePayloadsProduceRoleSidecars() {
         }
     }
     for (const auto& plan : sidecars.plans) {
-        if (plan.finalPath.filename().string() == "test_0_albedo.ducttexture") {
+        if (plan.finalPath.filename().string() == "test_0_albedo.ducttex") {
             albedoPlan = &plan;
-        } else if (plan.finalPath.filename().string() == "test_0_normal.ducttexture") {
+        } else if (plan.finalPath.filename().string() == "test_0_normal.ducttex") {
             normalPlan = &plan;
-        } else if (plan.finalPath.filename().string() == "test_0.ductmaterial") {
+        } else if (plan.finalPath.filename().string() == "test_0.ductmat") {
             materialPlan = &plan;
         }
     }

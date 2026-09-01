@@ -10,15 +10,15 @@
 >
 > Created: 2026-05-05
 > Baseline: Batch 10 (Scene Textured Material v0) merged to `main`.
-> Goal: Real v0 resource-file pipeline — `.gltf/.glb` → importer extracts external albedo textures + materials → `.ducttexture`/`.ductmaterial` files → VFS → `Load<T>()` → SceneRenderer textured draw. Persistent AssetRegistry serialization remains out of scope and is called out explicitly below.
+> Goal: Real v0 resource-file pipeline — `.gltf/.glb` → importer extracts external albedo textures + materials → `.ducttex`/`.ductmat` files → VFS → `Load<T>()` → SceneRenderer textured draw. Persistent AssetRegistry serialization remains out of scope and is called out explicitly below.
 
 ## 0. Problem
 
 Batch 10 closed the **GPU consumption** gap: SceneRenderer now reads `materialRef`, binds albedo texture + baseColorFactor to the draw pass. But the **asset supply** side is still broken:
 
 - `TextureResource::LoadFromBytes` and `MaterialResource::LoadFromBytes` are stubs — they return `Err("not supported in v0")` for any file load.
-- The importer extracts glTF material metadata (`MaterialSlotInfo` with texture URIs, baseColorFactor, etc.) into `MeshImportResult` — but it's **printed to stdout and discarded**. No `.ducttexture` or `.ductmaterial` files are produced.
-- There are no `.ducttexture` or `.ductmaterial` binary formats defined at all.
+- The importer extracts glTF material metadata (`MaterialSlotInfo` with texture URIs, baseColorFactor, etc.) into `MeshImportResult` — but it's **printed to stdout and discarded**. No `.ducttex` or `.ductmat` files are produced.
+- There are no `.ducttex` or `.ductmat` binary formats defined at all.
 
 Batch 10BC closes this gap by defining the binary formats, implementing loaders, and hooking the importer to produce them.
 
@@ -103,7 +103,7 @@ This is conservative and matches the glTF spec convention.
 
 ### 2.5 Scope Boundary: Only baseColor + albedo
 
-The `.ductmaterial` v0 format serializes only `baseColorFactor` and `albedoTextureAssetId`. The other MaterialResource fields (metallic, roughness, normalScale, emissive, normalMap, metallicRoughnessMap, emissiveMap) are left at defaults. They can be added in a future batch.
+The `.ductmat` v0 format serializes only `baseColorFactor` and `albedoTextureAssetId`. The other MaterialResource fields (metallic, roughness, normalScale, emissive, normalMap, metallicRoughnessMap, emissiveMap) are left at defaults. They can be added in a future batch.
 
 ### 2.6 AssetId and AssetRegistry Boundary
 
@@ -121,7 +121,7 @@ Implementation requirements:
 - Generate non-null IDs; if the computed pair is `{0,0}`, force `lo = 1`.
 - Use the same helper in CLI output and tests.
 
-Important boundary: this batch does **not** add persistent `AssetRegistry` serialization. E2E tests must manually register produced `.ductmesh`, `.ducttexture`, and `.ductmaterial` paths into an in-memory `AssetRegistry` using the deterministic IDs, then prove `SceneRenderer` can resolve `MeshRenderer::materialRef` and the material's `albedoMap`. If a persistent registry/manifest becomes required for real tooling, stop and split that into a follow-up batch.
+Important boundary: this batch does **not** add persistent `AssetRegistry` serialization. E2E tests must manually register produced `.ductmesh`, `.ducttex`, and `.ductmat` paths into an in-memory `AssetRegistry` using the deterministic IDs, then prove `SceneRenderer` can resolve `MeshRenderer::materialRef` and the material's `albedoMap`. If a persistent registry/manifest becomes required for real tooling, stop and split that into a follow-up batch.
 
 ### 2.7 Multi-File CLI Atomicity
 
@@ -132,14 +132,14 @@ Required behavior:
 - Write each output to a `.tmp` path first.
 - Finalize by renaming temp files only after all bytes have been produced and all temp writes succeeded.
 - On any failure, remove all temp files created by this invocation.
-- `--force` applies consistently to `.ductmesh`, `.ducttexture`, and `.ductmaterial` sidecars.
+- `--force` applies consistently to `.ductmesh`, `.ducttex`, and `.ductmat` sidecars.
 
 Platform detail:
 - Reuse the existing Windows pattern in `tools/asset_importer/main.cpp`: `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)` when replacing existing outputs.
 - On non-Windows, do not rely on implementation-defined overwrite behavior from `std::filesystem::rename`; explicitly remove or replace the destination according to the chosen safe path, and keep tests covering both non-force rejection and force replacement.
 - Full transactionality across multiple files is not required. Preflight must reject predictable conflicts before any write, write failures must leave no final sidecars, and finalize failures must remove remaining temps while reporting any outputs already finalized by this invocation.
 
-## 3. .ducttexture v0 Format
+## 3. .ducttex v0 Format
 
 ### 3.1 Layout
 
@@ -190,7 +190,7 @@ Declared in `texture_resource.h`, defined in `texture_resource.cpp`. Validates w
 
 `WriteTextureToBytes()` must reject default/empty textures (`format == Unknown`, zero dimensions, or empty/mismatched pixel data) instead of asserting or writing corrupt output.
 
-## 4. .ductmaterial v0 Format
+## 4. .ductmat v0 Format
 
 ### 4.1 Layout
 
@@ -268,7 +268,7 @@ For each `MaterialSlotInfo` in `importResult.materialSlots`:
 4. Load with stb_image → get width, height, RGBA8 pixels
 5. Determine format: `R8G8B8A8_SRGB` for albedo textures
 6. Construct `TextureResource(w, h, format, pixels)`
-7. `WriteTextureToBytes(texture)` → write `.ducttexture` alongside the `.ductmesh` output
+7. `WriteTextureToBytes(texture)` → write `.ducttex` alongside the `.ductmesh` output
 8. Record `MakeImportedAssetId(outputMeshPath, "albedo_texture", materialSlot.materialSlot)` for the material step
 
 ### 5.3 Material Output
@@ -279,7 +279,7 @@ For each material (with potentially multiple per input if multiple material slot
    - `albedoFactor = materialSlot.baseColorFactor` (converted from `std::array<float,4>` to `float4`)
    - `albedoMap.assetId = textureAssetId` (from step 5.2)
    - Other fields at defaults
-2. `WriteMaterialToBytes(material)` → write `.ductmaterial`
+2. `WriteMaterialToBytes(material)` → write `.ductmat`
 3. Use `MakeImportedAssetId(outputMeshPath, "material", materialSlot.materialSlot)` as the material asset identity in tests/reports.
 
 ### 5.4 CLI Interface
@@ -291,10 +291,10 @@ duct_asset_importer --input model.gltf --output model.ductmesh
 ```
 
 Will output alongside `model.ductmesh`:
-- `model_0.ducttexture` (albedo texture for material slot 0)
-- `model_1.ducttexture` (if second material slot has albedo, etc.)
-- `model_0.ductmaterial` (material for slot 0)
-- `model_1.ductmaterial` (etc.)
+- `model_0.ducttex` (albedo texture for material slot 0)
+- `model_1.ducttex` (if second material slot has albedo, etc.)
+- `model_0.ductmat` (material for slot 0)
+- `model_1.ductmat` (etc.)
 
 Historical AssetId generation in this plan used deterministic `MakeImportedAssetId(outputMeshPath, kind, slot)`. Current code uses `duct_asset_database` to assign canonical UUID AssetIds and must not reintroduce `imported_asset_ids.*`.
 
@@ -306,9 +306,9 @@ The CLI report must print each produced sidecar with its kind, slot, output path
 
 | File | Purpose |
 |------|---------|
-| `tests/unit/resource/test_texture_resource_format.cpp` | .ducttexture roundtrip, validation, error cases |
-| `tests/unit/resource/test_material_resource_format.cpp` | .ductmaterial roundtrip, validation, error cases |
-| `tests/integration/tools/test_importer_textured_material.cpp` | Importer E2E: minimal glTF + external PNG → .ductmesh + .ducttexture + .ductmaterial → Load → validate |
+| `tests/unit/resource/test_texture_resource_format.cpp` | .ducttex roundtrip, validation, error cases |
+| `tests/unit/resource/test_material_resource_format.cpp` | .ductmat roundtrip, validation, error cases |
+| `tests/integration/tools/test_importer_textured_material.cpp` | Importer E2E: minimal glTF + external PNG → .ductmesh + .ducttex + .ductmat → Load → validate |
 | `tools/asset_importer/texture_decode.h/.cpp` | Importer-private stb_image wrapper |
 | `tools/asset_importer/imported_asset_ids.h/.cpp` | Historical only; deleted by the project-stable GUID/asset-database migration |
 | `tools/asset_importer/material_asset_output.h/.cpp` | Builds texture/material sidecar bytes and metadata from `MeshImportResult` |
@@ -326,7 +326,7 @@ The CLI report must print each produced sidecar with its kind, slot, output path
 | `tools/asset_importer/main.cpp` | Consume sidecar-output helper, preflight/finalize all output files, and print produced AssetIds |
 | `tests/unit/resource/CMakeLists.txt` | Register `duct_test_texture_resource_format` and `duct_test_material_resource_format` as `unit` |
 | `tests/integration/tools/CMakeLists.txt` | Register `duct_test_importer_textured_material`, add dependency on `duct_asset_importer`, and pass `$<TARGET_FILE:duct_asset_importer>` |
-| `docs/architecture/02-systems/06-resource.md` | Document .ducttexture and .ductmaterial v0 formats |
+| `docs/architecture/02-systems/06-resource.md` | Document .ducttex and .ductmat v0 formats |
 | `docs/architecture/05-infrastructure/29-tools-cli.md` | Document new importer sidecar outputs, force semantics, and registry-persistence boundary |
 | `docs/architecture/05-infrastructure/module-registry.md` | Update `duct_asset_importer_core` dependency notes for importer-private `stb` |
 | `docs/architecture/05-infrastructure/28-testing.md` | Update only if this repo still maintains exact CTest counts there; otherwise do not churn count-only docs |
@@ -345,7 +345,7 @@ The CLI report must print each produced sidecar with its kind, slot, output path
 
 ## 7. Test Plan
 
-### 7.1 Unit: .ducttexture format — `tests/unit/resource/test_texture_resource_format.cpp`
+### 7.1 Unit: .ducttex format — `tests/unit/resource/test_texture_resource_format.cpp`
 
 Tag: `unit`. Links: `duct_resource`.
 
@@ -362,7 +362,7 @@ Tag: `unit`. Links: `duct_resource`.
 | T9 | Size mismatch rejected | Truncated data → Err, extra trailing bytes → Err |
 | T10 | Load through ResourceRegistry | Write temp file → VFS mount → `registry.Load<TextureResource>()` → valid |
 
-### 7.2 Unit: .ductmaterial format — `tests/unit/resource/test_material_resource_format.cpp`
+### 7.2 Unit: .ductmat format — `tests/unit/resource/test_material_resource_format.cpp`
 
 Tag: `unit`. Links: `duct_resource`.
 
@@ -385,10 +385,10 @@ Tag: `integration;tools`. Links: `duct_asset_importer_core` and passes `$<TARGET
 
 | # | Test | Assertions |
 |---|------|------------|
-| I1 | Minimal glTF with external PNG material imports | CLI run → exit 0 → .ductmesh + .ducttexture + .ductmaterial files exist |
-| I2 | .ducttexture is valid | LoadFromBytes succeeds, width/height > 0, format = SRGB |
-| I3 | .ductmaterial is valid | LoadFromBytes succeeds, baseColorFactor matches source, albedo AssetId is non-null |
-| I4 | No texture URI in material | glTF with no textures → .ductmaterial produced, albedo AssetId is null |
+| I1 | Minimal glTF with external PNG material imports | CLI run → exit 0 → .ductmesh + .ducttex + .ductmat files exist |
+| I2 | .ducttex is valid | LoadFromBytes succeeds, width/height > 0, format = SRGB |
+| I3 | .ductmat is valid | LoadFromBytes succeeds, baseColorFactor matches source, albedo AssetId is non-null |
+| I4 | No texture URI in material | glTF with no textures → .ductmat produced, albedo AssetId is null |
 | I5 | ResourceRegistry Load chain | VFS mount output dir → Load<MeshResource> + Load<TextureResource> + Load<MaterialResource> all succeed |
 | I6 | AssetRegistry + SceneRenderer chain | Register deterministic mesh/material/texture IDs → create MeshRenderer with materialRef → SceneRenderer emits draw command with material descriptor and baseColorFactor |
 | I7 | Existing sidecar rejected without force | Pre-create one sidecar → CLI exits non-zero and leaves no new partial temp/output files |
@@ -400,8 +400,8 @@ The textured test should generate a tiny PNG fixture from embedded byte data in 
 ## 8. Stop Points
 
 ### Stop 1 — Format & Loaders (unit-test verifiable)
-- `.ducttexture` format + `LoadFromBytes` + `WriteTextureToBytes` implemented
-- `.ductmaterial` format + `LoadFromBytes` + `WriteMaterialToBytes` implemented
+- `.ducttex` format + `LoadFromBytes` + `WriteTextureToBytes` implemented
+- `.ductmat` format + `LoadFromBytes` + `WriteMaterialToBytes` implemented
 - All unit tests pass (`test_texture_resource_format`, `test_material_resource_format`)
 - **Stop condition**: builds and all unit tests pass; no importer changes yet
 
@@ -409,10 +409,10 @@ The textured test should generate a tiny PNG fixture from embedded byte data in 
 - `stb` added to vcpkg + CMake via `Stb_INCLUDE_DIR` (importer only)
 - Local vcpkg installed tree restored before configure when using presets with `VCPKG_MANIFEST_INSTALL=OFF`
 - Importer-private helpers decode external PNG/JPG and build sidecar bytes
-- `main.cpp` writes `.ducttexture` + `.ductmaterial` alongside `.ductmesh` with preflight/temp-file cleanup semantics
+- `main.cpp` writes `.ducttex` + `.ductmat` alongside `.ductmesh` with preflight/temp-file cleanup semantics
 - Deterministic imported AssetIds are generated and printed
 - Integration tests pass (`test_importer_textured_material`)
-- **Stop condition**: real `.gltf/.glb` → importer → valid `.ducttexture/.ductmaterial` files on disk
+- **Stop condition**: real `.gltf/.glb` → importer → valid `.ducttex/.ductmat` files on disk
 
 ### Stop 3 — E2E Verification (full chain)
 - In-memory AssetRegistry registers deterministic mesh/material/texture IDs and paths
@@ -420,15 +420,15 @@ The textured test should generate a tiny PNG fixture from embedded byte data in 
 - SceneRenderer consumes loaded material and albedo texture and emits textured material draw command
 - CTest targeted unit + non-GPU integration passes
 - Include boundary check passes
-- Manual smoke: real `.gltf` → CLI → `.ductmesh` + `.ducttexture` + `.ductmaterial` → VFS → `Load<T>()` → validate data
+- Manual smoke: real `.gltf` → CLI → `.ductmesh` + `.ducttex` + `.ductmat` → VFS → `Load<T>()` → validate data
 - Docs updated
 
 ## 9. Stop Conditions
 
 - If stb_image cannot be found via vcpkg `find_package(Stb REQUIRED)`, stop and diagnose the port
 - If local `debug-vcpkg` / `debug-vcpkg-nmake` configure cannot find `stb`, verify explicit vcpkg restore first; do not work around it by vendoring `stb_image.h`
-- If `.ducttexture` or `.ductmaterial` format needs to change to accommodate data not in scope → stop, that's a separate batch
-- If normal/metallic/roughness/emissive fields creep into `.ductmaterial` → stop
+- If `.ducttex` or `.ductmat` format needs to change to accommodate data not in scope → stop, that's a separate batch
+- If normal/metallic/roughness/emissive fields creep into `.ductmat` → stop
 - If stb_image headers appear in `engine/resource/` or any runtime CMake target → stop
 - If embedded texture (`*0`) support becomes necessary to pass tests → stop and add as sub-step
 - If a consumer needs persisted AssetRegistry/manifest loading rather than in-memory test registration → stop and split a registry-manifest batch
@@ -461,7 +461,7 @@ rg -n "stb_image\\.h|STB_IMAGE_IMPLEMENTATION" engine runtime-app editor-app tes
 
 # Manual smoke
 .\build\debug-nmake\tools\asset_importer\duct_asset_importer.exe --input BoxTextured.gltf --output BoxTextured.ductmesh
-# Expect: BoxTextured.ductmesh + BoxTextured_0.ducttexture + BoxTextured_0.ductmaterial
+# Expect: BoxTextured.ductmesh + BoxTextured_0.ducttex + BoxTextured_0.ductmat
 ```
 
 ## 11. Change Log

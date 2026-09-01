@@ -233,11 +233,11 @@ TEST(ResourceLoadRequest, LoadAllThreeResourceTypes) {
 
     auto texBytes = duct::resource::WriteTextureToBytes(MakeSimpleTexture());
     ASSERT_TRUE(texBytes.IsOk());
-    WriteBinaryFile(tempDir / "model_0.ducttexture", std::move(texBytes).Unwrap());
+    WriteBinaryFile(tempDir / "model_0.ducttex", std::move(texBytes).Unwrap());
 
     auto matBytes = duct::resource::WriteMaterialToBytes(MakeSimpleMaterial());
     ASSERT_TRUE(matBytes.IsOk());
-    WriteBinaryFile(tempDir / "model_0.ductmaterial", std::move(matBytes).Unwrap());
+    WriteBinaryFile(tempDir / "model_0.ductmat", std::move(matBytes).Unwrap());
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
@@ -253,11 +253,11 @@ TEST(ResourceLoadRequest, LoadAllThreeResourceTypes) {
                                    duct::resource::ResourceTraits<MeshType>::GetTypeHash())
                     .IsOk());
     EXPECT_TRUE(assets
-                    .RegisterAsset(texId, "/test/model_0.ducttexture",
+                    .RegisterAsset(texId, "/test/model_0.ducttex",
                                    duct::resource::ResourceTraits<TextureType>::GetTypeHash())
                     .IsOk());
     EXPECT_TRUE(assets
-                    .RegisterAsset(matId, "/test/model_0.ductmaterial",
+                    .RegisterAsset(matId, "/test/model_0.ductmat",
                                    duct::resource::ResourceTraits<MaterialType>::GetTypeHash())
                     .IsOk());
 

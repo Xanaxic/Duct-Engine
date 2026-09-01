@@ -2879,13 +2879,13 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     };
 
     ASSERT_TRUE(verifyTexture(albedoInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
-                              "_albedo.ducttexture"));
+                              "_albedo.ducttex"));
     ASSERT_TRUE(verifyTexture(emissiveInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
-                              "_emissive.ducttexture"));
+                              "_emissive.ducttex"));
     ASSERT_TRUE(verifyTexture(normalInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                              "_normal.ducttexture"));
+                              "_normal.ducttex"));
     ASSERT_TRUE(verifyTexture(mrInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                              "_metallic_roughness.ducttexture"));
+                              "_metallic_roughness.ducttex"));
 
     auto materialLoad = LoadRegisteredAsset<duct::resource::MaterialResource>(
         assetRegistry, registry, materialInfo->assetId);

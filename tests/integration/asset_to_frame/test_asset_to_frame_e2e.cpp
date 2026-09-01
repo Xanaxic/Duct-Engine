@@ -106,12 +106,12 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
     auto textureBytes = duct::resource::WriteTextureToBytes(texture);
     ASSERT_TRUE(textureBytes.IsOk());
     auto textureData = std::move(textureBytes).Unwrap();
-    WriteBinaryFile(tempDir.Subpath("model_0.ducttexture"), textureData);
+    WriteBinaryFile(tempDir.Subpath("model_0.ducttex"), textureData);
 
     auto materialBytes = duct::resource::WriteMaterialToBytes(material);
     ASSERT_TRUE(materialBytes.IsOk());
     auto materialData = std::move(materialBytes).Unwrap();
-    WriteBinaryFile(tempDir.Subpath("model_0.ductmaterial"), materialData);
+    WriteBinaryFile(tempDir.Subpath("model_0.ductmat"), materialData);
 }
 
 [[nodiscard]] auto MakeManifest(duct::core::AssetId meshId, duct::core::AssetId textureId,
@@ -132,7 +132,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
         .assetId = textureId,
         .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000002ULL},
         .typeName = std::string(ResourceTraits<TextureResource>::GetTypeName()),
-        .path = "model_0.ducttexture",
+        .path = "model_0.ducttex",
         .kind = ManifestAssetKind::AlbedoTexture,
         .slot = 0,
     });
@@ -140,7 +140,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
         .assetId = materialId,
         .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000003ULL},
         .typeName = std::string(ResourceTraits<MaterialResource>::GetTypeName()),
-        .path = "model_0.ductmaterial",
+        .path = "model_0.ductmat",
         .kind = ManifestAssetKind::Material,
         .slot = 0,
     });

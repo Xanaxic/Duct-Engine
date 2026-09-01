@@ -36,7 +36,7 @@ creates/borrows the residency owner below the runtime composition boundary, whil
 mesh/texture/material/environment record ownership lives in `duct_render_residency`.
 
 RF-06 material closure: render runtime only consumes material resources that have already passed the
-selected pipeline's material schema and capability validation. Legacy `.ductmaterial` schemas
+selected pipeline's material schema and capability validation. Legacy `.ductmat` schemas
 must be migrated/cooked before runtime load; runtime composition does not provide dual-read legacy
 compatibility or hidden material/texture fallback.
 

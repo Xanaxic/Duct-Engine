@@ -40,7 +40,7 @@ TEST(ImportManifestBuild, SiblingOutputs) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 0;
-        info.outputPath = "model_0.ducttexture";
+        info.outputPath = "model_0.ducttex";
         info.assetId = texAssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -49,7 +49,7 @@ TEST(ImportManifestBuild, SiblingOutputs) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::Material;
         info.slot = 0;
-        info.outputPath = "model_0.ductmaterial";
+        info.outputPath = "model_0.ductmat";
         info.assetId = matAssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -66,10 +66,10 @@ TEST(ImportManifestBuild, SiblingOutputs) {
     EXPECT_TRUE(manifest.assets[0].kind == duct::resource::ManifestAssetKind::Mesh);
     EXPECT_TRUE(manifest.assets[0].slot == 0);
     // Texture path
-    EXPECT_TRUE(manifest.assets[1].path == "model_0.ducttexture");
+    EXPECT_TRUE(manifest.assets[1].path == "model_0.ducttex");
     EXPECT_TRUE(manifest.assets[1].kind == duct::resource::ManifestAssetKind::AlbedoTexture);
     // Material path
-    EXPECT_TRUE(manifest.assets[2].path == "model_0.ductmaterial");
+    EXPECT_TRUE(manifest.assets[2].path == "model_0.ductmat");
     EXPECT_TRUE(manifest.assets[2].kind == duct::resource::ManifestAssetKind::Material);
 
     EXPECT_TRUE(manifest.rootMeshAssetId == meshAssetId);
@@ -90,7 +90,7 @@ TEST(ImportManifestBuild, SubdirectoryPaths) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 0;
-        info.outputPath = "outdir/textures/model_0.ducttexture";
+        info.outputPath = "outdir/textures/model_0.ducttex";
         info.assetId = texAssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -103,7 +103,7 @@ TEST(ImportManifestBuild, SubdirectoryPaths) {
 
     EXPECT_TRUE(manifest.assets.size() == 2);
     EXPECT_TRUE(manifest.assets[0].path == "model.ductmesh");
-    EXPECT_TRUE(manifest.assets[1].path == "textures/model_0.ducttexture");
+    EXPECT_TRUE(manifest.assets[1].path == "textures/model_0.ducttex");
 }
 
 // BU3: Escaping paths rejected
@@ -120,7 +120,7 @@ TEST(ImportManifestBuild, EscapingPathsRejected) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 0;
-        info.outputPath = "outside/model_0.ducttexture"; // Outside manifest dir
+        info.outputPath = "outside/model_0.ducttex"; // Outside manifest dir
         info.assetId = texAssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -147,7 +147,7 @@ TEST(ImportManifestBuild, SlotsPropagated) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 2; // Non-default slot
-        info.outputPath = "model_2.ducttexture";
+        info.outputPath = "model_2.ducttex";
         info.assetId = texAssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -156,7 +156,7 @@ TEST(ImportManifestBuild, SlotsPropagated) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::Material;
         info.slot = 2;
-        info.outputPath = "model_2.ductmaterial";
+        info.outputPath = "model_2.ductmat";
         info.assetId = matAssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -188,7 +188,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 0;
-        info.outputPath = "model_0.ducttexture";
+        info.outputPath = "model_0.ducttex";
         info.assetId = tex0AssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -197,7 +197,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::Material;
         info.slot = 0;
-        info.outputPath = "model_0.ductmaterial";
+        info.outputPath = "model_0.ductmat";
         info.assetId = mat0AssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -206,7 +206,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 1;
-        info.outputPath = "model_1.ducttexture";
+        info.outputPath = "model_1.ducttex";
         info.assetId = tex1AssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -215,7 +215,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::Material;
         info.slot = 1;
-        info.outputPath = "model_1.ductmaterial";
+        info.outputPath = "model_1.ductmat";
         info.assetId = mat1AssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
@@ -256,16 +256,16 @@ TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {
     };
     const std::array roles{
         RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture,
-                 duct::resource::ManifestDependencyUsage::Albedo, "model_0_albedo.ducttexture",
+                 duct::resource::ManifestDependencyUsage::Albedo, "model_0_albedo.ducttex",
                  MakeTestAssetId(2, 2)},
         RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
-                 duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttexture",
+                 duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttex",
                  MakeTestAssetId(3, 3)},
         RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
                  duct::resource::ManifestDependencyUsage::MetallicRoughness,
-                 "model_0_metallic_roughness.ducttexture", MakeTestAssetId(4, 4)},
+                 "model_0_metallic_roughness.ducttex", MakeTestAssetId(4, 4)},
         RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture,
-                 duct::resource::ManifestDependencyUsage::Emissive, "model_0_emissive.ducttexture",
+                 duct::resource::ManifestDependencyUsage::Emissive, "model_0_emissive.ducttex",
                  MakeTestAssetId(5, 5)},
     };
 
@@ -283,7 +283,7 @@ TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {
         ProducedAssetInfo info;
         info.kind = duct::resource::ManifestAssetKind::Material;
         info.slot = 0;
-        info.outputPath = "model_0.ductmaterial";
+        info.outputPath = "model_0.ductmat";
         info.assetId = materialAssetId;
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);

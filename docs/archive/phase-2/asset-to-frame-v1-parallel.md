@@ -86,7 +86,7 @@ Relevant landed rendering state:
 - `SceneRenderer` consumes `RenderViewData` singleton and emits draw commands.
 - Material GPU cache currently binds one albedo sampler and one material UBO.
 - `MaterialResource` already has factors and four texture refs in memory, but
-  `.ductmaterial` v0 serialization only persists base color + albedo texture.
+  `.ductmat` v0 serialization only persists base color + albedo texture.
 
 ## Non-Negotiable Guardrails
 
@@ -136,7 +136,7 @@ Wave 1: durable interfaces
 
 Wave 2: renderer/material implementation
   B18 shared test fixture extraction
-  B19 MaterialResource validation + ductmaterial v1
+  B19 MaterialResource validation + ductmat v1
   B20 SceneRenderer material GPU v1
 
 Wave 3: integration and scale
@@ -726,7 +726,7 @@ Reduce duplicated heavy mock setup before adding E2E and material v1 tests.
 
 Run existing scene renderer tests before and after extraction.
 
-## Batch B19 — MaterialResource Validation and `.ductmaterial` v1
+## Batch B19 — MaterialResource Validation and `.ductmat` v1
 
 ### Purpose
 
@@ -750,7 +750,7 @@ roundtrip, which would make later asset-to-frame tests misleading.
 - Validate `roughnessFactor` in `[0, 1]`.
 - Validate `normalScale` in `[0, 2]`.
 - Validate emissive components are finite and non-negative.
-- Introduce `.ductmaterial` v1 format that persists:
+- Introduce `.ductmat` v1 format that persists:
   - base color factor
   - metallic factor
   - roughness factor
@@ -790,7 +790,7 @@ Cover:
 - [ ] B19.T2 Add `ValidateMaterial(const MaterialResource&) -> Result<void>`.
 - [ ] B19.T3 Implement factor validation for finite base color, metallic,
   roughness, normal scale, and emissive.
-- [ ] B19.T4 Define `.ductmaterial` v1 binary layout with all factors and four
+- [ ] B19.T4 Define `.ductmat` v1 binary layout with all factors and four
   texture `AssetId` values.
 - [ ] B19.T5 Update `WriteMaterialToBytes()` to emit v1 by default.
 - [ ] B19.T6 Update `ResourceTraits<MaterialResource>::LoadFromBytes()` to load
@@ -876,7 +876,7 @@ Cover:
 ### Task Checklist
 
 - [ ] B20.T1 Confirm B19 is present in the branch because B20 depends on
-  `ValidateMaterial()` and `.ductmaterial` v1 behavior.
+  `ValidateMaterial()` and `.ductmat` v1 behavior.
 - [ ] B20.T2 Read `docs/architecture/01-core/03c-rendering-scene.md`,
   `docs/architecture/02-systems/06-resource.md`,
   `.github/copilot-instructions.md`, and
@@ -919,7 +919,7 @@ B20.
 ```text
 Create unique temp directory under std::filesystem::temp_directory_path()
   -> Mount that directory into VFS at /asset_to_frame
-  -> Write .ductmesh/.ducttexture/.ductmaterial files under the temp directory
+  -> Write .ductmesh/.ducttex/.ductmat files under the temp directory
   -> Build AssetManifest in code
   -> ValidateAssetManifest
   -> MountAssetManifest
@@ -962,7 +962,7 @@ Create unique temp directory under std::filesystem::temp_directory_path()
   `tests/shared/temp_dir.h` with RAII cleanup if no shared helper exists.
 - [ ] B21.T4 Use the shared helper to create a unique temp directory under
   `std::filesystem::temp_directory_path()`.
-- [ ] B21.T5 Write `.ductmesh`, `.ducttexture`, and `.ductmaterial` files under
+- [ ] B21.T5 Write `.ductmesh`, `.ducttex`, and `.ductmat` files under
   the temp directory.
 - [ ] B21.T6 Mount the temp directory into VFS at `/asset_to_frame`.
 - [ ] B21.T7 Build an in-code `AssetManifest`, mount it, and build a `LoadPlan`.

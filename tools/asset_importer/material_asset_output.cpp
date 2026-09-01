@@ -1,5 +1,6 @@
 #include "tools/asset_importer/material_asset_output.h"
 
+#include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
@@ -89,12 +90,12 @@ constexpr std::array kTextureRoles{
     case duct::resource::ManifestAssetKind::Mesh:
         return Result<std::string_view>::Ok("ductmesh.v2");
     case duct::resource::ManifestAssetKind::Material:
-        return Result<std::string_view>::Ok("ductmaterial.v3");
+        return Result<std::string_view>::Ok("ductmat.v3");
     case duct::resource::ManifestAssetKind::AlbedoTexture:
     case duct::resource::ManifestAssetKind::NormalTexture:
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
     case duct::resource::ManifestAssetKind::EmissiveTexture:
-        return Result<std::string_view>::Ok("ducttexture.v1");
+        return Result<std::string_view>::Ok("ducttex.v1");
     case duct::resource::ManifestAssetKind::BuiltinTexture:
     case duct::resource::ManifestAssetKind::EnvironmentMap:
     case duct::resource::ManifestAssetKind::Unknown:
@@ -453,16 +454,17 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
 
 auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uint32_t slot,
                            std::string_view kind) -> Result<std::filesystem::path> {
-    auto stem = meshOutputPath.stem().string(); // e.g., "model" from "model.ductmesh"
+    auto stem = meshOutputPath.stem().string();
     auto parent = meshOutputPath.parent_path();
     if (kind == "material") {
         return Result<std::filesystem::path>::Ok(
-            parent / (stem + "_" + std::to_string(slot) + ".ductmaterial"));
+            parent / (stem + "_" + std::to_string(slot) +
+                      std::string(duct::resource::kMaterialFileExtension)));
     }
     if (const auto* role = FindTextureRole(kind); role != nullptr) {
-        return Result<std::filesystem::path>::Ok(parent / (stem + "_" + std::to_string(slot) + "_" +
-                                                           std::string(role->filenameSuffix) +
-                                                           ".ducttexture"));
+        return Result<std::filesystem::path>::Ok(
+            parent / (stem + "_" + std::to_string(slot) + "_" + std::string(role->filenameSuffix) +
+                      std::string(duct::resource::kTextureFileExtension)));
     }
     return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
                                               "Unsupported sidecar kind: " + std::string(kind),

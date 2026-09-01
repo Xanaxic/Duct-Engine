@@ -51,7 +51,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_serialization`：Binary format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持。
   - `duct_scene`：SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、SceneSerializer v5、SceneEntityId 双向 remap。
   - `duct_resource`：AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue；
-    `.ducttexture` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F，`.ductenv` 覆盖 RGBA16F environment cube / irradiance / GGX prefilter payload。
+    `.ducttex` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F，`.ductenv` 覆盖 RGBA16F environment cube / irradiance / GGX prefilter payload。
   - `duct_camera`：CameraComponent、ProjectionType enum reflection、CameraSystem。
 - ✅ Editor v0
   - `duct_editor_app` 装配 `EditorRenderPath` 与 Project Manager render path。
@@ -159,7 +159,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 #   mode = "scene"
 # scene mode 会从 --engine-resource-root 或 [resources] engine_resource_dir 挂载 /engine，并加载内置
 # sample mesh/material。preview sample 不创建默认 environment；当场景显式提供 EnvironmentComponent
-# 时，preview path 仍可解析 /engine 下的 kiara_1_dawn.ductenv 和 brdf_lut.ducttexture。
+# 时，preview path 仍可解析 /engine 下的 kiara_1_dawn.ductenv 和 brdf_lut.ducttex。
 # IBL 验证路径是 real-content DamagedHelmet E2E；缺失资源会显式失败。
 # 默认 clear / triangle / textured_quad 不要求 /engine 资源。
 ```

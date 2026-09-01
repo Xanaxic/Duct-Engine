@@ -8,7 +8,7 @@
 
 **Goal:** 将 HDR 像素格式（`R16G16B16A16_SFloat`、`R16G16_SFloat`）端到端贯通 resource → RHI（backend-neutral contract）→ Vulkan runtime path，并在 Vulkan backend 中启用 `TextureCube` + multi-mip / multi-layer 的创建、**带 subresource（mip/face）的 buffer→texture 拷贝**与上传——全部由测试证明，渲染帧中尚不可见。**所有公共 RHI enum/desc/validation 改动必须同时记录 D3D12 当前行为与显式 unsupported gate**（见 §Backend Scope Matrix），不得把 Vulkan 私有能力泄漏成上层长期 API。
 
-**Architecture:** 三层扩展，镜像现有 LDR/2D 路径，但拆成 **F0（backend-neutral contract）/ F1（Vulkan texture + copy subresource）/ F2（honest validation gates）** 三个子批（见 §批次结构）：(1) 公共 contract：`resource::TextureFormat` enum + `.ducttexture` v0 序列化 + `gpu_texture_cache` 格式映射 + `rhi::Format` enum + `TextureDesc`/`BufferTextureCopyRegion` 的 `Validate()` cube/mip/subresource 规则；(2) Vulkan runtime：`vk_texture.cpp` 的 cube/mip `VkImage`/`VkImageView` 创建 + `vk_device.cpp` `CopyBufferToTexture` 的 format/mip/layer 透传 + `GPUResourceBridge::UploadTexture2D` 的 rowPitch 按格式泛化；(3) 验证口径：诚实 non-readback gate（创建/上传/拷贝命令路径证明），不写 sample-back / 像素 delta（当前 public RHI 无 texture readback API）。不建新 wrapper、不走捷径——每层获得真实能力。不动 set 0/1 bind group、不动核心 BRDF、不动 scene pass 序列（守宏观路线图 §4 接缝契约）。
+**Architecture:** 三层扩展，镜像现有 LDR/2D 路径，但拆成 **F0（backend-neutral contract）/ F1（Vulkan texture + copy subresource）/ F2（honest validation gates）** 三个子批（见 §批次结构）：(1) 公共 contract：`resource::TextureFormat` enum + `.ducttex` v0 序列化 + `gpu_texture_cache` 格式映射 + `rhi::Format` enum + `TextureDesc`/`BufferTextureCopyRegion` 的 `Validate()` cube/mip/subresource 规则；(2) Vulkan runtime：`vk_texture.cpp` 的 cube/mip `VkImage`/`VkImageView` 创建 + `vk_device.cpp` `CopyBufferToTexture` 的 format/mip/layer 透传 + `GPUResourceBridge::UploadTexture2D` 的 rowPitch 按格式泛化；(3) 验证口径：诚实 non-readback gate（创建/上传/拷贝命令路径证明），不写 sample-back / 像素 delta（当前 public RHI 无 texture readback API）。不建新 wrapper、不走捷径——每层获得真实能力。不动 set 0/1 bind group、不动核心 BRDF、不动 scene pass 序列（守宏观路线图 §4 接缝契约）。
 
 **Tech Stack:** C++20, Vulkan 1.3, GoogleTest, CMake（`duct_add_gtest`），PowerShell 构建 via `tools/with_msvc_env.ps1` + `tools/run_with_watchdog.ps1`。
 
@@ -40,7 +40,7 @@
 
 | 子批 | 范围 | Task | 独立验证（诚实口径） |
 |------|------|------|------|
-| **F0 — backend-neutral contract** | `rhi::Format` enum、`resource::TextureFormat` enum + `.ducttexture` 序列化、`gpu_texture_cache` 映射、`TextureDesc` cube/mip 校验、`BufferTextureCopyRegion` subresource/format 校验、D3D12 unsupported gate | Task 1, 3, 4, 5, 6, **F0-c（copy region 校验）**, **F0-d（D3D12 gate）** | 大部分非 GPU 单测：enum round-trip、`ToVkFormat` 真实映射、cache 真实映射（mock device）、`Validate()` 正负向、copy region mip/layer 正负向。**D3D12 unsupported gate 是 GPU/window-gated 集成测试**（Task 6c，`d3d12;gpu;window` label + `DUCT_ENABLE_GPU_TESTS` gate，需 D3D12 adapter），不在默认非 GPU CI 覆盖 |
+| **F0 — backend-neutral contract** | `rhi::Format` enum、`resource::TextureFormat` enum + `.ducttex` 序列化、`gpu_texture_cache` 映射、`TextureDesc` cube/mip 校验、`BufferTextureCopyRegion` subresource/format 校验、D3D12 unsupported gate | Task 1, 3, 4, 5, 6, **F0-c（copy region 校验）**, **F0-d（D3D12 gate）** | 大部分非 GPU 单测：enum round-trip、`ToVkFormat` 真实映射、cache 真实映射（mock device）、`Validate()` 正负向、copy region mip/layer 正负向。**D3D12 unsupported gate 是 GPU/window-gated 集成测试**（Task 6c，`d3d12;gpu;window` label + `DUCT_ENABLE_GPU_TESTS` gate，需 D3D12 adapter），不在默认非 GPU CI 覆盖 |
 | **F1 — Vulkan texture + copy subresource** | `vk_texture.cpp` cube/mip 创建、`vk_device.cpp` `CopyBufferToTexture` format/mip/layer 透传、mock device bpp 修正、`UploadTexture2D` rowPitch 泛化 | Task 2, 7, **F1-a（vk copy subresource）**, 8 | `ToVkFormat` 单测（非 GPU）+ mock copy region bpp/mip/layer 单测（非 GPU）+ Task 9 GPU 集成测试（创建 + 多 face/mip 上传，**命令路径证明**） |
 | **F2 — honest validation gates** | 明确验收口径：创建/上传/拷贝成功 + 无 validation layer 报错，**不** sample-back、**不**像素 delta（无 readback API） | Task 9（口径修正） | GPU 测试断言：cube 创建 OK、6 face × N mip 上传 OK、validation layer 无报错。sample-back / readback 列为 future-line 显式 TODO，不冒充本批验收 |
 
@@ -360,7 +360,7 @@ git commit -m "feat(resource): add R16G16B16A16_SFloat and R16G16_SFloat texture
 
 ---
 
-## Task 4: HDR `.ducttexture` round-trip（写入 → 读回）
+## Task 4: HDR `.ducttex` round-trip（写入 → 读回）
 
 **Files:**
 - 测试：`tests/unit/resource/test_texture_resource_format.cpp`（已有文件含 VFS + round-trip harness）。
@@ -452,7 +452,7 @@ Expected: PASS.
 
 ```powershell
 git add tests/unit/resource/test_texture_resource_format.cpp
-git commit -m "test(resource): HDR .ducttexture round-trip for RGBA16F and R16G16"
+git commit -m "test(resource): HDR .ducttex round-trip for RGBA16F and R16G16"
 ```
 
 ---
@@ -1443,13 +1443,13 @@ Expected: 所有 GPU 测试 PASS 或 SKIP。`duct_test_vulkan_cube_texture` PASS
 - **P2（F0 表格 D3D12 gate 归类错）** → F0 表格改准：D3D12 gate 是 GPU/window-gated 集成测试，不在默认非 GPU CI 覆盖。
 
 **0d. 第四轮 review（P1×1 / P2×2 / P3×1）修正映射：**
-- **P1（BRDF LUT runtime 装载会拉 tool-side JSON loader 进 runtime）** → spec D2 runtime 注册改走 `AssetRegistry::RegisterAsset(kBrdfLutAssetId, "/engine/brdf_lut.ducttexture", ResourceTraits<TextureResource>::GetTypeHash())`（`asset_registry.h:19`），不走 `.ductmanifest` JSON 装载；`duct_application` 不新增对 `duct_asset_manifest_io`/nlohmann-json 依赖（守 `06d:37`/`06c:78` runtime/tool 边界）。`/engine` VFS mount 保留；`.ductmanifest` 仅 tool/dev 侧描述。
+- **P1（BRDF LUT runtime 装载会拉 tool-side JSON loader 进 runtime）** → spec D2 runtime 注册改走 `AssetRegistry::RegisterAsset(kBrdfLutAssetId, "/engine/brdf_lut.ducttex", ResourceTraits<TextureResource>::GetTypeHash())`（`asset_registry.h:19`），不走 `.ductmanifest` JSON 装载；`duct_application` 不新增对 `duct_asset_manifest_io`/nlohmann-json 依赖（守 `06d:37`/`06c:78` runtime/tool 边界）。`/engine` VFS mount 保留；`.ductmanifest` 仅 tool/dev 侧描述。
 - **P2（ManifestAssetKind 扩展 blast radius 被低估）** → spec §5.2.1 新增 blast radius 表：`IsTextureKind`/JSON roundtrip/`asset_database.cpp:204`/manifest 测试/load-plan/importer 全部显式 case 或显式拒绝，不靠 default 兜底。
 - **P2（Task 9 代码 `Platform::Create()` 无参重载不存在）** → 改 `PlatformInitDesc platformDesc; platformDesc.appName=...; Platform::Create(platformDesc)`（`platform.h:38`），镜像 `test_gpu_mesh_upload.cpp`/`test_d3d12_clear.cpp`；补 `<span>`/`<cstddef>`/`<string_view>` 显式 include。
 - **P3（spec 两处"实现时确认/决策点"旧口径）** → §5.1.2 layout transition 改定论（Create 后 `UNDEFINED`，`CopyBufferToTexture` 负责全 subresource range transition）；§5.1.3 mip chain 改定论（离线 bake，运行时只上传，缺 mip 显式报错）。
 
 **1. Spec 覆盖（§5.1 Batch F: U1, U2a, U2b）→ F0/F1/F2：**
-- U1（HDR 像素格式，F0）：Task 1-5 覆盖 `R16G16_SFloat`（RHI）、`R16G16B16A16_SFloat` + `R16G16_SFloat`（resource）、`.ducttexture` round-trip（Task 4）、`gpu_texture_cache` 映射（Task 5，mock-driven 真实验证）。✅
+- U1（HDR 像素格式，F0）：Task 1-5 覆盖 `R16G16_SFloat`（RHI）、`R16G16B16A16_SFloat` + `R16G16_SFloat`（resource）、`.ducttex` round-trip（Task 4）、`gpu_texture_cache` 映射（Task 5，mock-driven 真实验证）。✅
 - U2a（cube+mip 创建，F0+F1）：Task 6（RHI `TextureDesc` `Validate`）、Task 6b（`BufferTextureCopyRegion` `Validate`）、Task 7（`vk_texture.cpp` cube/mip/layer）。✅
 - U2b（上传路径多 face/mip，F1）：Task 7b（`CopyBufferToTexture` 透传）、Task 8（格式感知 rowPitch）、Task 9（6 face × N mip 上传命令路径证明）。✅
 - F 批验证（§5.1.4）：HDR round-trip（Task 4）、cube+mip 创建/上传 GPU 测试（Task 9，honest gate）、copy region 校验（Task 6b/7b mock 单测）、`gpu_texture_cache` HDR 格式（Task 5 mock 真实验证）。✅

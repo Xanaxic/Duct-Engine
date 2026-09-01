@@ -10,6 +10,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "tests/shared/importer_project.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
@@ -183,10 +184,9 @@ auto RunImporter(std::span<const std::string> args) -> int {
 }
 
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
-    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
+    const auto projectPath = duct::tests::CreateImporterProject(input.parent_path());
     return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                output.string(), "--asset-db",
-                                                assetDatabasePath.string()});
+                                                output.string(), "--project", projectPath.string()});
 }
 
 void WriteMinimalBmp(const std::filesystem::path& path, int width, int height, unsigned char red,

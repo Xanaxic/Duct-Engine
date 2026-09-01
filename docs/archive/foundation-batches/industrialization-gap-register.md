@@ -48,7 +48,7 @@
 ### IG-020 Importer sidecar identity is coupled to mesh output layout
 
 - Problem: material/texture sidecar output names are derived from mesh output stem plus slot, then passed into asset database identity lookup.
-- Evidence: `tools/asset_importer/material_asset_output.cpp` builds `model_<slot>.ducttexture/.ductmaterial` paths and passes those output paths to `FindOrCreateAsset`.
+- Evidence: `tools/asset_importer/material_asset_output.cpp` builds `model_<slot>.ducttex/.ductmat` paths and passes those output paths to `FindOrCreateAsset`.
 - Risk: changing output layout or naming policy can churn AssetIds even when source asset and subasset identity did not change.
 - Required direction: sidecar output path is artifact metadata. If the sidecar represents a persistently referenceable source subasset, its `AssetId` is stored in the parent `.ductmeta` under a semantic subasset key and does **not** include importer profile, source content hash, platform, or output filename. Cook output identity is a separate `ArtifactId` derived from source `AssetId` + content/profile/platform/subasset key.
 

@@ -23,12 +23,12 @@ def test_integrate_brdf_returns_finite_split_sum_terms():
     assert 0.0 <= bias <= 1.0
 
 
-def test_generated_ducttexture_header_and_payload_size(tmp_path):
+def test_generated_ducttex_header_and_payload_size(tmp_path):
     generator = load_generator_module()
-    output = tmp_path / "brdf_lut.ducttexture"
+    output = tmp_path / "brdf_lut.ducttex"
     pixels = generator.generate_pixels(4, 16)
 
-    generator.write_ducttexture(output, 4, pixels)
+    generator.write_ducttex(output, 4, pixels)
     data = output.read_bytes()
     header = struct.unpack("<IIIIIII", data[:28])
 
@@ -61,10 +61,10 @@ def test_generator_version_matches_cpp_texture_loader():
 
 def test_metadata_records_hash_and_generation_parameters(tmp_path):
     generator = load_generator_module()
-    output = tmp_path / "brdf_lut.ducttexture"
-    metadata = tmp_path / "brdf_lut.ducttexture.meta.json"
+    output = tmp_path / "brdf_lut.ducttex"
+    metadata = tmp_path / "brdf_lut.ducttex.meta.json"
 
-    generator.write_ducttexture(output, 2, generator.generate_pixels(2, 8))
+    generator.write_ducttex(output, 2, generator.generate_pixels(2, 8))
     generator.write_metadata(output, metadata, 2, 8)
 
     data = json.loads(metadata.read_text(encoding="utf-8"))

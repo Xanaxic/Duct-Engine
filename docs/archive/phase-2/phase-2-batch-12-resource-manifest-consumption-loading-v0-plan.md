@@ -58,7 +58,7 @@ Batch 1 (Manifest Hardening) is already complete. This plan covers Batches 2 and
 | **ResourceRef<T>** | `engine/resource/resource_ref.h` — `{AssetId assetId, mutable ResourceHandle<T> cachedHandle}`. `cachedHandle` is a weak runtime cache. |
 | **ResolveRef<T>** | `engine/resource/resource_ref_resolve.h` — cache-first → FindLoaded → Load fallback. Requires `ResourceRef<T>` (typed context). |
 | **VFS** | `engine/core/io/vfs.h` — `Mount(MountDesc{virtualRoot, physicalRoot, priority})`, `ReadBinary(virtualPath)`, `Exists`, `Resolve`. |
-| **Importer output** | Sibling outputs: `model.ductmesh`, `model_0.ducttexture`, `model_0.ductmaterial`, `model.ductmanifest`. Manifest paths are manifest-relative (currently filenames since all outputs are siblings). |
+| **Importer output** | Sibling outputs: `model.ductmesh`, `model_0.ducttex`, `model_0.ductmat`, `model.ductmanifest`. Manifest paths are manifest-relative (currently filenames since all outputs are siblings). |
 | **ResourceTraits** | `GetTypeHash()` returns FNV-1a of stable type name. `GetTypeName()` returns `"duct.resource.MeshResource"` etc. |
 | **duct_resource link** | Links only `duct_core`. Does NOT link `duct_asset_manifest_io` (which depends on nlohmann-json). |
 | **ErrorCode** | `FileNotFound`, `InvalidData`, `InvalidPath`, `AlreadyExists`, `ResourceNotFound`, `ResourceTypeMismatch`, `ResourceNotLoaded`, `AssetNotFound`, `AssetCorrupted` — all exist. |
@@ -600,7 +600,7 @@ Reuses test helper patterns from `test_importer_manifest.cpp`:
 | E3 | **ResolveRef from loaded material** | After loading material and texture via `LoadResourceNow`, use `ResolveRef<TextureResource>(mat.GetAlbedoMap(), assets, resources)` → succeeds (cache hit via FindLoaded) |
 | E4 | **No-texture material** | Import glb with material but no texture → mount manifest → `LoadResourceNow<MaterialResource>` succeeds → `mat.GetAlbedoMap().assetId.IsNull()` |
 | E5 | **Mount idempotency under load** | First `LoadAndMountManifest` → load all 3 types. Second `LoadAndMountManifest` → returns Ok with `alreadyPresentCount == 3`. Second load of same resources via `LoadResourceNow` → succeeds (already loaded, refcount bumped) |
-| E6 | **Dependency disagreement detection** | Import glb with texture → manually modify the manifest JSON by adding a second valid albedo texture asset entry and changing the dependency `toAssetId` to that second texture. The second texture must be a complete asset: unique AssetId, valid typeName/kind/slot/path, no duplicate kind/slot, and a real `.ducttexture` file at the declared VFS path. `LoadAndMountManifest` still succeeds and exposes the corrupted edge in `result.dependencies`. `LoadResourceNow<MaterialResource>` loads the material, and `material.GetAlbedoMap().assetId` does NOT match the corrupted edge. The test asserts the mismatch is detectable through public result data. |
+| E6 | **Dependency disagreement detection** | Import glb with texture → manually modify the manifest JSON by adding a second valid albedo texture asset entry and changing the dependency `toAssetId` to that second texture. The second texture must be a complete asset: unique AssetId, valid typeName/kind/slot/path, no duplicate kind/slot, and a real `.ducttex` file at the declared VFS path. `LoadAndMountManifest` still succeeds and exposes the corrupted edge in `result.dependencies`. `LoadResourceNow<MaterialResource>` loads the material, and `material.GetAlbedoMap().assetId` does NOT match the corrupted edge. The test asserts the mismatch is detectable through public result data. |
 | E7 | **Full lifecycle: mount→load→unload→remount→reload** | Mount manifest, `LoadResourceNow` all 3 types, verify loaded. Unload all handles, verify `registry.GetLoadedCount() == 0`. Re-mount manifest (idempotent, `alreadyPresentCount == 3`). `LoadResourceNow` all 3 types again with fresh handles → all succeed with correct data. |
 | E8 | **Two manifests in one registry** | Import two different glbs to two separate output dirs. Mount both manifests to the same registry via two VFS mounts (e.g., `/assets_a/` and `/assets_b/`). Load resources from both manifests. Verify handles are distinct, resource data matches each import. `registry.GetEntryCount()` equals total unique assets. |
 
@@ -613,8 +613,8 @@ The material albedo texture dependency chain is the primary v0 dependency shape:
 ```
 Importer produces:
   model.ductmesh ─────────────────────────────────────┐
-  model_0.ducttexture ←──────────────────────────────┐│
-  model_0.ductmaterial → albedoMap.assetId → texture  ││
+  model_0.ducttex ←──────────────────────────────┐│
+  model_0.ductmat → albedoMap.assetId → texture  ││
   model.ductmanifest records:                         ││
     assets: [mesh, texture, material]                 ││
     dependencies: [{material → texture, usage:albedo}]││
@@ -627,7 +627,7 @@ Consumption:                                          ││
 ```
 
 This chain verifies:
-- **Manifest correctness**: manifest dependency matches `.ductmaterial` serialized reference
+- **Manifest correctness**: manifest dependency matches `.ductmat` serialized reference
 - **AssetRegistry correctness**: AssetId → path → typeHash mapping is consistent
 - **ResourceRegistry correctness**: typed load produces correct resource with correct dependency references
 - **ResolveRef correctness**: cached handle path works when the dependency was already loaded via LoadResourceNow
@@ -698,7 +698,7 @@ This chain verifies:
 - If `LoadResourceNow<T>` calls anything not already in `duct_resource` + `duct_core` → stop, fix layer violation
 - If virtualRoot derivation from manifest path produces paths without leading `/` → stop, fix path normalization
 - If manifest mount idempotency silently accepts wrong path/typeHash conflicts → stop, fix preflight logic
-- If E6 corrupts only JSON without adding a real second `.ducttexture` file and valid manifest asset entry → stop, fix the fixture
+- If E6 corrupts only JSON without adding a real second `.ducttex` file and valid manifest asset entry → stop, fix the fixture
 - If `ResourceLoadRequest` carries a `ResourceHandle` internally → stop, request must be pure data (no handle cache)
 - If `LoadResourceNow<T>` mutates a `ResourceRef<T>` → stop, these are separate APIs for separate use cases
 - If implementation adds worker threads, job queues, or async IO → stop, that's Phase 3

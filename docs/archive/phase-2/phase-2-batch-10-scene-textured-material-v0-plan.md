@@ -77,7 +77,7 @@ Both caches live inside `engine/rendering/scene_renderer/`, alongside `GpuMeshCa
 
 ### 2.5 Material/Texture Resources — Programmatic Construction Only
 
-Batch 10 does NOT define `.ducttexture` or `.ductmaterial` file formats. Resources are constructed programmatically and registered via `ResourceRegistry::RegisterLoaded<T>()`. This is the same pattern 9B and the current `SceneRenderPath::Create()` bootstrap code already use.
+Batch 10 does NOT define `.ducttex` or `.ductmat` file formats. Resources are constructed programmatically and registered via `ResourceRegistry::RegisterLoaded<T>()`. This is the same pattern 9B and the current `SceneRenderPath::Create()` bootstrap code already use.
 
 ### 2.6 Opaque-Only Material Path
 
@@ -115,7 +115,7 @@ Implementation must follow `docs/engineering/agent-coding-guidelines.md`:
 
 ### Out of Scope
 
-- `.ducttexture` / `.ductmaterial` file formats → Batch 10B
+- `.ducttex` / `.ductmat` file formats → Batch 10B
 - Importer material metadata → runtime asset conversion → Batch 10C
 - normal/metallic/roughness/emissive texture binding
 - `alphaMode` / `alphaCutoff` / `doubleSided` on MaterialResource
@@ -717,7 +717,7 @@ Critical ordering (documented for implementation):
 - If descriptor set allocation fails with a single set per material (pool fragmentation), stop and add descriptor pool resizing or per-frame pool reset.
 - If shader changes require new SPIR-V tooling beyond `glslangValidator`, stop.
 - If `MaterialResource` fields change, stop — that's out of scope.
-- If `.ducttexture`/`.ductmaterial` format work creeps in, stop.
+- If `.ducttex`/`.ductmat` format work creeps in, stop.
 
 ---
 

@@ -1002,9 +1002,9 @@ Texture Localization 策略:
     缺点: 存储空间 * locale 数量
     
   方案 B — 分层纹理 + 运行时合成（灵活）:
-    exit_sign_base.ducttexture     // 木纹背景（共享）
-    exit_sign_text_en.ducttexture  // 英语文本层
-    exit_sign_text_zh.ducttexture  // 中文文本层
+    exit_sign_base.ducttex     // 木纹背景（共享）
+    exit_sign_text_en.ducttex  // 英语文本层
+    exit_sign_text_zh.ducttex  // 中文文本层
     运行时: 根据 locale 选择文本层，合成最终纹理
     优点: 背景共享，节省空间；文本易于修改
     缺点: 运行时合成开销（可缓存在 Render-to-Texture）

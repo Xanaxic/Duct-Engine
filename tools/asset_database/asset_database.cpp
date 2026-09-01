@@ -260,12 +260,6 @@ constexpr std::array kTextureKindDescriptors{
     return sourcePath + "|" + subassetKey;
 }
 
-[[nodiscard]] auto DatabaseRootForFile(const std::filesystem::path& databasePath)
-    -> std::filesystem::path {
-    const auto parentPath = databasePath.parent_path();
-    return parentPath.empty() ? std::filesystem::path(".") : parentPath;
-}
-
 [[nodiscard]] auto IsValidStoredProjectPath(std::string_view path) -> bool {
     if (path.empty()) {
         return false;
@@ -749,13 +743,51 @@ auto AssetDatabase::RecordArtifact(duct::core::AssetId assetId,
                                                duct::ErrorSubsystem::Tooling);
 }
 
-auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<AssetDatabase> {
-    if (path.empty()) {
-        return Result<AssetDatabase>::Err(ErrorCode::InvalidPath, "Asset database path is required",
+auto AssetDatabasePathForProject(const std::filesystem::path& projectRoot)
+    -> std::filesystem::path {
+    return projectRoot / std::filesystem::path(kAssetDatabaseDirectoryName) /
+           std::filesystem::path(kAssetDatabaseFileName);
+}
+
+auto LoadOrCreateProjectAssetDatabase(const std::filesystem::path& projectRoot)
+    -> Result<AssetDatabase> {
+    if (projectRoot.empty()) {
+        return Result<AssetDatabase>::Err(ErrorCode::InvalidPath,
+                                          "Asset database project root is required",
                                           duct::ErrorSubsystem::Tooling);
     }
 
+    auto normalizedRootResult = NormalizeProjectRoot(projectRoot);
+    if (normalizedRootResult.IsErr()) {
+        return Result<AssetDatabase>::Err(std::move(normalizedRootResult).TakeError());
+    }
+    auto normalizedRoot = std::move(normalizedRootResult).Unwrap();
+
     std::error_code ec;
+    const bool isProjectDirectory = std::filesystem::is_directory(normalizedRoot, ec);
+    if (ec) {
+        return Result<AssetDatabase>::Err(ErrorCode::InvalidPath,
+                                          "Failed to inspect asset database project root: " +
+                                              ec.message(),
+                                          duct::ErrorSubsystem::Tooling);
+    }
+    if (!isProjectDirectory) {
+        return Result<AssetDatabase>::Err(ErrorCode::InvalidPath,
+                                          "Asset database project root is not a directory: " +
+                                              normalizedRoot.string(),
+                                          duct::ErrorSubsystem::Tooling);
+    }
+
+    const auto path = AssetDatabasePathForProject(normalizedRoot);
+
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (ec) {
+        return Result<AssetDatabase>::Err(ErrorCode::PlatformFailure,
+                                          "Failed to create asset database directory: " +
+                                              ec.message(),
+                                          duct::ErrorSubsystem::Tooling);
+    }
+
     const bool exists = std::filesystem::exists(path, ec);
     if (ec) {
         return Result<AssetDatabase>::Err(ErrorCode::InvalidPath,
@@ -763,7 +795,7 @@ auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<Asse
                                           duct::ErrorSubsystem::Tooling);
     }
     if (!exists) {
-        return CreateAssetDatabase(DatabaseRootForFile(path));
+        return CreateAssetDatabase(std::move(normalizedRoot));
     }
 
     auto bytesResult = ReadFileBytes(path, "Asset database");
@@ -775,7 +807,7 @@ auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<Asse
         return parseResult;
     }
     auto database = std::move(parseResult).Unwrap();
-    auto rootResult = database.SetProjectRoot(DatabaseRootForFile(path));
+    auto rootResult = database.SetProjectRoot(std::move(normalizedRoot));
     if (rootResult.IsErr()) {
         return Result<AssetDatabase>::Err(std::move(rootResult).TakeError());
     }

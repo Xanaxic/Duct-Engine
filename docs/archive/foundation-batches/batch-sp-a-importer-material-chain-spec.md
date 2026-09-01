@@ -56,7 +56,7 @@ GPT review 正确地列出了 ~6 处硬编码了 “albedo” 的站点：manife
 
 > **稳定契约 vs v0 限制（必须分清，否则会误伤正确的 schema）**：本批要消除的是**纹理角色被 albedo 独占**这一 v0 限制，**不是**所有“按 kind 分支的代码”。以下是**当前 schema 的稳定契约，保留合规、不在消除范围**：
 > - `ManifestAssetKind::Mesh` / `Material` 这两个非纹理 kind；
-> - 字符串名 `"material"`、扩展名 `.ductmaterial`；
+> - 字符串名 `"material"`、扩展名 `.ductmat`；
 > - subasset key `material:<slot>`（已核实 `asset_database.cpp:188-189`），以及 `Mesh` 返回空 key（`:186-187`）。
 > 要消除的 v0 限制**只**是：`ValidateAssetManifest` / `BuildImportManifest` / asset DB 里**纹理依赖只认 albedo**。SP-A 之后，不允许任何 “albedo 专属” 的纹理依赖/角色分支作为长期设计继续散落存在——纹理角色一律走四角色泛化路径；而 Mesh/Material 的稳定 kind 逻辑原样保留。
 
@@ -71,7 +71,7 @@ GPT review 正确地列出了 ~6 处硬编码了 “albedo” 的站点：manife
 ### 3.2 导入器解码全部四张图 + sidecar 命名去撞车（`tools/asset_importer/material_asset_output.cpp`）
 
 - 将现在只对 `albedoTextureUri` 执行的“解析 URI → 解码 → `WriteTextureToBytes` → `FindOrCreateAsset` + `RecordArtifact` → 加入 manifest + 依赖”流程，**重构为按 3.0 角色表循环**，覆盖四个角色。
-- **sidecar 命名去撞车（GPT point 1，必做）**：当前 `MakeSidecarOutputPath` 只按 material slot 生成 `model_0.ducttexture`（`material_asset_output.cpp:221-235`）。四张纹理同属 slot 0 会产出**四个同名路径**，而 CLI 有唯一写入路径检查（`tools/asset_importer/main.cpp` 的 write-plan 唯一性校验）会直接拦截。**必须把 `MakeSidecarOutputPath` 增加角色维度**，按 3.0 表的 `filenameSuffix` 产出 `model_0_albedo.ducttexture` / `model_0_normal.ducttexture` / `model_0_metallic_roughness.ducttexture` / `model_0_emissive.ducttexture`。material sidecar 命名保持不变。
+- **sidecar 命名去撞车（GPT point 1，必做）**：当前 `MakeSidecarOutputPath` 只按 material slot 生成 `model_0.ducttex`（`material_asset_output.cpp:221-235`）。四张纹理同属 slot 0 会产出**四个同名路径**，而 CLI 有唯一写入路径检查（`tools/asset_importer/main.cpp` 的 write-plan 唯一性校验）会直接拦截。**必须把 `MakeSidecarOutputPath` 增加角色维度**，按 3.0 表的 `filenameSuffix` 产出 `model_0_albedo.ducttex` / `model_0_normal.ducttex` / `model_0_metallic_roughness.ducttex` / `model_0_emissive.ducttex`。material sidecar 命名保持不变。
 - 重构要点：单角色处理逻辑抽成一个以“角色描述符 + 源 URI”为参数的辅助函数，避免四份复制粘贴。
 - 已读出的 `normalTextureUri / metallicRoughnessTextureUri / emissiveTextureUri`（在 `MaterialSlotInfo`）不再被丢弃。
 - **明确不在范围**：`MaterialSlotInfo.occlusionTextureUri` 已被 assimp 读出，但引擎 `MaterialResource` / 着色器当前**没有 occlusion 槽**，本切片不接入它（接入需要同时改渲染器，超出 SP-A “不碰渲染器”边界）。保持读出但不消费，记为已知边界，非静默丢弃。
@@ -114,7 +114,7 @@ GPT review 正确地列出了 ~6 处硬编码了 “albedo” 的站点：manife
 - 改动仅落在 `tools/asset_importer/` 与 `engine/resource/`（manifest 类型 + 可能的 TextureFormat/因子读取）。
 - **不碰** `engine/rendering/`、着色器、engine 核心。
 - **不引入任何模型/贴图文件进 `engine/`**；测试资产走既有 `tests/data/fetch_gltf_samples.py`（DamagedHelmet 已在 `tests/data/gltf_samples_manifest.json`）。
-- 导入产物（`.ductmesh` / `.ducttexture` / `.ductmaterial` / `.ductmanifest`）写入测试/项目内容目录，不进 `engine/`。
+- 导入产物（`.ductmesh` / `.ducttex` / `.ductmat` / `.ductmanifest`）写入测试/项目内容目录，不进 `engine/`。
 
 ---
 
@@ -122,12 +122,12 @@ GPT review 正确地列出了 ~6 处硬编码了 “albedo” 的站点：manife
 
 扩展已有的真实模型 e2e（`tests/integration/rendering/`，当前 `test_gpu_real_model_e2e` 只验证几何），新增断言：
 
-1. DamagedHelmet 导入产出四张 `.ducttexture`，文件名按角色区分（`*_albedo` / `*_normal` / `*_metallic_roughness` / `*_emissive`），manifest 含四条对应 `ManifestAssetKind` 记录与四条角色化 `ManifestDependencyUsage` 依赖。
+1. DamagedHelmet 导入产出四张 `.ducttex`，文件名按角色区分（`*_albedo` / `*_normal` / `*_metallic_roughness` / `*_emissive`），manifest 含四条对应 `ManifestAssetKind` 记录与四条角色化 `ManifestDependencyUsage` 依赖。
 2. 四张贴图色彩空间正确：albedo/emissive 为 `R8G8B8A8_SRGB`，normal/metallic-roughness 为 `R8G8B8A8_UNorm`。
 3. 材质的 `MaterialTextureSlots` 四个 `ResourceRef` 全部非空（当前 normal/mr/emissive 恒空）。
 4. **专用 synthetic fixture 做精确因子断言（GPT point 5）**：DamagedHelmet 负责真实链路，但它的某些因子可能恰好等于默认值（如 `normalScale=1`），无法证明“真读到了”。因此新增一个小型 synthetic glTF/GLB fixture，把 `metallicFactor / roughnessFactor / emissiveFactor / normalScale` **全设为非默认值**（如 `0.3 / 0.7 / (0.1,0.2,0.3) / 2.0`），断言导入产出的 `MaterialResource` 精确等于这些值。fixture 走 `tests/data/` 既有机制或测试内生成，不进 `engine/`。
 5. asset DB round-trip：四个角色 kind 的 parse/name/subasset-key 正确往返；subasset key 为稳定语义（`normal:0` 等），非路径派生。
-6. 端到端链路绿：importer → `.ductmesh` + 四 `.ducttexture` + `.ductmaterial` → manifest（角色化校验通过）→ ResourceRegistry → GPU mesh/texture/material cache → draw command 生成。
+6. 端到端链路绿：importer → `.ductmesh` + 四 `.ducttex` + `.ductmat` → manifest（角色化校验通过）→ ResourceRegistry → GPU mesh/texture/material cache → draw command 生成。
 7. 内嵌贴图提取单元测试：`*N` URI 能从 GLB 取出（压缩与未压缩两种形态各一）并解码为正确尺寸 RGBA8；data: URI 显式返回错误（非静默）。
 8. **embedded artifact 身份单元测试（呼应 3.6 的 hash 规则）**：同一 GLB 的同一内嵌纹理两次导入产出**相同** `ArtifactId`；改动 embedded 原始字节后 `ArtifactId` **改变**；证明身份来自 embedded 源内容而非输出路径/bytes。
 

@@ -104,7 +104,7 @@ static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, con
     json += R"(","typeName":")";
     json +=
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
-    json += R"(","path":"model_0.ducttexture","kind":"albedo_texture","slot":0},)";
+    json += R"(","path":"model_0.ducttex","kind":"albedo_texture","slot":0},)";
 
     // Material
     json += R"({"assetId":")";
@@ -114,7 +114,7 @@ static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, con
     json += R"(","typeName":")";
     json += std::string(
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
-    json += R"(","path":"model_0.ductmaterial","kind":"material","slot":0}]})";
+    json += R"(","path":"model_0.ductmat","kind":"material","slot":0}]})";
 
     ReplaceJsonPlaceholder(json, "__MESH__", FormatId(meshId));
     ReplaceJsonPlaceholder(json, "__TEX__", FormatId(texId));

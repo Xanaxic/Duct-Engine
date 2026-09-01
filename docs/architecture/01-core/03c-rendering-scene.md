@@ -135,7 +135,7 @@ environment `resources/engine/kiara_1_dawn.ductenv` 由 Poly Haven Kiara 1 Dawn 
 built-in asset 注册；prefilter cubemap sampler 的 `maxLod` 必须覆盖 resource 声明的 prefilter
 mip chain。缺失或损坏必须让加载/渲染返回 `Err`，不得重新合成色块环境。real-content
 DamagedHelmet GPU E2E 是当前 IBL smoke/golden 候选验证路径：它挂载 `/engine`，加载
-`kiara_1_dawn.ductenv` 和 `brdf_lut.ducttexture`，创建 active `EnvironmentComponent`，上传真实
+`kiara_1_dawn.ductenv` 和 `brdf_lut.ducttex`，创建 active `EnvironmentComponent`，上传真实
 environment bind group，并验证 frame uniforms 启用 environment lighting。
 
 ---

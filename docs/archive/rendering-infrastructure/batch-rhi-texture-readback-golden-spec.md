@@ -53,7 +53,7 @@
 | Vulkan buffer backend 有 `VulkanBuffer::Map()` / `Unmap()`，但当前 public `RHIDevice` 只通过 `WriteBuffer` 暴露写入。 | `engine/rendering/vulkan/vk_buffer.h/.cpp`, `vk_device.cpp` |
 | 现有 cube texture GPU test 只验证创建和上传成功，不能证明像素内容正确。 | `tests/integration/rendering/test_vulkan_cube_texture.cpp` |
 | DamagedHelmet IBL e2e（提交 e739433）验证的是 IBL **资源装配**（prefilter mip 数、BRDF LUT 格式/尺寸、environment bind group、贴图常驻数），**仍无任何像素/字节级验证**——本批正是补这一缺口。 | `tests/integration/rendering/test_gpu_real_model_e2e.cpp` |
-| BRDF LUT 是 `R16G16_SFloat`（256×256），是 §10 后续 golden 的具体目标之一，落在本批支持的格式集内。 | `resources/engine/brdf_lut.ducttexture.meta.json`，提交 e739433 |
+| BRDF LUT 是 `R16G16_SFloat`（256×256），是 §10 后续 golden 的具体目标之一，落在本批支持的格式集内。 | `resources/engine/brdf_lut.ducttex.meta.json`，提交 e739433 |
 | 默认 no-benchmark CTest 中 GPU tests disabled；真实 GPU gate 需要 `debug-gpu` preset。 | `CMakePresets.json`, `tests/integration/rendering/CMakeLists.txt` |
 | CODEBASE_REALITY 已把 texture readback / screenshot golden 标为环境光照后续缺口。 | `docs/architecture/CODEBASE_REALITY.md` |
 | 既有 `CopyBufferToTexture` v0 **硬编码**把 final layout 转回 `SHADER_READ_ONLY_OPTIMAL`，不 snapshot 真实 old layout。 | `engine/rendering/vulkan/vk_device.cpp`（barrier 2 + 末尾 `dstEntry.layout =` 赋值） |

@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/resource/resource_file_extensions.h"
 
 #include <algorithm>
 #include <cctype>
@@ -65,17 +66,18 @@ struct ClassifiedAsset {
     std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
         return static_cast<char>(std::tolower(value));
     });
-    if (extension == ".ductmesh") {
+    if (extension == duct::resource::kMeshFileExtension) {
         return {.type = "Static Mesh",
                 .icon = ui_theme::EditorIconRole::EditorMesh,
                 .preview = EditorAssetBrowserPreviewKind::Mesh};
     }
-    if (extension == ".ductmaterial") {
+    if (extension == duct::resource::kMaterialFileExtension) {
         return {.type = "Material",
                 .icon = ui_theme::EditorIconRole::EditorMaterialTool,
                 .preview = EditorAssetBrowserPreviewKind::Material};
     }
-    if (extension == ".ducttexture" || extension == ".ductenv" || extension == ".png" ||
+    if (extension == duct::resource::kTextureFileExtension ||
+        extension == duct::resource::kEnvironmentFileExtension || extension == ".png" ||
         extension == ".jpg" || extension == ".jpeg" || extension == ".tga" || extension == ".hdr") {
         return {.type = "Texture",
                 .icon = ui_theme::EditorIconRole::EditorAssetBrowser,

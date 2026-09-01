@@ -48,7 +48,7 @@ static auto MakeTextureEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     entry.artifactId = MakeTestArtifactId(0x3000000000000001ULL, slot + 1ULL);
     entry.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
-    entry.path = "model_" + std::to_string(slot) + ".ducttexture";
+    entry.path = "model_" + std::to_string(slot) + ".ducttex";
     entry.kind = ManifestAssetKind::AlbedoTexture;
     entry.slot = slot;
     return entry;
@@ -60,7 +60,7 @@ static auto MakeMaterialEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     entry.artifactId = MakeTestArtifactId(0x3000000000000002ULL, slot + 1ULL);
     entry.typeName = std::string(
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
-    entry.path = "model_" + std::to_string(slot) + ".ductmaterial";
+    entry.path = "model_" + std::to_string(slot) + ".ductmat";
     entry.kind = ManifestAssetKind::Material;
     entry.slot = slot;
     return entry;
@@ -297,13 +297,13 @@ TEST(AssetManifestMount, ResultContainsMountedAssetSummary) {
             foundTex = true;
             EXPECT_TRUE(asset.kind == ManifestAssetKind::AlbedoTexture);
             EXPECT_TRUE(asset.slot == 0);
-            EXPECT_TRUE(asset.vfsPath == "/models/model_0.ducttexture");
+            EXPECT_TRUE(asset.vfsPath == "/models/model_0.ducttex");
         }
         if (asset.assetId == matId) {
             foundMat = true;
             EXPECT_TRUE(asset.kind == ManifestAssetKind::Material);
             EXPECT_TRUE(asset.slot == 0);
-            EXPECT_TRUE(asset.vfsPath == "/models/model_0.ductmaterial");
+            EXPECT_TRUE(asset.vfsPath == "/models/model_0.ductmat");
         }
     }
     EXPECT_TRUE(foundMesh);

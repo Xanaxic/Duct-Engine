@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Duct's split-sum GGX BRDF LUT as a .ducttexture resource."""
+"""Generate Duct's split-sum GGX BRDF LUT as a .ducttex resource."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def generate_pixels(size: int, sample_count: int) -> bytes:
     return bytes(out)
 
 
-def write_ducttexture(output: Path, size: int, pixels: bytes) -> None:
+def write_ducttex(output: Path, size: int, pixels: bytes) -> None:
     expected_size = size * size * 4
     if len(pixels) != expected_size:
         raise BrdfLutError(f"pixel payload size mismatch: have {len(pixels)}, expected {expected_size}")
@@ -148,7 +148,7 @@ def main() -> int:
 
     try:
         pixels = generate_pixels(args.size, args.samples)
-        write_ducttexture(args.output, args.size, pixels)
+        write_ducttex(args.output, args.size, pixels)
         if args.metadata_output is not None:
             write_metadata(args.output, args.metadata_output, args.size, args.samples)
     except (OSError, ValueError, BrdfLutError) as exc:

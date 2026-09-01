@@ -11,20 +11,20 @@ by `tools/startup_assets/check_editor_startup_assets.py`; it is repo-run complet
 does not yet implement install/package staging. It must not be hidden inside a VFS archive that is
 unavailable during bootstrap.
 
-## `brdf_lut.ducttexture`
+## `brdf_lut.ducttex`
 
 - Generated with:
 
 ```powershell
 python tools\generate_brdf_lut.py `
-  --output resources\engine\brdf_lut.ducttexture `
+  --output resources\engine\brdf_lut.ducttex `
   --size 256 `
   --samples 256 `
-  --metadata-output resources\engine\brdf_lut.ducttexture.meta.json
+  --metadata-output resources\engine\brdf_lut.ducttex.meta.json
 ```
 
-The generated `.ducttexture` is a 256x256 `R16G16_SFloat` split-sum GGX BRDF LUT.
-`brdf_lut.ducttexture.meta.json` records the tool version, parameters, and output SHA-256.
+The generated `.ducttex` is a 256x256 `R16G16_SFloat` split-sum GGX BRDF LUT.
+`brdf_lut.ducttex.meta.json` records the tool version, parameters, and output SHA-256.
 
 ## `kiara_1_dawn.ductenv`
 
@@ -55,13 +55,13 @@ input SHA-256, source URL/license, parameters, and output SHA-256.
 
 ## Preview sample resources
 
-`scene_preview.ductmesh`, `scene_preview_0.ducttexture`, and `scene_preview_0.ductmaterial` are
+`scene_preview.ductmesh`, `scene_preview_0.ducttex`, and `scene_preview_0.ductmat` are
 checked-in engine built-ins used by runtime `scene` mode. Application registers them under `/engine`;
 `ScenePreviewRenderPath` loads them through `ResourceRegistry` and must not write or mount temporary
 sample assets at runtime.
 
 The checked-in preview mesh uses the current `ductmesh.v2` geometry schema. The preview material
-uses the current `ductmaterial.v3` writer output and stores its base-color texture reference as
+uses the current `ductmat.v3` writer output and stores its base-color texture reference as
 `scene_renderer::kPreviewTextureAssetId`.
 
 The preview sample does not create a default `EnvironmentComponent` and is not the IBL validation

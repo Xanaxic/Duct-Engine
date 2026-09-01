@@ -152,7 +152,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     tex.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000002ULL);
     tex.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
-    tex.path = "model_0.ducttexture";
+    tex.path = "model_0.ducttex";
     tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
@@ -162,7 +162,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     mat.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000003ULL);
     mat.typeName = std::string(
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
-    mat.path = "model_0.ductmaterial";
+    mat.path = "model_0.ductmat";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
@@ -210,7 +210,7 @@ TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
     mat.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000002ULL);
     mat.typeName = std::string(
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
-    mat.path = "model_0.ductmaterial";
+    mat.path = "model_0.ductmat";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
@@ -224,16 +224,16 @@ TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
     };
     const std::array roles{
         RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture,
-                 duct::resource::ManifestDependencyUsage::Albedo, "model_0_albedo.ducttexture",
+                 duct::resource::ManifestDependencyUsage::Albedo, "model_0_albedo.ducttex",
                  MakeTestAssetId(0x200, 2)},
         RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
-                 duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttexture",
+                 duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttex",
                  MakeTestAssetId(0x200, 3)},
         RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
                  duct::resource::ManifestDependencyUsage::MetallicRoughness,
-                 "model_0_metallic_roughness.ducttexture", MakeTestAssetId(0x200, 4)},
+                 "model_0_metallic_roughness.ducttex", MakeTestAssetId(0x200, 4)},
         RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture,
-                 duct::resource::ManifestDependencyUsage::Emissive, "model_0_emissive.ducttexture",
+                 duct::resource::ManifestDependencyUsage::Emissive, "model_0_emissive.ducttex",
                  MakeTestAssetId(0x200, 5)},
     };
 

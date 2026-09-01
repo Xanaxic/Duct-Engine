@@ -291,7 +291,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     EXPECT_TRUE(regResult.IsOk());
     const duct::core::AssetId materialAssetId{101, 0};
     RegisterDefaultMaterial(loaded.registry, assetRegistry, materialAssetId,
-                            "/test/c2_default.ductmaterial");
+                            "/test/c2_default.ductmat");
 
     // Create ECS World.
     duct::ecs::World world;
@@ -430,7 +430,7 @@ void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
     EXPECT_TRUE(regResult.IsOk());
     const duct::core::AssetId materialAssetId{102, 0};
     RegisterDefaultMaterial(loaded.registry, assetRegistry, materialAssetId,
-                            "/test/c3_default.ductmaterial");
+                            "/test/c3_default.ductmat");
 
     // Create ECS World.
     duct::ecs::World world;

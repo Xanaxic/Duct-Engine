@@ -89,11 +89,11 @@ auto EditorAssetBrowserVisualReview::Create() -> Result<EditorAssetBrowserVisual
         for (std::size_t asset = 0; asset < kReviewNestedAssetCount; ++asset) {
             const auto assetNumber = std::to_string(asset + 1);
             review.assetStorage_.push_back(
-                {.stableId = folderId + "/NestedAsset-" + assetNumber + ".ductmaterial",
+                {.stableId = folderId + "/NestedAsset-" + assetNumber + ".ductmat",
                  .parentFolderId = folderId,
                  .label = "Nested Asset " + assetNumber,
                  .type = "Material",
-                 .extension = ".ductmaterial",
+                 .extension = ".ductmat",
                  .size = "256 KB",
                  .modified = "Visual Review",
                  .icon = ui_theme::EditorIconRole::EditorMaterialTool,

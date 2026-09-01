@@ -50,7 +50,7 @@ equirect .hdr/.exr  ── bake tool ──▶  · env cubemap   (RGBA16F)
 or cubemap .dds/.ktx2                  · irradiance    (RGBA16F)
                                        · prefilter mips(RGBA16F)
                                       + params (mip count, etc.)
-                                       + shared BRDF LUT (engine asset, .ducttexture R16G16)
+                                       + shared BRDF LUT (engine asset, .ducttex R16G16)
                                               │
                                        manifest (ManifestAssetKind::EnvironmentMap)
                                               │  ResourceRef<EnvironmentResource> / GUID
@@ -67,7 +67,7 @@ or cubemap .dds/.ktx2                  · irradiance    (RGBA16F)
 
 | # | 单元 | 职责 | 依赖 |
 |---|------|------|------|
-| U1 | HDR 像素格式 | `resource::TextureFormat` 增 `R16G16B16A16_SFloat`（+ `R16G16_SFloat` 供 BRDF LUT）；`.ducttexture` 序列化扩展；`gpu_texture_cache` 格式映射扩展 | 无 |
+| U1 | HDR 像素格式 | `resource::TextureFormat` 增 `R16G16B16A16_SFloat`（+ `R16G16_SFloat` 供 BRDF LUT）；`.ducttex` 序列化扩展；`gpu_texture_cache` 格式映射扩展 | 无 |
 | U2a | Vulkan cube+mip 创建路径 | 解除 `vk_texture.cpp` 的 `dimension/mipLevels/arrayLayers` 限制；cube view 类型；subresource layout transition | U1 |
 | U2b | 上传路径多 face/多 mip | `UploadTexture2D` 扩展到 6 face × N mip；放宽 `rowPitch` 校验到 RGBA16F | U2a |
 | U3 | `EnvironmentResource` + loader | 复合资源（env cubemap + irradiance + prefilter + params）；`ResourceTraits` + 默认 loader；manifest kind `EnvironmentMap` | U1 |
@@ -80,7 +80,7 @@ or cubemap .dds/.ktx2                  · irradiance    (RGBA16F)
 
 | Batch | 单元 | 独立验证 |
 |-------|------|----------|
-| **F — Foundation** | U1, U2a, U2b | HDR `.ducttexture` round-trip；cube+mip 创建 + 6 face × N mip 上传命令路径成功 + 零 validation 报错（honest gate；无 readback API，不做 sample-back/像素比对） |
+| **F — Foundation** | U1, U2a, U2b | HDR `.ducttex` round-trip；cube+mip 创建 + 6 face × N mip 上传命令路径成功 + 零 validation 报错（honest gate；无 readback API，不做 sample-back/像素比对） |
 | **B — Skybox (SP-B)** | U3, U4(投影), U5, U7 | e2e：bake 已知 HDRI → registry 加载 → skybox pass 命令路径成功提交 + 零 validation 报错（honest gate；镜像 `test_gpu_real_model_e2e` 模式）。**“天空盒可见”只能是手动 smoke 或 future readback batch** |
 | **C — IBL (SP-C)** | U4(卷积 + BRDF LUT), U6 | e2e：DamagedHelmet 在烘焙环境下渲染；断言 IBL set=2 绑定非空 + `frame.hasIBL==1` + 命令路径成功 + 零 validation 报错（honest gate；像素亮度 delta 需 readback 地基，future-line） |
 
@@ -119,7 +119,7 @@ bake 工具跨 B/C 干净切分：**投影**（equirect→cube）落 B（天空�
 
 ### D2. BRDF LUT 存储位置 —— 选 (A) 引擎资产（身份铉死，P2-6 修正）
 
-- **(A) 离线 bake 一次，作为 `.ducttexture`（`R16G16_SFloat`，256×256）提交到 `resources/`，用 well-known stable GUID 加载** ← **采用**
+- **(A) 离线 bake 一次，作为 `.ducttex`（`R16G16_SFloat`，256×256）提交到 `resources/`，用 well-known stable GUID 加载** ← **采用**
 - (B) 首次启动 GPU/CPU 生成 + 缓存用户目录 —— 拒绝，增加启动复杂度
 - (C) bake 工具产物随项目走 —— 拒绝，LUT 引擎级无关项目
 
@@ -129,8 +129,8 @@ bake 工具跨 B/C 干净切分：**投影**（equirect→cube）落 B（天空�
 - **现状缺口**：`Application::Create` 当前只 mount `/project`（`application.cpp:241`），**没有 engine asset 装载链**。BRDF LUT 作为引擎级资产需要一条独立的 engine-content mount + manifest/registry 注册。这是本批的**真实前置地基**，不能靠路径哈希/临时约定凑（AGENTS.md #4）。
 - **装载入口**：新增 `/engine` VFS mount（`virtualRoot="/engine"`，`physicalRoot=DUCT_ENGINE_RESOURCE_DIR`，priority 高于 /project 以保证引擎资产不被项目覆盖），在 `Application::Create` 里无条件挂载（不依赖 project）。
   - **`DUCT_ENGINE_RESOURCE_DIR` 钉死为 CMake compile define**（当前不存在，本批新增）：在 `engine/application` target 上 `target_compile_definitions(... PRIVATE DUCT_ENGINE_RESOURCE_DIR="${CMAKE_SOURCE_DIR}/resources/engine")`；install 时由 install-tree 路径覆盖（`${CMAKE_INSTALL_PREFIX}/share/duct/resources/engine`）。不靠运行时 cwd 推测。
-- **AssetId（命名统一，不混用 GUID 概念）**：repo 的 runtime API 是 `AssetRegistry::RegisterAsset(AssetId, ...)`（`asset_registry.h:19`），因此 BRDF LUT 的稳定身份用 **`AssetId`** 概念，常量命名 `kBrdfLutAssetId`（不用 `kBrdfLutAssetGuid`，避免"GUID 概念"与 runtime asset id 概念混用）。钉死为 well-known stable 常量 `kBrdfLutAssetId = core::AssetId::FromString("7f3a9c20-4b6e-4d51-9c2a-8e1f0d6b5a40")`（本 spec 钉死，不"实施时再生成"），放引擎级常量头 `engine/rendering/scene_renderer/builtin_assets.h`。artifact 路径：`resources/engine/brdf_lut.ducttexture`（`R16G16_SFloat`，256×256）。
-- **runtime 注册方式（P1 修正：不让 runtime 依赖 tool-side manifest JSON loader）**：`Application::Create` 是 runtime 路径，但 `LoadAndMountManifest()` 属于 `duct_asset_manifest_io`——架构文档 `06d:37` 明确它是 **editor/tool/dev 便利函数，不是 shipping runtime 依赖**，`06c:78` 明确 runtime 不链接 `duct_asset_manifest_io`/nlohmann-json。`engine/application/CMakeLists.txt:41` 当前也不依赖它。因此 BRDF LUT 的 runtime 注册**不走 `.ductmanifest` JSON 装载**，而是直接调 `AssetRegistry::RegisterAsset(kBrdfLutAssetId, "/engine/brdf_lut.ducttexture", ResourceTraits<TextureResource>::GetTypeHash())`（`asset_registry.h:19` 已有此 API），在 `Application::Create` 挂完 `/engine` mount 后无条件注册。`/engine` VFS mount 保留；`.ductmanifest` 只作为 tool/dev 侧的等价描述（可选，不进 runtime 链路）。`duct_application` **不新增**对 `duct_asset_manifest_io`/nlohmann-json 的依赖。
+- **AssetId（命名统一，不混用 GUID 概念）**：repo 的 runtime API 是 `AssetRegistry::RegisterAsset(AssetId, ...)`（`asset_registry.h:19`），因此 BRDF LUT 的稳定身份用 **`AssetId`** 概念，常量命名 `kBrdfLutAssetId`（不用 `kBrdfLutAssetGuid`，避免"GUID 概念"与 runtime asset id 概念混用）。钉死为 well-known stable 常量 `kBrdfLutAssetId = core::AssetId::FromString("7f3a9c20-4b6e-4d51-9c2a-8e1f0d6b5a40")`（本 spec 钉死，不"实施时再生成"），放引擎级常量头 `engine/rendering/scene_renderer/builtin_assets.h`。artifact 路径：`resources/engine/brdf_lut.ducttex`（`R16G16_SFloat`，256×256）。
+- **runtime 注册方式（P1 修正：不让 runtime 依赖 tool-side manifest JSON loader）**：`Application::Create` 是 runtime 路径，但 `LoadAndMountManifest()` 属于 `duct_asset_manifest_io`——架构文档 `06d:37` 明确它是 **editor/tool/dev 便利函数，不是 shipping runtime 依赖**，`06c:78` 明确 runtime 不链接 `duct_asset_manifest_io`/nlohmann-json。`engine/application/CMakeLists.txt:41` 当前也不依赖它。因此 BRDF LUT 的 runtime 注册**不走 `.ductmanifest` JSON 装载**，而是直接调 `AssetRegistry::RegisterAsset(kBrdfLutAssetId, "/engine/brdf_lut.ducttex", ResourceTraits<TextureResource>::GetTypeHash())`（`asset_registry.h:19` 已有此 API），在 `Application::Create` 挂完 `/engine` mount 后无条件注册。`/engine` VFS mount 保留；`.ductmanifest` 只作为 tool/dev 侧的等价描述（可选，不进 runtime 链路）。`duct_application` **不新增**对 `duct_asset_manifest_io`/nlohmann-json 的依赖。
 - **manifest kind 钉死（不污染材质贴图语义）**：现有 `ManifestAssetKind`（`asset_manifest.h:15`）只有 `Mesh/Material/AlbedoTexture/NormalTexture/MetallicRoughnessTexture/EmissiveTexture`——都是材质贴图角色，**不能拿 `AlbedoTexture` 顶 BRDF LUT**。本批新增 neutral kind `ManifestAssetKind::BuiltinTexture`（语义：引擎内置 baked 纹理，非材质贴图角色），并在 `asset_manifest_kinds.cpp` 的 `ParseManifestAssetKind`/`ManifestAssetKindName`/`ResolveManifestAssetTypeHash` 三处补映射 → `ResourceTraits<TextureResource>::GetTypeHash()`。`ManifestDependencyUsage` 不需要新角色（BRDF LUT 不挂在 material 上）。**注意**：因为 runtime 不走 manifest JSON loader，这个 kind 主要用于 tool/dev 侧 `.ductmanifest` 描述与 asset database；runtime 注册走 `RegisterAsset` 直注册，不经过 kind 解析。
 - **缺失报错策略（钉死，不留二选一）**：`/engine` mount 失败或 `kBrdfLutAssetId` 解析不到 BRDF LUT → **显式 `Result` 错误并中止 IBL 子系统初始化**（非静默 fallback、非跳过、不降级到 `hasIBL=0`）。理由：BRDF LUT 是引擎资产，缺失是部署错误而非场景选择，必须显式暴露（owner pref：不用 fallback 兑底）。
 - **测试**：装载成功用例（`/engine` mount + `kBrdfLutAssetId` 解析 → `TextureResource` 尺寸/格式断言）；缺失用例（移除/重命名 artifact → 显式错误，IBL 初始化中止）。宏观路线图 §7.1"不引入模型文件进 `engine/`"——BRDF LUT 不是模型，是 baked 引擎资产，类比 PCH/shader，不违反该约束。
@@ -188,7 +188,7 @@ irradiance（半球积分/像素）+ GGX prefilter（重要性采样/像素/mip�
 
 > **验证口径**：当前 public RHI **无 texture readback API**，因此不写"采样返回预期颜色"作为通过条件——那是假完成。验证 = 创建成功 + 上传/拷贝命令成功 + validation layer 零报错 + 公共 desc/copy 校验正负向全绿。
 
-1. HDR `.ducttexture` round-trip：写 `R16G16B16A16_SFloat` 与 `R16G16_SFloat` → 读回字节一致（非 GPU，CI 友好）。
+1. HDR `.ducttex` round-trip：写 `R16G16B16A16_SFloat` 与 `R16G16_SFloat` → 读回字节一致（非 GPU，CI 友好）。
 2. `ToVkFormat` 真实映射单测（非 GPU）：HDR 格式→对应 `VK_FORMAT_*`。
 3. `Validate(TextureDesc)` cube/mip + `Validate(BufferTextureCopyRegion)` mip/layer/rowLength 正负向单测（非 GPU）。
 4. `gpu_texture_cache` HDR 映射：mock-driven 真实验证映射到非 Undefined RHI format 并成功 upload（非 GPU）。
@@ -312,7 +312,7 @@ pass 2 — tonemap    → ViewportColor LDR
 - **irradiance 卷积**：对 env cubemap 每像素，半球积分（cosine-weighted），输出低分辨率 cube（如 32×32，单 mip）。CPU 卷积，分钟级（D4）。
 - **GGX prefilter 卷积**：对 env cubemap 每 mip，按 roughness 重要性采样 GGX 分布，输出 prefilter cube（如 128×128，mip=5，每 mip 对应一档 roughness）。CPU 卷积，分钟级。
 - **BRDF LUT**：环境无关，256×256 `R16G16_SFloat`，x=NdotV、y=roughness，存 (scale, bias) 给 Fresnel-Schlick 用。**bake 一次**，提交 `resources/`（D2(A)），well-known GUID。
-- 产物：`.ductenv` 补全 irradiance + prefilter 像素段；BRDF LUT 独立 `.ducttexture`。
+- 产物：`.ductenv` 补全 irradiance + prefilter 像素段；BRDF LUT 独立 `.ducttex`。
 - **future-line 接缝**：bake 工具的卷积函数预留 compute-shader 实现边界（本批 CPU，签名隔离）。
 
 #### 5.3.2 U6 — `LightingEnvironment` 接缝（bind group set=2）

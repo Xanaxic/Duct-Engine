@@ -25,7 +25,7 @@ Cook/Pack 只在 editor/CLI/CI 工具链运行，shipping runtime 只加载已 c
 ## Current v0
 
 - 当前仓库没有 `duct-cook` 或 pack/bundle target。
-- `.ductmesh`、`.ductmaterial`、`.ducttexture` 是 import/dev 输出，可被 v0 runtime 通过 VFS
+- `.ductmesh`、`.ductmat`、`.ducttex` 是 import/dev 输出，可被 v0 runtime 通过 VFS
   加载。
 - `.ductmanifest` v3 可被 tool/dev 便利函数读取并 mount 到 `AssetRegistry`；它记录
   `ArtifactId`，但 runtime mount 仍只注册 `AssetId -> path/typeHash`。

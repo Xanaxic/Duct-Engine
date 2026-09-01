@@ -45,34 +45,34 @@ standards:
 | `duct-cook` / `duct-pack` | Planned | deterministic cook, platform profiles, bundle/chunk manifests | currently available CLI targets |
 | `duct-project`, editor orchestration, validation, profiler CLI | Planned | project scaffolding/build/package, editor-facing workflows, CI reports | implemented tooling |
 
-Current v0 tools produce dev/runtime resource files and metadata that can be mounted for tests,
+The implemented tools produce dev/runtime resource files and metadata that can be mounted for tests,
 preview, and early runtime work. Shipping build flows must wait for the planned cook/pack contract
 in `06c-cook-pack-pipeline.md`; `.ductmanifest` is import-output metadata, not a bundle manifest.
 
-### Current v0 Mesh Importer (`duct_asset_importer`)
+### Mesh Importer (`duct_asset_importer`)
 
-Phase 2 currently includes a focused offline mesh importer executable, separate from the future full `duct-cook` pipeline:
+The repository includes a focused offline mesh importer executable, separate from the future full `duct-cook` pipeline:
 
 ```powershell
-duct_asset_importer --input model.gltf --output model.ductmesh --asset-db project.ductassets
-duct_asset_importer -i model.glb -o model.ductmesh --asset-db project.ductassets --force
+duct_asset_importer --input model.gltf --output model.ductmesh --project Game.ductproj
+duct_asset_importer -i model.glb -o model.ductmesh --project Game.ductproj --force
 ```
 
 Current behavior:
 
 - Supported input: `.gltf`, `.glb` only.
-- Required identity/index input: `--asset-db <path>` points at the current asset database JSON. The
-  importer creates the file when missing, resolves source/subasset `AssetId` from `<source>.ductmeta`,
-  stores source/output paths relative to the database directory, records latest artifact fields
+- Required project input: `--project <path>` points at the owning `.ductproj` manifest. The importer
+  derives `<project>/.duct/assets.json`, creates it when missing, resolves source/subasset `AssetId`
+  from `<source>.ductmeta`, stores source/output paths relative to the project root, records latest artifact fields
   (`artifactId`, SHA-256 `sourceContentHash`, `importerProfile`, `platform`, `format`), and writes
   newly discovered records back atomically. `latestOutputPath` is metadata only.
 - Importer profile: optional `--importer-profile <name>`, default `gltf-default-v1`. Current platform
   identity input is fixed to `"pc"` for this PC-only asset contract, so Windows/Linux importer runs
   do not fork IDs for the same PC asset.
 - Output: `.ductmesh` v0 plus material sidecars next to the mesh output:
-  `model_0.ductmaterial` and role-specific texture sidecars when present:
-  `model_0_albedo.ducttexture`, `model_0_normal.ducttexture`,
-  `model_0_metallic_roughness.ducttexture`, and `model_0_emissive.ducttexture`.
+  `model_0.ductmat` and role-specific texture sidecars when present:
+  `model_0_albedo.ducttex`, `model_0_normal.ducttex`,
+  `model_0_metallic_roughness.ducttex`, and `model_0_emissive.ducttex`.
   Additionally produces a `.ductmanifest` v3 JSON file alongside the mesh output (e.g.,
   `model.ductmanifest`) recording every generated asset's canonical UUID `AssetId`,
   deterministic `ArtifactId`, typeName, relative path, kind, slot, and material→texture
@@ -91,7 +91,7 @@ Current behavior:
   return an explicit error.
 - Multi-file writes use preflight conflict checks, per-file `.tmp` writes, and finalize/cleanup semantics so predictable failures do not leave partial sidecars.
 
-This tool remains an offline importer. It serializes `MeshResource`, `MaterialResource`, and `TextureResource` sidecars (`.ductmesh` / `.ductmaterial` / `.ducttexture`), maintains stable generated artifact identity through the current `project.ductassets` schema, and produces a `.ductmanifest` JSON file recording the imported AssetIds, types, relative paths, and limited dependencies. It does not create in-memory asset registry records, a complete source asset database, `.ductbundle`, or editor/runtime UI state.
+This tool remains an offline importer. It serializes `MeshResource`, `MaterialResource`, and `TextureResource` sidecars (`.ductmesh` / `.ductmat` / `.ducttex`), maintains stable generated artifact identity through `<project>/.duct/assets.json`, and produces a `.ductmanifest` JSON file recording the imported AssetIds, types, relative paths, and limited dependencies. It does not create in-memory asset registry records, a complete source asset database, `.ductbundle`, or editor/runtime UI state.
 
 ### Planned Asset Cooker (`duct-cook`)
 

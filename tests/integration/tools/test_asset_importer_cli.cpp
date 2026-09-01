@@ -3,6 +3,7 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "tests/shared/importer_project.h"
 #include "tools/asset_importer/mesh_import.h"
 
 #include <gtest/gtest.h>
@@ -180,10 +181,9 @@ auto RunImporter(std::span<const std::string> args) -> int {
 
 // Thin wrapper for the common --input/--output case.
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
-    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
+    const auto projectPath = duct::tests::CreateImporterProject(input.parent_path());
     return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                output.string(), "--asset-db",
-                                                assetDatabasePath.string()});
+                                                output.string(), "--project", projectPath.string()});
 }
 
 auto ReadImporterExeEnv() -> std::string {
@@ -225,7 +225,7 @@ TEST_F(AssetImporterCli, CliImportThenWriteLoadRoundtrip) {
     const int exitCode = RunImporter(glbPath, outputPath);
     ASSERT_TRUE(exitCode == 0);
     ASSERT_TRUE(std::filesystem::exists(outputPath));
-    ASSERT_TRUE(std::filesystem::exists(tempDir / "project.ductassets"));
+    ASSERT_TRUE(std::filesystem::exists(tempDir / ".duct" / "assets.json"));
 
     auto bytes = ReadBinaryFile(outputPath);
     auto loadResult =
@@ -272,9 +272,10 @@ TEST_F(AssetImporterCli, ForceOverwrite) {
         f << "existing";
     }
 
+    const auto projectPath = duct::tests::CreateImporterProject(tempDir);
     const int exitCode = RunImporter(std::vector<std::string>{
-        "--input", glbPath.string(), "--output", outputPath.string(), "--asset-db",
-        (tempDir / "project.ductassets").string(), "--force"});
+        "--input", glbPath.string(), "--output", outputPath.string(), "--project",
+        projectPath.string(), "--force"});
     ASSERT_TRUE(exitCode == 0);
     ASSERT_TRUE(std::filesystem::exists(outputPath));
 
@@ -303,9 +304,9 @@ TEST_F(AssetImporterCli, ShortOptions) {
     auto outputPath = tempDir / "output_short.ductmesh";
     WriteMinimalGlb(glbPath);
 
-    const int exitCode = RunImporter(
-        std::vector<std::string>{"-i", glbPath.string(), "-o", outputPath.string(), "--asset-db",
-                                 (tempDir / "project.ductassets").string()});
+    const auto projectPath = duct::tests::CreateImporterProject(tempDir);
+    const int exitCode = RunImporter(std::vector<std::string>{
+        "-i", glbPath.string(), "-o", outputPath.string(), "--project", projectPath.string()});
     ASSERT_TRUE(exitCode == 0);
     ASSERT_TRUE(std::filesystem::exists(outputPath));
 
@@ -332,8 +333,8 @@ TEST_F(AssetImporterCli, MissingValueForInput) {
     ASSERT_TRUE(exitCode != 0);
 }
 
-// Test: project asset database is required for stable AssetId assignment.
-TEST_F(AssetImporterCli, MissingAssetDatabasePath) {
+// Test: project ownership is required for stable AssetId assignment.
+TEST_F(AssetImporterCli, MissingProjectPath) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test_missing_db.glb";
     auto outputPath = tempDir / "output.ductmesh";
@@ -347,37 +348,18 @@ TEST_F(AssetImporterCli, MissingAssetDatabasePath) {
     RemoveTempDir(tempDir);
 }
 
-// Test: the project asset database path must not alias an importer output path.
-TEST_F(AssetImporterCli, AssetDatabaseOutputPathCollision) {
+// Test: the project path must identify an existing project manifest.
+TEST_F(AssetImporterCli, InvalidProjectPath) {
     auto tempDir = CreateTempDir();
-    auto glbPath = tempDir / "test_db_collision.glb";
+    auto glbPath = tempDir / "test_invalid_project.glb";
     auto outputPath = tempDir / "output.ductmesh";
     WriteMinimalGlb(glbPath);
 
     const int exitCode = RunImporter(
         std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string(),
-                                 "--asset-db", outputPath.string(), "--force"});
+                                 "--project", (tempDir / "missing.ductproj").string()});
     ASSERT_TRUE(exitCode != 0);
     ASSERT_TRUE(!std::filesystem::exists(outputPath));
-
-    RemoveTempDir(tempDir);
-}
-
-// Test: the project asset database path must not alias importer temp/backup paths.
-TEST_F(AssetImporterCli, AssetDatabaseTempPathCollision) {
-    auto tempDir = CreateTempDir();
-    auto glbPath = tempDir / "test_db_temp_collision.glb";
-    auto outputPath = tempDir / "output.ductmesh";
-    auto meshTempPath = outputPath;
-    meshTempPath += ".tmp";
-    WriteMinimalGlb(glbPath);
-
-    const int exitCode = RunImporter(
-        std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string(),
-                                 "--asset-db", meshTempPath.string(), "--force"});
-    ASSERT_TRUE(exitCode != 0);
-    ASSERT_TRUE(!std::filesystem::exists(outputPath));
-    ASSERT_TRUE(!std::filesystem::exists(meshTempPath));
 
     RemoveTempDir(tempDir);
 }

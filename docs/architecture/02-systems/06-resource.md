@@ -55,7 +55,7 @@ standards:
 | Load request | `ResourceLoadRequest`、`LoadResourceNow<T>()`、`ResourceLoadQueue`/load-plan v0。 |
 | Tool boundary | `duct_asset_manifest_io`、`duct_asset_database`、`duct_asset_importer` 不属于 shipping runtime dependency。 |
 
-当前 `.ductmesh`、`.ductmaterial`、`.ducttexture`、`.ductenv` 是已实现的 dev/runtime resource formats；
+当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv` 是已实现的 dev/runtime resource formats；
 `.ductmesh` 当前 runtime 格式是 DMSH v2，承载 `MeshSchemaVersion::Current` 的 versioned
 `MeshAsset` / `MeshResource` 合同：显式 vertex stream layout、attribute layout、UInt32
 triangle-list index layout、submesh metadata、LOD group、bounds、optional cluster/meshlet metadata，
@@ -64,7 +64,7 @@ bind pose reference、morph/deformer stream metadata、previous/current pose own
 loader 只接受 v2；旧 DMSH v1 StaticPBR 只能通过显式 cook/migration helper 输出 v2，不能作为
 runtime 双读兼容层继续加载。GPU residency key、resident bytes、descriptor slots、allocator handles
 和 retirement policy 不属于 `.ductmesh` 持久合同。
-`.ducttexture` 当前记录 CPU-side `TextureResource` 数据，格式范围包含
+`.ducttex` 当前记录 CPU-side `TextureResource` 数据，格式范围包含
 `R8G8B8A8_UNorm`、`R16G16B16A16_SFloat` 和 `R16G16_SFloat`。`.ductenv`
 记录 CPU-side environment lighting payload：environment cubemap、irradiance cubemap、
 prefilter cubemap 统一为 RGBA16F cube blob，并携带尺寸、mip 数与 `maxPrefilterLod`；
@@ -76,7 +76,7 @@ cube blob 子资源布局固定为 face-major，每个 face 保存完整 mip cha
 diffuse cosine convolution、GGX specular prefilter，并可写出 `*.meta.json` provenance sidecar
 记录工具版本、输入 hash、source metadata、参数和输出 hash。它仍只是 engine built-in resource baker，不替代后续
 project-level environment import/cook UI、bundle 集成或 GPU readback/golden 验收。
-`resources/engine/brdf_lut.ducttexture` 由 `tools/generate_brdf_lut.py` 生成 256×256
+`resources/engine/brdf_lut.ducttex` 由 `tools/generate_brdf_lut.py` 生成 256×256
 `R16G16_SFloat` split-sum GGX LUT，并写出 metadata sidecar 记录工具版本、参数和输出 hash。
 `resources/engine/scene_preview*.duct*` 是 checked-in preview sample 资源，由 Application
 作为 built-in assets 注册；forward runtime 不再在运行时写临时 mesh/texture/material。
@@ -84,7 +84,7 @@ project-level environment import/cook UI、bundle 集成或 GPU readback/golden 
 
 ### Material resource contract (RF-06)
 
-`.ductmaterial` 当前 runtime 格式是 DMAT format v3，承载
+`.ductmat` 当前 runtime 格式是 DMAT format v3，承载
 `MaterialSchemaVersion::Current` + `MaterialModelId::StandardPBR`。Runtime
 `ResourceTraits<MaterialResource>::LoadFromBytes()` 只接受当前格式；旧 v0/v1 固定 PBR
 DMAT 必须先由 migration/cook 工具路径转换，不能作为 runtime 双读兼容层继续加载。

@@ -973,7 +973,7 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
         auto textureBytesResult = duct::resource::WriteTextureToBytes(texture);
         ASSERT_TRUE(textureBytesResult.IsOk());
         auto textureBytes = std::move(textureBytesResult).Unwrap();
-        WriteBinaryFile(tempDir / "model_0.ducttexture", textureBytes);
+        WriteBinaryFile(tempDir / "model_0.ducttex", textureBytes);
     }
 
     {
@@ -985,7 +985,7 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
         auto materialBytesResult = duct::resource::WriteMaterialToBytes(material);
         ASSERT_TRUE(materialBytesResult.IsOk());
         auto materialBytes = std::move(materialBytesResult).Unwrap();
-        WriteBinaryFile(tempDir / "model_0.ductmaterial", materialBytes);
+        WriteBinaryFile(tempDir / "model_0.ductmat", materialBytes);
     }
 
     duct::io::VFS vfs;
@@ -1001,21 +1001,21 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
                                                 ResourceTraits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(meshAssetResult.IsOk());
     auto textureAssetResult =
-        assets.RegisterAsset(textureAssetId, "/imported/model_0.ducttexture",
+        assets.RegisterAsset(textureAssetId, "/imported/model_0.ducttex",
                              ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
     EXPECT_TRUE(textureAssetResult.IsOk());
     auto materialAssetResult =
-        assets.RegisterAsset(materialAssetId, "/imported/model_0.ductmaterial",
+        assets.RegisterAsset(materialAssetId, "/imported/model_0.ductmat",
                              ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
     EXPECT_TRUE(materialAssetResult.IsOk());
 
     auto meshLoadResult = resources.Load<MeshResource>("/imported/model.ductmesh");
     EXPECT_TRUE(meshLoadResult.IsOk());
     auto textureLoadResult =
-        resources.Load<duct::resource::TextureResource>("/imported/model_0.ducttexture");
+        resources.Load<duct::resource::TextureResource>("/imported/model_0.ducttex");
     EXPECT_TRUE(textureLoadResult.IsOk());
     auto materialLoadResult =
-        resources.Load<duct::resource::MaterialResource>("/imported/model_0.ductmaterial");
+        resources.Load<duct::resource::MaterialResource>("/imported/model_0.ductmat");
     EXPECT_TRUE(materialLoadResult.IsOk());
 
     duct::ecs::World world;

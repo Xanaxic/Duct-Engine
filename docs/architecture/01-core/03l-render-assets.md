@@ -110,7 +110,7 @@ handles remain outside the persistent render asset contract.
 
 | Decision | Rationale |
 |----------|-----------|
-| Resource owns persistence, render-assets owns render policy | `.ductmaterial` schema validation belongs in `duct_resource`; pipeline capability and nullable-texture fallback policy belong in renderer-facing contracts. Missing material is a hard scene/render diagnostic, not a fallback policy. |
+| Resource owns persistence, render-assets owns render policy | `.ductmat` schema validation belongs in `duct_resource`; pipeline capability and nullable-texture fallback policy belong in renderer-facing contracts. Missing material is a hard scene/render diagnostic, not a fallback policy. |
 | Typed residency consumes explicit policy entries only | Texture/material residency does not define fallback semantics. It only uploads/reuses entries requested by a caller-owned policy key. |
 | Geometry compatibility is not upload policy | `.ductmesh` stream/index/submesh/LOD validation belongs to `duct_resource`; selected backend support/rejection belongs here; render residency only uploads validated geometry and records the resulting typed buffer residency. |
 | No backend handles in render assets | Render assets are stable CPU/cook contracts. RHI handles, descriptor slots, and residency records are runtime state owned by RF-10 systems. |

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result.h"
+#include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
 
 #include <cmath>
@@ -196,7 +197,8 @@ auto duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBy
     if (data.size() < kHeaderSize) {
         return duct::Result<TextureResource>::Err(
             duct::ErrorCode::InvalidData,
-            "Data too small for .ducttexture header (got " + std::to_string(data.size()) +
+            "Data too small for " + std::string(duct::resource::kTextureFileExtension) +
+                " header (got " + std::to_string(data.size()) +
                 " bytes, need >= " + std::to_string(kHeaderSize) + ")",
             duct::ErrorSubsystem::Resource);
     }

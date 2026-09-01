@@ -110,6 +110,40 @@ TEST(AssetDatabase, AssetIdAndArtifactIdAreStrongTypes) {
     static_assert(!std::is_convertible_v<duct::core::AssetId, duct::core::ArtifactId>);
 }
 
+TEST(AssetDatabase, ProjectDatabasePathIsCanonical) {
+    const auto projectRoot = std::filesystem::path("ProjectRoot");
+    EXPECT_EQ(duct::asset_database::AssetDatabasePathForProject(projectRoot),
+              projectRoot / ".duct" / "assets.json");
+}
+
+TEST(AssetDatabase, LoadOrCreateUsesProjectRoot) {
+    auto tempDir = MakeTempDir("asset_db_project_root");
+    ASSERT_TRUE(tempDir.has_value());
+    const auto sourcePath = tempDir->Subpath("source.glb");
+    const auto outputPath = tempDir->Subpath("source.ductmesh");
+    WriteTextFile(sourcePath, "source");
+
+    auto databaseResult = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir->Path());
+    ASSERT_TRUE(databaseResult.IsOk()) << databaseResult.GetError().Message();
+    EXPECT_TRUE(std::filesystem::is_directory(tempDir->Subpath(".duct")));
+
+    auto database = std::move(databaseResult).Unwrap();
+    auto assetIdResult = database.FindOrCreateAsset(
+        sourcePath, duct::resource::ManifestAssetKind::Mesh, 0, MeshTypeName(), outputPath);
+    EXPECT_TRUE(assetIdResult.IsOk()) << assetIdResult.GetError().Message();
+}
+
+TEST(AssetDatabase, LoadOrCreateRejectsMissingProjectRoot) {
+    auto tempDir = MakeTempDir("asset_db_missing_project_root");
+    ASSERT_TRUE(tempDir.has_value());
+    const auto missingRoot = tempDir->Subpath("MissingProject");
+
+    auto databaseResult = duct::asset_database::LoadOrCreateProjectAssetDatabase(missingRoot);
+    ASSERT_TRUE(databaseResult.IsErr());
+    EXPECT_EQ(databaseResult.GetError().Code(), duct::ErrorCode::InvalidPath);
+    EXPECT_FALSE(std::filesystem::exists(missingRoot));
+}
+
 TEST(AssetDatabase, FindOrCreateReusesSidecarIdForSameSource) {
     auto tempDir = MakeTempDir("asset_db_stable");
     ASSERT_TRUE(tempDir.has_value());
@@ -177,10 +211,10 @@ TEST(AssetDatabase, DifferentKindOrSlotGetsSubassetIds) {
                                    MeshTypeName(), tempDir->Subpath("mesh.ductmesh"));
     auto materialResult =
         database.FindOrCreateAsset(sourcePath, duct::resource::ManifestAssetKind::Material, 0,
-                                   MaterialTypeName(), tempDir->Subpath("material.ductmaterial"));
+                                   MaterialTypeName(), tempDir->Subpath("material.ductmat"));
     auto slotResult =
         database.FindOrCreateAsset(sourcePath, duct::resource::ManifestAssetKind::Material, 1,
-                                   MaterialTypeName(), tempDir->Subpath("material_1.ductmaterial"));
+                                   MaterialTypeName(), tempDir->Subpath("material_1.ductmat"));
 
     ASSERT_TRUE(meshResult.IsOk());
     ASSERT_TRUE(materialResult.IsOk());
@@ -218,14 +252,14 @@ TEST(AssetDatabase, TextureRolesUseStableSemanticSubassetKeys) {
     };
     const std::array roles{
         RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture, "albedo_texture", "albedo:0",
-                 "model_0_albedo.ducttexture"},
+                 "model_0_albedo.ducttex"},
         RoleCase{duct::resource::ManifestAssetKind::NormalTexture, "normal_texture", "normal:0",
-                 "model_0_normal.ducttexture"},
+                 "model_0_normal.ducttex"},
         RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
                  "metallic_roughness_texture", "metallic_roughness:0",
-                 "model_0_metallic_roughness.ducttexture"},
+                 "model_0_metallic_roughness.ducttex"},
         RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture, "emissive_texture",
-                 "emissive:0", "model_0_emissive.ducttexture"},
+                 "emissive:0", "model_0_emissive.ducttex"},
     };
 
     for (const auto& role : roles) {
@@ -235,7 +269,7 @@ TEST(AssetDatabase, TextureRolesUseStableSemanticSubassetKeys) {
         const auto assetId = std::move(assetResult).Unwrap();
         auto artifactResult =
             database.RecordArtifact(assetId, SourceHash(role.outputName), "gltf-default-v1", "pc",
-                                    "ducttexture.v1", tempDir->Subpath(role.outputName));
+                                    "ducttex.v1", tempDir->Subpath(role.outputName));
         ASSERT_TRUE(artifactResult.IsOk());
     }
 
@@ -266,7 +300,7 @@ TEST(AssetDatabase, TextureRolesUseStableSemanticSubassetKeys) {
         for (const auto& entry : parsed.GetEntries()) {
             if (entry.kind == role.kind && entry.subassetKey == role.expectedSubassetKey) {
                 found = true;
-                EXPECT_TRUE(entry.format == "ducttexture.v1");
+                EXPECT_TRUE(entry.format == "ducttex.v1");
                 break;
             }
         }

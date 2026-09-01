@@ -24,14 +24,15 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 由源内容 SHA-256、importer profile、subasset key、platform/format 等结构化输入确定性派生。
 运行时仍只消费已注册的 `AssetId` 到 VFS path/type 的映射。
 
-## Current v0
+## Current Contract
 
-- `duct_asset_database` 是离线工具侧可重建索引，当前由 `duct_asset_importer --asset-db`
-  使用；身份权威不在 DB 铸造。
+- `duct_asset_database` 是项目所属的离线可重建索引。`duct_asset_importer --project`
+  先加载 `.ductproj`，再从项目根推导唯一数据库路径；身份权威不在 DB 铸造。
 - 源身份保存在 `<source>.ductmeta`：`metaVersion: 1`、source `assetId`、可持久引用
   subasset `AssetId` 表和 CRC32 checksum。源文件与 `.ductmeta` 一起移动/改名时，
   `AssetId` 不变。
-- 数据库 JSON schemaVersion 为 `3`，路径相对数据库文件目录保存，不写机器绝对路径。
+- 数据库固定保存为 `<project>/.duct/assets.json`。JSON schemaVersion 为 `3`，资产路径
+  相对项目根保存，不写机器绝对路径。
   schema 3 记录 `assetId/sourcePath/kind/slot/subassetKey/typeName/latestOutputPath` 以及
   `artifactId/sourceContentHash/importerProfile/platform/format`。旧 schema 明确报错，不双读。
 - `latestOutputPath` 是 mutable metadata，不参与任何 source 或 artifact identity key。
@@ -40,15 +41,14 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 - `duct_resource::AssetRegistry` 是运行时注册表，只保存 `AssetId -> VFS path/typeHash`；
   它不是项目数据库，不负责扫描源文件、分配 GUID、迁移或 cook 决策。
 
-## Planned Contract
-
-完整项目数据库将成为 editor/import/cook 工具共享的 project-owned 文件，推荐路径为：
+## Storage
 
 ```text
-<project>/.duct/assets.ductassets
+<project>/.duct/assets.json
 ```
 
-数据库必须记录：
+Editor、import 和 cook 工具必须共享这一个项目所属位置，不得接受任意外部数据库文件路径。
+数据库后续扩展需要覆盖：
 
 | 字段 | 语义 |
 |---|---|

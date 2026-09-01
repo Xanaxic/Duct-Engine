@@ -14,7 +14,7 @@
 
 ## 0. Problem
 
-Batch 10BC closed the asset supply gap: `.gltf/.glb` → importer → `.ductmesh` + `.ducttexture` + `.ductmaterial`. But connecting those files to the runtime still requires handwritten glue:
+Batch 10BC closed the asset supply gap: `.gltf/.glb` → importer → `.ductmesh` + `.ducttex` + `.ductmat`. But connecting those files to the runtime still requires handwritten glue:
 
 ```cpp
 // Current state — every test manually does this:
@@ -22,8 +22,8 @@ auto meshId = MakeImportedAssetId("model.ductmesh", "mesh", 0);
 auto texId  = MakeImportedAssetId("model.ductmesh", "albedo_texture", 0);
 auto matId  = MakeImportedAssetId("model.ductmesh", "material", 0);
 registry.RegisterAsset(meshId, "/assets/model.ductmesh", meshHash);
-registry.RegisterAsset(texId,  "/assets/model_0.ducttexture", texHash);
-registry.RegisterAsset(matId,  "/assets/model_0.ductmaterial", matHash);
+registry.RegisterAsset(texId,  "/assets/model_0.ducttex", texHash);
+registry.RegisterAsset(matId,  "/assets/model_0.ductmat", matHash);
 ```
 
 This glue code:
@@ -32,7 +32,7 @@ This glue code:
 - Scales poorly when material slots increase or new sidecar types are added
 - Has no connection to the actual files on disk — the test "knows" what should exist
 
-The `.ductmaterial` file already encodes the material→texture dependency via `MaterialResource::GetAlbedoMap().assetId`. What's missing is a **table of contents** that tells any consumer "these are the assets this import produced, their types, their paths, and how they relate."
+The `.ductmat` file already encodes the material→texture dependency via `MaterialResource::GetAlbedoMap().assetId`. What's missing is a **table of contents** that tells any consumer "these are the assets this import produced, their types, their paths, and how they relate."
 
 **Direction check:** this batch is intentionally an **asset registration** batch, not a renderer, scene-file, or editor batch. That is the right long-term order: a durable imported-asset manifest gives future scene loading, editor asset databases, dependency views, and cook/bundle steps one shared contract. Jumping straight to automatic scene assembly would couple the scene layer to importer output shape too early and would hide the missing AssetRegistry persistence boundary instead of making it explicit.
 
@@ -51,7 +51,7 @@ The `.ductmaterial` file already encodes the material→texture dependency via `
 | **Local vcpkg restore** | `debug-vcpkg` and `debug-vcpkg-nmake` presets set `VCPKG_MANIFEST_INSTALL=OFF`. Adding `nlohmann-json` to `vcpkg.json` requires explicit `vcpkg install` before configure. |
 | **Include boundary checker** | `tools/check_include_boundaries.py`. Already enforces stb_image.h is importer-only; `engine/resource/**` has strict rules against platform/rendering/ECS/Scene/SDL/Vulkan/EnTT. |
 | **CTest labels** | Tests labeled `unit` or `integration;tools`. Non-GPU integration tests run in CI via `ctest -L integration -LE "gpu|window|vulkan"`. |
-| **Importer output pattern** | Sidecar paths: `model_0.ducttexture`, `model_0.ductmaterial` via `MakeSidecarOutputPath(meshOutputPath, slot, kind)`. |
+| **Importer output pattern** | Sidecar paths: `model_0.ducttex`, `model_0.ductmat` via `MakeSidecarOutputPath(meshOutputPath, slot, kind)`. |
 
 ### 1.1 Mandatory Pre-Read for Implementation
 
@@ -85,7 +85,7 @@ Files under `tools/asset_manifest_io/` are new Batch 11 files. Create/read them 
 
 **Why not TOML**: Adding a TOML parser (tomlplusplus or similar) is a heavier dependency for v0. JSON covers readability needs without introducing a less-common library.
 
-**Why not a custom binary format**: The `.ductmesh`/`.ducttexture`/`.ductmaterial` binary formats are justified because they're runtime-loadable and size-sensitive. The manifest is a small tool/debug/import-cache contract consumed by tests, importer-adjacent tools, editor preview, and future cook ingestion — binary format brings no benefit at v0.
+**Why not a custom binary format**: The `.ductmesh`/`.ducttex`/`.ductmat` binary formats are justified because they're runtime-loadable and size-sensitive. The manifest is a small tool/debug/import-cache contract consumed by tests, importer-adjacent tools, editor preview, and future cook ingestion — binary format brings no benefit at v0.
 
 ### 2.2 Data Model and JSON IO Placement — Split Runtime Model from Tool Serialization
 
@@ -131,7 +131,7 @@ The first 16 hex digits encode `AssetId::hi`; the last 16 encode `AssetId::lo`.
 
 ### 2.5 Path Model — Manifest-Relative Path + VFS Root at Registration
 
-**Decision**: Manifest `path` values are **manifest-relative asset paths** such as `"model.ductmesh"` or `"subdir/model_0.ducttexture"`, not final VFS keys. Registration composes them with a caller-provided VFS root:
+**Decision**: Manifest `path` values are **manifest-relative asset paths** such as `"model.ductmesh"` or `"subdir/model_0.ducttex"`, not final VFS keys. Registration composes them with a caller-provided VFS root:
 
 ```cpp
 RegisterManifestAssets(manifest, registry, "/assets");
@@ -159,14 +159,14 @@ The manifest parser enforces relative path hygiene: no absolute paths, no `..` t
 
 ### 2.7 Dependencies — Manifest and Material Sidecar Must Agree
 
-**Decision**: Include a `dependencies[]` section as the user requested, and require importer output verification to prove it matches the produced `.ductmaterial` references. `RegisterManifestAssets()` still does not load binary resource files, but the importer/integration tests must reject or fail any manifest/material divergence.
+**Decision**: Include a `dependencies[]` section as the user requested, and require importer output verification to prove it matches the produced `.ductmat` references. `RegisterManifestAssets()` still does not load binary resource files, but the importer/integration tests must reject or fail any manifest/material divergence.
 
 **Rationale**:
-- `.ductmaterial` already stores the albedo texture reference as `MaterialResource::GetAlbedoMap().assetId`. The manifest dependency duplicates this information, which creates a theoretical consistency risk.
+- `.ductmat` already stores the albedo texture reference as `MaterialResource::GetAlbedoMap().assetId`. The manifest dependency duplicates this information, which creates a theoretical consistency risk.
 - However, the manifest's purpose is to answer "what depends on what" without loading binary files. This enables tooling (dependency graph visualization, load-order optimization, asset database queries) to work without deserializing every resource.
 - The right contract is not "trust that two files probably match"; it is "derive both from the same importer-side material slot data and test the serialized outputs against each other."
-- For v0, `BuildImportManifest()` builds dependencies from the same slot result that writes `.ductmaterial`. The importer integration test then parses the manifest, loads the produced `.ductmaterial`, and asserts `material.GetAlbedoMap().assetId` equals the manifest dependency `toAssetId` for the matching material entry.
-- `RegisterManifestAssets()` validates only manifest-internal structure: dependency endpoints exist, `usage` is exactly `"albedo"`, and the shape is material → albedo_texture. It intentionally does not read `.ductmaterial`; cross-file consistency is an importer-output correctness requirement, not a runtime registry side effect.
+- For v0, `BuildImportManifest()` builds dependencies from the same slot result that writes `.ductmat`. The importer integration test then parses the manifest, loads the produced `.ductmat`, and asserts `material.GetAlbedoMap().assetId` equals the manifest dependency `toAssetId` for the matching material entry.
+- `RegisterManifestAssets()` validates only manifest-internal structure: dependency endpoints exist, `usage` is exactly `"albedo"`, and the shape is material → albedo_texture. It intentionally does not read `.ductmat`; cross-file consistency is an importer-output correctness requirement, not a runtime registry side effect.
 
 ### 2.8 Loader Semantics — Register Only, No Auto-Load
 
@@ -187,7 +187,7 @@ The manifest parser enforces relative path hygiene: no absolute paths, no `..` t
 | Layer | Owner | Persistent identity | Owns |
 |-------|-------|---------------------|------|
 | Source content | Project workspace | Project path + future ProjectAssetId | User-authored `.gltf`, `.png`, `.fbx`, scene/source files |
-| Import result manifest | Importer/tool IO | Imported-output AssetIds | Produced `.ductmesh`/`.ducttexture`/`.ductmaterial`, direct dependencies, relative output paths |
+| Import result manifest | Importer/tool IO | Imported-output AssetIds | Produced `.ductmesh`/`.ducttex`/`.ductmat`, direct dependencies, relative output paths |
 | Project Asset Database | Future editor/project tooling | Stable ProjectAssetId | Source path mapping, import settings hash, output manifest links, tags/folders, rename/move stability, dependency index |
 | Cook graph | Future `duct-cook` | ProjectAssetId dependency closure | Platform transforms, project ID remap, bundle membership, incremental cook state |
 | Runtime package | Future `duct-pack` / runtime VFS | Runtime/cooked IDs derived from ProjectAssetId | `.ductbundle` resource table and dependency table |
@@ -197,7 +197,7 @@ The manifest parser enforces relative path hygiene: no absolute paths, no `..` t
 - Do not make `MakeImportedAssetId(outputPath, kind, slot)` the project identity contract. Treat it as an imported-output identity domain for this import result.
 - Do not require future editor/cook code to depend on `duct_asset_importer_core`. Shared JSON IO lives in `duct_asset_manifest_io`; importer core only produces the in-memory `AssetManifest`.
 - Future Project Asset Database ingestion should read `.ductmanifest`, allocate or look up stable ProjectAssetIds, then record a mapping from imported-output AssetId → ProjectAssetId for that source asset's outputs.
-- Future cook may rewrite resource references from imported-output AssetIds to ProjectAssetIds/cooked IDs before writing bundles. Batch 11 must not assume `.ductmaterial` v0 bytes are the final packaged identity representation.
+- Future cook may rewrite resource references from imported-output AssetIds to ProjectAssetIds/cooked IDs before writing bundles. Batch 11 must not assume `.ductmat` v0 bytes are the final packaged identity representation.
 - `RegisterManifestAssets()` remains useful for tests, editor preview, and loose-file development loading. Shipping runtime should continue toward the architecture-doc direction: cooked `.ductbundle` consumption rather than JSON manifest parsing in runtime.
 
 **Future batch boundary**: Project-managed asset work should be a separate Project Asset Database batch, not an expansion of Batch 11. That batch should define project files, stable ID allocation, source-path rename handling, import settings hashing, manifest ingestion, reimport invalidation, dependency graph queries, and cook graph input.
@@ -241,14 +241,14 @@ The manifest parser enforces relative path hygiene: no absolute paths, no `..` t
     {
       "assetId": "11111111111111112222222222222222",
       "typeName": "duct.resource.TextureResource",
-      "path": "model_0.ducttexture",
+      "path": "model_0.ducttex",
       "kind": "albedo_texture",
       "slot": 0
     },
     {
       "assetId": "33333333333333334444444444444444",
       "typeName": "duct.resource.MaterialResource",
-      "path": "model_0.ductmaterial",
+      "path": "model_0.ductmat",
       "kind": "material",
       "slot": 0
     }
@@ -511,7 +511,7 @@ Implementation sketch:
 6. Call `duct::resource::ValidateAssetManifest(manifest)` before returning; propagate the error if validation fails.
 
 Implementation notes:
-- Paths stored in the manifest are relative to `manifestOutputPath.parent_path()` (e.g., `"model.ductmesh"`, `"model_0.ducttexture"`, or future `"textures/model_0.ducttexture"`). Use purely lexical path operations (`assetOutputPath.lexically_proximate(manifestDirectory).lexically_normal().generic_string()`) and then run the same manifest path validation. Do not call filesystem-touching helpers like `std::filesystem::relative()` because outputs may not exist yet and import should not depend on the filesystem state beyond preflight. If the computed path is empty, absolute, contains backslashes, or escapes through `..`, return `Err(InvalidPath, ...)`.
+- Paths stored in the manifest are relative to `manifestOutputPath.parent_path()` (e.g., `"model.ductmesh"`, `"model_0.ducttex"`, or future `"textures/model_0.ducttex"`). Use purely lexical path operations (`assetOutputPath.lexically_proximate(manifestDirectory).lexically_normal().generic_string()`) and then run the same manifest path validation. Do not call filesystem-touching helpers like `std::filesystem::relative()` because outputs may not exist yet and import should not depend on the filesystem state beyond preflight. If the computed path is empty, absolute, contains backslashes, or escapes through `..`, return `Err(InvalidPath, ...)`.
 - v0 importer outputs mesh, texture, material, and manifest as siblings, so current emitted paths are filenames. That is an implementation outcome, not the format contract.
 - Historical Batch 11 AssetIds came from `MakeImportedAssetId`; current code allocates/reuses UUIDs through `duct_asset_database`.
 - `BuildImportManifest` does NOT include Assimp API types, Vulkan, or rendering headers. It only needs `AssetManifest` and `ProducedAssetInfo` types.
@@ -590,7 +590,7 @@ The CLI report (`PrintReport`) already prints `ProducedAssetInfo` entries. The m
 | `tests/unit/tools/CMakeLists.txt` | Register `duct_test_asset_manifest_json` and `duct_test_import_manifest_build` as `unit`; link JSON tests to `duct_asset_manifest_io` and builder tests to `duct_asset_importer_core` |
 | `tests/integration/tools/CMakeLists.txt` | Register `duct_test_importer_manifest`, link to `duct_asset_manifest_io`, add dependency on `duct_asset_importer`, pass `$<TARGET_FILE:duct_asset_importer>` |
 | `tools/check_include_boundaries.py` | Add rules that `nlohmann/json.hpp` may appear only in allowed tool-side implementation files; current allowed files are `tools/asset_manifest_io/asset_manifest_json.cpp` and `tools/asset_database/asset_database.cpp`. It must not appear in public headers, `engine/**`, importer core, runtime/editor apps, rendering, scene, or tests |
-| `docs/architecture/02-systems/06-resource.md` | Document .ductmanifest v0 format and manifest loader API; fix stale `.ductmaterial` v0 notes to match `MaterialResource::GetAlbedoMap().assetId` naming |
+| `docs/architecture/02-systems/06-resource.md` | Document .ductmanifest v0 format and manifest loader API; fix stale `.ductmat` v0 notes to match `MaterialResource::GetAlbedoMap().assetId` naming |
 | `docs/architecture/05-infrastructure/29-tools-cli.md` | Document importer manifest output and `--force` semantics for manifest; fix importer description to reflect it does serialize `MaterialResource`/`TextureResource` sidecars (but still does not create AssetRegistry records, bundles, or UI state) |
 | `docs/architecture/05-infrastructure/module-registry.md` | Document `duct_asset_manifest_io` as a tool-side IO target with PRIVATE nlohmann_json; `duct_resource` and `duct_asset_importer_core` remain JSON-free |
 | `docs/architecture/05-infrastructure/28-testing.md` | Update only if this file still maintains exact CTest counts; otherwise do not churn count-only docs |
@@ -686,8 +686,8 @@ These tests construct `ProducedAssetInfo` values directly and call `BuildImportM
 
 | # | Test | Assertions |
 |---|------|------------|
-| BU1 | **Sibling outputs become filenames** | mesh, texture, material, and manifest in the same directory → manifest paths are `"model.ductmesh"`, `"model_0.ducttexture"`, `"model_0.ductmaterial"` |
-| BU2 | **Subdirectory paths stay manifest-relative** | asset output under a child directory of the manifest directory → manifest path uses forward-slash relative form such as `"textures/model_0.ducttexture"` |
+| BU1 | **Sibling outputs become filenames** | mesh, texture, material, and manifest in the same directory → manifest paths are `"model.ductmesh"`, `"model_0.ducttex"`, `"model_0.ductmat"` |
+| BU2 | **Subdirectory paths stay manifest-relative** | asset output under a child directory of the manifest directory → manifest path uses forward-slash relative form such as `"textures/model_0.ducttex"` |
 | BU3 | **Escaping paths rejected** | asset output outside the manifest directory produces a relative path containing `..` → `Err(InvalidPath)` |
 | BU4 | **Slots propagated to entries** | sidecar ProducedAssetInfo `slot` values are copied into `ManifestEntry.slot` |
 | BU5 | **Dependencies assembled by matching slots** | material and albedo texture with the same slot produce exactly one `usage = "albedo"` dependency from material AssetId to texture AssetId |
@@ -705,7 +705,7 @@ Reuses test helper patterns from `test_importer_textured_material.cpp`:
 
 | # | Test | Assertions |
 |---|------|------------|
-| I1 | **Importer produces manifest** | Run importer on minimal glb with texture → exit 0 → `.ductmanifest` file exists alongside `.ductmesh`/`.ducttexture`/`.ductmaterial` |
+| I1 | **Importer produces manifest** | Run importer on minimal glb with texture → exit 0 → `.ductmanifest` file exists alongside `.ductmesh`/`.ducttex`/`.ductmat` |
 | I2 | **Manifest parses successfully** | Read `.ductmanifest` → `duct::asset_manifest_io::ParseManifestFromJson` → IsOk, version=1 |
 | I3 | **Manifest contains all expected assets** | Parsed manifest has 3 entries (mesh, albedo_texture, material) with correct kinds, required `slot` values, and non-null AssetIds |
 | I4 | **Mesh AssetId matches project asset database** | Mesh entry has `slot == 0`, and AssetId matches the `duct_asset_database` mesh record |
@@ -713,9 +713,9 @@ Reuses test helper patterns from `test_importer_textured_material.cpp`:
 | I6 | **Material AssetId matches project asset database** | Material entry has `slot == 0`, and AssetId matches the `duct_asset_database` material record |
 | I7 | **All paths are manifest-relative** | Every `entry.path` is relative, uses `/`, has no `..`, no `\`, and no empty components. For the current sibling-output importer, entries are plain filenames, but the format allows child subdirectories. |
 | I8 | **Dependency links material to texture** | `dependencies[]` contains exactly 1 entry: fromAssetId == material AssetId, toAssetId == texture AssetId, usage == "albedo" |
-| I9 | **Manifest dependency matches material sidecar** | Read produced `.ductmaterial` bytes → `ResourceTraits<MaterialResource>::LoadFromBytes()` → assert `material.GetAlbedoMap().assetId` equals the manifest dependency `toAssetId` for the matching material entry |
+| I9 | **Manifest dependency matches material sidecar** | Read produced `.ductmat` bytes → `ResourceTraits<MaterialResource>::LoadFromBytes()` → assert `material.GetAlbedoMap().assetId` equals the manifest dependency `toAssetId` for the matching material entry |
 | I10 | **Manifest + AssetRegistry + Load chain** | Parse manifest → `RegisterManifestAssets(manifest, assets, "/assets")` → VFS mount temp dir at `/assets` → `resources.Load<MeshResource>("/assets/model.ductmesh")` + `Load<TextureResource>` + `Load<MaterialResource>` using registered paths all succeed |
-| I11 | **No-texture material → no dependency, null texture AssetId** | Import glb with material but no texture URI → manifest has mesh + material entries (2 total), material entry typeName is MaterialResource, dependencies is empty array; loaded `.ductmaterial` has `material.GetAlbedoMap().assetId.IsNull()` |
+| I11 | **No-texture material → no dependency, null texture AssetId** | Import glb with material but no texture URI → manifest has mesh + material entries (2 total), material entry typeName is MaterialResource, dependencies is empty array; loaded `.ductmat` has `material.GetAlbedoMap().assetId.IsNull()` |
 | I12 | **--force overwrites manifest** | Pre-create `.ductmanifest` with junk → importer with `--force` → all outputs replaced with valid data |
 | I13 | **Existing manifest rejected without --force** | Pre-create `.ductmanifest` with junk → importer without `--force` → exit non-zero, old manifest content preserved |
 | I14 | **Empty dependencies when no textures** | Import glb with no materials at all → manifest has 1 asset (mesh), `dependencies` is `[]` |
@@ -733,10 +733,10 @@ Reuses test helper patterns from `test_importer_textured_material.cpp`:
 
 ### Stop 2 — Importer Manifest Output (integration-test verifiable)
 - `MakeManifestOutputPath` and `BuildImportManifest` wired into importer CLI output
-- `BuildImportManifest` derives dependency entries from the same material slot data used to write `.ductmaterial`
+- `BuildImportManifest` derives dependency entries from the same material slot data used to write `.ductmat`
 - `main.cpp` writes `.ductmanifest` alongside other outputs with preflight/temp-file/finalize semantics
 - All integration tests pass (`duct_test_importer_manifest`)
-- Integration verifies manifest dependency data matches the serialized `.ductmaterial` albedo AssetId
+- Integration verifies manifest dependency data matches the serialized `.ductmat` albedo AssetId
 - **Stop condition**: real `.gltf/.glb` → importer → `.ductmanifest` on disk alongside other outputs
 
 ### Stop 3 — E2E Verification & Docs
@@ -754,7 +754,7 @@ Reuses test helper patterns from `test_importer_textured_material.cpp`:
 - If `engine/resource/CMakeLists.txt` links `nlohmann_json::nlohmann_json` → stop, JSON leaked into runtime resource code
 - If `tools/asset_importer/CMakeLists.txt` links `duct_asset_importer_core` to `nlohmann_json::nlohmann_json` → stop, JSON leaked into importer core instead of the manifest IO target
 - If `tools/asset_manifest_io/asset_manifest_json.h` includes `<nlohmann/json.hpp>` → stop, the tool JSON dependency leaked into public headers
-- If manifest dependencies cannot be cross-checked against the produced `.ductmaterial` albedo AssetId in integration tests → stop and fix the importer data flow instead of accepting duplicated inconsistent metadata
+- If manifest dependencies cannot be cross-checked against the produced `.ductmat` albedo AssetId in integration tests → stop and fix the importer data flow instead of accepting duplicated inconsistent metadata
 - Historical Batch 11 required manifest AssetIds to match `MakeImportedAssetId`; current code must instead match the canonical UUIDs allocated by `duct_asset_database`
 - If `BuildImportManifest()` computes paths with `.filename()` instead of manifest-directory-relative paths → stop, the path contract has been narrowed accidentally
 - If an asset output outside the manifest directory is accepted into `assets[].path` with `..` traversal → stop, fix manifest-relative path generation
@@ -794,7 +794,7 @@ rg -n "nlohmann/json\.hpp" engine runtime-app editor-app tests tools
 
 # Manual smoke
 .\build\debug-nmake\tools\asset_importer\duct_asset_importer.exe --input BoxTextured.gltf --output BoxTextured.ductmesh
-# Expect: BoxTextured.ductmesh + BoxTextured_0.ducttexture + BoxTextured_0.ductmaterial + BoxTextured.ductmanifest
+# Expect: BoxTextured.ductmesh + BoxTextured_0.ducttex + BoxTextured_0.ductmat + BoxTextured.ductmanifest
 # Verify manifest: type BoxTextured.ductmanifest (should be readable JSON)
 ```
 
@@ -806,7 +806,7 @@ rg -n "nlohmann/json\.hpp" engine runtime-app editor-app tests tools
 | 2026-05-06 | Review hardening R1 — reframed scope as imported asset registration, not automatic scene assembly; added direction check and clarified long-term sequencing before scene/editor work |
 | 2026-05-06 | Review hardening R2 — changed AssetId JSON encoding from uint64 numbers to fixed 32-char hex strings to avoid JSON precision debt; added v0 kind/typeName whitelist and dependency-shape validation |
 | 2026-05-06 | Review hardening R3 — changed `RegisterManifestAssets` to require caller-provided VFS root and register final VFS keys; added idempotency details, virtual-root tests, duplicate-path validation, and stricter nlohmann-json boundary rules |
-| 2026-05-06 | Review hardening R4 — split runtime manifest model from tool-side JSON IO; kept `duct_resource` JSON-free; required importer integration tests to cross-check manifest dependencies against serialized `.ductmaterial` albedo refs |
+| 2026-05-06 | Review hardening R4 — split runtime manifest model from tool-side JSON IO; kept `duct_resource` JSON-free; required importer integration tests to cross-check manifest dependencies against serialized `.ductmat` albedo refs |
 | 2026-05-06 | Review hardening R5 — corrected MaterialResource albedo-ref API names; changed `BuildImportManifest` to return `Result<AssetManifest>` and generate paths relative to the final manifest directory instead of forcing filename-only paths |
 | 2026-05-06 | Review hardening R6 — moved JSON IO out of importer core into standalone `duct_asset_manifest_io` so future cook/editor consumers do not depend on importer internals |
 | 2026-05-06 | Review hardening R7 — added project-managed asset compatibility section; clarified imported-output AssetIds are not future rename-stable ProjectAssetIds; kept Project Asset Database/cook/package responsibilities out of Batch 11 |

@@ -279,13 +279,13 @@ TEST(TextureResourceFormat, SizeMismatch) {
 TEST(TextureResourceFormat, LoadThroughResourceRegistry) {
     auto tempDir = CreateTempDir();
     auto bytes = MakeValidBytes();
-    WriteBinaryFile(tempDir / "test.ducttexture", bytes);
+    WriteBinaryFile(tempDir / "test.ducttex", bytes);
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
 
     duct::resource::ResourceRegistry registry(vfs);
-    auto loadResult = registry.Load<duct::resource::TextureResource>("/test/test.ducttexture");
+    auto loadResult = registry.Load<duct::resource::TextureResource>("/test/test.ducttex");
     ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 

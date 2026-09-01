@@ -1,7 +1,7 @@
 {
   "tool": "generate_brdf_lut.py",
   "tool_version": "brdf-lut-cpu-v1",
-  "output": "resources/engine/brdf_lut.ducttexture",
+  "output": "resources/engine/brdf_lut.ducttex",
   "output_sha256": "12987ed700fd3a327918deba3fa9bb19076792d90110fe624535ecd37d12ac44",
   "format": {
     "magic": "DTEX",

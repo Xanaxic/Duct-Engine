@@ -1273,8 +1273,8 @@ struct MaterialAttributes {
 
 材质以 JSON 格式（可读性好）序列化，包含完整节点图：
 
-> RF-06 note: 本节 JSON 是未来 editor-source 草图，不是当前 runtime `.ductmaterial` 格式。
-> 当前 runtime `.ductmaterial` 是 versioned DMAT v3，承载 `MaterialSchemaVersion::Current`、
+> RF-06 note: 本节 JSON 是未来 editor-source 草图，不是当前 runtime `.ductmat` 格式。
+> 当前 runtime `.ductmat` 是 versioned DMAT v3，承载 `MaterialSchemaVersion::Current`、
 > `MaterialModelId::StandardPBR`、参数块、texture set schema 和 graph provenance seam。
 > Generated shader provenance 必须包含 graph hash，使 RF-08 shader/package cache 不能在图编辑后复用
 > stale variant。

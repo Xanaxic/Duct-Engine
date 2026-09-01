@@ -49,7 +49,7 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     ASSERT_TRUE(std::filesystem::create_directories(content / "Meshes"));
     ASSERT_TRUE(std::filesystem::create_directories(content / "Materials"));
     WriteFile(content / "Meshes" / "wall.ductmesh", "mesh");
-    WriteFile(content / "Materials" / "wall.ductmaterial", "material");
+    WriteFile(content / "Materials" / "wall.ductmat", "material");
     WriteFile(content / "Main.ductscene", "scene");
 
     config::Project project{.name = "Test",

@@ -41,7 +41,7 @@ The missing industrial-grade step is to formalize the renderer-facing lighting a
 
 | Area | Current Reality |
 |------|-----------------|
-| Material CPU data | `MaterialResource` stores base color, metallic, roughness, normal scale, emissive, and albedo/normal/metallic-roughness/emissive texture refs. `.ductmaterial` v1 persists those fields and remains backward-compatible with v0. |
+| Material CPU data | `MaterialResource` stores base color, metallic, roughness, normal scale, emissive, and albedo/normal/metallic-roughness/emissive texture refs. `.ductmat` v1 persists those fields and remains backward-compatible with v0. |
 | Material GPU data | `GpuMaterialCache` uploads 48 bytes: `baseColorFactor`, `emissiveAndNormalScale`, and `metallicRoughnessPadding`. It writes descriptor set 1 bindings `[0]=UBO`, `[1]=albedo`, `[2]=normal`, `[3]=metallicRoughness`, `[4]=emissive`. |
 | Texture fallback | `GpuTextureCache` provides role-specific fallbacks: white albedo, flat normal, default metallic-roughness, and black emissive. |
 | Draw extraction | `SceneRenderer::OnUpdate()` reads `MeshRenderer` + `LocalToWorld`, resolves resources, uploads GPU entries, and produces `DrawCommand`s. It does not currently read light components. |

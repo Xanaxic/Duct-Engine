@@ -63,7 +63,7 @@ def test_engine_resource_sidecar_versions_match_runtime_loaders():
     )
 
     expected_by_suffix = {
-        ".ducttexture": ("DTEX", texture_version),
+        ".ducttex": ("DTEX", texture_version),
         ".ductenv": ("DENV", environment_version),
     }
 

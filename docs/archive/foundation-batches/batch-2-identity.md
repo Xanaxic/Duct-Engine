@@ -18,7 +18,7 @@
 - 新建走 `:278 entry.assetId = duct::core::GenerateGuidV4();` —— **随机**。
 - `AssetDatabaseEntry`(`asset_database.h:19-26`)：`assetId / sourcePath / kind / slot / typeName / latestOutputPath`。schema 常量 `asset_database.h:17 kAssetDatabaseSchemaVersion = 1`，校验 `:343-347`，JSON 读 `:354-363`、写 `:413-422`。
 - sidecar 身份耦合输出名：`material_asset_output.cpp:175-189 MakeSidecarOutputPath`（stem+slot+ext），喂给 `FindOrCreateAsset`(`:247-251` 纹理 / `:287-291` 材质)。
-- 导入器 CLI（`main.cpp:432-465`）只有 `--input/-o/--asset-db/--force`；**无 importer profile / source hash**（grep 确认）。mesh AssetId 在 `main.cpp:500-510`。
+- 导入器 CLI 通过 `--project` 绑定项目所属资产数据库；mesh 与 sidecar 身份记录在同一项目索引中。
 - `AssetId = Guid`(`engine/core/identity/asset_id.h:7`)；`GenerateGuidV4`(`guid.cpp:34-42`)。
 
 ### 决策（共享背景）：两类 ID，生成方式不同

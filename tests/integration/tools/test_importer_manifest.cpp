@@ -8,6 +8,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "tests/shared/importer_project.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/material_asset_output.h"
@@ -151,18 +152,17 @@ auto RunImporter(std::span<const std::string> args) -> int {
 }
 
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
-    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
+    const auto projectPath = duct::tests::CreateImporterProject(input.parent_path());
     return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                output.string(), "--asset-db",
-                                                assetDatabasePath.string()});
+                                                output.string(), "--project", projectPath.string()});
 }
 
 auto RunImporterForce(const std::filesystem::path& input, const std::filesystem::path& output)
     -> int {
-    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
+    const auto projectPath = duct::tests::CreateImporterProject(input.parent_path());
     return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                output.string(), "--asset-db",
-                                                assetDatabasePath.string(), "--force"});
+                                                output.string(), "--project", projectPath.string(),
+                                                "--force"});
 }
 
 // Minimal BMP writer
@@ -362,7 +362,7 @@ auto ManifestPathForMesh(const std::filesystem::path& meshPath) -> std::filesyst
 }
 
 auto AssetDatabasePathForMesh(const std::filesystem::path& meshPath) -> std::filesystem::path {
-    return meshPath.parent_path() / "project.ductassets";
+    return duct::asset_database::AssetDatabasePathForProject(meshPath.parent_path());
 }
 
 auto LoadAssetDatabaseForMesh(const std::filesystem::path& meshPath)
@@ -695,7 +695,7 @@ static void TestI8_DependencyLinksMaterialToTexture() {
     EXPECT_TRUE(foundDep);
 }
 
-// I9: Manifest dependency matches .ductmaterial albedo AssetId
+// I9: Manifest dependency matches .ductmat albedo AssetId
 
 static void TestI9_ManifestDepMatchesMaterialSidecar() {
     auto tempDir = CreateTempDir();
@@ -717,7 +717,7 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
     ASSERT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
-    // Load .ductmaterial
+    // Load .ductmat
     auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
@@ -1152,14 +1152,14 @@ static void TestI16_FourTextureRolesAppearInManifest() {
     };
     const std::array roles{
         RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture,
-                 duct::resource::ManifestDependencyUsage::Albedo, "test_0_albedo.ducttexture"},
+                 duct::resource::ManifestDependencyUsage::Albedo, "test_0_albedo.ducttex"},
         RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
-                 duct::resource::ManifestDependencyUsage::Normal, "test_0_normal.ducttexture"},
+                 duct::resource::ManifestDependencyUsage::Normal, "test_0_normal.ducttex"},
         RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
                  duct::resource::ManifestDependencyUsage::MetallicRoughness,
-                 "test_0_metallic_roughness.ducttexture"},
+                 "test_0_metallic_roughness.ducttex"},
         RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture,
-                 duct::resource::ManifestDependencyUsage::Emissive, "test_0_emissive.ducttexture"},
+                 duct::resource::ManifestDependencyUsage::Emissive, "test_0_emissive.ducttex"},
     };
 
     duct::core::AssetId materialId{};

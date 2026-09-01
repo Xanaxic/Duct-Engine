@@ -26,8 +26,8 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
 ## Current v0
 
 - `duct_asset_importer` 支持 `.gltf` / `.glb` mesh import。
-- 导入输出 `.ductmesh`，并可生成 `.ductmaterial`、`.ducttexture` sidecar。
-- `<source>.ductmeta` 为 source asset/subasset 提供稳定 `AssetId`；`project.ductassets`
+- 导入输出 `.ductmesh`，并可生成 `.ductmat`、`.ducttex` sidecar。
+- `<source>.ductmeta` 为 source asset/subasset 提供稳定 `AssetId`；`<project>/.duct/assets.json`
   schema 3 是可重建索引，并记录最近一次 import 的 `ArtifactId`、有效源 SHA-256、
   importer profile、platform、format 和 latest output path。
 - `.ductmanifest` v3 记录本次导入产生的 assets、artifactId、typeName、relative path、
@@ -46,7 +46,7 @@ Import Graph 节点：
 |---|---|
 | SourceAsset | 项目源文件或 editor-authored asset |
 | ImportSettings | importer 版本、用户设置、platform-independent 选项 |
-| ImportedArtifact | `.ductmesh`、`.ductmaterial`、`.ducttexture` 等中间产物 |
+| ImportedArtifact | `.ductmesh`、`.ductmat`、`.ducttex` 等中间产物 |
 | ExternalDependency | 源文件引用的纹理、shader、skeleton、include、embedded data |
 
 Import Graph 边：
