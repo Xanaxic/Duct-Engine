@@ -37,6 +37,14 @@ enum class WindowPointerInputMode : std::uint8_t {
     Passthrough,
 };
 
+/// Controls whether a window reports absolute pointer positions or continuous relative motion.
+/// Relative hides the cursor, confines it to the window, and keeps reporting motion at the window
+/// and desktop edges. Pointer events carry no absolute position while it is active.
+enum class WindowRelativePointerMode : std::uint8_t {
+    Absolute,
+    Relative,
+};
+
 /// Immutable process-global pointer policy selected when Platform is created.
 enum class PointerRoutingPolicy : std::uint8_t {
     SingleWindowDefault,

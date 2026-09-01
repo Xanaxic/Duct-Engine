@@ -104,6 +104,30 @@ their typed intents through app-private dispatchers.
 - 旧 `editor_ui` property renderer、旧 gallery、临时空 workspace 和旧 native visual
   path 已删除；新的 property-field 产品面必须在 DGUI/widgets/surface owner 上重新接入。
 
+## Viewport 输入归属
+
+Viewport 图像本身是 DGUI/ImGui item，悬停时 native toolkit 必然声明 `wantCaptureMouse`。因此
+"UI 是否想要鼠标"不能单独决定事件归属，否则相机导航的右键永远进不了 `platform::Input`。归属由
+app-private 纯状态机 `EditorViewportInputRouter` 拥有：
+
+- 输入是 `ResolveEditorSceneViewportEventTarget` 的判定结果加上 native toolkit 的 mouse claim；
+  输出是 route 决策（`Engine` 即直接 `PassThrough`，`Editor` 进入 mouse consume 或 keyboard
+  shortcut/UI 仲裁）与期望的指针模式。
+- 导航手势是状态机而非 per-event 布尔：在 Viewport 图像上按下 `duct.action.viewport.navigate`
+  绑定的右键即进入捕获，直到同一按键抬起才结束。期间同一窗口的鼠标与键盘输入路由到引擎，忽略
+  UI claim 与指针是否已离开 rect；捕获期间交给引擎的 Down 键或鼠标按钮，其匹配 Up 即使晚于右键释放也
+  保持 Engine owner，避免 `platform::Input` 留下卡住的 WASD、modifier 或 mouse button。
+- `EditorWorkbench::HandleEvent` 与 `EndEditorFrame` 的 `TickViewportNavigation` 门控读同一份 router
+  状态；导航捕获期间 router 覆盖 `wantCaptureKeyboard`，已聚焦 text field 不能造成“光标已隐藏但相机
+  不动”。窗口失焦、窗口关闭与进程退出会清空完整 routing state；pane 消失或帧 abort 只结束手势，
+  保留已归引擎的控制键直到匹配 Up；teardown 清空全部状态。
+- Router 只输出期望指针模式；唯一副作用点是幂等的 `SyncPointerMode()`，在事件处理后（按下即隐藏光标，
+  不留一帧绝对位移）、帧末和 teardown/abort 三处调用 `Window::SetRelativePointerMode`。
+- 已知限制：相对指针模式的 capability 在 X11/Wayland 上 fail-closed，Linux 会降级为"路由照常接通、
+  但光标不隐藏且在屏幕边缘停住"，并显式记录一条降级日志，不静默假装成功。
+- Scene Viewport pane 的 `paneHovered` 由 DGUI 输入快照的 screen-space 指针位置对 pane rect 做纯几何
+  包含判断得出，不注册额外 hit target，避免报告 hover 的同时抢走图像的输入。
+
 ## Workspace / Window Host 现行路径
 
 正式 Editor 使用一个 `EditorWorkspaceSession` 管理 Primary 与 Floating Tool Window 共用的 Pane topology。

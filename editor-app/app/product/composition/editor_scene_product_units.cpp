@@ -82,6 +82,7 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
                                  .style = desc.style.viewport,
                                  .texture = scene.texture,
                                  .uiScale = desc.uiScale,
+                                 .input = desc.input,
                                  .interactionEnabled = desc.interactionEnabled}));
     result.viewportIntents = std::move(viewport.intents);
     if (viewport.geometry.visible && viewport.geometry.imageRect.Width() > 0.0F &&

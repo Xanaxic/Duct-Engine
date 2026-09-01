@@ -288,6 +288,10 @@ struct Platform::Impl {
                     kLogCategory,
                     "Platform destroyed off its owner thread; SDL cleanup is best-effort");
             } else {
+                auto relativeRelease = relativePointer_.Release();
+                if (relativeRelease.IsErr()) {
+                    DUCT_LOG_ERROR_OBJECT(kLogCategory, relativeRelease.GetError());
+                }
                 auto captureRelease = pointerCapture_.Release();
                 if (captureRelease.IsErr()) {
                     DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
@@ -303,6 +307,7 @@ struct Platform::Impl {
                 platformLifetime_->sdlAlive = false;
                 platformLifetime_->registry = nullptr;
                 platformLifetime_->pointerCapture = nullptr;
+                platformLifetime_->relativePointer = nullptr;
             }
             SDL_Quit();
             sdlInitialized_ = false;
@@ -313,6 +318,20 @@ struct Platform::Impl {
         }
     }
 
+    /// Drops every pointer ownership this Platform holds after the event pump failed. A faulted
+    /// poll cannot prove native pointer state, so a hidden cursor or a stuck capture must not
+    /// outlive it.
+    void ReleasePointerOwnershipOnFault() noexcept {
+        auto relativeRelease = relativePointer_.Release();
+        if (relativeRelease.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, relativeRelease.GetError());
+        }
+        auto captureRelease = pointerCapture_.Release();
+        if (captureRelease.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
+        }
+    }
+
     // Declaration order is intentional: the process-global ownership guard must release last,
     // after outstanding Window generations and scoped SDL hints have been retired/restored.
     std::unique_ptr<SdlPlatformOwnership> sdlOwnership_;
@@ -320,6 +339,7 @@ struct Platform::Impl {
     std::unique_ptr<detail::SdlPointerRoutingOwnership> pointerRoutingOwnership_;
     PointerRoutingPolicy pointerRouting_ = PointerRoutingPolicy::SingleWindowDefault;
     detail::SdlPointerCaptureController pointerCapture_;
+    detail::SdlRelativePointerController relativePointer_;
     bool eventPumpActive_ = false;
     bool shouldQuit_ = false;
     bool sdlInitialized_ = false;
@@ -424,6 +444,9 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
             : MultiWindowCapabilities{};
     impl->pointerCapture_.Configure(desc.pointerRouting == PointerRoutingPolicy::CrossWindowDrag &&
                                     pointerCapabilities.crossWindowPointerCapture);
+    // Relative pointer mode is a per-window gesture facility and does not depend on the
+    // process-global cross-window routing policy.
+    impl->relativePointer_.Configure(pointerCapabilities.relativePointerMode);
 
 #if defined(DUCT_PLATFORM_LINUX)
     const char* activeVideoDriver = SDL_GetCurrentVideoDriver();
@@ -447,6 +470,7 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     impl->platformLifetime_ = std::make_shared<detail::SdlPlatformLifetimeState>(
         detail::SdlPlatformLifetimeState{.registry = &impl->windowRegistry_,
                                          .pointerCapture = &impl->pointerCapture_,
+                                         .relativePointer = &impl->relativePointer_,
                                          .ownerThread = std::this_thread::get_id(),
                                          .sdlAlive = true});
     return Result<Platform>::Ok(Platform(std::move(impl)));
@@ -966,6 +990,7 @@ auto Platform::PollEvents() -> Result<void> {
             .nativeId = record.sdlId,
             .window = record.window,
             .desktopLogicalOrigin = pointerDesktopOrigin,
+            .relativePointerActive = impl_->relativePointer_.IsActiveFor(record.id),
         });
     };
 
@@ -1012,9 +1037,17 @@ auto Platform::PollEvents() -> Result<void> {
             captureTransition =
                 impl_->pointerCapture_.ObserveButtonUp(windowContext.id, sdlEvent.button.button);
             break;
-        case SDL_EVENT_WINDOW_FOCUS_LOST:
+        case SDL_EVENT_WINDOW_FOCUS_LOST: {
             captureTransition = impl_->pointerCapture_.ObserveFocusLost(windowContext.id);
+            // Relative mode only holds while the window has focus; releasing here keeps the
+            // hidden cursor from surviving an alt-tab away from the editor.
+            auto relativeTransition = impl_->relativePointer_.ObserveFocusLost(windowContext.id);
+            if (relativeTransition.IsErr()) {
+                rememberError(relativeTransition.GetError(),
+                              "Relative pointer focus-loss release failed");
+            }
             break;
+        }
         default:
             break;
         }
@@ -1114,6 +1147,11 @@ auto Platform::PollEvents() -> Result<void> {
 
         for (const Event& event : converted) {
             if (event.type == EventType::Quit) {
+                auto relativeRelease = impl_->relativePointer_.Release();
+                if (relativeRelease.IsErr()) {
+                    rememberError(relativeRelease.GetError(),
+                                  "Process quit relative pointer release failed");
+                }
                 auto captureRelease = impl_->pointerCapture_.Release();
                 if (captureRelease.IsErr()) {
                     rememberError(captureRelease.GetError(),
@@ -1136,6 +1174,12 @@ auto Platform::PollEvents() -> Result<void> {
             impl_->pointerCapture_.ReconcileNativeState(SDL_GetGlobalMouseState(nullptr, nullptr));
         if (captureReconcile.IsErr()) {
             rememberError(captureReconcile.GetError(), "Pointer capture reconciliation failed");
+        }
+    }
+    if (impl_->relativePointer_.Target().has_value()) {
+        auto relativeReconcile = impl_->relativePointer_.ReconcileNativeState();
+        if (relativeReconcile.IsErr()) {
+            rememberError(relativeReconcile.GetError(), "Relative pointer reconciliation failed");
         }
     }
 
@@ -1162,19 +1206,13 @@ auto Platform::PollEvents() -> Result<void> {
     impl_->frameEvents_ = impl_->eventQueue_.Drain();
 
     if (hadError) {
-        auto captureRelease = impl_->pointerCapture_.Release();
-        if (captureRelease.IsErr()) {
-            DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
-        }
+        impl_->ReleasePointerOwnershipOnFault();
         return Result<void>::Err(ErrorCode::PlatformFailure, std::move(firstError),
                                  duct::ErrorSubsystem::Platform);
     }
     auto completedPoll = impl_->windowRegistry_.CompleteSuccessfulPoll();
     if (completedPoll.IsErr()) {
-        auto captureRelease = impl_->pointerCapture_.Release();
-        if (captureRelease.IsErr()) {
-            DUCT_LOG_ERROR_OBJECT(kLogCategory, captureRelease.GetError());
-        }
+        impl_->ReleasePointerOwnershipOnFault();
         return completedPoll;
     }
     return Result<void>::Ok();

@@ -1,4 +1,5 @@
 #include "engine/platform/sdl3/pointer_routing_sdl3_internal.h"
+#include "engine/platform/sdl3/window_sdl3_internal.h"
 
 #include <SDL3/SDL.h>
 
@@ -10,9 +11,11 @@
 
 namespace {
 
-using duct::platform::PointerRoutingPolicy;
 using duct::platform::PointerCaptureUpdateOutcome;
+using duct::platform::PointerRoutingPolicy;
 using duct::platform::WindowId;
+using duct::platform::detail::PointerOwnersReleased;
+using duct::platform::detail::SdlPlatformLifetimeState;
 using duct::platform::detail::SdlPointerCaptureController;
 using duct::platform::detail::SdlPointerCaptureOperations;
 using duct::platform::detail::SdlPointerRoutingOwnership;
@@ -62,8 +65,7 @@ auto SDLCALL FakeCaptureMouse(bool enabled) -> bool {
 
 auto SDLCALL FakeGetWindowFlags(SDL_Window* window) -> SDL_WindowFlags {
     if (gFakeCaptureState != nullptr && gFakeCaptureState->active &&
-        gFakeCaptureState->exposeCaptureFlag &&
-        gFakeCaptureState->target == window) {
+        gFakeCaptureState->exposeCaptureFlag && gFakeCaptureState->target == window) {
         return SDL_WINDOW_MOUSE_CAPTURE;
     }
     return 0;
@@ -305,6 +307,24 @@ TEST(SdlPointerCaptureController, NativeFailuresNeverInventSuccessfulState) {
     EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::PlatformFailure);
     EXPECT_TRUE(controller.Target().has_value());
     EXPECT_TRUE(state.active);
+}
+
+TEST(SdlPointerCaptureController, NativeWindowStaysAliveWhileCaptureRetainsItsOwner) {
+    FakeCaptureState state{};
+    SdlPointerCaptureController controller(FakeOperations());
+    controller.Configure(true);
+
+    const WindowId targetId{.index = 19U, .generation = 20U};
+    auto* target = reinterpret_cast<SDL_Window*>(static_cast<std::uintptr_t>(10U));
+    state.target = target;
+    ASSERT_TRUE(controller.Begin(targetId, target, target, SDL_BUTTON_LMASK).IsOk());
+
+    state.failDisable = true;
+    ASSERT_TRUE(controller.Release().IsErr());
+
+    SdlPlatformLifetimeState lifetime{};
+    lifetime.pointerCapture = &controller;
+    EXPECT_FALSE(PointerOwnersReleased(lifetime, targetId));
 }
 
 } // namespace

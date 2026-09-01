@@ -3,6 +3,8 @@
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/composition/editor_product_layout.h"
+#include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
+#include "editor-app/app/product/dispatch/editor_viewport_input_router.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
@@ -101,6 +103,8 @@ struct EditorWorkbench::Impl {
     std::optional<EditorProductSurface> productSurface{};
 
     EditorInputCaptureState inputCapture{};
+    EditorViewportInputRouter viewportInputRouter{};
+    bool relativePointerDegraded = false;
     float frameDeltaSeconds = 1.0F / 60.0F;
     EditorSettingsSession* settings = nullptr;
     EditorChromeController chromeController{};
@@ -129,6 +133,62 @@ struct EditorWorkbench::Impl {
             settings->SetWindowSettings(std::move(captured));
         }
         return Result<void>::Ok();
+    }
+
+    /// Collects the facts the router is allowed to see for one event. A missing viewport pane is
+    /// not an error: it simply means nothing in this frame can target the viewport.
+    [[nodiscard]] auto ResolveViewportInputFacts(const platform::Event& event)
+        -> Result<EditorViewportInputFacts> {
+        EditorViewportInputFacts facts{
+            .target = EditorSceneViewportEventTarget::None,
+            .uiWantsMouse = inputCapture.wantCaptureMouse,
+        };
+        const auto& pane = domainSession.Viewport().CurrentPane();
+        if (!pane.has_value()) {
+            return Result<EditorViewportInputFacts>::Ok(facts);
+        }
+        DUCT_TRY_ASSIGN(facts.target,
+                        ResolveEditorSceneViewportEventTarget(
+                            {.window = pane->window, .geometry = pane->geometry}, event));
+        return Result<EditorViewportInputFacts>::Ok(facts);
+    }
+
+    /// Aligns the platform pointer mode with what the router wants. This is the only place the
+    /// editor changes pointer mode, and it is idempotent so it can be called from the event path,
+    /// the end of the frame, and teardown alike.
+    void SyncPointerMode(platform::Window* window) noexcept {
+        if (window == nullptr) {
+            return;
+        }
+        const bool wantRelative =
+            viewportInputRouter.DesiredPointerMode() == EditorViewportPointerMode::Relative;
+        if (!wantRelative) {
+            relativePointerDegraded = false;
+        } else if (relativePointerDegraded) {
+            // The backend already refused this gesture; navigation still works, just with a
+            // visible cursor that stops at the screen edge.
+            return;
+        }
+
+        auto active = window->IsRelativePointerModeActive();
+        if (active.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, active.GetError());
+            return;
+        }
+        if (active.Unwrap() == wantRelative) {
+            return;
+        }
+
+        auto applied = window->SetRelativePointerMode(
+            wantRelative ? platform::WindowRelativePointerMode::Relative
+                         : platform::WindowRelativePointerMode::Absolute);
+        if (applied.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory,
+                          "viewport navigation could not %s relative pointer mode: %s",
+                          wantRelative ? "enter" : "leave",
+                          std::string(applied.GetError().Message()).c_str());
+            relativePointerDegraded = wantRelative;
+        }
     }
 
     [[nodiscard]] auto TickViewportTools(float deltaSeconds) -> Result<void> {
@@ -727,14 +787,23 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
         DUCT_TRY(impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
             engine, *impl_->pendingDirtyDecisionAction));
     }
+    if (!impl_->domainSession.Viewport().CurrentPane().has_value()) {
+        // The pane can no longer own navigation, but matching releases still need to reach Input.
+        impl_->viewportInputRouter.EndCapture();
+    }
     if (impl_->frameInput != nullptr) {
         const auto& pane = impl_->domainSession.Viewport().CurrentPane();
+        // The navigation gate reads the same ownership state as the event router, so the two can
+        // never disagree about whether the viewport owns this frame's input.
         const bool viewportHovered =
-            pane.has_value() && (pane->geometry.imageHovered || pane->geometry.paneHovered);
+            impl_->viewportInputRouter.IsCaptured() ||
+            (pane.has_value() && (pane->geometry.imageHovered || pane->geometry.paneHovered));
         DUCT_TRY(impl_->domainSession.TickViewportNavigation(
             *impl_->frameInput, impl_->frameDeltaSeconds, viewportHovered,
-            impl_->inputCapture.wantCaptureKeyboard));
+            impl_->viewportInputRouter.ShouldSuppressViewportActions(
+                impl_->inputCapture.wantCaptureKeyboard)));
     }
+    impl_->SyncPointerMode(engine.window);
     DUCT_TRY(impl_->domainSession.EndFrame());
     impl_->frameSnapshot.reset();
     impl_->frameServices.reset();
@@ -747,7 +816,7 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
     return Result<void>::Ok();
 }
 
-auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
+auto EditorWorkbench::AbortEditorFrame(app::EngineContext& engine) -> Result<void> {
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -759,6 +828,9 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& /*engine*/) -> Result
     if (impl_->productSurface.has_value()) {
         impl_->productSurface->AbortFrame();
     }
+    // An aborted frame cannot prove the gesture is still valid; never leave the cursor hidden.
+    impl_->viewportInputRouter.EndCapture();
+    impl_->SyncPointerMode(engine.window);
     DUCT_TRY(impl_->domainSession.AbortFrame());
     impl_->frameSnapshot.reset();
     impl_->frameServices.reset();
@@ -781,12 +853,16 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     }
     ScopedSceneWorldBorrow sceneWorldBorrow{impl_->domainSession.EditContext(), engine.sceneWorld};
 
+    impl_->viewportInputRouter.ObserveLifecycleEvent(event);
+
     switch (event.type) {
     case ET::Quit:
     case ET::WindowClose:
+    case ET::WindowFocus:
+        impl_->SyncPointerMode(engine.window);
+        return Result<ER>::Ok(ER::PassThrough);
     case ET::WindowResize:
     case ET::WindowFramebufferResize:
-    case ET::WindowFocus:
     case ET::WindowDisplayScaleChanged:
         return Result<ER>::Ok(ER::PassThrough);
     default:
@@ -797,25 +873,43 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
         return impl_->HandlePendingInteractionEvent(engine, event);
     }
 
+    EditorViewportInputDecision viewportRoute{};
     switch (event.type) {
     case ET::MouseMove:
     case ET::MouseButtonDown:
     case ET::MouseButtonUp:
-    case ET::MouseWheel: {
-        if (impl_->inputCapture.wantCaptureMouse) {
-            return Result<ER>::Ok(ER::Consumed);
-        }
-        const auto& viewportPane = impl_->domainSession.Viewport().CurrentPane();
-        if (viewportPane.has_value() &&
-            (viewportPane->geometry.imageHovered || viewportPane->geometry.paneHovered)) {
-            return Result<ER>::Ok(ER::PassThrough);
-        }
-        return Result<ER>::Ok(ER::PassThrough);
+    case ET::MouseWheel:
+    case ET::KeyDown:
+    case ET::KeyUp:
+    case ET::TextInput: {
+        DUCT_TRY_ASSIGN(const auto viewportFacts, impl_->ResolveViewportInputFacts(event));
+        DUCT_TRY_ASSIGN(viewportRoute, impl_->viewportInputRouter.Observe(event, viewportFacts));
+        // Apply the pointer mode on the owner thread while handling the event, so the cursor
+        // hides on the very press that started the gesture rather than one frame later.
+        impl_->SyncPointerMode(engine.window);
+        break;
     }
+    default:
+        break;
+    }
+
+    switch (event.type) {
+    case ET::MouseMove:
+    case ET::MouseButtonDown:
+    case ET::MouseButtonUp:
+    case ET::MouseWheel:
+        return Result<ER>::Ok(viewportRoute.route == EditorViewportInputRoute::Engine
+                                  ? ER::PassThrough
+                                  : ER::Consumed);
 
     case ET::KeyDown:
     case ET::KeyUp:
     case ET::TextInput:
+        if (viewportRoute.route == EditorViewportInputRoute::Engine) {
+            // The navigation gesture and any matching release keep their engine ownership;
+            // editor shortcuts must not fire from fly controls or steal their release edge.
+            return Result<ER>::Ok(ER::PassThrough);
+        }
         switch (const auto shortcut = ResolveEditorShortcut(
                     event, impl_->inputCapture.wantCaptureKeyboard, impl_->CanSaveSceneNow(),
                     impl_->domainSession.EditContext().commandStack.CanUndo(),
@@ -887,6 +981,8 @@ void EditorWorkbench::Shutdown(app::EngineContext& engine,
     if (!impl_) {
         return;
     }
+    impl_->viewportInputRouter.Reset();
+    impl_->SyncPointerMode(engine.window);
     switch (policy) {
     case EditorWorkbenchShutdownPolicy::PersistUserState:
         if (auto captured = impl_->CaptureEditorSettings(engine.window); captured.IsErr()) {

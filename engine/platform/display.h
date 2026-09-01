@@ -58,6 +58,7 @@ struct MultiWindowCapabilities {
     bool globalMousePosition = false;
     bool hoveredWindowIdentity = false;
     bool crossWindowPointerCapture = false;
+    bool relativePointerMode = false;
     bool pointerInputPassthrough = false;
     bool perWindowDpi = false;
     bool utilityWindows = false;

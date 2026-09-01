@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace duct::platform::detail {
 
@@ -71,6 +72,55 @@ class SdlPointerCaptureController final {
     std::optional<WindowId> targetId_;
     SDL_Window* targetWindow_ = nullptr;
     SDL_MouseButtonFlags buttonsDown_ = 0;
+};
+
+/// Small injectable SDL boundary used to prove relative-pointer transitions without requiring a
+/// real windowing session in unit tests.
+struct SdlRelativePointerOperations {
+    decltype(&SDL_SetWindowRelativeMouseMode) setRelativeMouseMode =
+        &SDL_SetWindowRelativeMouseMode;
+    decltype(&SDL_GetWindowRelativeMouseMode) getRelativeMouseMode =
+        &SDL_GetWindowRelativeMouseMode;
+    decltype(&SDL_GetGlobalMouseState) getGlobalMouseState = &SDL_GetGlobalMouseState;
+    decltype(&SDL_GetWindowPosition) getWindowPosition = &SDL_GetWindowPosition;
+    decltype(&SDL_WarpMouseInWindow) warpMouseInWindow = &SDL_WarpMouseInWindow;
+    decltype(&SDL_GetError) getError = &SDL_GetError;
+};
+
+/// Owns the single process-global relative-pointer interval and the typed WindowId that holds it.
+///
+/// SDL does not restore the pointer position when relative mode ends, so the controller snapshots
+/// the window-local position at Begin() and warps back to it before disabling. Release() is
+/// idempotent and safe to call from teardown paths that cannot report failure to a caller.
+class SdlRelativePointerController final {
+  public:
+    explicit SdlRelativePointerController(SdlRelativePointerOperations operations = {}) noexcept;
+
+    void Configure(bool supported) noexcept;
+    [[nodiscard]] auto IsSupported() const noexcept -> bool { return supported_; }
+
+    [[nodiscard]] auto Begin(WindowId targetId, SDL_Window* targetWindow) -> Result<void>;
+    [[nodiscard]] auto Release() -> Result<void>;
+    [[nodiscard]] auto ReleaseIfOwned(WindowId targetId) -> Result<void>;
+    [[nodiscard]] auto ObserveFocusLost(WindowId targetId) -> Result<void>;
+    [[nodiscard]] auto ReconcileNativeState() -> Result<void>;
+
+    [[nodiscard]] auto Target() const noexcept -> std::optional<WindowId> { return targetId_; }
+    [[nodiscard]] auto IsActiveFor(WindowId targetId) const noexcept -> bool {
+        return targetId_.has_value() && *targetId_ == targetId;
+    }
+
+  private:
+    [[nodiscard]] auto NativeFailure(const char* operation) const -> Error;
+    [[nodiscard]] auto OperationsComplete() const noexcept -> bool;
+    void CaptureRestorePosition(SDL_Window* targetWindow) noexcept;
+    void WarpToRestorePosition() noexcept;
+
+    SdlRelativePointerOperations operations_;
+    bool supported_ = false;
+    std::optional<WindowId> targetId_;
+    SDL_Window* targetWindow_ = nullptr;
+    std::optional<std::pair<float, float>> restoreWindowLocalPosition_;
 };
 
 #if defined(_WIN32)

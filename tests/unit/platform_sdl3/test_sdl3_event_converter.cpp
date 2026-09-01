@@ -78,6 +78,35 @@ TEST(Sdl3EventConverter, MouseButtonPreservesClickCoordinates) {
     EXPECT_FLOAT_EQ(position.desktop.y, 171.25F);
 }
 
+TEST(Sdl3EventConverter, RelativePointerModeReportsMotionDeltasWithoutAnyPosition) {
+    SDL_Event sdl{};
+    sdl.type = SDL_EVENT_MOUSE_MOTION;
+    sdl.motion.windowID = 7;
+    // SDL keeps filling absolute coordinates in relative mode, but they describe the confinement
+    // rather than the user's pointer, so the converter must not repeat them.
+    sdl.motion.x = 640.0F;
+    sdl.motion.y = 360.0F;
+    sdl.motion.xrel = 18.0F;
+    sdl.motion.yrel = -7.5F;
+
+    std::vector<Event> out;
+    ASSERT_TRUE(ConvertEvent(sdl,
+                             SdlEventWindowContext{
+                                 .id = kConvertedWindowId,
+                                 .nativeId = 7U,
+                                 .desktopLogicalOrigin = WindowLogicalPosition{.x = 100, .y = 40},
+                                 .relativePointerActive = true,
+                             },
+                             out)
+                    .IsOk());
+    ASSERT_EQ(out.size(), 1U);
+    const auto& position = out[0].data.mouseMove.position;
+    EXPECT_FALSE(position.hasLocal);
+    EXPECT_FALSE(position.hasDesktop);
+    EXPECT_FLOAT_EQ(out[0].data.mouseMove.dx, 18.0F);
+    EXPECT_FLOAT_EQ(out[0].data.mouseMove.dy, -7.5F);
+}
+
 TEST(Sdl3EventConverter, MouseButtonReleaseMarksClickCoordinatesValid) {
     SDL_Event sdl{};
     sdl.type = SDL_EVENT_MOUSE_BUTTON_UP;

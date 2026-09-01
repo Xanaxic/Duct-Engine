@@ -25,6 +25,9 @@ struct SdlEventWindowContext {
     // Present only when the active backend can provide trustworthy virtual-desktop coordinates.
     // Platform updates this origin in SDL event order before pointer conversion.
     std::optional<WindowLogicalPosition> desktopLogicalOrigin = std::nullopt;
+    // True while this window holds relative pointer mode. SDL's absolute x/y are meaningless then,
+    // so pointer events are converted with motion deltas only and no position at all.
+    bool relativePointerActive = false;
 };
 
 /// Returns the backend-private SDL identity for events converted by ConvertEvent. Process-level

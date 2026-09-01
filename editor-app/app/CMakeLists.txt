@@ -88,6 +88,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/projection/editor_output_log_projector.cpp
     product/dispatch/editor_scene_intent_dispatcher.h
     product/dispatch/editor_scene_intent_dispatcher.cpp
+    product/dispatch/editor_viewport_input_router.h
+    product/dispatch/editor_viewport_input_router.cpp
     product/dispatch/editor_hierarchy_intent_dispatcher.h
     product/dispatch/editor_hierarchy_intent_dispatcher.cpp
     product/dispatch/editor_inspector_intent_route.h

@@ -140,8 +140,7 @@ auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWin
         }
         if ((operations_.getWindowFlags(targetWindow_) & SDL_WINDOW_MOUSE_CAPTURE) != 0) {
             buttonsDown_ |= buttonsDown;
-            return Result<PointerCaptureUpdateOutcome>::Ok(
-                PointerCaptureUpdateOutcome::Applied);
+            return Result<PointerCaptureUpdateOutcome>::Ok(PointerCaptureUpdateOutcome::Applied);
         }
         // SDL may release native capture independently (for example, after an OS focus change).
         // Clear the stale logical owner before trying to reacquire for the current drag interval.
@@ -150,8 +149,7 @@ auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWin
         buttonsDown_ = 0;
     }
     if (!operations_.captureMouse(true)) {
-        return Result<PointerCaptureUpdateOutcome>::Err(
-            NativeFailure("SDL_CaptureMouse(true)"));
+        return Result<PointerCaptureUpdateOutcome>::Err(NativeFailure("SDL_CaptureMouse(true)"));
     }
     if ((operations_.getWindowFlags(targetWindow) & SDL_WINDOW_MOUSE_CAPTURE) == 0) {
         const bool rolledBack = operations_.captureMouse(false);
@@ -287,6 +285,174 @@ auto SdlPointerCaptureController::ButtonMask(Uint8 button) -> Result<SDL_MouseBu
 }
 
 auto SdlPointerCaptureController::NativeFailure(const char* operation) const -> Error {
+    const char* message = operations_.getError != nullptr ? operations_.getError() : nullptr;
+    return Error(ErrorCode::PlatformFailure,
+                 std::string(operation) + " failed: " +
+                     (message != nullptr && message[0] != '\0' ? message : "unknown SDL error"),
+                 ErrorSubsystem::Platform);
+}
+
+SdlRelativePointerController::SdlRelativePointerController(
+    SdlRelativePointerOperations operations) noexcept
+    : operations_(operations) {}
+
+void SdlRelativePointerController::Configure(bool supported) noexcept {
+    supported_ = supported;
+}
+
+auto SdlRelativePointerController::OperationsComplete() const noexcept -> bool {
+    return operations_.setRelativeMouseMode != nullptr &&
+           operations_.getRelativeMouseMode != nullptr && operations_.getError != nullptr;
+}
+
+void SdlRelativePointerController::CaptureRestorePosition(SDL_Window* targetWindow) noexcept {
+    restoreWindowLocalPosition_.reset();
+    if (operations_.getGlobalMouseState == nullptr || operations_.getWindowPosition == nullptr) {
+        return;
+    }
+    float globalX = 0.0F;
+    float globalY = 0.0F;
+    (void)operations_.getGlobalMouseState(&globalX, &globalY);
+    int windowX = 0;
+    int windowY = 0;
+    if (!operations_.getWindowPosition(targetWindow, &windowX, &windowY)) {
+        return;
+    }
+    restoreWindowLocalPosition_ = std::pair<float, float>{globalX - static_cast<float>(windowX),
+                                                          globalY - static_cast<float>(windowY)};
+}
+
+void SdlRelativePointerController::WarpToRestorePosition() noexcept {
+    if (!restoreWindowLocalPosition_.has_value() || targetWindow_ == nullptr ||
+        operations_.warpMouseInWindow == nullptr) {
+        return;
+    }
+    // SDL does not restore the pre-relative position on its own; place the cursor back where the
+    // gesture started so the user does not lose it after a look.
+    operations_.warpMouseInWindow(targetWindow_, restoreWindowLocalPosition_->first,
+                                  restoreWindowLocalPosition_->second);
+}
+
+auto SdlRelativePointerController::Begin(WindowId targetId, SDL_Window* targetWindow)
+    -> Result<void> {
+    if (!supported_) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Relative pointer mode is unsupported by the active SDL video driver",
+            ErrorSubsystem::Platform);
+    }
+    if (!targetId.IsValid() || targetWindow == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Relative pointer mode requires a live target window",
+                                 ErrorSubsystem::Platform);
+    }
+    if (!OperationsComplete()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Relative pointer backend operations are incomplete",
+                                 ErrorSubsystem::Platform);
+    }
+    if (targetId_.has_value()) {
+        if (*targetId_ != targetId || targetWindow_ != targetWindow) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Relative pointer mode is already owned by another window",
+                                     ErrorSubsystem::Platform);
+        }
+        if (operations_.getRelativeMouseMode(targetWindow_)) {
+            return Result<void>::Ok();
+        }
+        // SDL can drop relative mode on its own (for example after an OS focus change). Clear the
+        // stale logical owner before reacquiring for the current gesture.
+        targetId_.reset();
+        targetWindow_ = nullptr;
+        restoreWindowLocalPosition_.reset();
+    }
+
+    CaptureRestorePosition(targetWindow);
+    if (!operations_.setRelativeMouseMode(targetWindow, true)) {
+        restoreWindowLocalPosition_.reset();
+        return Result<void>::Err(NativeFailure("SDL_SetWindowRelativeMouseMode(true)"));
+    }
+    if (!operations_.getRelativeMouseMode(targetWindow)) {
+        const bool rolledBack = operations_.setRelativeMouseMode(targetWindow, false);
+        Error error(ErrorCode::PlatformFailure,
+                    "SDL_SetWindowRelativeMouseMode reported success without activating relative "
+                    "mode on the target window",
+                    ErrorSubsystem::Platform);
+        if (!rolledBack) {
+            error = std::move(error).WithRelated(
+                NativeFailure("SDL_SetWindowRelativeMouseMode(false rollback)"));
+        }
+        restoreWindowLocalPosition_.reset();
+        return Result<void>::Err(std::move(error));
+    }
+    targetId_ = targetId;
+    targetWindow_ = targetWindow;
+    return Result<void>::Ok();
+}
+
+auto SdlRelativePointerController::Release() -> Result<void> {
+    if (!targetId_.has_value()) {
+        return Result<void>::Ok();
+    }
+    if (!OperationsComplete() || targetWindow_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Relative pointer backend state is incomplete",
+                                 ErrorSubsystem::Platform);
+    }
+
+    WarpToRestorePosition();
+    const bool released = operations_.setRelativeMouseMode(targetWindow_, false);
+    std::optional<Error> releaseError;
+    if (!released) {
+        releaseError.emplace(NativeFailure("SDL_SetWindowRelativeMouseMode(false)"));
+    }
+    const bool stillActive = operations_.getRelativeMouseMode(targetWindow_);
+    if (!stillActive) {
+        targetId_.reset();
+        targetWindow_ = nullptr;
+        restoreWindowLocalPosition_.reset();
+    }
+    if (releaseError.has_value()) {
+        return Result<void>::Err(std::move(*releaseError));
+    }
+    if (stillActive) {
+        return Result<void>::Err(
+            ErrorCode::PlatformFailure,
+            "SDL_SetWindowRelativeMouseMode reported success but relative mode remained active",
+            ErrorSubsystem::Platform);
+    }
+    return Result<void>::Ok();
+}
+
+auto SdlRelativePointerController::ReleaseIfOwned(WindowId targetId) -> Result<void> {
+    if (!targetId_.has_value() || *targetId_ != targetId) {
+        return Result<void>::Ok();
+    }
+    return Release();
+}
+
+auto SdlRelativePointerController::ObserveFocusLost(WindowId targetId) -> Result<void> {
+    return ReleaseIfOwned(targetId);
+}
+
+auto SdlRelativePointerController::ReconcileNativeState() -> Result<void> {
+    if (!targetId_.has_value()) {
+        return Result<void>::Ok();
+    }
+    if (!OperationsComplete() || targetWindow_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Relative pointer backend state is incomplete",
+                                 ErrorSubsystem::Platform);
+    }
+    if (!operations_.getRelativeMouseMode(targetWindow_)) {
+        targetId_.reset();
+        targetWindow_ = nullptr;
+        restoreWindowLocalPosition_.reset();
+    }
+    return Result<void>::Ok();
+}
+
+auto SdlRelativePointerController::NativeFailure(const char* operation) const -> Error {
     const char* message = operations_.getError != nullptr ? operations_.getError() : nullptr;
     return Error(ErrorCode::PlatformFailure,
                  std::string(operation) + " failed: " +

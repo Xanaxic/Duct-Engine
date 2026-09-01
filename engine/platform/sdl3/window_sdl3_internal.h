@@ -50,6 +50,11 @@ struct SdlWindowRetirementOperations {
                                             SdlWindowRetirementOperations operations = {})
     -> Result<WindowRetirementBeginReport>;
 
+/// Returns whether no native pointer owner still retains the window identity. A native window
+/// must not be destroyed while either controller can still call SDL with its borrowed pointer.
+[[nodiscard]] auto PointerOwnersReleased(const SdlPlatformLifetimeState& lifetime,
+                                         WindowId id) noexcept -> bool;
+
 } // namespace duct::platform::detail
 
 namespace duct::platform::sdl3 {

@@ -88,8 +88,11 @@ void ViewportNavigationTool::Tick(const ViewportNavFrameDesc& desc,
     }
 
     // ---- Mouse look (yaw / pitch) ------------------------------------------
+    // Right-handed Y-up: positive yaw turns toward -X (left). Mouse right must
+    // look right, so subtract dx. Screen-space dy is down-positive; subtract so
+    // mouse down looks down (negative pitch rotates -Z toward -Y).
     if (duct::math::IsFinite(desc.mouseDeltaX) && duct::math::IsFinite(desc.mouseDeltaY)) {
-        camera.yawRadians += desc.mouseDeltaX * tuning.mouseSensitivity;
+        camera.yawRadians -= desc.mouseDeltaX * tuning.mouseSensitivity;
         camera.pitchRadians -= desc.mouseDeltaY * tuning.mouseSensitivity;
     }
 
