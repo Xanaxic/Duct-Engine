@@ -407,4 +407,8 @@ auto SetTrivialReflectedPropertyCommand::Label() const -> std::string_view {
     return "Set Trivial Reflected Property";
 }
 
+auto SetTrivialReflectedPropertyCommand::WritesDistinctValue() const noexcept -> bool {
+    return oldValue_ != newValue_;
+}
+
 } // namespace duct::editor_documents

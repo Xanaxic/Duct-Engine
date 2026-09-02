@@ -3,14 +3,22 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/epsilon.h"
+#include "engine/core/reflection/type_registry.h"
 #include "engine/scene/components/transform.h"
+#include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_document.h"
+#include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <string_view>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace duct::editor {
 
@@ -48,6 +56,90 @@ namespace {
     return observation.started && observation.usingGizmo && observation.available &&
            !observation.entityId.IsNull() && TransformIsFinite(observation.source) &&
            TransformIsFinite(observation.candidate);
+}
+
+[[nodiscard]] auto ResolveInspectorProperty(const EditorInspectorPropertyAddress& address,
+                                            const editor_framework::EditorReflectionContext& reflection)
+    -> Result<core::PropertyInfo> {
+    auto component = reflection.Types().GetComponentType(address.componentTypeHash);
+    if (component.IsErr()) {
+        return Result<core::PropertyInfo>::Err(std::move(component).TakeError());
+    }
+    const auto& properties = component.Unwrap().get().properties;
+    const auto found = std::find_if(properties.begin(), properties.end(),
+                                    [&address](const core::PropertyInfo& property) {
+                                        return property.name == address.propertyName;
+                                    });
+    if (found == properties.end() || found->type != address.propertyType ||
+        found->size != address.propertySize) {
+        return Result<core::PropertyInfo>::Err(
+            ErrorCode::InvalidData,
+            "Inspector property address no longer matches the reflection contract",
+            ErrorSubsystem::Editor);
+    }
+    if (!found->CanWrite()) {
+        return Result<core::PropertyInfo>::Err(
+            ErrorCode::InvalidData, "Inspector property is read-only", ErrorSubsystem::Editor);
+    }
+    return Result<core::PropertyInfo>::Ok(*found);
+}
+
+[[nodiscard]] auto ValidateInspectorValue(const core::PropertyInfo& property,
+                                          const EditorInspectorPropertyValue& value,
+                                          const editor_framework::EditorReflectionContext& reflection)
+    -> Result<const void*> {
+    switch (property.type) {
+    case core::PropertyType::Bool:
+        if (const auto* typed = std::get_if<bool>(&value)) {
+            return Result<const void*>::Ok(typed);
+        }
+        break;
+    case core::PropertyType::Int32:
+        if (const auto* typed = std::get_if<std::int32_t>(&value)) {
+            return Result<const void*>::Ok(typed);
+        }
+        break;
+    case core::PropertyType::Float32:
+        if (const auto* typed = std::get_if<float>(&value);
+            typed != nullptr && std::isfinite(*typed)) {
+            return Result<const void*>::Ok(typed);
+        }
+        break;
+    case core::PropertyType::Float3:
+        if (const auto* typed = std::get_if<math::float3>(&value);
+            typed != nullptr && math::IsFinite(*typed)) {
+            return Result<const void*>::Ok(typed);
+        }
+        break;
+    case core::PropertyType::Enum:
+        if (const auto* typed = std::get_if<std::uint64_t>(&value)) {
+            auto enumType = reflection.Types().GetEnumType(property.enumHash);
+            if (enumType.IsErr()) {
+                return Result<const void*>::Err(std::move(enumType).TakeError());
+            }
+            const std::uint64_t canonical = core::CanonicalizeEnumRawValue(*typed, property.size);
+            if (canonical != *typed || enumType.Unwrap().get().GetName(canonical).IsErr()) {
+                return Result<const void*>::Err(ErrorCode::InvalidData,
+                                                "Inspector enum value is not registered",
+                                                ErrorSubsystem::Editor);
+            }
+            return Result<const void*>::Ok(typed);
+        }
+        break;
+    default:
+        return Result<const void*>::Err(
+            ErrorCode::InvalidData,
+            "Inspector property type has no undoable product writeback path",
+            ErrorSubsystem::Editor);
+    }
+    return Result<const void*>::Err(ErrorCode::InvalidData,
+                                    "Inspector property value type does not match reflection",
+                                    ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto AsPropertyEdit(const EditorInspectorIntent& intent)
+    -> const EditorEditInspectorPropertyIntent* {
+    return std::get_if<EditorEditInspectorPropertyIntent>(&intent);
 }
 
 } // namespace
@@ -101,14 +193,21 @@ auto EditorSceneEditCoordinator::EndFrame() -> Result<void> {
     if (identity != nullptr && identity->selectionGeneration != selection_->Generation()) {
         return CancelActive(EditorInteractionCancelReason::SelectionChanging);
     }
-    if (!interaction_->OwnerObservedThisFrame()) {
+    if (interaction_->Kind() == EditorInteractionKind::GizmoTransform) {
+        if (!interaction_->OwnerObservedThisFrame()) {
+            return CancelActive(EditorInteractionCancelReason::OwnerNotObserved);
+        }
+        if (ownerFactsObserved_ && lastOwnerFacts_.navigationCaptured) {
+            return CancelActive(EditorInteractionCancelReason::PointerCaptureLost);
+        }
+        if (ownerFactsObserved_ && !lastOwnerFacts_.imageFocused) {
+            return CancelActive(EditorInteractionCancelReason::ViewportFocusLost);
+        }
+        return Result<void>::Ok();
+    }
+    if (interaction_->Kind() == EditorInteractionKind::InspectorProperty &&
+        !interaction_->OwnerObservedThisFrame()) {
         return CancelActive(EditorInteractionCancelReason::OwnerNotObserved);
-    }
-    if (ownerFactsObserved_ && lastOwnerFacts_.navigationCaptured) {
-        return CancelActive(EditorInteractionCancelReason::PointerCaptureLost);
-    }
-    if (ownerFactsObserved_ && !lastOwnerFacts_.imageFocused) {
-        return CancelActive(EditorInteractionCancelReason::ViewportFocusLost);
     }
     return Result<void>::Ok();
 }
@@ -180,6 +279,14 @@ auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& obse
 
     if (!observation.usingGizmo) {
         interaction_->NotePointerReleased();
+    }
+
+    if (interaction_->Kind() == EditorInteractionKind::InspectorProperty) {
+        if (ownerFacts.navigationCaptured || !ownerFacts.imageFocused ||
+            interaction_->AwaitingPointerRelease() || !ObservationCanBegin(observation)) {
+            return Result<void>::Ok();
+        }
+        DUCT_TRY(CancelActive(EditorInteractionCancelReason::ToolChanging));
     }
 
     if (!interaction_->IsActive()) {
@@ -280,6 +387,243 @@ auto EditorSceneEditCoordinator::ObserveGizmo(const EditorGizmoObservation& obse
         return interaction_->FinishWithoutCommand();
     }
     return interaction_->CommitGizmo(observation.candidate);
+}
+
+auto EditorSceneEditCoordinator::ActiveInspectorKey() const noexcept -> const EditorUiKey* {
+    return interaction_->InspectorKey();
+}
+
+auto EditorSceneEditCoordinator::DispatchInspector(
+    std::span<const EditorInspectorIntent> intents,
+    const EditorInspectorOwnerObservation& observation,
+    const EditorInspectorProjection& projection,
+    const editor_framework::EditorReflectionContext& reflection) -> Result<void> {
+    if (interaction_->Kind() == EditorInteractionKind::GizmoTransform) {
+        return Result<void>::Ok();
+    }
+
+    const auto makeCommand = [&](const EditorInspectorPropertyAddress& address,
+                                 const EditorInspectorPropertyValue& value)
+        -> Result<std::unique_ptr<editor_documents::SetTrivialReflectedPropertyCommand>> {
+        if (editContext_->sceneWorld == nullptr) {
+            return Result<std::unique_ptr<editor_documents::SetTrivialReflectedPropertyCommand>>::
+                Err(ErrorCode::InvalidState,
+                    "EditorSceneEditCoordinator Inspector write requires a SceneWorld",
+                    ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(core::PropertyInfo property, ResolveInspectorProperty(address, reflection));
+        DUCT_TRY_ASSIGN(const void* newValue, ValidateInspectorValue(property, value, reflection));
+        return editor_documents::SetTrivialReflectedPropertyCommand::Create(
+            *editContext_->sceneWorld, reflection.Editors(), address.entity,
+            address.componentTypeHash, std::move(property), newValue);
+    };
+
+    const auto beginContinuous = [&](EditorUiKey key,
+                                     const EditorInspectorPropertyAddress& address) -> Result<void> {
+        if (activeDocument_ == nullptr) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "EditorSceneEditCoordinator Inspector begin requires an active document",
+                ErrorSubsystem::Editor);
+        }
+        if (interaction_->Kind() == EditorInteractionKind::InspectorProperty) {
+            DUCT_TRY(CancelActive(EditorInteractionCancelReason::ToolChanging));
+        }
+        EditorInteractionIdentity identity{
+            .documentGeneration = documentGeneration_,
+            .selectionGeneration = selection_->Generation(),
+            .entityId = address.entity,
+        };
+        DUCT_TRY(interaction_->BeginInspector(identity, key, address, *activeDocument_));
+        return Result<void>::Ok();
+    };
+
+    std::vector<bool> consumed(intents.size(), false);
+    auto dispatched = Result<void>::Ok();
+    for (std::size_t index = 0; index < intents.size(); ++index) {
+        if (consumed[index]) {
+            continue;
+        }
+        const auto* edit = AsPropertyEdit(intents[index]);
+        if (edit == nullptr) {
+            continue;
+        }
+        consumed[index] = true;
+
+        const auto applyFailure = [&](Result<void> error) -> Result<void> {
+            if (interaction_->Kind() == EditorInteractionKind::InspectorProperty) {
+                auto cancelled = CancelActive(EditorInteractionCancelReason::PreviewFailed);
+                if (cancelled.IsErr()) {
+                    return Result<void>::Err(std::move(error).TakeError().WithRelated(
+                        std::move(cancelled).TakeError()));
+                }
+            }
+            return error;
+        };
+
+        switch (edit->phase) {
+        case EditorPropertyEditPhase::Begin: {
+            std::size_t updateIndex = intents.size();
+            std::size_t commitIndex = intents.size();
+            for (std::size_t look = index + 1; look < intents.size(); ++look) {
+                const auto* next = AsPropertyEdit(intents[look]);
+                if (next == nullptr || next->key != edit->key) {
+                    continue;
+                }
+                if (next->phase == EditorPropertyEditPhase::Begin ||
+                    next->phase == EditorPropertyEditPhase::Cancel) {
+                    break;
+                }
+                if (next->phase == EditorPropertyEditPhase::Update &&
+                    updateIndex == intents.size()) {
+                    updateIndex = look;
+                }
+                if (next->phase == EditorPropertyEditPhase::Commit) {
+                    commitIndex = look;
+                    break;
+                }
+            }
+            auto resolved = projection.ResolveProperty(edit->key);
+            if (resolved.IsErr()) {
+                dispatched =
+                    applyFailure(Result<void>::Err(std::move(resolved).TakeError()));
+                break;
+            }
+            const EditorInspectorPropertyAddress address = std::move(resolved).Unwrap();
+            if (commitIndex < intents.size() && updateIndex < intents.size()) {
+                const auto* update = AsPropertyEdit(intents[updateIndex]);
+                auto command = makeCommand(address, update->value);
+                if (command.IsErr()) {
+                    dispatched = applyFailure(Result<void>::Err(std::move(command).TakeError()));
+                    break;
+                }
+                if (activeDocument_ == nullptr) {
+                    dispatched = applyFailure(Result<void>::Err(
+                        ErrorCode::InvalidState,
+                        "EditorSceneEditCoordinator Inspector write requires an active document",
+                        ErrorSubsystem::Editor));
+                    break;
+                }
+                auto owned = std::move(command).Unwrap();
+                consumed[updateIndex] = true;
+                consumed[commitIndex] = true;
+                if (!owned->WritesDistinctValue()) {
+                    break;
+                }
+                auto executed = activeDocument_->CommandStack().Execute(
+                    std::move(owned), activeDocument_->CommandContext());
+                if (executed.IsErr()) {
+                    dispatched = applyFailure(std::move(executed));
+                    break;
+                }
+                break;
+            }
+            auto begun = beginContinuous(edit->key, address);
+            if (begun.IsErr()) {
+                dispatched = applyFailure(std::move(begun));
+                break;
+            }
+            break;
+        }
+        case EditorPropertyEditPhase::Update: {
+            if (interaction_->Kind() != EditorInteractionKind::InspectorProperty ||
+                interaction_->InspectorKey() == nullptr ||
+                *interaction_->InspectorKey() != edit->key) {
+                dispatched = applyFailure(Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Inspector property update does not match the active edit",
+                    ErrorSubsystem::Editor));
+                break;
+            }
+            const auto* frozen = interaction_->InspectorAddress();
+            if (frozen == nullptr) {
+                dispatched =
+                    applyFailure(Result<void>::Err(ErrorCode::InvalidState,
+                                                   "Inspector property update has no frozen address",
+                                                   ErrorSubsystem::Editor));
+                break;
+            }
+            auto projected = projection.ResolveProperty(edit->key);
+            if (projected.IsErr()) {
+                dispatched =
+                    applyFailure(Result<void>::Err(std::move(projected).TakeError()));
+                break;
+            }
+            if (projected.Unwrap() != *frozen) {
+                dispatched = applyFailure(
+                    CancelActive(EditorInteractionCancelReason::TargetInvalidated));
+                break;
+            }
+            auto command = makeCommand(*frozen, edit->value);
+            if (command.IsErr()) {
+                dispatched = applyFailure(Result<void>::Err(std::move(command).TakeError()));
+                break;
+            }
+            auto owned = std::move(command).Unwrap();
+            if (!owned->WritesDistinctValue()) {
+                break;
+            }
+            auto updated = interaction_->UpdateInspector(std::move(owned));
+            if (updated.IsErr()) {
+                dispatched = applyFailure(std::move(updated));
+                break;
+            }
+            break;
+        }
+        case EditorPropertyEditPhase::Commit: {
+            if (interaction_->Kind() != EditorInteractionKind::InspectorProperty ||
+                interaction_->InspectorKey() == nullptr ||
+                *interaction_->InspectorKey() != edit->key) {
+                dispatched = applyFailure(Result<void>::Err(
+                    ErrorCode::InvalidState, "Inspector commit does not match the active edit",
+                    ErrorSubsystem::Editor));
+                break;
+            }
+            Result<void> committed = Result<void>::Ok();
+            if (interaction_->Identity() != nullptr) {
+                committed = interaction_->FinishWithoutCommand();
+            }
+            if (committed.IsErr()) {
+                dispatched = applyFailure(std::move(committed));
+                break;
+            }
+            break;
+        }
+        case EditorPropertyEditPhase::Cancel: {
+            if (interaction_->Kind() != EditorInteractionKind::InspectorProperty) {
+                break;
+            }
+            if (interaction_->InspectorKey() != nullptr &&
+                *interaction_->InspectorKey() != edit->key) {
+                dispatched = applyFailure(Result<void>::Err(
+                    ErrorCode::InvalidState, "Inspector cancel does not match the active edit",
+                    ErrorSubsystem::Editor));
+                break;
+            }
+            auto cancelled = CancelActive(EditorInteractionCancelReason::PointerLeftControl);
+            if (cancelled.IsErr()) {
+                dispatched = std::move(cancelled);
+                break;
+            }
+            break;
+        }
+        }
+        if (dispatched.IsErr()) {
+            return dispatched;
+        }
+    }
+
+    if (interaction_->Kind() != EditorInteractionKind::InspectorProperty) {
+        return Result<void>::Ok();
+    }
+    const auto* key = interaction_->InspectorKey();
+    if (observation.paneDrawn && key != nullptr && observation.observedKey == *key) {
+        interaction_->ObserveOwner();
+        if (!observation.pointerInsideControl) {
+            return CancelActive(EditorInteractionCancelReason::PointerLeftControl);
+        }
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor

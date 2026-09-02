@@ -2,14 +2,18 @@
 
 #include "editor-app/app/product/interaction/editor_scene_interaction_session.h"
 #include "editor-app/app/product/interaction/editor_selection_controller.h"
+#include "editor-app/app/product/projection/editor_inspector_projector.h"
 
 #include "engine/core/error/result.h"
+#include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
 #include <cstdint>
+#include <span>
 
 namespace duct::editor_framework {
 struct EditContext;
 class IEditorDocument;
+class EditorReflectionContext;
 } // namespace duct::editor_framework
 
 namespace duct::editor {
@@ -47,6 +51,12 @@ class EditorSceneEditCoordinator final {
     [[nodiscard]] auto NotifyModalOpening() -> Result<void>;
     [[nodiscard]] auto ObserveGizmo(const EditorGizmoObservation& observation,
                                     EditorGizmoOwnerFacts ownerFacts = {}) -> Result<void>;
+    [[nodiscard]] auto ActiveInspectorKey() const noexcept -> const EditorUiKey*;
+    [[nodiscard]] auto DispatchInspector(
+        std::span<const EditorInspectorIntent> intents,
+        const EditorInspectorOwnerObservation& observation,
+        const EditorInspectorProjection& projection,
+        const editor_framework::EditorReflectionContext& reflection) -> Result<void>;
     [[nodiscard]] auto CancelActive(EditorInteractionCancelReason reason) -> Result<void>;
 
   private:

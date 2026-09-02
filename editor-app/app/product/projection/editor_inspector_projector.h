@@ -41,7 +41,6 @@ struct EditorInspectorSectionAddress {
 struct EditorInspectorUiState {
     float scrollOffset = 0.0F;
     std::unordered_set<std::uint64_t> collapsedComponents{};
-    std::optional<EditorUiKey> activeProperty{};
 };
 
 struct EditorInspectorProjectorInput {
@@ -49,6 +48,7 @@ struct EditorInspectorProjectorInput {
     const editor_framework::EditorReflectionContext* reflection = nullptr;
     EditorProductFrameView frame{};
     const EditorInspectorUiState* uiState = nullptr;
+    std::optional<EditorUiKey> editingProperty{};
 };
 
 class EditorInspectorProjection final {

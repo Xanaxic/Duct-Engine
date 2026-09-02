@@ -220,8 +220,15 @@ using EditorInspectorIntent =
     std::variant<EditorSetInspectorSectionExpandedIntent, EditorEditInspectorPropertyIntent,
                  EditorSetInspectorScrollIntent>;
 
+struct EditorInspectorOwnerObservation {
+    bool paneDrawn = false;
+    EditorUiKey observedKey{};
+    bool pointerInsideControl = false;
+};
+
 struct EditorInspectorResult {
     std::vector<EditorInspectorIntent> intents;
+    EditorInspectorOwnerObservation owner{};
 };
 
 [[nodiscard]] auto ValidateEditorInspectorModel(const EditorInspectorModel& model) -> Result<void>;

@@ -51,6 +51,7 @@ auto EditorScenePaneIntentCollector::Empty() const noexcept -> bool {
 void EditorScenePaneIntentCollector::Clear() noexcept {
     hierarchy.clear();
     inspector.clear();
+    inspectorOwner = {};
     assetBrowser.clear();
     console.clear();
     outputLog.clear();
@@ -171,6 +172,7 @@ auto EditorScenePaneFrameContext::DrawInspector(const EditorPaneDrawContext& con
     desc.interactionEnabled = context.interactionEnabled;
     DUCT_TRY_ASSIGN(auto result, DrawEditorInspector(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.inspector, std::move(result.intents));
+    frame.get().intents.inspectorOwner = result.owner;
     return Result<void>::Ok();
 }
 

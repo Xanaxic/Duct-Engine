@@ -24,6 +24,7 @@
 #include <string>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace duct::editor {
@@ -43,11 +44,13 @@ struct DrawContext {
     const EditorInspectorDesc& desc;
     EditorInspectorResult result;
     ui_runtime::UiLayoutScale scale;
+    bool continuousCancelEmitted = false;
+    bool continuousCommitEmitted = false;
 };
 
 struct PropertyInteraction {
     bool active = false;
-    bool committed = false;
+    bool pressed = false;
 };
 
 constexpr float kPanelRounding = 4.0F;
@@ -109,8 +112,8 @@ constexpr float kScrollbarGutterWidth = 11.0F;
     if (hit.IsErr()) {
         return Result<PropertyInteraction>::Err(std::move(hit).TakeError());
     }
-    return Result<PropertyInteraction>::Ok(
-        {.active = hit.Unwrap().interaction.active, .committed = hit.Unwrap().interaction.pressed});
+    return Result<PropertyInteraction>::Ok({.active = hit.Unwrap().interaction.active,
+                                            .pressed = hit.Unwrap().interaction.pressed});
 }
 
 void AppendDiscretePropertyEdit(DrawContext& context, EditorUiKey key,
@@ -123,21 +126,57 @@ void AppendDiscretePropertyEdit(DrawContext& context, EditorUiKey key,
         EditorEditInspectorPropertyIntent{.key = key, .phase = EditorPropertyEditPhase::Commit});
 }
 
-void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const Rect& rect,
-                                  const PropertyInteraction& interaction,
-                                  EditorInspectorPropertyValue value, bool changed) {
-    if (context.desc.input.primaryPointerPressed &&
-        Contains(rect, context.desc.input.pointerPosition)) {
+void NoteContinuousOwner(DrawContext& context, EditorUiKey key, const Rect& ownerRect,
+                         bool editing) {
+    const bool inside = Contains(ownerRect, context.desc.input.pointerPosition);
+    if (!editing && !(context.desc.input.primaryPointerPressed && inside)) {
+        return;
+    }
+    context.result.owner.observedKey = key;
+    context.result.owner.pointerInsideControl = inside;
+}
+
+[[nodiscard]] auto HasPropertyPhase(const DrawContext& context, EditorUiKey key,
+                                    EditorPropertyEditPhase phase) -> bool {
+    for (const EditorInspectorIntent& intent : context.result.intents) {
+        const auto* edit = std::get_if<EditorEditInspectorPropertyIntent>(&intent);
+        if (edit != nullptr && edit->key == key && edit->phase == phase) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const Rect& hitRect,
+                                  const Rect& ownerRect, const PropertyInteraction& interaction,
+                                  EditorInspectorPropertyValue value, bool changed, bool editing) {
+    NoteContinuousOwner(context, key, ownerRect, editing);
+    const bool insideHit = Contains(hitRect, context.desc.input.pointerPosition);
+    const bool insideOwner = Contains(ownerRect, context.desc.input.pointerPosition);
+    if (editing && !insideOwner &&
+        (context.desc.input.primaryPointerDown || context.desc.input.primaryPointerReleased) &&
+        !context.continuousCancelEmitted) {
+        context.result.intents.emplace_back(
+            EditorEditInspectorPropertyIntent{.key = key, .phase = EditorPropertyEditPhase::Cancel});
+        context.continuousCancelEmitted = true;
+        return;
+    }
+    if (context.desc.input.primaryPointerPressed && insideHit) {
         context.result.intents.emplace_back(
             EditorEditInspectorPropertyIntent{.key = key, .phase = EditorPropertyEditPhase::Begin});
     }
-    if (interaction.active && context.desc.input.primaryPointerDown && changed) {
+    const bool gestureOwned =
+        editing || HasPropertyPhase(context, key, EditorPropertyEditPhase::Begin);
+    if (gestureOwned && interaction.active && context.desc.input.primaryPointerDown && insideHit &&
+        changed) {
         context.result.intents.emplace_back(EditorEditInspectorPropertyIntent{
             .key = key, .phase = EditorPropertyEditPhase::Update, .value = std::move(value)});
     }
-    if (interaction.committed) {
+    if (gestureOwned && context.desc.input.primaryPointerReleased && insideOwner &&
+        !context.continuousCancelEmitted && !context.continuousCommitEmitted) {
         context.result.intents.emplace_back(EditorEditInspectorPropertyIntent{
             .key = key, .phase = EditorPropertyEditPhase::Commit});
+        context.continuousCommitEmitted = true;
     }
 }
 
@@ -515,7 +554,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, EditorUiKey key, const R
     if (interaction.IsErr()) {
         return Result<void>::Err(std::move(interaction).TakeError());
     }
-    if (interaction.Unwrap().committed) {
+    if (interaction.Unwrap().pressed) {
         AppendDiscretePropertyEdit(context, row.key, !row.checked);
     }
     return Result<void>::Ok();
@@ -562,8 +601,8 @@ template <typename Row>
     if (interaction.IsErr()) {
         return Result<void>::Err(std::move(interaction).TakeError());
     }
-    AppendContinuousPropertyEdit(context, row.key, field, interaction.Unwrap(),
-                                 std::move(nextValue), changed);
+    AppendContinuousPropertyEdit(context, row.key, field, field, interaction.Unwrap(),
+                                 std::move(nextValue), changed, row.editing);
     return Result<void>::Ok();
 }
 
@@ -576,7 +615,7 @@ template <typename Row>
         (delta < 0 && row.value < std::numeric_limits<std::int32_t>::min() - delta);
     const std::int32_t next = overflow ? row.value : row.value + delta;
     return DrawScalarRow(context, section, y, row, std::to_string(row.value), next,
-                         delta != 0 && !overflow, "editor.inspector.integer.");
+                         next != row.value, "editor.inspector.integer.");
 }
 
 [[nodiscard]] auto DrawFloatRow(DrawContext& context, const Rect& section, float y,
@@ -584,7 +623,7 @@ template <typename Row>
     const float delta = context.desc.input.pointerDelta.x * row.step;
     const float next = row.value + delta;
     return DrawScalarRow(context, section, y, row, FormatFloat(row.value), next,
-                         std::isfinite(next) && std::fabs(delta) > 0.0F, "editor.inspector.float.");
+                         std::isfinite(next) && next != row.value, "editor.inspector.float.");
 }
 
 [[nodiscard]] auto DrawFloat3Row(DrawContext& context, const Rect& section, float y,
@@ -642,8 +681,9 @@ template <typename Row>
             next.z += delta;
         }
         const float nextAxis = axis == 0 ? next.x : (axis == 1 ? next.y : next.z);
-        AppendContinuousPropertyEdit(context, row.key, field, interaction.Unwrap(), next,
-                                     std::isfinite(nextAxis) && std::fabs(delta) > 0.0F);
+        AppendContinuousPropertyEdit(context, row.key, field, propertyRow, interaction.Unwrap(),
+                                     next, std::isfinite(nextAxis) && next != row.value,
+                                     row.editing);
     }
     return Result<void>::Ok();
 }
@@ -1096,13 +1136,13 @@ auto DrawEditorInspector(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
             ErrorSubsystem::Editor);
     }
     if (desc.rect.Width() <= 48.0F * scale || desc.rect.Height() <= 59.0F * scale) {
-        return Result<EditorInspectorResult>::Ok({});
+        return Result<EditorInspectorResult>::Ok({.owner = {.paneDrawn = true}});
     }
 
     DrawContext context{.canvas = canvas,
                         .dguiContext = dguiContext,
                         .desc = desc,
-                        .result = {},
+                        .result = {.owner = {.paneDrawn = true}},
                         .scale = layoutScale};
     const Rect panel = ToRect(desc.rect);
     auto chrome = DrawPanelChrome(context, panel);

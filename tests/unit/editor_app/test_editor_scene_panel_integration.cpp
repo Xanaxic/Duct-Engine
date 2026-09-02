@@ -1,5 +1,4 @@
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
-#include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/projection/editor_hierarchy_projector.h"
@@ -13,8 +12,9 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
-#include "engine/ui/editor_documents/scene_command_context.h"
+#include "engine/ui/editor_documents/scene_document.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/editor_tools/select_tool.h"
@@ -172,7 +172,18 @@ TEST(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCa
     const auto& positionRow =
         std::get<EditorInspectorFloat3RowModel>(*FindInspectorRow(projection.Model(), "Position"));
     editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
-    EditorInspectorIntentDispatcher dispatcher;
+    EditorSceneInteractionSession interaction;
+    EditorSelectionController selection;
+    EditorSceneEditCoordinator coordinator{editContext, interaction, selection};
+    scene::SceneSerializer serializer(reflection.Unwrap().Types());
+    auto document = editor_documents::SceneDocument::Create(
+        "Scenes/Inspector.ductscene", {}, sceneWorld, serializer, editContext.commandStack);
+    ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
+    auto ownedDocument = std::move(document).Unwrap();
+    coordinator.SetActiveDocument(ownedDocument.get());
+    const EditorInspectorOwnerObservation owner{.paneDrawn = true,
+                                                .observedKey = positionRow.key,
+                                                .pointerInsideControl = true};
     const std::array<EditorInspectorIntent, 3> commitEdit{
         EditorEditInspectorPropertyIntent{.key = positionRow.key,
                                           .phase = EditorPropertyEditPhase::Begin},
@@ -182,14 +193,13 @@ TEST(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCa
         EditorEditInspectorPropertyIntent{.key = positionRow.key,
                                           .phase = EditorPropertyEditPhase::Commit},
     };
-    ASSERT_TRUE(
-        dispatcher
-            .Dispatch(state, projection, commitEdit, sceneWorld, reflection.Unwrap(), editContext)
-            .IsOk());
+    ASSERT_TRUE(coordinator
+                    .DispatchInspector(commitEdit, owner, projection, reflection.Unwrap())
+                    .IsOk());
+    EXPECT_FALSE(editContext.commandStack.IsMergeGestureActive());
     EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
               (math::float3{4.0F, 5.0F, 6.0F}));
-    editor_documents::SceneCommandContext commandContext(sceneWorld);
-    ASSERT_TRUE(editContext.commandStack.Undo(commandContext).IsOk());
+    ASSERT_TRUE(editContext.commandStack.Undo(ownedDocument->CommandContext()).IsOk());
     EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
               math::float3{});
 
@@ -200,16 +210,16 @@ TEST(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCa
                                           .phase = EditorPropertyEditPhase::Update,
                                           .value = math::float3{9.0F, 8.0F, 7.0F}},
     };
-    ASSERT_TRUE(dispatcher
-                    .Dispatch(state, projection, beginAndUpdate, sceneWorld, reflection.Unwrap(),
-                              editContext)
-                    .IsOk());
+    ASSERT_TRUE(
+        coordinator
+            .DispatchInspector(beginAndUpdate, owner, projection, reflection.Unwrap())
+            .IsOk());
     const std::array<EditorInspectorIntent, 1> cancelEdit{EditorEditInspectorPropertyIntent{
         .key = positionRow.key, .phase = EditorPropertyEditPhase::Cancel}};
     ASSERT_TRUE(
-        dispatcher
-            .Dispatch(state, projection, cancelEdit, sceneWorld, reflection.Unwrap(), editContext)
+        coordinator.DispatchInspector(cancelEdit, owner, projection, reflection.Unwrap())
             .IsOk());
+    EXPECT_FALSE(editContext.commandStack.IsMergeGestureActive());
     EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
               math::float3{});
 }

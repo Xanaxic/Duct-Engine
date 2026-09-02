@@ -124,7 +124,6 @@ template <typename T>
 
 auto ValidateEditorInspectorUiState(const EditorInspectorUiState& state) -> Result<void> {
     if (!std::isfinite(state.scrollOffset) || state.scrollOffset < 0.0F ||
-        (state.activeProperty.has_value() && !state.activeProperty->IsValid()) ||
         state.collapsedComponents.contains(0)) {
         return Result<void>::Err(ErrorCode::InvalidData, "Product Inspector UI state is invalid",
                                  ErrorSubsystem::Editor);
@@ -142,6 +141,11 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
             ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateEditorInspectorUiState(*input.uiState));
+    if (input.editingProperty.has_value() && !input.editingProperty->IsValid()) {
+        return Result<EditorInspectorProjection>::Err(
+            ErrorCode::InvalidData, "Inspector editing property key is invalid",
+            ErrorSubsystem::Editor);
+    }
 
     EditorInspectorProjection projection;
     projection.scrollOffset_ = input.uiState->scrollOffset;
@@ -211,7 +215,7 @@ auto EditorInspectorProjection::Project(const EditorInspectorProjectorInput& inp
                             .propertySize = property.size},
                 .label = HumanizeIdentifier(property.name),
                 .typeLabel = std::string(PropertyTypeLabel(property.type)),
-                .editing = input.uiState->activeProperty == EditorUiKey{nextKey - 1},
+                .editing = input.editingProperty == EditorUiKey{nextKey - 1},
             };
             const bool writable = property.CanWrite();
             switch (property.type) {

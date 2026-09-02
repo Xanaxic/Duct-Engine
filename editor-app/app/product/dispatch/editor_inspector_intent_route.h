@@ -7,17 +7,13 @@
 
 namespace duct::editor_framework {
 class EditorReflectionContext;
-struct EditContext;
 } // namespace duct::editor_framework
-
-namespace duct::scene {
-class SceneWorld;
-} // namespace duct::scene
 
 namespace duct::editor {
 
 class EditorInspectorIntentDispatcher;
 class EditorInspectorProjection;
+class EditorSceneEditCoordinator;
 class EditorSceneVisualReview;
 struct EditorInspectorUiState;
 
@@ -26,10 +22,10 @@ struct EditorInspectorIntentRouteDesc {
     EditorInspectorIntentDispatcher* dispatcher = nullptr;
     EditorInspectorUiState* state = nullptr;
     const EditorInspectorProjection* projection = nullptr;
+    EditorSceneEditCoordinator* sceneEdit = nullptr;
     std::span<const EditorInspectorIntent> intents{};
-    scene::SceneWorld* sceneWorld = nullptr;
+    const EditorInspectorOwnerObservation* owner = nullptr;
     const editor_framework::EditorReflectionContext* reflection = nullptr;
-    editor_framework::EditContext* editContext = nullptr;
 };
 
 [[nodiscard]] auto RouteEditorInspectorIntents(const EditorInspectorIntentRouteDesc& desc)

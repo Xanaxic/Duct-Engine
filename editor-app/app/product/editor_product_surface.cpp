@@ -41,6 +41,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
+#include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
@@ -1257,11 +1258,16 @@ struct EditorProductSurface::Impl {
                                                  .capabilities = {}}));
             next.hierarchy.emplace(std::move(hierarchy));
         }
+        std::optional<EditorUiKey> editingProperty;
+        if (const auto* key = desc.domain->SceneEdit().ActiveInspectorKey()) {
+            editingProperty = *key;
+        }
         DUCT_TRY_ASSIGN(auto inspector,
                         EditorInspectorProjection::Project({.sceneWorld = desc.engine->sceneWorld,
                                                             .reflection = desc.domain->Reflection(),
                                                             .frame = desc.frame,
-                                                            .uiState = &state.inspector}));
+                                                            .uiState = &state.inspector,
+                                                            .editingProperty = editingProperty}));
         next.inspector.emplace(std::move(inspector));
         if (assetCatalog.has_value() && !state.assetBrowserVisualReview.has_value()) {
             DUCT_TRY_ASSIGN(auto asset, EditorAssetBrowserProjection::Project(*assetCatalog,
@@ -1797,17 +1803,22 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                                                         desc.domain->SceneEdit()));
             }
         }
-        if (!pending.paneIntents.inspector.empty()) {
+        if (!pending.paneIntents.inspector.empty() ||
+            pending.paneIntents.inspectorOwner.paneDrawn) {
+            desc.domain->SceneEdit().SetActiveDocument(
+                desc.domain->Documents().GetActiveDocument());
             DUCT_TRY(RouteEditorInspectorIntents({.visualReview = next.sceneVisualReview.has_value()
                                                                       ? &*next.sceneVisualReview
                                                                       : nullptr,
                                                   .dispatcher = &impl_->inspectorDispatcher,
                                                   .state = &next.inspector,
-                                                  .projection = &*pending.inspector,
+                                                  .projection = pending.inspector.has_value()
+                                                                    ? &*pending.inspector
+                                                                    : nullptr,
+                                                  .sceneEdit = &desc.domain->SceneEdit(),
                                                   .intents = pending.paneIntents.inspector,
-                                                  .sceneWorld = desc.engine->sceneWorld,
-                                                  .reflection = desc.domain->Reflection(),
-                                                  .editContext = &desc.domain->EditContext()}));
+                                                  .owner = &pending.paneIntents.inspectorOwner,
+                                                  .reflection = desc.domain->Reflection()}));
         }
         if (!pending.paneIntents.assetBrowser.empty()) {
             if (next.assetBrowserVisualReview.has_value()) {

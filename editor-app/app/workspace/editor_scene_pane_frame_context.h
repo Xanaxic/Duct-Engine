@@ -42,6 +42,7 @@ struct EditorOutputLogPaneFrame {
 struct EditorScenePaneIntentCollector {
     std::vector<EditorSceneHierarchyIntent> hierarchy;
     std::vector<EditorInspectorIntent> inspector;
+    EditorInspectorOwnerObservation inspectorOwner{};
     std::vector<EditorAssetBrowserIntent> assetBrowser;
     std::vector<EditorConsoleIntent> console;
     std::vector<EditorOutputLogIntent> outputLog;

@@ -320,6 +320,23 @@ duct_add_gtest(duct_test_editor_scene_editing_closure_contracts
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_inspector_interaction
+    SOURCES test_editor_inspector_interaction.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_documents
+        duct_editor_tools
+        duct_editor_framework
+        duct_scene
+        duct_ecs
+        duct_camera
+        duct_core
+        duct_editor_surfaces
+        duct_ui_theme
+        duct_ui_runtime
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_gizmo_interaction
     SOURCES test_editor_gizmo_interaction.cpp
     LIBS

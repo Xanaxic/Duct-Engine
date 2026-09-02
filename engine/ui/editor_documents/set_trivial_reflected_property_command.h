@@ -33,6 +33,7 @@ class SetTrivialReflectedPropertyCommand final : public editor_framework::IEdito
         std::size_t enumSize = 0;
         std::variant<std::monostate, bool, std::int32_t, float, duct::math::float3, std::uint64_t>
             value{};
+        bool operator==(const PropertyValue&) const = default;
     };
 
     SetTrivialReflectedPropertyCommand(ConstructionToken,
@@ -51,6 +52,7 @@ class SetTrivialReflectedPropertyCommand final : public editor_framework::IEdito
     auto Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
     auto MergeWith(const editor_framework::IEditorCommand& other) -> bool override;
     [[nodiscard]] auto Label() const -> std::string_view override;
+    [[nodiscard]] auto WritesDistinctValue() const noexcept -> bool;
 
   private:
     const ecs::ComponentEditorRegistry* editors_ = nullptr;

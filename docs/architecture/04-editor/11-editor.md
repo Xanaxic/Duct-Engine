@@ -37,7 +37,8 @@ platform events
 The retired `duct_editor_panels` library is no longer part of this path; `engine/ui/editor_panels` is empty.
 There is no standalone `editor-surfaces.md`. The formal
 product projects domain state into pane-local `duct_editor_surfaces` models and applies
-their typed intents through app-private dispatchers.
+their typed intents through product owners (`EditorSceneEditCoordinator` for Scene edits)
+and app-private UI dispatchers.
 
 ## 模块分工
 
@@ -88,8 +89,10 @@ their typed intents through app-private dispatchers.
   `EditorCommandRouter`，再通过 `EditorCommandStack` 执行 `DeleteEntityCommand`。
   文本输入占用、Inspector merge gesture、活跃 gizmo session 或无有效 primary 时，shortcut
   只消费事件而不执行删除；成功执行后才剪枝失效 selection。
-- 旧 writable `InspectorPanel` 已随退役 panel library 删除；正式 Context Inspector 仍须通过当前
-  surface/projector/dispatcher 路径接入反射写回 owner，本批不宣称真实 property edit workflow 已完成。
+- 旧 writable `InspectorPanel` 已随退役 panel library 删除；正式 Context Inspector 的 property
+  Begin/Update/Commit/Cancel 由 `EditorSceneEditCoordinator` / `EditorSceneInteractionSession`
+  拥有。row `editing` 由 session 的 active Inspector key 投影；Inspector UI state 只保留
+  scroll/collapse。section/scroll 仍走 app-private dispatcher。
 - Asset Browser、Materials、Animation、Profiler、Console 与 Output Log 已分别成为无状态 shared surface：
   Asset Browser 接收稳定 folder/asset identity 与目录投影，Materials 接收稳定 node/parameter graph，
   Animation 接收稳定 track/keyframe timeline，Profiler 接收稳定 frame/sample/lane/metric snapshot；
