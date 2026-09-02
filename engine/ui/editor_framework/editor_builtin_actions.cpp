@@ -67,6 +67,7 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
     REG("duct.action.viewport.focus_selection", "Focus Selection", K::Trigger);
 
     REG("duct.action.tool.select", "Select Tool", K::Trigger);
+    REG("duct.action.tool.create", "Create Tool", K::Trigger);
     REG("duct.action.tool.translate", "Translate Tool", K::Trigger);
     REG("duct.action.tool.rotate", "Rotate Tool", K::Trigger);
     REG("duct.action.tool.scale", "Scale Tool", K::Trigger);
@@ -160,12 +161,20 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
     }
 
     // Tool shortcuts bind to Gizmo so RMB capture {Viewport, Global} and unfocused
-    // {Panel, Global} cannot light them. Bare Q/W/E/R are a different chord from RMB+key.
+    // {Panel, Global} cannot light them. Bare Q/W/E/R and Shift+A are different chords from
+    // navigation inputs.
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
         c.key = KC::Q;
         BIND("duct.action.tool.select", CTX::Gizmo, c);
+    }
+    {
+        InputChord c;
+        c.kind = InputTriggerKind::Key;
+        c.key = KC::A;
+        c.modifiers = F::Shift;
+        BIND("duct.action.tool.create", CTX::Gizmo, c);
     }
     {
         InputChord c;

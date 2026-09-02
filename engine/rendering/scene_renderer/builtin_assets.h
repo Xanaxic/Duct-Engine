@@ -18,5 +18,11 @@ inline constexpr const char* kPreviewTextureVfsPath = "/engine/scene_preview_0.d
 inline constexpr duct::core::AssetId kPreviewMaterialAssetId{0x40647834f84f4516ULL,
                                                              0xb0d2b8d6fef14a29ULL};
 inline constexpr const char* kPreviewMaterialVfsPath = "/engine/scene_preview_0.ductmat";
+inline constexpr duct::core::AssetId kEditorBoxMeshAssetId{0x3c8a1e72b6d04f19ULL,
+                                                           0x91f4c7a05e2b486dULL};
+inline constexpr const char* kEditorBoxMeshVfsPath = "/engine/editor_box.ductmesh";
+inline constexpr duct::core::AssetId kEditorBoxMaterialAssetId{0x8d21f9a04c7e4316ULL,
+                                                               0xb6e35d18a0479c2fULL};
+inline constexpr const char* kEditorBoxMaterialVfsPath = "/engine/editor_box.ductmat";
 
 } // namespace duct::scene_renderer

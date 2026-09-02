@@ -943,6 +943,10 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
         case EditorShortcutAction::CancelGesture:
             DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
                 EditorInteractionCancelReason::Escape));
+            if (impl_->domainSession.Tools().ActiveToolName() == "create" &&
+                !impl_->domainSession.SceneEdit().HasActiveInteraction()) {
+                DUCT_TRY(impl_->domainSession.SceneEdit().RequestTool(EditorToolId::Select));
+            }
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::None:
             return Result<ER>::Ok(shortcut.route);

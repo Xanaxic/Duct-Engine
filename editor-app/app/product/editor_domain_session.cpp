@@ -21,9 +21,15 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/log/log.h"
+#include "engine/core/math/epsilon.h"
+#include "engine/core/math/picking.h"
 #include "engine/platform/input.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_types/material_resource.h"
+#include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -39,6 +45,7 @@
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_viewport_camera_tuning.h"
 #include "engine/ui/editor_framework/viewport_navigation_tool.h"
+#include "engine/ui/editor_tools/create_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/editor_tools/rotate_tool.h"
 #include "engine/ui/editor_tools/scale_tool.h"
@@ -76,6 +83,7 @@ constexpr log::Category kLogCategory{"EditorDomainSession"};
 
 struct ToolShortcutIds {
     editor_framework::EditorActionId select{};
+    editor_framework::EditorActionId create{};
     editor_framework::EditorActionId translate{};
     editor_framework::EditorActionId rotate{};
     editor_framework::EditorActionId scale{};
@@ -95,6 +103,7 @@ struct ToolShortcutIds {
         return Result<void>::Ok();
     };
     DUCT_TRY(assign(ids.select, "duct.action.tool.select"));
+    DUCT_TRY(assign(ids.create, "duct.action.tool.create"));
     DUCT_TRY(assign(ids.translate, "duct.action.tool.translate"));
     DUCT_TRY(assign(ids.rotate, "duct.action.tool.rotate"));
     DUCT_TRY(assign(ids.scale, "duct.action.tool.scale"));
@@ -103,6 +112,7 @@ struct ToolShortcutIds {
 
 [[nodiscard]] auto RegisterDefaultTools(EditorToolManager& manager) -> Result<void> {
     DUCT_TRY(manager.Register(std::make_unique<SelectTool>()));
+    DUCT_TRY(manager.Register(std::make_unique<CreateTool>()));
     DUCT_TRY(manager.Register(std::make_unique<TranslateTool>()));
     DUCT_TRY(manager.Register(std::make_unique<RotateTool>()));
     DUCT_TRY(manager.Register(std::make_unique<ScaleTool>()));
@@ -128,6 +138,18 @@ void LogSceneLoadReport(const scene::SceneLoadReport& report) {
 } // namespace
 
 struct EditorDomainSession::Impl {
+    ~Impl() {
+        if (resources == nullptr) {
+            return;
+        }
+        if (resources->IsValid(editorBoxMaterial)) {
+            (void)resources->Unload(editorBoxMaterial);
+        }
+        if (resources->IsValid(editorBoxMesh)) {
+            (void)resources->Unload(editorBoxMesh);
+        }
+    }
+
     bool initialized = false;
     bool frameActive = false;
     std::uint64_t frameSerial = 0;
@@ -161,6 +183,8 @@ struct EditorDomainSession::Impl {
     EditorViewportPicker viewportPicker{};
     resource::AssetRegistry* assets = nullptr;
     resource::ResourceRegistry* resources = nullptr;
+    resource::ResourceHandle<resource::MeshResource> editorBoxMesh{};
+    resource::ResourceHandle<resource::MaterialResource> editorBoxMaterial{};
     bool navigationCaptured = false;
 };
 
@@ -184,9 +208,12 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
                                  "EditorDomainSession is already initialized",
                                  ErrorSubsystem::Editor);
     }
-    if (engine.sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorDomainSession requires SceneWorld",
-                                 ErrorSubsystem::Editor);
+    if (engine.sceneWorld == nullptr || engine.assetRegistry == nullptr ||
+        engine.resourceRegistry == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorDomainSession requires SceneWorld, AssetRegistry, and ResourceRegistry",
+            ErrorSubsystem::Editor);
     }
 
     auto next = std::make_unique<Impl>();
@@ -195,6 +222,16 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     next->resources = engine.resourceRegistry;
 
     DUCT_TRY(BeginStartupGate(startupGates, EditorInitializeDocumentServicesGate()));
+    DUCT_TRY_ASSIGN(next->editorBoxMesh,
+                    resource::LoadResourceNow<resource::MeshResource>(
+                        *next->resources, *next->assets,
+                        resource::ResourceLoadRequest::For<resource::MeshResource>(
+                            scene_renderer::kEditorBoxMeshAssetId)));
+    DUCT_TRY_ASSIGN(next->editorBoxMaterial,
+                    resource::LoadResourceNow<resource::MaterialResource>(
+                        *next->resources, *next->assets,
+                        resource::ResourceLoadRequest::For<resource::MaterialResource>(
+                            scene_renderer::kEditorBoxMaterialAssetId)));
     DUCT_TRY_ASSIGN(auto reflection, editor_framework::EditorReflectionContext::Create());
     next->reflection.emplace(std::move(reflection));
     next->sceneSerializer.emplace(next->reflection->Types());
@@ -299,7 +336,9 @@ auto EditorDomainSession::Validate() const -> Result<void> {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "EditorDomainSession is not initialized", ErrorSubsystem::Editor);
     }
-    if (impl_->sceneWorld == nullptr || !impl_->reflection.has_value() ||
+    if (impl_->sceneWorld == nullptr || impl_->assets == nullptr || impl_->resources == nullptr ||
+        !impl_->resources->IsValid(impl_->editorBoxMesh) ||
+        !impl_->resources->IsValid(impl_->editorBoxMaterial) || !impl_->reflection.has_value() ||
         !impl_->sceneSerializer.has_value() || !impl_->bindingRegistry.has_value() ||
         !impl_->inputSystem.has_value() || impl_->documentRegistry.DocumentCount() != 1 ||
         impl_->documentRegistry.GetActiveDocument() == nullptr ||
@@ -440,6 +479,8 @@ auto EditorDomainSession::ResolveEditorInput(const platform::Input& input,
         }
         if (state.action == impl_->toolShortcuts.select) {
             DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Select));
+        } else if (state.action == impl_->toolShortcuts.create) {
+            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Create));
         } else if (state.action == impl_->toolShortcuts.translate) {
             DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Move));
         } else if (state.action == impl_->toolShortcuts.rotate) {
@@ -532,7 +573,8 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
         .primaryPointerPressed = request.input.primaryPointerPressed,
         .pointerInImage = pointerInImage,
     };
-    if (ResolveEditorViewportLmbOwner(facts) != EditorViewportLmbOwner::Picker) {
+    const auto owner = ResolveEditorViewportLmbOwner(facts);
+    if (owner != EditorViewportLmbOwner::Picker && owner != EditorViewportLmbOwner::Create) {
         return Result<void>::Ok();
     }
     if (impl_->sceneWorld == nullptr || impl_->assets == nullptr || impl_->resources == nullptr) {
@@ -569,6 +611,31 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
             },
         .inverseViewProjection = std::move(inverseViewProjection).Unwrap(),
     };
+    if (owner == EditorViewportLmbOwner::Create) {
+        if (!impl_->resources->IsValid(impl_->editorBoxMesh) ||
+            !impl_->resources->IsValid(impl_->editorBoxMaterial)) {
+            return Result<void>::Err(ErrorCode::ResourceNotLoaded,
+                                     "Editor Box resources are not ready", ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(auto ray, math::TryBuildPickingRay(pickRequest.pointerScreen.x,
+                                                           pickRequest.pointerScreen.y,
+                                                           pickRequest.inverseViewProjection,
+                                                           pickRequest.imageRect.Width(),
+                                                           pickRequest.imageRect.Height()));
+        constexpr math::Plane kConstructionPlane{.normal = {0.0F, 1.0F, 0.0F}, .distance = 0.0F};
+        float hitDistance = 0.0F;
+        if (!math::IntersectRayPlane(ray, kConstructionPlane, hitDistance) ||
+            !std::isfinite(hitDistance)) {
+            return Result<void>::Ok();
+        }
+        const math::float3 worldPosition = ray.origin + ray.direction * hitDistance;
+        if (!math::IsFinite(worldPosition)) {
+            return Result<void>::Ok();
+        }
+        return impl_->sceneEdit->PlaceBox(
+            EditorBoxPlacementRequest{.worldPosition = worldPosition});
+    }
+
     DUCT_TRY_ASSIGN(auto picked, impl_->viewportPicker.Pick(pickRequest, *impl_->sceneWorld,
                                                             *impl_->assets, *impl_->resources));
     if (picked.unresolvedMesh.has_value()) {

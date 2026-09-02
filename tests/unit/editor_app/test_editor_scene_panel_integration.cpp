@@ -16,6 +16,9 @@
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
+#include "engine/ui/editor_surfaces/editor_surface_availability.h"
+#include "engine/ui/editor_tools/create_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
@@ -301,7 +304,7 @@ TEST(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCa
     const auto& projection = projected.Unwrap();
     EXPECT_EQ(projection.toolbox.selectedTool, EditorSceneTool::Select);
     EXPECT_EQ(projection.toolbox.toolEnabled, (std::array<bool, kEditorSceneToolCount>{
-                                                  true, true, true, true, false, false, false}));
+                                                  true, true, true, true, false, false, true}));
     EXPECT_FALSE(projection.toolbox.contextDeckControlsEnabled);
     EXPECT_EQ(projection.contextToolbar.optionEnabled,
               (std::array<bool, 5>{false, false, false, false, false}));
@@ -309,6 +312,7 @@ TEST(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCa
     EditorToolManager tools;
     ASSERT_TRUE(tools.Register(std::make_unique<SelectTool>()).IsOk());
     ASSERT_TRUE(tools.Register(std::make_unique<TranslateTool>()).IsOk());
+    ASSERT_TRUE(tools.Register(std::make_unique<CreateTool>()).IsOk());
     ASSERT_TRUE(tools.Activate("select").IsOk());
     editor_framework::EditContext editContext{};
     EditorSceneInteractionSession interaction;
@@ -318,7 +322,7 @@ TEST(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCa
     EditorSceneControlsUiState state;
     const std::array<EditorToolboxIntent, 2> rejectedBatch{
         EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Move},
-        EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Create},
+        EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Transform},
     };
     EXPECT_TRUE(DispatchEditorToolboxIntents(state, rejectedBatch, sceneEdit).IsErr());
     EXPECT_EQ(tools.ActiveToolName(), "select");
@@ -328,10 +332,33 @@ TEST(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCa
     ASSERT_TRUE(DispatchEditorToolboxIntents(state, moveIntent, sceneEdit).IsOk());
     EXPECT_EQ(tools.ActiveToolName(), "translate");
 
-    const std::array<EditorToolboxIntent, 1> unsupportedTool{
+    const std::array<EditorToolboxIntent, 1> createIntent{
         EditorSelectToolboxToolIntent{.tool = EditorSceneTool::Create}};
-    EXPECT_TRUE(DispatchEditorToolboxIntents(state, unsupportedTool, sceneEdit).IsErr());
-    EXPECT_EQ(tools.ActiveToolName(), "translate");
+    ASSERT_TRUE(DispatchEditorToolboxIntents(state, createIntent, sceneEdit).IsOk());
+    EXPECT_EQ(tools.ActiveToolName(), "create");
+
+    auto createProjected = ProjectEditorSceneControls(MakeFrame({}, std::nullopt, "create"), {});
+    ASSERT_TRUE(createProjected.IsOk()) << createProjected.GetError().Message();
+    EXPECT_EQ(createProjected.Unwrap().toolbox.selectedTool, EditorSceneTool::Create);
+    EXPECT_TRUE(createProjected.Unwrap().toolbox.contextDeckControlsEnabled);
+    EXPECT_FALSE(createProjected.Unwrap().toolbox.contextDeckOpen);
+    const auto* createDeck = std::get_if<EditorSceneCreateDeckModel>(
+        &createProjected.Unwrap().toolbox.contextDecks[EditorSceneToolIndex(EditorSceneTool::Create)]
+             .content);
+    ASSERT_NE(createDeck, nullptr);
+    EXPECT_EQ(createDeck->type, 0U);
+    EXPECT_TRUE(EditorSurfaceIsReady(createDeck->capabilities.types[0]));
+    EXPECT_FALSE(EditorSurfaceIsReady(createDeck->capabilities.types[1]));
+
+    const std::array<EditorToolboxIntent, 1> boxType{
+        EditorSceneContextDeckIntent{EditorSelectSceneCreateTypeIntent{0}}};
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, boxType, sceneEdit).IsOk());
+    EXPECT_EQ(tools.ActiveToolName(), "create");
+
+    const std::array<EditorToolboxIntent, 1> unsupportedType{
+        EditorSceneContextDeckIntent{EditorSelectSceneCreateTypeIntent{2}}};
+    EXPECT_TRUE(DispatchEditorToolboxIntents(state, unsupportedType, sceneEdit).IsErr());
+    EXPECT_EQ(tools.ActiveToolName(), "create");
 
     const std::array<EditorToolboxIntent, 1> collapseDeck{
         EditorSceneContextDeckIntent{EditorCollapseSceneContextDeckIntent{}}};

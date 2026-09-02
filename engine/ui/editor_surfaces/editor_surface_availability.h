@@ -20,6 +20,11 @@ struct EditorSurfaceAvailability {
     std::string_view reason{};
 };
 
+[[nodiscard]] constexpr auto EditorSurfaceIsReady(EditorSurfaceAvailability availability) noexcept
+    -> bool {
+    return availability.state == EditorSurfaceAvailabilityState::Ready;
+}
+
 struct EditorUnavailableSurfaceDesc {
     dgui::DguiRect rect{};
     EditorSurfaceAvailability availability{};

@@ -175,6 +175,7 @@ add_subdirectory(editor-app)
 add_subdirectory(tools/asset_database)
 add_subdirectory(tools/asset_manifest_io)
 add_subdirectory(tools/asset_importer)
+add_subdirectory(tools/generate_editor_box)
 add_subdirectory(shaders)
 
 if(DUCT_BUILD_LABS)

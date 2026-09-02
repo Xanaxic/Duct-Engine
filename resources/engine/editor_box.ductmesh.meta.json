@@ -1,0 +1,16 @@
+{
+  "baker_version": "editor-box-procedural-v1",
+  "format": {
+    "magic": "DMSH",
+    "version": 2
+  },
+  "output": "resources/engine/editor_box.ductmesh",
+  "output_sha256": "30d82ab24b9851595d18e8d63504f6a966cf6c9dd0b70df5546cbf4904bd4d31",
+  "parameters": {
+    "half_extent": 0.5,
+    "index_count": 36,
+    "shape": "unit_box",
+    "vertex_count": 24
+  },
+  "tool": "duct_generate_editor_box"
+}

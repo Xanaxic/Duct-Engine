@@ -69,6 +69,21 @@ path. `ScenePreviewRenderPath` still supports environment lighting when the ECS 
 provides an active environment; in that case it resolves the environment and BRDF LUT through the
 registered `/engine` assets.
 
+## Editor Box resources
+
+`editor_box.ductmesh` and `editor_box.ductmat` are checked-in engine built-ins used by Editor
+Create/Box placement. Application registers them under `/engine` with
+`scene_renderer::kEditorBoxMeshAssetId` / `kEditorBoxMaterialAssetId`. The mesh is a unit cube
+`[-0.5, 0.5]^3` in the current `ductmesh.v2` schema. The material is untextured StandardPBR.
+
+These files are the outputs of the checked-in procedural built-in baker. Their sidecars record the
+baker contract, format version, procedural inputs, and output hash. Regenerate with:
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_generate_editor_box
+.\build\debug-msvc-ninja\duct_generate_editor_box.exe resources\engine
+```
+
 Missing or corrupt built-in data must fail resource loading explicitly; preview and test code must
 not synthesize replacement assets or environments. Real-content IBL validation lives in the
 DamagedHelmet GPU E2E path.

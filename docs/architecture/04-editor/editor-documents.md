@@ -45,7 +45,12 @@ standards:
   状态共同决定。
 - `CreateEntityCommand`：构造时分配稳定 `SceneEntityId`，首次 Apply 与 Redo 都通过
   `SceneWorld::CreateEntityWithId` 消费同一身份；可设置初始名称和父级，配置失败时回滚
-  新实体。`EntityId()` 让未来 UI 在提交命令前获得可用于 selection 的持久身份。
+  新实体。`EntityId()` 让调用方在提交命令前获得可用于 selection 的持久身份。
+- `CreateMeshEntityCommand`：工厂 `Create(CreateMeshEntityDesc)` 持有调用方分配的
+  `SceneEntityId`、名称、Transform、可选 parent 与 mesh/material `AssetId`。`Apply` 按
+  CreateEntityWithId → SetName → SetTransform → 可选 SetParent → Add `MeshRenderer`
+  顺序执行，任一步失败销毁半成品；`Revert` 按持久身份销毁。命令不写 selection，也不识别
+  产品 sample 或 builtin 目录；具体产品动作负责选择正式资源。
 - `ReparentEntityCommand`：创建命令时记录 before/after 父 `SceneEntityId` 与有父状态下的
   sibling index；Apply/Revert 通过 `SceneWorld::SetParentAt` 恢复会话内精确兄弟序位，
   不直接修改 `Parent` / `Children` 组件。

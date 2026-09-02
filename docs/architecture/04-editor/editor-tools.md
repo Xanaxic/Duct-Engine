@@ -48,6 +48,8 @@ Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移�
   pane 结束后补画。
 - `SelectTool`：当前只负责非 gizmo 激活状态。Viewport 点选由 editor-app
   `EditorViewportPicker` 在产品 overlay 之后、pane chrome 事实齐备时写入 Selection。框选仍未实现。
+- `CreateTool`：当前只负责 `"create"` 激活状态。Viewport LMB 由 editor-app
+  `EditorSceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。
 - `GizmoToolBase`：带父矩阵（`parentWorld`）的 world↔local TRS 转换基类，供 translate/rotate/
   scale 共用。它只绘制 `EditorGizmo` 并填写 `EditorGizmoObservation`（`entityId` / `operation` /
   source / candidate / using / changed / `started` / `ended`），不持有 `EditorTransaction`，不写 Scene。

@@ -1,6 +1,7 @@
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/workbench/editor_workbench.h"
+#include "tests/unit/editor_app/editor_box_resource_test_support.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/event_routing.h"
@@ -66,6 +67,9 @@ TEST(EditorSceneEditingClosure, ViewportToolShortcutsDoNotShareNavigationCapture
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
+    test_support::EditorBoxResourceHarness editorBox;
+    ASSERT_TRUE(editorBox.Initialize().IsOk());
+    editorBox.Bind(engine);
     EditorWorkbench workbench;
     EditorSettingsSession settings;
     ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk())
@@ -122,6 +126,9 @@ TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
+    test_support::EditorBoxResourceHarness editorBox;
+    ASSERT_TRUE(editorBox.Initialize().IsOk());
+    editorBox.Bind(engine);
     EditorWorkbench workbench;
     EditorSettingsSession settings;
     ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk())
@@ -147,10 +154,6 @@ TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
     EXPECT_FALSE(input.WasKeyPressed(platform::KeyCode::W));
 
     workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
-}
-
-TEST(EditorSceneEditingClosure, RepeatedBoxPlacementUsesAFreshEntityId) {
-    GTEST_SKIP() << "Repeatable Box placement is not yet on the product path";
 }
 
 TEST(EditorSceneEditingClosure, UnchangedOutputLogDoesNotRebuildProjection) {

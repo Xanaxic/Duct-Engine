@@ -626,7 +626,35 @@ TEST(EditorBuiltinActions, AllActionsRegistered) {
     EXPECT_TRUE(actions.Find("duct.action.viewport.speed_boost").IsOk());
     EXPECT_TRUE(actions.Find("duct.action.viewport.adjust_speed").IsOk());
     EXPECT_TRUE(actions.Find("duct.action.tool.select").IsOk());
+    EXPECT_TRUE(actions.Find("duct.action.tool.create").IsOk());
     EXPECT_TRUE(actions.Find("duct.action.tool.scale").IsOk());
+}
+
+TEST(EditorBuiltinActions, CreateShortcutBindsShiftAOnlyToGizmo) {
+    EditorActionRegistry actions;
+    EditorBindingRegistry bindings(actions);
+    ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+
+    InputChord shiftA;
+    shiftA.kind = InputTriggerKind::Key;
+    shiftA.key = platform::KeyCode::A;
+    shiftA.modifiers = EditorModifierFlag::Shift;
+
+    auto gizmo = bindings.Resolve(EditorInputContext::Gizmo, shiftA);
+    ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
+    ASSERT_TRUE(gizmo.Unwrap().has_value());
+    auto create = actions.Find("duct.action.tool.create");
+    ASSERT_TRUE(create.IsOk());
+    EXPECT_EQ(gizmo.Unwrap()->value, create.Unwrap().value);
+
+    auto panel = bindings.Resolve(EditorInputContext::Panel, shiftA);
+    ASSERT_TRUE(panel.IsOk()) << panel.GetError().Message();
+    EXPECT_FALSE(panel.Unwrap().has_value());
+
+    shiftA.modifiers = EditorModifierFlag::None;
+    auto bareA = bindings.Resolve(EditorInputContext::Gizmo, shiftA);
+    ASSERT_TRUE(bareA.IsOk()) << bareA.GetError().Message();
+    EXPECT_FALSE(bareA.Unwrap().has_value());
 }
 
 TEST(EditorBuiltinActions, ToolShortcutsBindToGizmo) {

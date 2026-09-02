@@ -20,6 +20,7 @@ namespace {
     case EditorSceneTool::Scale:
         return Result<EditorToolId>::Ok(EditorToolId::Scale);
     case EditorSceneTool::Create:
+        return Result<EditorToolId>::Ok(EditorToolId::Create);
     case EditorSceneTool::Transform:
     case EditorSceneTool::Pivot:
         break;
@@ -29,21 +30,49 @@ namespace {
                                      ErrorSubsystem::Editor);
 }
 
+[[nodiscard]] auto AcceptToolboxIntent(const EditorToolboxIntent& intent) -> Result<void> {
+    if (std::holds_alternative<EditorSelectToolboxToolIntent>(intent)) {
+        const auto* selected = std::get_if<EditorSelectToolboxToolIntent>(&intent);
+        DUCT_TRY_ASSIGN(const auto toolId, ProductToolId(selected->tool));
+        (void)toolId;
+        return Result<void>::Ok();
+    }
+    const auto* deck = std::get_if<EditorSceneContextDeckIntent>(&intent);
+    if (deck == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Tool Station layout controls are unavailable in the current product contract",
+            ErrorSubsystem::Editor);
+    }
+    if (const auto* type = std::get_if<EditorSelectSceneCreateTypeIntent>(deck)) {
+        if (type->type == 0) {
+            return Result<void>::Ok();
+        }
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene Create type is not available",
+                                 ErrorSubsystem::Editor);
+    }
+    if (const auto* category = std::get_if<EditorSelectSceneCreateCategoryIntent>(deck)) {
+        if (category->category == EditorSceneCreateCategory::Primitive) {
+            return Result<void>::Ok();
+        }
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene Create category is not available",
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<void>::Err(
+        ErrorCode::InvalidData,
+        "Scene Create deck control is not available in the current product contract",
+        ErrorSubsystem::Editor);
+}
+
 } // namespace
 
 auto DispatchEditorToolboxIntents(EditorSceneControlsUiState& state,
                                   std::span<const EditorToolboxIntent> intents,
                                   EditorSceneEditCoordinator& sceneEdit) -> Result<void> {
     for (const EditorToolboxIntent& intent : intents) {
-        if (const auto* selected = std::get_if<EditorSelectToolboxToolIntent>(&intent)) {
-            DUCT_TRY_ASSIGN(const auto toolId, ProductToolId(selected->tool));
-            (void)toolId;
-        } else {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Tool Station layout controls are unavailable in the current product contract",
-                ErrorSubsystem::Editor);
-        }
+        DUCT_TRY(AcceptToolboxIntent(intent));
     }
 
     EditorSceneControlsUiState next = state;
@@ -51,7 +80,6 @@ auto DispatchEditorToolboxIntents(EditorSceneControlsUiState& state,
         if (const auto* selected = std::get_if<EditorSelectToolboxToolIntent>(&intent)) {
             DUCT_TRY_ASSIGN(const auto toolId, ProductToolId(selected->tool));
             DUCT_TRY(sceneEdit.RequestTool(toolId));
-            continue;
         }
     }
     state = next;

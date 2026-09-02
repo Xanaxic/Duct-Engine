@@ -4,6 +4,7 @@
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/workbench/editor_workbench.h"
+#include "tests/unit/editor_app/editor_box_resource_test_support.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/ecs/world.h"
@@ -71,6 +72,21 @@ TEST(EditorProductProjection, DomainSessionRejectsMissingRequiredEngineServices)
     EXPECT_EQ(initialized.GetError().Code(), ErrorCode::InvalidData);
 }
 
+TEST(EditorProductProjection, DomainSessionRejectsMissingBoxResourcesBeforeSceneMutation) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld{world};
+    app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
+    test_support::EditorBoxResourceHarness editorBox;
+    editorBox.Bind(engine);
+    EditorDomainSession domain;
+
+    const auto initialized = domain.Initialize(engine);
+
+    ASSERT_TRUE(initialized.IsErr());
+    EXPECT_EQ(initialized.GetError().Code(), ErrorCode::AssetNotFound);
+    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0U);
+}
+
 class EditorWorkbenchProductPathTest : public ::testing::Test {
   protected:
     void SetUp() override {
@@ -93,6 +109,8 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
                   .primaryWindowId = window->Id(),
                   .world = &world,
                   .sceneWorld = &sceneWorld};
+        ASSERT_TRUE(editorBox.Initialize().IsOk());
+        editorBox.Bind(engine);
         auto initialized = workbench.Initialize(engine, {.settings = &settings});
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
         workbenchInitialized = true;
@@ -131,6 +149,7 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
     std::optional<platform::Window> window;
     ecs::World world;
     scene::SceneWorld sceneWorld{world};
+    test_support::EditorBoxResourceHarness editorBox;
     app::EngineContext engine{};
     EditorSettingsSession settings;
     EditorWorkbench workbench;

@@ -5,6 +5,7 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 
 #include "engine/core/error/result.h"
+#include "engine/core/math/vec3.h"
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
 #include <cstdint>
@@ -27,6 +28,10 @@ struct EditorGizmoOwnerFacts {
     bool navigationCaptured = false;
 };
 
+struct EditorBoxPlacementRequest {
+    math::float3 worldPosition{};
+};
+
 class EditorSceneEditCoordinator final {
   public:
     EditorSceneEditCoordinator(editor_framework::EditContext& editContext,
@@ -46,6 +51,7 @@ class EditorSceneEditCoordinator final {
 
     [[nodiscard]] auto RequestSelection(const EditorSelectionRequest& request) -> Result<void>;
     [[nodiscard]] auto RequestTool(EditorToolId tool) -> Result<void>;
+    [[nodiscard]] auto PlaceBox(const EditorBoxPlacementRequest& request) -> Result<void>;
     [[nodiscard]] auto ReconcileSelection() -> Result<void>;
     [[nodiscard]] auto NotifyDocumentChanging() -> Result<void>;
     [[nodiscard]] auto NotifyModalOpening() -> Result<void>;

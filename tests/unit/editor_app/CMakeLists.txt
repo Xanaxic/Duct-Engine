@@ -204,9 +204,15 @@ duct_add_gtest(duct_test_editor_product_ui_host
     SOURCES test_editor_product_ui_host.cpp
     LIBS
         duct_editor_app
+        duct_application
+        duct_resource
         duct_platform
         duct_core
     LABELS "unit;editor_app"
+)
+
+target_compile_definitions(duct_test_editor_product_ui_host PRIVATE
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 set(DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES)
@@ -220,9 +226,15 @@ duct_add_gtest(duct_test_editor_product_projection
     SOURCES test_editor_product_projection.cpp
     LIBS
         duct_editor_app
+        duct_application
+        duct_resource
         duct_core
     LABELS "unit;editor_app"
     PROPERTIES ${DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES}
+)
+
+target_compile_definitions(duct_test_editor_product_projection PRIVATE
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_editor_workspace_product_path
@@ -253,6 +265,7 @@ duct_add_gtest(duct_test_editor_viewport_picker
     SOURCES test_editor_viewport_picker.cpp
     LIBS
         duct_editor_app
+        duct_application
         duct_editor_tools
         duct_editor_framework
         duct_scene
@@ -261,6 +274,10 @@ duct_add_gtest(duct_test_editor_viewport_picker
         duct_platform
         duct_core
     LABELS "unit;editor_app"
+)
+
+target_compile_definitions(duct_test_editor_viewport_picker PRIVATE
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_editor_viewport_input_router
@@ -311,6 +328,7 @@ duct_add_gtest(duct_test_editor_scene_editing_closure_contracts
     SOURCES test_editor_scene_editing_closure_contracts.cpp
     LIBS
         duct_editor_app
+        duct_resource
         duct_application
         duct_editor_framework
         duct_platform
@@ -318,6 +336,10 @@ duct_add_gtest(duct_test_editor_scene_editing_closure_contracts
         duct_ecs
         duct_core
     LABELS "unit;editor_app"
+)
+
+target_compile_definitions(duct_test_editor_scene_editing_closure_contracts PRIVATE
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_editor_inspector_interaction
@@ -354,6 +376,19 @@ duct_add_gtest(duct_test_editor_scene_edit_ownership
     SOURCES test_editor_scene_edit_ownership.cpp
     LIBS
         duct_editor_app
+        duct_editor_tools
+        duct_editor_framework
+        duct_scene
+        duct_ecs
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_box_placement
+    SOURCES test_editor_box_placement.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_documents
         duct_editor_tools
         duct_editor_framework
         duct_scene

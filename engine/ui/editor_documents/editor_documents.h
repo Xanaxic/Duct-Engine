@@ -5,7 +5,7 @@
 // interfaces and on duct_scene for SceneWorld access.
 
 namespace duct::editor_documents {
-// Primary exports: CreateEntityCommand, DeleteEntityCommand, ReparentEntityCommand,
-// SceneCommandContext, SetTrivialReflectedPropertyCommand, SceneDocument,
+// Primary exports: CreateEntityCommand, CreateMeshEntityCommand, DeleteEntityCommand,
+// ReparentEntityCommand, SceneCommandContext, SetTrivialReflectedPropertyCommand, SceneDocument,
 // SetTransformCommand, and related document commands.
 } // namespace duct::editor_documents

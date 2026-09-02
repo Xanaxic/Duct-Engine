@@ -62,6 +62,18 @@ TEST(EditorSceneContextDeckContract, SceneToolIndexRoundTripsExactly) {
     EXPECT_FALSE(EditorSceneToolFromIndex(kEditorSceneToolCount).has_value());
 }
 
+TEST(EditorSceneContextDeckContract, ProductCapabilitiesKeepOnlyPrimitiveBoxReady) {
+    const auto capabilities = MakeProductEditorSceneCreateCapabilities();
+    EXPECT_TRUE(EditorSurfaceIsReady(capabilities.categories[0]));
+    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.categories[1]));
+    EXPECT_TRUE(EditorSurfaceIsReady(capabilities.types[0]));
+    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.types[1]));
+    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.types[2]));
+    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.types[3]));
+    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.placement));
+    EXPECT_FALSE(EditorSurfaceIsReady(capabilities.gridSnap));
+}
+
 TEST(EditorSceneContextDeckContract, StoresEveryTypedIntentWithoutPreviewTypes) {
     const EditorSceneContextDeckResult result{
         .intents = {

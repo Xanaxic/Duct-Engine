@@ -68,6 +68,33 @@ TEST_F(EngineBuiltinResourcesTest, DefaultEnvironmentLoadsFromEngineMount) {
     EXPECT_GT(environmentResource.Unwrap().get().GetPrefilterMipLevels(), 1U);
 }
 
+TEST_F(EngineBuiltinResourcesTest, EditorBoxResourcesLoadFromEngineMount) {
+    ASSERT_NE(registry_, nullptr);
+
+    auto mesh =
+        registry_->Load<duct::resource::MeshResource>(duct::scene_renderer::kEditorBoxMeshVfsPath);
+    ASSERT_TRUE(mesh.IsOk()) << mesh.GetError().Message();
+
+    auto material = registry_->Load<duct::resource::MaterialResource>(
+        duct::scene_renderer::kEditorBoxMaterialVfsPath);
+    ASSERT_TRUE(material.IsOk()) << material.GetError().Message();
+
+    auto materialResource = registry_->Get(material.Unwrap());
+    ASSERT_TRUE(materialResource.IsOk()) << materialResource.GetError().Message();
+    EXPECT_TRUE(materialResource.Unwrap().get().GetAlbedoMap().assetId.IsNull());
+    EXPECT_NE(materialResource.Unwrap().get().GetAlbedoMap().assetId,
+              duct::scene_renderer::kPreviewTextureAssetId);
+
+    auto registeredMeshPath = assetRegistry_.GetPath(duct::scene_renderer::kEditorBoxMeshAssetId);
+    ASSERT_TRUE(registeredMeshPath.IsOk()) << registeredMeshPath.GetError().Message();
+    EXPECT_EQ(registeredMeshPath.Unwrap(), duct::scene_renderer::kEditorBoxMeshVfsPath);
+
+    auto registeredMaterialPath =
+        assetRegistry_.GetPath(duct::scene_renderer::kEditorBoxMaterialAssetId);
+    ASSERT_TRUE(registeredMaterialPath.IsOk()) << registeredMaterialPath.GetError().Message();
+    EXPECT_EQ(registeredMaterialPath.Unwrap(), duct::scene_renderer::kEditorBoxMaterialVfsPath);
+}
+
 TEST_F(EngineBuiltinResourcesTest, BrdfLutLoadsFromEngineMount) {
     ASSERT_NE(registry_, nullptr);
 

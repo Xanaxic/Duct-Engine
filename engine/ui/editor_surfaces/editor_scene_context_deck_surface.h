@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_scene_tool.h"
+#include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <array>
@@ -102,6 +103,69 @@ struct EditorSceneTransformDeckModel {
     bool preserveOffset = true;
 };
 
+struct EditorSceneCreateCapabilities {
+    std::array<EditorSurfaceAvailability, 5> categories{};
+    std::array<EditorSurfaceAvailability, 4> types{};
+    EditorSurfaceAvailability placement{};
+    EditorSurfaceAvailability origin{};
+    EditorSurfaceAvailability parent{};
+    EditorSurfaceAvailability surfaceAlign{};
+    EditorSurfaceAvailability autoSelectCreated{};
+    EditorSurfaceAvailability gridSnap{};
+    EditorSurfaceAvailability vertexSnap{};
+    EditorSurfaceAvailability surfaceSnap{};
+};
+
+[[nodiscard]] inline auto MakeProductEditorSceneCreateCapabilities()
+    -> EditorSceneCreateCapabilities {
+    constexpr EditorSurfaceAvailability kUnavailableCategory{
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Create category is not available",
+    };
+    constexpr EditorSurfaceAvailability kUnavailableType{
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Create type is not available",
+    };
+    constexpr EditorSurfaceAvailability kUnavailablePlacement{
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Create placement mode is locked to click",
+    };
+    constexpr EditorSurfaceAvailability kUnavailableOrigin{
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Create origin is locked to center",
+    };
+    constexpr EditorSurfaceAvailability kUnavailableParent{
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Create parent is locked to the scene root",
+    };
+    constexpr EditorSurfaceAvailability kUnavailableSnap{
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Create snap is not available",
+    };
+    constexpr EditorSurfaceAvailability kUnavailableAlign{
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Create surface align is not available",
+    };
+    constexpr EditorSurfaceAvailability kLockedAutoSelect{
+        .state = EditorSurfaceAvailabilityState::Unavailable,
+        .reason = "Created entities are always selected",
+    };
+    EditorSceneCreateCapabilities capabilities{};
+    capabilities.categories = {EditorSurfaceAvailability{}, kUnavailableCategory,
+                               kUnavailableCategory, kUnavailableCategory, kUnavailableCategory};
+    capabilities.types = {EditorSurfaceAvailability{}, kUnavailableType, kUnavailableType,
+                          kUnavailableType};
+    capabilities.placement = kUnavailablePlacement;
+    capabilities.origin = kUnavailableOrigin;
+    capabilities.parent = kUnavailableParent;
+    capabilities.surfaceAlign = kUnavailableAlign;
+    capabilities.autoSelectCreated = kLockedAutoSelect;
+    capabilities.gridSnap = kUnavailableSnap;
+    capabilities.vertexSnap = kUnavailableSnap;
+    capabilities.surfaceSnap = kUnavailableSnap;
+    return capabilities;
+}
+
 struct EditorSceneCreateDeckModel {
     EditorSceneCreateCategory category = EditorSceneCreateCategory::Primitive;
     std::size_t type = 0;
@@ -114,6 +178,7 @@ struct EditorSceneCreateDeckModel {
     bool gridSnap = true;
     bool vertexSnap = false;
     bool surfaceSnap = false;
+    EditorSceneCreateCapabilities capabilities{};
 };
 
 using EditorSceneContextDeckContent =

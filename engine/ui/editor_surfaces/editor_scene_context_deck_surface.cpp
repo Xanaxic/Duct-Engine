@@ -290,8 +290,9 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 
 [[nodiscard]] auto DrawTextButton(DrawContext& context, std::string_view id, const Rect& rect,
                                   std::string_view label, bool active = false,
-                                  bool drawRestingBorder = false) -> Result<bool> {
-    auto interaction = Hit(context, id, rect);
+                                  bool drawRestingBorder = false, bool interactive = true)
+    -> Result<bool> {
+    auto interaction = Hit(context, id, rect, interactive);
     if (interaction.IsErr()) {
         return Result<bool>::Err(std::move(interaction).TakeError());
     }
@@ -300,9 +301,9 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     if (background.IsErr()) {
         return Result<bool>::Err(std::move(background).TakeError());
     }
-    auto text = TextCentered(context, context.desc.fonts.body, rect, label,
-                             active ? context.desc.style.text : context.desc.style.textSecondary,
-                             kFontBody);
+    const auto color = !interactive ? context.desc.style.textMuted
+                                    : (active ? context.desc.style.text : context.desc.style.textSecondary);
+    auto text = TextCentered(context, context.desc.fonts.body, rect, label, color, kFontBody);
     if (text.IsErr()) {
         return Result<bool>::Err(std::move(text).TakeError());
     }
@@ -451,7 +452,8 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 }
 
 [[nodiscard]] auto DrawToggleRow(DrawContext& context, EditorSceneContextDeckOption option,
-                                 std::string_view label, bool enabled) -> Result<void> {
+                                 std::string_view label, bool enabled,
+                                 EditorSurfaceAvailability availability = {}) -> Result<void> {
     auto rowLabel = DrawRowLabel(context, label);
     if (rowLabel.IsErr()) {
         return rowLabel;
@@ -459,7 +461,9 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     const Rect toggle{context.deck.x + context.deck.width - Scaled(context, 39.0F),
                       context.y + Scaled(context, 5.0F), Scaled(context, 30.0F),
                       Scaled(context, 16.0F)};
-    auto interaction = Hit(context, kOptionIds[OptionIndex(option)], toggle);
+    const bool interactive =
+        context.desc.interactionEnabled && EditorSurfaceIsReady(availability);
+    auto interaction = Hit(context, kOptionIds[OptionIndex(option)], toggle, interactive);
     if (interaction.IsErr()) {
         return Result<void>::Err(std::move(interaction).TakeError());
     }
@@ -492,7 +496,8 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 [[nodiscard]] auto DrawCycleRow(DrawContext& context, EditorSceneContextDeckChoice choice,
                                 std::string_view label,
                                 std::span<const editor_widgets::DuctSelectOptionDesc> options,
-                                std::size_t selected) -> Result<void> {
+                                std::size_t selected,
+                                EditorSurfaceAvailability availability = {}) -> Result<void> {
     auto rowLabel = DrawRowLabel(context, label);
     if (rowLabel.IsErr()) {
         return rowLabel;
@@ -500,6 +505,8 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     const Rect field{context.deck.x + Scaled(context, kDeckControlX),
                      context.y + Scaled(context, 2.0F), context.deck.width - Scaled(context, 98.0F),
                      Scaled(context, kDeckControlHeight)};
+    const bool interactive =
+        context.desc.interactionEnabled && EditorSurfaceIsReady(availability);
     auto selection = editor_widgets::DuctSelect(
         context.dguiContext, context.canvas,
         {.id = {.value = kChoiceIds[ChoiceIndex(choice)]},
@@ -507,11 +514,11 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
          .options = options,
          .selectedOption = options[std::min(selected, options.size() - 1)].id,
          .fontRole = ui_theme::UiFontRole::Body,
-         .disabled = !context.desc.interactionEnabled});
+         .disabled = !interactive});
     if (selection.IsErr()) {
         return Result<void>::Err(std::move(selection).TakeError());
     }
-    if (selection.Unwrap().committedOption.has_value()) {
+    if (interactive && selection.Unwrap().committedOption.has_value()) {
         context.result.intents.emplace_back(EditorSelectSceneContextDeckChoiceIntent{
             .choice = choice,
             .stableOptionId = std::string(selection.Unwrap().committedOption->value),
@@ -977,8 +984,12 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
                 context.y + Scaled(context, 2.0F + static_cast<float>(index / 3) * 25.0F),
                 Scaled(context, 65.0F), Scaled(context, 22.0F)};
             const auto category = static_cast<EditorSceneCreateCategory>(index);
+            const bool interactive =
+                context.desc.interactionEnabled &&
+                EditorSurfaceIsReady(model.capabilities.categories[index]);
             auto clicked = DrawTextButton(context, kCreateCategoryIds[index], button,
-                                          kCategories[index], model.category == category);
+                                          kCategories[index], model.category == category, false,
+                                          interactive);
             if (clicked.IsErr()) {
                 return Result<void>::Err(std::move(clicked).TakeError());
             }
@@ -1019,7 +1030,10 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
                                   Scaled(context, 9.0F + static_cast<float>(index % 2) * 104.0F),
                               context.y + Scaled(context, static_cast<float>(index / 2) * 37.0F),
                               Scaled(context, 100.0F), Scaled(context, 34.0F)};
-            auto interaction = Hit(context, kCreateTypeIds[index], button);
+            auto interaction =
+                Hit(context, kCreateTypeIds[index], button,
+                    context.desc.interactionEnabled &&
+                        EditorSurfaceIsReady(model.capabilities.types[index]));
             if (interaction.IsErr()) {
                 return Result<void>::Err(std::move(interaction).TakeError());
             }
@@ -1027,6 +1041,7 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
                 context.result.intents.emplace_back(EditorSelectSceneCreateTypeIntent{index});
             }
             const bool selected = model.type == index;
+            const bool available = EditorSurfaceIsReady(model.capabilities.types[index]);
             auto background =
                 DrawButtonBackground(context, button, interaction.Unwrap(), selected, true);
             if (background.IsErr()) {
@@ -1036,7 +1051,9 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
             const auto tint =
                 iconRole == ui_theme::EditorIconRole::EditorEntity
                     ? dgui::DguiColor{0xFFFFFFFFU}
-                    : (selected ? context.desc.style.text : context.desc.style.textSecondary);
+                    : (!available ? context.desc.style.textMuted
+                                  : (selected ? context.desc.style.text
+                                              : context.desc.style.textSecondary));
             auto icon = context.canvas.AddIcon(
                 iconRole,
                 {.x = button.x + Scaled(context, 7.0F), .y = button.y + Scaled(context, 7.0F)},
@@ -1046,8 +1063,9 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
                 return icon;
             }
             auto text = TextVerticalCenter(context, context.desc.fonts.body, button, label,
-                                           selected ? context.desc.style.text
-                                                    : context.desc.style.textSecondary,
+                                           !available ? context.desc.style.textMuted
+                                                      : (selected ? context.desc.style.text
+                                                                 : context.desc.style.textSecondary),
                                            33.0F, kFontBody);
             if (text.IsErr()) {
                 return text;
@@ -1060,7 +1078,8 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
             {.id = {.value = "drag"}, .label = "Drag"},
         }};
         auto placement = DrawCycleRow(context, EditorSceneContextDeckChoice::CreatePlacement,
-                                      "Placement", kPlacement, model.placement);
+                                      "Placement", kPlacement, model.placement,
+                                      model.capabilities.placement);
         if (placement.IsErr()) {
             return placement;
         }
@@ -1070,7 +1089,7 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
             {.id = {.value = "corner"}, .label = "Corner"},
         }};
         auto origin = DrawCycleRow(context, EditorSceneContextDeckChoice::CreateOrigin, "Origin",
-                                   kOrigins, model.origin);
+                                   kOrigins, model.origin, model.capabilities.origin);
         if (origin.IsErr()) {
             return origin;
         }
@@ -1080,17 +1099,19 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
             {.id = {.value = "selected-folder"}, .label = "Selected Folder"},
         }};
         auto parent = DrawCycleRow(context, EditorSceneContextDeckChoice::CreateParent, "Parent",
-                                   kParents, model.parent);
+                                   kParents, model.parent, model.capabilities.parent);
         if (parent.IsErr()) {
             return parent;
         }
         auto align = DrawToggleRow(context, EditorSceneContextDeckOption::SurfaceAlign,
-                                   "Align to Surface", model.surfaceAlign);
+                                   "Align to Surface", model.surfaceAlign,
+                                   model.capabilities.surfaceAlign);
         if (align.IsErr()) {
             return align;
         }
         auto select = DrawToggleRow(context, EditorSceneContextDeckOption::AutoSelectCreated,
-                                    "Auto Select Created", model.autoSelectCreated);
+                                    "Auto Select Created", model.autoSelectCreated,
+                                    model.capabilities.autoSelectCreated);
         if (select.IsErr()) {
             return select;
         }
@@ -1191,17 +1212,18 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     }
     if (snapping.Unwrap()) {
         auto grid =
-            DrawToggleRow(context, EditorSceneContextDeckOption::GridSnap, "Grid", model.gridSnap);
+            DrawToggleRow(context, EditorSceneContextDeckOption::GridSnap, "Grid", model.gridSnap,
+                          model.capabilities.gridSnap);
         if (grid.IsErr()) {
             return grid;
         }
         auto vertex = DrawToggleRow(context, EditorSceneContextDeckOption::VertexSnap, "Vertex",
-                                    model.vertexSnap);
+                                    model.vertexSnap, model.capabilities.vertexSnap);
         if (vertex.IsErr()) {
             return vertex;
         }
         auto surface = DrawToggleRow(context, EditorSceneContextDeckOption::SurfaceSnap, "Surface",
-                                     model.surfaceSnap);
+                                     model.surfaceSnap, model.capabilities.surfaceSnap);
         if (surface.IsErr()) {
             return surface;
         }

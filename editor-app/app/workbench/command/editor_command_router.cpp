@@ -225,6 +225,8 @@ auto EditorCommandRouter::RegisterBuiltinCommands() -> Result<void> {
 
     DUCT_TRY(registerToolCommand("duct.command.tool.select", "Select", "duct.action.tool.select",
                                  EditorToolId::Select));
+    DUCT_TRY(registerToolCommand("duct.command.tool.create", "Create", "duct.action.tool.create",
+                                 EditorToolId::Create));
     DUCT_TRY(registerToolCommand("duct.command.tool.translate", "Translate",
                                  "duct.action.tool.translate", EditorToolId::Move));
     DUCT_TRY(registerToolCommand("duct.command.tool.rotate", "Rotate", "duct.action.tool.rotate",

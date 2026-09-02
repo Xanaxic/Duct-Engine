@@ -22,7 +22,8 @@ namespace {
             .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Transform}},
         EditorSceneContextDeckModel{
             .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Pivot}},
-        EditorSceneContextDeckModel{.content = EditorSceneCreateDeckModel{}},
+        EditorSceneContextDeckModel{.content = EditorSceneCreateDeckModel{
+                                        .capabilities = MakeProductEditorSceneCreateCapabilities()}},
     };
 }
 
@@ -41,6 +42,9 @@ auto EditorSceneToolFromProductName(std::string_view name) -> Result<EditorScene
     if (name == "scale") {
         return Result<EditorSceneTool>::Ok(EditorSceneTool::Scale);
     }
+    if (name == "create") {
+        return Result<EditorSceneTool>::Ok(EditorSceneTool::Create);
+    }
     return Result<EditorSceneTool>::Err(ErrorCode::InvalidData,
                                         "Product tool has no Scene Toolbox representation",
                                         ErrorSubsystem::Editor);
@@ -56,9 +60,10 @@ auto EditorProductToolName(EditorSceneTool tool) -> Result<std::string_view> {
         return Result<std::string_view>::Ok("rotate");
     case EditorSceneTool::Scale:
         return Result<std::string_view>::Ok("scale");
+    case EditorSceneTool::Create:
+        return Result<std::string_view>::Ok("create");
     case EditorSceneTool::Transform:
     case EditorSceneTool::Pivot:
-    case EditorSceneTool::Create:
         break;
     }
     return Result<std::string_view>::Err(ErrorCode::InvalidData,
@@ -80,15 +85,16 @@ auto ProjectEditorSceneControls(EditorProductFrameView frame,
     }
 
     EditorSceneControlsProjection projection;
+    const auto tool = selectedTool.Unwrap();
     projection.toolbox = {
-        .selectedTool = selectedTool.Unwrap(),
+        .selectedTool = tool,
         .contextDeckOpen = toolStation.contextDeckExpanded,
-        .toolEnabled = {true, true, true, true, false, false, false},
-        .contextDeckControlsEnabled = false,
+        .toolEnabled = {true, true, true, true, false, false, true},
+        .contextDeckControlsEnabled = tool == EditorSceneTool::Create,
         .contextDecks = BuildContextDecks(),
     };
     projection.contextToolbar = {
-        .selectedTool = selectedTool.Unwrap(),
+        .selectedTool = tool,
         .objectModeActive = true,
         .objectModeEnabled = false,
         .coordinateSpaceEnabled = false,

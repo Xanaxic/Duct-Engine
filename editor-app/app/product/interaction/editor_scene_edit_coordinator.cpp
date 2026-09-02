@@ -2,9 +2,12 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/reflection/type_registry.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/scene/components/transform.h"
+#include "engine/ui/editor_documents/create_mesh_entity_command.h"
 #include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_document.h"
@@ -243,6 +246,41 @@ auto EditorSceneEditCoordinator::RequestTool(EditorToolId tool) -> Result<void> 
     }
     DUCT_TRY(CancelActive(EditorInteractionCancelReason::ToolChanging));
     return tools_->Activate(name);
+}
+
+auto EditorSceneEditCoordinator::PlaceBox(const EditorBoxPlacementRequest& request) -> Result<void> {
+    if (editContext_->sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorSceneEditCoordinator PlaceBox requires a SceneWorld",
+                                 ErrorSubsystem::Editor);
+    }
+    if (activeDocument_ == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "EditorSceneEditCoordinator PlaceBox requires an active document",
+                                 ErrorSubsystem::Editor);
+    }
+    if (!math::IsFinite(request.worldPosition)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorSceneEditCoordinator PlaceBox requires a finite position",
+                                 ErrorSubsystem::Editor);
+    }
+
+    scene::Transform transform{};
+    transform.position = request.worldPosition;
+    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateMeshEntityCommand::Create({
+                                      .entityId = core::GenerateSceneEntityIdV4(),
+                                      .name = "Box",
+                                      .transform = transform,
+                                      .meshAssetId = scene_renderer::kEditorBoxMeshAssetId,
+                                      .materialAssetId = scene_renderer::kEditorBoxMaterialAssetId,
+                                  }));
+    const auto entityId = command->EntityId();
+    DUCT_TRY(activeDocument_->CommandStack().Execute(std::move(command),
+                                                     activeDocument_->CommandContext()));
+    return RequestSelection(EditorSelectionRequest{
+        .source = EditorSelectionSource::Create,
+        .target = entityId,
+    });
 }
 
 auto EditorSceneEditCoordinator::ReconcileSelection() -> Result<void> {

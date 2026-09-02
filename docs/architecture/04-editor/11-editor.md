@@ -133,7 +133,7 @@ app-private 纯状态机 `EditorViewportInputRouter` 拥有：
   但光标不隐藏且在屏幕边缘停住"，并显式记录一条降级日志，不静默假装成功。
 - Scene Viewport pane 的 `paneHovered` 由 DGUI 输入快照的 screen-space 指针位置对 pane rect 做纯几何
   包含判断得出，不注册额外 hit target，避免报告 hover 的同时抢走图像的输入。
-- Scene Viewport pane chrome（Layout / Transport，以及 layout control 启用时的 Quad cell）用与绘制相同的几何判定指针占用。产品点选发生在 pane 返回这些事实之后；preview texture unavailable 时 overlay 仍可 tick Gizmo，但不改变 Selection。
+- Scene Viewport pane chrome（Layout / Transport，以及 layout control 启用时的 Quad cell）用与绘制相同的几何判定指针占用。产品点选发生在 pane 返回这些事实之后；`EditorDomainSession` 初始化时通过 `LoadResourceNow<T>` 持有正式 Box mesh/material，任一资源缺失则在打开 Scene 前失败。Create 工具激活时 Viewport LMB 由 `EditorSceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。preview texture unavailable 时 overlay 仍可 tick Gizmo，但不改变 Selection。
 
 ## Workspace / Window Host 现行路径
 

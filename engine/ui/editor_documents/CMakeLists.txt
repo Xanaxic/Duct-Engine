@@ -1,6 +1,8 @@
 add_library(duct_editor_documents STATIC
     create_entity_command.h
     create_entity_command.cpp
+    create_mesh_entity_command.h
+    create_mesh_entity_command.cpp
     delete_entity_command.h
     delete_entity_command.cpp
     editor_documents.h
@@ -34,6 +36,8 @@ duct_target_precompiled_headers(duct_editor_documents)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     create_entity_command.h
     create_entity_command.cpp
+    create_mesh_entity_command.h
+    create_mesh_entity_command.cpp
     delete_entity_command.h
     delete_entity_command.cpp
     editor_documents.h

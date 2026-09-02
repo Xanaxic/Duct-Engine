@@ -183,6 +183,22 @@ auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& asset
                                     "Failed to register preview material builtin asset");
     }
 
+    auto registerEditorBoxMeshResult = assetRegistry.RegisterAsset(
+        scene_renderer::kEditorBoxMeshAssetId, scene_renderer::kEditorBoxMeshVfsPath,
+        resource::ResourceTraits<resource::MeshResource>::GetTypeHash());
+    if (registerEditorBoxMeshResult.IsErr()) {
+        return duct::PropagateError(std::move(registerEditorBoxMeshResult).TakeError(),
+                                    "Failed to register editor box mesh builtin asset");
+    }
+
+    auto registerEditorBoxMaterialResult = assetRegistry.RegisterAsset(
+        scene_renderer::kEditorBoxMaterialAssetId, scene_renderer::kEditorBoxMaterialVfsPath,
+        resource::ResourceTraits<resource::MaterialResource>::GetTypeHash());
+    if (registerEditorBoxMaterialResult.IsErr()) {
+        return duct::PropagateError(std::move(registerEditorBoxMaterialResult).TakeError(),
+                                    "Failed to register editor box material builtin asset");
+    }
+
     return Result<void>::Ok();
 }
 

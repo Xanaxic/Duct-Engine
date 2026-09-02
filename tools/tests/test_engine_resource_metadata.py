@@ -61,10 +61,20 @@ def test_engine_resource_sidecar_versions_match_runtime_loaders():
         REPO_ROOT / "engine" / "resource" / "resource_types" / "environment_resource.cpp",
         "kVersionV1",
     )
+    mesh_version = _read_cpp_constant(
+        REPO_ROOT / "engine" / "resource" / "resource_types" / "mesh_resource.cpp",
+        "kVersionCurrent",
+    )
+    material_version = _read_cpp_constant(
+        REPO_ROOT / "engine" / "resource" / "resource_types" / "material_resource.cpp",
+        "kFormatVersionCurrent",
+    )
 
     expected_by_suffix = {
         ".ducttex": ("DTEX", texture_version),
         ".ductenv": ("DENV", environment_version),
+        ".ductmesh": ("DMSH", mesh_version),
+        ".ductmat": ("DMAT", material_version),
     }
 
     for metadata_path in sorted((REPO_ROOT / "resources" / "engine").glob("*.meta.json")):

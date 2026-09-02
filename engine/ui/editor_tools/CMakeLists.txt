@@ -14,6 +14,7 @@ add_library(duct_editor_tools STATIC
     editor_tool.h
     editor_tool_manager.h
     editor_tool_manager.cpp
+    create_tool.h
     select_tool.h
     gizmo_tool_base.h
     gizmo_tool_base.cpp
@@ -45,6 +46,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_tool.h
     editor_tool_manager.h
     editor_tool_manager.cpp
+    create_tool.h
     select_tool.h
     gizmo_tool_base.h
     gizmo_tool_base.cpp

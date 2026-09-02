@@ -1,0 +1,21 @@
+{
+  "baker_version": "editor-box-procedural-v1",
+  "format": {
+    "magic": "DMAT",
+    "version": 3
+  },
+  "output": "resources/engine/editor_box.ductmat",
+  "output_sha256": "39f7ad45c757335a697853987b22a6afd06450c292a3a942694ce75931c50938",
+  "parameters": {
+    "base_color": [
+      0.72,
+      0.72,
+      0.72,
+      1.0
+    ],
+    "material_model": "StandardPBR",
+    "metallic": 0.0,
+    "roughness": 0.4
+  },
+  "tool": "duct_generate_editor_box"
+}

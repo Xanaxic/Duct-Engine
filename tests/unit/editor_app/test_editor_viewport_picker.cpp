@@ -5,6 +5,7 @@
 #include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/engine_resources.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/scene_entity_id.h"
@@ -13,7 +14,9 @@
 #include "engine/core/math/projection.h"
 #include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
+#include "engine/platform/event.h"
 #include "engine/platform/input.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
@@ -371,6 +374,9 @@ TEST(EditorViewportPicker, BehindCameraMeshIsNotAHit) {
 class EditorViewportPointerSelectionTest : public ::testing::Test {
   protected:
     void SetUp() override {
+        auto engineResources = app::MountEngineResourcesAndRegisterBuiltinAssets(
+            assets_, vfs_, DUCT_ENGINE_RESOURCE_DIR);
+        ASSERT_TRUE(engineResources.IsOk()) << engineResources.GetError().Message();
         engine_.assetRegistry = &assets_;
         engine_.resourceRegistry = &resources_;
         engine_.world = &world_;
@@ -495,6 +501,20 @@ TEST_F(EditorViewportPointerSelectionTest, NavigationCaptureDoesNotPick) {
         {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+}
+
+TEST_F(EditorViewportPointerSelectionTest, ShiftAActivatesCreateToolOnProductDomainPath) {
+    platform::Input input;
+    input.BeginFrame();
+    platform::Event shiftA;
+    shiftA.type = platform::EventType::KeyDown;
+    shiftA.data.key.key = static_cast<std::int32_t>(platform::KeyCode::A);
+    shiftA.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Shift;
+    input.ApplyEvent(shiftA);
+
+    auto resolved = session_.ResolveEditorInput(input, {.viewportImageFocused = true}, true, false);
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+    EXPECT_EQ(session_.Tools().ActiveToolName(), "create");
 }
 
 TEST_F(EditorViewportPointerSelectionTest, DisabledInteractionDoesNotPick) {
