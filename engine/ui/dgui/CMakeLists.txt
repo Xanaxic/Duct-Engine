@@ -24,6 +24,7 @@ add_library(duct_dgui STATIC
     dgui_auxiliary_host_window.cpp
     dgui_canvas.h
     dgui_canvas.cpp
+    internal/dgui_canvas_native.h
     dgui_controls.h
     dgui_controls.cpp
     dgui_dock_topology.h
@@ -101,6 +102,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_auxiliary_host_window.cpp
     dgui_canvas.h
     dgui_canvas.cpp
+    internal/dgui_canvas_native.h
     dgui_controls.h
     dgui_controls.cpp
     dgui_dock_topology.h

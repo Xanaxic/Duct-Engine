@@ -165,4 +165,29 @@ TEST(EditorSceneViewportIntegration, ProductViewportMovementPreservesDomainState
     EXPECT_EQ(frame.selectedEntities.front(), selectedEntity);
 }
 
+TEST(EditorSceneViewportIntegration, OverlayCameraViewUsesCurrentPaneSizeNotLastValidSize) {
+    EditorViewportController firstFrame;
+    EXPECT_FALSE(firstFrame.LastValidCameraSize().has_value());
+    auto firstSize = EditorViewportController::MakeRenderSize(1200.0F, 700.0F, 1.0F);
+    ASSERT_TRUE(firstSize.IsOk()) << firstSize.GetError().Message();
+    auto firstView = firstFrame.BuildCameraView(firstSize.Unwrap());
+    ASSERT_TRUE(firstView.IsOk()) << firstView.GetError().Message();
+
+    EditorViewportController controller;
+    controller.BeginViewportLayoutFrame();
+    ASSERT_TRUE(controller.ObserveViewportPane(Window(1), Geometry(900.0F, 500.0F)).IsOk());
+    auto staleView = controller.BuildCurrentCameraView();
+    ASSERT_TRUE(staleView.IsOk()) << staleView.GetError().Message();
+
+    auto currentSize = EditorViewportController::MakeRenderSize(1200.0F, 700.0F, 1.0F);
+    ASSERT_TRUE(currentSize.IsOk()) << currentSize.GetError().Message();
+    EXPECT_EQ(currentSize.Unwrap().width, 1200U);
+    EXPECT_EQ(currentSize.Unwrap().height, 700U);
+    auto currentView = controller.BuildCameraView(currentSize.Unwrap());
+    ASSERT_TRUE(currentView.IsOk()) << currentView.GetError().Message();
+
+    EXPECT_NE(staleView.Unwrap().projectionMatrix.m[0][0],
+              currentView.Unwrap().projectionMatrix.m[0][0]);
+}
+
 } // namespace

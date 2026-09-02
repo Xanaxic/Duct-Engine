@@ -1,7 +1,6 @@
 #include "engine/ui/dgui/dgui_frame.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
@@ -24,11 +23,6 @@ namespace duct::dgui {
 namespace {
 
 std::atomic<std::uint64_t> gNextRuntimeGeneration{1};
-
-[[nodiscard]] auto NativeCanvasDrawList(DguiCanvasLayer layer) noexcept -> ImDrawList* {
-    return layer == DguiCanvasLayer::Foreground ? ImGui::GetForegroundDrawList()
-                                                : ImGui::GetWindowDrawList();
-}
 
 [[nodiscard]] auto AllocateRuntimeGeneration() noexcept -> Result<std::uint64_t> {
     std::uint64_t candidate = gNextRuntimeGeneration.load(std::memory_order_relaxed);
@@ -80,7 +74,7 @@ void NativeEndWindow(std::uint8_t kind, bool nativeEndRequired, std::uint8_t nat
 }
 
 void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
-                            std::uint8_t variant) {
+                            std::uint8_t variant, void* nativeTarget) {
     if (!nativeEndRequired) {
         return;
     }
@@ -110,9 +104,13 @@ void NativeEndSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
     case DguiSemanticScopeKind::TreeNode:
         ImGui::TreePop();
         break;
-    case DguiSemanticScopeKind::Clip:
-        NativeCanvasDrawList(static_cast<DguiCanvasLayer>(variant))->PopClipRect();
+    case DguiSemanticScopeKind::Clip: {
+        auto* drawList = static_cast<ImDrawList*>(nativeTarget);
+        if (drawList != nullptr) {
+            drawList->PopClipRect();
+        }
         break;
+    }
     case DguiSemanticScopeKind::Disabled:
         ImGui::EndDisabled();
         break;
@@ -292,11 +290,16 @@ auto DguiRuntime::AbortFrame(std::uint64_t serial) -> Result<void> {
 }
 
 auto DguiRuntime::RegisterSemanticScope(std::uint64_t serial, DguiSemanticScopeKind kind,
-                                        bool nativeEndRequired, std::uint8_t variant)
-    -> Result<std::uint64_t> {
+                                        bool nativeEndRequired, std::uint8_t variant,
+                                        void* nativeTarget) -> Result<std::uint64_t> {
     if (!IsFrameActive(serial)) {
         return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                           "DGUI semantic scope requires the active frame",
+                                          duct::ErrorSubsystem::Editor);
+    }
+    if (kind == DguiSemanticScopeKind::Clip && nativeEndRequired && nativeTarget == nullptr) {
+        return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                          "DGUI clip scope requires the bound native draw target",
                                           duct::ErrorSubsystem::Editor);
     }
     const std::uint64_t id = nextScopeId_++;
@@ -305,6 +308,7 @@ auto DguiRuntime::RegisterSemanticScope(std::uint64_t serial, DguiSemanticScopeK
         .kind = kind,
         .nativeEndRequired = nativeEndRequired,
         .variant = variant,
+        .nativeTarget = nativeTarget,
     });
     return Result<std::uint64_t>::Ok(id);
 }
@@ -323,7 +327,8 @@ auto DguiRuntime::CloseSemanticScope(std::uint64_t serial, std::uint64_t id,
                                  "DGUI semantic scopes must close in reverse order",
                                  duct::ErrorSubsystem::Editor);
     }
-    NativeEndSemanticScope(kind, nativeEndRequired, variant);
+    NativeEndSemanticScope(record.kind, record.nativeEndRequired, record.variant,
+                           record.nativeTarget);
     semanticScopes_.pop_back();
     return Result<void>::Ok();
 }
@@ -340,7 +345,8 @@ auto DguiRuntime::AbortSemanticScopes(std::uint64_t serial) -> Result<void> {
     }
     while (!semanticScopes_.empty()) {
         const SemanticScopeRecord record = semanticScopes_.back();
-        NativeEndSemanticScope(record.kind, record.nativeEndRequired, record.variant);
+        NativeEndSemanticScope(record.kind, record.nativeEndRequired, record.variant,
+                               record.nativeTarget);
         semanticScopes_.pop_back();
     }
     return Result<void>::Ok();

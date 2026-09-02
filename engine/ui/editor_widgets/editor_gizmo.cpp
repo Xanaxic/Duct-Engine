@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/editor_gizmo.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_gizmo.h"
 
 #include <string>
@@ -8,6 +9,11 @@
 namespace duct::editor_widgets {
 
 auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoResult> {
+    if (desc.canvas == nullptr) {
+        return Result<EditorGizmoResult>::Err(ErrorCode::InvalidData,
+                                              "EditorGizmo::Draw: DGUI canvas is required",
+                                              duct::ErrorSubsystem::Editor);
+    }
     if (desc.dguiContext == nullptr) {
         return Result<EditorGizmoResult>::Err(ErrorCode::InvalidData,
                                               "EditorGizmo::Draw: DGUI context is required",
@@ -15,7 +21,7 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
     }
 
     auto result = dgui::DrawGizmo(
-        *desc.dguiContext,
+        *desc.canvas, *desc.dguiContext,
         dgui::DguiGizmoDesc{
             .view = desc.view,
             .projection = desc.projection,

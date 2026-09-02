@@ -5,16 +5,24 @@
 
 namespace duct::dgui::detail {
 
-[[nodiscard]] inline auto ActiveNativeDrawList() noexcept -> ImDrawList* {
+[[nodiscard]] inline auto ActiveNativeWindow() noexcept -> ImGuiWindow* {
     ImGuiContext* context = ImGui::GetCurrentContext();
-    if (context == nullptr || context->CurrentWindow == nullptr) {
+    if (context == nullptr) {
         return nullptr;
     }
-    return context->CurrentWindow->DrawList;
+    return context->CurrentWindow;
+}
+
+[[nodiscard]] inline auto ActiveNativeDrawList() noexcept -> ImDrawList* {
+    ImGuiWindow* window = ActiveNativeWindow();
+    if (window == nullptr) {
+        return nullptr;
+    }
+    return window->DrawList;
 }
 
 [[nodiscard]] inline auto HasActiveNativeWindow() noexcept -> bool {
-    return ActiveNativeDrawList() != nullptr;
+    return ActiveNativeWindow() != nullptr;
 }
 
 } // namespace duct::dgui::detail

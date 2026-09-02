@@ -72,11 +72,16 @@ namespace duct::editor::detail {
     }
     auto modalScope = std::move(modalScopeResult).Unwrap();
     if (modalScope.IsVisible()) {
-        const dgui::DguiVec2 min = context.canvas.WindowPosition();
+        auto modalBound = BindDrawContextToCurrentWindow(context);
+        if (modalBound.IsErr()) {
+            return Result<void>::Err(std::move(modalBound).TakeError());
+        }
+        const DrawContext modalContext = std::move(modalBound).Unwrap();
+        const dgui::DguiVec2 min = modalContext.canvas.WindowPosition();
         const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};
-        auto modalShell = DrawStructuredModalShell(context,
+        auto modalShell = DrawStructuredModalShell(modalContext,
                                                    startup ? "pm.startup_error.close_header"
                                                            : "pm.operation_feedback.close_header",
                                                    feedback.title, min, max, headerMax, footerMin);
@@ -90,7 +95,7 @@ namespace duct::editor::detail {
         };
         const dgui::DguiVec2 summaryMax{summaryPos.x + layout.summary.width,
                                         summaryPos.y + layout.summary.height};
-        ClippedText(context.canvas, context.fonts.ui, summaryPos, context.colors.text,
+        ClippedText(modalContext.canvas, context.fonts.ui, summaryPos, context.colors.text,
                     feedback.summary, summaryPos, summaryMax);
         if (!feedback.detail.empty()) {
             const dgui::DguiVec2 detailMin{min.x + layout.detail.x - layout.modal.x,
@@ -99,11 +104,12 @@ namespace duct::editor::detail {
                                            detailMin.y + layout.detail.height};
             const float detailRounding = Scaled(context, 4.0F);
             const float detailPadding = Scaled(context, 10.0F);
-            context.canvas
+            modalContext.canvas
                 .AddRectFilled(detailMin, detailMax, context.colors.modalSidebarInset,
                                detailRounding)
                 .Unwrap();
-            context.canvas.AddRect(detailMin, detailMax, context.colors.popupBorder, detailRounding)
+            modalContext.canvas
+                .AddRect(detailMin, detailMax, context.colors.popupBorder, detailRounding)
                 .Unwrap();
 
             auto cursor = SetCanvasCursor(
@@ -177,7 +183,7 @@ namespace duct::editor::detail {
                                                                  DuctActionEffect::DestructiveEntry}
                        : editor_widgets::DuctActionSemantics{};
         auto continueButton = TextAction(
-            context, startup ? "pm_startup_error_continue" : "pm_operation_feedback_primary",
+            modalContext, startup ? "pm_startup_error_continue" : "pm_operation_feedback_primary",
             continueLabel, continueMin, continueMax, continueSemantics);
         if (continueButton.IsErr()) {
             return Result<void>::Err(std::move(continueButton).TakeError());
@@ -193,7 +199,7 @@ namespace duct::editor::detail {
             }
             const dgui::DguiVec2 dismissMin{dismissMax.x - dismissWidthResult.Unwrap(),
                                             continueMin.y};
-            auto dismiss = TextAction(context, "pm_operation_feedback_dismiss", "Dismiss",
+            auto dismiss = TextAction(modalContext, "pm_operation_feedback_dismiss", "Dismiss",
                                       dismissMin, dismissMax, {});
             if (dismiss.IsErr()) {
                 return Result<void>::Err(std::move(dismiss).TakeError());

@@ -12,6 +12,7 @@ class StartupGateWriter;
 } // namespace duct::app
 
 namespace duct::dgui {
+class DguiCanvas;
 class DguiContext;
 } // namespace duct::dgui
 
@@ -71,9 +72,10 @@ class EditorDomainSession final {
     [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds,
                                               bool viewportHovered, bool wantsTextInput)
         -> Result<void>;
-    [[nodiscard]] auto TickViewportTools(const editor_widgets::EditorViewportRect& viewportRect,
-                                         const dgui::DguiContext& dguiContext, float deltaSeconds)
-        -> Result<void>;
+    [[nodiscard]] auto DrawViewportOverlay(dgui::DguiCanvas& canvas,
+                                           const dgui::DguiContext& dguiContext,
+                                           const editor_widgets::EditorViewportRect& viewportRect,
+                                           float dpiScale, float deltaSeconds) -> Result<void>;
 
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::EditorReflectionContext*;
     [[nodiscard]] auto Reflection() const noexcept

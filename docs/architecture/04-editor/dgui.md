@@ -60,7 +60,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   active/focused/close 和逻辑 geometry。Window、native handle、chrome policy 与关闭事务仍由 backend/产品
   Host owner 管理。
 - `DguiContext` 只能从活动 `DguiFrame` 借用，提供 role/metric；`DguiCanvas` 也只能从活动
-  `DguiFrame` 创建并绑定其 serial。Canvas 负责 bespoke surface 所需的 geometry draw、font
+  `DguiFrame` 创建并绑定其 serial、native window 与 draw list。`ValidateActiveCanvas()` 在绘制前
+  校验这三者仍然一致。进入 popup / modal / child 后 CurrentWindow 会变，必须在那个 native
+  window scope 内重新 `DguiCanvas::Create`，不得把父窗口 canvas 带进子窗口绘制。clip scope 在
+  Begin 时捕获 bound draw list，Close/Abort 必须对同一 list 执行 Pop，不得改用当时的 current
+  window draw list。Canvas 负责 bespoke surface 所需的 geometry draw、font
   binding、opaque texture、受控 hit-target 和 clip RAII scope；control、layout、popup/modal/child
   scope 与键盘查询由 `dgui_controls` 提供，并返回 `Result` / typed result，不允许裸
   `void`/`bool` native-style escape。上层不得手动 Push/Pop、Begin/End 或读取 native
@@ -82,7 +86,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   host seam；产品层只选择 Duct-owned cursor 语义，不接触 native cursor enum，也不把 cursor 请求
   伪装成业务 intent。
 - Canvas 的绘制层由 `DguiCanvasLayer` 显式声明：`Window` 允许绘制与 hit-target，`Foreground`
-  只允许绘制。clip scope 必须在创建它的同一绘制层闭合；产品层不得取得或切换 native draw list。
+  只允许绘制。clip scope 必须在创建它的同一绘制层、同一 bound draw list 上闭合；产品层不得取得
+  或切换 native draw list。`DrawGizmo` / `DrawViewGizmo` 必须接收该 canvas，并提交到 canvas 绑定
+  的 draw list。
 - Canvas text primitive 以 `UiFontBinding::sizePx` 作为唯一实际逻辑字号；surface 不得把同一个
   opaque font handle 以另一个字号重采样。保留的 expected-size overload 只用于验证 surface 的局部
   metric 与 binding 相等，不相等时返回 `InvalidData`，不会缩放绘制；

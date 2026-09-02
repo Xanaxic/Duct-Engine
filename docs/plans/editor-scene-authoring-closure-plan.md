@@ -116,7 +116,7 @@
 1. **只有 `EditorSelectionController` 可以调用** `SelectSingle / Clear / Add / Remove / SetPrimary`。
 2. **只有 `EditorSceneInteractionSession` 可以拥有活动连续 gesture。**
 3. **只有 Viewport pane 的 overlay phase 可以调用 Viewport Gizmo draw。**
-4. `EditorToolManager` 只决定工具与生成 Gizmo observation，不再拥有 `EditorTransaction`。
+4. `EditorToolManager` 只决定工具与生成 Gizmo observation，不再拥有 `EditorTransaction`（SC-5 落地；SC-2 只把绘制放回 Viewport pane）。
 5. Inspector Surface 只返回 typed intents；不直接修改 Scene，不直接控制 command stack。
 6. Create deck 只选择 create kind/config；真正创建发生在 Viewport placement 请求。
 7. `DguiCanvas` 的 native draw list 不暴露给 app/product；DGUI 内部通过传入的 canvas 绑定正确目标。
@@ -416,6 +416,8 @@ Workbench 中 pane 结束后的 `TickViewportTools()` 必须删除。不能保�
 ---
 
 ## 5.5 Gizmo observation 与产品 mutation 分离
+
+本段是 **SC-5 目标**。SC-2 只把 Gizmo 画进 Viewport pane 的 bound canvas；`GizmoToolBase` 仍可在该 overlay 内持有现有 `EditorTransaction`。SC-2 不预埋未消费的 `ObserveGizmo` / `EditorGizmoObservation`。
 
 `GizmoToolBase` 不再直接持有 transaction 或修改 Scene。它只在正确 canvas 内调用 `EditorGizmo`，返回 observation：
 
@@ -1074,11 +1076,11 @@ class EditorDiagnosticLatch {
 1. DguiCanvas 私有绑定 native draw target。
 2. Gizmo API 要求 `DguiCanvas&`。
 3. 添加 Viewport overlay interface。
-4. ToolManager 改为输出 `EditorGizmoObservation`，不 mutate Scene。
-5. Viewport pane image 后调用 overlay。
+4. 产品 overlay 在 pane 内调用 `ToolManager::Tick`；本批不拆 observation / mutation（见 SC-5）。
+5. Viewport pane image 后、chrome 前调用 overlay。
 6. clip 到 `imageRect`。
-7. 删除旧 `TickViewportTools()` 产品路径与测试。
-8. 增加 draw-target identity 测试与一项 GPU/manual visual gate。
+7. 删除旧 `TickViewportTools()` 产品路径。
+8. 增加 draw-target identity 测试。视觉对齐走现有 editor GPU/manual 路径，不新增 GPU 管线。
 
 ### 门禁
 

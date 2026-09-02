@@ -5,6 +5,7 @@
 #include "engine/platform/window.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/editor_viewport_rect.h"
 
 #include <cmath>
 #include <string>
@@ -30,6 +31,28 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
            std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
 }
 
+class EditorSceneProductViewportOverlay final : public IEditorSceneViewportOverlay {
+  public:
+    EditorSceneProductViewportOverlay(EditorDomainSession& domain, float deltaSeconds) noexcept
+        : domain_(&domain), deltaSeconds_(deltaSeconds) {}
+
+    auto Draw(dgui::DguiCanvas& viewportCanvas, const dgui::DguiContext& context,
+              const EditorSceneViewportOverlayFrame& frame) -> Result<void> override {
+        const editor_widgets::EditorViewportRect viewportRect{
+            .x = frame.imageRect.min.x,
+            .y = frame.imageRect.min.y,
+            .width = frame.imageRect.Width(),
+            .height = frame.imageRect.Height(),
+        };
+        return domain_->DrawViewportOverlay(viewportCanvas, context, viewportRect, frame.dpiScale,
+                                            deltaSeconds_);
+    }
+
+  private:
+    EditorDomainSession* domain_ = nullptr;
+    float deltaSeconds_ = 0.0F;
+};
+
 } // namespace
 
 auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
@@ -37,7 +60,8 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
     if (desc.engine == nullptr || desc.engine->window == nullptr || desc.domain == nullptr ||
         desc.frame == nullptr || desc.typography == nullptr || desc.geometry == nullptr ||
         desc.scene == nullptr || !std::isfinite(desc.uiScale.Value()) ||
-        desc.uiScale.Value() <= 0.0F || !IsFiniteNonEmptyRect(desc.geometry->scopes.viewport)) {
+        desc.uiScale.Value() <= 0.0F || !IsFiniteNonEmptyRect(desc.geometry->scopes.viewport) ||
+        !std::isfinite(desc.frameDeltaSeconds) || desc.frameDeltaSeconds < 0.0F) {
         return CompositionError<EditorSceneProductUnitsResult>(
             "Scene product units require a window, solved geometry, and live projections");
     }
@@ -72,6 +96,7 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
     }
 
     const auto scene = desc.scene->View();
+    EditorSceneProductViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
     DUCT_TRY_ASSIGN(auto viewport,
                     DrawEditorSceneViewportPane(
                         canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
@@ -83,7 +108,9 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
                                  .texture = scene.texture,
                                  .uiScale = desc.uiScale,
                                  .input = desc.input,
-                                 .interactionEnabled = desc.interactionEnabled}));
+                                 .interactionEnabled = desc.interactionEnabled,
+                                 .context = &desc.frame->Context(),
+                                 .overlay = &overlay}));
     result.viewportIntents = std::move(viewport.intents);
     if (viewport.geometry.visible && viewport.geometry.imageRect.Width() > 0.0F &&
         viewport.geometry.imageRect.Height() > 0.0F) {

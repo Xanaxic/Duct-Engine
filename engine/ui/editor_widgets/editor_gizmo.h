@@ -10,6 +10,11 @@
 
 #include <cstdint>
 
+namespace duct::dgui {
+class DguiCanvas;
+class DguiContext;
+} // namespace duct::dgui
+
 namespace duct::editor_widgets {
 
 enum class EditorGizmoOperation {
@@ -33,6 +38,8 @@ struct EditorGizmoDrawDesc {
     bool snapEnabled = false;
     duct::math::float3 snapValue{};
 
+    // Borrowed pane canvas. Native gizmo drawing stays inside DGUI.
+    dgui::DguiCanvas* canvas = nullptr;
     // Borrowed DGUI frame context. Native gizmo drawing stays inside DGUI.
     const dgui::DguiContext* dguiContext = nullptr;
 };
@@ -59,7 +66,7 @@ class EditorGizmo {
 
     /// Draw the gizmo for this frame.
     ///
-    /// Must be called while the owning DGUI viewport scope is active. The
+    /// Must be called while the owning DGUI viewport canvas is active. The
     /// renderer uses desc.viewportRect as the clip/placement region.
     [[nodiscard]] auto Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoResult>;
 

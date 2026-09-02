@@ -7,6 +7,11 @@
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
 
+namespace duct::dgui {
+class DguiCanvas;
+class DguiContext;
+} // namespace duct::dgui
+
 namespace duct::editor_widgets {
 
 struct EditorViewGizmoDrawDesc {
@@ -18,6 +23,8 @@ struct EditorViewGizmoDrawDesc {
     float widgetSize = 90.0F;
     /// Background color (RGBA packed — 0 = transparent).
     unsigned int backgroundColor = 0x00000000u;
+    /// Borrowed pane canvas. Native drawing stays inside DGUI.
+    dgui::DguiCanvas* canvas = nullptr;
     /// Borrowed DGUI frame context. Native drawing stays inside DGUI.
     const dgui::DguiContext* dguiContext = nullptr;
 };

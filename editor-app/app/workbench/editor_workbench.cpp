@@ -38,7 +38,6 @@
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_settings.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
-#include "engine/ui/editor_widgets/editor_viewport_rect.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
 #include <deque>
@@ -223,26 +222,6 @@ struct EditorWorkbench::Impl {
                           std::string(applied.GetError().Message()).c_str());
             relativePointerDegraded = wantRelative;
         }
-    }
-
-    [[nodiscard]] auto TickViewportTools(float deltaSeconds) -> Result<void> {
-        if (dguiFrame == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorWorkbench viewport tools require an active DGUI frame",
-                                     duct::ErrorSubsystem::Editor);
-        }
-        const auto& pane = domainSession.Viewport().CurrentPane();
-        if (!pane.has_value()) {
-            return Result<void>::Ok();
-        }
-        const auto& image = pane->geometry.imageRect;
-        const editor_widgets::EditorViewportRect viewportRect{
-            .x = image.min.x,
-            .y = image.min.y,
-            .width = image.Width(),
-            .height = image.Height(),
-        };
-        return domainSession.TickViewportTools(viewportRect, dguiFrame->Context(), deltaSeconds);
     }
 
     [[nodiscard]] auto BuildServices(platform::Window* ownerWindow = nullptr)
@@ -775,11 +754,6 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
         }
     }
 
-    auto toolsResult = impl_->TickViewportTools(impl_->frameDeltaSeconds);
-    if (toolsResult.IsErr()) {
-        return toolsResult;
-    }
-
     return Result<void>::Ok();
 }
 
@@ -794,10 +768,9 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
     }
     if (!impl_->productSurface.has_value() || !impl_->frameServices.has_value()) {
         auto aborted = impl_->AbortDomainAndReleaseFrame(engine);
-        auto incomplete =
-            Result<void>::Err(ErrorCode::InvalidState,
-                              "EditorWorkbench product frame state is incomplete",
-                              ErrorSubsystem::Editor);
+        auto incomplete = Result<void>::Err(ErrorCode::InvalidState,
+                                            "EditorWorkbench product frame state is incomplete",
+                                            ErrorSubsystem::Editor);
         if (aborted.IsErr()) {
             return Result<void>::Err(
                 std::move(incomplete).TakeError().WithRelated(std::move(aborted).TakeError()));
@@ -813,8 +786,9 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
                                                          .settings = impl_->settings});
     if (impl_->pendingDirtyDecisionAction.has_value()) {
         result = CombineEditorFrameResults(
-            std::move(result), impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
-                                   engine, *impl_->pendingDirtyDecisionAction));
+            std::move(result),
+            impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
+                engine, *impl_->pendingDirtyDecisionAction));
     }
     if (!impl_->domainSession.Viewport().CurrentPane().has_value()) {
         // The pane can no longer own navigation, but matching releases still need to reach Input.
@@ -828,11 +802,10 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
             impl_->viewportInputRouter.IsCaptured() ||
             (pane.has_value() && (pane->geometry.imageHovered || pane->geometry.paneHovered));
         result = CombineEditorFrameResults(
-            std::move(result),
-            impl_->domainSession.TickViewportNavigation(
-                *impl_->frameInput, impl_->frameDeltaSeconds, viewportHovered,
-                impl_->viewportInputRouter.ShouldSuppressViewportActions(
-                    impl_->inputCapture.wantCaptureKeyboard)));
+            std::move(result), impl_->domainSession.TickViewportNavigation(
+                                   *impl_->frameInput, impl_->frameDeltaSeconds, viewportHovered,
+                                   impl_->viewportInputRouter.ShouldSuppressViewportActions(
+                                       impl_->inputCapture.wantCaptureKeyboard)));
     }
     impl_->SyncPointerMode(engine.window);
     result = CombineEditorFrameResults(std::move(result), impl_->domainSession.EndFrame());

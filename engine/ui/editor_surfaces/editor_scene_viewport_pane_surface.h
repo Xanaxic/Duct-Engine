@@ -34,6 +34,24 @@ struct EditorSceneViewportPaneMetrics {
     float quadCellGap = 2.0F;
 };
 
+struct EditorSceneViewportOverlayFrame {
+    dgui::DguiRect imageRect{};
+    float dpiScale = 1.0F;
+    dgui::DguiInputState input{};
+    bool imageHovered = false;
+    bool imageActive = false;
+    bool imageFocused = false;
+};
+
+class IEditorSceneViewportOverlay {
+  public:
+    virtual ~IEditorSceneViewportOverlay() = default;
+    [[nodiscard]] virtual auto Draw(dgui::DguiCanvas& viewportCanvas,
+                                    const dgui::DguiContext& context,
+                                    const EditorSceneViewportOverlayFrame& frame)
+        -> Result<void> = 0;
+};
+
 struct EditorSceneViewportPaneDesc {
     dgui::DguiRect contentRect{};
     EditorSceneViewportPaneMode mode = EditorSceneViewportPaneMode::VisualHarness;
@@ -48,6 +66,8 @@ struct EditorSceneViewportPaneDesc {
     // never registers a hit target for it, so reporting hover cannot steal input from the image.
     dgui::DguiInputState input{};
     bool interactionEnabled = true;
+    const dgui::DguiContext* context = nullptr;
+    IEditorSceneViewportOverlay* overlay = nullptr;
 };
 
 struct EditorSceneViewportPaneGeometry {

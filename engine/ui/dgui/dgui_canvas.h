@@ -16,6 +16,10 @@ namespace duct::dgui {
 
 class DguiFrame;
 
+namespace detail {
+struct DguiCanvasAccess;
+}
+
 enum class DguiCanvasLayer : std::uint8_t {
     Window = 0,
     Foreground,
@@ -183,6 +187,7 @@ class DguiCanvas final {
 
   private:
     friend class DguiCanvasClipScope;
+    friend struct detail::DguiCanvasAccess;
 
     [[nodiscard]] auto ValidateActiveCanvas(std::string_view operation) const -> Result<void>;
     void PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect);
@@ -190,6 +195,9 @@ class DguiCanvas final {
     DguiFrame* frame_ = nullptr;
     std::uint64_t hostFrameSerial_ = 0;
     DguiCanvasLayer layer_ = DguiCanvasLayer::Window;
+    // Opaque native window / draw-list tokens. Typed only in dgui_canvas.cpp.
+    void* nativeWindow_ = nullptr;
+    void* nativeDrawList_ = nullptr;
 };
 
 [[nodiscard]] auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text)

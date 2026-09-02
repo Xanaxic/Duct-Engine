@@ -22,9 +22,10 @@ standards:
 Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移、旋转、缩放 gizmo），
 协调 per-frame 工具逻辑与 document-scoped transaction / undo command 生成。
 
-`EditorToolManager` 持有激活工具，每帧调用当前工具的 `Tick`，路由 viewport 输入事件，
-处理工具切换（Q/W/E/R 快捷键）。工具通过 `EditorToolFrameDesc` 接收 framework 服务借用引用，
-不缓存跨帧指针。
+`EditorToolManager` 持有激活工具，由 Viewport pane overlay 在 bound canvas 上调用当前工具的
+`Tick`，路由 viewport 输入事件，处理工具切换（Q/W/E/R 快捷键），并用本帧 pane image 尺寸构建
+相机投影。工具通过 `EditorToolFrameDesc`
+接收 framework 服务借用引用，不缓存跨帧指针。
 
 ## 依赖
 
@@ -43,8 +44,8 @@ Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移�
 
 - `IEditorTool`：工具接口，`Tick(EditorToolFrameDesc&) -> Result<void>`，`Name() -> std::string_view`。
 - `EditorToolManager`：持有已注册工具列表、激活索引和共享 document transaction；`Activate`
-  未注册工具返回 `Err`，工具切换会先取消活跃 transaction；每帧消费 Q/W/E/R tool action 并 tick
-  当前工具。
+  未注册工具返回 `Err`，工具切换会先取消活跃 transaction；产品 Viewport pane overlay 在 pane
+  canvas 仍活动时调用 `Tick`，消费 Q/W/E/R tool action 并 tick 当前工具。禁止在 pane 结束后补画。
 - `SelectTool`：当前只负责非 gizmo 激活状态；点选/框选 picking 属于后续 viewport-selection 功能。
 - `GizmoToolBase`：带父矩阵（`parentWorld`）的 world↔local TRS 转换基类，供 translate/rotate/
   scale 共用；`ComputeLocalFromWorld` 接收 parentWorld 正确写回 local TRS。所有拖拽都通过

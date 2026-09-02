@@ -1,5 +1,6 @@
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 
+#include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_layout.h"
@@ -48,6 +49,36 @@ namespace {
            point.x < rect.max.x && point.y >= rect.min.y && point.y < rect.max.y;
 }
 
+[[nodiscard]] auto DrawPaneOverlay(dgui::DguiCanvas& canvas,
+                                   const EditorSceneViewportPaneDesc& desc,
+                                   const EditorSceneViewportPaneGeometry& geometry)
+    -> Result<void> {
+    if (desc.overlay == nullptr) {
+        return Result<void>::Ok();
+    }
+    if (!dgui::IsFiniteNonEmptyRect(geometry.imageRect)) {
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope(
+                                   {.min = geometry.imageRect.min, .max = geometry.imageRect.max}));
+    auto overlayResult = desc.overlay->Draw(canvas, *desc.context,
+                                            {.imageRect = geometry.imageRect,
+                                             .dpiScale = geometry.dpiScale,
+                                             .input = desc.input,
+                                             .imageHovered = geometry.imageHovered,
+                                             .imageActive = geometry.imageActive,
+                                             .imageFocused = geometry.imageFocused});
+    auto clipEnd = clip.End();
+    if (overlayResult.IsErr()) {
+        Error error = std::move(overlayResult).TakeError();
+        if (clipEnd.IsErr()) {
+            error = std::move(error).WithRelated(std::move(clipEnd).TakeError());
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    return clipEnd;
+}
+
 } // namespace
 
 auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc) -> Result<void> {
@@ -69,6 +100,11 @@ auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc) ->
                                  "state",
                                  ErrorSubsystem::Editor);
     }
+    if (desc.overlay != nullptr && desc.context == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene Viewport overlay requires a DGUI context",
+                                 ErrorSubsystem::Editor);
+    }
     DUCT_TRY(ValidateEditorSceneViewportModel(desc.model));
     DUCT_TRY_ASSIGN(auto layout, BuildLayout(desc));
     return ValidateEditorSceneViewportLayout(layout);
@@ -80,8 +116,8 @@ auto BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& des
     DUCT_TRY(ValidateEditorSceneViewportPane(desc));
     EditorSceneViewportPaneGeometry geometry{
         .paneRect = desc.contentRect,
-        .imageRect =
-            IsFiniteNonInverted(imageInteraction.rect) ? imageInteraction.rect : desc.contentRect,
+        .imageRect = dgui::IsFiniteNonEmptyRect(imageInteraction.rect) ? imageInteraction.rect
+                                                                       : desc.contentRect,
         .dpiScale = 1.0F,
         .visible = true,
         // The viewport image is the pane's only focusable item, so its focus is the pane's focus.
@@ -119,12 +155,15 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
                                 desc.style.textMuted, desc.texture.unavailableReason));
         DUCT_TRY_ASSIGN(auto geometry,
                         BuildEditorSceneViewportPaneGeometry(desc, imageInteraction));
+        DUCT_TRY(DrawPaneOverlay(canvas, desc, geometry));
         return Result<EditorSceneViewportPaneResult>::Ok({.geometry = geometry, .intents = {}});
     }
     auto style = desc.style;
     if (desc.texture.state == EditorSceneViewportTextureState::Valid) {
         style.canvas &= 0x00FFFFFFU;
     }
+    DUCT_TRY_ASSIGN(auto geometry, BuildEditorSceneViewportPaneGeometry(desc, imageInteraction));
+    DUCT_TRY(DrawPaneOverlay(canvas, desc, geometry));
     DUCT_TRY_ASSIGN(auto drawn, DrawEditorSceneViewport(
                                     canvas, {.layout = layout,
                                              .model = desc.model,
@@ -132,7 +171,6 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
                                              .style = style,
                                              .uiScale = desc.uiScale,
                                              .interactionEnabled = desc.interactionEnabled}));
-    DUCT_TRY_ASSIGN(auto geometry, BuildEditorSceneViewportPaneGeometry(desc, imageInteraction));
     return Result<EditorSceneViewportPaneResult>::Ok(
         {.geometry = geometry, .intents = std::move(drawn.intents)});
 }

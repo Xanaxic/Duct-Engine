@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/dgui/internal/dgui_canvas_native.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
@@ -114,10 +115,14 @@ namespace {
     return static_cast<ImTextureID>(texture.Pack());
 }
 
-[[nodiscard]] auto NativeDrawList(DguiCanvasLayer layer) noexcept -> ImDrawList* {
+[[nodiscard]] auto CurrentNativeDrawList(DguiCanvasLayer layer) noexcept -> ImDrawList* {
     return layer == DguiCanvasLayer::Foreground
                ? ImGui::GetForegroundDrawList(ImGui::GetWindowViewport())
                : ImGui::GetWindowDrawList();
+}
+
+[[nodiscard]] auto BoundList(const DguiCanvas& canvas) noexcept -> ImDrawList* {
+    return detail::DguiCanvasAccess::BoundDrawList(canvas);
 }
 
 [[nodiscard]] auto NativeRoundedCornerFlags(DguiRectRoundedCorners roundedCorners)
@@ -331,10 +336,19 @@ auto DguiCanvas::Create(DguiFrame& frame, DguiCanvasLayer layer) -> Result<DguiC
                                        "DguiCanvas requires a valid draw layer",
                                        duct::ErrorSubsystem::Editor);
     }
+    ImGuiWindow* nativeWindow = detail::ActiveNativeWindow();
+    ImDrawList* nativeDrawList = CurrentNativeDrawList(layer);
+    if (nativeWindow == nullptr || nativeDrawList == nullptr) {
+        return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
+                                       "DguiCanvas requires a bound native draw target",
+                                       duct::ErrorSubsystem::Editor);
+    }
     DguiCanvas canvas;
     canvas.frame_ = &frame;
     canvas.hostFrameSerial_ = context.HostFrameSerial();
     canvas.layer_ = layer;
+    canvas.nativeWindow_ = nativeWindow;
+    canvas.nativeDrawList_ = nativeDrawList;
     return Result<DguiCanvas>::Ok(std::move(canvas));
 }
 
@@ -344,6 +358,21 @@ auto DguiCanvas::ValidateActiveCanvas(std::string_view operation) const -> Resul
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(operation) +
                                      " requires an active DGUI frame and window",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (frame_->Context().HostFrameSerial() != hostFrameSerial_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) + " requires the canvas host frame serial",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (detail::ActiveNativeWindow() != static_cast<ImGuiWindow*>(nativeWindow_)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) + " requires the bound native window",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (CurrentNativeDrawList(layer_) != static_cast<ImDrawList*>(nativeDrawList_)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(operation) + " requires the bound native draw target",
                                  duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -483,11 +512,9 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
                                                 "DGUI foreground canvas is draw-only",
                                                 duct::ErrorSubsystem::Editor);
     }
-    if (frame_ == nullptr || !frame_->IsActive() || ImGui::GetCurrentContext() == nullptr ||
-        !detail::HasActiveNativeWindow()) {
-        return Result<DguiHitTargetResult>::Err(
-            ErrorCode::InvalidState, "DGUI hit target requires an active frame and window",
-            duct::ErrorSubsystem::Editor);
+    auto active = ValidateActiveCanvas("DGUI hit target");
+    if (active.IsErr()) {
+        return Result<DguiHitTargetResult>::Err(std::move(active).TakeError());
     }
 
     auto recorded =
@@ -567,8 +594,8 @@ auto DguiCanvas::BeginClipScope(const DguiCanvasClipScopeDesc& desc)
     if (active.IsErr()) {
         return Result<DguiCanvasClipScope>::Err(std::move(active).TakeError());
     }
-    auto scopeId = frame_->Context().RegisterSemanticScope(DguiSemanticScopeKind::Clip, true,
-                                                           static_cast<std::uint8_t>(layer_));
+    auto scopeId = frame_->Context().RegisterSemanticScope(
+        DguiSemanticScopeKind::Clip, true, static_cast<std::uint8_t>(layer_), BoundList(*this));
     if (scopeId.IsErr()) {
         return Result<DguiCanvasClipScope>::Err(std::move(scopeId).TakeError());
     }
@@ -583,7 +610,7 @@ auto DguiCanvas::AddRectFilled(DguiVec2 min, DguiVec2 max, DguiColor color, floa
         return active;
     }
     DUCT_TRY_ASSIGN(auto flags, NativeRoundedCornerFlags(roundedCorners));
-    NativeDrawList(layer_)->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding, flags);
+    BoundList(*this)->AddRectFilled(ToImVec2(min), ToImVec2(max), color, rounding, flags);
     return Result<void>::Ok();
 }
 
@@ -598,8 +625,8 @@ auto DguiCanvas::AddRectFilledMultiColor(DguiVec2 min, DguiVec2 max, DguiColor u
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddRectFilledMultiColor(ToImVec2(min), ToImVec2(max), upperLeft,
-                                                    upperRight, lowerRight, lowerLeft);
+    BoundList(*this)->AddRectFilledMultiColor(ToImVec2(min), ToImVec2(max), upperLeft, upperRight,
+                                              lowerRight, lowerLeft);
     return Result<void>::Ok();
 }
 
@@ -609,7 +636,7 @@ auto DguiCanvas::AddRect(DguiVec2 min, DguiVec2 max, DguiColor color, float roun
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0, thickness);
+    BoundList(*this)->AddRect(ToImVec2(min), ToImVec2(max), color, rounding, 0, thickness);
     return Result<void>::Ok();
 }
 
@@ -619,7 +646,7 @@ auto DguiCanvas::AddLine(DguiVec2 start, DguiVec2 end, DguiColor color, float th
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddLine(ToImVec2(start), ToImVec2(end), color, thickness);
+    BoundList(*this)->AddLine(ToImVec2(start), ToImVec2(end), color, thickness);
     return Result<void>::Ok();
 }
 
@@ -633,7 +660,7 @@ auto DguiCanvas::AddCircleFilled(DguiVec2 center, float radius, DguiColor color,
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddCircleFilled(ToImVec2(center), radius, color, segments);
+    BoundList(*this)->AddCircleFilled(ToImVec2(center), radius, color, segments);
     return Result<void>::Ok();
 }
 
@@ -652,7 +679,7 @@ auto DguiCanvas::AddCircle(DguiVec2 center, float radius, DguiColor color, int s
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddCircle(ToImVec2(center), radius, color, segments, thickness);
+    BoundList(*this)->AddCircle(ToImVec2(center), radius, color, segments, thickness);
     return Result<void>::Ok();
 }
 
@@ -666,8 +693,8 @@ auto DguiCanvas::AddEllipseFilled(DguiVec2 center, DguiVec2 radius, DguiColor co
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddEllipseFilled(ToImVec2(center), ToImVec2(radius), color, rotation,
-                                             segments);
+    BoundList(*this)->AddEllipseFilled(ToImVec2(center), ToImVec2(radius), color, rotation,
+                                       segments);
     return Result<void>::Ok();
 }
 
@@ -681,8 +708,8 @@ auto DguiCanvas::AddBezierCubic(DguiVec2 start, DguiVec2 control1, DguiVec2 cont
     if (active.IsErr()) {
         return active;
     }
-    NativeDrawList(layer_)->AddBezierCubic(ToImVec2(start), ToImVec2(control1), ToImVec2(control2),
-                                           ToImVec2(end), color, thickness, segments);
+    BoundList(*this)->AddBezierCubic(ToImVec2(start), ToImVec2(control1), ToImVec2(control2),
+                                     ToImVec2(end), color, thickness, segments);
     return Result<void>::Ok();
 }
 
@@ -702,8 +729,8 @@ auto DguiCanvas::AddConvexPolygonFilled(std::span<const DguiVec2> points, DguiCo
     for (const DguiVec2 point : points) {
         nativePoints.push_back(ToImVec2(point));
     }
-    NativeDrawList(layer_)->AddConvexPolyFilled(nativePoints.data(),
-                                                static_cast<int>(nativePoints.size()), color);
+    BoundList(*this)->AddConvexPolyFilled(nativePoints.data(),
+                                          static_cast<int>(nativePoints.size()), color);
     return Result<void>::Ok();
 }
 
@@ -718,8 +745,8 @@ auto DguiCanvas::AddText(const ui_theme::UiFontBinding& font, DguiVec2 position,
         return Result<void>::Err(std::move(resolved).TakeError());
     }
     position = SnapToFramebufferPixelGrid(position, FramebufferScale());
-    NativeDrawList(layer_)->AddText(resolved.Unwrap(), font.sizePx, ToImVec2(position), color,
-                                    text.data(), text.data() + text.size());
+    BoundList(*this)->AddText(resolved.Unwrap(), font.sizePx, ToImVec2(position), color,
+                              text.data(), text.data() + text.size());
     return Result<void>::Ok();
 }
 
@@ -740,7 +767,7 @@ auto DguiCanvas::AddTextClipped(const ui_theme::UiFontBinding& font, DguiVec2 po
     if (active.IsErr()) {
         return active;
     }
-    ImDrawList* drawList = NativeDrawList(layer_);
+    ImDrawList* drawList = BoundList(*this);
     drawList->PushClipRect(ToImVec2(clipMin), ToImVec2(clipMax), true);
     auto result = AddText(font, position, color, text);
     drawList->PopClipRect();
@@ -757,8 +784,8 @@ auto DguiCanvas::AddImage(ui_runtime::UiTextureHandle texture, DguiVec2 min, Dgu
         return Result<void>::Err(ErrorCode::InvalidData, "DGUI canvas image texture is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    NativeDrawList(layer_)->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
-                                     ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v1}, tint);
+    BoundList(*this)->AddImage(NativeTexture(texture), ToImVec2(min), ToImVec2(max),
+                               ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v1}, tint);
     return Result<void>::Ok();
 }
 
@@ -781,9 +808,9 @@ auto DguiCanvas::AddIcon(ui_theme::EditorIconRole role, DguiVec2 min, DguiVec2 m
     const ui_runtime::UiIconDesc desc = icon.Unwrap();
     min = SnapToFramebufferPixelGrid(min, framebufferScale);
     max = SnapToFramebufferPixelGrid(max, framebufferScale);
-    NativeDrawList(layer_)->AddImage(NativeTexture(desc.texture), ToImVec2(min), ToImVec2(max),
-                                     ImVec2{desc.uv.u0, desc.uv.v0}, ImVec2{desc.uv.u1, desc.uv.v1},
-                                     tint);
+    BoundList(*this)->AddImage(NativeTexture(desc.texture), ToImVec2(min), ToImVec2(max),
+                               ImVec2{desc.uv.u0, desc.uv.v0}, ImVec2{desc.uv.u1, desc.uv.v1},
+                               tint);
     return Result<void>::Ok();
 }
 
@@ -799,15 +826,14 @@ auto DguiCanvas::AddImageQuad(ui_runtime::UiTextureHandle texture, DguiVec2 p0, 
                                  "DGUI canvas image quad texture is invalid",
                                  duct::ErrorSubsystem::Editor);
     }
-    NativeDrawList(layer_)->AddImageQuad(NativeTexture(texture), ToImVec2(p0), ToImVec2(p1),
-                                         ToImVec2(p2), ToImVec2(p3), ImVec2{uv.u0, uv.v0},
-                                         ImVec2{uv.u1, uv.v0}, ImVec2{uv.u1, uv.v1},
-                                         ImVec2{uv.u0, uv.v1}, tint);
+    BoundList(*this)->AddImageQuad(NativeTexture(texture), ToImVec2(p0), ToImVec2(p1), ToImVec2(p2),
+                                   ToImVec2(p3), ImVec2{uv.u0, uv.v0}, ImVec2{uv.u1, uv.v0},
+                                   ImVec2{uv.u1, uv.v1}, ImVec2{uv.u0, uv.v1}, tint);
     return Result<void>::Ok();
 }
 
 void DguiCanvas::PushClipRectNative(DguiVec2 min, DguiVec2 max, bool intersect) {
-    NativeDrawList(layer_)->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
+    BoundList(*this)->PushClipRect(ToImVec2(min), ToImVec2(max), intersect);
 }
 
 auto MeasureText(const ui_theme::UiFontBinding& font, std::string_view text) -> Result<DguiVec2> {

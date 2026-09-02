@@ -18,6 +18,7 @@ class EditorTransaction;
 } // namespace duct::editor_framework
 
 namespace duct::dgui {
+class DguiCanvas;
 class DguiContext;
 } // namespace duct::dgui
 
@@ -43,6 +44,8 @@ struct EditorToolFrameDesc {
     const float* viewMatrix = nullptr;
     /// Camera projection matrix (column-major float4x4 raw pointer — 16 floats).
     const float* projMatrix = nullptr;
+    /// Borrowed Viewport pane canvas for gizmo drawing.
+    dgui::DguiCanvas* canvas = nullptr;
     /// Borrowed DGUI context for viewport gizmo drawing.
     const dgui::DguiContext* dguiContext = nullptr;
     /// Delta time in seconds for this frame.

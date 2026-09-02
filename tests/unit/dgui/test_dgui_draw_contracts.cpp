@@ -786,6 +786,139 @@ TEST(DguiDrawContracts, CanvasRejectsInactiveFrame) {
     EXPECT_NE(canvas.GetError().Message().find("active DguiFrame"), std::string_view::npos);
 }
 
+TEST(DguiDrawContracts, CanvasDrawRejectsAForeignNativeWindow) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{160.0F, 120.0F});
+    ImGui::Begin("DGUI canvas host");
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    ImGui::End();
+
+    ImGui::SetNextWindowPos(ImVec2{160.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{160.0F, 120.0F});
+    ImGui::Begin("DGUI canvas other");
+    auto drawn =
+        canvas.AddRectFilled({.x = 1.0F, .y = 1.0F}, {.x = 10.0F, .y = 10.0F}, 0xFFFFFFFFU);
+    ImGui::End();
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+
+    ASSERT_TRUE(drawn.IsErr());
+    EXPECT_NE(drawn.GetError().Message().find("bound native window"), std::string_view::npos);
+}
+
+TEST(DguiDrawContracts, CanvasCreatedInsideAChildWindowDraws) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto parentResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(parentResult.IsOk()) << parentResult.GetError().Message();
+    auto parent = std::move(parentResult).Unwrap();
+
+    auto childScopeResult = duct::dgui::DguiChildScope::Begin(
+        frame.Context(), duct::dgui::DguiChildDesc{
+                             .stableId = "duct.test.canvas.child.window",
+                             .size = duct::dgui::DguiVec2{80.0F, 40.0F},
+                         });
+    ASSERT_TRUE(childScopeResult.IsOk()) << childScopeResult.GetError().Message();
+    auto childScope = std::move(childScopeResult).Unwrap();
+    ASSERT_TRUE(childScope.IsVisible());
+    auto childResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(childResult.IsOk()) << childResult.GetError().Message();
+    auto child = std::move(childResult).Unwrap();
+    auto childDraw =
+        child.AddRectFilled({.x = 1.0F, .y = 1.0F}, {.x = 10.0F, .y = 10.0F}, 0xFFFFFFFFU);
+    auto parentInsideChild =
+        parent.AddRectFilled({.x = 1.0F, .y = 1.0F}, {.x = 10.0F, .y = 10.0F}, 0xFFFFFFFFU);
+    EXPECT_TRUE(childScope.End().IsOk());
+    auto parentAfterChild =
+        parent.AddRectFilled({.x = 1.0F, .y = 1.0F}, {.x = 10.0F, .y = 10.0F}, 0xFFFFFFFFU);
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EndTestWindow();
+
+    ASSERT_TRUE(childDraw.IsOk()) << childDraw.GetError().Message();
+    ASSERT_TRUE(parentInsideChild.IsErr());
+    EXPECT_NE(parentInsideChild.GetError().Message().find("bound native window"),
+              std::string_view::npos);
+    ASSERT_TRUE(parentAfterChild.IsOk()) << parentAfterChild.GetError().Message();
+}
+
+TEST(DguiDrawContracts, ClipScopeClosesTheBoundDrawListWhenCurrentWindowChanges) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{160.0F, 120.0F});
+    ImGui::Begin("DGUI clip host");
+    ImDrawList* hostList = ImGui::GetWindowDrawList();
+    ASSERT_NE(hostList, nullptr);
+    const int hostClipDepth = hostList->_ClipRectStack.Size;
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    auto clipResult = canvas.BeginClipScope(duct::dgui::DguiCanvasClipScopeDesc{
+        .min = {.x = 1.0F, .y = 1.0F},
+        .max = {.x = 20.0F, .y = 20.0F},
+    });
+    ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetError().Message();
+    auto clip = std::move(clipResult).Unwrap();
+    EXPECT_EQ(hostList->_ClipRectStack.Size, hostClipDepth + 1);
+    ImGui::End();
+    const int hostDepthAfterWindowEnd = hostList->_ClipRectStack.Size;
+
+    ImGui::SetNextWindowPos(ImVec2{160.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{160.0F, 120.0F});
+    ImGui::Begin("DGUI clip other");
+    ImDrawList* otherList = ImGui::GetWindowDrawList();
+    ASSERT_NE(otherList, nullptr);
+    EXPECT_NE(otherList, hostList);
+    const int otherClipDepth = otherList->_ClipRectStack.Size;
+    auto closed = clip.End();
+    EXPECT_EQ(otherList->_ClipRectStack.Size, otherClipDepth);
+    EXPECT_EQ(hostList->_ClipRectStack.Size, hostDepthAfterWindowEnd - 1);
+    ImGui::End();
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+
+    ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
+}
+
 TEST(DguiDrawContracts, CanvasFilledRectangleValidatesRoundedCornerSelection) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;

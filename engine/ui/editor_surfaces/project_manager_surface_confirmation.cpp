@@ -147,9 +147,13 @@ DrawConfirmationModal(const DrawContext& context, const dgui::DguiVec2& origin,
     }
     auto modalScope = std::move(modalScopeResult).Unwrap();
     if (modalScope.IsVisible()) {
-        const DrawContext& modalContext = context;
+        auto modalBound = BindDrawContextToCurrentWindow(context);
+        if (modalBound.IsErr()) {
+            return Result<void>::Err(std::move(modalBound).TakeError());
+        }
+        const DrawContext modalContext = std::move(modalBound).Unwrap();
 
-        const dgui::DguiVec2 min = context.canvas.WindowPosition();
+        const dgui::DguiVec2 min = modalContext.canvas.WindowPosition();
         const dgui::DguiVec2 max{min.x + layout.modal.width, min.y + layout.modal.height};
         const dgui::DguiVec2 headerMax{max.x, min.y + layout.header.height};
         const dgui::DguiVec2 footerMin{min.x, max.y - layout.footer.height};

@@ -43,7 +43,6 @@ class DguiFrame;
 
 namespace duct::editor {
 
-class EditorToolManager;
 class EditorSettingsSession;
 class IEditorManagedWindowPlatform;
 

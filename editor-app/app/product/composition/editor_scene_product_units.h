@@ -41,6 +41,7 @@ struct EditorSceneProductUnitsDesc {
     EditorSceneProductUnitsStyle style{};
     dgui::DguiInputState input{};
     float toolRailScrollOffset = 0.0F;
+    float frameDeltaSeconds = 0.0F;
     ui_runtime::UiLayoutScale uiScale;
     bool interactionEnabled = true;
 };

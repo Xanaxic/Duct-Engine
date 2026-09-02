@@ -64,6 +64,14 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
                                  "GizmoToolBase::Tick: view/proj matrices are null",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (desc.canvas == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "GizmoToolBase::Tick: canvas is null",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (desc.dguiContext == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "GizmoToolBase::Tick: dguiContext is null",
+                                 duct::ErrorSubsystem::Editor);
+    }
     if (desc.transaction == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "GizmoToolBase::Tick: transaction is null",
                                  duct::ErrorSubsystem::Editor);
@@ -140,6 +148,7 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
     drawDesc.operation = operation_;
     drawDesc.mode = editor_widgets::EditorGizmoMode::World;
     drawDesc.viewportRect = *desc.viewportRect;
+    drawDesc.canvas = desc.canvas;
     drawDesc.dguiContext = desc.dguiContext;
 
     auto gizmoResult = gizmo_.Draw(drawDesc);

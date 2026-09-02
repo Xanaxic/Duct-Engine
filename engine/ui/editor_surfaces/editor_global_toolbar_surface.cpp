@@ -437,7 +437,8 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     }
     auto activeDebugPopup = std::move(debugPopup).Unwrap();
     if (activeDebugPopup.IsVisible()) {
-        const auto popupOrigin = canvas.CursorScreenPosition();
+        DUCT_TRY_ASSIGN(auto popupCanvas, dgui::DguiCanvas::Create(frame));
+        const auto popupOrigin = popupCanvas.CursorScreenPosition();
         constexpr std::array<std::string_view, 3> kDebugRowIds{
             "editor.global_toolbar.debug.configuration.debug",
             "editor.global_toolbar.debug.configuration.development",
@@ -447,27 +448,27 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                            27.0F};
             const auto candidate = static_cast<EditorBuildConfiguration>(index);
             const bool selected = model.buildConfiguration == candidate;
-            auto interaction = canvas.HitTarget({.id = {.value = kDebugRowIds[index]},
-                                                 .rect = ToDguiRect(row),
-                                                 .disabled = !desc.interactionEnabled});
+            auto interaction = popupCanvas.HitTarget({.id = {.value = kDebugRowIds[index]},
+                                                      .rect = ToDguiRect(row),
+                                                      .disabled = !desc.interactionEnabled});
             if (interaction.IsErr()) {
                 return Result<EditorGlobalToolbarResult>::Err(std::move(interaction).TakeError());
             }
             const bool hovered = interaction.Unwrap().hovered;
             if (selected) {
-                auto fill =
-                    canvas.AddRectFilled(ToMin(row), ToMax(row), desc.style.surfaceSelected, 1.5F);
+                auto fill = popupCanvas.AddRectFilled(ToMin(row), ToMax(row),
+                                                      desc.style.surfaceSelected, 1.5F);
                 if (fill.IsErr()) {
                     return Result<EditorGlobalToolbarResult>::Err(std::move(fill).TakeError());
                 }
-                auto accent = canvas.AddRectFilled(ToMin(row), {row.x + 2.0F, row.y + row.height},
-                                                   desc.style.accent, 2.0F);
+                auto accent = popupCanvas.AddRectFilled(
+                    ToMin(row), {row.x + 2.0F, row.y + row.height}, desc.style.accent, 2.0F);
                 if (accent.IsErr()) {
                     return Result<EditorGlobalToolbarResult>::Err(std::move(accent).TakeError());
                 }
             } else if (hovered) {
                 auto fill =
-                    canvas.AddRectFilled(ToMin(row), ToMax(row), desc.style.raisedHover, 1.5F);
+                    popupCanvas.AddRectFilled(ToMin(row), ToMax(row), desc.style.raisedHover, 1.5F);
                 if (fill.IsErr()) {
                     return Result<EditorGlobalToolbarResult>::Err(std::move(fill).TakeError());
                 }
@@ -480,7 +481,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                     return Result<EditorGlobalToolbarResult>::Err(std::move(closed).TakeError());
                 }
             }
-            auto label = DrawLabel(canvas, desc.fonts.body, row, kDebugConfigurations[index],
+            auto label = DrawLabel(popupCanvas, desc.fonts.body, row, kDebugConfigurations[index],
                                    selected ? desc.style.accent
                                             : (hovered ? desc.style.text : desc.style.secondary),
                                    kFontBody, scale, 12.0F);
@@ -579,7 +580,8 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
     }
     auto activeScalePopup = std::move(scalePopup).Unwrap();
     if (activeScalePopup.IsVisible()) {
-        const auto popupOrigin = canvas.CursorScreenPosition();
+        DUCT_TRY_ASSIGN(auto popupCanvas, dgui::DguiCanvas::Create(frame));
+        const auto popupOrigin = popupCanvas.CursorScreenPosition();
         constexpr std::array<std::string_view, 3> kScaleRowIds{"editor.global_toolbar.scale.100",
                                                                "editor.global_toolbar.scale.125",
                                                                "editor.global_toolbar.scale.150"};
@@ -589,28 +591,28 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                            scaled(184.0F), scaled(kScaleRowHeight)};
             const auto candidate = static_cast<ui_runtime::UiUserScale>(index);
             const bool selected = model.uiScale == candidate;
-            auto interaction = canvas.HitTarget({.id = {.value = kScaleRowIds[index]},
-                                                 .rect = ToDguiRect(row),
-                                                 .disabled = !desc.interactionEnabled});
+            auto interaction = popupCanvas.HitTarget({.id = {.value = kScaleRowIds[index]},
+                                                      .rect = ToDguiRect(row),
+                                                      .disabled = !desc.interactionEnabled});
             if (interaction.IsErr()) {
                 return Result<EditorGlobalToolbarResult>::Err(std::move(interaction).TakeError());
             }
             const bool hovered = interaction.Unwrap().hovered;
             if (selected) {
-                auto fill = canvas.AddRectFilled(ToMin(row), ToMax(row), desc.style.surfaceSelected,
-                                                 scaled(1.5F));
+                auto fill = popupCanvas.AddRectFilled(ToMin(row), ToMax(row),
+                                                      desc.style.surfaceSelected, scaled(1.5F));
                 if (fill.IsErr()) {
                     return Result<EditorGlobalToolbarResult>::Err(std::move(fill).TakeError());
                 }
-                auto accent =
-                    canvas.AddRectFilled(ToMin(row), {row.x + scaled(2.0F), row.y + row.height},
-                                         desc.style.accent, scaled(2.0F));
+                auto accent = popupCanvas.AddRectFilled(ToMin(row),
+                                                        {row.x + scaled(2.0F), row.y + row.height},
+                                                        desc.style.accent, scaled(2.0F));
                 if (accent.IsErr()) {
                     return Result<EditorGlobalToolbarResult>::Err(std::move(accent).TakeError());
                 }
             } else if (hovered) {
-                auto fill = canvas.AddRectFilled(ToMin(row), ToMax(row), desc.style.raisedHover,
-                                                 scaled(1.5F));
+                auto fill = popupCanvas.AddRectFilled(ToMin(row), ToMax(row),
+                                                      desc.style.raisedHover, scaled(1.5F));
                 if (fill.IsErr()) {
                     return Result<EditorGlobalToolbarResult>::Err(std::move(fill).TakeError());
                 }
@@ -623,7 +625,7 @@ auto DrawEditorGlobalToolbar(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                     return Result<EditorGlobalToolbarResult>::Err(std::move(closed).TakeError());
                 }
             }
-            auto label = DrawLabel(canvas, desc.fonts.body, row, kScaleLabels[index],
+            auto label = DrawLabel(popupCanvas, desc.fonts.body, row, kScaleLabels[index],
                                    selected ? desc.style.accent
                                             : (hovered ? desc.style.text : desc.style.secondary),
                                    kFontBody, scale, 12.0F);

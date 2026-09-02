@@ -54,10 +54,32 @@ namespace duct::editor::detail {
 
     return Result<DrawContext>::Ok(DrawContext{
         .dgui = &context,
+        .frame = &frame,
         .canvas = std::move(canvas).Unwrap(),
         .colors = colors.Unwrap(),
         .fonts = fonts,
         .uiScale = layoutScale,
+    });
+}
+
+[[nodiscard]] auto BindDrawContextToCurrentWindow(const DrawContext& parent)
+    -> Result<DrawContext> {
+    if (parent.frame == nullptr || parent.dgui == nullptr) {
+        return Result<DrawContext>::Err(ErrorCode::InvalidData,
+                                        "ProjectManager draw context requires a DGUI frame",
+                                        duct::ErrorSubsystem::Editor);
+    }
+    auto canvas = dgui::DguiCanvas::Create(*parent.frame);
+    if (canvas.IsErr()) {
+        return Result<DrawContext>::Err(std::move(canvas).TakeError());
+    }
+    return Result<DrawContext>::Ok(DrawContext{
+        .dgui = parent.dgui,
+        .frame = parent.frame,
+        .canvas = std::move(canvas).Unwrap(),
+        .colors = parent.colors,
+        .fonts = parent.fonts,
+        .uiScale = parent.uiScale,
     });
 }
 

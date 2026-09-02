@@ -1,5 +1,6 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_gizmo.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
@@ -124,15 +125,18 @@ struct DguiFrameFixture {
 TEST(DguiGizmo, InvalidOperationIsRejectedBeforeNativeContext) {
     auto desc = ValidGizmoDesc();
     desc.operation = static_cast<duct::dgui::DguiGizmoOperation>(255);
+    duct::dgui::DguiCanvas canvas;
 
-    auto result = duct::dgui::DrawGizmo(duct::dgui::DguiFrame{}.Context(), desc);
+    auto result = duct::dgui::DrawGizmo(canvas, duct::dgui::DguiFrame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("operation"), std::string_view::npos);
 }
 
 TEST(DguiGizmo, MissingContextIsExplicitError) {
-    auto result = duct::dgui::DrawGizmo(duct::dgui::DguiFrame{}.Context(), ValidGizmoDesc());
+    duct::dgui::DguiCanvas canvas;
+    auto result =
+        duct::dgui::DrawGizmo(canvas, duct::dgui::DguiFrame{}.Context(), ValidGizmoDesc());
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("DguiContext"), std::string_view::npos);
@@ -143,14 +147,15 @@ TEST(DguiGizmo, InvalidViewWidgetSizeIsRejected) {
     desc.view = duct::math::float4x4::Identity();
     desc.viewportRect = ValidGizmoDesc().viewportRect;
     desc.widgetSize = 0.0F;
+    duct::dgui::DguiCanvas canvas;
 
-    auto result = duct::dgui::DrawViewGizmo(duct::dgui::DguiFrame{}.Context(), desc);
+    auto result = duct::dgui::DrawViewGizmo(canvas, duct::dgui::DguiFrame{}.Context(), desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("widget size"), std::string_view::npos);
 }
 
-TEST(DguiGizmo, ValidGizmoUsesPrivateNativeBridge) {
+TEST(DguiGizmo, ValidGizmoUsesTheBoundCanvasDrawList) {
     ImGuiContextGuard guard;
     DguiFrameFixture fixture;
     duct::dgui::DguiRuntime runtime;
@@ -162,7 +167,10 @@ TEST(DguiGizmo, ValidGizmoUsesPrivateNativeBridge) {
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
     ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
     ImGui::Begin("DGUI gizmo");
-    auto result = duct::dgui::DrawGizmo(frame.Context(), ValidGizmoDesc());
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    auto result = duct::dgui::DrawGizmo(canvas, frame.Context(), ValidGizmoDesc());
     ImGui::End();
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
@@ -170,4 +178,34 @@ TEST(DguiGizmo, ValidGizmoUsesPrivateNativeBridge) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(result.Unwrap().changed);
+}
+
+TEST(DguiGizmo, DrawRejectsACanvasBoundToAnotherWindow) {
+    ImGuiContextGuard guard;
+    DguiFrameFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{160.0F, 120.0F});
+    ImGui::Begin("DGUI gizmo host");
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    ImGui::End();
+
+    ImGui::SetNextWindowPos(ImVec2{160.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{160.0F, 120.0F});
+    ImGui::Begin("DGUI gizmo other");
+    auto result = duct::dgui::DrawGizmo(canvas, frame.Context(), ValidGizmoDesc());
+    ImGui::End();
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(result.GetError().Message().find("bound native window"), std::string_view::npos);
 }

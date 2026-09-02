@@ -1,6 +1,7 @@
 #include "editor_viewport_controller.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/ui/dgui/dgui_layout.h"
@@ -65,14 +66,35 @@ auto EditorViewportController::CurrentPane() const noexcept
     return currentPane_;
 }
 
+auto EditorViewportController::MakeRenderSize(float logicalWidth, float logicalHeight,
+                                              float dpiScale) -> Result<EditorViewportSize> {
+    if (!std::isfinite(logicalWidth) || !std::isfinite(logicalHeight) || !std::isfinite(dpiScale) ||
+        logicalWidth <= 0.0F || logicalHeight <= 0.0F || dpiScale <= 0.0F) {
+        return Result<EditorViewportSize>::Err(
+            ErrorCode::InvalidData,
+            "Editor viewport render size requires finite positive logical size and DPI",
+            duct::ErrorSubsystem::Editor);
+    }
+    const auto physicalWidth =
+        static_cast<std::uint32_t>(std::max(1.0F, std::round(logicalWidth * dpiScale)));
+    const auto physicalHeight =
+        static_cast<std::uint32_t>(std::max(1.0F, std::round(logicalHeight * dpiScale)));
+    return Result<EditorViewportSize>::Ok(
+        EditorViewportSize{.width = physicalWidth, .height = physicalHeight});
+}
+
+auto EditorViewportController::BuildCameraView(const EditorViewportSize& renderSize) const
+    -> Result<scene::SceneCameraView> {
+    return BuildEditorSceneCameraView(camera_, renderSize.width, renderSize.height);
+}
+
 auto EditorViewportController::SubmitSceneCameraView(
     render_runtime::RenderRuntimeInstance& scenePreview) -> Result<void> {
     if (!lastValidCameraSize_.has_value()) {
         return scenePreview.SetExternalCameraView(scene::SceneCameraView{});
     }
 
-    auto view = BuildEditorSceneCameraView(camera_, lastValidCameraSize_->width,
-                                           lastValidCameraSize_->height);
+    auto view = BuildCameraView(*lastValidCameraSize_);
     if (view.IsErr()) {
         return Result<void>::Err(std::move(view).TakeError());
     }
@@ -94,11 +116,9 @@ auto EditorViewportController::ObserveViewportPane(platform::WindowId window,
             "Editor viewport observation requires a window and visible image geometry",
             duct::ErrorSubsystem::Editor);
     }
-    const auto physicalWidth = static_cast<std::uint32_t>(
-        std::max(1.0F, std::round(geometry.imageRect.Width() * geometry.dpiScale)));
-    const auto physicalHeight = static_cast<std::uint32_t>(
-        std::max(1.0F, std::round(geometry.imageRect.Height() * geometry.dpiScale)));
-    const EditorViewportSize renderSize{.width = physicalWidth, .height = physicalHeight};
+    DUCT_TRY_ASSIGN(
+        const auto renderSize,
+        MakeRenderSize(geometry.imageRect.Width(), geometry.imageRect.Height(), geometry.dpiScale));
     currentPane_ = EditorViewportPaneObservation{
         .window = window,
         .geometry = geometry,
@@ -143,8 +163,7 @@ auto EditorViewportController::BuildCurrentCameraView() const -> Result<scene::S
                                                    "Editor viewport camera size is not available",
                                                    duct::ErrorSubsystem::Editor);
     }
-    return BuildEditorSceneCameraView(camera_, lastValidCameraSize_->width,
-                                      lastValidCameraSize_->height);
+    return BuildCameraView(*lastValidCameraSize_);
 }
 
 auto EditorViewportController::BuildAnalyticGridOverlayConfig(

@@ -76,13 +76,15 @@ auto DguiContext::LayoutScale() const -> Result<ui_runtime::UiLayoutScale> {
 }
 
 auto DguiContext::RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
-                                        std::uint8_t variant) const -> Result<std::uint64_t> {
+                                        std::uint8_t variant, void* nativeTarget) const
+    -> Result<std::uint64_t> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                           "DGUI semantic scope requires an active context",
                                           duct::ErrorSubsystem::Editor);
     }
-    return runtime_->RegisterSemanticScope(hostFrameSerial_, kind, nativeEndRequired, variant);
+    return runtime_->RegisterSemanticScope(hostFrameSerial_, kind, nativeEndRequired, variant,
+                                           nativeTarget);
 }
 
 auto DguiContext::CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKind kind,

@@ -93,62 +93,69 @@ namespace duct::editor::detail {
     }
     auto childScope = std::move(childScopeResult).Unwrap();
     if (childScope.IsVisible()) {
-        const DrawContext& child = context;
-
-        const dgui::DguiVec2 gridOrigin = context.canvas.CursorScreenPosition();
-        const float availableWidth = context.canvas.ContentRegionAvailable().x;
-        auto columnCount = ResolveProjectManagerTemplateColumnCount(
-            availableWidth / context.uiScale.Value(), layout.responsiveClass);
-        if (columnCount.IsErr()) {
-            result = Result<void>::Err(std::move(columnCount).TakeError());
+        auto childBound = BindDrawContextToCurrentWindow(context);
+        if (childBound.IsErr()) {
+            result = Result<void>::Err(std::move(childBound).TakeError());
         } else {
-            const int columns = columnCount.Unwrap();
-            const float cardGap = Scaled(context, kProjectManagerTemplateCardGap);
-            const float cardWidth = (availableWidth - cardGap * static_cast<float>(columns - 1)) /
-                                    static_cast<float>(columns);
-            auto previewHeight =
-                ResolveProjectManagerTemplatePreviewHeight(cardWidth - Scaled(context, 20.0F));
-            if (previewHeight.IsErr()) {
-                result = Result<void>::Err(std::move(previewHeight).TakeError());
+            const DrawContext child = std::move(childBound).Unwrap();
+
+            const dgui::DguiVec2 gridOrigin = child.canvas.CursorScreenPosition();
+            const float availableWidth = child.canvas.ContentRegionAvailable().x;
+            auto columnCount = ResolveProjectManagerTemplateColumnCount(
+                availableWidth / context.uiScale.Value(), layout.responsiveClass);
+            if (columnCount.IsErr()) {
+                result = Result<void>::Err(std::move(columnCount).TakeError());
             } else {
-                const float cardHeight = previewHeight.Unwrap() + Scaled(context, 140.0F);
-                for (std::size_t visibleIndex = 0; visibleIndex < visible.size(); ++visibleIndex) {
-                    const int column =
-                        static_cast<int>(visibleIndex % static_cast<std::size_t>(columns));
-                    const int row =
-                        static_cast<int>(visibleIndex / static_cast<std::size_t>(columns));
-                    const dgui::DguiVec2 cardMin{
-                        gridOrigin.x + static_cast<float>(column) * (cardWidth + cardGap),
-                        gridOrigin.y + static_cast<float>(row) * (cardHeight + cardGap)};
-                    const dgui::DguiVec2 cardMax{cardMin.x + cardWidth, cardMin.y + cardHeight};
-                    const std::size_t itemIndex = visible[visibleIndex];
-                    auto card =
-                        DrawTemplateCard(child, layout, cardMin, cardMax, previewHeight.Unwrap(),
-                                         content.templates[itemIndex], itemIndex, state);
-                    if (card.IsErr()) {
-                        result = Result<void>::Err(std::move(card).TakeError());
-                        break;
-                    }
-                }
-                if (visible.empty()) {
-                    DrawProjectManagerCenteredMessage(
-                        Controls(child), "No matching templates",
-                        dgui::DguiVec2{gridOrigin.x, gridOrigin.y + Scaled(context, 48.0F)},
-                        dgui::DguiVec2{gridOrigin.x + availableWidth,
-                                       gridOrigin.y + Scaled(context, 48.0F)});
-                }
-                const std::size_t rowCount =
-                    (visible.size() + static_cast<std::size_t>(columns) - 1U) /
-                    static_cast<std::size_t>(columns);
-                auto scrollCursor = SetCanvasCursor(context, gridOrigin);
-                if (scrollCursor.IsErr()) {
-                    result = scrollCursor;
+                const int columns = columnCount.Unwrap();
+                const float cardGap = Scaled(context, kProjectManagerTemplateCardGap);
+                const float cardWidth =
+                    (availableWidth - cardGap * static_cast<float>(columns - 1)) /
+                    static_cast<float>(columns);
+                auto previewHeight =
+                    ResolveProjectManagerTemplatePreviewHeight(cardWidth - Scaled(context, 20.0F));
+                if (previewHeight.IsErr()) {
+                    result = Result<void>::Err(std::move(previewHeight).TakeError());
                 } else {
-                    auto dummy = AddCanvasDummy(
-                        context, dgui::DguiVec2{availableWidth, static_cast<float>(rowCount) *
-                                                                    (cardHeight + cardGap)});
-                    if (dummy.IsErr()) {
-                        result = dummy;
+                    const float cardHeight = previewHeight.Unwrap() + Scaled(context, 140.0F);
+                    for (std::size_t visibleIndex = 0; visibleIndex < visible.size();
+                         ++visibleIndex) {
+                        const int column =
+                            static_cast<int>(visibleIndex % static_cast<std::size_t>(columns));
+                        const int row =
+                            static_cast<int>(visibleIndex / static_cast<std::size_t>(columns));
+                        const dgui::DguiVec2 cardMin{
+                            gridOrigin.x + static_cast<float>(column) * (cardWidth + cardGap),
+                            gridOrigin.y + static_cast<float>(row) * (cardHeight + cardGap)};
+                        const dgui::DguiVec2 cardMax{cardMin.x + cardWidth, cardMin.y + cardHeight};
+                        const std::size_t itemIndex = visible[visibleIndex];
+                        auto card = DrawTemplateCard(
+                            child, layout, cardMin, cardMax, previewHeight.Unwrap(),
+                            content.templates[itemIndex], itemIndex, state);
+                        if (card.IsErr()) {
+                            result = Result<void>::Err(std::move(card).TakeError());
+                            break;
+                        }
+                    }
+                    if (visible.empty()) {
+                        DrawProjectManagerCenteredMessage(
+                            Controls(child), "No matching templates",
+                            dgui::DguiVec2{gridOrigin.x, gridOrigin.y + Scaled(context, 48.0F)},
+                            dgui::DguiVec2{gridOrigin.x + availableWidth,
+                                           gridOrigin.y + Scaled(context, 48.0F)});
+                    }
+                    const std::size_t rowCount =
+                        (visible.size() + static_cast<std::size_t>(columns) - 1U) /
+                        static_cast<std::size_t>(columns);
+                    auto scrollCursor = SetCanvasCursor(child, gridOrigin);
+                    if (scrollCursor.IsErr()) {
+                        result = scrollCursor;
+                    } else {
+                        auto dummy = AddCanvasDummy(
+                            child, dgui::DguiVec2{availableWidth, static_cast<float>(rowCount) *
+                                                                      (cardHeight + cardGap)});
+                        if (dummy.IsErr()) {
+                            result = dummy;
+                        }
                     }
                 }
             }

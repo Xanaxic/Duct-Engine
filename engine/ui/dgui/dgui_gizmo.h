@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_context.h"
 
 #include <cstdint>
@@ -38,8 +39,8 @@ struct DguiGizmoResult {
     bool changed = false;
 };
 
-[[nodiscard]] auto DrawGizmo(const DguiContext& ctx, const DguiGizmoDesc& desc)
-    -> Result<DguiGizmoResult>;
+[[nodiscard]] auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx,
+                             const DguiGizmoDesc& desc) -> Result<DguiGizmoResult>;
 
 struct DguiViewGizmoDesc {
     math::float4x4 view{};
@@ -48,7 +49,7 @@ struct DguiViewGizmoDesc {
     std::uint32_t backgroundColor = 0x00000000U;
 };
 
-[[nodiscard]] auto DrawViewGizmo(const DguiContext& ctx, const DguiViewGizmoDesc& desc)
-    -> Result<void>;
+[[nodiscard]] auto DrawViewGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx,
+                                 const DguiViewGizmoDesc& desc) -> Result<void>;
 
 } // namespace duct::dgui

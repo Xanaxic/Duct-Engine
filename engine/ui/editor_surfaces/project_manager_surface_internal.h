@@ -42,6 +42,7 @@ inline constexpr float kProjectManagerChromeButtonWidth = 46.0F;
 
 struct DrawContext {
     const dgui::DguiContext* dgui = nullptr;
+    dgui::DguiFrame* frame = nullptr;
     mutable dgui::DguiCanvas canvas{};
     ProjectManagerSurfaceColors colors{};
     ProjectManagerSurfaceFonts fonts{};
@@ -165,6 +166,7 @@ struct DrawContext {
 [[nodiscard]] auto Controls(const DrawContext& context) noexcept -> ProjectManagerCanvasContext;
 [[nodiscard]] auto MakeDrawContext(dgui::DguiFrame& frame, const ProjectManagerSurfaceFonts& fonts)
     -> Result<DrawContext>;
+[[nodiscard]] auto BindDrawContextToCurrentWindow(const DrawContext& parent) -> Result<DrawContext>;
 [[nodiscard]] auto Min(const dgui::DguiVec2& origin, const ProjectManagerRect& rect) noexcept
     -> dgui::DguiVec2;
 [[nodiscard]] auto Max(const dgui::DguiVec2& origin, const ProjectManagerRect& rect) noexcept

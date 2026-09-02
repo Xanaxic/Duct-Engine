@@ -1,6 +1,8 @@
 #include "engine/ui/dgui/dgui_gizmo.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/internal/dgui_canvas_native.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
@@ -122,7 +124,8 @@ void ApplyThemeGizmoColors(const DguiStyle& style) noexcept {
 
 } // namespace
 
-auto DrawGizmo(const DguiContext& ctx, const DguiGizmoDesc& desc) -> Result<DguiGizmoResult> {
+auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiGizmoDesc& desc)
+    -> Result<DguiGizmoResult> {
     if (!IsFiniteMatrix(desc.view) || !IsFiniteMatrix(desc.projection) ||
         !IsFiniteMatrix(desc.objectMatrix)) {
         return Result<DguiGizmoResult>::Err(ErrorCode::InvalidData,
@@ -151,9 +154,21 @@ auto DrawGizmo(const DguiContext& ctx, const DguiGizmoDesc& desc) -> Result<Dgui
     if (validContext.IsErr()) {
         return Result<DguiGizmoResult>::Err(std::move(validContext).TakeError());
     }
+    DUCT_TRY(detail::DguiCanvasAccess::ValidateBoundTarget(targetCanvas, "DGUI gizmo"));
+    if (targetCanvas.HostFrameSerial() != ctx.HostFrameSerial()) {
+        return Result<DguiGizmoResult>::Err(ErrorCode::InvalidData,
+                                            "DGUI gizmo requires the bound canvas frame",
+                                            duct::ErrorSubsystem::Editor);
+    }
+    ImDrawList* drawList = detail::DguiCanvasAccess::BoundDrawList(targetCanvas);
+    if (drawList == nullptr) {
+        return Result<DguiGizmoResult>::Err(ErrorCode::InvalidData,
+                                            "DGUI gizmo requires a bound native draw target",
+                                            duct::ErrorSubsystem::Editor);
+    }
 
     ApplyThemeGizmoColors(ctx.Style());
-    ImGuizmo::SetDrawlist(detail::ActiveNativeDrawList());
+    ImGuizmo::SetDrawlist(drawList);
     ImGuizmo::SetRect(desc.viewportRect.min.x, desc.viewportRect.min.y, desc.viewportRect.Width(),
                       desc.viewportRect.Height());
 
@@ -176,7 +191,8 @@ auto DrawGizmo(const DguiContext& ctx, const DguiGizmoDesc& desc) -> Result<Dgui
     });
 }
 
-auto DrawViewGizmo(const DguiContext& ctx, const DguiViewGizmoDesc& desc) -> Result<void> {
+auto DrawViewGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiViewGizmoDesc& desc)
+    -> Result<void> {
     if (!IsFiniteMatrix(desc.view)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI view gizmo view matrix must be finite",
@@ -196,11 +212,23 @@ auto DrawViewGizmo(const DguiContext& ctx, const DguiViewGizmoDesc& desc) -> Res
     if (validContext.IsErr()) {
         return validContext;
     }
+    DUCT_TRY(detail::DguiCanvasAccess::ValidateBoundTarget(targetCanvas, "DGUI view gizmo"));
+    if (targetCanvas.HostFrameSerial() != ctx.HostFrameSerial()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI view gizmo requires the bound canvas frame",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    ImDrawList* drawList = detail::DguiCanvasAccess::BoundDrawList(targetCanvas);
+    if (drawList == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI view gizmo requires a bound native draw target",
+                                 duct::ErrorSubsystem::Editor);
+    }
 
     float view[16]{};
     ToNativeMatrix(desc.view, view);
     const float x = desc.viewportRect.max.x - desc.widgetSize;
-    ImGuizmo::SetDrawlist(detail::ActiveNativeDrawList());
+    ImGuizmo::SetDrawlist(drawList);
     ImGuizmo::ViewManipulate(view, 8.0F, ImVec2{x, desc.viewportRect.min.y},
                              ImVec2{desc.widgetSize, desc.widgetSize}, desc.backgroundColor);
     return Result<void>::Ok();

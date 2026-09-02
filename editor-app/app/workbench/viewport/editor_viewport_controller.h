@@ -57,6 +57,11 @@ class EditorViewportController {
     [[nodiscard]] auto CurrentPane() const noexcept
         -> const std::optional<EditorViewportPaneObservation>&;
 
+    [[nodiscard]] static auto MakeRenderSize(float logicalWidth, float logicalHeight,
+                                             float dpiScale) -> Result<EditorViewportSize>;
+    [[nodiscard]] auto BuildCameraView(const EditorViewportSize& renderSize) const
+        -> Result<scene::SceneCameraView>;
+
     [[nodiscard]] auto SubmitSceneCameraView(render_runtime::RenderRuntimeInstance& scenePreview)
         -> Result<void>;
 

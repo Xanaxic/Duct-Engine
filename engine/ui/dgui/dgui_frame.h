@@ -110,13 +110,14 @@ class DguiRuntime final {
         DguiSemanticScopeKind kind = DguiSemanticScopeKind::Style;
         bool nativeEndRequired = false;
         std::uint8_t variant = 0;
+        void* nativeTarget = nullptr;
     };
 
     [[nodiscard]] auto CompleteFrame(std::uint64_t serial) -> Result<void>;
     [[nodiscard]] auto AbortFrame(std::uint64_t serial) -> Result<void>;
     [[nodiscard]] auto RegisterSemanticScope(std::uint64_t serial, DguiSemanticScopeKind kind,
-                                             bool nativeEndRequired, std::uint8_t variant)
-        -> Result<std::uint64_t>;
+                                             bool nativeEndRequired, std::uint8_t variant,
+                                             void* nativeTarget = nullptr) -> Result<std::uint64_t>;
     [[nodiscard]] auto CloseSemanticScope(std::uint64_t serial, std::uint64_t id,
                                           DguiSemanticScopeKind kind, bool nativeEndRequired,
                                           std::uint8_t variant) -> Result<void>;

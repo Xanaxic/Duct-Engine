@@ -21,6 +21,7 @@
 #include "engine/platform/input.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_action_registry.h"
@@ -379,8 +380,8 @@ auto EditorDomainSession::EndFrame() -> Result<void> {
 
 auto EditorDomainSession::AbortFrame() -> Result<void> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "EditorDomainSession is not initialized",
-                                 ErrorSubsystem::Editor);
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "EditorDomainSession is not initialized", ErrorSubsystem::Editor);
     }
     Result<void> aborted = Result<void>::Ok();
     if (impl_->sceneEdit.has_value()) {
@@ -433,19 +434,21 @@ auto EditorDomainSession::TickViewportNavigation(const platform::Input& input, f
     return Result<void>::Ok();
 }
 
-auto EditorDomainSession::TickViewportTools(const editor_widgets::EditorViewportRect& viewportRect,
-                                            const dgui::DguiContext& dguiContext,
-                                            float deltaSeconds) -> Result<void> {
+auto EditorDomainSession::DrawViewportOverlay(
+    dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
+    const editor_widgets::EditorViewportRect& viewportRect, float dpiScale, float deltaSeconds)
+    -> Result<void> {
     if (!impl_ || !impl_->frameActive) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Viewport tools require an active domain frame",
+                                 "Viewport overlay requires an active domain frame",
                                  ErrorSubsystem::Editor);
     }
-    if (!impl_->viewportController.LastValidCameraSize().has_value() ||
-        viewportRect.width <= 0.0F || viewportRect.height <= 0.0F) {
+    if (viewportRect.width <= 0.0F || viewportRect.height <= 0.0F) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCurrentCameraView());
+    DUCT_TRY_ASSIGN(auto renderSize, EditorViewportController::MakeRenderSize(
+                                         viewportRect.width, viewportRect.height, dpiScale));
+    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(renderSize));
     EditorToolFrameDesc desc{};
     desc.actionStates = impl_->frameActionStates;
     desc.editContext = &impl_->editContext;
@@ -453,6 +456,7 @@ auto EditorDomainSession::TickViewportTools(const editor_widgets::EditorViewport
     desc.viewportRect = &viewportRect;
     desc.viewMatrix = &view.viewMatrix.m[0][0];
     desc.projMatrix = &view.projectionMatrix.m[0][0];
+    desc.canvas = &canvas;
     desc.dguiContext = &dguiContext;
     desc.deltaTimeSeconds = deltaSeconds;
     return impl_->toolManager.Tick(desc);

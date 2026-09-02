@@ -90,31 +90,36 @@ namespace duct::editor::detail {
     }
     auto childScope = std::move(childScopeResult).Unwrap();
     if (childScope.IsVisible()) {
-        const DrawContext& child = context;
-        if (visible.empty()) {
-            if (content.projects.empty()) {
-                DrawEmptyState(context, "No recent projects",
-                               "Create a new project or import an existing",
-                               ".ductproj file to get started.", min, max);
-            } else {
-                DrawEmptyState(context, "No matching projects",
-                               "Try a different project name or path.", {}, min, max);
+        auto childBound = BindDrawContextToCurrentWindow(context);
+        if (childBound.IsErr()) {
+            result = Result<void>::Err(std::move(childBound).TakeError());
+        } else {
+            const DrawContext child = std::move(childBound).Unwrap();
+            if (visible.empty()) {
+                if (content.projects.empty()) {
+                    DrawEmptyState(child, "No recent projects",
+                                   "Create a new project or import an existing",
+                                   ".ductproj file to get started.", min, max);
+                } else {
+                    DrawEmptyState(child, "No matching projects",
+                                   "Try a different project name or path.", {}, min, max);
+                }
             }
-        }
-        for (const std::size_t sourceIndex : visible) {
-            const dgui::DguiVec2 rowMin = context.canvas.CursorScreenPosition();
-            const float width = context.canvas.ContentRegionAvailable().x;
-            const dgui::DguiVec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
-            auto row = DrawProjectRow(child, layout, rowMin, rowMax, content.projects[sourceIndex],
-                                      sourceIndex, state);
-            if (row.IsErr()) {
-                result = Result<void>::Err(std::move(row).TakeError());
-                break;
-            }
-            auto dummy = AddCanvasDummy(context, dgui::DguiVec2{0.0F, layout.projectRowGap});
-            if (dummy.IsErr()) {
-                result = dummy;
-                break;
+            for (const std::size_t sourceIndex : visible) {
+                const dgui::DguiVec2 rowMin = child.canvas.CursorScreenPosition();
+                const float width = child.canvas.ContentRegionAvailable().x;
+                const dgui::DguiVec2 rowMax{rowMin.x + width, rowMin.y + layout.projectRowHeight};
+                auto row = DrawProjectRow(child, layout, rowMin, rowMax,
+                                          content.projects[sourceIndex], sourceIndex, state);
+                if (row.IsErr()) {
+                    result = Result<void>::Err(std::move(row).TakeError());
+                    break;
+                }
+                auto dummy = AddCanvasDummy(child, dgui::DguiVec2{0.0F, layout.projectRowGap});
+                if (dummy.IsErr()) {
+                    result = dummy;
+                    break;
+                }
             }
         }
     }

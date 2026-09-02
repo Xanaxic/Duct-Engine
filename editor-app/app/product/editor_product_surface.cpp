@@ -1678,6 +1678,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                              .input = input,
                                              .toolRailScrollOffset =
                                                  impl_->state.sceneControls.toolRailScrollOffset,
+                                             .frameDeltaSeconds = desc.frameDeltaSeconds,
                                              .uiScale = layoutScale,
                                              .interactionEnabled = productInteractionEnabled}));
             composedUnits.emplace(std::move(units));

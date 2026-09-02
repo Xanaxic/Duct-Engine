@@ -77,7 +77,8 @@ class DguiContext final {
         return runtimeGeneration_;
     }
     [[nodiscard]] auto RegisterSemanticScope(DguiSemanticScopeKind kind, bool nativeEndRequired,
-                                             std::uint8_t variant = 0) const
+                                             std::uint8_t variant = 0,
+                                             void* nativeTarget = nullptr) const
         -> Result<std::uint64_t>;
     [[nodiscard]] auto CloseSemanticScope(std::uint64_t scopeId, DguiSemanticScopeKind kind,
                                           bool nativeEndRequired, std::uint8_t variant = 0) const
