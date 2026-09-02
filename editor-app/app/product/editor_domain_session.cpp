@@ -353,13 +353,6 @@ void EditorDomainSession::Shutdown() noexcept {
                            std::string(cancelled.GetError().Message()).c_str());
         }
     }
-    if (impl_->toolManager.Transaction().IsActive()) {
-        auto canceled = impl_->toolManager.Transaction().Cancel();
-        if (canceled.IsErr()) {
-            DUCT_LOG_ERROR(kLogCategory, "Failed to cancel active tool transaction: %s",
-                           std::string(canceled.GetError().Message()).c_str());
-        }
-    }
     impl_->editContext.sceneWorld = nullptr;
     impl_->frameActive = false;
     impl_->inputSystem.reset();
@@ -480,8 +473,8 @@ auto EditorDomainSession::TickViewportNavigation(const platform::Input& input, f
 
 auto EditorDomainSession::DrawViewportOverlay(
     dgui::DguiCanvas& canvas, const dgui::DguiContext& dguiContext,
-    const editor_widgets::EditorViewportRect& viewportRect, float dpiScale, float deltaSeconds)
-    -> Result<void> {
+    const editor_widgets::EditorViewportRect& viewportRect, float dpiScale, float deltaSeconds,
+    EditorGizmoOwnerFacts ownerFacts) -> Result<void> {
     if (!impl_ || !impl_->frameActive) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Viewport overlay requires an active domain frame",
@@ -496,14 +489,16 @@ auto EditorDomainSession::DrawViewportOverlay(
     EditorToolFrameDesc desc{};
     desc.actionStates = impl_->frameActionStates;
     desc.editContext = &impl_->editContext;
-    desc.activeDocument = impl_->documentRegistry.GetActiveDocument();
     desc.viewportRect = &viewportRect;
     desc.viewMatrix = &view.viewMatrix.m[0][0];
     desc.projMatrix = &view.projectionMatrix.m[0][0];
     desc.canvas = &canvas;
     desc.dguiContext = &dguiContext;
     desc.deltaTimeSeconds = deltaSeconds;
-    return impl_->toolManager.Tick(desc);
+    DUCT_TRY(impl_->toolManager.Tick(desc));
+    impl_->sceneEdit->SetActiveDocument(impl_->documentRegistry.GetActiveDocument());
+    ownerFacts.navigationCaptured = impl_->navigationCaptured;
+    return impl_->sceneEdit->ObserveGizmo(impl_->toolManager.LastGizmoObservation(), ownerFacts);
 }
 
 auto EditorDomainSession::ApplyViewportPointerSelection(
@@ -527,7 +522,7 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
         request.input.pointerPosition.y < request.imageRect.max.y;
     const EditorViewportLmbFacts facts{
         .interactionEnabled = request.interactionEnabled,
-        .gizmoUsing = gizmoClaim.active || impl_->toolManager.Transaction().IsActive(),
+        .gizmoUsing = gizmoClaim.active || impl_->sceneEdit->HasActiveInteraction(),
         .gizmoHovered = gizmoClaim.hovered,
         .chromeClaimed = request.chromeClaimed,
         .navigationCaptured = impl_->navigationCaptured,

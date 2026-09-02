@@ -9,11 +9,19 @@
 
 namespace duct::editor_framework {
 struct EditContext;
+class IEditorDocument;
 } // namespace duct::editor_framework
 
 namespace duct::editor {
 
+struct EditorGizmoObservation;
 class EditorToolManager;
+
+struct EditorGizmoOwnerFacts {
+    bool imageFocused = true;
+    bool imageActive = true;
+    bool navigationCaptured = false;
+};
 
 class EditorSceneEditCoordinator final {
   public:
@@ -22,6 +30,7 @@ class EditorSceneEditCoordinator final {
                                EditorSelectionController& selection) noexcept;
 
     void SetToolManager(EditorToolManager* tools) noexcept;
+    void SetActiveDocument(editor_framework::IEditorDocument* document) noexcept;
 
     [[nodiscard]] auto DocumentGeneration() const noexcept -> std::uint64_t;
     [[nodiscard]] auto SelectionGeneration() const noexcept -> std::uint64_t;
@@ -36,16 +45,18 @@ class EditorSceneEditCoordinator final {
     [[nodiscard]] auto ReconcileSelection() -> Result<void>;
     [[nodiscard]] auto NotifyDocumentChanging() -> Result<void>;
     [[nodiscard]] auto NotifyModalOpening() -> Result<void>;
+    [[nodiscard]] auto ObserveGizmo(const EditorGizmoObservation& observation,
+                                    EditorGizmoOwnerFacts ownerFacts = {}) -> Result<void>;
     [[nodiscard]] auto CancelActive(EditorInteractionCancelReason reason) -> Result<void>;
 
   private:
-    [[nodiscard]] auto CombineCancelResults(Result<void> sessionResult, Result<void> toolsResult,
-                                            const char* context) -> Result<void>;
-
     editor_framework::EditContext* editContext_ = nullptr;
     EditorSceneInteractionSession* interaction_ = nullptr;
     EditorSelectionController* selection_ = nullptr;
     EditorToolManager* tools_ = nullptr;
+    editor_framework::IEditorDocument* activeDocument_ = nullptr;
+    EditorGizmoOwnerFacts lastOwnerFacts_{};
+    bool ownerFactsObserved_ = false;
     std::uint64_t documentGeneration_ = 1;
 };
 

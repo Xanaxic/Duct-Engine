@@ -1,66 +1,17 @@
 #include "engine/ui/editor_tools/editor_tool_manager.h"
+#include "engine/ui/editor_tools/translate_tool.h"
 
-#include "engine/ui/editor_framework/editor_command_context.h"
-#include "engine/ui/editor_framework/editor_command_stack.h"
-#include "engine/ui/editor_framework/editor_document.h"
+#include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_input_system.h"
 
 #include <gtest/gtest.h>
 
-#include <filesystem>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 
 namespace {
-
-class FakeCommandContext final : public duct::editor_framework::IEditorCommandContext {
-  public:
-    [[nodiscard]] auto DocumentType() const noexcept
-        -> duct::editor_framework::EditorDocumentType override {
-        return duct::editor_framework::EditorDocumentType::Scene;
-    }
-};
-
-class FakeDocument final : public duct::editor_framework::IEditorDocument {
-  public:
-    [[nodiscard]] auto Id() const noexcept -> duct::editor_framework::EditorDocumentId override {
-        return duct::editor_framework::EditorDocumentId::FromTransient(
-            duct::editor_framework::EditorDocumentType::Scene, 1);
-    }
-
-    [[nodiscard]] auto Type() const noexcept
-        -> duct::editor_framework::EditorDocumentType override {
-        return duct::editor_framework::EditorDocumentType::Scene;
-    }
-
-    [[nodiscard]] auto DisplayName() const noexcept -> std::string_view override { return "Fake"; }
-
-    [[nodiscard]] auto SourcePath() const noexcept
-        -> std::optional<std::filesystem::path> override {
-        return std::nullopt;
-    }
-
-    [[nodiscard]] auto Save() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
-
-    [[nodiscard]] auto IsDirty() const noexcept -> bool override { return false; }
-
-    [[nodiscard]] auto CommandStack() noexcept
-        -> duct::editor_framework::EditorCommandStack& override {
-        return commandStack_;
-    }
-
-    [[nodiscard]] auto CommandContext() noexcept
-        -> duct::editor_framework::IEditorCommandContext& override {
-        return context_;
-    }
-
-  private:
-    duct::editor_framework::EditorCommandStack commandStack_{};
-    FakeCommandContext context_{};
-};
 
 class FakeTool final : public duct::editor::IEditorTool {
   public:
@@ -90,6 +41,11 @@ class ClaimTool final : public duct::editor::IEditorTool {
             desc.gizmoClaim->hovered = writeHovered;
             desc.gizmoClaim->active = writeActive;
         }
+        if (desc.gizmoObservation != nullptr) {
+            desc.gizmoObservation->available = writeAvailable;
+            desc.gizmoObservation->usingGizmo = writeUsing;
+            desc.gizmoObservation->changed = writeChanged;
+        }
         return duct::Result<void>::Ok();
     }
 
@@ -97,6 +53,9 @@ class ClaimTool final : public duct::editor::IEditorTool {
 
     bool writeHovered = false;
     bool writeActive = false;
+    bool writeAvailable = false;
+    bool writeUsing = false;
+    bool writeChanged = false;
 
   private:
     std::string name_;
@@ -104,20 +63,13 @@ class ClaimTool final : public duct::editor::IEditorTool {
 
 } // namespace
 
-TEST(EditorToolManager, ActivateCancelsActiveTransactionBeforeSwitchingTool) {
+TEST(EditorToolManager, ActivateSwitchesTheActiveTool) {
     duct::editor::EditorToolManager manager;
     ASSERT_TRUE(manager.Register(std::make_unique<FakeTool>("one")).IsOk());
     ASSERT_TRUE(manager.Register(std::make_unique<FakeTool>("two")).IsOk());
     ASSERT_TRUE(manager.Activate("one").IsOk());
-
-    FakeDocument document;
-    auto begin = manager.Transaction().Begin(document, {"Fake"});
-    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
-    ASSERT_TRUE(manager.Transaction().IsActive());
-
     auto switched = manager.Activate("two");
     ASSERT_TRUE(switched.IsOk()) << switched.GetError().Message();
-    EXPECT_FALSE(manager.Transaction().IsActive());
     EXPECT_EQ(manager.ActiveToolName(), "two");
 }
 
@@ -143,7 +95,7 @@ TEST(EditorToolManager, TickDoesNotSwitchToolsFromActionStates) {
     EXPECT_EQ(selectPtr->tickCount, 1);
 }
 
-TEST(EditorToolManager, TickRecordsThisFrameGizmoClaim) {
+TEST(EditorToolManager, TickRecordsThisFrameGizmoClaimAndObservation) {
     duct::editor::EditorToolManager manager;
     auto tool = std::make_unique<ClaimTool>("select");
     auto* claimTool = tool.get();
@@ -151,17 +103,42 @@ TEST(EditorToolManager, TickRecordsThisFrameGizmoClaim) {
     ASSERT_TRUE(manager.Activate("select").IsOk());
     claimTool->writeHovered = true;
     claimTool->writeActive = true;
+    claimTool->writeAvailable = true;
+    claimTool->writeUsing = true;
+    claimTool->writeChanged = true;
 
     duct::editor::EditorToolFrameDesc desc{};
     auto tick = manager.Tick(desc);
     ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
     EXPECT_TRUE(manager.ViewportGizmoClaim().hovered);
     EXPECT_TRUE(manager.ViewportGizmoClaim().active);
+    EXPECT_TRUE(manager.LastGizmoObservation().available);
+    EXPECT_TRUE(manager.LastGizmoObservation().usingGizmo);
+    EXPECT_TRUE(manager.LastGizmoObservation().changed);
 
     claimTool->writeHovered = false;
     claimTool->writeActive = false;
+    claimTool->writeAvailable = false;
+    claimTool->writeUsing = false;
+    claimTool->writeChanged = false;
     auto cleared = manager.Tick(desc);
     ASSERT_TRUE(cleared.IsOk()) << cleared.GetError().Message();
     EXPECT_FALSE(manager.ViewportGizmoClaim().hovered);
     EXPECT_FALSE(manager.ViewportGizmoClaim().active);
+    EXPECT_FALSE(manager.LastGizmoObservation().available);
+    EXPECT_FALSE(manager.LastGizmoObservation().usingGizmo);
+}
+
+TEST(EditorToolManager, TickWithNoSelectionDoesNotRequireACanvas) {
+    duct::editor::EditorToolManager manager;
+    ASSERT_TRUE(manager.Register(std::make_unique<duct::editor::TranslateTool>()).IsOk());
+    ASSERT_TRUE(manager.Activate("translate").IsOk());
+
+    duct::editor_framework::EditContext editContext{};
+    duct::editor::EditorToolFrameDesc desc{};
+    desc.editContext = &editContext;
+    auto tick = manager.Tick(desc);
+    ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
+    EXPECT_FALSE(manager.LastGizmoObservation().available);
+    EXPECT_FALSE(manager.LastGizmoObservation().usingGizmo);
 }

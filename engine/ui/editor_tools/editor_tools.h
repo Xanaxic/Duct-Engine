@@ -3,7 +3,7 @@
 // duct_editor_tools — viewport tools for the Duct Editor.
 //
 // Public includes for the full editor tools layer:
-//   EditorToolManager — registers/activates/ticks tools.
+//   EditorToolManager — registers/activates/ticks tools and reports observations.
 //   SelectTool        — Q selection tool.
 //   TranslateTool     — W: translate gizmo.
 //   RotateTool        — E: rotate gizmo.

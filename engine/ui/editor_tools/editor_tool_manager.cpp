@@ -33,14 +33,6 @@ auto EditorToolManager::Activate(std::string_view name) -> Result<void> {
             if (activeIndex_ == i) {
                 return Result<void>::Ok();
             }
-            if (transaction_.IsActive()) {
-                auto cancelResult = transaction_.Cancel();
-                if (cancelResult.IsErr()) {
-                    return duct::PropagateError(std::move(cancelResult).TakeError(),
-                                                "EditorToolManager::Activate: cancel active "
-                                                "transaction failed");
-                }
-            }
             if (activeIndex_ != std::size_t(-1) && activeIndex_ != i) {
                 tools_[activeIndex_].tool->OnDeactivate();
             }
@@ -63,13 +55,14 @@ auto EditorToolManager::ActiveToolName() const noexcept -> std::string_view {
 
 auto EditorToolManager::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
     gizmoClaim_ = {};
+    gizmoObservation_ = {};
     if (activeIndex_ == std::size_t(-1)) {
         return Result<void>::Ok();
     }
 
     EditorToolFrameDesc toolDesc = desc;
-    toolDesc.transaction = &transaction_;
     toolDesc.gizmoClaim = &gizmoClaim_;
+    toolDesc.gizmoObservation = &gizmoObservation_;
 
     return tools_[activeIndex_].tool->Tick(toolDesc);
 }

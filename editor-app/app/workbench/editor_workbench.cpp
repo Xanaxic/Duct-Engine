@@ -259,7 +259,7 @@ struct EditorWorkbench::Impl {
         const auto& editContext = domainSession.EditContext();
         if (editContext.sceneWorld == nullptr || !editContext.selection.primary.has_value() ||
             editContext.commandStack.IsMergeGestureActive() ||
-            domainSession.Tools().Transaction().IsActive()) {
+            domainSession.SceneEdit().HasActiveInteraction()) {
             return false;
         }
         const auto primary = *editContext.selection.primary;
@@ -852,9 +852,21 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
 
     switch (event.type) {
     case ET::Quit:
+        impl_->SyncPointerMode(engine.window);
+        DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
+            EditorInteractionCancelReason::FrameAborted));
+        return Result<ER>::Ok(ER::PassThrough);
     case ET::WindowClose:
+        impl_->SyncPointerMode(engine.window);
+        DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
+            EditorInteractionCancelReason::FrameAborted));
+        return Result<ER>::Ok(ER::PassThrough);
     case ET::WindowFocus:
         impl_->SyncPointerMode(engine.window);
+        if (!event.data.windowFocus.gained) {
+            DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
+                EditorInteractionCancelReason::WindowFocusLost));
+        }
         return Result<ER>::Ok(ER::PassThrough);
     case ET::WindowResize:
     case ET::WindowFramebufferResize:
@@ -913,7 +925,8 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
                     event, impl_->inputCapture.wantTextInput, impl_->CanSaveSceneNow(),
                     impl_->domainSession.EditContext().commandStack.CanUndo(),
                     impl_->domainSession.EditContext().commandStack.CanRedo(),
-                    impl_->CanDeleteSceneSelection());
+                    impl_->CanDeleteSceneSelection(),
+                    impl_->domainSession.SceneEdit().HasActiveInteraction());
                 shortcut.action) {
         case EditorShortcutAction::Save:
             impl_->QueueCommandByName("duct.command.file.save");
@@ -926,6 +939,10 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Delete:
             impl_->QueueCommandByName("duct.command.edit.delete");
+            return Result<ER>::Ok(ER::Consumed);
+        case EditorShortcutAction::CancelGesture:
+            DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
+                EditorInteractionCancelReason::Escape));
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::None:
             return Result<ER>::Ok(shortcut.route);

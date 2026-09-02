@@ -92,6 +92,22 @@ TEST(EditorShortcuts, CtrlZWithEmptyUndoStillConsumes) {
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
 }
 
+TEST(EditorShortcuts, CtrlZWithEmptyUndoDispatchesWhenGestureIsActive) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakeKeyDown(duct::platform::KeyCode::Z), false, true, false, false, false, true);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::Undo);
+}
+
+TEST(EditorShortcuts, CtrlYWithEmptyRedoDispatchesWhenGestureIsActive) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakeKeyDown(duct::platform::KeyCode::Y), false, true, false, false, false, true);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::Redo);
+}
+
 TEST(EditorShortcuts, CtrlYRequestsRedoWhenAvailable) {
     const auto decision = duct::editor::ResolveEditorShortcut(
         MakeKeyDown(duct::platform::KeyCode::Y), false, true, false, true);
@@ -156,12 +172,23 @@ TEST(EditorShortcuts, ActiveToolTransactionConsumesDeleteWithoutAction) {
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
 }
 
-TEST(EditorShortcuts, EscapeConsumesWithoutAction) {
+TEST(EditorShortcuts, EscapeCancelsGesture) {
     duct::platform::Event event;
     event.type = duct::platform::EventType::KeyDown;
     event.data.key.key = static_cast<std::int32_t>(duct::platform::KeyCode::Escape);
 
     const auto decision = duct::editor::ResolveEditorShortcut(event, false, true, true, true);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::CancelGesture);
+}
+
+TEST(EditorShortcuts, WantTextInputConsumesEscapeWithoutAction) {
+    duct::platform::Event event;
+    event.type = duct::platform::EventType::KeyDown;
+    event.data.key.key = static_cast<std::int32_t>(duct::platform::KeyCode::Escape);
+
+    const auto decision = duct::editor::ResolveEditorShortcut(event, true, true, true, true);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);

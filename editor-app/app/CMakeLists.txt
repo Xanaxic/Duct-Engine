@@ -194,6 +194,7 @@ target_link_libraries(duct_editor_app
             duct_camera
             duct_editor_framework
             duct_editor_tools
+            duct_editor_documents
             duct_editor_project
             duct_editor_widgets
             duct_editor_surfaces

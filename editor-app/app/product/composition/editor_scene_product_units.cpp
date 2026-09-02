@@ -44,8 +44,10 @@ class EditorSceneProductViewportOverlay final : public IEditorSceneViewportOverl
             .width = frame.imageRect.Width(),
             .height = frame.imageRect.Height(),
         };
-        DUCT_TRY(domain_->DrawViewportOverlay(viewportCanvas, context, viewportRect, frame.dpiScale,
-                                              deltaSeconds_));
+        DUCT_TRY(domain_->DrawViewportOverlay(
+            viewportCanvas, context, viewportRect, frame.dpiScale, deltaSeconds_,
+            EditorGizmoOwnerFacts{.imageFocused = frame.imageFocused,
+                                  .imageActive = frame.imageActive}));
         return Result<void>::Ok();
     }
 

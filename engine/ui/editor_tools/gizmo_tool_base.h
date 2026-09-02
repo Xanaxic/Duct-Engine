@@ -1,12 +1,9 @@
 #pragma once
 
-// GizmoToolBase is the shared implementation for TranslateTool, RotateTool, and
-// ScaleTool. It routes every drag through EditorTransaction; there is no direct
-// transform write path outside preview mutations and command commits.
+// GizmoToolBase draws EditorGizmo in the Viewport pane canvas and reports an
+// observation. Scene mutation is owned by the product coordinator.
 
 #include "engine/core/error/result.h"
-#include "engine/core/math/mat4.h"
-#include "engine/scene/components/transform.h"
 #include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_widgets/editor_gizmo.h"
 
@@ -28,9 +25,6 @@ class GizmoToolBase : public IEditorTool {
   private:
     editor_widgets::EditorGizmoOperation operation_;
     editor_widgets::EditorGizmo gizmo_;
-
-    // Snapshot taken at drag-start.
-    scene::Transform before_{};
 };
 
 } // namespace duct::editor

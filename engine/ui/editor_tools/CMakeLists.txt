@@ -1,13 +1,13 @@
 # duct_editor_tools — viewport tool layer.
 #
 # Layer: L11 (above duct_editor_framework).
-# Dependency chain per spec §6 / §20.3:
+# Dependency chain:
 #   duct_core, duct_scene, duct_ecs,
-#   duct_editor_framework, duct_editor_widgets, duct_editor_documents.
+#   duct_editor_framework, duct_editor_widgets.
 #
 # MUST NOT depend on duct_editor_app (that is L12 — would create a cycle).
 # Gizmo native rendering is owned by the DGUI layer; tools consume only the
-# Duct-owned transform contract.
+# Duct-owned transform contract. Scene mutation lives in editor-app.
 
 add_library(duct_editor_tools STATIC
     editor_tools.h
@@ -31,7 +31,6 @@ target_compile_features(duct_editor_tools PUBLIC cxx_std_20)
 target_link_libraries(duct_editor_tools
     PUBLIC  duct_editor_framework
             duct_editor_widgets
-            duct_editor_documents
             duct_scene
             duct_ecs
             duct_core

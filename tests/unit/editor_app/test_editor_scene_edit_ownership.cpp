@@ -3,12 +3,14 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command_context.h"
+#include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_document_id.h"
-#include "engine/ui/editor_framework/editor_transaction.h"
+#include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
@@ -67,46 +69,6 @@ class FakeDocument final : public editor_framework::IEditorDocument {
     FakeCommandContext context_{};
 };
 
-class IntPreviewMutation final : public editor_framework::IEditorPreviewMutation {
-  public:
-    IntPreviewMutation(int& value, int before, int preview)
-        : value_(&value), before_(before), preview_(preview) {}
-
-    [[nodiscard]] auto Apply() -> Result<void> override {
-        *value_ = preview_;
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto Revert() -> Result<void> override {
-        *value_ = before_;
-        return Result<void>::Ok();
-    }
-
-  private:
-    int* value_ = nullptr;
-    int before_ = 0;
-    int preview_ = 0;
-};
-
-class FailRevertMutation final : public editor_framework::IEditorPreviewMutation {
-  public:
-    FailRevertMutation(int& value, int preview) : value_(&value), preview_(preview) {}
-
-    [[nodiscard]] auto Apply() -> Result<void> override {
-        *value_ = preview_;
-        return Result<void>::Ok();
-    }
-
-    [[nodiscard]] auto Revert() -> Result<void> override {
-        return Result<void>::Err(ErrorCode::InvalidData, "preview revert failed",
-                                 ErrorSubsystem::Editor);
-    }
-
-  private:
-    int* value_ = nullptr;
-    int preview_ = 0;
-};
-
 struct OwnershipHarness {
     editor_framework::EditContext editContext{};
     EditorSceneInteractionSession interaction{};
@@ -117,11 +79,35 @@ struct OwnershipHarness {
 
     OwnershipHarness() {
         coordinator.SetToolManager(&tools);
+        coordinator.SetActiveDocument(&document);
         EXPECT_TRUE(tools.Register(std::make_unique<SelectTool>()).IsOk());
         EXPECT_TRUE(tools.Register(std::make_unique<TranslateTool>()).IsOk());
         EXPECT_TRUE(tools.Activate("select").IsOk());
     }
 };
+
+[[nodiscard]] auto ReadTransform(scene::SceneWorld& world, ecs::EntityHandle entity)
+    -> scene::Transform {
+    const auto* transform = world.GetWorld().TryGetComponent<scene::Transform>(entity);
+    EXPECT_NE(transform, nullptr);
+    return transform != nullptr ? *transform : scene::Transform{};
+}
+
+[[nodiscard]] auto MakeGizmoObservation(core::SceneEntityId entityId,
+                                        const scene::Transform& source,
+                                        const scene::Transform& candidate, bool usingGizmo,
+                                        bool changed) -> EditorGizmoObservation {
+    EditorGizmoObservation observation;
+    observation.entityId = entityId;
+    observation.source = source;
+    observation.candidate = candidate;
+    observation.available = true;
+    observation.usingGizmo = usingGizmo;
+    observation.changed = changed;
+    observation.started = usingGizmo;
+    observation.ended = !usingGizmo;
+    return observation;
+}
 
 TEST(EditorSceneEditOwnership, HierarchySelectionWritesOnlyThroughTheController) {
     ecs::World world;
@@ -169,63 +155,93 @@ TEST(EditorSceneEditOwnership, MissingTargetDoesNotLeaveAPartialSelection) {
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
 }
 
-TEST(EditorSceneEditOwnership, AbortFrameCancelsToolPreviewTransaction) {
+TEST(EditorSceneEditOwnership, AbortFrameRestoresGizmoPreview) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto created = sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto entity = created.Unwrap();
+    const auto id = *sceneWorld.GetSceneId(entity);
+    const scene::Transform before = ReadTransform(sceneWorld, entity);
+    scene::Transform preview = before;
+    preview.position.x = 7.0F;
+
     OwnershipHarness harness;
+    harness.editContext.sceneWorld = &sceneWorld;
     ASSERT_TRUE(harness.coordinator.BeginFrame().IsOk());
     ASSERT_TRUE(
-        harness.tools.Transaction()
-            .Begin(harness.document, editor_framework::EditorTransactionDesc{.label = "Preview"})
+        harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
             .IsOk());
-    int preview = 0;
-    ASSERT_TRUE(harness.tools.Transaction()
-                    .Preview(std::make_unique<IntPreviewMutation>(preview, 0, 7))
-                    .IsOk());
-    EXPECT_EQ(preview, 7);
-    EXPECT_TRUE(harness.tools.Transaction().IsActive());
+    EXPECT_TRUE(harness.coordinator.HasActiveInteraction());
+    EXPECT_FLOAT_EQ(ReadTransform(sceneWorld, entity).position.x, 7.0F);
 
     ASSERT_TRUE(harness.coordinator.AbortFrame(EditorInteractionCancelReason::FrameAborted).IsOk());
-    EXPECT_FALSE(harness.tools.Transaction().IsActive());
     EXPECT_FALSE(harness.coordinator.HasActiveInteraction());
-    EXPECT_EQ(preview, 0);
+    EXPECT_FLOAT_EQ(ReadTransform(sceneWorld, entity).position.x, before.position.x);
 }
 
-TEST(EditorSceneEditOwnership, CancelErrorStillReleasesToolTransaction) {
+TEST(EditorSceneEditOwnership, CancelErrorStillReleasesGizmoSession) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto created = sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto entity = created.Unwrap();
+    const auto id = *sceneWorld.GetSceneId(entity);
+    const scene::Transform before = ReadTransform(sceneWorld, entity);
+    scene::Transform preview = before;
+    preview.position.x = 4.0F;
+
     OwnershipHarness harness;
+    harness.editContext.sceneWorld = &sceneWorld;
     ASSERT_TRUE(
-        harness.tools.Transaction()
-            .Begin(harness.document, editor_framework::EditorTransactionDesc{.label = "Preview"})
+        harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
             .IsOk());
-    int preview = 0;
-    ASSERT_TRUE(harness.tools.Transaction()
-                    .Preview(std::make_unique<FailRevertMutation>(preview, 4))
-                    .IsOk());
+    ASSERT_TRUE(sceneWorld.DestroyEntity(entity).IsOk());
 
     const auto cancelled = harness.coordinator.CancelActive(EditorInteractionCancelReason::Escape);
     ASSERT_TRUE(cancelled.IsErr());
-    EXPECT_FALSE(harness.tools.Transaction().IsActive());
-    EXPECT_EQ(preview, 4);
+    EXPECT_FALSE(harness.coordinator.HasActiveInteraction());
 }
 
 TEST(EditorSceneEditOwnership, RequestToolCancelsThenActivates) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto created = sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto entity = created.Unwrap();
+    const auto id = *sceneWorld.GetSceneId(entity);
+    const scene::Transform before = ReadTransform(sceneWorld, entity);
+    scene::Transform preview = before;
+    preview.position.x = 3.0F;
+
     OwnershipHarness harness;
+    harness.editContext.sceneWorld = &sceneWorld;
     ASSERT_TRUE(
-        harness.tools.Transaction()
-            .Begin(harness.document, editor_framework::EditorTransactionDesc{.label = "Preview"})
+        harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
             .IsOk());
     ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Move).IsOk());
-    EXPECT_FALSE(harness.tools.Transaction().IsActive());
+    EXPECT_FALSE(harness.coordinator.HasActiveInteraction());
     EXPECT_EQ(harness.tools.ActiveToolName(), "translate");
+    EXPECT_FLOAT_EQ(ReadTransform(sceneWorld, entity).position.x, before.position.x);
 }
 
-TEST(EditorSceneEditOwnership, RequestToolSameToolDoesNotCancelActiveTransaction) {
+TEST(EditorSceneEditOwnership, RequestToolSameToolDoesNotCancelActiveGizmo) {
     OwnershipHarness harness;
     ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Move).IsOk());
+
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto created = sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto entity = created.Unwrap();
+    const auto id = *sceneWorld.GetSceneId(entity);
+    harness.editContext.sceneWorld = &sceneWorld;
+    const scene::Transform before = ReadTransform(sceneWorld, entity);
     ASSERT_TRUE(
-        harness.tools.Transaction()
-            .Begin(harness.document, editor_framework::EditorTransactionDesc{.label = "Preview"})
+        harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, before, true, false))
             .IsOk());
     ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Move).IsOk());
-    EXPECT_TRUE(harness.tools.Transaction().IsActive());
+    EXPECT_TRUE(harness.coordinator.HasActiveInteraction());
     EXPECT_EQ(harness.tools.ActiveToolName(), "translate");
 }
 
@@ -233,8 +249,8 @@ TEST(EditorSceneEditOwnership, DocumentLifecycleClearBumpsSelectionGeneration) {
     OwnershipHarness harness;
     const auto generation = harness.coordinator.SelectionGeneration();
     ASSERT_TRUE(harness.coordinator
-                    .RequestSelection(EditorSelectionRequest{
-                        .source = EditorSelectionSource::DocumentLifecycle})
+                    .RequestSelection(
+                        EditorSelectionRequest{.source = EditorSelectionSource::DocumentLifecycle})
                     .IsOk());
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), generation + 1U);

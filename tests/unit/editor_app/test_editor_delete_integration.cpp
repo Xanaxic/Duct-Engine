@@ -10,6 +10,7 @@
 
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
@@ -18,7 +19,7 @@
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_services.h"
-#include "engine/ui/editor_framework/editor_transaction.h"
+#include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
 #include <gtest/gtest.h>
@@ -209,7 +210,7 @@ TEST(EditorScenePanelIntegration, DeleteDuringActiveMergeGestureDoesNotMutateSce
     ASSERT_TRUE(harness.editContext.commandStack.CancelMergeGesture(mergeKey, context).IsOk());
 }
 
-TEST(EditorScenePanelIntegration, DeleteDuringActiveToolTransactionDoesNotMutateScene) {
+TEST(EditorScenePanelIntegration, DeleteDuringActiveGizmoSessionDoesNotMutateScene) {
     RouterHarness harness;
     harness.SetUp();
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
@@ -220,14 +221,100 @@ TEST(EditorScenePanelIntegration, DeleteDuringActiveToolTransactionDoesNotMutate
                     .IsOk());
     auto* document = harness.documents.GetActiveDocument();
     ASSERT_NE(document, nullptr);
-    ASSERT_TRUE(harness.toolManager.Transaction()
-                    .Begin(*document, editor_framework::EditorTransactionDesc{.label = "Test"})
-                    .IsOk());
+    harness.sceneEdit->SetActiveDocument(document);
+    const auto* transform = harness.world.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(transform, nullptr);
+    EditorGizmoObservation observation;
+    observation.entityId = entityId;
+    observation.source = *transform;
+    observation.candidate = *transform;
+    observation.available = true;
+    observation.usingGizmo = true;
+    observation.started = true;
+    ASSERT_TRUE(harness.sceneEdit->ObserveGizmo(observation).IsOk());
 
     auto services = harness.Services();
     ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
     EXPECT_TRUE(harness.world.IsEntityValid(entity));
-    ASSERT_TRUE(harness.toolManager.Transaction().Cancel().IsOk());
+    ASSERT_TRUE(harness.sceneEdit->CancelActive(EditorInteractionCancelReason::Escape).IsOk());
+}
+
+TEST(EditorScenePanelIntegration, UndoDuringActiveGizmoPreviewWithEmptyHistoryCancels) {
+    RouterHarness harness;
+    harness.SetUp();
+    const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
+    ASSERT_TRUE(harness.sceneEdit
+                    ->RequestSelection(EditorSelectionRequest{
+                        .source = EditorSelectionSource::Hierarchy, .target = entityId})
+                    .IsOk());
+    auto* document = harness.documents.GetActiveDocument();
+    ASSERT_NE(document, nullptr);
+    harness.sceneEdit->SetActiveDocument(document);
+    const auto* transform = harness.world.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(transform, nullptr);
+    const scene::Transform before = *transform;
+    scene::Transform preview = before;
+    preview.position.x = 4.0F;
+    EditorGizmoObservation observation;
+    observation.entityId = entityId;
+    observation.source = before;
+    observation.candidate = preview;
+    observation.available = true;
+    observation.usingGizmo = true;
+    observation.changed = true;
+    observation.started = true;
+    ASSERT_TRUE(harness.sceneEdit->ObserveGizmo(observation).IsOk());
+    EXPECT_TRUE(harness.sceneEdit->HasActiveInteraction());
+    EXPECT_FALSE(harness.editContext.commandStack.CanUndo());
+    const auto* previewed = harness.world.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(previewed, nullptr);
+    EXPECT_FLOAT_EQ(previewed->position.x, 4.0F);
+
+    auto services = harness.Services();
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_FALSE(harness.sceneEdit->HasActiveInteraction());
+    const auto* restored = harness.world.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(restored, nullptr);
+    EXPECT_FLOAT_EQ(restored->position.x, before.position.x);
+    EXPECT_FALSE(harness.editContext.commandStack.CanUndo());
+}
+
+TEST(EditorScenePanelIntegration, RedoDuringActiveGizmoPreviewWithEmptyHistoryCancels) {
+    RouterHarness harness;
+    harness.SetUp();
+    const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
+    ASSERT_TRUE(harness.sceneEdit
+                    ->RequestSelection(EditorSelectionRequest{
+                        .source = EditorSelectionSource::Hierarchy, .target = entityId})
+                    .IsOk());
+    auto* document = harness.documents.GetActiveDocument();
+    ASSERT_NE(document, nullptr);
+    harness.sceneEdit->SetActiveDocument(document);
+    const auto* transform = harness.world.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(transform, nullptr);
+    const scene::Transform before = *transform;
+    scene::Transform preview = before;
+    preview.position.x = 4.0F;
+    EditorGizmoObservation observation;
+    observation.entityId = entityId;
+    observation.source = before;
+    observation.candidate = preview;
+    observation.available = true;
+    observation.usingGizmo = true;
+    observation.changed = true;
+    observation.started = true;
+    ASSERT_TRUE(harness.sceneEdit->ObserveGizmo(observation).IsOk());
+    EXPECT_TRUE(harness.sceneEdit->HasActiveInteraction());
+    EXPECT_FALSE(harness.editContext.commandStack.CanRedo());
+
+    auto services = harness.Services();
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.redo", services).IsOk());
+    EXPECT_FALSE(harness.sceneEdit->HasActiveInteraction());
+    const auto* restored = harness.world.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(restored, nullptr);
+    EXPECT_FLOAT_EQ(restored->position.x, before.position.x);
 }
 
 } // namespace

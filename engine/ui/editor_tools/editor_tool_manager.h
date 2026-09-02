@@ -1,15 +1,14 @@
 #pragma once
 
-// EditorToolManager owns viewport tool activation and one shared document
-// transaction. A tool switch cancels any active transaction before deactivation
-// so previews cannot leak across tools. Keyboard tool shortcuts are consumed by
-// the product session before overlay tick.
+// EditorToolManager owns viewport tool activation. Keyboard tool shortcuts are
+// consumed by the product session before overlay tick. Scene mutation is not
+// owned here.
 
 #include "engine/core/error/result.h"
-#include "engine/ui/editor_framework/editor_transaction.h"
 #include "engine/ui/editor_tools/editor_tool.h"
 
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -48,10 +47,9 @@ class EditorToolManager {
         return gizmoClaim_;
     }
 
-    // ---- Direct access to the owned transaction ----------------------------
-    // Exposed so EditorWorkbench can call Cancel() on document close.
-    [[nodiscard]] auto Transaction() noexcept -> editor_framework::EditorTransaction& {
-        return transaction_;
+    /// Gizmo observation recorded by the active tool during the last Tick.
+    [[nodiscard]] auto LastGizmoObservation() const noexcept -> const EditorGizmoObservation& {
+        return gizmoObservation_;
     }
 
   private:
@@ -63,8 +61,7 @@ class EditorToolManager {
     std::vector<Entry> tools_;
     std::size_t activeIndex_ = std::size_t(-1); // -1 = none
     EditorViewportGizmoClaim gizmoClaim_{};
-
-    editor_framework::EditorTransaction transaction_;
+    EditorGizmoObservation gizmoObservation_{};
 };
 
 } // namespace duct::editor

@@ -316,7 +316,6 @@ flowchart TB
   m_editor_tools --> m_scene
   m_editor_tools --> m_editor_framework
   m_editor_tools --> m_editor_widgets
-  m_editor_tools --> m_editor_documents
   m_sequencer --> m_ecs
   m_sequencer --> m_camera
   m_sequencer --> m_animation
@@ -351,6 +350,7 @@ flowchart TB
   m_editor_app --> m_pipeline_cache
   m_editor_app --> m_editor_framework
   m_editor_app --> m_editor_tools
+  m_editor_app --> m_editor_documents
   m_editor_app --> m_editor_project
   m_editor_app --> m_editor_widgets
   m_editor_app --> m_dgui
@@ -608,12 +608,12 @@ flowchart TB
 | editor-framework | L10 | Editor Framework | v1 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-widgets, dgui, ui-runtime, ecs, scene, resource, camera, serialization, platform |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | editor | L11 | Editor | v0 |  | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
-| editor-tools | L11 | Editor Tools | v0 | duct_editor_tools | [04-editor/editor-tools.md](04-editor/editor-tools.md) | core, ecs, scene, editor-framework, editor-widgets, editor-documents |
+| editor-tools | L11 | Editor Tools | v0 | duct_editor_tools | [04-editor/editor-tools.md](04-editor/editor-tools.md) | core, ecs, scene, editor-framework, editor-widgets |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene |
+| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | editor-window-hosts | L12 | Editor Window Hosts | v0 |  | [04-editor/editor-window-hosts.md](04-editor/editor-window-hosts.md) | core, platform, application, imgui-backend, dgui, ui-runtime |
 | editor-workspace-runtime | L12 | Editor Workspace Runtime | v0 |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, editor-framework, editor-widgets, dgui, ui-runtime |

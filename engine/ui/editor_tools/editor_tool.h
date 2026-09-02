@@ -3,9 +3,13 @@
 // IEditorTool — abstract interface for all viewport tools.
 //
 // Tools receive per-frame state (viewport render context, action states,
-// borrowed services) and produce mutations through EditorTransaction.
+// borrowed services) and produce gizmo observations. Scene mutation is owned
+// by the product coordinator, not by the tool.
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/scene_entity_id.h"
+#include "engine/scene/components/transform.h"
+#include "engine/ui/editor_widgets/editor_gizmo.h"
 
 #include <span>
 #include <string_view>
@@ -13,8 +17,6 @@
 namespace duct::editor_framework {
 struct EditorActionState;
 struct EditContext;
-class IEditorDocument;
-class EditorTransaction;
 } // namespace duct::editor_framework
 
 namespace duct::dgui {
@@ -34,16 +36,27 @@ struct EditorViewportGizmoClaim {
     bool active = false;
 };
 
+/// This-tick gizmo observation. Tools fill this; they do not mutate Scene.
+struct EditorGizmoObservation {
+    core::SceneEntityId entityId{};
+    editor_widgets::EditorGizmoOperation operation =
+        editor_widgets::EditorGizmoOperation::Translate;
+    scene::Transform source{};
+    scene::Transform candidate{};
+    bool available = false;
+    bool hovered = false;
+    bool usingGizmo = false;
+    bool changed = false;
+    bool started = false;
+    bool ended = false;
+};
+
 /// Per-frame descriptor passed to IEditorTool::Tick.
 struct EditorToolFrameDesc {
     /// Resolved input action states from EditorInputSystem::ResolveFrame().
     std::span<const editor_framework::EditorActionState> actionStates;
     /// Editor mutable context (selection + scene world + command stack).
     editor_framework::EditContext* editContext = nullptr;
-    /// Active transaction owned by EditorToolManager.
-    editor_framework::EditorTransaction* transaction = nullptr;
-    /// Active document that owns the command stack used by transaction commits.
-    editor_framework::IEditorDocument* activeDocument = nullptr;
     /// Viewport rectangle in screen space (for gizmo placement).
     const editor_widgets::EditorViewportRect* viewportRect = nullptr;
     /// Camera view matrix (column-major float4x4 raw pointer — 16 floats).
@@ -58,6 +71,8 @@ struct EditorToolFrameDesc {
     float deltaTimeSeconds = 0.0F;
     /// Borrowed this-tick gizmo claim. ToolManager clears it before Tick.
     EditorViewportGizmoClaim* gizmoClaim = nullptr;
+    /// Borrowed this-tick gizmo observation. ToolManager clears it before Tick.
+    EditorGizmoObservation* gizmoObservation = nullptr;
 };
 
 class IEditorTool {

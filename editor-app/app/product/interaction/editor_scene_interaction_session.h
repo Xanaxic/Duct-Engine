@@ -2,8 +2,20 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/scene/components/transform.h"
+#include "engine/ui/editor_framework/editor_transaction.h"
+#include "engine/ui/editor_widgets/editor_gizmo.h"
 
 #include <cstdint>
+#include <optional>
+
+namespace duct::editor_framework {
+class IEditorDocument;
+} // namespace duct::editor_framework
+
+namespace duct::scene {
+class SceneWorld;
+} // namespace duct::scene
 
 namespace duct::editor {
 
@@ -44,22 +56,48 @@ struct EditorInteractionIdentity {
     core::SceneEntityId entityId{};
 };
 
-// SC-1 owns the product cancel barrier only. Gizmo/Inspector states are added by the batches
-// that first consume them on the default product path.
+struct EditorGizmoInteractionState {
+    EditorInteractionIdentity identity{};
+    editor_widgets::EditorGizmoOperation operation =
+        editor_widgets::EditorGizmoOperation::Translate;
+    scene::Transform before{};
+    scene::Transform preview{};
+    editor_framework::EditorTransaction transaction{};
+    bool changed = false;
+};
+
 class EditorSceneInteractionSession final {
   public:
     [[nodiscard]] auto Kind() const noexcept -> EditorInteractionKind;
     [[nodiscard]] auto IsActive() const noexcept -> bool;
     [[nodiscard]] auto Identity() const noexcept -> const EditorInteractionIdentity*;
     [[nodiscard]] auto OwnerObservedThisFrame() const noexcept -> bool;
+    [[nodiscard]] auto GizmoBefore() const noexcept -> const scene::Transform*;
+    [[nodiscard]] auto GizmoOperation() const noexcept
+        -> const editor_widgets::EditorGizmoOperation*;
+    [[nodiscard]] auto AwaitingPointerRelease() const noexcept -> bool;
 
     void ResetHeartbeat() noexcept;
     void ObserveOwner() noexcept;
+    void NotePointerReleased() noexcept;
 
+    [[nodiscard]] auto BeginGizmo(EditorInteractionIdentity identity,
+                                  editor_widgets::EditorGizmoOperation operation,
+                                  scene::Transform before,
+                                  editor_framework::IEditorDocument& document) -> Result<void>;
+    [[nodiscard]] auto PreviewGizmo(scene::SceneWorld& world, const scene::Transform& candidate)
+        -> Result<void>;
+    [[nodiscard]] auto CommitGizmo(const scene::Transform& after) -> Result<void>;
+    [[nodiscard]] auto FinishWithoutCommand() -> Result<void>;
     [[nodiscard]] auto Cancel(EditorInteractionCancelReason reason) -> Result<void>;
 
   private:
+    [[nodiscard]] auto ReleaseGizmo() -> Result<void>;
+
+    std::optional<EditorGizmoInteractionState> gizmo_{};
+    std::uint64_t nextLeaseId_ = 1;
     bool observedThisFrame_ = false;
+    bool awaitingPointerRelease_ = false;
 };
 
 } // namespace duct::editor

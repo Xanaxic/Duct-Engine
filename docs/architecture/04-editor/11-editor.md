@@ -45,7 +45,7 @@ their typed intents through app-private dispatchers.
 |---|---|---|
 | `editor-framework` | document/selection/command/input/session/layout ownership | native layout API、raw texture ID、页面绘制 primitive |
 | `editor-surfaces` | pane-local stateless drawing and typed intents | controller IO、domain state ownership、native UI calls |
-| `editor-tools` | tool activation and transform transaction semantics | native gizmo implementation |
+| `editor-tools` | tool activation and gizmo observation | native gizmo implementation |
 | `editor-app` | frame lifecycle, controller adaptation, dialogs, file IO and intent execution | direct native UI calls |
 
 ## 当前产品入口
@@ -86,7 +86,7 @@ their typed intents through app-private dispatchers.
   preview state 映射与 intent 执行，不再拥有这些区域的绘制算法。Hierarchy 投影仍不新增
   删除控件；正式 Delete 入口由 `EditorWorkbench::HandleEvent` 的 Delete shortcut 进入
   `EditorCommandRouter`，再通过 `EditorCommandStack` 执行 `DeleteEntityCommand`。
-  文本输入占用、Inspector merge gesture、tool transaction 或无有效 primary 时，shortcut
+  文本输入占用、Inspector merge gesture、活跃 gizmo session 或无有效 primary 时，shortcut
   只消费事件而不执行删除；成功执行后才剪枝失效 selection。
 - 旧 writable `InspectorPanel` 已随退役 panel library 删除；正式 Context Inspector 仍须通过当前
   surface/projector/dispatcher 路径接入反射写回 owner，本批不宣称真实 property edit workflow 已完成。

@@ -80,7 +80,8 @@ class EditorDomainSession final {
     [[nodiscard]] auto DrawViewportOverlay(dgui::DguiCanvas& canvas,
                                            const dgui::DguiContext& dguiContext,
                                            const editor_widgets::EditorViewportRect& viewportRect,
-                                           float dpiScale, float deltaSeconds) -> Result<void>;
+                                           float dpiScale, float deltaSeconds,
+                                           EditorGizmoOwnerFacts ownerFacts) -> Result<void>;
     [[nodiscard]] auto
     ApplyViewportPointerSelection(const EditorViewportPointerSelectionRequest& request)
         -> Result<void>;

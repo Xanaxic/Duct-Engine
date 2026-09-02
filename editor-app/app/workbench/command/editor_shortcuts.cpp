@@ -38,8 +38,8 @@ namespace {
 } // namespace
 
 auto ResolveEditorShortcut(const platform::Event& event, bool wantTextInput, bool canSave,
-                           bool canUndo, bool canRedo, bool canDelete) noexcept
-    -> EditorShortcutDecision {
+                           bool canUndo, bool canRedo, bool canDelete,
+                           bool hasActiveGesture) noexcept -> EditorShortcutDecision {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
 
@@ -59,13 +59,13 @@ auto ResolveEditorShortcut(const platform::Event& event, bool wantTextInput, boo
         return EditorShortcutDecision{.route = ER::Consumed, .action = EditorShortcutAction::Save};
     }
     if (IsUndoShortcut(event)) {
-        if (event.data.key.repeat || !canUndo) {
+        if (event.data.key.repeat || (!canUndo && !hasActiveGesture)) {
             return EditorShortcutDecision{.route = ER::Consumed};
         }
         return EditorShortcutDecision{.route = ER::Consumed, .action = EditorShortcutAction::Undo};
     }
     if (IsRedoShortcut(event)) {
-        if (event.data.key.repeat || !canRedo) {
+        if (event.data.key.repeat || (!canRedo && !hasActiveGesture)) {
             return EditorShortcutDecision{.route = ER::Consumed};
         }
         return EditorShortcutDecision{.route = ER::Consumed, .action = EditorShortcutAction::Redo};
@@ -83,7 +83,8 @@ auto ResolveEditorShortcut(const platform::Event& event, bool wantTextInput, boo
                                       .action = EditorShortcutAction::Delete};
     }
     if (IsEscapeShortcut(event)) {
-        return EditorShortcutDecision{.route = ER::Consumed};
+        return EditorShortcutDecision{.route = ER::Consumed,
+                                      .action = EditorShortcutAction::CancelGesture};
     }
 
     return {};

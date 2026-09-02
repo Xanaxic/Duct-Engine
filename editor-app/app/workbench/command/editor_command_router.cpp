@@ -79,11 +79,12 @@ auto EditorCommandRouter::UndoSceneEdit() -> Result<void> {
     }
     // Command availability is product UI state, not an exceptional condition. The command stack
     // intentionally remains strict so direct misuse is still diagnosed; the router is the
-    // boundary that turns an unavailable user action into a no-op.
+    // boundary that turns an unavailable user action into a no-op. An active gesture must be
+    // cancelled before that availability check so preview cannot outlive Ctrl+Z / Ctrl+Y.
+    DUCT_TRY(desc_.sceneEdit->CancelActive(EditorInteractionCancelReason::DocumentChanging));
     if (!desc_.editContext->commandStack.CanUndo()) {
         return Result<void>::Ok();
     }
-    DUCT_TRY(desc_.sceneEdit->CancelActive(EditorInteractionCancelReason::DocumentChanging));
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
     DUCT_TRY(desc_.editContext->commandStack.Undo(cmdCtx));
     return desc_.sceneEdit->ReconcileSelection();
@@ -94,8 +95,8 @@ auto EditorCommandRouter::DeleteSceneEdit() -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "DeleteSceneEdit: scene unavailable",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (desc_.tools == nullptr || desc_.editContext->commandStack.IsMergeGestureActive() ||
-        desc_.tools->Transaction().IsActive()) {
+    if (desc_.editContext->commandStack.IsMergeGestureActive() ||
+        desc_.sceneEdit->HasActiveInteraction()) {
         return Result<void>::Ok();
     }
 
@@ -126,10 +127,10 @@ auto EditorCommandRouter::RedoSceneEdit() -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "RedoSceneEdit: scene unavailable",
                                  duct::ErrorSubsystem::Editor);
     }
+    DUCT_TRY(desc_.sceneEdit->CancelActive(EditorInteractionCancelReason::DocumentChanging));
     if (!desc_.editContext->commandStack.CanRedo()) {
         return Result<void>::Ok();
     }
-    DUCT_TRY(desc_.sceneEdit->CancelActive(EditorInteractionCancelReason::DocumentChanging));
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
     DUCT_TRY(desc_.editContext->commandStack.Redo(cmdCtx));
     return desc_.sceneEdit->ReconcileSelection();

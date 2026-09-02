@@ -1384,8 +1384,7 @@
         "ecs",
         "scene",
         "editor-framework",
-        "editor-widgets",
-        "editor-documents"
+        "editor-widgets"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1519,6 +1518,7 @@
         "pipeline-cache",
         "editor-framework",
         "editor-tools",
+        "editor-documents",
         "editor-project",
         "editor-widgets",
         "dgui",
@@ -2834,11 +2834,6 @@
       "kind": "depends_on"
     },
     {
-      "from": "editor-tools",
-      "to": "editor-documents",
-      "kind": "depends_on"
-    },
-    {
       "from": "sequencer",
       "to": "ecs",
       "kind": "depends_on"
@@ -3006,6 +3001,11 @@
     {
       "from": "editor-app",
       "to": "editor-tools",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "editor-documents",
       "kind": "depends_on"
     },
     {

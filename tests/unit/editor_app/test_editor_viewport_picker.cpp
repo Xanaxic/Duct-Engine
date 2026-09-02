@@ -25,7 +25,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
-#include "engine/ui/editor_framework/editor_transaction.h"
+#include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
 #include <gtest/gtest.h>
@@ -559,13 +559,28 @@ TEST_F(EditorViewportPointerSelectionTest, MoveToolClickStillSelects) {
     EXPECT_EQ(*session_.EditContext().selection.primary, entity);
 }
 
-TEST_F(EditorViewportPointerSelectionTest, ActiveGizmoTransactionDoesNotPick) {
-    SpawnCube();
+TEST_F(EditorViewportPointerSelectionTest, ActiveGizmoGestureDoesNotPick) {
+    const auto entity = SpawnCube();
+    const auto id = sceneWorld_.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
     auto* document = session_.Documents().GetActiveDocument();
     ASSERT_NE(document, nullptr);
-    auto begun = session_.Tools().Transaction().Begin(
-        *document, editor_framework::EditorTransactionDesc{.label = "Transform"});
+    session_.SceneEdit().SetActiveDocument(document);
+    const scene::Transform before = [&] {
+        const auto* transform = world_.TryGetComponent<scene::Transform>(entity);
+        EXPECT_NE(transform, nullptr);
+        return transform != nullptr ? *transform : scene::Transform{};
+    }();
+    EditorGizmoObservation observation;
+    observation.entityId = *id;
+    observation.source = before;
+    observation.candidate = before;
+    observation.available = true;
+    observation.usingGizmo = true;
+    observation.started = true;
+    auto begun = session_.SceneEdit().ObserveGizmo(observation);
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+    EXPECT_TRUE(session_.SceneEdit().HasActiveInteraction());
 
     const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
     const dgui::DguiInputState input{
@@ -576,7 +591,7 @@ TEST_F(EditorViewportPointerSelectionTest, ActiveGizmoTransactionDoesNotPick) {
         {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_FALSE(session_.EditContext().selection.HasSelection());
-    ASSERT_TRUE(session_.Tools().Transaction().Cancel().IsOk());
+    ASSERT_TRUE(session_.SceneEdit().CancelActive(EditorInteractionCancelReason::Escape).IsOk());
 }
 
 TEST_F(EditorViewportPointerSelectionTest, DpiScaleAndRectOffsetSelectTheSameMesh) {
