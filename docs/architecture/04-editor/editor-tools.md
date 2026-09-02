@@ -46,7 +46,8 @@ Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移�
 - `EditorToolManager`：持有已注册工具列表、激活索引和共享 document transaction；`Activate`
   未注册工具返回 `Err`，工具切换会先取消活跃 transaction；产品 Viewport pane overlay 在 pane
   canvas 仍活动时调用 `Tick` 当前工具。禁止在 pane 结束后补画。
-- `SelectTool`：当前只负责非 gizmo 激活状态；点选/框选 picking 属于后续 viewport-selection 功能。
+- `SelectTool`：当前只负责非 gizmo 激活状态。Viewport 点选由 editor-app
+  `EditorViewportPicker` 在产品 overlay 之后、pane chrome 事实齐备时写入 Selection。框选仍未实现。
 - `GizmoToolBase`：带父矩阵（`parentWorld`）的 world↔local TRS 转换基类，供 translate/rotate/
   scale 共用；`ComputeLocalFromWorld` 接收 parentWorld 正确写回 local TRS。所有拖拽都通过
   `EditorTransaction`：drag start `Begin`，drag frame `Preview`，drag end `Commit(SetTransformCommand)`，
@@ -57,7 +58,7 @@ Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移�
 
 ## 已知简化 / 差距
 
-- **SelectTool** 仍不做实际 mouse-picking。点选、框选、selection hit-test、viewport selection
-  overlay 属于后续 viewport-selection 功能。
+- **SelectTool** 仍不做 mouse-picking。点选由 editor-app 产品 Viewport picker 拥有；框选、
+  multi-hit marquee 和 selection overlay 仍属后续工作。
 - **工具事务只覆盖 SceneDocument v0**。Material/Blueprint/Graph 等 document 类型接入时，需要各自
   提供 document command/context，而不能复用 SceneCommandContext。

@@ -67,7 +67,8 @@ namespace {
                                              .input = desc.input,
                                              .imageHovered = geometry.imageHovered,
                                              .imageActive = geometry.imageActive,
-                                             .imageFocused = geometry.imageFocused});
+                                             .imageFocused = geometry.imageFocused,
+                                             .interactionEnabled = desc.interactionEnabled});
     auto clipEnd = clip.End();
     if (overlayResult.IsErr()) {
         Error error = std::move(overlayResult).TakeError();
@@ -77,6 +78,16 @@ namespace {
         return Result<void>::Err(std::move(error));
     }
     return clipEnd;
+}
+
+[[nodiscard]] auto ScenePreviewAvailable(const EditorSceneViewportPaneDesc& desc) noexcept -> bool {
+    return desc.texture.state == EditorSceneViewportTextureState::Valid;
+}
+
+[[nodiscard]] auto ChromePointerClaimed(const EditorSceneViewportLayout& layout,
+                                        const EditorSceneViewportPaneDesc& desc) noexcept -> bool {
+    return EditorSceneViewportChromeContainsPointer(layout, desc.model, desc.uiScale,
+                                                    desc.input.pointerPosition);
 }
 
 } // namespace
@@ -138,7 +149,11 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
     if (desc.contentRect.Width() <= 0.0F || desc.contentRect.Height() <= 0.0F) {
         DUCT_TRY_ASSIGN(auto geometry,
                         BuildEditorSceneViewportPaneGeometry(desc, imageInteraction));
-        return Result<EditorSceneViewportPaneResult>::Ok({.geometry = geometry, .intents = {}});
+        return Result<EditorSceneViewportPaneResult>::Ok(
+            {.geometry = geometry,
+             .intents = {},
+             .chromePointerClaimed = false,
+             .scenePreviewAvailable = ScenePreviewAvailable(desc)});
     }
     if (desc.texture.state == EditorSceneViewportTextureState::Valid) {
         DUCT_TRY_ASSIGN(imageInteraction, canvas.ViewportImage({.id = desc.imageId,
@@ -156,7 +171,10 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
         DUCT_TRY_ASSIGN(auto geometry,
                         BuildEditorSceneViewportPaneGeometry(desc, imageInteraction));
         DUCT_TRY(DrawPaneOverlay(canvas, desc, geometry));
-        return Result<EditorSceneViewportPaneResult>::Ok({.geometry = geometry, .intents = {}});
+        return Result<EditorSceneViewportPaneResult>::Ok({.geometry = geometry,
+                                                          .intents = {},
+                                                          .chromePointerClaimed = false,
+                                                          .scenePreviewAvailable = false});
     }
     auto style = desc.style;
     if (desc.texture.state == EditorSceneViewportTextureState::Valid) {
@@ -172,7 +190,10 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
                                              .uiScale = desc.uiScale,
                                              .interactionEnabled = desc.interactionEnabled}));
     return Result<EditorSceneViewportPaneResult>::Ok(
-        {.geometry = geometry, .intents = std::move(drawn.intents)});
+        {.geometry = geometry,
+         .intents = std::move(drawn.intents),
+         .chromePointerClaimed = ChromePointerClaimed(layout, desc),
+         .scenePreviewAvailable = ScenePreviewAvailable(desc)});
 }
 
 } // namespace duct::editor

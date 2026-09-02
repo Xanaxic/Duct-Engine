@@ -113,5 +113,10 @@ IsValidEditorSceneViewportTransportState(EditorSceneViewportTransportState state
 [[nodiscard]] auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas,
                                            const EditorSceneViewportDesc& desc)
     -> Result<EditorSceneViewportResult>;
+[[nodiscard]] auto EditorSceneViewportChromeContainsPointer(const EditorSceneViewportLayout& layout,
+                                                            const EditorSceneViewportModel& model,
+                                                            ui_runtime::UiLayoutScale uiScale,
+                                                            dgui::DguiVec2 pointer) noexcept
+    -> bool;
 
 } // namespace duct::editor

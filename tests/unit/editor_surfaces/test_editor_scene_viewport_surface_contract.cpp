@@ -1,4 +1,5 @@
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -75,6 +76,43 @@ TEST(EditorSceneViewportContract, RequiresFourContainedNonOverlappingCells) {
     auto invalidOcclusion = ValidLayout();
     invalidOcclusion.occludedBottom = 99.0F;
     EXPECT_TRUE(ValidateEditorSceneViewportLayout(invalidOcclusion).IsErr());
+}
+
+TEST(EditorSceneViewportContract, LayoutAndTransportChromeOccupyPointer) {
+    const auto layout = ValidLayout();
+    auto model = ValidModel();
+    model.layoutControlEnabled = false;
+    model.transportControlsEnabled = false;
+    const auto scale = duct::test::MakeUiLayoutScale();
+
+    EXPECT_TRUE(EditorSceneViewportChromeContainsPointer(
+        layout, model, scale,
+        {.x = layout.viewport.max.x - 70.0F, .y = layout.viewport.min.y + 10.0F}));
+    EXPECT_TRUE(EditorSceneViewportChromeContainsPointer(
+        layout, model, scale,
+        {.x = layout.viewport.min.x + layout.viewport.Width() * 0.5F,
+         .y = layout.viewport.min.y + 10.0F}));
+    EXPECT_FALSE(EditorSceneViewportChromeContainsPointer(
+        layout, model, scale,
+        {.x = layout.viewport.min.x + layout.viewport.Width() * 0.5F,
+         .y = layout.viewport.min.y + layout.viewport.Height() * 0.5F}));
+}
+
+TEST(EditorSceneViewportContract, QuadCellChromeFollowsLayoutControl) {
+    const auto layout = ValidLayout();
+    auto model = ValidModel();
+    model.layoutMode = EditorSceneViewportLayoutMode::Quad;
+    model.layoutControlEnabled = false;
+    const auto scale = duct::test::MakeUiLayoutScale();
+    const duct::dgui::DguiVec2 cellCenter{
+        .x = (layout.cells[0].min.x + layout.cells[0].max.x) * 0.5F,
+        .y = (layout.cells[0].min.y + layout.cells[0].max.y) * 0.5F,
+    };
+
+    EXPECT_FALSE(EditorSceneViewportChromeContainsPointer(layout, model, scale, cellCenter));
+
+    model.layoutControlEnabled = true;
+    EXPECT_TRUE(EditorSceneViewportChromeContainsPointer(layout, model, scale, cellCenter));
 }
 
 } // namespace

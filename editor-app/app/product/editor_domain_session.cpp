@@ -11,6 +11,7 @@
 #include "editor-app/app/workbench/document/editor_scene_binding.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
 
 #include "engine/application/engine_context.h"
@@ -18,12 +19,16 @@
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/input.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_action_registry.h"
 #include "engine/ui/editor_framework/editor_binding_registry.h"
@@ -43,11 +48,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <exception>
 #include <filesystem>
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -151,6 +158,10 @@ struct EditorDomainSession::Impl {
     std::optional<EditorSceneEditCoordinator> sceneEdit;
     EditorViewportCameraTuning cameraTuning{};
     EditorViewportController viewportController{};
+    EditorViewportPicker viewportPicker{};
+    resource::AssetRegistry* assets = nullptr;
+    resource::ResourceRegistry* resources = nullptr;
+    bool navigationCaptured = false;
 };
 
 EditorDomainSession::EditorDomainSession() noexcept = default;
@@ -180,6 +191,8 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
 
     auto next = std::make_unique<Impl>();
     next->sceneWorld = engine.sceneWorld;
+    next->assets = engine.assetRegistry;
+    next->resources = engine.resourceRegistry;
 
     DUCT_TRY(BeginStartupGate(startupGates, EditorInitializeDocumentServicesGate()));
     DUCT_TRY_ASSIGN(auto reflection, editor_framework::EditorReflectionContext::Create());
@@ -418,6 +431,7 @@ auto EditorDomainSession::ResolveEditorInput(const platform::Input& input,
                                  "Editor input resolve requires an active domain frame",
                                  ErrorSubsystem::Editor);
     }
+    impl_->navigationCaptured = ownership.navigationCaptured;
     const auto contexts = ActiveEditorInputContexts(ownership);
     DUCT_TRY_ASSIGN(impl_->frameActionStates,
                     impl_->inputSystem->ResolveFrame(editor_framework::EditorInputFrameDesc{
@@ -490,6 +504,90 @@ auto EditorDomainSession::DrawViewportOverlay(
     desc.dguiContext = &dguiContext;
     desc.deltaTimeSeconds = deltaSeconds;
     return impl_->toolManager.Tick(desc);
+}
+
+auto EditorDomainSession::ApplyViewportPointerSelection(
+    const EditorViewportPointerSelectionRequest& request) -> Result<void> {
+    if (!impl_ || !impl_->frameActive) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Viewport picking requires an active domain frame",
+                                 ErrorSubsystem::Editor);
+    }
+
+    const auto gizmoClaim = impl_->toolManager.ViewportGizmoClaim();
+    const std::string_view toolName = impl_->toolManager.ActiveToolName();
+    const bool pointerInImage =
+        std::isfinite(request.input.pointerPosition.x) &&
+        std::isfinite(request.input.pointerPosition.y) && std::isfinite(request.imageRect.min.x) &&
+        std::isfinite(request.imageRect.min.y) && std::isfinite(request.imageRect.max.x) &&
+        std::isfinite(request.imageRect.max.y) &&
+        request.input.pointerPosition.x >= request.imageRect.min.x &&
+        request.input.pointerPosition.x < request.imageRect.max.x &&
+        request.input.pointerPosition.y >= request.imageRect.min.y &&
+        request.input.pointerPosition.y < request.imageRect.max.y;
+    const EditorViewportLmbFacts facts{
+        .interactionEnabled = request.interactionEnabled,
+        .gizmoUsing = gizmoClaim.active || impl_->toolManager.Transaction().IsActive(),
+        .gizmoHovered = gizmoClaim.hovered,
+        .chromeClaimed = request.chromeClaimed,
+        .navigationCaptured = impl_->navigationCaptured,
+        .createToolActive = EditorViewportToolPlacesOnClick(toolName),
+        .pickToolActive = EditorViewportToolPicksOnClick(toolName),
+        .scenePreviewAvailable = request.scenePreviewAvailable,
+        .primaryPointerPressed = request.input.primaryPointerPressed,
+        .pointerInImage = pointerInImage,
+    };
+    if (ResolveEditorViewportLmbOwner(facts) != EditorViewportLmbOwner::Picker) {
+        return Result<void>::Ok();
+    }
+    if (impl_->sceneWorld == nullptr || impl_->assets == nullptr || impl_->resources == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Viewport picking requires SceneWorld and resource registries",
+                                 ErrorSubsystem::Editor);
+    }
+
+    const float logicalWidth = request.imageRect.Width();
+    const float logicalHeight = request.imageRect.Height();
+    DUCT_TRY_ASSIGN(auto renderSize, EditorViewportController::MakeRenderSize(
+                                         logicalWidth, logicalHeight, request.dpiScale));
+    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(renderSize));
+    auto inverseViewProjection = view.viewProjectionMatrix.TryInverse();
+    if (inverseViewProjection.IsErr()) {
+        return Result<void>::Err(std::move(inverseViewProjection)
+                                     .TakeError()
+                                     .WithContext("Viewport pick inverse view-projection"));
+    }
+
+    const float scaleX = static_cast<float>(renderSize.width) / logicalWidth;
+    const float scaleY = static_cast<float>(renderSize.height) / logicalHeight;
+    const EditorViewportPickRequest pickRequest{
+        .pointerScreen =
+            {
+                .x = (request.input.pointerPosition.x - request.imageRect.min.x) * scaleX,
+                .y = (request.input.pointerPosition.y - request.imageRect.min.y) * scaleY,
+            },
+        .imageRect =
+            {
+                .min = {},
+                .max = {.x = static_cast<float>(renderSize.width),
+                        .y = static_cast<float>(renderSize.height)},
+            },
+        .inverseViewProjection = std::move(inverseViewProjection).Unwrap(),
+    };
+    DUCT_TRY_ASSIGN(auto picked, impl_->viewportPicker.Pick(pickRequest, *impl_->sceneWorld,
+                                                            *impl_->assets, *impl_->resources));
+    if (picked.unresolvedMesh.has_value()) {
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, *picked.unresolvedMesh);
+    }
+
+    std::optional<core::SceneEntityId> target;
+    if (picked.hit.has_value()) {
+        target = picked.hit->entityId;
+    }
+    return impl_->sceneEdit->RequestSelection(EditorSelectionRequest{
+        .source = EditorSelectionSource::Viewport,
+        .target = target,
+    });
 }
 
 auto EditorDomainSession::Reflection() noexcept -> editor_framework::EditorReflectionContext* {

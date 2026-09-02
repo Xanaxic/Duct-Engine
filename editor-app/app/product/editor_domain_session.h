@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
 #include "engine/core/error/result.h"
 
 #include <cstdint>
@@ -80,6 +81,9 @@ class EditorDomainSession final {
                                            const dgui::DguiContext& dguiContext,
                                            const editor_widgets::EditorViewportRect& viewportRect,
                                            float dpiScale, float deltaSeconds) -> Result<void>;
+    [[nodiscard]] auto
+    ApplyViewportPointerSelection(const EditorViewportPointerSelectionRequest& request)
+        -> Result<void>;
 
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::EditorReflectionContext*;
     [[nodiscard]] auto Reflection() const noexcept

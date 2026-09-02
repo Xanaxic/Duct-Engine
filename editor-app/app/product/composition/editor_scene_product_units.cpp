@@ -44,8 +44,9 @@ class EditorSceneProductViewportOverlay final : public IEditorSceneViewportOverl
             .width = frame.imageRect.Width(),
             .height = frame.imageRect.Height(),
         };
-        return domain_->DrawViewportOverlay(viewportCanvas, context, viewportRect, frame.dpiScale,
-                                            deltaSeconds_);
+        DUCT_TRY(domain_->DrawViewportOverlay(viewportCanvas, context, viewportRect, frame.dpiScale,
+                                              deltaSeconds_));
+        return Result<void>::Ok();
     }
 
   private:
@@ -116,6 +117,13 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
         viewport.geometry.imageRect.Height() > 0.0F) {
         DUCT_TRY(desc.domain->Viewport().ObserveViewportPane(desc.engine->window->Id(),
                                                              viewport.geometry));
+        DUCT_TRY(desc.domain->ApplyViewportPointerSelection(
+            {.imageRect = viewport.geometry.imageRect,
+             .dpiScale = viewport.geometry.dpiScale,
+             .input = desc.input,
+             .interactionEnabled = desc.interactionEnabled,
+             .chromeClaimed = viewport.chromePointerClaimed,
+             .scenePreviewAvailable = viewport.scenePreviewAvailable}));
     }
     return Result<EditorSceneProductUnitsResult>::Ok(std::move(result));
 }

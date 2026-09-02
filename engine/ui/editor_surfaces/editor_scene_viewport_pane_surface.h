@@ -41,6 +41,7 @@ struct EditorSceneViewportOverlayFrame {
     bool imageHovered = false;
     bool imageActive = false;
     bool imageFocused = false;
+    bool interactionEnabled = true;
 };
 
 class IEditorSceneViewportOverlay {
@@ -85,6 +86,8 @@ struct EditorSceneViewportPaneGeometry {
 struct EditorSceneViewportPaneResult {
     EditorSceneViewportPaneGeometry geometry{};
     std::vector<EditorSceneViewportIntent> intents;
+    bool chromePointerClaimed = false;
+    bool scenePreviewAvailable = false;
 };
 
 [[nodiscard]] auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc)

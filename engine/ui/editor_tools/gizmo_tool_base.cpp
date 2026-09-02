@@ -158,6 +158,10 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
     }
 
     const auto& gr = gizmoResult.Unwrap();
+    if (desc.gizmoClaim != nullptr) {
+        desc.gizmoClaim->hovered = gr.hovered;
+        desc.gizmoClaim->active = gr.active;
+    }
 
     if (gr.started) {
         if (desc.activeDocument == nullptr) {

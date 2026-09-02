@@ -28,6 +28,12 @@ struct EditorViewportRect;
 
 namespace duct::editor {
 
+/// This-tick gizmo pointer claim used by viewport LMB arbitration.
+struct EditorViewportGizmoClaim {
+    bool hovered = false;
+    bool active = false;
+};
+
 /// Per-frame descriptor passed to IEditorTool::Tick.
 struct EditorToolFrameDesc {
     /// Resolved input action states from EditorInputSystem::ResolveFrame().
@@ -50,6 +56,8 @@ struct EditorToolFrameDesc {
     const dgui::DguiContext* dguiContext = nullptr;
     /// Delta time in seconds for this frame.
     float deltaTimeSeconds = 0.0F;
+    /// Borrowed this-tick gizmo claim. ToolManager clears it before Tick.
+    EditorViewportGizmoClaim* gizmoClaim = nullptr;
 };
 
 class IEditorTool {

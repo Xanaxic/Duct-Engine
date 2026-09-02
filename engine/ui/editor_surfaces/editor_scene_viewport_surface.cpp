@@ -104,12 +104,38 @@ struct DrawContext {
         {.id = {.value = id}, .rect = {.min = Min(rect), .max = Max(rect)}, .disabled = disabled});
 }
 
+[[nodiscard]] auto TransportRect(const Rect& viewport, float scale) noexcept -> Rect {
+    return {.x = viewport.x + viewport.width * 0.5F - 33.0F * scale,
+            .y = viewport.y + 6.0F * scale,
+            .width = 67.0F * scale,
+            .height = 21.0F * scale};
+}
+
 [[nodiscard]] auto TransportRect(const DrawContext& context, const Rect& viewport) noexcept
     -> Rect {
-    return {.x = viewport.x + viewport.width * 0.5F - Scaled(context, 33.0F),
-            .y = viewport.y + Scaled(context, 6.0F),
-            .width = Scaled(context, 67.0F),
-            .height = Scaled(context, 21.0F)};
+    return TransportRect(viewport, context.desc.uiScale.Value());
+}
+
+[[nodiscard]] auto LayoutButtonRect(const Rect& viewport, float scale) noexcept -> Rect {
+    return {.x = viewport.x + viewport.width - 96.0F * scale,
+            .y = viewport.y + 8.0F * scale,
+            .width = 56.0F * scale,
+            .height = 18.0F * scale};
+}
+
+[[nodiscard]] auto TransportButtonRect(const Rect& group, float scale, std::size_t index) noexcept
+    -> Rect {
+    return {.x = group.x + static_cast<float>(index) * 23.0F * scale,
+            .y = group.y,
+            .width = 21.0F * scale,
+            .height = 21.0F * scale};
+}
+
+[[nodiscard]] auto ContainsPointer(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
+    return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(rect.x) &&
+           std::isfinite(rect.y) && std::isfinite(rect.width) && std::isfinite(rect.height) &&
+           rect.width > 0.0F && rect.height > 0.0F && point.x >= rect.x &&
+           point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
 }
 
 [[nodiscard]] auto DrawViewControls(DrawContext& context, const Rect& cell,
@@ -179,12 +205,7 @@ struct DrawContext {
 
 [[nodiscard]] auto DrawLayoutControls(DrawContext& context, const Rect& viewport) -> Result<void> {
     const bool quad = context.desc.model.layoutMode == EditorSceneViewportLayoutMode::Quad;
-    const Rect layoutButton{
-        .x = viewport.x + viewport.width - Scaled(context, 96.0F),
-        .y = viewport.y + Scaled(context, 8.0F),
-        .width = Scaled(context, 56.0F),
-        .height = Scaled(context, 18.0F),
-    };
+    const Rect layoutButton = LayoutButtonRect(viewport, context.desc.uiScale.Value());
     DUCT_TRY_ASSIGN(auto layoutInteraction,
                     Hit(context, "editor.scene_viewport.layout", layoutButton,
                         !context.desc.model.layoutControlEnabled));
@@ -241,10 +262,7 @@ struct DrawContext {
         "editor.scene_viewport.transport.stop",
     };
     for (std::size_t index = 0; index < roles.size(); ++index) {
-        const Rect button{.x = group.x + static_cast<float>(index) * Scaled(context, 23.0F),
-                          .y = group.y,
-                          .width = Scaled(context, 21.0F),
-                          .height = Scaled(context, 21.0F)};
+        const Rect button = TransportButtonRect(group, context.desc.uiScale.Value(), index);
         const bool disabledPause = index == 1 && context.desc.model.transport ==
                                                      EditorSceneViewportTransportState::Stopped;
         const bool disabled = disabledPause || !context.desc.model.transportControlsEnabled;
@@ -414,6 +432,48 @@ auto DrawEditorSceneViewport(dgui::DguiCanvas& canvas, const EditorSceneViewport
     DUCT_TRY(DrawLayoutControls(context, viewport));
     DUCT_TRY(clip.End());
     return Result<EditorSceneViewportResult>::Ok(std::move(context.result));
+}
+
+auto EditorSceneViewportChromeContainsPointer(const EditorSceneViewportLayout& layout,
+                                              const EditorSceneViewportModel& model,
+                                              ui_runtime::UiLayoutScale uiScale,
+                                              dgui::DguiVec2 pointer) noexcept -> bool {
+    const float scale = uiScale.Value();
+    if (!std::isfinite(scale) || scale <= 0.0F) {
+        return false;
+    }
+    const Rect viewport = ToRect(layout.viewport);
+    if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
+        return false;
+    }
+
+    const Rect group = TransportRect(viewport, scale);
+    for (std::size_t index = 0; index < 3; ++index) {
+        if (ContainsPointer(TransportButtonRect(group, scale, index), pointer)) {
+            return true;
+        }
+    }
+    if (ContainsPointer(LayoutButtonRect(viewport, scale), pointer)) {
+        return true;
+    }
+
+    if (model.layoutMode != EditorSceneViewportLayoutMode::Quad || !model.layoutControlEnabled) {
+        return false;
+    }
+    const std::size_t cellCount = std::min(model.cells.size(), layout.cells.size());
+    for (std::size_t index = 0; index < cellCount; ++index) {
+        const Rect cell = ToRect(layout.cells[index]);
+        const float hitBottom = std::min(cell.y + cell.height, layout.occludedBottom);
+        if (hitBottom <= cell.y) {
+            continue;
+        }
+        if (ContainsPointer(
+                Rect{.x = cell.x, .y = cell.y, .width = cell.width, .height = hitBottom - cell.y},
+                pointer)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace duct::editor

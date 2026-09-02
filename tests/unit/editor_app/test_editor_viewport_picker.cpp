@@ -1,0 +1,600 @@
+#include "editor-app/app/product/dispatch/editor_input_ownership.h"
+#include "editor-app/app/product/editor_domain_session.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
+
+#include "engine/application/engine_context.h"
+#include "engine/core/error/error_code.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/io/vfs.h"
+#include "engine/core/math/angle.h"
+#include "engine/core/math/projection.h"
+#include "engine/core/math/quat.h"
+#include "engine/ecs/world.h"
+#include "engine/platform/input.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/transform.h"
+#include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_document_registry.h"
+#include "engine/ui/editor_framework/editor_transaction.h"
+#include "engine/ui/editor_tools/editor_tool_manager.h"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace duct::editor {
+namespace {
+
+using resource::MeshResource;
+using resource::ResourceTraits;
+using resource::StaticMeshVertex;
+
+[[nodiscard]] auto MakeUnitCubeMesh() -> MeshResource {
+    const math::float3 normal{0.0F, 1.0F, 0.0F};
+    const math::float2 uv{};
+    const math::float4 tangent{1.0F, 0.0F, 0.0F, 1.0F};
+    const auto vertex = [&](float x, float y, float z) {
+        return StaticMeshVertex{
+            .position = {x, y, z},
+            .normal = normal,
+            .texCoord0 = uv,
+            .tangent = tangent,
+        };
+    };
+    std::vector<StaticMeshVertex> vertices{
+        vertex(-0.5F, -0.5F, -0.5F), vertex(0.5F, -0.5F, -0.5F), vertex(0.5F, 0.5F, -0.5F),
+        vertex(-0.5F, 0.5F, -0.5F),  vertex(-0.5F, -0.5F, 0.5F), vertex(0.5F, -0.5F, 0.5F),
+        vertex(0.5F, 0.5F, 0.5F),    vertex(-0.5F, 0.5F, 0.5F),
+    };
+    std::vector<std::uint32_t> indices{
+        0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 0, 3, 7, 0, 7, 4,
+        1, 5, 6, 1, 6, 2, 0, 4, 5, 0, 5, 1, 3, 2, 6, 3, 6, 7,
+    };
+    return MeshResource(std::move(vertices), std::move(indices));
+}
+
+struct PickerScene {
+    io::VFS vfs;
+    resource::ResourceRegistry resources{vfs};
+    resource::AssetRegistry assets;
+    ecs::World world;
+    scene::SceneWorld sceneWorld{world};
+    EditorViewportPicker picker;
+    EditorViewportCameraState camera{};
+    dgui::DguiRect imageRect{.min = {}, .max = {.x = 640.0F, .y = 480.0F}};
+    core::AssetId cubeAsset{1, 0};
+
+    PickerScene() {
+        camera.position = {0.0F, 0.0F, 4.0F};
+        auto loaded = resources.RegisterLoaded<MeshResource>("/meshes/cube", MakeUnitCubeMesh());
+        EXPECT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+        auto registered = assets.RegisterAsset(cubeAsset, "/meshes/cube",
+                                               ResourceTraits<MeshResource>::GetTypeHash());
+        EXPECT_TRUE(registered.IsOk()) << registered.GetError().Message();
+    }
+
+    void RebuildTransforms() {
+        scene::ComputeWorldTransforms compute(world);
+        compute.OnUpdate();
+    }
+
+    auto SpawnCube(const scene::Transform& transform,
+                   std::optional<core::SceneEntityId> id = std::nullopt) -> ecs::EntityHandle {
+        auto entity =
+            id.has_value() ? sceneWorld.CreateEntityWithId(*id) : sceneWorld.CreateEntity();
+        EXPECT_TRUE(entity.IsOk()) << entity.GetError().Message();
+        const ecs::EntityHandle handle = entity.Unwrap();
+        EXPECT_TRUE(sceneWorld.SetTransform(handle, transform).IsOk());
+        auto renderer = world.AddComponent<scene::MeshRenderer>(handle);
+        EXPECT_TRUE(renderer.IsOk()) << renderer.GetError().Message();
+        renderer.Unwrap().get().visible = true;
+        renderer.Unwrap().get().meshRef.assetId = cubeAsset;
+        RebuildTransforms();
+        return handle;
+    }
+
+    [[nodiscard]] auto CameraView() const -> scene::SceneCameraView {
+        auto view = BuildEditorSceneCameraView(camera, 640, 480);
+        EXPECT_TRUE(view.IsOk()) << view.GetError().Message();
+        return view.Unwrap();
+    }
+
+    [[nodiscard]] auto MakeRequest(dgui::DguiVec2 pointer) const -> EditorViewportPickRequest {
+        const auto view = CameraView();
+        auto inverse = view.viewProjectionMatrix.TryInverse();
+        EXPECT_TRUE(inverse.IsOk()) << inverse.GetError().Message();
+        return {
+            .pointerScreen = pointer,
+            .imageRect = imageRect,
+            .inverseViewProjection = inverse.Unwrap(),
+        };
+    }
+
+    [[nodiscard]] auto PointerForWorld(math::float3 worldPosition) const -> dgui::DguiVec2 {
+        const auto view = CameraView();
+        auto screen =
+            math::TryProjectWorldToScreen(worldPosition, view.viewProjectionMatrix, 640.0F, 480.0F);
+        EXPECT_TRUE(screen.IsOk()) << screen.GetError().Message();
+        const auto pixel = screen.Unwrap();
+        return {
+            .x = imageRect.min.x + pixel.x,
+            .y = imageRect.min.y + pixel.y,
+        };
+    }
+};
+
+TEST(EditorViewportLmbOwner, ModalDisablesViewportPointer) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner({.interactionEnabled = false,
+                                             .pickToolActive = true,
+                                             .primaryPointerPressed = true,
+                                             .pointerInImage = true}),
+              EditorViewportLmbOwner::None);
+}
+
+TEST(EditorViewportLmbOwner, GizmoUsingBeatsPicking) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner({.gizmoUsing = true,
+                                             .pickToolActive = true,
+                                             .primaryPointerPressed = true,
+                                             .pointerInImage = true}),
+              EditorViewportLmbOwner::Gizmo);
+}
+
+TEST(EditorViewportLmbOwner, GizmoHoverBeatsPicking) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner({.gizmoHovered = true,
+                                             .pickToolActive = true,
+                                             .primaryPointerPressed = true,
+                                             .pointerInImage = true}),
+              EditorViewportLmbOwner::Gizmo);
+}
+
+TEST(EditorViewportLmbOwner, NavigationCaptureBlocksSceneClick) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner({.navigationCaptured = true,
+                                             .pickToolActive = true,
+                                             .primaryPointerPressed = true,
+                                             .pointerInImage = true}),
+              EditorViewportLmbOwner::Navigation);
+}
+
+TEST(EditorViewportLmbOwner, CreateToolClaimsClickWithoutPicking) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner({.createToolActive = true,
+                                             .pickToolActive = false,
+                                             .primaryPointerPressed = true,
+                                             .pointerInImage = true}),
+              EditorViewportLmbOwner::Create);
+}
+
+TEST(EditorViewportLmbOwner, SelectToolClickOwnsPicker) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner(
+                  {.pickToolActive = true, .primaryPointerPressed = true, .pointerInImage = true}),
+              EditorViewportLmbOwner::Picker);
+}
+
+TEST(EditorViewportLmbOwner, ChromeClickBeatsPicking) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner({.chromeClaimed = true,
+                                             .pickToolActive = true,
+                                             .primaryPointerPressed = true,
+                                             .pointerInImage = true}),
+              EditorViewportLmbOwner::Chrome);
+}
+
+TEST(EditorViewportLmbOwner, GizmoUsingBeatsChrome) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner({.gizmoUsing = true,
+                                             .chromeClaimed = true,
+                                             .pickToolActive = true,
+                                             .primaryPointerPressed = true,
+                                             .pointerInImage = true}),
+              EditorViewportLmbOwner::Gizmo);
+}
+
+TEST(EditorViewportLmbOwner, ChromeClickBeatsGizmoHover) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner({.gizmoHovered = true,
+                                             .chromeClaimed = true,
+                                             .pickToolActive = true,
+                                             .primaryPointerPressed = true,
+                                             .pointerInImage = true}),
+              EditorViewportLmbOwner::Chrome);
+}
+
+TEST(EditorViewportLmbOwner, UnavailablePreviewDoesNotPick) {
+    EXPECT_EQ(ResolveEditorViewportLmbOwner({.pickToolActive = true,
+                                             .scenePreviewAvailable = false,
+                                             .primaryPointerPressed = true,
+                                             .pointerInImage = true}),
+              EditorViewportLmbOwner::None);
+}
+
+TEST(EditorViewportPicker, HitsASingleBox) {
+    PickerScene scene;
+    const auto entity = scene.SpawnCube({});
+    const auto id = scene.sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    ASSERT_TRUE(picked.Unwrap().hit.has_value());
+    EXPECT_EQ(picked.Unwrap().hit->entityId, *id);
+    EXPECT_FALSE(picked.Unwrap().unresolvedMesh.has_value());
+}
+
+TEST(EditorViewportPicker, BlankClickIsAMiss) {
+    PickerScene scene;
+    scene.SpawnCube({});
+
+    auto picked = scene.picker.Pick(scene.MakeRequest({.x = 4.0F, .y = 4.0F}), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    EXPECT_FALSE(picked.Unwrap().hit.has_value());
+    EXPECT_FALSE(picked.Unwrap().unresolvedMesh.has_value());
+}
+
+TEST(EditorViewportPicker, NearerBoxWinsFrontToBack) {
+    PickerScene scene;
+    scene::Transform farTransform{};
+    farTransform.position = {0.0F, 0.0F, -3.0F};
+    const auto farEntity = scene.SpawnCube(farTransform);
+    const auto nearEntity = scene.SpawnCube({});
+    const auto nearId = scene.sceneWorld.GetSceneId(nearEntity);
+    const auto farId = scene.sceneWorld.GetSceneId(farEntity);
+    ASSERT_TRUE(nearId.has_value());
+    ASSERT_TRUE(farId.has_value());
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    ASSERT_TRUE(picked.Unwrap().hit.has_value());
+    EXPECT_EQ(picked.Unwrap().hit->entityId, *nearId);
+}
+
+TEST(EditorViewportPicker, HitsRotatedNonUniformScale) {
+    PickerScene scene;
+    scene::Transform transform{};
+    transform.rotation = math::Quat::FromEuler(0.0F, math::DegreesToRadians(45.0F), 0.0F);
+    transform.scale = {2.0F, 0.25F, 1.0F};
+    const auto entity = scene.SpawnCube(transform);
+    const auto id = scene.sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    ASSERT_TRUE(picked.Unwrap().hit.has_value());
+    EXPECT_EQ(picked.Unwrap().hit->entityId, *id);
+}
+
+TEST(EditorViewportPicker, InvisibleMeshIsNotAHit) {
+    PickerScene scene;
+    const auto entity = scene.SpawnCube({});
+    auto* renderer = scene.world.TryGetComponent<scene::MeshRenderer>(entity);
+    ASSERT_NE(renderer, nullptr);
+    renderer->visible = false;
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    EXPECT_FALSE(picked.Unwrap().hit.has_value());
+}
+
+TEST(EditorViewportPicker, UnresolvedMeshIsNotAHitAndReportsOneError) {
+    PickerScene scene;
+    const core::AssetId missing{9, 0};
+    auto registered = scene.assets.RegisterAsset(missing, "/meshes/missing",
+                                                 ResourceTraits<MeshResource>::GetTypeHash());
+    ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
+    const auto entity = scene.SpawnCube({});
+    auto* renderer = scene.world.TryGetComponent<scene::MeshRenderer>(entity);
+    ASSERT_NE(renderer, nullptr);
+    renderer->meshRef.assetId = missing;
+    renderer->meshRef.InvalidateCache();
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    EXPECT_FALSE(picked.Unwrap().hit.has_value());
+    ASSERT_TRUE(picked.Unwrap().unresolvedMesh.has_value());
+    EXPECT_EQ(picked.Unwrap().unresolvedMesh->Code(), ErrorCode::ResourceNotFound);
+}
+
+TEST(EditorViewportPicker, RespectsImageRectOffset) {
+    PickerScene scene;
+    scene.imageRect = {.min = {.x = 80.0F, .y = 40.0F}, .max = {.x = 720.0F, .y = 520.0F}};
+    const auto entity = scene.SpawnCube({});
+    const auto id = scene.sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    ASSERT_TRUE(picked.Unwrap().hit.has_value());
+    EXPECT_EQ(picked.Unwrap().hit->entityId, *id);
+}
+
+TEST(EditorViewportPicker, TieBreakUsesStableSceneEntityId) {
+    PickerScene scene;
+    const core::SceneEntityId higher{0, 2};
+    const core::SceneEntityId lower{0, 1};
+    scene.SpawnCube({}, higher);
+    scene.SpawnCube({}, lower);
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    ASSERT_TRUE(picked.Unwrap().hit.has_value());
+    EXPECT_EQ(picked.Unwrap().hit->entityId, lower);
+}
+
+TEST(EditorViewportPicker, NearerMeshWinsWhenDistanceDiffIsBelowEpsilon) {
+    PickerScene scene;
+    const core::SceneEntityId fartherId{0, 1};
+    const core::SceneEntityId nearerId{0, 2};
+    scene::Transform farther{};
+    farther.position = {0.0F, 0.0F, 0.0F};
+    scene::Transform nearer{};
+    nearer.position = {0.0F, 0.0F, 5.0e-7F};
+    scene.SpawnCube(farther, fartherId);
+    scene.SpawnCube(nearer, nearerId);
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    ASSERT_TRUE(picked.Unwrap().hit.has_value());
+    EXPECT_EQ(picked.Unwrap().hit->entityId, nearerId);
+    EXPECT_LT(picked.Unwrap().hit->worldDistance, 4.0F);
+}
+
+TEST(EditorViewportPicker, BehindCameraMeshIsNotAHit) {
+    PickerScene scene;
+    scene::Transform behind{};
+    behind.position = {0.0F, 0.0F, 8.0F};
+    scene.SpawnCube(behind);
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    EXPECT_FALSE(picked.Unwrap().hit.has_value());
+}
+
+class EditorViewportPointerSelectionTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        engine_.assetRegistry = &assets_;
+        engine_.resourceRegistry = &resources_;
+        engine_.world = &world_;
+        engine_.sceneWorld = &sceneWorld_;
+        auto initialized = session_.Initialize(engine_);
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        session_.Viewport().Camera().position = {0.0F, 0.0F, 4.0F};
+        auto begun = session_.BeginFrame(sceneWorld_);
+        ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+        auto loaded = resources_.RegisterLoaded<MeshResource>("/meshes/cube", MakeUnitCubeMesh());
+        ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+        auto registered = assets_.RegisterAsset(cubeAsset_, "/meshes/cube",
+                                                ResourceTraits<MeshResource>::GetTypeHash());
+        ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
+    }
+
+    void TearDown() override {
+        if (session_.IsFrameActive()) {
+            EXPECT_TRUE(session_.EndFrame().IsOk());
+        }
+        session_.Shutdown();
+    }
+
+    auto SpawnCube(const scene::Transform& transform = {}) -> ecs::EntityHandle {
+        auto entity = sceneWorld_.CreateEntity();
+        EXPECT_TRUE(entity.IsOk()) << entity.GetError().Message();
+        const auto handle = entity.Unwrap();
+        EXPECT_TRUE(sceneWorld_.SetTransform(handle, transform).IsOk());
+        auto renderer = world_.AddComponent<scene::MeshRenderer>(handle);
+        EXPECT_TRUE(renderer.IsOk()) << renderer.GetError().Message();
+        renderer.Unwrap().get().visible = true;
+        renderer.Unwrap().get().meshRef.assetId = cubeAsset_;
+        scene::ComputeWorldTransforms compute(world_);
+        compute.OnUpdate();
+        return handle;
+    }
+
+    [[nodiscard]] auto PointerForWorld(const dgui::DguiRect& imageRect, float dpiScale,
+                                       math::float3 worldPosition) const -> dgui::DguiVec2 {
+        auto renderSizeResult = EditorViewportController::MakeRenderSize(
+            imageRect.Width(), imageRect.Height(), dpiScale);
+        EXPECT_TRUE(renderSizeResult.IsOk()) << renderSizeResult.GetError().Message();
+        const auto renderSize = renderSizeResult.Unwrap();
+        auto viewResult = BuildEditorSceneCameraView(session_.Viewport().Camera(), renderSize.width,
+                                                     renderSize.height);
+        EXPECT_TRUE(viewResult.IsOk()) << viewResult.GetError().Message();
+        const auto view = viewResult.Unwrap();
+        auto screenResult = math::TryProjectWorldToScreen(worldPosition, view.viewProjectionMatrix,
+                                                          static_cast<float>(renderSize.width),
+                                                          static_cast<float>(renderSize.height));
+        EXPECT_TRUE(screenResult.IsOk()) << screenResult.GetError().Message();
+        const auto screen = screenResult.Unwrap();
+        const float scaleX = static_cast<float>(renderSize.width) / imageRect.Width();
+        const float scaleY = static_cast<float>(renderSize.height) / imageRect.Height();
+        return {
+            .x = imageRect.min.x + screen.x / scaleX,
+            .y = imageRect.min.y + screen.y / scaleY,
+        };
+    }
+
+    io::VFS vfs_{};
+    resource::ResourceRegistry resources_{vfs_};
+    resource::AssetRegistry assets_{};
+    ecs::World world_{};
+    scene::SceneWorld sceneWorld_{world_};
+    app::EngineContext engine_{};
+    EditorDomainSession session_{};
+    core::AssetId cubeAsset_{1, 0};
+    dgui::DguiRect imageRect_{.min = {}, .max = {.x = 640.0F, .y = 480.0F}};
+};
+
+TEST_F(EditorViewportPointerSelectionTest, ClickSelectsMeshThroughSelectionController) {
+    const auto entity = SpawnCube();
+    const auto id = sceneWorld_.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+    const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
+    const dgui::DguiInputState input{
+        .primaryPointerPressed = true,
+        .pointerPosition = pointer,
+    };
+    auto applied = session_.ApplyViewportPointerSelection(
+        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    ASSERT_TRUE(session_.EditContext().selection.HasSelection());
+    EXPECT_EQ(*session_.EditContext().selection.primary, entity);
+}
+
+TEST_F(EditorViewportPointerSelectionTest, BlankClickClearsSelection) {
+    const auto entity = SpawnCube();
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection(EditorSelectionRequest{
+                        .source = EditorSelectionSource::Hierarchy,
+                        .target = sceneWorld_.GetSceneId(entity),
+                    })
+                    .IsOk());
+    ASSERT_TRUE(session_.EditContext().selection.HasSelection());
+
+    const dgui::DguiInputState input{
+        .primaryPointerPressed = true,
+        .pointerPosition = {.x = 4.0F, .y = 4.0F},
+    };
+    auto applied = session_.ApplyViewportPointerSelection(
+        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+}
+
+TEST_F(EditorViewportPointerSelectionTest, NavigationCaptureDoesNotPick) {
+    SpawnCube();
+    platform::Input platformInput;
+    platformInput.BeginFrame();
+    auto resolved = session_.ResolveEditorInput(
+        platformInput, {.navigationCaptured = true, .viewportImageFocused = true}, true, false);
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+
+    const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
+    const dgui::DguiInputState input{
+        .primaryPointerPressed = true,
+        .pointerPosition = pointer,
+    };
+    auto applied = session_.ApplyViewportPointerSelection(
+        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+}
+
+TEST_F(EditorViewportPointerSelectionTest, DisabledInteractionDoesNotPick) {
+    SpawnCube();
+    const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
+    const dgui::DguiInputState input{
+        .primaryPointerPressed = true,
+        .pointerPosition = pointer,
+    };
+    auto applied = session_.ApplyViewportPointerSelection(
+        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = false});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+}
+
+TEST_F(EditorViewportPointerSelectionTest, ChromeClaimDoesNotPick) {
+    SpawnCube();
+    const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
+    const dgui::DguiInputState input{
+        .primaryPointerPressed = true,
+        .pointerPosition = pointer,
+    };
+    auto applied = session_.ApplyViewportPointerSelection({.imageRect = imageRect_,
+                                                           .dpiScale = 1.0F,
+                                                           .input = input,
+                                                           .interactionEnabled = true,
+                                                           .chromeClaimed = true});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+}
+
+TEST_F(EditorViewportPointerSelectionTest, UnavailablePreviewDoesNotPick) {
+    SpawnCube();
+    const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
+    const dgui::DguiInputState input{
+        .primaryPointerPressed = true,
+        .pointerPosition = pointer,
+    };
+    auto applied = session_.ApplyViewportPointerSelection({.imageRect = imageRect_,
+                                                           .dpiScale = 1.0F,
+                                                           .input = input,
+                                                           .interactionEnabled = true,
+                                                           .scenePreviewAvailable = false});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+}
+
+TEST_F(EditorViewportPointerSelectionTest, MoveToolClickStillSelects) {
+    const auto entity = SpawnCube();
+    ASSERT_TRUE(session_.SceneEdit().RequestTool(EditorToolId::Move).IsOk());
+    EXPECT_EQ(session_.Tools().ActiveToolName(), "translate");
+
+    const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
+    const dgui::DguiInputState input{
+        .primaryPointerPressed = true,
+        .pointerPosition = pointer,
+    };
+    auto applied = session_.ApplyViewportPointerSelection(
+        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    ASSERT_TRUE(session_.EditContext().selection.HasSelection());
+    EXPECT_EQ(*session_.EditContext().selection.primary, entity);
+}
+
+TEST_F(EditorViewportPointerSelectionTest, ActiveGizmoTransactionDoesNotPick) {
+    SpawnCube();
+    auto* document = session_.Documents().GetActiveDocument();
+    ASSERT_NE(document, nullptr);
+    auto begun = session_.Tools().Transaction().Begin(
+        *document, editor_framework::EditorTransactionDesc{.label = "Transform"});
+    ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+
+    const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
+    const dgui::DguiInputState input{
+        .primaryPointerPressed = true,
+        .pointerPosition = pointer,
+    };
+    auto applied = session_.ApplyViewportPointerSelection(
+        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+    ASSERT_TRUE(session_.Tools().Transaction().Cancel().IsOk());
+}
+
+TEST_F(EditorViewportPointerSelectionTest, DpiScaleAndRectOffsetSelectTheSameMesh) {
+    const auto entity = SpawnCube();
+    const dgui::DguiRect offsetRect{.min = {.x = 40.0F, .y = 80.0F},
+                                    .max = {.x = 680.0F, .y = 560.0F}};
+    constexpr float kDpi = 1.25F;
+    const auto pointer = PointerForWorld(offsetRect, kDpi, {});
+    const dgui::DguiInputState input{
+        .primaryPointerPressed = true,
+        .pointerPosition = pointer,
+    };
+    auto applied = session_.ApplyViewportPointerSelection(
+        {.imageRect = offsetRect, .dpiScale = kDpi, .input = input, .interactionEnabled = true});
+    ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
+    ASSERT_TRUE(session_.EditContext().selection.HasSelection());
+    EXPECT_EQ(*session_.EditContext().selection.primary, entity);
+}
+
+} // namespace
+} // namespace duct::editor

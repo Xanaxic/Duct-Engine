@@ -1526,7 +1526,9 @@
         "ui-theme",
         "ui-runtime",
         "startup-presentation",
-        "camera"
+        "camera",
+        "resource",
+        "scene"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -3044,6 +3046,16 @@
     {
       "from": "editor-app",
       "to": "camera",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "scene",
       "kind": "depends_on"
     },
     {

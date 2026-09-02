@@ -6,7 +6,7 @@ status: v1
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera]
+depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -152,7 +152,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   controller index revision 后才 atomic save/swap。扫描期间同一 toolbar control 显示 Cancel Scan；
   新扫描取消旧 worker 并仅保留最新请求，旧结果不得回写。
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
-  frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。
+  frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。Workspace Viewport 点选由
+  editor-app `EditorViewportPicker` 拥有：pane overlay 先 tick Gizmo，pane 返回 chrome / preview
+  事实后才 `RequestSelection`。`SelectTool` 仍只负责激活。
 - 正式 Editor 通过 `BuildFormalEditorProductUiHostDesc()` 强制选择
   `MultiViewportPolicy::Required`；缺少 CrossWindowDrag、supplemental surface/target 或 backend capability
   时初始化显式失败，不提供 BestEffort 或 silent fallback。Project Manager 继续显式使用 `Disabled`。

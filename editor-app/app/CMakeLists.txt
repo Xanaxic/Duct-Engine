@@ -169,6 +169,8 @@ set(DUCT_EDITOR_APP_SOURCES
     workbench/viewport/editor_viewport_camera.cpp
     workbench/viewport/editor_viewport_controller.h
     workbench/viewport/editor_viewport_controller.cpp
+    workbench/viewport/editor_viewport_picker.h
+    workbench/viewport/editor_viewport_picker.cpp
 )
 
 add_library(duct_editor_app STATIC
@@ -203,6 +205,8 @@ target_link_libraries(duct_editor_app
             duct_ui_runtime
             duct_shader_system
             duct_startup_presentation
+            duct_resource
+            duct_scene
 )
 
 duct_set_target_warnings(duct_editor_app)

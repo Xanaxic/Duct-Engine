@@ -43,6 +43,11 @@ class EditorToolManager {
     /// Tick the active tool. Keyboard tool switching is not consumed here.
     [[nodiscard]] auto Tick(const EditorToolFrameDesc& desc) -> Result<void>;
 
+    /// Gizmo hover/active recorded by the active tool during the last Tick.
+    [[nodiscard]] auto ViewportGizmoClaim() const noexcept -> EditorViewportGizmoClaim {
+        return gizmoClaim_;
+    }
+
     // ---- Direct access to the owned transaction ----------------------------
     // Exposed so EditorWorkbench can call Cancel() on document close.
     [[nodiscard]] auto Transaction() noexcept -> editor_framework::EditorTransaction& {
@@ -57,6 +62,7 @@ class EditorToolManager {
 
     std::vector<Entry> tools_;
     std::size_t activeIndex_ = std::size_t(-1); // -1 = none
+    EditorViewportGizmoClaim gizmoClaim_{};
 
     editor_framework::EditorTransaction transaction_;
 };

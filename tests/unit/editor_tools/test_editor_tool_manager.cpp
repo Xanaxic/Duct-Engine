@@ -80,6 +80,28 @@ class FakeTool final : public duct::editor::IEditorTool {
     std::string name_;
 };
 
+class ClaimTool final : public duct::editor::IEditorTool {
+  public:
+    explicit ClaimTool(std::string_view name) : name_(name) {}
+
+    [[nodiscard]] auto Tick(const duct::editor::EditorToolFrameDesc& desc)
+        -> duct::Result<void> override {
+        if (desc.gizmoClaim != nullptr) {
+            desc.gizmoClaim->hovered = writeHovered;
+            desc.gizmoClaim->active = writeActive;
+        }
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto Name() const noexcept -> std::string_view override { return name_; }
+
+    bool writeHovered = false;
+    bool writeActive = false;
+
+  private:
+    std::string name_;
+};
+
 } // namespace
 
 TEST(EditorToolManager, ActivateCancelsActiveTransactionBeforeSwitchingTool) {
@@ -119,4 +141,27 @@ TEST(EditorToolManager, TickDoesNotSwitchToolsFromActionStates) {
     ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
     EXPECT_EQ(manager.ActiveToolName(), "select");
     EXPECT_EQ(selectPtr->tickCount, 1);
+}
+
+TEST(EditorToolManager, TickRecordsThisFrameGizmoClaim) {
+    duct::editor::EditorToolManager manager;
+    auto tool = std::make_unique<ClaimTool>("select");
+    auto* claimTool = tool.get();
+    ASSERT_TRUE(manager.Register(std::move(tool)).IsOk());
+    ASSERT_TRUE(manager.Activate("select").IsOk());
+    claimTool->writeHovered = true;
+    claimTool->writeActive = true;
+
+    duct::editor::EditorToolFrameDesc desc{};
+    auto tick = manager.Tick(desc);
+    ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
+    EXPECT_TRUE(manager.ViewportGizmoClaim().hovered);
+    EXPECT_TRUE(manager.ViewportGizmoClaim().active);
+
+    claimTool->writeHovered = false;
+    claimTool->writeActive = false;
+    auto cleared = manager.Tick(desc);
+    ASSERT_TRUE(cleared.IsOk()) << cleared.GetError().Message();
+    EXPECT_FALSE(manager.ViewportGizmoClaim().hovered);
+    EXPECT_FALSE(manager.ViewportGizmoClaim().active);
 }

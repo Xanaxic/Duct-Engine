@@ -1,7 +1,7 @@
 #pragma once
 
-// SelectTool is the default non-gizmo viewport tool. Picking is owned by a later
-// viewport-selection feature; this tool only participates in activation state.
+// SelectTool is the default non-gizmo viewport tool. Viewport picking is owned by
+// EditorViewportPicker after overlay tick; this tool only participates in activation.
 
 #include "engine/ui/editor_tools/editor_tool.h"
 

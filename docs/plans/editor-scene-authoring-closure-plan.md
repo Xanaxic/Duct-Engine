@@ -511,13 +511,16 @@ Viewport 内 LMB 顺序不可变：
 |---:|---|---|---|
 | 1 | modal / interaction disabled | Modal/System | Viewport 不响应 |
 | 2 | Gizmo 正在使用 | Gizmo | Preview/Commit；禁止 picking/create |
-| 3 | Gizmo handle hovered | Gizmo | 允许开始 Gizmo；禁止 picking |
-| 4 | RMB navigation capture | Navigation | 禁止 LMB scene action |
-| 5 | Create tool + Box active | Create placement | 放置一个 Box |
-| 6 | Select/Move/Rotate/Scale 且 LMB click | Picker | 选中或清空 |
-| 7 | 其他 | None | 无动作 |
+| 3 | 指针落在 pane chrome 几何上（Layout / Transport；Quad cell 仅在 layout control 启用时） | Chrome | 禁止 picking/create；chrome intent 仍由 pane 返回 |
+| 4 | Gizmo handle hovered | Gizmo | 允许开始 Gizmo；禁止 picking |
+| 5 | RMB navigation capture | Navigation | 禁止 LMB scene action |
+| 6 | Create tool + Box active | Create placement | 放置一个 Box |
+| 7 | Select/Move/Rotate/Scale 且 LMB click，且 scene preview 可用 | Picker | 选中或清空 |
+| 8 | 其他 | None | 无动作 |
 
 不能通过“先 pick，发现是 gizmo 再撤销 selection”实现。Pointer owner 必须在 mutation 前确定。
+
+绘制顺序保持 image → overlay（只 tick Gizmo）→ chrome。`RequestSelection` 发生在 pane 返回 chrome / preview-available 事实之后，而不是 overlay `Draw` 内部。Texture unavailable 只禁止 scene picking，不取消 overlay。
 
 ---
 
@@ -1156,7 +1159,7 @@ class EditorDiagnosticLatch {
 4. nearest world hit。
 5. blank clear。
 6. hidden/null/unresolved mesh 排除。
-7. Gizmo/Create pointer precedence。
+7. Gizmo / Chrome / Create pointer precedence；unavailable preview 不 pick。
 8. Hierarchy/Viewport/Inspector projection都从同一 Selection 读。
 
 ### 测试
@@ -1168,8 +1171,9 @@ class EditorDiagnosticLatch {
 - invisible mesh 不命中。
 - unresolved mesh 不命中且单次结构化错误。
 - Gizmo hovered 时不触发 picking。
+- pane chrome / unavailable preview 不触发 picking。
 - DPI/viewport rect offset 正确。
-- tie-break deterministic。
+- 最近 hit 胜出；仅距离完全相同时按 SceneEntityId 决胜。
 
 ### Commit
 

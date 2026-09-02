@@ -140,11 +140,13 @@ class RecordingViewportOverlay final : public IEditorSceneViewportOverlay {
   public:
     int drawCount = 0;
     duct::dgui::DguiRect lastImageRect{};
+    bool lastInteractionEnabled = false;
 
     auto Draw(duct::dgui::DguiCanvas&, const duct::dgui::DguiContext&,
               const EditorSceneViewportOverlayFrame& frame) -> duct::Result<void> override {
         ++drawCount;
         lastImageRect = frame.imageRect;
+        lastInteractionEnabled = frame.interactionEnabled;
         return duct::Result<void>::Ok();
     }
 };
@@ -209,6 +211,7 @@ TEST(EditorSceneViewportPaneSurface, OverlayDrawsDuringThePanePass) {
 
     RecordingViewportOverlay overlay;
     auto desc = ValidDesc();
+    desc.input.pointerPosition = {.x = 740.0F, .y = 45.0F};
     desc.context = &frame.Context();
     desc.overlay = &overlay;
     auto drawn = DrawEditorSceneViewportPane(canvas, desc);
@@ -220,6 +223,9 @@ TEST(EditorSceneViewportPaneSurface, OverlayDrawsDuringThePanePass) {
     EXPECT_FLOAT_EQ(overlay.lastImageRect.min.y, desc.contentRect.min.y);
     EXPECT_FLOAT_EQ(overlay.lastImageRect.max.x, desc.contentRect.max.x);
     EXPECT_FLOAT_EQ(overlay.lastImageRect.max.y, desc.contentRect.max.y);
+    EXPECT_EQ(overlay.lastInteractionEnabled, desc.interactionEnabled);
+    EXPECT_FALSE(drawn.Unwrap().scenePreviewAvailable);
+    EXPECT_FALSE(drawn.Unwrap().chromePointerClaimed);
 }
 
 class FailingViewportOverlay final : public IEditorSceneViewportOverlay {
@@ -288,6 +294,69 @@ TEST(EditorSceneViewportPaneSurface, OverlayFailureStillClosesClip) {
     EXPECT_NE(drawn.GetError().Message().find("viewport overlay failed"), std::string_view::npos);
     EXPECT_TRUE(drawn.GetError().RelatedErrors().empty());
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+}
+
+TEST(EditorSceneViewportPaneSurface, HarnessPreviewReportsLayoutChrome) {
+    duct::dgui::test::ImGuiContextGuard imguiGuard{900.0F, 700.0F};
+    PaneFontResolver fonts;
+    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+    ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
+    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
+    ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    ASSERT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
+    duct::ui_runtime::UiIconRegistry icons;
+    std::array<duct::ui_runtime::UiIconAtlasDesc,
+               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+        atlases{};
+    for (std::size_t index = 0; index < atlases.size(); ++index) {
+        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
+        atlases[index] = {
+            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
+            .width = layout.width,
+            .height = layout.height,
+        };
+    }
+    ASSERT_TRUE(
+        icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
+        .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+        .availableSlots = 1,
+    };
+    duct::ui_runtime::UiTexturePolicyDesc policy{};
+    policy.availability = &availability;
+    policy.availabilityCount = 1;
+    ASSERT_TRUE(texturePolicy.Initialize(policy).IsOk());
+    const duct::ui_runtime::UiDrawContext ui{
+        .theme = &theme,
+        .icons = &icons,
+        .texturePolicy = &texturePolicy,
+    };
+
+    duct::dgui::test::ImGuiWindowScope window{"viewport-pane-chrome", 900.0F, 700.0F};
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    RecordingViewportOverlay overlay;
+    auto desc = ValidDesc();
+    desc.mode = EditorSceneViewportPaneMode::VisualHarness;
+    desc.texture.unavailableReason = {};
+    desc.input.pointerPosition = {.x = 740.0F, .y = 45.0F};
+    desc.context = &frame.Context();
+    desc.overlay = &overlay;
+    auto drawn = DrawEditorSceneViewportPane(canvas, desc);
+    auto ended = frame.End();
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    EXPECT_EQ(overlay.drawCount, 1);
+    EXPECT_TRUE(drawn.Unwrap().chromePointerClaimed);
+    EXPECT_FALSE(drawn.Unwrap().scenePreviewAvailable);
 }
 
 } // namespace

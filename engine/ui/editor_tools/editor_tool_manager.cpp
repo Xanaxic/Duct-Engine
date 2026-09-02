@@ -62,12 +62,14 @@ auto EditorToolManager::ActiveToolName() const noexcept -> std::string_view {
 }
 
 auto EditorToolManager::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
+    gizmoClaim_ = {};
     if (activeIndex_ == std::size_t(-1)) {
         return Result<void>::Ok();
     }
 
     EditorToolFrameDesc toolDesc = desc;
     toolDesc.transaction = &transaction_;
+    toolDesc.gizmoClaim = &gizmoClaim_;
 
     return tools_[activeIndex_].tool->Tick(toolDesc);
 }
