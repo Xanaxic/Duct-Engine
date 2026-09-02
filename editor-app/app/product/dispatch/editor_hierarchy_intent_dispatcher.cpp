@@ -1,9 +1,9 @@
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
 
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/scene/scene_world.h"
-#include "engine/ui/editor_framework/edit_context.h"
 
 #include <cmath>
 
@@ -12,11 +12,9 @@ namespace duct::editor {
 auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
                                     const EditorHierarchyProjection& projection,
                                     std::span<const EditorSceneHierarchyIntent> intents,
-                                    scene::SceneWorld& sceneWorld,
-                                    editor_framework::EditContext& editContext,
+                                    EditorSceneEditCoordinator& sceneEdit,
                                     EditorHierarchyCapabilities capabilities) -> Result<void> {
     EditorHierarchyUiState next = state;
-    auto nextSelection = editContext.selection;
     if (capabilities.layers || capabilities.selectionSets || capabilities.visibility ||
         capabilities.locking) {
         return Result<void>::Err(
@@ -82,13 +80,8 @@ auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
                                          "Hierarchy scene root is not selectable",
                                          ErrorSubsystem::Editor);
             }
-            const auto entity = sceneWorld.FindBySceneId(address.entity);
-            if (!entity.has_value()) {
-                return Result<void>::Err(ErrorCode::EntityNotFound,
-                                         "Hierarchy selection target no longer exists",
-                                         ErrorSubsystem::Editor);
-            }
-            nextSelection.SelectSingle(*entity);
+            DUCT_TRY(sceneEdit.RequestSelection(EditorSelectionRequest{
+                .source = EditorSelectionSource::Hierarchy, .target = address.entity}));
             continue;
         }
         if (const auto* expanded = std::get_if<EditorSetSceneHierarchyRowExpandedIntent>(&intent)) {
@@ -109,7 +102,6 @@ auto DispatchEditorHierarchyIntents(EditorHierarchyUiState& state,
 
     DUCT_TRY(ValidateEditorHierarchyUiState(next));
     state = std::move(next);
-    editContext.selection = std::move(nextSelection);
     return Result<void>::Ok();
 }
 

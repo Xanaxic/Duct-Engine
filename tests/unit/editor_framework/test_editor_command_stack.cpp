@@ -87,6 +87,27 @@ class MergeSetValueCommand final : public duct::editor_framework::IEditorCommand
     int newValue_ = 0;
 };
 
+class FailRevertCommand final : public duct::editor_framework::IEditorCommand {
+  public:
+    explicit FailRevertCommand(int& value, int newValue) : value_(value), newValue_(newValue) {}
+
+    auto Apply(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
+        value_ = newValue_;
+        return duct::Result<void>::Ok();
+    }
+
+    auto Revert(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "revert failed",
+                                       duct::ErrorSubsystem::Editor);
+    }
+
+    [[nodiscard]] auto Label() const -> std::string_view override { return "FailRevert"; }
+
+  private:
+    int& value_;
+    int newValue_ = 0;
+};
+
 TEST(EditorCommandStack, ExecuteUndoRedoAndSavePointDirtyState) {
     MockCommandContext ctx;
     duct::editor_framework::EditorCommandStack stack;
@@ -279,6 +300,54 @@ TEST(EditorCommandStack, EmptyMergeGesturePreservesRedoAndSavePoint) {
 
     EXPECT_TRUE(stack.CanRedo());
     EXPECT_FALSE(stack.IsDirty());
+}
+
+TEST(EditorCommandStack, CancelMergeGestureReleasesActiveStateWhenRevertFails) {
+    MockCommandContext ctx;
+    duct::editor_framework::EditorCommandStack stack;
+    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 504};
+    int value = 0;
+
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
+    stack.MarkSavePoint();
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<FailRevertCommand>(value, 11), ctx, gesture).IsOk());
+    EXPECT_EQ(value, 11);
+
+    const auto cancelled = stack.CancelMergeGesture(gesture, ctx);
+    ASSERT_TRUE(cancelled.IsErr());
+    EXPECT_EQ(cancelled.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_FALSE(stack.IsMergeGestureActive());
+    EXPECT_EQ(value, 11);
+    EXPECT_TRUE(stack.IsDirty());
+    EXPECT_TRUE(stack.CanUndo());
+    EXPECT_FALSE(stack.CanRedo());
+}
+
+TEST(EditorCommandStack, CancelMergeGestureKeepsDisplacedRedoWhenRevertFails) {
+    MockCommandContext ctx;
+    duct::editor_framework::EditorCommandStack stack;
+    const duct::editor_framework::EditorCommandMergeKey gesture{.gestureId = 505};
+    int value = 0;
+
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 3), ctx).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    EXPECT_EQ(value, 2);
+    EXPECT_TRUE(stack.CanRedo());
+    stack.MarkSavePoint();
+
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<FailRevertCommand>(value, 11), ctx, gesture).IsOk());
+
+    const auto cancelled = stack.CancelMergeGesture(gesture, ctx);
+    ASSERT_TRUE(cancelled.IsErr());
+    EXPECT_FALSE(stack.IsMergeGestureActive());
+    EXPECT_EQ(value, 11);
+    EXPECT_TRUE(stack.IsDirty());
+    EXPECT_TRUE(stack.CanRedo());
+    ASSERT_TRUE(stack.Redo(ctx).IsOk());
+    EXPECT_EQ(value, 14);
 }
 
 } // namespace

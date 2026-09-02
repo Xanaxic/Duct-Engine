@@ -22,7 +22,10 @@ class EditorCommandStack {
   public:
     // A merge gesture is an explicit edit boundary for continuously updated
     // controls. Update commands carrying the same key merge into one undo item.
-    // Cancel reverts that item and restores the redo branch that existed at Begin.
+    // Cancel reverts applied merge commands on the success path and restores
+    // the redo branch and save point that existed at Begin. If a Revert fails,
+    // the merge is still released, history is not rewritten as a successful
+    // cancel, save point is cleared, and the document stays dirty.
     auto BeginMergeGesture(EditorCommandMergeKey mergeKey) -> Result<void>;
     auto CommitMergeGesture(EditorCommandMergeKey mergeKey) -> Result<void>;
     auto CancelMergeGesture(EditorCommandMergeKey mergeKey, IEditorCommandContext& ctx)

@@ -118,6 +118,11 @@ auto EditorDocumentController::Validate() const -> Result<void> {
                                  "EditorDocumentController: project session is required",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (desc_.sceneEdit == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorDocumentController: scene edit coordinator is required",
+                                 duct::ErrorSubsystem::Editor);
+    }
     return Result<void>::Ok();
 }
 
@@ -140,7 +145,7 @@ auto EditorDocumentController::MakeSceneDocumentController(scene::SceneWorld* sc
         .sceneWorld = ResolveSceneWorld(sceneWorldOverride),
         .serializer = desc_.serializer,
         .commandStack = editContext != nullptr ? &editContext->commandStack : nullptr,
-        .selection = editContext != nullptr ? &editContext->selection : nullptr,
+        .sceneEdit = desc_.sceneEdit,
         .binding = desc_.binding,
         .projectSession = desc_.projectSession,
     });

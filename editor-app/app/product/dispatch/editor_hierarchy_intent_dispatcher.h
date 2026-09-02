@@ -5,20 +5,13 @@
 
 #include <span>
 
-namespace duct::editor_framework {
-struct EditContext;
-} // namespace duct::editor_framework
-
-namespace duct::scene {
-class SceneWorld;
-} // namespace duct::scene
-
 namespace duct::editor {
+
+class EditorSceneEditCoordinator;
 
 [[nodiscard]] auto DispatchEditorHierarchyIntents(
     EditorHierarchyUiState& state, const EditorHierarchyProjection& projection,
-    std::span<const EditorSceneHierarchyIntent> intents, scene::SceneWorld& sceneWorld,
-    editor_framework::EditContext& editContext, EditorHierarchyCapabilities capabilities = {})
-    -> Result<void>;
+    std::span<const EditorSceneHierarchyIntent> intents, EditorSceneEditCoordinator& sceneEdit,
+    EditorHierarchyCapabilities capabilities = {}) -> Result<void>;
 
 } // namespace duct::editor

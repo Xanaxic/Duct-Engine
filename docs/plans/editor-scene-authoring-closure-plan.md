@@ -1,2733 +1,1708 @@
-# Duct Engine — Editor Scene Authoring Closure 执行计划
+# Duct 场景编辑主链闭合实施计划
 
-> **建议仓库路径**：`docs/plans/editor-scene-authoring-closure-plan.md`  
-> **文档类型**：Active macro execution plan  
-> **执行基线**：`Xanaxic/Duct-Engine@e4b887b161fd742d59d7a138903e3cd011cb82f9`  
-> **基线日期**：2026-09-01  
-> **目标阶段**：先收口 Scene Authoring；Asset Browser / AssetDatabase 产品化在本阶段之后执行。  
-> **执行原则**：每次只执行一个 Batch。前一 Batch 未通过全部自动与人工 Gate，禁止进入下一 Batch。
-
----
-
-# 0. 一句话目标
-
-把当前 Editor 从“有壳、有 Hierarchy/Inspector/Gizmo、但 Scene 不能完整生产编辑”收口到以下真实产品闭环：
-
-```text
-Create Cube
-    ↓
-SceneWorld 创建真实 Entity
-    ↓
-Hierarchy 立即出现
-    ↓
-Viewport 真实 Forward Renderer 看见
-    ↓
-Hierarchy 点选 / Viewport 点选
-    ↓
-EditContext.selection 同步
-    ↓
-W / E / R Gizmo 操作
-    ↓
-一次 drag = 一条 Undo Command
-    ↓
-Inspector 与 Viewport 同步
-    ↓
-Ctrl+S
-    ↓
-退出 / 重开
-    ↓
-Entity、Transform、MeshRenderer 仍正确存在
-```
-
-本阶段结束之后，Duct 才进入下一阶段：
-
-```text
-Asset Browser
-    ↓
-Project Asset / AssetId
-    ↓
-复用本阶段的 CreateMeshEntityCommand
-    ↓
-Scene
-```
-
-**因此，本阶段禁止提前做 Asset Browser → Viewport Drag & Drop。**
+> **目标仓库**：`Xanaxic/Duct-Engine`
+> **基线**：`main @ e9e456b54e23b2591e46ccc0b9d244237db498e4`
+> **建议落点**：直接替换 `docs/plans/editor-scene-authoring-closure-plan.md` 的现有内容，不新增第二份并行活跃计划。
+> **状态**：可执行设计；本轮只闭合 Scene 编辑主链，不扩展 UI、不扩大编辑器功能面。
+> **目标架构图**：[`docs/reference/editor-scene-authoring/duct-scene-editing-main-chain-architecture.svg`](../reference/editor-scene-authoring/duct-scene-editing-main-chain-architecture.svg)（目标态，不是当前实现）。
 
 ---
 
-# 1. 给弱模型的强制执行协议
+## 1. 结论
 
-以下规则不是建议，是本计划的执行合同。
+上一轮失败不能靠局部补丁修复。问题并不是某个 Gizmo 参数、某个快捷键条件或 Create 按钮回调写错，而是四个 owner 没有立住：
 
-## 1.1 每次只执行一个 Batch
+1. **Viewport 没有真正拥有 Gizmo 的绘制时机和 draw list。**
+2. **连续编辑没有唯一生命周期 owner。** Gizmo、Inspector、命令栈、Surface 各持有一部分活动状态。
+3. **Selection 没有唯一写入口。** Hierarchy 已经直接写 `EditContext.selection`，Viewport picking 若照此再写一次，会继续分裂。
+4. **输入没有按“所有权”仲裁。** 当前动作上下文让 RMB+W/E/Q 导航与 Q/W/E/R 工具切换可能同时成立。
+5. **Output Log 是全量帧投影。** 即使没有新日志，也会锁 logger、复制 recent ring、格式化、排序、过滤和重建字符串视图。
 
-执行者必须：
+本计划的最终结构是：
 
-1. 只执行用户指定的 Batch。
-2. 不得“顺手”开始下一个 Batch。
-3. 不得因为看到附近代码可以清理，就做无关重构。
-4. 不得把未来能力一起补齐。
-5. Batch 内如果发现必须修改“允许文件”以外的文件，先停止并报告原因；不要自行扩范围。
+- `EditorSceneViewportPane`：唯一 Viewport 绘制 owner；Viewport 图像、Gizmo 和 Viewport 内 overlay 在同一 pane scope 内完成。
+- `EditorSceneEditCoordinator`：所有 Scene 编辑请求的产品入口。
+- `EditorSceneInteractionSession`：唯一连续交互 owner；同一时刻只能有一个 Gizmo 或 Inspector gesture。
+- `EditorSelectionController`：唯一 Selection 写 owner。
+- `EditorCommandStack`：持久 Scene 变更历史；Create、Inspector、Gizmo 最终都形成正式命令。
+- `EditorOutputLogStore`：增量日志缓存；没有 source/UI revision 变化时不重投影。
+- `EditorDirtyDocumentDialog`：专用 Duct 对话框 body；原生 modal 只负责模态和焦点，不使用 `DuctModalSurface`。
 
-## 1.2 每个 Batch 开始前必须重新读
-
-按仓库规则，至少重读：
-
-```text
-CLAUDE.md
-AGENTS.md
-docs/architecture/CODEBASE_REALITY.md
-docs/architecture/IMPLEMENTATION_STATUS.md
-docs/engineering/agent-coding-guidelines.md
-docs/engineering/project-coding-overrides.md
-docs/README.md
-```
-
-然后再读该 Batch 列出的“必须读取源码”。
-
-**禁止仅凭本计划或之前的聊天记忆直接改代码。**
-
-## 1.3 基线漂移规则
-
-本计划基于：
-
-```text
-main@e4b887b161fd742d59d7a138903e3cd011cb82f9
-```
-
-执行前：
-
-```powershell
-git status
-git log -1 --oneline
-```
-
-如果 `main` 已前进：
-
-- 重新检查本 Batch 涉及文件；
-- 如果 owner、接口、状态机没有变，可以继续；
-- 如果真实产品路径发生变化，停止并报告；
-- 禁止为了让旧计划“还能套上去”而加兼容胶水。
-
-## 1.4 禁止事项
-
-本阶段一律禁止：
-
-- 新 Renderer feature；
-- GPU Picking / Object-ID Pass；
-- 新 FrameGraph pass 只为了选择；
-- Asset Browser 产品化；
-- AssetDatabase 接入 Editor；
-- Asset Browser drag/drop；
-- Import / Reimport；
-- Thumbnail；
-- Prefab；
-- Play Mode；
-- Editor World；
-- 新 Dock 行为；
-- Transform Tool / Pivot Tool 产品化；
-- Box Select / Marquee Select；
-- 多选 Picking；
-- BVH Picking 优化；
-- triangle-level picking；
-- snapping 系统扩张；
-- Material Editor；
-- raw `imgui.h` 产品接线；
-- runtime 临时生成 Cube GPU mesh；
-- 用 path hash / runtime handle 伪造稳定身份；
-- 把 `scene_preview.ductmesh` 改名或冒充正式 Cube；
-- 把 Selection 持久化进 `.ductscene`；
-- 为了“先跑起来”给 renderer 加 silent fallback。
+**这次不保留上一轮失败实现的兼容层、旧状态字段、替代路径、临时 Box 资源或错误合同测试。**
 
 ---
 
-# 2. 当前仓库事实基线
+## 2. 目标范围
 
-执行者不得重复实现以下已经存在的系统。
+### 2.1 本轮必须完成
 
-## 2.1 Scene 基础
+1. Viewport 左键点击最前方可见 Mesh：
+   - 命中：单选该实体。
+   - 空白：清空选择。
+   - 与 Hierarchy、Inspector、Gizmo 共用同一 `EditContext.selection`。
+2. Move / Rotate / Scale Gizmo：
+   - 只在选中有效实体且对应工具激活时出现。
+   - 由 Viewport pane 在其自己的 draw-list-bound canvas 内绘制。
+   - 拖动时实时 preview。
+   - 正常松开只生成一个 Undo item。
+   - Escape、窗口/Viewport 失焦、pointer capture 丢失、选择变化、工具变化、文档变化、modal 打开、frame abort、目标失效全部 Cancel 并恢复原值。
+3. Inspector：
+   - 离散编辑一次命令。
+   - 连续编辑显式 Begin / Update / Commit / Cancel。
+   - 拖出控件、失焦、选择变化、控件消失、frame abort 必须 Cancel。
+   - 任意路径结束后 `EditorCommandStack::IsMergeGestureActive() == false`。
+4. Create：
+   - 保留现有 Create UI 结构、类别、卡片和辅助控件。
+   - 只开放 Primitive / Box。
+   - 其余类型仍显示，禁用且不产生 intent。
+   - Box 选择后进入连续 placement 模式；每次 Viewport 左键点击都构造新的命令与新的 `SceneEntityId`。
+   - 创建后自动选中；Create/Box 保持激活，可继续创建。
+   - Undo 删除；Redo 使用同一持久 ID 重建。
+5. 快捷键：
+   - Q/W/E/R 工具快捷键统一受同一 gate 管理；验收重点为 W/E/R。
+   - 只有 Viewport 拥有键盘输入、无文本编辑、无 modal、未处于 RMB navigation capture 时才切换工具。
+   - RMB+W/A/S/D/Q/E 只导航，不切工具。
+6. Unsaved Changes：
+   - 使用 Duct 专用结构化对话框。
+   - Save 为默认/主操作，Discard 为 destructive，Cancel 为普通操作。
+   - Escape = Cancel；Enter = Save；Discard 永远不是默认键。
+   - 不使用 `DuctModalSurface` 或任何泛化 model/modal surface 作为 body。
+7. 性能与日志：
+   - Output Log 不再每帧全量复制/格式化/排序。
+   - 稳定不变的 warning/error 状态不再每帧新增同一条日志。
+   - 列表绘制成本与可见行数相关，而不是与历史总行数相关。
 
-当前 `SceneWorld::CreateEntityWithId()` 已负责创建：
+### 2.2 明确不做
 
-```text
-Transform
-LocalToWorld
-TransformDirty
-SceneId
-```
-
-因此：
-
-**禁止新增 Editor 专用 Transform 初始化系统。**
-
-新建实体必须继续通过 `SceneWorld` 正式 owner。
-
----
-
-## 2.2 Command / Undo
-
-当前已经存在：
-
-```text
-EditorCommandStack
-CreateEntityCommand
-DeleteEntityCommand
-ReparentEntityCommand
-SetTransformCommand
-SetTrivialReflectedPropertyCommand
-EditorTransaction
-```
-
-Gizmo 已经通过：
-
-```text
-EditorTransaction
-    ↓
-Preview
-    ↓
-Commit
-    ↓
-SetTransformCommand
-```
-
-保证：
-
-```text
-一次 gizmo drag = 一条 undo command
-```
-
-因此：
-
-**禁止修改 Gizmo transaction 模型来完成本阶段。**
+- 不改 Dock、Toolbar、Hierarchy、Inspector、Create deck 的布局与视觉结构。
+- 不开放 Sphere、Plane、Cylinder、Light、Camera、Volume 等 Create 类型。
+- 不做多选、框选、套索、outline、hover highlight。
+- 不做 GPU ID buffer picking、异步 readback 或 physics picking。
+- 不做 Drag-create、surface alignment、selected-parent placement、vertex/grid snap 扩展。
+- 不实现 Pivot / Transform 组合工具。
+- 不扩展 Asset Browser。
+- 不引入第二套 Selection、第二套 Undo、第二套输入系统。
+- 不创建 preview-only Box，不把 `scene_preview.ductmesh` 当正式 Box。
+- 不对 logger 做全局丢弃、静默降级或粗暴时间节流。
+- 不新增用于兼容旧计划/旧失败实现的 adapter、alias 或分支。
+- 不添加断言旧错误行为“仍然如此”的测试。
 
 ---
 
-## 2.3 Hierarchy Selection
+## 3. 仓库现实与根因审计
 
-当前 Hierarchy 已经走：
-
-```text
-Hierarchy row intent
-    ↓
-SceneEntityId
-    ↓
-SceneWorld::FindBySceneId
-    ↓
-EntityHandle
-    ↓
-EditContext.selection.SelectSingle()
-```
-
-因此：
-
-**Hierarchy 选择不是本阶段新功能，只需要确保新建 Entity 能自然进入现有投影。**
+| 现象 | 当前真实路径 | 根因 | 本计划修复点 |
+|---|---|---|---|
+| Gizmo 不可见 | Viewport pane 先结束；Workbench 随后 `TickViewportTools()`；`dgui_gizmo.cpp` 再取当前活动 native draw list | Gizmo 绘制 owner 错位，调用时已不保证处于 Viewport pane | Gizmo 调用移动到 `DrawEditorSceneViewportPane()` 内的 overlay phase，并显式传入 Viewport 的 draw-list-bound `DguiCanvas` |
+| W/E 与 WASD 冲突 | 导航绑定在 Viewport context；Q/W/E/R 工具绑定在 Panel context；ToolManager 每帧消费工具 action | Context 可同时满足；事件路由和动作轮询存在双通道 | 用现有 `Viewport` / `Gizmo` / `Panel` / `Global` 激活集仲裁；禁止加宽冻结的 `EditorInputContext` 枚举 |
+| Q 仍有隐患 | RMB+Q 是向下导航，Q 是 Select 工具 | 与 W/E 同一根因，只修 W/E 会留下同型 bug | Q/W/E/R 一起收口到同一 gate |
+| Create 第二次报错 | 现有 `CreateEntityCommand` 每实例可生成新 ID，但 Create product backend 未正式闭合 | 上层很可能复用 intent/command/ID，或创建实体缺正式 MeshRenderer 资源 | 每次 placement 新建 `CreateMeshEntityCommand`；命令持有新 ID 和正式 Box AssetId |
+| Hierarchy/Viewport 选择易分裂 | Hierarchy dispatcher 直接复制并回写 `EditContext.selection` | 没有唯一 Selection owner | 所有来源只发 `EditorSelectionRequest`，由 `EditorSelectionController` 写入 |
+| Gizmo 拖动目标可能漂移 | 当前 Gizmo tool 读取每帧 `selection.primary`，只保存 `before_` | 活动 gesture 没固定持久目标；选择变化时可能提交到另一个实体 | Begin 时固定 `SceneEntityId`、document/selection generation 和 before transform |
+| Inspector merge 可能悬空 | Dispatcher 自持 `activeEdit_`；Surface 依赖 active/commit 事实；错误清理并非覆盖所有已有 gesture | 生命周期分散；失焦、控件消失、frame abort 没有统一取消屏障 | `EditorSceneInteractionSession` 唯一持有 active gesture；所有中断进入 `Cancel(reason)` |
+| Frame abort 不恢复 | `EditorDomainSession::AbortFrame()` 当前等价于正常 End | abort 没进入 transaction cancel | `AbortFrame()` 首先取消 active interaction，再清 frame action |
+| Merge cancel 失败可卡死 | `CancelMergeGesture()` 在某条 Revert 失败时提前 return | `activeMergeGesture_` 可能仍保留 | cleanup-guaranteed cancel：成功路径恢复 redo/save point；Revert 失败时仍释放 merge、不把历史改写成成功 cancel、清 save point 使 `IsDirty()==true` |
+| Error/Warning 每帧刷新 | `EditorProductSurface` 每帧调用 full recent-log snapshot；projection 每次重建所有 entry/channel/string | 没有 source revision、delta 和 projection cache | atomic revision + delta API + persistent `EditorOutputLogStore` + filtered index cache |
+| Unsaved dialog 不符合 Duct | 当前 pending-close body 调用通用 `DuctModalSurface` | 使用了错误的视觉 owner | 专用 `EditorDirtyDocumentDialog` + `DuctStructuredModal` shell |
 
 ---
 
-## 2.4 Viewport / Renderer
+## 4. 不变量
 
-Editor 目前不是“只有 Renderer backend”。
+以下不变量是实现和测试的唯一标准。
 
-正式路径已经是：
+### 4.1 Ownership
 
-```text
-EditorRenderPath
-    ↓
-RenderRuntimeInstance
-    ↓
-Forward Render Pipeline
-    ↓
-同一个 EngineContext
-        world
-        sceneWorld
-        AssetRegistry
-        ResourceRegistry
-    ↓
-ViewportColor
-    ↓
-Editor Viewport
-```
+1. **只有 `EditorSelectionController` 可以调用** `SelectSingle / Clear / Add / Remove / SetPrimary`。
+2. **只有 `EditorSceneInteractionSession` 可以拥有活动连续 gesture。**
+3. **只有 Viewport pane 的 overlay phase 可以调用 Viewport Gizmo draw。**
+4. `EditorToolManager` 只决定工具与生成 Gizmo observation，不再拥有 `EditorTransaction`。
+5. Inspector Surface 只返回 typed intents；不直接修改 Scene，不直接控制 command stack。
+6. Create deck 只选择 create kind/config；真正创建发生在 Viewport placement 请求。
+7. `DguiCanvas` 的 native draw list 不暴露给 app/product；DGUI 内部通过传入的 canvas 绑定正确目标。
 
-并且已有：
+### 4.2 Identity
 
-- editor camera；
-- Viewport texture；
-- analytic grid；
-- environment override；
-- Forward PBR；
-- MeshRenderer scene extraction；
-- resource residency；
-- Vulkan / D3D12 product path foundation。
+8. 任何跨帧 gesture、Undo command、Redo command只保存 `SceneEntityId`，不保存 runtime `EntityHandle`。
+9. 每次 Box placement 都构造新的 command 实例和新的 `SceneEntityId`。
+10. Redo 使用该 command 原持有的 ID；不得重新分配。
+11. Selection 本身是 editor-session 状态，不序列化、不使 Scene dirty、不进入 document history。
 
-因此本阶段：
+### 4.3 Transaction
 
-**不新造渲染路径。**
+12. 同一时刻最多一个活动 continuous gesture。
+13. 活动 gesture 的 target、document generation、selection generation、owner 和 mechanism 必须一致。
+14. Gizmo Update 只做 preview；Commit 先撤 preview，再执行一个 `SetTransformCommand`。
+15. Inspector continuous Update 使用同一 merge key；Commit/Cancel 后 merge 必须关闭。
+16. 无变化的 Gizmo/Inspector gesture 不新增 Undo item。
+17. 任何 cancellation 都是幂等的：重复触发不得二次 Revert 或生成新错误链。
+18. `AbortEditorFrame()` 返回前，活动 transaction/merge 必须释放。
+19. `Undo/Redo` 前必须先 Cancel 活动 gesture。
+20. 选择、工具、文档、modal 变化前必须先 Cancel 活动 gesture。
 
-只要 Scene Entity 持有合法：
+### 4.4 Input
 
-```text
-Transform
-MeshRenderer
-```
+21. Hover 不是 keyboard ownership；Viewport image 的 focus/capture 才是。
+22. 文本编辑期间 Q/W/E/R 不切工具。
+23. RMB navigation capture 期间 resolve contexts 不含工具快捷键所在 context；不得为此加宽冻结的 `EditorInputContext` 枚举。
+24. 工具快捷键只消费 key-down edge，一次按下只切换一次。
+25. Gizmo hot/active 时拥有 LMB；Create placement 次之；普通 picking 最后。
 
-并且 Mesh / Material `AssetId` 已注册且资源合法，就应该进入现有 renderer。
+### 4.5 Diagnostics
+
+26. 禁用控件不产生 intent，因此不能靠 dispatcher 每帧返回“不支持”错误。
+27. 相同稳定故障只在状态进入时记录一次；恢复时可记录一次恢复摘要。
+28. 没有新增日志且 Output Log UI 状态未变化时，不复制 entry、不格式化时间、不排序 channel、不重建过滤结果。
+29. Fatal/Error 的真实性与顺序不能被全局 throttle 破坏。
 
 ---
 
-## 2.5 Select Tool
+## 5. 最终架构
 
-当前 `SelectTool` 明确是 activation-only：
+本节与架构图都是**目标态**。SC-1 只落地当前产品路径已消费的入口；`ObserveGizmo` / `DispatchInspector` / `PlaceBox` 不得在无消费者时以空实现进入产品面。
+
+## 5.1 `EditorSceneEditCoordinator`
+
+**位置**：`editor-app/app/product/interaction/editor_scene_edit_coordinator.{h,cpp}`
+**Owner**：`EditorDomainSession`
+
+它是产品路径唯一 Scene 编辑入口，不保存 Scene 数据副本，只协调现有 document、`EditContext`、command stack 和资源服务。
 
 ```cpp
-Tick(...) -> Ok
+class EditorSceneEditCoordinator final {
+  public:
+    [[nodiscard]] auto BeginFrame(EditorSceneFrameFacts facts) -> Result<void>;
+    [[nodiscard]] auto EndFrame(EditorSceneFrameFacts facts) -> Result<void>;
+    [[nodiscard]] auto AbortFrame(EditorInteractionCancelReason reason) -> Result<void>;
+
+    [[nodiscard]] auto RequestSelection(const EditorSelectionRequest& request) -> Result<void>;
+    [[nodiscard]] auto RequestTool(EditorToolId tool) -> Result<void>;
+
+    [[nodiscard]] auto ObserveGizmo(const EditorGizmoObservation& observation) -> Result<void>;
+    [[nodiscard]] auto DispatchInspector(std::span<const EditorInspectorIntent> intents)
+        -> Result<void>;
+    [[nodiscard]] auto PlaceBox(const EditorBoxPlacementRequest& request) -> Result<void>;
+
+    [[nodiscard]] auto CancelActive(EditorInteractionCancelReason reason) -> Result<void>;
+
+    [[nodiscard]] auto Selection() noexcept -> EditorSelectionController&;
+    [[nodiscard]] auto Interaction() noexcept -> EditorSceneInteractionSession&;
+};
 ```
 
-源码注释也明确说明：
+### 职责
 
-```text
-Picking belongs to a later viewport-selection feature.
-```
-
-因此本计划裁决：
-
-**不要把资源解析、Mesh bounds 查询、Raycast 全塞进 `SelectTool`。**
-
-Picking 做成 app-private viewport feature，由 Editor Domain / Workbench 消费。
+- 在任何会破坏 gesture 合同的操作前调用 `CancelActive(reason)`。
+- 将持久 Scene 变更交给 active document 的正式 command stack。
+- 将 transient selection 请求交给 `EditorSelectionController`。
+- 统一校验 active document、SceneWorld、command context、resource registry 与 frame generation。
+- 为 Frame End/Abort 提供唯一收口点。
+- 不绘 UI；不持有 Viewport native 类型；不吞错误。
 
 ---
 
-## 2.6 Create UI
+## 5.2 `EditorSceneInteractionSession`
 
-Create UI 其实已经存在大量骨架：
+**位置**：`editor-app/app/product/interaction/editor_scene_interaction_session.{h,cpp}`
 
-```text
-EditorSceneTool::Create
+```cpp
+enum class EditorInteractionKind : std::uint8_t {
+    None,
+    GizmoTransform,
+    InspectorProperty,
+};
 
-Create Category:
-- Primitive
-- Scene
-- Light
-- Utility
-- Asset
+enum class EditorInteractionCancelReason : std::uint8_t {
+    Escape,
+    PointerLeftControl,
+    PointerCaptureLost,
+    ViewportFocusLost,
+    WindowFocusLost,
+    SelectionChanging,
+    ToolChanging,
+    DocumentChanging,
+    ModalOpening,
+    FrameAborted,
+    OwnerNotObserved,
+    TargetInvalidated,
+    PreviewFailed,
+};
 
-Primitive icons:
-- Box
-- Plane
-- Sphere
-- Cylinder
+struct EditorInteractionIdentity {
+    std::uint64_t leaseId = 0;
+    std::uint64_t documentGeneration = 0;
+    std::uint64_t selectionGeneration = 0;
+    core::SceneEntityId entityId{};
+};
 
-EditorSceneCreateDeckModel
-EditorSelectSceneCreateCategoryIntent
-EditorSelectSceneCreateTypeIntent
+struct EditorGizmoInteractionState {
+    EditorInteractionIdentity identity{};
+    EditorToolId tool{};
+    scene::Transform before{};
+    scene::Transform preview{};
+    editor_framework::EditorTransaction transaction{};
+    bool changed = false;
+};
+
+struct EditorInspectorInteractionState {
+    EditorInteractionIdentity identity{};
+    EditorInspectorAddress address{};
+    editor_framework::EditorCommandMergeKey mergeKey{};
+    bool changed = false;
+};
+
+using EditorInteractionState =
+    std::variant<std::monostate, EditorGizmoInteractionState,
+                 EditorInspectorInteractionState>;
 ```
 
-但正式 product projection 当前明确：
+### 关键行为
 
-```text
-Create = disabled
-Transform = disabled
-Pivot = disabled
-contextDeckControlsEnabled = false
-```
-
-因此：
-
-**禁止再设计第二套 Create 菜单。**
-
-本阶段只接活已有 Create Tool / Context Deck。
+- Begin 时固定 `SceneEntityId`，并记录 document/selection generation。
+- 每帧必须收到一次 owner heartbeat：
+  - Gizmo：来自 Viewport overlay。
+  - Inspector：来自同一 property control。
+- 成功帧结束时，只有 owner 仍存在、pointer/focus 合同仍成立，gesture 才可跨帧继续。
+- `AbortFrame` 无条件 Cancel。
+- `Cancel()`：
+  - Gizmo 调用 `EditorTransaction::Cancel()`。
+  - Inspector 调用 `EditorCommandStack::CancelMergeGesture()`。
+  - 清除 session state。
+  - 若恢复失败，返回带上下文的错误，但禁止留下 active transaction/merge。
+- `Commit()`：
+  - Gizmo：一个 `SetTransformCommand`。
+  - Inspector：`CommitMergeGesture()`。
+- 不允许 Gizmo 与 Inspector 同时活动；第二个 Begin 必须先通过 coordinator 取消第一个。
 
 ---
 
-# 3. 最终 owner 图
+## 5.3 `EditorSelectionController`
 
-本阶段完成后必须保持以下 owner 关系。
+**位置**：`editor-app/app/product/interaction/editor_selection_controller.{h,cpp}`
 
-```text
-┌─────────────────────────────────────────────────────────────┐
-│ Editor Product UI                                           │
-│                                                             │
-│ Tool Rail / Create Deck / Hierarchy / Viewport              │
-└──────────────────────┬──────────────────────────────────────┘
-                       │ intents / commands
-                       ▼
-┌─────────────────────────────────────────────────────────────┐
-│ editor-app                                                  │
-│                                                             │
-│ EditorDomainSession                                         │
-│ EditorCommandRouter                                         │
-│ EditorViewportPicker                                        │
-│ product dispatchers                                         │
-└──────────────┬──────────────────────────────┬───────────────┘
-               │                              │
-               │ command                      │ pick result
-               ▼                              ▼
-┌──────────────────────────────┐   ┌──────────────────────────┐
-│ editor_documents             │   │ EditContext.selection    │
-│                              │   │ transient only           │
-│ CreateMeshEntityCommand      │   └──────────────────────────┘
-│ SetTransformCommand          │
-│ DeleteEntityCommand          │
-└──────────────┬───────────────┘
-               │ stable SceneEntityId
-               ▼
-┌─────────────────────────────────────────────────────────────┐
-│ SceneWorld / ECS                                            │
-│                                                             │
-│ Transform                                                   │
-│ MeshRenderer                                                │
-│ SceneId                                                     │
-│ Name / Parent                                               │
-└──────────────┬──────────────────────────────────────────────┘
-               │
-               ▼
-┌─────────────────────────────────────────────────────────────┐
-│ Existing Render Runtime / Forward Pipeline                  │
-└─────────────────────────────────────────────────────────────┘
+```cpp
+enum class EditorSelectionSource : std::uint8_t {
+    Hierarchy,
+    Viewport,
+    Create,
+    UndoReconcile,
+    DocumentLifecycle,
+};
+
+struct EditorSelectionRequest {
+    EditorSelectionSource source{};
+    std::optional<core::SceneEntityId> target{};
+};
+
+class EditorSelectionController final {
+  public:
+    [[nodiscard]] auto Apply(const EditorSelectionRequest& request,
+                             scene::SceneWorld& world,
+                             editor_framework::EditContext& editContext,
+                             EditorSceneInteractionSession& interaction)
+        -> Result<void>;
+
+    [[nodiscard]] auto Reconcile(scene::SceneWorld& world,
+                                 editor_framework::EditContext& editContext,
+                                 EditorSceneInteractionSession& interaction)
+        -> Result<void>;
+
+    [[nodiscard]] auto Generation() const noexcept -> std::uint64_t;
+
+  private:
+    std::uint64_t generation_ = 1;
+};
 ```
 
-硬规则：
+### 规则
 
-- **持久身份**：`SceneEntityId` / `AssetId`
-- **运行时身份**：`EntityHandle` / `ResourceHandle`
-- `EntityHandle` 不进入 command 持久语义；
-- `ResourceHandle` 不进入 scene 文件；
-- Selection 可以持 `EntityHandle`，但必须在结构变化后 reconcile；
-- MeshRenderer 落盘的是 `AssetId`。
+- Apply 前先 `interaction.Cancel(SelectionChanging)`。
+- target 为 `nullopt`：Clear。
+- target 有值：通过 `SceneWorld::FindBySceneId()` 解析，然后 `SelectSingle()`。
+- 若 target 不存在，返回 `EntityNotFound`，不保留旧/半新状态。
+- 实际选择未变化时不递增 generation。
+- Hierarchy dispatcher 删除直接写 Selection 的逻辑。
+- Create 命令执行成功后再请求自动选择。
+- Undo 后 `Reconcile()` 清掉已不存在的实体。
+- Redo 只重建实体，不抢占用户后来选择的对象。
+
+> Selection 走正式 typed request/controller 路径，但不进入 document Undo 栈。把 transient UI 状态塞进 Scene history 会污染 dirty/save 语义。
 
 ---
 
-# 4. Batch 总览
+## 5.4 Viewport pane-owned Gizmo
 
-严格执行顺序：
+### DGUI 改动
 
-| Batch | 目标 | 用户可见变化 |
+**修改**：
+
+- `engine/ui/dgui/dgui_canvas.h/.cpp`
+- `engine/ui/dgui/dgui_gizmo.h/.cpp`
+- `engine/ui/editor_widgets/editor_gizmo.h/.cpp`
+
+`DguiCanvas::Create()` 必须私有捕获创建时的 native window draw list 与 host frame serial，而不是每次绘制再调用“当前窗口 draw list”。
+
+```cpp
+class DguiCanvas final {
+  public:
+    // Existing public drawing API.
+  private:
+    void* nativeDrawList_ = nullptr; // private implementation detail
+    void* nativeWindow_ = nullptr;
+};
+```
+
+实际实现可使用内部强类型 token，不要求真的用 `void*`。硬要求是：
+
+- raw `ImDrawList*` 只存在于 `.cpp` / internal header。
+- `ValidateActiveCanvas()` 校验 frame serial、window identity 和 draw target。
+- Gizmo API 改为显式接收目标 canvas：
+
+```cpp
+[[nodiscard]] auto DrawGizmo(
+    DguiCanvas& targetCanvas,
+    const DguiContext& context,
+    const DguiGizmoDesc& desc) -> Result<DguiGizmoResult>;
+```
+
+`dgui_gizmo.cpp` 内部：
+
+```cpp
+ImGuizmo::SetDrawlist(targetCanvas.NativeDrawListForGizmo());
+ImGuizmo::SetRect(...);
+ImGuizmo::Manipulate(...);
+```
+
+### Viewport Surface 改动
+
+**修改**：
+
+- `engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h/.cpp`
+
+新增 lower-layer overlay interface：
+
+```cpp
+struct EditorSceneViewportOverlayFrame {
+    dgui::DguiRect imageRect{};
+    dgui::DguiInputState input{};
+    bool imageHovered = false;
+    bool imageActive = false;
+    bool imageFocused = false;
+};
+
+class IEditorSceneViewportOverlay {
+  public:
+    virtual ~IEditorSceneViewportOverlay() = default;
+    [[nodiscard]] virtual auto Draw(
+        dgui::DguiCanvas& viewportCanvas,
+        const dgui::DguiContext& context,
+        const EditorSceneViewportOverlayFrame& frame) -> Result<void> = 0;
+};
+```
+
+Pane 内顺序固定为：
+
+1. 计算 `imageRect`。
+2. `ViewportImage()`。
+3. 绘制现有 grid/status overlay。
+4. 打开以 `imageRect` 为边界的 clip scope。
+5. 调用 `overlay->Draw(viewportCanvas, ...)`。
+6. 关闭 clip。
+7. 绘制需要位于最上层的 pane chrome。
+8. 返回 pane geometry/intents。
+
+Workbench 中 pane 结束后的 `TickViewportTools()` 必须删除。不能保留为 fallback。
+
+---
+
+## 5.5 Gizmo observation 与产品 mutation 分离
+
+`GizmoToolBase` 不再直接持有 transaction 或修改 Scene。它只在正确 canvas 内调用 `EditorGizmo`，返回 observation：
+
+```cpp
+struct EditorGizmoObservation {
+    core::SceneEntityId entityId{};
+    EditorGizmoOperation operation{};
+    scene::Transform source{};
+    scene::Transform candidate{};
+    bool available = false;
+    bool hovered = false;
+    bool usingGizmo = false;
+    bool changed = false;
+};
+```
+
+`EditorToolManager::TickViewportOverlay()` 返回 observation；`EditorSceneEditCoordinator::ObserveGizmo()` 立即在同一 frame 处理：
+
+| 前一状态 | observation | 动作 |
 |---|---|---|
-| SC-0 | Selection mutation safety | 无明显 UI 变化 |
-| SC-1 | Generic Mesh Entity Command | 无 UI 变化 |
-| SC-2 | Built-in Cube + Default Material | 无 UI 变化 |
-| SC-3 | Create Cube 产品闭环 | 可以 Create Cube |
-| SC-4 | Viewport CPU Picking | 可以鼠标点 Cube |
-| SC-5 | Scene Authoring 最终闭环 | Create → Pick → Gizmo → Save/Reload |
+| Idle | `usingGizmo=true` | Begin transaction，固定 target/before |
+| Gizmo active | `usingGizmo=true, changed=true` | Preview candidate |
+| Gizmo active | `usingGizmo=true, changed=false` | heartbeat；不生成命令 |
+| Gizmo active | `usingGizmo=false` 且正常 pointer release | Commit 一个 `SetTransformCommand` |
+| Gizmo active | 失焦/capture loss/Abort/selection/tool/document 变化 | Cancel，恢复 before |
+| Idle | `usingGizmo=false` | 无动作 |
 
-**不得并行执行 SC-0 ~ SC-4。**
-
-原因：每批都给下一批建立可测试不变量。
+矩阵分解失败、NaN/Inf、target 失效都走 Cancel，不允许保留最后一个非法 preview。
 
 ---
 
-# 5. SC-0 — Selection Mutation Safety
+## 5.6 Input ownership
 
-## 5.1 目的
+`editor_framework::EditorInputContext` 在 OVR-009 下冻结，SC-3 **不得**新增 `ViewportTool` 枚举值。需要新条目时，先独立做 stable-ID registry batch。
 
-先解决一个潜伏一致性问题：
+本轮用现有 context 的**激活集**表达仲裁，而不是加宽中央枚举：
 
-```text
-Create Entity
-    ↓
-auto select
-    ↓
-Ctrl+Z
-    ↓
-Entity 被销毁
-    ↓
-Selection 仍可能持有旧 EntityHandle
-```
+- Navigation 继续绑定 `Viewport`。
+- Q/W/E/R 从 `Panel` 移到现有更高优先级、且 RMB capture 时不进入 resolve set 的 context（优先复用 `Gizmo` 或证明 `Viewport` 单独激活即可）。
+- RMB capture 时 resolve set 只含导航所需 context + `Global`。
+- Viewport 未拥有键盘、文本编辑或 modal 打开时，不激活工具快捷键 context。
 
-当前 `UndoSceneEdit()` / `RedoSceneEdit()` 本身不会统一 prune stale selection。
-
-在加入 Create auto-select 前必须先收口。
-
----
-
-## 5.2 设计
-
-在：
-
-```text
-EditorCommandRouter
-```
-
-加入一个**唯一** selection reconciliation helper。
-
-建议私有方法：
+### Context 激活
 
 ```cpp
-void PruneInvalidSceneSelection() noexcept;
+const bool viewportKeyboardOwner =
+    pane.imageFocused &&
+    !input.textInputActive &&
+    !modalOpen;
+
+if (viewportInputRouter.IsCaptured()) {
+    contexts = {Viewport, Global}; // 仅导航绑定所在 context
+} else if (viewportKeyboardOwner) {
+    contexts = {toolShortcutContext, Viewport, Panel, Global};
+} else {
+    contexts = {Panel, Global};
+}
 ```
 
-或符合当前类风格的等价命名。
+`toolShortcutContext` 必须是现有 `EditorInputContext` 值，不能是新枚举项。
 
-职责只有：
+### 绑定
 
-```text
-for selected EntityHandle:
-    if world.IsEntityValid == false
-        remove
+- Navigation：
+  - RMB+W/A/S/D/Q/E。
+- 工具快捷键（Q Select / W Move / E Rotate / R Scale）：
+  - 绑定在 `toolShortcutContext`，不绑定 `Panel`。
+- 不添加“检测 RMB 时忽略 W”的特殊条件；正确做法是 context 不同时激活。
+- `RequestTool()` 前统一 Cancel `ToolChanging`。
+- 工具 action 只认 key-down edge，不按 held 每帧重复切换。
 
-    else if SceneWorld::GetSceneId(entity) == null
-        remove
-```
+### Keyboard owner
 
-必须通过现有：
+- 点击 Viewport image 后，`ViewportImageResult.focused` 成为 ownership 事实。
+- 鼠标只 hover 不获得键盘所有权。
+- 点击 Hierarchy/Inspector/Console/Asset Browser 后，Viewport 失去 owner。
+- 文本控件 active 时，即使 Viewport 上一帧 focused，也不解析工具快捷键。
+- modal open 时 Viewport 全部工具输入关闭。
+
+---
+
+## 5.7 Pointer arbitration
+
+Viewport 内 LMB 顺序不可变：
+
+| 优先级 | 条件 | Owner | 结果 |
+|---:|---|---|---|
+| 1 | modal / interaction disabled | Modal/System | Viewport 不响应 |
+| 2 | Gizmo 正在使用 | Gizmo | Preview/Commit；禁止 picking/create |
+| 3 | Gizmo handle hovered | Gizmo | 允许开始 Gizmo；禁止 picking |
+| 4 | RMB navigation capture | Navigation | 禁止 LMB scene action |
+| 5 | Create tool + Box active | Create placement | 放置一个 Box |
+| 6 | Select/Move/Rotate/Scale 且 LMB click | Picker | 选中或清空 |
+| 7 | 其他 | None | 无动作 |
+
+不能通过“先 pick，发现是 gizmo 再撤销 selection”实现。Pointer owner 必须在 mutation 前确定。
+
+---
+
+## 5.8 Viewport picking
+
+**位置**：`editor-app/app/workbench/viewport/editor_viewport_picker.{h,cpp}`
 
 ```cpp
-EditorSelection::Remove()
+struct EditorViewportPickRequest {
+    dgui::DguiVec2 pointerScreen{};
+    dgui::DguiRect imageRect{};
+    math::float4x4 inverseViewProjection{};
+};
+
+struct EditorViewportPickHit {
+    core::SceneEntityId entityId{};
+    math::float3 worldPosition{};
+    float worldDistance = 0.0F;
+};
+
+class EditorViewportPicker final {
+  public:
+    [[nodiscard]] auto Pick(
+        const EditorViewportPickRequest& request,
+        scene::SceneWorld& world,
+        resource::AssetRegistry& assets,
+        resource::ResourceRegistry& resources)
+        -> Result<std::optional<EditorViewportPickHit>>;
+};
 ```
 
-维护 primary invariant。
+### 算法
 
-不要直接操作：
+1. 只在 LMB click edge 执行；绝不每帧 picking。
+2. 将 pointer 转为 `imageRect` 内的 local pixel。
+3. 使用与当前 Scene preview 相同的 inverse view-projection 与 viewport size，调用现有 `TryBuildPickingRay()`。
+4. 枚举带 `MeshRenderer + LocalToWorld` 的实体。
+5. 排除：
+   - 无有效 `SceneEntityId`；
+   - `MeshRenderer.visible == false`；
+   - null/unresolved Mesh Asset；
+   - 非有限 transform；
+   - behind-camera hit。
+6. Broad phase：
+   - 使用 MeshResource local AABB 和 world transform。
+7. Narrow phase：
+   - 对通过 broad phase 的 mesh 用现有 `IntersectRayTriangle()` 做 CPU triangle hit。
+   - ray 可变换到 local space；最终将 hit point 转回 world，以 world distance 比较，避免 non-uniform scale 下直接比较 local `t`。
+8. 选择 world distance 最近的 hit。
+9. 距离完全相同用 `SceneEntityId` 稳定排序，保证测试与重放确定性。
+10. 无命中返回 `nullopt`，由 SelectionController 清空。
+
+### 为什么本轮不用 GPU picking
+
+- Picking 只发生在 click edge，CPU 路径没有 idle-frame 成本。
+- 仓库已有 picking ray、AABB、triangle intersection 和 CPU MeshResource 数据。
+- GPU ID pass 会引入 render graph、ID attachment、readback、frame latency 和 resize 同步，不属于本轮主链闭合。
+- 若真实 profile 证明大型 mesh click 延迟不可接受，再以真实数据引入 per-mesh BVH；本轮不预造未消费设施。
+
+---
+
+## 5.9 Inspector 生命周期
+
+### Surface contract
+
+扩展 property interaction 的本帧事实，不创建第二套 Widget ID：
 
 ```cpp
-selection.selected.erase(...)
-selection.primary = ...
+struct EditorPropertyInteraction {
+    bool began = false;
+    bool updated = false;
+    bool committed = false;
+    bool cancelled = false;
+    bool ownerObserved = false;
+};
 ```
 
-除非现有 `EditorSelection` API 无法完成。
+连续控件行为：
+
+- pointer press inside：Begin。
+- active + pointer inside + value changed：Update。
+- pointer release inside：Commit。
+- active + pointer leaves control rect：Cancel。
+- active + focus/capture lost：Cancel。
+- 该 property 本帧未被绘制，但 session 仍指向它：EndFrame `OwnerNotObserved` Cancel。
+- model key / selection generation / document generation 变化：Cancel。
+- Escape：Cancel。
+
+离散控件行为：
+
+- 生成一个 `Begin + Update + Commit` 的同帧 intent，或直接一个 `DiscreteCommit` typed intent。
+- 只执行一个正式 property command。
+
+### Dispatcher contract
+
+`EditorInspectorIntentDispatcher` 不再拥有独立 `activeEdit_` 生命周期。它将 intents 交给 `EditorSceneInteractionSession`：
+
+- Begin：
+  - 固定 SceneEntityId、component type、property info、UI key。
+  - 分配 non-zero merge key。
+  - `BeginMergeGesture()`。
+- Update：
+  - 验证 lease、address、generation。
+  - 构造新的 `SetTrivialReflectedPropertyCommand`。
+  - `Execute(command, mergeKey)`。
+- Commit：
+  - `CommitMergeGesture()`。
+  - 清 session。
+- Cancel：
+  - `CancelMergeGesture()`。
+  - 成功：恢复 before / displaced redo / 原 save point。
+  - Revert 失败：仍释放 `activeMergeGesture_`；不把 cursor/save point 改写成成功 cancel；`savePoint_` 清空，`IsDirty()==true`； displaced redo 接到当前历史之后以免丢失；返回错误。
+  - 清 session。
+
+### Command stack cleanup guarantee
+
+修改 `EditorCommandStack::CancelMergeGesture()`：
+
+- active key 不匹配仍是调用错误。
+- 一旦 key 匹配，必须保证：
+  - `activeMergeGesture_` 最终 reset；
+  - 全部 Revert 成功时恢复 cursor、displaced redo、原 save point；
+  - 任一 Revert 失败时停止继续回滚，不假装 cancel 成功，清空 save point，保留能描述当前世界的命令，并把 displaced redo 接到当前历史之后；
+  - 返回结构化错误。
+- 不能在第一条 Revert 失败时直接 return 并留下 active merge。
+- 不能在回滚失败后恢复原 save point，让 `IsDirty()==false` 而 Scene/property 仍保留未回滚写入。
+- 本轮不引入独立 Faulted document 状态机；失败态的最低诚实合同是：merge 已释放、文档 dirty、历史不是成功 cancel。完整 faulted-document（拒绝继续 Execute/Undo/Redo 直到 reload）若需要，另开合同后再做。
 
 ---
 
-## 5.3 调用点
+## 5.10 Create / Box
 
-成功完成以下结构性操作后统一调用：
+### UI capability model
 
-```text
-UndoSceneEdit()
-RedoSceneEdit()
-DeleteSceneEdit()
+在现有 Create deck model 中增加每个现有控件的 availability，不删除任何控件：
+
+```cpp
+struct EditorCreateTypeAvailability {
+    EditorCreateType type{};
+    EditorSurfaceAvailability availability{};
+};
+
+struct EditorSceneCreateCapabilities {
+    bool placementClick = true;
+    bool placementDrag = false;
+    bool originCenter = true;
+    bool parentSceneRoot = true;
+    bool autoSelectCreated = true; // visible and locked on
+    std::array<EditorCreateTypeAvailability, N> types{};
+};
 ```
 
-未来 `Create` 成功后不需要 prune；它会显式 SelectSingle 新实体。
+- Box：Available。
+- 所有其他 type：Unavailable，使用现有 disabled token。
+- Disabled 卡片不注册 hit target或 hit target 为 disabled；不得发 unsupported intent。
+- Category/列表/卡片/辅助区布局不变。
+- Create toolbox slot启用。
+- Transform/Pivot 等未接 backend 的槽继续显示但禁用。
 
----
+### Placement 状态
 
-## 5.4 产品策略锁定
+- Create tool 激活且 Box selected：等待 Viewport click。
+- 每次 click：
+  1. 用 picking ray 与 construction plane `Y=0` 求交。
+  2. 生成 `EditorBoxPlacementRequest`。
+  3. 新建 command。
+  4. Execute 成功后自动选中。
+  5. Create/Box 保持激活。
+- Escape：退出 Create 或清除 active create kind；没有已开始但未提交的 Scene command。
+- 本轮不实现 drag placement、surface alignment、selected parent、snap。
+- 对应 UI 仍在，灰掉。
 
-Selection 是 Editor UI state，不属于 model command。
+### 正式 Box 资源
 
-因此：
+新增正式、可序列化、可解析资源：
 
-```text
-Create Cube → 自动选中新 Cube
-Undo Create → selection 清空
-Redo Create → Entity 恢复，但不强制自动重新选中
-```
+- `resources/engine/editor_box.ductmesh`
+- `resources/engine/editor_box.ductmat`
+- 资源 source/cook 输入按现有 asset-cook 规范落位。
+- 稳定 AssetId / VFS path 属于公共 Application built-in 资产合同（与 `scene_renderer::builtin_assets.h` + `MountEngineResourcesAndRegisterBuiltinAssets` 同类），不得放在 `editor-app`。
+- Editor product 只拥有 Create Box 行为与 `CreateMeshEntityCommand`。
+- Save/Load 门禁必须覆盖 Runtime 或至少公共 Application 的解析路径。
+- 不能引用 `kPreviewMeshAssetId` 或 `scene_preview.ductmesh`。
+- 不能在首次点击时用 `RegisterLoaded()` 临时生成资源。
+- 启动/项目加载时按正式 built-in asset registration 路径注册并可解析。
 
-**不要让 CreateMeshEntityCommand 操作 Selection。**
+### `CreateMeshEntityCommand`
 
-Command 只拥有 Scene model。
+**位置**：
 
----
-
-## 5.5 允许修改文件
-
-```text
-editor-app/app/workbench/command/editor_command_router.h
-editor-app/app/workbench/command/editor_command_router.cpp
-
-tests/unit/editor_app/test_editor_delete_integration.cpp
-tests/unit/editor_app/CMakeLists.txt
-```
-
-如新增专门测试：
-
-```text
-tests/unit/editor_app/test_editor_command_router_selection.cpp
-```
-
----
-
-## 5.6 禁止
-
-- 不改 `EditorSelection` 数据模型；
-- 不把 Selection 改成持久 `SceneEntityId` 容器；
-- 不改 Undo Stack；
-- 不改 CreateEntityCommand；
-- 不做 Redo reselect；
-- 不改 Hierarchy。
-
----
-
-## 5.7 自动测试
-
-必须覆盖：
-
-### Test A — Undo Create Prunes Selection
-
-```text
-CreateEntityCommand
-→ Execute
-→ SelectSingle(created)
-→ UndoSceneEdit
-→ entity missing
-→ selection empty
-→ primary empty
-```
-
-### Test B — Redo Does Not Produce Stale Selection
-
-```text
-after Test A
-→ RedoSceneEdit
-→ entity exists again
-→ selection remains valid
-→ no stale EntityHandle
-```
-
-### Test C — Transform Undo Keeps Selection
-
-```text
-select entity
-→ SetTransformCommand
-→ undo
-→ entity still selected
-```
-
-### Test D — Delete Existing Path Regression
-
-已有 Delete selection prune 行为继续通过。
-
----
-
-## 5.8 Gate
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest `
-  --preset debug-msvc-ninja-no-benchmark `
-  --output-on-failure `
-  --no-tests=error `
-  -R "duct_test_editor_delete_integration|duct_test_editor_command_router_selection"
-```
-
-只有全部绿，进入 SC-1。
-
----
-
-# 6. SC-1 — CreateMeshEntityCommand
-
-## 6.1 目的
-
-不要为 Cube 写一个一次性命令。
-
-新增一个以后 Asset Browser 也能复用的正式 Scene authoring command：
-
-```text
-CreateMeshEntityCommand
-```
-
-它负责：
-
-```text
-创建 Scene Entity
-+
-Name
-+
-MeshRenderer(mesh AssetId, material AssetId)
-+
-可选 Parent
-```
-
-不负责：
-
-- Selection；
-- Resource load；
-- Renderer；
-- UI；
-- Asset Browser；
-- viewport placement。
-
----
-
-## 6.2 建议 API
+- `engine/ui/editor_documents/create_mesh_entity_command.h`
+- `engine/ui/editor_documents/create_mesh_entity_command.cpp`
 
 ```cpp
 struct CreateMeshEntityDesc {
-    std::string initialName{};
+    core::SceneEntityId entityId{};
+    std::string name;
+    scene::Transform transform{};
+    std::optional<core::SceneEntityId> parentId{};
     core::AssetId meshAssetId{};
     core::AssetId materialAssetId{};
-    std::optional<core::SceneEntityId> parentId{};
 };
 
-class CreateMeshEntityCommand final : public editor_framework::IEditorCommand {
-public:
+class CreateMeshEntityCommand final : public IEditorCommand {
+  public:
     [[nodiscard]] static auto Create(CreateMeshEntityDesc desc)
         -> Result<std::unique_ptr<CreateMeshEntityCommand>>;
 
-    [[nodiscard]] auto Apply(editor_framework::IEditorCommandContext& context)
-        -> Result<void> override;
-
-    [[nodiscard]] auto Revert(editor_framework::IEditorCommandContext& context)
-        -> Result<void> override;
-
-    [[nodiscard]] auto Label() const noexcept -> std::string_view override;
+    auto Apply(IEditorCommandContext& context) -> Result<void> override;
+    auto Revert(IEditorCommandContext& context) -> Result<void> override;
+    [[nodiscard]] auto Label() const -> std::string_view override;
 
     [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId;
 };
 ```
 
-允许按仓库现有 command 风格调整签名，但语义不得改变。
+`Apply()` 必须是强回滚：
 
----
+1. `CreateEntityWithId(entityId)`。
+2. SetName。
+3. SetTransform。
+4. 可选 SetParent。
+5. Add `MeshRenderer`，写正式 AssetId。
+6. 任一步失败，销毁半成品并返回带 related error 的根错误。
+7. 成功后不直接写 Selection。
 
-## 6.3 Identity 合同
+`Revert()`：
 
-创建命令构造时只生成一次：
+- 解析 `entityId`。
+- 验证它仍是该 command 创建的实体且当前 Undo 顺序合法。
+- Destroy。
+- Selection 由 coordinator 之后 `Reconcile()`。
 
-```text
-SceneEntityId
-```
-
-首次 Apply 与 Redo：
-
-```text
-必须使用相同 SceneEntityId
-```
-
-Mesh 与 Material：
-
-```text
-必须保存 AssetId
-```
-
-禁止保存：
-
-```text
-EntityHandle
-ResourceHandle
-RHI Handle
-VFS path 作为 identity
-```
-
----
-
-## 6.4 Apply 顺序
-
-固定：
-
-```text
-1. preflight desc
-2. pre-resolve parent SceneEntityId（如果有）
-3. SceneWorld::CreateEntityWithId(entityId)
-4. Add MeshRenderer
-5. SetName（如果非空）
-6. SetParent（如果有）
-7. return Ok
-```
-
-`CreateEntityWithId` 已自动创建 Transform 等基础组件。
-
-**不要重复 Add Transform。**
-
----
-
-## 6.5 MeshRenderer
-
-写入：
+每次 placement：
 
 ```cpp
-MeshRenderer {
-    .meshRef.assetId = meshAssetId,
-    .materialRef.assetId = materialAssetId,
-    .visible = true
-}
+auto command = CreateMeshEntityCommand::Create({
+    .entityId = core::SceneEntityId::New(),
+    ...
+});
+document.CommandStack().Execute(std::move(command), document.CommandContext());
+selection.Apply({.source = Create, .target = createdId}, ...);
 ```
 
-不要 Resolve resource。
-
-Command 是 authoring model mutation，不是 runtime resource owner。
+绝不缓存或复用 `command`。
 
 ---
 
-## 6.6 Rollback
-
-任一步在 Entity 创建之后失败：
-
-```text
-必须 DestroyEntity(createdEntity)
-```
-
-然后返回原始错误。
-
-禁止：
-
-```text
-半创建实体留在 world
-命令失败但 command stack 变 dirty
-silent fallback
-```
-
----
-
-## 6.7 Revert
-
-与 `CreateEntityCommand` 当前行为对齐：
-
-```text
-FindBySceneId(entityId)
-    ↓
-不存在 → Err
-有 child → 明确 Err（不要偷偷删 subtree）
-无 child → DestroyEntity
-```
-
----
-
-## 6.8 允许修改文件
+## 5.11 Unsaved Changes 对话框
 
 新增：
 
+- `editor-app/app/workbench/document/editor_dirty_document_dialog.h`
+- `editor-app/app/workbench/document/editor_dirty_document_dialog.cpp`
+
+修改：
+
+- `editor_pending_close_surface.cpp`
+
+结构：
+
+1. `DguiPopupScope::BeginModal()`：
+   - 只负责 modality、focus trap、Escape/Enter。
+2. 创建 Window canvas。
+3. `DuctStructuredModal()`：
+   - Duct header、body、footer。
+4. Body：
+   - warning icon；
+   - 文档/Scene 名称；
+   - “This scene has unsaved changes.”；
+   - Save 失败时展示结构化错误摘要。
+5. Footer：
+   - Cancel：普通。
+   - Discard：destructive。
+   - Save：primary。
+6. 默认焦点：Save。
+7. Escape：Cancel。
+8. Enter：Save。
+9. 点击 X：Cancel。
+10. modal 打开前 `EditorSceneEditCoordinator::CancelActive(ModalOpening)`。
+
+禁止：
+
+- `DuctModalSurface`。
+- 将 Discard 设为默认动作。
+- 依赖按钮顺序猜测 action。
+- 在对话框内复制 pending-close 状态机。
+
+视觉只使用现有 Duct token、字体、图标、间距和 button semantic；不改 workspace UI。
+
+---
+
+## 5.12 Output Log 与 diagnostics
+
+### Core log 增量 API
+
+新增：
+
+```cpp
+struct RecentLogRevision {
+    std::uint64_t value = 0;
+};
+
+struct RecentLogDelta {
+    std::vector<RecentLogEntry> entries;
+    std::uint64_t nextSequence = 1;
+    std::uint64_t evictedEntryCount = 0;
+    std::size_t capacity = 0;
+    bool resetRequired = false;
+};
+
+[[nodiscard]] auto QueryRecentLogRevision() noexcept -> RecentLogRevision;
+[[nodiscard]] auto ReadRecentLogDelta(std::uint64_t afterSequence)
+    -> RecentLogDelta;
+```
+
+- Write / eviction / clear / capacity change后原子递增 revision。
+- `QueryRecentLogRevision()` 无 mutex、无 allocation。
+- `ReadRecentLogDelta()` 只在 revision 变化时调用。
+- cursor 已落后于 ring eviction 时 `resetRequired=true`，返回当前可用窗口；caller 重建一次。
+- 保留旧 full snapshot 仅给测试/诊断调用；产品帧路径不再使用。
+
+### `EditorOutputLogStore`
+
+新增：
+
+- `editor-app/app/product/diagnostics/editor_output_log_store.h`
+- `editor-app/app/product/diagnostics/editor_output_log_store.cpp`
+
+Owner：`EditorProductSurface` 或更上层长期 product state，不能是本帧局部。
+
+Store 持有：
+
+- source revision / next sequence；
+- 已格式化 immutable entry storage；
+- channel intern table；
+- error/warning/message counts；
+- filtered index vector；
+- projection key；
+- expanded/opened ID；
+- prefix/row metrics。
+
+Projection key：
+
 ```text
+sourceRevision
+activeChannel
+severity
+searchRevision
+paused
+clearedSequence
+expandedEntryId
+```
+
+只有 key 变化才重建 filtered indices。
+
+### 绘制
+
+- `EditorOutputLogModel` 直接提供已过滤 entry span或 index span。
+- 每 entry 已包含 channel label，不在 Draw 中 `find_if`。
+- collapsed row 高度固定；expanded 只有一行，可 O(1) 计算 content height。
+- 根据 scroll 直接计算 first/last visible row，只 draw 可见窗口加 1 行 overscan。
+- 关闭 Output Log pane 时仍可轻量积累 delta，但不做过滤/行布局。
+
+### 稳定诊断 latch
+
+新增 app-side 状态型诊断：
+
+```cpp
+struct EditorDiagnosticKey {
+    ErrorSubsystem subsystem{};
+    ErrorCode code{};
+    std::uint64_t siteId = 0;
+    std::uint64_t contextGeneration = 0;
+};
+
+class EditorDiagnosticLatch {
+  public:
+    void Enter(EditorDiagnosticKey key, const Error& error);
+    void Recover(EditorDiagnosticKey key);
+};
+```
+
+语义：
+
+- false -> true：记录一次。
+- true -> true：不重复。
+- true -> false：可记录一次恢复摘要。
+- context generation 改变：视为新问题。
+
+只用于**同一状态跨帧重复检测**，例如同一个 preview unavailable 条件。不能包住一次性命令错误、不同实体/资产错误、Fatal 或不同 root cause。
+
+---
+
+## 6. Frame 生命周期
+
+## 6.1 Event phase
+
+`EditorWorkbench::HandleEvent()` 顺序：
+
+1. 将 WindowFocus / pointer capture transition 送入 scene edit coordinator。
+2. 若失焦：
+   - `CancelActive(WindowFocusLost / PointerCaptureLost)`。
+3. 再由 `EditorViewportInputRouter` 决定 Engine/Editor route。
+4. 只有 Editor 可见的键事件进入 editor action system。
+5. modal open 时不向工具快捷键 context 产生 action。
+
+不可在 event 与 frame polling 两条路径各生成一次同一 tool action。
+
+## 6.2 Begin frame
+
+1. `EditorDomainSession::BeginFrame()` 清本帧 action edge。
+2. `EditorSceneEditCoordinator::BeginFrame()`：
+   - 重置 owner heartbeat；
+   - snapshot document/selection generation；
+   - 应用上一事件阶段的 cancellation。
+3. `EditorViewportController::BeginViewportLayoutFrame()`。
+4. 计算本帧 active input contexts。
+5. 在绘制前处理 tool-switch edge：
+   - Cancel active；
+   - Activate tool；
+   - 之后构建 projection。
+
+## 6.3 Draw
+
+1. Draw Hierarchy / Inspector / Create deck，收集 typed intents。
+2. Draw Viewport pane。
+3. Viewport pane 内：
+   - image；
+   - overlay；
+   - Gizmo observation；
+   - pointer arbitration；
+   - create/pick intent。
+4. Dispatch 每个 typed request 到 coordinator。
+5. UI Surface 不直接写 Scene/Selection。
+
+## 6.4 End frame
+
+`EditorSceneEditCoordinator::EndFrame()`：
+
+- 活动 gesture 必须有本帧 heartbeat。
+- target/document/selection generation 必须匹配。
+- Inspector active 时 property owner 必须仍存在且 pointer/focus 合同有效。
+- Gizmo active 时 viewport/gizmo owner 必须仍存在。
+- 不满足则 Cancel。
+- 允许合法 pointer-owned drag跨成功帧继续。
+
+最后：
+
+- 断言不存在“session idle 但 command stack merge active”。
+- 断言不存在“session active 但 document 不可用”。
+- 清 frame-only facts。
+
+## 6.5 Abort frame
+
+`EditorWorkbench::EndEditorFrame()` / `AbortEditorFrame()`：
+
+1. 尽最大可能 `CancelActive` / `AbortFrame`。
+2. 清 action state 与 frame-only 指针（`dguiFrame`、snapshot、services）。
+3. 返回聚合错误。
+4. Domain `AbortFrame` 在已经 inactive 时幂等成功，以便 End 失败后的二次 Abort 仍能清 Workbench 指针。
+5. 不得在清 frame-only 状态之前 `DUCT_TRY` 并提前返回。
+
+`AbortFrame()` 不能再调用正常 `EndFrame()` 代替。
+
+---
+
+## 7. 实施批次
+
+每批一个独立 commit。下一批只能建立在上一批全部门禁通过后。禁止一次把所有功能混成一个大提交。
+
+## Batch SC-0 — 锁定最终合同与删除错误前提
+
+### 目标
+
+- 用最终行为测试取代旧计划假设。
+- 只写会在实现后变绿的测试，不写“当前 bug 复现必须一直存在”的测试。
+- 在现有活跃计划文件中替换旧内容。
+
+### 工作
+
+- 全仓确认失败实现未提交。
+- 删除/修改任何断言以下错误合同的测试：
+  - tool action 属于 Panel；
+  - Gizmo 在 pane 结束后 tick；
+  - Create 所有 type 可点击；
+  - Output Log 每帧 full snapshot。
+- 新增最终不变量测试 skeleton。在对应消费 batch 落地前，这些测试以 `GTEST_SKIP` 占位，**Skip 不是合同已证明**：
+  - skip 原因必须指向未实现批次（SC-3 输入仲裁、SC-7 可重复 Box、SC-9 Output Log）；
+  - 该批次把对应 Skip 改成真断言后必须变绿；
+  - 禁止把 Skip 当“可先红”的门禁通过信号。
+  - 本轮不把这些测试改成真失败，以免默认 ctest 在后续批次完成前长期全红。
+- 不添加 production compatibility hook 来让测试通过。
+
+### 门禁
+
+- 测试编译。
+- 未实现合同的 skeleton 必须 Skip 且 skip 原因指向批次；不得以 Skip 充当已证明。
+- 没有第二份平行 scene closure 计划。
+
+### Commit
+
+`test(editor): define scene editing closure contracts`
+
+---
+
+## Batch SC-1 — 建立唯一 Scene 编辑 owner
+
+### 新增
+
+- `editor_scene_edit_coordinator.{h,cpp}`
+- `editor_scene_interaction_session.{h,cpp}`
+- `editor_selection_controller.{h,cpp}`
+
+### 修改
+
+- `editor_domain_session.{h,cpp}`
+- Workbench frame lifecycle。
+- Hierarchy dispatcher。
+
+### 工作
+
+1. `EditorDomainSession` own coordinator。
+2. SelectionController 接管 Hierarchy selection。
+3. InteractionSession 只提供 Idle + 幂等 `Cancel`。Gizmo/Inspector 状态机放到第一个真实产品消费者批次（SC-5 / SC-6），SC-1 不预埋 `BeginGizmo` / `BeginInspector`。
+4. `AbortFrame()` 正式调用 coordinator Cancel；Workbench End/Abort 无条件结束 frame-only 状态并聚合错误。
+5. 所有 Undo/Redo、document switch、pending-close open 前加 cancellation barrier。
+6. 修复 `CancelMergeGesture()` cleanup guarantee，含 Revert 失败时的 dirty 合同。
+7. 文档替换提交点通过 coordinator 清 selection 并递增 generation。
+8. 添加 owner/generation/invariant 单测；Abort 门禁走产品路径上的 ToolManager transaction，不人工构造未接线的 session 状态。
+
+### 门禁
+
+- 全仓只有 SelectionController 写 `EditContext.selection`（含 Open Scene）。
+- `AbortFrame` 可关闭产品路径上的 ToolManager preview transaction。
+- cancel error 后 `IsMergeGestureActive()==false`，且 Revert 失败时 `IsDirty()==true`。
+- Workbench End/Abort 失败后下一帧仍可 Begin。
+- 无 UI 变化。
+
+### Commit
+
+`refactor(editor): centralize scene edit ownership`
+
+---
+
+## Batch SC-2 — 将 Gizmo 绘制放回 Viewport pane
+
+### 修改
+
+- DguiCanvas。
+- dgui_gizmo。
+- EditorGizmo。
+- Viewport pane surface。
+- Scene product composition。
+- Tool frame/manager。
+- Workbench 删除 post-pane tool tick。
+
+### 工作
+
+1. DguiCanvas 私有绑定 native draw target。
+2. Gizmo API 要求 `DguiCanvas&`。
+3. 添加 Viewport overlay interface。
+4. ToolManager 改为输出 `EditorGizmoObservation`，不 mutate Scene。
+5. Viewport pane image 后调用 overlay。
+6. clip 到 `imageRect`。
+7. 删除旧 `TickViewportTools()` 产品路径与测试。
+8. 增加 draw-target identity 测试与一项 GPU/manual visual gate。
+
+### 门禁
+
+- Gizmo 调用栈只从 Viewport pane overlay 到达。
+- app/product header 不出现 `ImDrawList`。
+- Viewport 移动/resize/DPI 下 Gizmo 仍与画面一致。
+- 没有 fallback post-pane draw。
+
+### Commit
+
+`refactor(editor): draw scene gizmos inside the viewport pane`
+
+---
+
+## Batch SC-3 — 输入所有权与 W/E/R/WASD 仲裁
+
+### 修改
+
+- editor input context/action registry。
+- viewport input router。
+- domain session context resolve。
+- tool activation path。
+
+### 工作
+
+1. 不得新增 `ViewportTool`；用现有 `EditorInputContext` 激活集完成仲裁。若现有值不够，先停并做独立 registry batch。
+2. Q/W/E/R 从 Panel 移到工具快捷键所用的现有 context。
+3. RMB capture 时 contexts 只含 Navigation 所用 context + Global。
+4. Viewport focus + no text + no modal 才激活工具快捷键 context。
+5. tool switch 先 Cancel active。
+6. 确保 key-down edge 只消费一次。
+7. 测试 Q 隐性冲突，不只测试 W/E。
+
+### 必测矩阵
+
+| 场景 | W | E | Q | R |
+|---|---|---|---|---|
+| Viewport focused | Move | Rotate | Select | Scale |
+| RMB held | Forward | Up | Down | 无工具切换 |
+| Inspector text active | 文本 | 文本 | 文本 | 文本 |
+| Hierarchy focused | 无工具切换 | 无 | 无 | 无 |
+| Modal open | 无 | 无 | 无 | 无 |
+
+### Commit
+
+`fix(editor): arbitrate viewport navigation and tool shortcuts`
+
+---
+
+## Batch SC-4 — Viewport picking 与统一 Selection
+
+### 新增
+
+- `editor_viewport_picker.{h,cpp}`
+
+### 修改
+
+- Viewport overlay controller。
+- Selection controller integration。
+- 相关 CMake/test bundles。
+
+### 工作
+
+1. click-edge CPU ray。
+2. broad-phase bounds。
+3. triangle narrow phase。
+4. nearest world hit。
+5. blank clear。
+6. hidden/null/unresolved mesh 排除。
+7. Gizmo/Create pointer precedence。
+8. Hierarchy/Viewport/Inspector projection都从同一 Selection 读。
+
+### 测试
+
+- 单 Box 命中。
+- 空白清空。
+- 前后两个 Box 选前者。
+- 旋转/non-uniform scale。
+- invisible mesh 不命中。
+- unresolved mesh 不命中且单次结构化错误。
+- Gizmo hovered 时不触发 picking。
+- DPI/viewport rect offset 正确。
+- tie-break deterministic。
+
+### Commit
+
+`feat(editor): select scene meshes from the viewport`
+
+---
+
+## Batch SC-5 — Gizmo transaction 闭合
+
+### 修改
+
+- Gizmo observation dispatch。
+- InteractionSession Gizmo state。
+- SetTransform command integration。
+- frame/focus/capture lifecycle。
+
+### 工作
+
+1. Begin 固定 SceneEntityId/before/generations。
+2. Update 使用 `EditorTransaction::Preview`。
+3. Commit 一个 SetTransformCommand。
+4. no-op 不入 history。
+5. 所有 cancel source 接入。
+6. target 失效和 matrix decomposition fail 进入 cancel。
+7. Undo/Redo 前 cancellation barrier。
+
+### 测试
+
+- 每帧 preview 可见。
+- 20 次 Update 最终只有 1 个 Undo。
+- Undo 回 before，Redo 回 after。
+- Escape、Alt-Tab、pointer capture loss、frame abort、selection change、tool change全部恢复 before。
+- 正在拖 A 时选择 B，不得写 B。
+- Commit Apply 失败后 transaction idle。
+- Cancel Revert 失败后 session idle并返回错误。
+
+### Commit
+
+`feat(editor): close gizmo preview and undo transactions`
+
+---
+
+## Batch SC-6 — Inspector gesture 闭合
+
+### 修改
+
+- Inspector surface interaction facts。
+- Inspector intent dispatcher。
+- InteractionSession Inspector state。
+- Command stack cancel cleanup。
+- Inspector integration tests。
+
+### 工作
+
+1. 移除 dispatcher 独立生命周期 owner。
+2. Begin/Update/Commit/Cancel 全部通过 session。
+3. pointer leave control = Cancel。
+4. property owner 本帧消失 = Cancel。
+5. selection/document/tool/modal/frame中断 = Cancel。
+6. 离散编辑一条命令。
+7. 连续编辑同 merge key。
+8. Error scope guard 保证 merge 释放。
+
+### 测试
+
+- bool/enum 离散 edit。
+- float/float3 连续 edit。
+- drag out。
+- release out。
+- focus loss。
+- filter/selection 使 control 消失。
+- frame abort。
+- update command error。
+- redo branch在成功 Cancel 后恢复。
+- save point在成功 Cancel 后恢复。
+- Revert 失败时 merge 释放且 `IsDirty()==true`。
+- 每条路径结束 `IsMergeGestureActive()==false`。
+
+### Commit
+
+`fix(editor): make inspector edit gestures cancellation-safe`
+
+---
+
+## Batch SC-7 — 正式 Box 与重复 Create
+
+### 新增
+
+- Box source/cooked mesh/material。
+- built-in editor asset constants。
+- `CreateMeshEntityCommand`。
+- create placement request/dispatcher。
+
+### 修改
+
+- Create deck capabilities。
+- Scene controls projector/dispatcher。
+- Viewport pointer arbiter。
+- resource registration/bootstrap。
+- tests/CMake。
+
+### 工作
+
+1. 通过正式 cook pipeline 生成 Box。
+2. 稳定 AssetId。
+3. Create tool slot启用。
+4. Box enabled；其余 type disabled。
+5. Create deck选择 Box。
+6. Viewport click计算 construction plane。
+7. 每 click fresh ID + fresh command。
+8. Execute 成功后 auto-select。
+9. Create 保持 active。
+10. Undo reconcile selection；Redo 不抢选择。
+
+### 测试
+
+- 连续创建 1、2、10、100 个 Box。
+- 每个 SceneEntityId 唯一。
+- 每个 MeshRenderer 指向正式 Box AssetId。
+- 第二次创建不报 AlreadyExists。
+- 100 次 Undo/Redo完整。
+- Undo 后创建新 Box正确截断 redo branch。
+- Apply 中间失败无半实体。
+- disabled type无 intent、无日志。
+- preview mesh AssetId从未出现在 Create Box command。
+- Save/Load 后 Box 仍可解析与渲染。
+
+### Commit
+
+`feat(editor): create repeatable box entities through scene history`
+
+---
+
+## Batch SC-8 — Duct Unsaved Changes 对话框
+
+### 新增
+
+- `editor_dirty_document_dialog.{h,cpp}`
+
+### 修改
+
+- pending close surface。
+- modal semantic tests/visual fixture。
+
+### 工作
+
+1. 保留原 pending-close state machine。
+2. body 改用 `DuctStructuredModal`。
+3. Duct warning icon、文档名、错误区、footer actions。
+4. Save/Discard/Cancel typed result。
+5. Enter/Escape/default focus。
+6. 打开前 Cancel active gesture。
+7. 删除 `DuctModalSurface` 调用和对应测试 residue。
+
+### 门禁
+
+- 视觉与现有 Duct token一致。
+- Discard不可被 Enter 触发。
+- Save error留在 modal并展示。
+- Modal close不绕过 pending-close transaction。
+
+### Commit
+
+`refactor(editor): use a structured dirty-document dialog`
+
+---
+
+## Batch SC-9 — 增量 Output Log 与状态诊断
+
+### 新增
+
+- recent log revision/delta API。
+- `EditorOutputLogStore`。
+- `EditorDiagnosticLatch`。
+
+### 修改
+
+- product surface。
+- output log projector/surface。
+- log tests/benchmarks。
+
+### 工作
+
+1. Product frame path移除 full snapshot。
+2. source revision unchanged直接复用 store/projection。
+3. delta append/eviction reset。
+4. channel intern/count增量维护。
+5. filter key cache。
+6. visible row window。
+7. 稳定诊断 transition latch。
+8. 不同 root errors保持独立。
+9. 添加 profile counters/benchmarks。
+
+### 性能门禁
+
+Idle、无新日志、UI 不变时：
+
+- 0 recent-entry copy。
+- 0 timestamp format。
+- 0 channel sort。
+- 0 filtered-index rebuild。
+- 0 OutputLog-owned heap allocation。
+- 只有可见行进入 row draw。
+
+稳定故障连续 600 帧：
+
+- 第 1 帧新增 1 条。
+- 后 599 帧新增 0 条。
+- 恢复最多新增 1 条 recovery。
+
+### Commit
+
+`perf(editor): make output log updates incremental`
+
+---
+
+## Batch SC-10 — 全链集成、清理与文档
+
+### 工作
+
+1. 跑全量单元测试、Windows editor build、GPU manual gate。
+2. 全仓搜索并删除：
+   - post-pane Gizmo tick；
+   - direct selection writes；
+   - Panel Q/W/E/R bindings；
+   - Create command cache/reuse；
+   - `DuctModalSurface` pending-close usage；
+   - product full recent snapshot；
+   -旧失败计划术语和测试。
+3. 更新 architecture 文档中的 owner、入口与生命周期。
+4. 若 architecture front-matter 受影响，跑 archmap gate。
+5. 将本计划完成后移入 archive，不能继续留在 active plans。
+6. 记录真实性能 before/after，不写没有测量的 FPS 宣称。
+
+### Commit
+
+`docs(editor): record the closed scene editing path`
+
+---
+
+## 8. 目标文件清单
+
+### 新增
+
+```text
+editor-app/app/product/interaction/editor_scene_edit_coordinator.h
+editor-app/app/product/interaction/editor_scene_edit_coordinator.cpp
+editor-app/app/product/interaction/editor_scene_interaction_session.h
+editor-app/app/product/interaction/editor_scene_interaction_session.cpp
+editor-app/app/product/interaction/editor_selection_controller.h
+editor-app/app/product/interaction/editor_selection_controller.cpp
+editor-app/app/product/diagnostics/editor_output_log_store.h
+editor-app/app/product/diagnostics/editor_output_log_store.cpp
+editor-app/app/product/diagnostics/editor_diagnostic_latch.h
+editor-app/app/product/diagnostics/editor_diagnostic_latch.cpp
+editor-app/app/workbench/viewport/editor_viewport_picker.h
+editor-app/app/workbench/viewport/editor_viewport_picker.cpp
+editor-app/app/workbench/document/editor_dirty_document_dialog.h
+editor-app/app/workbench/document/editor_dirty_document_dialog.cpp
+engine/rendering/scene_renderer/builtin_assets.h
+engine/application/application.cpp
 engine/ui/editor_documents/create_mesh_entity_command.h
 engine/ui/editor_documents/create_mesh_entity_command.cpp
-tests/unit/editor_documents/test_create_mesh_entity_command.cpp
+resources/engine/editor_box.ductmesh
+resources/engine/editor_box.ductmat
 ```
 
-修改：
-
-```text
-engine/ui/editor_documents/editor_documents.h
-engine/ui/editor_documents/CMakeLists.txt
-tests/unit/editor_documents/CMakeLists.txt
-```
-
----
-
-## 6.9 禁止
-
-- 不扩 `CreateEntityCommand` 成复杂万能 command；
-- 不依赖 `editor-app`；
-- 不依赖 rendering；
-- 不依赖 AssetDatabase；
-- 不加载资源；
-- 不操作 Selection；
-- 不做 initial transform placement；
-- 不做 primitive enum。
-
-Primitive → AssetId 映射属于产品层，不属于 command。
-
----
-
-## 6.10 自动测试
-
-至少：
-
-### A. Apply
-
-验证：
+### 重点修改
 
 ```text
-SceneEntityId valid
-Transform exists
-LocalToWorld exists
-MeshRenderer exists
-mesh AssetId correct
-material AssetId correct
-name correct
-```
-
-### B. Undo / Redo Identity
-
-```text
-Apply
-→ capture SceneEntityId
-→ Revert
-→ entity missing
-→ Apply again
-→ same SceneEntityId
-```
-
-### C. Invalid Parent Rollback
-
-```text
-invalid parent
-→ Apply Err
-→ entity count unchanged
-```
-
-### D. Children Guard
-
-创建后给它 child：
-
-```text
-Revert
-→ Err
-→ parent/child 不被破坏
-```
-
-### E. Diagnostic assertions
-
-遵守 OVR-006：
-
-- 精确值用 `EXPECT_EQ`；
-- float 用 `EXPECT_NEAR`；
-- 不写 `EXPECT_TRUE(a == b)`；
-- 不写新的 private AlmostEqual helper。
-
----
-
-## 6.11 Gate
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest `
-  --preset debug-msvc-ninja-no-benchmark `
-  --output-on-failure `
-  --no-tests=error `
-  -R "duct_test_create_entity_command|duct_test_create_mesh_entity_command|duct_test_scene_world"
-```
-
-绿后进入 SC-2。
-
----
-
-# 7. SC-2 — Built-in Cube + Default Material
-
-## 7.1 目的
-
-给 Scene authoring 提供一个正式、稳定、可保存、可重载的内置 primitive。
-
-第一阶段只需要：
-
-```text
-Cube
-```
-
-Plane / Sphere / Cylinder 暂时保持 UI disabled。
-
----
-
-## 7.2 关键裁决
-
-Cube 不能是：
-
-```text
-runtime 临时 MeshResource
-editor private mesh cache
-GPU-only mesh
-scene_preview.ductmesh 的别名
-path hash identity
-```
-
-必须是正式 engine resource：
-
-```text
-stable AssetId
-    ↓
-/engine/primitives/cube.ductmesh
-
-stable AssetId
-    ↓
-/engine/primitives/default.ductmat
-```
-
-Application 启动时与其他 `/engine` built-ins 一样注册。
-
----
-
-## 7.3 新建 built-in identity header
-
-建议：
-
-```text
-engine/resource/builtin_scene_assets.h
-```
-
-namespace：
-
-```cpp
-namespace duct::resource::builtin_scene
-```
-
-包含：
-
-```cpp
-kCubePrimitiveMeshAssetId
-kCubePrimitiveMeshVfsPath
-
-kDefaultSurfaceMaterialAssetId
-kDefaultSurfaceMaterialVfsPath
-```
-
-要求：
-
-- 两个 AssetId 固定；
-- 不从路径 hash 派生；
-- 不使用 ArtifactId；
-- 不复用 Preview AssetId。
-
----
-
-## 7.4 文件路径
-
-```text
-resources/engine/primitives/cube.ductmesh
-resources/engine/primitives/default.ductmat
-```
-
-更新：
-
-```text
-resources/engine/README.md
-```
-
-明确它们是 Scene authoring/runtime 可消费的 engine built-in assets，而不是 preview fixture。
-
----
-
-## 7.5 资产生成方式
-
-禁止手写二进制格式。
-
-新增可重复生成工具：
-
-```text
-tools/builtin_assets/
-    CMakeLists.txt
-    main.cpp
-```
-
-target：
-
-```text
-duct_builtin_asset_generator
-```
-
-只依赖：
-
-```text
-duct_core
-duct_resource
-```
-
-禁止依赖：
-
-```text
-editor-app
-renderer backend
-Assimp
-AssetDatabase
-imgui
-```
-
----
-
-## 7.6 Generator 行为
-
-至少支持：
-
-```text
-duct_builtin_asset_generator --output-root <resources/engine>
-duct_builtin_asset_generator --verify --output-root <resources/engine>
-```
-
-### generate
-
-使用当前 public resource writer：
-
-```text
-WriteMeshToBytes()
-WriteMaterialToBytes()
-```
-
-写：
-
-```text
-primitives/cube.ductmesh
-primitives/default.ductmat
-```
-
-不要 hardcode `.ductmesh` 二进制 header。
-
-### verify
-
-在内存重新生成期望 bytes，与 checked-in 文件逐 byte 比较。
-
-不同：
-
-```text
-return non-zero
-打印具体哪个 builtin stale
-```
-
-相同：
-
-```text
-return 0
-```
-
----
-
-## 7.7 Cube 几何合同
-
-第一版 Cube：
-
-```text
-center = (0, 0, 0)
-size = 1
-AABB = [-0.5, -0.5, -0.5] → [0.5, 0.5, 0.5]
-```
-
-建议：
-
-```text
-24 vertices
-36 indices
-```
-
-按当前 `MeshResource` 最新 vertex schema 生成：
-
-- positions；
-- normals；
-- UV；
-- tangent/其他当前 schema 要求字段。
-
-**执行时必须先读当前 `mesh_resource.h`，不能按记忆猜 vertex layout。**
-
----
-
-## 7.8 Default Material
-
-必须是合法 current StandardPBR material。
-
-建议视觉参数：
-
-```text
-baseColor ≈ neutral gray
-metallic = 0
-roughness ≈ 0.7
-```
-
-Texture refs 可以为空，但 Material asset 本身不能为空。
-
-原因：
-
-```text
-Renderer 对 optional texture 有正式 fallback；
-Renderer 对 missing/null material 本身视为 hard resource error。
-```
-
-因此：
-
-**禁止为了 Cube 显示而给 SceneRenderer 加 null-material fallback。**
-
----
-
-## 7.9 Application 注册
-
-修改：
-
-```text
-engine/application/application.cpp
-```
-
-在现有：
-
-```text
-MountEngineResourcesAndRegisterBuiltinAssets()
-```
-
-里正式：
-
-```text
-RegisterAsset(cube AssetId, cube VFS path, MeshResource type hash)
-RegisterAsset(default material AssetId, path, MaterialResource type hash)
-```
-
-不建第二个 builtin registry。
-
----
-
-## 7.10 允许修改文件
-
-```text
-CMakeLists.txt
-
-engine/resource/builtin_scene_assets.h
-
-engine/application/application.cpp
-
-tools/builtin_assets/CMakeLists.txt
-tools/builtin_assets/main.cpp
-
-resources/engine/primitives/cube.ductmesh
-resources/engine/primitives/default.ductmat
-resources/engine/README.md
-
-tests/unit/application/test_engine_builtin_resources.cpp
-```
-
-如 tests/CMake 需要注册 generator verify，可修改对应 CMake。
-
----
-
-## 7.11 自动测试
-
-### A. Generator Verify
-
-```text
-checked-in cube == freshly generated cube
-checked-in material == freshly generated material
-```
-
-### B. Builtin registration
-
-现有 `test_engine_builtin_resources` 增加：
-
-```text
-cube AssetId registered
-cube type == MeshResource
-material AssetId registered
-material type == MaterialResource
-```
-
-### C. Resource Load
-
-通过真实 `/engine` mount：
-
-```text
-Load Cube
-→ valid
-→ AABB exactly expected
-
-Load Default Material
-→ valid StandardPBR
-```
-
-### D. Identity
-
-验证：
-
-```text
-Cube AssetId != Preview Mesh AssetId
-Default Material AssetId != Preview Material AssetId
-```
-
----
-
-## 7.12 Gate
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
-
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-
-.\build\...\duct_builtin_asset_generator.exe --verify --output-root resources\engine
-```
-
-实际 exe 路径按当前 preset 输出位置解析，不猜路径。
-
-然后：
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest `
-  --preset debug-msvc-ninja-no-benchmark `
-  --output-on-failure `
-  --no-tests=error `
-  -R "duct_test_engine_builtin_resources|duct_test_mesh_resource|duct_test_material_resource"
-```
-
-绿后进入 SC-3。
-
----
-
-# 8. SC-3 — Activate Create Cube Product Path
-
-## 8.1 目的
-
-接活仓库已有：
-
-```text
-EditorSceneTool::Create
-Create Context Deck
-Box icon
-```
-
-形成：
-
-```text
-Click Create Tool
-    ↓
-Create Deck
-    ↓
-Cube
-    ↓
-Create
-    ↓
-CreateMeshEntityCommand
-    ↓
-SceneWorld
-    ↓
-auto select
-```
-
----
-
-# 8.2 CreateTool
-
-新增：
-
-```text
-engine/ui/editor_tools/create_tool.h
-```
-
-v1 与 `SelectTool` 类似：
-
-```text
-activation state only
-Tick() = Ok
-Name() = "create"
-```
-
-明确注释：
-
-```text
-CreateTool v1 owns product activation only.
-Actual create execution is explicit deck intent → product command.
-Viewport placement is future work.
-```
-
-不要在 Tick 里创建东西。
-
----
-
-## 8.3 Tool 注册
-
-在：
-
-```text
-EditorDomainSession::RegisterDefaultTools()
-```
-
-注册：
-
-```text
-CreateTool
-```
-
-不新增快捷键。
-
-不改：
-
-```text
-ResolveToolActionIds
-```
-
-因为当前 builtin action ids 只对应：
-
-```text
-select
-translate
-rotate
-scale
-```
-
-Create 由 Tool Rail 点击进入即可。
-
----
-
-## 8.4 Product mapping
-
-修改：
-
-```text
-EditorSceneToolFromProductName("create") → Create
-EditorProductToolName(Create) → "create"
-```
-
-仍保持：
-
-```text
-Transform = disabled
-Pivot = disabled
-```
-
-tool enabled：
-
-```text
-Select     true
-Move       true
-Rotate     true
-Scale      true
-Transform  false
-Pivot      false
-Create     true
-```
-
----
-
-## 8.5 Create UI capability
-
-不要让未实现的按钮看起来可用。
-
-扩 `EditorSceneCreateDeckModel` 为明确 capability：
-
-建议：
-
-```cpp
-std::array<bool, 5> categoryEnabled{
-    true, false, false, false, false
-};
-
-std::array<bool, 4> typeEnabled{
-    true, false, false, false
-};
-
-bool executeEnabled = true;
-```
-
-对应：
-
-```text
-Primitive    enabled
-
-Scene        disabled
-Light        disabled
-Utility      disabled
-Asset        disabled
-
-Box          enabled
-Plane        disabled
-Sphere       disabled
-Cylinder     disabled
-```
-
-这不是未来功能实现，只是产品能力诚实表达。
-
----
-
-## 8.6 Create state
-
-扩：
-
-```cpp
-EditorSceneControlsUiState
-```
-
-至少保存：
-
-```text
-createCategory
-createType
-```
-
-Projection 不再每帧把用户选择强行重置为硬编码默认。
-
-但 SC-3 实际有效值只允许：
-
-```text
-Primitive
-Box
-```
-
----
-
-## 8.7 Execute intent
-
-新增：
-
-```cpp
-struct EditorExecuteSceneCreateIntent {};
-```
-
-加入：
-
-```text
-EditorSceneContextDeckIntent
-```
-
-在 Create Deck 中使用已有 `editor_widgets::DuctButton` 或现有合法 recipe 绘制：
-
-```text
-Create
-```
-
-按钮。
-
-语义必须分离：
-
-```text
-点击 Box = 选择类型
-点击 Create = 真正创建
-```
-
-**禁止点击 Box 图标立即创建。**
-
----
-
-## 8.8 Product command
-
-在 `EditorCommandRouter` 注册：
-
-```text
-duct.command.scene.create_cube
-```
-
-无默认快捷键。
-
-handler：
-
-```text
-1. require active SceneWorld
-2. CreateMeshEntityCommand::Create(...)
-3. 在 Execute 前读取 command.EntityId()
-4. commandStack.Execute(...)
-5. 成功后 FindBySceneId(EntityId)
-6. editContext.selection.SelectSingle(entity)
-7. return Ok
-```
-
-参数：
-
-```text
-name = "Cube"
-mesh = kCubePrimitiveMeshAssetId
-material = kDefaultSurfaceMaterialAssetId
-parent = none
-```
-
-Selection 必须只在 Execute 成功以后改变。
-
----
-
-## 8.9 UI → Command routing
-
-建议新增 app-private dispatcher：
-
-```text
-editor-app/app/product/dispatch/editor_scene_create_intent_dispatcher.h
-editor-app/app/product/dispatch/editor_scene_create_intent_dispatcher.cpp
-```
-
-职责：
-
-```text
-select category → update UI state
-select type → update UI state
-execute → validate current create state
-        → call EditorCommandRouter::ExecuteByName("duct.command.scene.create_cube")
-```
-
-它不直接改 SceneWorld。
-
-这样 UI intent 与 model command 分层清楚。
-
----
-
-## 8.10 允许修改文件
-
-新增：
-
-```text
-engine/ui/editor_tools/create_tool.h
-
-editor-app/app/product/dispatch/editor_scene_create_intent_dispatcher.h
-editor-app/app/product/dispatch/editor_scene_create_intent_dispatcher.cpp
-```
-
-修改：
-
-```text
-engine/ui/editor_tools/editor_tools.h
-engine/ui/editor_tools/CMakeLists.txt
-
-editor-app/app/product/editor_domain_session.cpp
-
-editor-app/app/product/projection/editor_scene_controls_projector.h
-editor-app/app/product/projection/editor_scene_controls_projector.cpp
-
+engine/ui/dgui/dgui_canvas.h
+engine/ui/dgui/dgui_canvas.cpp
+engine/ui/dgui/dgui_gizmo.h
+engine/ui/dgui/dgui_gizmo.cpp
+engine/ui/editor_widgets/editor_gizmo.h
+engine/ui/editor_widgets/editor_gizmo.cpp
+engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h
+engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.cpp
+engine/ui/editor_surfaces/editor_inspector_surface.h
+engine/ui/editor_surfaces/editor_inspector_surface.cpp
 engine/ui/editor_surfaces/editor_scene_context_deck_surface.h
 engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp
-
-editor-app/app/workbench/command/editor_command_router.h
-editor-app/app/workbench/command/editor_command_router.cpp
-
-editor-app/app/product/editor_product_surface.cpp
-
-对应 tests / CMake
+engine/ui/editor_framework/editor_builtin_actions.cpp
+engine/ui/editor_framework/editor_input_system.*
+engine/ui/editor_framework/editor_command_stack.*
+engine/ui/editor_tools/editor_tool.*
+engine/ui/editor_tools/editor_tool_manager.*
+engine/ui/editor_tools/gizmo_tool_base.*
+editor-app/app/product/editor_domain_session.*
+editor-app/app/product/composition/editor_scene_product_units.*
+editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.*
+editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.*
+editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.*
+editor-app/app/product/projection/editor_scene_controls_projector.*
+editor-app/app/product/projection/editor_output_log_projector.*
+editor-app/app/product/editor_product_surface.*
+editor-app/app/workbench/editor_workbench.*
+editor-app/app/workbench/document/editor_pending_close_surface.*
+engine/core/log/recent_log.h
+engine/core/log/log.cpp
+engine/ui/editor_surfaces/editor_output_log_surface.*
 ```
 
-如果真正接线证明不需要其中某文件，不要为了照清单而修改。
+最终以 `rg` 和 include graph核实真实消费者；禁止为了匹配本清单而创建没有 product consumer 的空文件。
 
 ---
 
-## 8.11 自动测试
+## 9. 测试矩阵
 
-### A. CreateTool registry
+## 9.1 Input
 
-```text
-register
-activate "create"
-active == create
-```
+- Viewport focus + W：Move，一次。
+- RMB+W：Forward，无 Move。
+- RMB+E：Up，无 Rotate。
+- RMB+Q：Down，无 Select。
+- TextInput active + W/E/R/Q：无工具切换。
+- 其他 pane focused：无工具切换。
+- modal open：无工具切换。
+- key repeat：不重复重新激活同一工具。
+- tool change active gesture：先 Cancel 后切换。
 
-### B. projection capability
+## 9.2 Selection/Picking
 
-```text
-Create enabled
-Transform/Pivot remain disabled
+- 命中前方 mesh。
+- 空白 Clear。
+- Hierarchy 后 Inspector/Gizmo同帧读取一致。
+- Viewport 后 Hierarchy selection样式一致。
+- invisible、unresolved、behind-camera不选。
+- 重叠 mesh选择最近 triangle hit。
+- Viewport offset/DPI/resize。
+- Gizmo hovered/active不 pick。
+- Create active不 pick。
 
-Primitive enabled
-Box enabled
-others disabled
-```
+## 9.3 Gizmo
 
-### C. intent separation
+- Move/Rotate/Scale 可见且位于 Viewport。
+- 每帧 preview。
+- 1 drag = 1 Undo。
+- no-op = 0 Undo。
+- Undo/Redo。
+- Escape。
+- pointer capture loss。
+- Window focus loss。
+- viewport focus loss。
+- selection/tool/document变化。
+- modal open。
+- frame abort。
+- target deleted。
+- invalid matrix。
+- device-lost导致 frame abort。
 
-```text
-Select Box
-→ no entity created
+## 9.4 Inspector
 
-Execute Create
-→ exactly one entity created
-```
+- 离散 bool/enum。
+- 连续 float/float3。
+- drag out cancel。
+- release out cancel。
+- focus loss cancel。
+- selection change cancel。
+- control disappears cancel。
+- frame abort cancel。
+- active command error cleanup。
+- redo branch/save point 在成功 Cancel 后恢复。
+- Revert 失败时 merge 释放且文档保持 dirty。
+- 任意结束路径 merge idle。
 
-### D. create product integration
+## 9.5 Create
 
-```text
-Execute command
-→ entity exists
-→ name Cube
-→ MeshRenderer refs correct
-→ selection primary == Cube
-→ hierarchy projector contains Cube
-```
+- Box enabled，其余显示 disabled。
+- disabled type 0 intent。
+- Create 100 次 ID unique。
+- create auto-select。
+- Create 保持激活。
+- Undo/Redo 100 次。
+- undo-then-new-create截断 redo。
+- resource refs持久。
+- Save/Load。
+- failure rollback。
+- 不引用 preview asset。
 
-### E. Undo
+## 9.6 Modal
 
-```text
-Create
-→ selected
-→ Undo
-→ Cube destroyed
-→ selection empty
-```
+- Duct structured shell。
+- Save default。
+- Enter Save。
+- Escape Cancel。
+- Discard destructive且非默认。
+- Save fail显示错误并保持 modal。
+- 打开 modal取消活动 gesture。
+- pending-close state machine不变。
 
-### F. Redo
+## 9.7 Log/Performance
 
-```text
-Redo
-→ same SceneEntityId restored
-→ valid MeshRenderer
-→ no stale selection
-```
-
----
-
-## 8.12 人工 Gate
-
-启动正式 Editor，不是 visual review fixture。
-
-必须人工确认：
-
-```text
-1. Create Tool 可点击
-2. Create Deck 可见
-3. Box 可用
-4. Plane/Sphere/Cylinder 明确 disabled
-5. 点击 Create
-6. Hierarchy 出现 Cube
-7. Cube 自动 selected
-8. Inspector 显示 Cube Transform / MeshRenderer
-9. Viewport 看见真实 Cube
-10. 没有 console hard resource error
-```
-
-如果第 9 步失败：
-
-**不要改 renderer fallback。**
-
-先查：
-
-```text
-AssetRegistry
-ResourceRegistry
-Cube mesh
-Default material
-MeshRenderer refs
-```
-
----
-
-# 9. SC-4 — Viewport CPU Picking
-
-## 9.1 目的
-
-完成：
-
-```text
-Viewport 左键点击 Cube
-    ↓
-EditorSelection
-    ↓
-Hierarchy / Inspector 同步
-```
-
-v1 只做：
-
-```text
-single-select
-MeshRenderer entities
-world-space AABB
-nearest hit
-```
+- revision unchanged fast path。
+- delta append。
+- ring eviction reset。
+- pause/clear/search/channel/severity行为。
+- 4096 entries只 draw visible rows。
+- stable diagnostic 600 frames only once。
+- different errors不被错误合并。
+- Fatal不经过 latch。
+- benchmark记录 idle refresh与 changed refresh。
 
 ---
 
-## 9.2 Architecture decision
+## 10. 对抗性审计
 
-新增 app-private：
-
-```text
-editor-app/app/workbench/viewport/editor_viewport_picker.h
-editor-app/app/workbench/viewport/editor_viewport_picker.cpp
-```
-
-不要放：
-
-```text
-engine/ui/editor_tools/
-```
-
-原因：
-
-Picker 需要：
-
-```text
-SceneWorld
-AssetRegistry
-ResourceRegistry
-MeshResource
-LocalToWorld
-```
-
-`editor_tools` 当前没有 resource dependency，也不应该为了 picking 把依赖泥球扩进去。
+| 攻击场景 | 旧模型风险 | 新模型必须表现 |
+|---|---|---|
+| RMB 按住 W，鼠标恰好在 Viewport | 同时 Move + Forward | 只有 Forward |
+| RMB 按住 E | Rotate + Up | 只有 Up |
+| RMB 按住 Q | Select + Down，容易遗漏 | 只有 Down |
+| Inspector 正拖动，点击 Hierarchy | merge target漂移/悬空 | 先恢复 Inspector before，再切 Selection |
+| Gizmo 拖 A 时脚本/Undo 删除 A | runtime handle失效 | 用 SceneEntityId校验，Cancel并释放 transaction |
+| Gizmo 正拖动时 Alt-Tab | release丢失，preview永久留下 | WindowFocusLost Cancel |
+| Inspector 控件因 selection/filter消失 | Surface不再发 Commit/Cancel | owner heartbeat缺失，EndFrame Cancel |
+| Frame 在 preview 后抛错 | Abort当End，preview残留 | Abort统一 Cancel |
+| Cancel merge时 Revert失败 | merge一直 active，Undo/Redo永久被堵 | cleanup-guaranteed reset + structured error |
+| Create 第二次点击 | 复用 ID/command，AlreadyExists | fresh ID + fresh command |
+| Undo Create 后 Redo | 重分配 ID、引用失效 | 同一 ID/AssetId重建 |
+| Undo 后新建 | 旧 redo branch残留 | command stack正式截断 |
+| Create Box 资源未加载 | 半实体或 preview mesh fallback | 命令前 validation；失败无 mutation |
+| Gizmo overlay不在正确 pane | 画到别的 window或不可见 | canvas绑定 draw target，scope mismatch hard error |
+| Output Log 无新数据 | 每帧 copy/format/filter | revision fast path零重建 |
+| 同一 preview error持续 | 每帧新增 warn | transition latch只记录一次 |
+| 不同资产同时报错 | 全局 throttle吞信息 | key包含 context，分别记录 |
+| Modal 打开时拖动仍在进行 | 背景 Scene继续 mutate | ModalOpening cancellation barrier |
 
 ---
 
-## 9.3 API 建议
+## 11. 性能验证
 
-```cpp
-struct EditorViewportPickRequest {
-    dgui::DguiVec2 pointerInImage{};
-    float viewportWidth = 0.0F;
-    float viewportHeight = 0.0F;
-    scene::SceneCameraView camera{};
-};
+不能只看最终 FPS。必须拆成可归因指标。
 
-struct EditorViewportPickHit {
-    core::SceneEntityId entityId{};
-    float distance = 0.0F;
-};
+### 11.1 Instrumentation
 
-class EditorViewportPicker {
-public:
-    [[nodiscard]] auto Pick(const EditorViewportPickRequest& request)
-        -> Result<std::optional<EditorViewportPickHit>>;
-};
-```
-
-构造时借用：
+使用长期有意义的 profiler counters，不加临时布尔：
 
 ```text
-SceneWorld
-AssetRegistry
-ResourceRegistry
+editor.output_log.revision_checks
+editor.output_log.delta_reads
+editor.output_log.entries_copied
+editor.output_log.entries_formatted
+editor.output_log.filter_rebuilds
+editor.output_log.rows_drawn
+editor.diagnostics.transitions_emitted
+editor.viewport.pick_requests
+editor.viewport.pick_candidates
+editor.viewport.pick_triangles_tested
+editor.scene.active_interaction
 ```
 
-不拥有这些服务。
+### 11.2 场景
+
+1. Empty Scene，Output Log 关闭，600 idle frames。
+2. Empty Scene，Output Log 打开，4096 existing entries，600 idle frames。
+3. 每 60 帧新增 1 条日志。
+4. 稳定 warning 条件持续 600 帧。
+5. 100 Box scene，正常导航。
+6. 100 Box scene，连续 picking。
+7. Gizmo 5 秒拖动。
+8. Inspector float3 5 秒拖动。
+
+### 11.3 门槛
+
+- Idle log counters满足本计划零重建要求。
+- Picking只在 click增长。
+- Gizmo/Inspector每帧 preview不增长 Undo history。
+- 稳定 warning不增长 recent ring。
+- 记录 before/after CPU frame p50/p95、allocation和lock counters；不得用肉眼“感觉更快”代替。
 
 ---
 
-## 9.4 Picking math
+## 12. 构建与门禁命令
 
-禁止重写数学。
-
-必须复用：
-
-```text
-math::TryBuildPickingRay
-float4x4::Inverse
-math::TransformAABB
-math::IntersectRayAABB
-```
-
-view-projection 顺序与当前 math tests 一致：
-
-```cpp
-viewProjection = projection * view;
-inverseViewProjection = viewProjection.Inverse();
-```
-
----
-
-## 9.5 坐标
-
-事件使用 viewport image 对应的 logical coordinate。
-
-转换：
-
-```text
-localX = pointerX - imageRect.min.x
-localY = pointerY - imageRect.min.y
-```
-
-然后：
-
-```text
-TryBuildPickingRay(
-    localX,
-    localY,
-    invViewProj,
-    imageRect.Width(),
-    imageRect.Height()
-)
-```
-
-**不要只给 width/height 乘 DPI 而不同比例处理 pointer。**
-
-第一版最安全：
-
-```text
-pointer 与 viewport size 都保持 logical space
-```
-
-NDC 比例一致。
-
-Renderer physical render extent 与 Picking ray 不要求使用同一 pixel count，只要求 normalized position 一致。
-
----
-
-## 9.6 Candidate gather
-
-只遍历：
-
-```text
-MeshRenderer + LocalToWorld
-```
-
-过滤：
-
-```text
-MeshRenderer.visible == false → skip
-meshRef null → skip
-```
-
-资源解析规则必须与 scene renderer 的 loaded-resource 语义一致。
-
-第一版：
-
-```text
-只 pick 已经 loaded 的 mesh
-```
-
-原因：
-
-```text
-一个正在 Viewport 可见的 mesh 理论上已经 loaded；
-点击操作不应该触发同步磁盘加载。
-```
-
-**硬性实现要求：Picker 禁止调用 `resource::ResolveRef()`。**
-当前 `ResolveRef()` 在 `FindLoaded()` miss 后会继续执行同步 `ResourceRegistry::Load()`；
-这会让一次鼠标点击变成磁盘 / VFS 资源加载入口，不符合 viewport picking 的职责。
-
-Picker 必须按以下顺序只读查询：
-
-```text
-meshRef null
-    → skip
-
-AssetRegistry::GetRegisteredTypeHash(mesh AssetId)
-    → missing asset: skip
-    → wrong type: Err
-
-AssetRegistry::GetPath(mesh AssetId)
-    → real error: Err
-
-ResourceRegistry::FindLoaded<MeshResource>(path)
-    → ResourceNotFound: skip
-    → other error: Err
-
-ResourceRegistry::Get<MeshResource>(handle)
-    → error: Err
-
-mesh.GetBoundingBox()
-```
-
-不要直接依赖 rendering-private `scene_renderer::FindLoadedMeshResource()` 来省几行代码；
-Picker 是 editor-app owner，应使用 public `AssetRegistry` / `ResourceRegistry` contract，
-避免 editor-app 对 scene-renderer 私有 helper 形成反向耦合。
-
-optional resource missing：
-
-```text
-skip
-```
-
-type mismatch / corrupted / real hard error：
-
-```text
-Result Err
-```
-
-禁止吞掉。
-
----
-
-## 9.7 Bounds
-
-取得：
-
-```text
-mesh.GetBoundingBox()
-```
-
-然后：
-
-```text
-worldAabb = TransformAABB(localToWorld.matrix, localAabb)
-```
-
-Ray：
-
-```text
-IntersectRayAABB
-```
-
-所有 hit 里选择：
-
-```text
-最小非负 distance
-```
-
-禁止：
-
-```text
-“第一个 ECS iteration hit 就选”
-```
-
-ECS iteration order 不是 picking priority。
-
----
-
-## 9.8 返回 stable identity
-
-Picker 返回：
-
-```text
-SceneEntityId
-```
-
-而不是：
-
-```text
-EntityHandle
-```
-
-调用方：
-
-```text
-FindBySceneId
-    ↓
-EntityHandle
-    ↓
-EditContext.selection.SelectSingle()
-```
-
-这样 picking service 与 Selection runtime handle lifetime 解耦一层。
-
----
-
-## 9.9 输入归属
-
-必须复用现有：
-
-```text
-EditorViewportInputRouter
-ResolveEditorSceneViewportEventTarget
-```
-
-不要建第二套 viewport input owner。
-
-Pick 触发条件固定：
-
-```text
-Event = MouseButtonDown
-button = Left
-target = viewport Pointer
-active tool = "select"
-viewport navigation capture = false
-```
-
-不在 Move / Rotate / Scale 时 pick。
-
-这样第一版天然不会与 gizmo drag 冲突。
-
-用户路径：
-
-```text
-Q / Select
-→ click object
-→ W
-→ drag gizmo
-```
-
-足够完成当前 Scene closure。
-
----
-
-## 9.10 Empty click
-
-在合法 viewport image 上左键：
-
-```text
-no hit
-→ EditContext.selection.Clear()
-```
-
-但仅在：
-
-```text
-Select Tool active
-```
-
-时执行。
-
----
-
-## 9.11 不做
-
-- GPU ID buffer；
-- Readback；
-- triangle raycast；
-- BVH；
-- physics query；
-- hidden object pick；
-- multi-select；
-- Shift selection；
-- marquee；
-- pick-through；
-- gizmo-active picking。
-
----
-
-## 9.12 允许修改文件
-
-新增：
-
-```text
-editor-app/app/workbench/viewport/editor_viewport_picker.h
-editor-app/app/workbench/viewport/editor_viewport_picker.cpp
-
-tests/unit/editor_app/test_editor_viewport_picker.cpp
-```
-
-修改：
-
-```text
-editor-app/app/CMakeLists.txt 或所属现有 CMake
-
-editor-app/app/product/editor_domain_session.h
-editor-app/app/product/editor_domain_session.cpp
-
-editor-app/app/workbench/editor_workbench.cpp
-
-tests/unit/editor_app/CMakeLists.txt
-```
-
-如果当前 CMake ownership 有更具体子目录，按现状最小修改。
-
----
-
-## 9.13 自动测试
-
-### A. Center hit
-
-```text
-camera
-cube at origin
-click projected center
-→ Cube SceneEntityId
-```
-
-### B. Miss
-
-```text
-click empty
-→ nullopt
-```
-
-### C. Nearest
-
-```text
-two boxes on same ray
-→ nearest selected
-```
-
-### D. transformed bounds
-
-```text
-translated/scaled cube
-→ hit follows world Transform
-```
-
-### E. hidden mesh
-
-```text
-visible=false
-→ not hit
-```
-
-### F. null mesh
-
-```text
-meshRef null
-→ skip
-```
-
-### G. hard resource error
-
-```text
-wrong registered type
-→ Err
-```
-
-不能静默 miss。
-
-### H. logical scaling
-
-测试至少两个 viewport logical size，ray 仍正确。
-
----
-
-## 9.14 Input integration test
-
-扩现有 viewport tests：
-
-```text
-right click navigation
-→ 不 pick
-
-left click outside viewport
-→ 不 pick
-
-left click in viewport + select tool
-→ pick
-
-left click + move tool
-→ 不执行 picker
-```
-
----
-
-# 10. SC-5 — Scene Authoring Final Closure
-
-SC-5 原则：
-
-**不加新 subsystem。**
-
-只做：
-
-- 缺陷修复；
-- end-to-end tests；
-- 文档 reality 同步；
-- manual gate。
-
-如果 SC-5 需要一个新大模块，说明 SC-0~4 的边界设计错了，停止回审。
-
----
-
-# 10.1 最终用户路径
-
-必须全部成立：
-
-```text
-A. Create
-Create Tool
-→ Box
-→ Create
-
-B. Observe
-Viewport 看见
-Hierarchy 看见
-Inspector 看见
-
-C. Select
-Hierarchy 点选
-→ Inspector 同步
-
-Select Tool
-→ Viewport 点选
-→ Hierarchy / Inspector 同步
-
-D. Transform
-W
-→ gizmo drag
-→ Cube 跟着移动
-
-E. Undo
-Ctrl+Z
-→ 一次 drag 一次撤销
-
-Ctrl+Z Create
-→ Cube 消失
-→ selection 不 stale
-
-Ctrl+Y
-→ Cube 恢复
-
-F. Delete
-选中 Cube
-→ Delete
-→ Cube 消失
-→ selection 清理
-→ Undo 恢复
-
-G. Save
-移动 Cube
-→ Ctrl+S
-→ 退出 Editor
-→ 重启
-→ Cube / Transform / MeshRenderer 保持
-```
-
----
-
-# 10.2 Save / Reload 自动 Gate
-
-增加一个产品级 integration test：
-
-```text
-CreateMeshEntityCommand
-    ↓
-Cube refs
-    ↓
-SetTransformCommand
-    ↓
-SceneDocument Save
-    ↓
-load into fresh SceneWorld
-```
-
-验证：
-
-```text
-same SceneEntityId
-same name
-same Transform
-same cube mesh AssetId
-same default material AssetId
-visible == true
-```
-
-不改 Scene schema。
-
-如果保存失败：
-
-**先修当前 component persistence path。**
-
-禁止为 Cube 新建特殊 scene section。
-
----
-
-# 10.3 Renderer Gate
-
-运行当前 GPU gate，确认没有因为新增 built-in resource / Scene authoring 破坏 Forward。
-
-至少保留：
-
-```text
-existing real model E2E
-existing scene renderer tests
-existing D3D12/Vulkan gates
-```
-
-本阶段不要求新增 screenshot golden。
-
----
-
-# 10.4 人工交互矩阵
-
-至少人工跑：
-
-| 场景 | 100% | 125% | 150% |
-|---|---:|---:|---:|
-| Create Cube | ✓ | ✓ | ✓ |
-| Hierarchy select | ✓ | ✓ | ✓ |
-| Viewport pick | ✓ | ✓ | ✓ |
-| Empty click clear | ✓ | ✓ | ✓ |
-| W gizmo drag | ✓ | ✓ | ✓ |
-| Rotate | ✓ | ✓ | ✓ |
-| Scale | ✓ | ✓ | ✓ |
-| Undo drag | ✓ | ✓ | ✓ |
-| Save / restart | ✓ | ✓ | ✓ |
-
-另外：
-
-```text
-windowed
-maximized
-viewport resize
-```
-
-至少各跑一次 picking。
-
-这是为了抓：
-
-```text
-logical / physical / DPI coordinate mismatch
-```
-
----
-
-# 11. 全阶段测试 Gate
-
-每个 Batch 自己的 targeted tests 先过。
-
-SC-5 最终：
+Windows 默认：
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
-
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest `
-  --preset debug-msvc-ninja-no-benchmark `
-  --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 ```
 
-然后：
+局部测试使用 `ctest -R`，但每个 batch 合并前至少跑相关 bundle；SC-10 必须跑全量。
+
+Linux portability：
 
 ```powershell
-python tools/check_include_boundaries.py
-archmap check
-archmap generate
-archmap check --generated
-pytest tools/archmap/tests
-git diff --check
+.\tools\run_wsl_linux_verification.ps1 -Compiler both
 ```
 
-如本阶段没有修改 architecture front-matter，`archmap generate` 不应该制造无关巨大 diff。
+GPU/manual gate使用仓库既有 GPU preset与 strict-no-skips runner；Gizmo 可见性、Viewport resize/DPI、真实 Box render必须提供本地证据。
 
-最后 strict GPU gate：
+架构文档变化时：
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake `
-  --preset debug-msvc-vcpkg-ninja-gpu-assets
-
-.\tools\run_with_watchdog.ps1 -IdleTimeoutSeconds 600 -TimeoutSeconds 1800 -- `
-  .\tools\with_msvc_env.ps1 cmake --build `
-  --preset debug-msvc-vcpkg-ninja-gpu `
-  --target duct_fetch_gltf_samples
-
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build `
-  --preset debug-msvc-vcpkg-ninja-gpu
-
-python tools\ci\run_gpu_rendering_gate.py `
-  --preset debug-gpu `
-  --manifest tools\ci\rendering_gpu_gate_manifest.json `
-  --strict-no-skips
+python -m archmap.cli check
+python -m archmap.cli generate
+python -m archmap.cli check --generated
+python -m pytest tools/archmap/tests -q
 ```
+
+命令以仓库实际脚本入口为准，不新造第二套 runner。
 
 ---
 
-# 12. 文档同步
+## 13. 完成定义
 
-完成 SC-5 后更新：
+只有以下全部成立，才能称为“场景编辑主链闭合”：
 
-```text
-docs/architecture/IMPLEMENTATION_STATUS.md
-docs/architecture/CODEBASE_REALITY.md
-docs/architecture/04-editor/11-editor.md
-docs/architecture/04-editor/editor-tools.md
-```
-
-只陈述 current contract。
-
-不要写：
-
-```text
-“我们终于不用旧方案了”
-“之前是假的”
-“临时实现”
-```
-
-按 Durable Product Vocabulary 写：
-
-```text
-Viewport single-object selection uses app-owned CPU ray/AABB picking.
-Create Tool supports built-in Cube authoring through command stack.
-```
-
-完成计划以后：
-
-```text
-docs/plans/editor-scene-authoring-closure-plan.md
-```
-
-必须按 docs governance 移入：
-
-```text
-docs/archive/
-```
-
-具体 archive 子目录按当时现有归档分类选择，不新建顶层目录。
+- [ ] Viewport 点击 Mesh 选中，点击空白清空。
+- [ ] Hierarchy、Viewport、Inspector、Gizmo共享同一 selection。
+- [ ] Selection 只有一个写 owner。
+- [ ] Move/Rotate/Scale Gizmo 可见，且由 Viewport canvas/draw list绘制。
+- [ ] W/E/R 不再与 navigation冲突；Q 同型冲突一并消除。
+- [ ] Gizmo 1 drag = 1 Undo。
+- [ ] Gizmo 所有中断恢复 before。
+- [ ] Inspector 所有结束/中断路径关闭 merge。
+- [ ] Create UI 没有删减或重排。
+- [ ] 只有 Box 可用，其余类型可见 disabled。
+- [ ] Box 可连续创建 100 次，无 ID/资源/命令复用。
+- [ ] Create Undo/Redo、save/load成立。
+- [ ] Unsaved dialog符合 Duct，且不使用 `DuctModalSurface`。
+- [ ] Output Log idle frame不全量重投影。
+- [ ] 稳定 warning/error不每帧重复。
+- [ ] 全量测试、Windows build、WSL portability、GPU/manual gate通过。
+- [ ] 无兼容层、无临时状态、无 preview asset冒充正式资源。
+- [ ] 旧错误路径、测试、注释和计划残留已删除。
+- [ ] 架构文档与真实 product path一致。
 
 ---
 
-# 13. 六轮对抗性审计结果
+## 14. 最后裁决
 
-## Audit 1 — 重复建设风险
+本计划最关键的不是“把 Gizmo 画出来”，而是把 **owner 与中断合同**立住：
 
-### 攻击问题
+- Viewport owns draw。
+- Coordinator owns mutation entry。
+- InteractionSession owns continuous lifetime。
+- SelectionController owns selection writes。
+- CommandStack owns persistent history。
+- OutputLogStore owns incremental presentation state。
 
-“弱模型会不会看到 Create Primitive，就重新写 Transform、Hierarchy、Selection、Gizmo？”
-
-### 结果
-
-高风险。
-
-### 防线
-
-本计划明确：
-
-```text
-Transform base components → SceneWorld 已有
-Hierarchy selection → 已有
-Gizmo → 已有
-Undo → 已有
-Renderer → 已有
-```
-
-只补断点。
-
-**PASS。**
-
----
-
-## Audit 2 — Layer / Ownership 风险
-
-### 攻击问题
-
-“会不会把 Picker 塞进 SelectTool，导致 editor_tools 依赖 resource/rendering？”
-
-### 结果
-
-如果这么做，会污染 L11 tool layer。
-
-### 裁决
-
-Picker：
-
-```text
-editor-app/app/workbench/viewport/
-```
-
-SelectTool：
-
-```text
-继续 activation-only
-```
-
-**PASS。**
-
----
-
-## Audit 3 — Undo / Selection 风险
-
-### 攻击问题
-
-“Create auto-select 后 Undo，EntityHandle 会不会 stale？”
-
-### 结果
-
-当前存在真实风险。
-
-### 修正
-
-SC-0 先统一：
-
-```text
-PruneInvalidSceneSelection()
-```
-
-Undo/Redo/Delete 后 reconcile。
-
-Command 不拥有 Selection。
-
-**PASS after SC-0。**
-
----
-
-## Audit 4 — Persistence / Identity 风险
-
-### 攻击问题
-
-“弱模型会不会把 runtime EntityHandle / ResourceHandle 存下来？”
-
-### 裁决
-
-持久：
-
-```text
-SceneEntityId
-AssetId
-```
-
-运行时：
-
-```text
-EntityHandle
-ResourceHandle
-```
-
-CreateMeshEntityCommand 只存 stable IDs。
-
-Scene Serializer 继续按现有 MeshRenderer contract 保存 AssetId。
-
-**PASS。**
-
----
-
-## Audit 5 — Renderer Shortcut 风险
-
-### 攻击问题
-
-“Cube 显示不了时，会不会加一个 renderer default material fallback？”
-
-### 结果
-
-这是最危险的短期捷径之一。
-
-### 裁决
-
-必须有：
-
-```text
-正式 default material asset
-stable AssetId
-/engine registration
-```
-
-optional texture 可以 fallback。
-
-material asset 本身不能缺。
-
-**PASS。**
-
----
-
-## Audit 6 — Picking 正确性 / DPI 风险
-
-### 攻击问题
-
-“会不会把 physical render size 与 logical pointer 混用，125%/150% 后点歪？”
-
-### 裁决
-
-Picking v1：
-
-```text
-pointer local logical coords
-+
-logical image width/height
-```
-
-成对使用。
-
-人工 Gate 强制：
-
-```text
-100%
-125%
-150%
-windowed
-maximized
-resize
-```
-
-**PASS。**
-
----
-
-# 14. Composer 2.5 执行模板
-
-每次把下面模板和“某一个 Batch”一起给执行模型。
-
-```text
-你正在修改 Duct Engine。
-
-只执行：SC-X。
-禁止开始任何后续 Batch。
-
-开始前必须：
-1. 阅读 CLAUDE.md。
-2. 阅读 AGENTS.md。
-3. 阅读 CODEBASE_REALITY.md。
-4. 阅读 IMPLEMENTATION_STATUS.md。
-5. 阅读 agent-coding-guidelines.md。
-6. 阅读 project-coding-overrides.md。
-7. 阅读本 Batch 指定的源码。
-8. 输出你确认的 real product entry path、owner、hard invariants。
-9. 确认当前 main SHA；如果计划涉及的 contract 已漂移，停止报告，不自行兼容。
-
-实现规则：
-- 只修改 Batch allowlist 文件。
-- 不做无关 refactor。
-- 不新增 silent fallback。
-- 不重复实现已有 subsystem。
-- 所有 fallible operation 用 Result。
-- 稳定 identity 只用 SceneEntityId / AssetId。
-- 不把 runtime handle 落盘。
-- 不引入反向依赖。
-- 不增加 raw ImGui 产品依赖。
-- 不改变 Dock。
-- 不提前做 Asset Browser。
-- 不提前做后续 Batch。
-
-完成前：
-1. clang-format 所有修改的 C++ 文件。
-2. 跑 Batch targeted tests。
-3. 跑 git diff --check。
-4. 检查 changed files 是否都在 allowlist。
-5. 对 diff 做一次反向审查：
-   - 是否重复实现已有能力？
-   - 是否有 direct world mutation 绕过 command？
-   - 是否有 stale selection？
-   - 是否有 runtime handle 泄漏？
-   - 是否有 silent fallback？
-   - 是否扩大 dependency？
-   - 是否把未来功能一起做了？
-6. 只有所有 Gate 通过才能声明完成。
-
-最终只报告：
-- 当前 SHA
-- 修改文件
-- 实现的真实产品路径
-- 测试命令及结果
-- 未执行的后续 Batch
-- 剩余已知风险
-```
-
----
-
-# 15. 每个 Batch 的结束报告格式
-
-执行者必须按这个格式报告，禁止“完成了，应该可以”。
-
-```text
-Batch:
-Baseline SHA:
-Final working-tree base SHA:
-
-Changed files:
-- ...
-
-Real path now proven:
-User action
-→ ...
-→ observable result
-
-Tests:
-- command
-  result: PASS / FAIL
-
-Architecture checks:
-- reverse dependency: PASS
-- persistent identity: PASS
-- command-stack ownership: PASS
-- selection validity: PASS
-- silent fallback: NONE
-- out-of-scope changes: NONE
-
-Manual gates:
-- ...
-
-Not implemented:
-- ...
-
-Stop conditions encountered:
-- NONE / ...
-```
-
----
-
-# 16. Definition of Done
-
-本计划只有同时满足以下条件才算完成：
-
-```text
-[ ] Create Cube 是正式产品路径
-[ ] Cube 是真实 Scene Entity
-[ ] Cube 使用 stable Mesh/Material AssetId
-[ ] Hierarchy 可选
-[ ] Viewport 可点选
-[ ] Hierarchy / Viewport 共用 EditContext.selection
-[ ] Move / Rotate / Scale Gizmo 工作
-[ ] 一次 gizmo drag = 一条 undo
-[ ] Undo Create 不产生 stale selection
-[ ] Delete 不产生 stale selection
-[ ] Ctrl+S 后 Scene 正确落盘
-[ ] Restart 后 Cube 保留
-[ ] MeshRenderer refs 保留
-[ ] Transform 保留
-[ ] CPU picking 100/125/150% UI scale 正常
-[ ] 没有新 renderer feature
-[ ] 没有 Asset Browser 产品化
-[ ] 没有 GPU Picking
-[ ] 没有 reverse dependency
-[ ] 没有 silent fallback
-[ ] default non-GPU tests 全绿
-[ ] include boundary / archmap / diff checks 全绿
-[ ] strict GPU gate 全绿
-```
-
----
-
-# 17. 本阶段完成后的下一步
-
-只有 Scene Authoring Closure 全部完成后，再开：
-
-```text
-Asset Browser / Project Asset Catalog
-```
-
-下一阶段的核心入口：
-
-```text
-Asset Browser Mesh Asset
-    ↓
-AssetId
-    ↓
-CreateMeshEntityCommand
-    ↓
-SceneWorld
-```
-
-因此 SC-1 的 `CreateMeshEntityCommand` 是本阶段与下一阶段之间最重要的复用边界。
-
-到那时：
-
-```text
-Browser drag asset into Scene
-```
-
-只是新增一个**创建入口**，
-
-而不是再重新解决：
-
-```text
-Entity creation
-Selection
-Hierarchy
-Picking
-Gizmo
-Undo
-Save
-Renderer
-```
-
-这就是本执行路径最重要的长期维护价值。
+只要这五个 owner 不再被绕过，当前报告的 WER/WASD、Gizmo 不可见、Create 第二次失败、Inspector merge 悬空和每帧日志重建会在同一套架构中一起消失；若继续在旧调用顺序上补条件，这些问题只会换一种形式再次出现。

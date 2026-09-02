@@ -2,6 +2,9 @@
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+#include "editor-app/app/product/interaction/editor_scene_interaction_session.h"
+#include "editor-app/app/product/interaction/editor_selection_controller.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_binding.h"
@@ -133,6 +136,9 @@ struct EditorDomainSession::Impl {
     editor_framework::ViewportNavIds navIds{};
     editor_framework::ViewportNavigationTool navTool{};
     EditorToolManager toolManager{};
+    EditorSceneInteractionSession sceneInteraction{};
+    EditorSelectionController sceneSelection{};
+    std::optional<EditorSceneEditCoordinator> sceneEdit;
     EditorViewportCameraTuning cameraTuning{};
     EditorViewportController viewportController{};
 };
@@ -230,12 +236,14 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     DUCT_TRY_ASSIGN(auto documentId, next->documentRegistry.Register(std::move(document)));
     next->documentRegistry.SetActiveDocument(documentId);
 
+    next->sceneEdit.emplace(next->editContext, next->sceneInteraction, next->sceneSelection);
     DUCT_TRY(next->documentController.Initialize(EditorDocumentControllerDesc{
         .documents = &next->documentRegistry,
         .editContext = &next->editContext,
         .serializer = &*next->sceneSerializer,
         .binding = &next->binding,
         .projectSession = &next->projectSession,
+        .sceneEdit = &*next->sceneEdit,
     }));
 
     next->bindingRegistry.emplace(next->actionRegistry);
@@ -247,11 +255,14 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     next->toolManager.SetToolActionIds(toolIds);
     DUCT_TRY(RegisterDefaultTools(next->toolManager));
 
+    next->sceneEdit->SetToolManager(&next->toolManager);
+
     DUCT_TRY(next->commandRouter.Initialize(EditorCommandRouterDesc{
         .commands = &next->commandRegistry,
         .editContext = &next->editContext,
         .documents = &next->documentController,
         .tools = &next->toolManager,
+        .sceneEdit = &*next->sceneEdit,
     }));
     DUCT_TRY(next->commandRouter.RegisterBuiltinCommands());
     DUCT_TRY(CompleteStartupGate(startupGates));
@@ -270,7 +281,7 @@ auto EditorDomainSession::Validate() const -> Result<void> {
         !impl_->sceneSerializer.has_value() || !impl_->bindingRegistry.has_value() ||
         !impl_->inputSystem.has_value() || impl_->documentRegistry.DocumentCount() != 1 ||
         impl_->documentRegistry.GetActiveDocument() == nullptr ||
-        impl_->toolManager.ActiveToolName().empty()) {
+        impl_->toolManager.ActiveToolName().empty() || !impl_->sceneEdit.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorDomainSession required services are incomplete",
                                  ErrorSubsystem::Editor);
@@ -312,6 +323,14 @@ void EditorDomainSession::Shutdown() noexcept {
     if (!impl_) {
         return;
     }
+    if (impl_->sceneEdit.has_value()) {
+        auto cancelled =
+            impl_->sceneEdit->CancelActive(EditorInteractionCancelReason::FrameAborted);
+        if (cancelled.IsErr()) {
+            DUCT_LOG_ERROR(kLogCategory, "Failed to cancel scene edit session: %s",
+                           std::string(cancelled.GetError().Message()).c_str());
+        }
+    }
     if (impl_->toolManager.Transaction().IsActive()) {
         auto canceled = impl_->toolManager.Transaction().Cancel();
         if (canceled.IsErr()) {
@@ -343,6 +362,7 @@ auto EditorDomainSession::BeginFrame(scene::SceneWorld& sceneWorld) -> Result<st
     impl_->editContext.sceneWorld = &sceneWorld;
     impl_->documentController.SetFrameSerial(impl_->frameSerial);
     impl_->frameActionStates.clear();
+    DUCT_TRY(impl_->sceneEdit->BeginFrame());
     return Result<std::uint64_t>::Ok(impl_->frameSerial);
 }
 
@@ -351,13 +371,25 @@ auto EditorDomainSession::EndFrame() -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidState, "EditorDomainSession has no active frame",
                                  ErrorSubsystem::Editor);
     }
+    auto ended = impl_->sceneEdit->EndFrame();
     impl_->editContext.sceneWorld = nullptr;
     impl_->frameActive = false;
-    return Result<void>::Ok();
+    return ended;
 }
 
 auto EditorDomainSession::AbortFrame() -> Result<void> {
-    return EndFrame();
+    if (!impl_ || !impl_->initialized) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "EditorDomainSession is not initialized",
+                                 ErrorSubsystem::Editor);
+    }
+    Result<void> aborted = Result<void>::Ok();
+    if (impl_->sceneEdit.has_value()) {
+        aborted = impl_->sceneEdit->AbortFrame(EditorInteractionCancelReason::FrameAborted);
+    }
+    impl_->frameActionStates.clear();
+    impl_->editContext.sceneWorld = nullptr;
+    impl_->frameActive = false;
+    return aborted;
 }
 
 auto EditorDomainSession::FrameSerial() const noexcept -> std::uint64_t {
@@ -475,6 +507,12 @@ auto EditorDomainSession::Tools() noexcept -> EditorToolManager& {
 }
 auto EditorDomainSession::Tools() const noexcept -> const EditorToolManager& {
     return impl_->toolManager;
+}
+auto EditorDomainSession::SceneEdit() noexcept -> EditorSceneEditCoordinator& {
+    return *impl_->sceneEdit;
+}
+auto EditorDomainSession::SceneEdit() const noexcept -> const EditorSceneEditCoordinator& {
+    return *impl_->sceneEdit;
 }
 auto EditorDomainSession::Viewport() noexcept -> EditorViewportController& {
     return impl_->viewportController;

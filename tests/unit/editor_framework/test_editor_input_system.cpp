@@ -242,17 +242,15 @@ TEST(EditorBindingRegistry, HigherPriorityContextWins) {
     // Same chord bound in two contexts; Viewport > Panel.
     EditorActionRegistry actions;
     auto idViewport =
-        actions.Register({"duct.action.viewport.nav", "Nav", EditorActionKind::Continuous})
-            .Unwrap();
+        actions.Register({"duct.action.test.nav", "Nav", EditorActionKind::Continuous}).Unwrap();
     auto idPanel =
-        actions.Register({"duct.action.tool.select", "Select", EditorActionKind::Trigger}).Unwrap();
+        actions.Register({"duct.action.test.panel", "Panel", EditorActionKind::Trigger}).Unwrap();
 
     EditorBindingRegistry bindings(actions);
     InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Q};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.viewport.nav", EditorInputContext::Viewport, chord}).IsOk());
-    ASSERT_TRUE(
-        bindings.Bind({"duct.action.tool.select", EditorInputContext::Panel, chord}).IsOk());
+        bindings.Bind({"duct.action.test.nav", EditorInputContext::Viewport, chord}).IsOk());
+    ASSERT_TRUE(bindings.Bind({"duct.action.test.panel", EditorInputContext::Panel, chord}).IsOk());
 
     // Viewport resolution returns the viewport action.
     auto vp = bindings.Resolve(EditorInputContext::Viewport, chord);

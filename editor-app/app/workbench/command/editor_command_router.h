@@ -13,6 +13,7 @@ struct EditorServices;
 namespace duct::editor {
 
 class EditorDocumentController;
+class EditorSceneEditCoordinator;
 class EditorToolManager;
 
 struct EditorCommandRouterDesc {
@@ -20,6 +21,7 @@ struct EditorCommandRouterDesc {
     editor_framework::EditContext* editContext = nullptr;
     EditorDocumentController* documents = nullptr;
     EditorToolManager* tools = nullptr;
+    EditorSceneEditCoordinator* sceneEdit = nullptr;
 };
 
 class EditorCommandRouter {

@@ -56,6 +56,12 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_render_path.cpp
     product/editor_domain_session.h
     product/editor_domain_session.cpp
+    product/interaction/editor_scene_interaction_session.h
+    product/interaction/editor_scene_interaction_session.cpp
+    product/interaction/editor_selection_controller.h
+    product/interaction/editor_selection_controller.cpp
+    product/interaction/editor_scene_edit_coordinator.h
+    product/interaction/editor_scene_edit_coordinator.cpp
     product/editor_product_frame_snapshot.h
     product/editor_product_frame_snapshot.cpp
     product/editor_product_style_sheet.h

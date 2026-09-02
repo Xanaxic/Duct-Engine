@@ -1,5 +1,6 @@
 #include "editor_command_router.h"
 
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 
 #include "engine/core/error/error_code.h"
@@ -63,6 +64,11 @@ auto EditorCommandRouter::Validate() const -> Result<void> {
                                  "EditorCommandRouter: tool manager is required",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (desc_.sceneEdit == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorCommandRouter: scene edit coordinator is required",
+                                 duct::ErrorSubsystem::Editor);
+    }
     return Result<void>::Ok();
 }
 
@@ -77,8 +83,10 @@ auto EditorCommandRouter::UndoSceneEdit() -> Result<void> {
     if (!desc_.editContext->commandStack.CanUndo()) {
         return Result<void>::Ok();
     }
+    DUCT_TRY(desc_.sceneEdit->CancelActive(EditorInteractionCancelReason::DocumentChanging));
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
-    return desc_.editContext->commandStack.Undo(cmdCtx);
+    DUCT_TRY(desc_.editContext->commandStack.Undo(cmdCtx));
+    return desc_.sceneEdit->ReconcileSelection();
 }
 
 auto EditorCommandRouter::DeleteSceneEdit() -> Result<void> {
@@ -110,15 +118,7 @@ auto EditorCommandRouter::DeleteSceneEdit() -> Result<void> {
     if (executed.IsErr()) {
         return executed;
     }
-
-    const auto selectedBeforePrune = selection.selected;
-    for (const auto entity : selectedBeforePrune) {
-        if (!desc_.editContext->sceneWorld->GetWorld().IsEntityValid(entity) ||
-            !desc_.editContext->sceneWorld->GetSceneId(entity).has_value()) {
-            selection.Remove(entity);
-        }
-    }
-    return Result<void>::Ok();
+    return desc_.sceneEdit->ReconcileSelection();
 }
 
 auto EditorCommandRouter::RedoSceneEdit() -> Result<void> {
@@ -129,8 +129,10 @@ auto EditorCommandRouter::RedoSceneEdit() -> Result<void> {
     if (!desc_.editContext->commandStack.CanRedo()) {
         return Result<void>::Ok();
     }
+    DUCT_TRY(desc_.sceneEdit->CancelActive(EditorInteractionCancelReason::DocumentChanging));
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
-    return desc_.editContext->commandStack.Redo(cmdCtx);
+    DUCT_TRY(desc_.editContext->commandStack.Redo(cmdCtx));
+    return desc_.sceneEdit->ReconcileSelection();
 }
 
 auto EditorCommandRouter::RegisterBuiltinCommands() -> Result<void> {
@@ -154,6 +156,7 @@ auto EditorCommandRouter::RegisterBuiltinCommands() -> Result<void> {
                                             .defaultActionName = ""},
         std::make_unique<LambdaCommandHandler>(
             [this](editor_framework::EditorCommandInvokeContext& ctx) -> Result<void> {
+                DUCT_TRY(desc_.sceneEdit->NotifyDocumentChanging());
                 return desc_.documents->RequestOpenScene(
                     ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
             })));

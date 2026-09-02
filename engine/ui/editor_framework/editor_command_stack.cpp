@@ -1,9 +1,11 @@
 #include "engine/ui/editor_framework/editor_command_stack.h"
 
+#include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -60,19 +62,26 @@ auto EditorCommandStack::CancelMergeGesture(EditorCommandMergeKey mergeKey,
                                  duct::ErrorSubsystem::Editor);
     }
     const std::size_t start = activeMergeGesture_->startCursor;
-    for (std::size_t index = cursor_; index > start; --index) {
-        auto reverted = commands_[index - 1].command->Revert(ctx);
-        if (reverted.IsErr()) {
-            return reverted;
-        }
-    }
-    commands_.erase(commands_.begin() + static_cast<std::ptrdiff_t>(start), commands_.end());
-    commands_.insert(commands_.end(),
-                     std::make_move_iterator(activeMergeGesture_->displacedRedo.begin()),
-                     std::make_move_iterator(activeMergeGesture_->displacedRedo.end()));
-    cursor_ = start;
-    savePoint_ = activeMergeGesture_->originalSavePoint;
+    auto displacedRedo = std::move(activeMergeGesture_->displacedRedo);
+    const auto originalSavePoint = activeMergeGesture_->originalSavePoint;
     activeMergeGesture_.reset();
+
+    while (cursor_ > start) {
+        auto reverted = commands_[cursor_ - 1].command->Revert(ctx);
+        if (reverted.IsErr()) {
+            savePoint_.reset();
+            commands_.insert(commands_.end(), std::make_move_iterator(displacedRedo.begin()),
+                             std::make_move_iterator(displacedRedo.end()));
+            return Result<void>::Err(std::move(reverted).TakeError());
+        }
+        --cursor_;
+    }
+
+    commands_.erase(commands_.begin() + static_cast<std::ptrdiff_t>(start), commands_.end());
+    commands_.insert(commands_.end(), std::make_move_iterator(displacedRedo.begin()),
+                     std::make_move_iterator(displacedRedo.end()));
+    cursor_ = start;
+    savePoint_ = originalSavePoint;
     return Result<void>::Ok();
 }
 

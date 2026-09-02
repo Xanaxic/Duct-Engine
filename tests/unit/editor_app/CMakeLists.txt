@@ -283,6 +283,26 @@ duct_add_gtest(duct_test_editor_delete_integration
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_scene_editing_closure_contracts
+    SOURCES test_editor_scene_editing_closure_contracts.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_scene_edit_ownership
+    SOURCES test_editor_scene_edit_ownership.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_tools
+        duct_editor_framework
+        duct_scene
+        duct_ecs
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_utility_pane_integration
     SOURCES test_editor_utility_pane_integration.cpp
     LIBS

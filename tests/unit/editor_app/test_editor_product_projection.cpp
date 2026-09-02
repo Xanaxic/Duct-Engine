@@ -145,5 +145,19 @@ TEST_F(EditorWorkbenchProductPathTest, KeepsOneWorkspaceAcrossUiRuntimeResetAndF
     EXPECT_TRUE(workbench.UiScale().IsOk());
 }
 
+TEST_F(EditorWorkbenchProductPathTest, AbortAfterEndAllowsTheNextFrameToBegin) {
+    RunFrame(true);
+    ASSERT_TRUE(workbench.AbortEditorFrame(engine).IsOk());
+    RunFrame(true);
+    EXPECT_TRUE(workbench.UiScale().IsOk());
+}
+
+TEST_F(EditorWorkbenchProductPathTest, RepeatedAbortDoesNotStickTheWorkbenchFrame) {
+    RunFrame(false);
+    ASSERT_TRUE(workbench.AbortEditorFrame(engine).IsOk());
+    RunFrame(true);
+    EXPECT_TRUE(workbench.UiScale().IsOk());
+}
+
 } // namespace
 } // namespace duct::editor

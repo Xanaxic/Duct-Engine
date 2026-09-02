@@ -72,6 +72,18 @@ constexpr log::Category kLogCategory{"EditorWorkbench"};
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto CombineEditorFrameResults(Result<void> accumulated, Result<void> next)
+    -> Result<void> {
+    if (next.IsOk()) {
+        return accumulated;
+    }
+    if (accumulated.IsOk()) {
+        return next;
+    }
+    return Result<void>::Err(
+        std::move(accumulated).TakeError().WithRelated(std::move(next).TakeError()));
+}
+
 class ScopedSceneWorldBorrow {
   public:
     ScopedSceneWorldBorrow(editor_framework::EditContext& editContext,
@@ -151,6 +163,28 @@ struct EditorWorkbench::Impl {
                         ResolveEditorSceneViewportEventTarget(
                             {.window = pane->window, .geometry = pane->geometry}, event));
         return Result<EditorViewportInputFacts>::Ok(facts);
+    }
+
+    void ReleaseEditorFrameLocals() noexcept {
+        frameSnapshot.reset();
+        frameServices.reset();
+        frameStyle = nullptr;
+        pendingDirtyDecisionAction.reset();
+        dguiFrame = nullptr;
+        theme = nullptr;
+        frameInput = nullptr;
+        managedWindows = nullptr;
+    }
+
+    [[nodiscard]] auto AbortDomainAndReleaseFrame(app::EngineContext& engine) -> Result<void> {
+        if (productSurface.has_value()) {
+            productSurface->AbortFrame();
+        }
+        viewportInputRouter.EndCapture();
+        SyncPointerMode(engine.window);
+        auto domainAbort = domainSession.AbortFrame();
+        ReleaseEditorFrameLocals();
+        return domainAbort;
     }
 
     /// Aligns the platform pointer mode with what the router wants. This is the only place the
@@ -523,21 +557,7 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     impl_->domainSession.Viewport().BeginViewportLayoutFrame();
 
     const auto abortFrame = [&]() -> Result<void> {
-        Result<void> domainAbort = Result<void>::Ok();
-        if (impl_->domainSession.IsFrameActive()) {
-            domainAbort = impl_->domainSession.AbortFrame();
-        }
-        impl_->frameSnapshot.reset();
-        impl_->frameServices.reset();
-        impl_->frameStyle = nullptr;
-        impl_->pendingDirtyDecisionAction.reset();
-        if (impl_->productSurface.has_value()) {
-            impl_->productSurface->AbortFrame();
-        }
-        impl_->dguiFrame = nullptr;
-        impl_->theme = nullptr;
-        impl_->frameInput = nullptr;
-        return domainAbort;
+        return impl_->AbortDomainAndReleaseFrame(engine);
     };
 
     auto services = impl_->BuildServices(engine.window);
@@ -773,19 +793,28 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
                                  duct::ErrorSubsystem::Editor);
     }
     if (!impl_->productSurface.has_value() || !impl_->frameServices.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorWorkbench product frame state is incomplete",
-                                 ErrorSubsystem::Editor);
+        auto aborted = impl_->AbortDomainAndReleaseFrame(engine);
+        auto incomplete =
+            Result<void>::Err(ErrorCode::InvalidState,
+                              "EditorWorkbench product frame state is incomplete",
+                              ErrorSubsystem::Editor);
+        if (aborted.IsErr()) {
+            return Result<void>::Err(
+                std::move(incomplete).TakeError().WithRelated(std::move(aborted).TakeError()));
+        }
+        return incomplete;
     }
-    DUCT_TRY(impl_->productSurface->Commit({.engine = &engine,
-                                            .domain = &impl_->domainSession,
-                                            .chrome = &impl_->chromeController,
-                                            .managedWindows = impl_->managedWindows,
-                                            .services = &*impl_->frameServices,
-                                            .settings = impl_->settings}));
+
+    Result<void> result = impl_->productSurface->Commit({.engine = &engine,
+                                                         .domain = &impl_->domainSession,
+                                                         .chrome = &impl_->chromeController,
+                                                         .managedWindows = impl_->managedWindows,
+                                                         .services = &*impl_->frameServices,
+                                                         .settings = impl_->settings});
     if (impl_->pendingDirtyDecisionAction.has_value()) {
-        DUCT_TRY(impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
-            engine, *impl_->pendingDirtyDecisionAction));
+        result = CombineEditorFrameResults(
+            std::move(result), impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
+                                   engine, *impl_->pendingDirtyDecisionAction));
     }
     if (!impl_->domainSession.Viewport().CurrentPane().has_value()) {
         // The pane can no longer own navigation, but matching releases still need to reach Input.
@@ -798,22 +827,17 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
         const bool viewportHovered =
             impl_->viewportInputRouter.IsCaptured() ||
             (pane.has_value() && (pane->geometry.imageHovered || pane->geometry.paneHovered));
-        DUCT_TRY(impl_->domainSession.TickViewportNavigation(
-            *impl_->frameInput, impl_->frameDeltaSeconds, viewportHovered,
-            impl_->viewportInputRouter.ShouldSuppressViewportActions(
-                impl_->inputCapture.wantCaptureKeyboard)));
+        result = CombineEditorFrameResults(
+            std::move(result),
+            impl_->domainSession.TickViewportNavigation(
+                *impl_->frameInput, impl_->frameDeltaSeconds, viewportHovered,
+                impl_->viewportInputRouter.ShouldSuppressViewportActions(
+                    impl_->inputCapture.wantCaptureKeyboard)));
     }
     impl_->SyncPointerMode(engine.window);
-    DUCT_TRY(impl_->domainSession.EndFrame());
-    impl_->frameSnapshot.reset();
-    impl_->frameServices.reset();
-    impl_->frameStyle = nullptr;
-    impl_->pendingDirtyDecisionAction.reset();
-    impl_->dguiFrame = nullptr;
-    impl_->theme = nullptr;
-    impl_->frameInput = nullptr;
-    impl_->managedWindows = nullptr;
-    return Result<void>::Ok();
+    result = CombineEditorFrameResults(std::move(result), impl_->domainSession.EndFrame());
+    impl_->ReleaseEditorFrameLocals();
+    return result;
 }
 
 auto EditorWorkbench::AbortEditorFrame(app::EngineContext& engine) -> Result<void> {
@@ -821,26 +845,7 @@ auto EditorWorkbench::AbortEditorFrame(app::EngineContext& engine) -> Result<voi
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (impl_->dguiFrame == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EditorWorkbench has no active DGUI frame",
-                                 duct::ErrorSubsystem::Editor);
-    }
-    if (impl_->productSurface.has_value()) {
-        impl_->productSurface->AbortFrame();
-    }
-    // An aborted frame cannot prove the gesture is still valid; never leave the cursor hidden.
-    impl_->viewportInputRouter.EndCapture();
-    impl_->SyncPointerMode(engine.window);
-    DUCT_TRY(impl_->domainSession.AbortFrame());
-    impl_->frameSnapshot.reset();
-    impl_->frameServices.reset();
-    impl_->frameStyle = nullptr;
-    impl_->pendingDirtyDecisionAction.reset();
-    impl_->dguiFrame = nullptr;
-    impl_->theme = nullptr;
-    impl_->frameInput = nullptr;
-    impl_->managedWindows = nullptr;
-    return Result<void>::Ok();
+    return impl_->AbortDomainAndReleaseFrame(engine);
 }
 
 auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Event& event)
@@ -944,6 +949,10 @@ auto EditorWorkbench::OnCloseRequested(app::EngineContext& /*engine*/)
         return Result<app::CloseDecision>::Err(ErrorCode::NotInitialized,
                                                "EditorWorkbench is not initialized",
                                                duct::ErrorSubsystem::Editor);
+    }
+    auto cancelled = impl_->domainSession.SceneEdit().NotifyModalOpening();
+    if (cancelled.IsErr()) {
+        return Result<app::CloseDecision>::Err(std::move(cancelled).TakeError());
     }
     return impl_->domainSession.DocumentController().RequestClose(
         EditorCloseRequestSource::PlatformClose);

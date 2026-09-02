@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "engine/core/error/result.h"
 
 #include <cstdint>
@@ -92,6 +93,8 @@ class EditorDomainSession final {
     [[nodiscard]] auto InputSystem() noexcept -> editor_framework::EditorInputSystem*;
     [[nodiscard]] auto Tools() noexcept -> EditorToolManager&;
     [[nodiscard]] auto Tools() const noexcept -> const EditorToolManager&;
+    [[nodiscard]] auto SceneEdit() noexcept -> EditorSceneEditCoordinator&;
+    [[nodiscard]] auto SceneEdit() const noexcept -> const EditorSceneEditCoordinator&;
     [[nodiscard]] auto Viewport() noexcept -> EditorViewportController&;
     [[nodiscard]] auto Viewport() const noexcept -> const EditorViewportController&;
     [[nodiscard]] auto CameraTuning() noexcept -> EditorViewportCameraTuning&;

@@ -3,7 +3,9 @@
 #include "editor_scene_document.h"
 #include "editor_scene_file_io.h"
 
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -15,6 +17,7 @@
 #include "engine/ui/editor_framework/editor_project_session.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -49,9 +52,9 @@ auto EditorSceneDocumentController::Validate() const -> Result<void> {
                                  "EditorSceneDocumentController: commandStack is required",
                                  duct::ErrorSubsystem::Editor);
     }
-    if (desc_.selection == nullptr) {
+    if (desc_.sceneEdit == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneDocumentController: selection is required",
+                                 "EditorSceneDocumentController: scene edit coordinator is required",
                                  duct::ErrorSubsystem::Editor);
     }
     if (desc_.binding == nullptr) {
@@ -276,7 +279,10 @@ auto EditorSceneDocumentController::OpenScene(
 
     *desc_.commandStack = editor_framework::EditorCommandStack{};
     desc_.commandStack->MarkSavePoint();
-    desc_.selection->Clear();
+    DUCT_TRY(desc_.sceneEdit->RequestSelection(EditorSelectionRequest{
+        .source = EditorSelectionSource::DocumentLifecycle,
+        .target = std::nullopt,
+    }));
     UpdateBindingFromSource(sourceValue, true, false);
     return Result<OpenSceneDocumentResult>::Ok(OpenSceneDocumentResult{
         .status = OpenSceneDocumentStatus::Opened,

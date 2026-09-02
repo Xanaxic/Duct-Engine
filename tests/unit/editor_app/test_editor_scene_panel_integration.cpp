@@ -1,6 +1,7 @@
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.h"
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/projection/editor_hierarchy_projector.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/product/projection/editor_scene_controls_projector.h"
@@ -23,6 +24,8 @@
 
 #include <array>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string_view>
 
 namespace duct::editor {
@@ -104,13 +107,14 @@ TEST(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRealS
     EXPECT_EQ(projection.Model().rows[2].depth, 2U);
 
     editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
+    EditorSceneInteractionSession interaction;
+    EditorSelectionController selection;
+    EditorSceneEditCoordinator sceneEdit(editContext, interaction, selection);
     const EditorUiKey childKey = FindHierarchyKey(projection.Model(), "Loading Platform");
     ASSERT_TRUE(childKey.IsValid());
     const std::array<EditorSceneHierarchyIntent, 1> selectIntent{
         EditorSelectSceneHierarchyRowIntent{.key = childKey}};
-    ASSERT_TRUE(
-        DispatchEditorHierarchyIntents(state, projection, selectIntent, sceneWorld, editContext)
-            .IsOk());
+    ASSERT_TRUE(DispatchEditorHierarchyIntents(state, projection, selectIntent, sceneEdit).IsOk());
     ASSERT_TRUE(editContext.selection.primary.has_value());
     EXPECT_EQ(*editContext.selection.primary, child.Unwrap());
 
@@ -118,8 +122,7 @@ TEST(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRealS
     const std::array<EditorSceneHierarchyIntent, 1> collapseIntent{
         EditorSetSceneHierarchyRowExpandedIntent{.key = parentKey, .expanded = false}};
     ASSERT_TRUE(
-        DispatchEditorHierarchyIntents(state, projection, collapseIntent, sceneWorld, editContext)
-            .IsOk());
+        DispatchEditorHierarchyIntents(state, projection, collapseIntent, sceneEdit).IsOk());
     const std::array selectedChild{childId};
     auto collapsed = EditorHierarchyProjection::Project(
         {.sceneWorld = &sceneWorld, .frame = MakeFrame(selectedChild, childId), .uiState = &state});
@@ -130,8 +133,7 @@ TEST(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRealS
 
     const std::array<EditorSceneHierarchyIntent, 1> unsupportedVisibility{
         EditorSetSceneHierarchyRowVisibleIntent{.key = parentKey, .visible = false}};
-    EXPECT_TRUE(DispatchEditorHierarchyIntents(state, projection, unsupportedVisibility, sceneWorld,
-                                               editContext)
+    EXPECT_TRUE(DispatchEditorHierarchyIntents(state, projection, unsupportedVisibility, sceneEdit)
                     .IsErr());
 }
 

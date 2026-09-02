@@ -14,7 +14,6 @@ namespace duct::editor_framework {
 class EditorCommandStack;
 class EditorDocumentRegistry;
 struct EditorDocumentId;
-struct EditorSelection;
 } // namespace duct::editor_framework
 
 namespace duct::scene {
@@ -25,6 +24,8 @@ class SceneWorld;
 namespace duct::editor {
 
 struct EditorProjectSession;
+
+class EditorSceneEditCoordinator;
 
 enum class OpenSceneDocumentStatus : std::uint8_t {
     Opened,
@@ -49,7 +50,7 @@ struct EditorSceneDocumentControllerDesc {
     scene::SceneWorld* sceneWorld = nullptr;
     const scene::SceneSerializer* serializer = nullptr;
     editor_framework::EditorCommandStack* commandStack = nullptr;
-    editor_framework::EditorSelection* selection = nullptr;
+    EditorSceneEditCoordinator* sceneEdit = nullptr;
     EditorSceneBinding* binding = nullptr;
     const EditorProjectSession* projectSession = nullptr;
 };

@@ -1791,9 +1791,9 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                 if (!pending.hierarchy.has_value()) {
                     return InvalidState<void>("Hierarchy intents lost their product projection");
                 }
-                DUCT_TRY(DispatchEditorHierarchyIntents(
-                    next.hierarchy, *pending.hierarchy, pending.paneIntents.hierarchy,
-                    *desc.engine->sceneWorld, desc.domain->EditContext()));
+                DUCT_TRY(DispatchEditorHierarchyIntents(next.hierarchy, *pending.hierarchy,
+                                                        pending.paneIntents.hierarchy,
+                                                        desc.domain->SceneEdit()));
             }
         }
         if (!pending.paneIntents.inspector.empty()) {

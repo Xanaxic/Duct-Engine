@@ -1,6 +1,7 @@
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
 
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
 
@@ -35,10 +36,15 @@ struct ControllerHarness {
     duct::scene::SceneWorld sceneWorld{world};
     duct::scene::SceneSerializer serializer{typeRegistry};
     duct::editor_framework::EditorCommandStack commandStack;
-    duct::editor_framework::EditorSelection selection;
+    duct::editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
+    duct::editor::EditorSceneInteractionSession interaction;
+    duct::editor::EditorSelectionController selectionController;
+    std::optional<duct::editor::EditorSceneEditCoordinator> sceneEdit;
     duct::editor_framework::EditorDocumentRegistry documents;
     duct::editor::EditorSceneBinding binding;
     duct::editor::EditorProjectSession projectSession;
+
+    ControllerHarness() { sceneEdit.emplace(editContext, interaction, selectionController); }
 
     [[nodiscard]] auto Controller() -> duct::editor::EditorSceneDocumentController {
         return duct::editor::EditorSceneDocumentController(
@@ -47,7 +53,7 @@ struct ControllerHarness {
                 .sceneWorld = &sceneWorld,
                 .serializer = &serializer,
                 .commandStack = &commandStack,
-                .selection = &selection,
+                .sceneEdit = &*sceneEdit,
                 .binding = &binding,
                 .projectSession = &projectSession,
             });
@@ -292,7 +298,7 @@ TEST(EditorSceneDocumentController, OpenSceneReplaceDirtyPolicyCommitsSelectedSc
     ASSERT_NE(active, nullptr);
     EXPECT_EQ(active->Id().projectRelativeSourcePath, "Scenes/Opened.ductscene");
     EXPECT_FALSE(active->IsDirty());
-    EXPECT_FALSE(harness.selection.HasSelection());
+    EXPECT_FALSE(harness.editContext.selection.HasSelection());
     EXPECT_EQ(harness.binding.scenePath, std::filesystem::weakly_canonical(target));
 }
 
@@ -339,7 +345,7 @@ TEST(EditorSceneDocumentController, OpenSceneLoadsIntoTempWorldThenReplacesDocum
     ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
     EXPECT_EQ(opened.Unwrap().status, duct::editor::OpenSceneDocumentStatus::Opened);
     EXPECT_EQ(harness.world.GetEntityCount(), 2U);
-    EXPECT_FALSE(harness.selection.HasSelection());
+    EXPECT_FALSE(harness.editContext.selection.HasSelection());
     auto* active = harness.documents.GetActiveDocument();
     ASSERT_NE(active, nullptr);
     EXPECT_EQ(active->Id().projectRelativeSourcePath, "Scenes/Opened.ductscene");
@@ -347,6 +353,29 @@ TEST(EditorSceneDocumentController, OpenSceneLoadsIntoTempWorldThenReplacesDocum
     EXPECT_EQ(harness.binding.scenePath, std::filesystem::weakly_canonical(target));
     EXPECT_TRUE(harness.binding.loadedFromDisk);
     EXPECT_FALSE(harness.binding.requiresInitialSave);
+}
+
+TEST(EditorSceneDocumentController, OpenSceneClearsSelectionThroughCoordinator) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_doc_controller_open_selection").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto currentPath = contentRoot / "Scenes" / "Current.ductscene";
+    const auto target = contentRoot / "Scenes" / "Opened.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    const auto handle = harness.RegisterProjectScene(currentPath, "Scenes/Current.ductscene");
+    ASSERT_TRUE(handle.IsValid());
+    auto created = harness.sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    harness.editContext.selection.SelectSingle(created.Unwrap());
+    const auto generation = harness.sceneEdit->SelectionGeneration();
+    ASSERT_TRUE(SaveFixtureSceneFile(harness.serializer, target, 1).IsOk());
+    auto controller = harness.Controller();
+
+    auto opened = controller.OpenScene(target);
+
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    EXPECT_FALSE(harness.editContext.selection.HasSelection());
+    EXPECT_EQ(harness.sceneEdit->SelectionGeneration(), generation + 1U);
 }
 
 TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
@@ -366,15 +395,14 @@ TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
     ASSERT_TRUE(inactiveHandle.IsOk()) << inactiveHandle.GetError().Message();
     harness.documents.SetActiveDocument(active);
 
-    duct::editor_framework::EditContext editContext;
-    editContext.sceneWorld = &harness.sceneWorld;
     duct::editor::EditorDocumentController controller;
     auto initialized = controller.Initialize(duct::editor::EditorDocumentControllerDesc{
         .documents = &harness.documents,
-        .editContext = &editContext,
+        .editContext = &harness.editContext,
         .serializer = &harness.serializer,
         .binding = &harness.binding,
         .projectSession = &harness.projectSession,
+        .sceneEdit = &*harness.sceneEdit,
     });
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
 

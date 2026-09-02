@@ -1,5 +1,6 @@
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/projection/editor_hierarchy_projector.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
@@ -11,6 +12,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
@@ -42,6 +44,9 @@ struct RouterHarness {
     scene::SceneWorld sceneWorld{world};
     scene::SceneSerializer serializer{types};
     editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
+    EditorSceneInteractionSession interaction;
+    EditorSelectionController selection;
+    std::optional<EditorSceneEditCoordinator> sceneEdit;
     editor_framework::EditorDocumentRegistry documents;
     EditorSceneBinding binding;
     EditorProjectSession projectSession;
@@ -60,6 +65,8 @@ struct RouterHarness {
         ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
         documents.SetActiveDocument(registered.Unwrap());
 
+        sceneEdit.emplace(editContext, interaction, selection);
+        sceneEdit->SetToolManager(&toolManager);
         ASSERT_TRUE(documentController
                         .Initialize(EditorDocumentControllerDesc{
                             .documents = &documents,
@@ -67,6 +74,7 @@ struct RouterHarness {
                             .serializer = &serializer,
                             .binding = &binding,
                             .projectSession = &projectSession,
+                            .sceneEdit = &*sceneEdit,
                         })
                         .IsOk());
         ASSERT_TRUE(router
@@ -75,6 +83,7 @@ struct RouterHarness {
                             .editContext = &editContext,
                             .documents = &documentController,
                             .tools = &toolManager,
+                            .sceneEdit = &*sceneEdit,
                         })
                         .IsOk());
         ASSERT_TRUE(router.RegisterBuiltinCommands().IsOk());
@@ -117,9 +126,9 @@ TEST(EditorScenePanelIntegration, HierarchySelectionDeleteRemovesSubtreeAndUndoR
     ASSERT_TRUE(rootKey.IsValid());
     const std::array<EditorSceneHierarchyIntent, 1> intents{
         EditorSelectSceneHierarchyRowIntent{.key = rootKey}};
-    ASSERT_TRUE(DispatchEditorHierarchyIntents(state, projection.Unwrap(), intents,
-                                               harness.sceneWorld, harness.editContext)
-                    .IsOk());
+    ASSERT_TRUE(
+        DispatchEditorHierarchyIntents(state, projection.Unwrap(), intents, *harness.sceneEdit)
+            .IsOk());
     ASSERT_TRUE(harness.editContext.selection.primary.has_value());
     EXPECT_EQ(*harness.editContext.selection.primary, root);
 
@@ -136,32 +145,35 @@ TEST(EditorScenePanelIntegration, HierarchySelectionDeleteRemovesSubtreeAndUndoR
     EXPECT_EQ(harness.sceneWorld.GetChildren(*restoredRoot).size(), 1U);
 }
 
-TEST(EditorScenePanelIntegration, DeletePrunesStaleSelectionAfterSuccessfulExecute) {
+TEST(EditorScenePanelIntegration, DeleteReconcilesStalePrimarySelection) {
     RouterHarness harness;
     harness.SetUp();
     const auto deleted = harness.sceneWorld.CreateEntity().Unwrap();
-    const auto survivor = harness.sceneWorld.CreateEntity().Unwrap();
-    harness.editContext.selection.SelectSingle(deleted);
-    harness.editContext.selection.Add(survivor);
+    const auto deletedId = harness.sceneWorld.GetSceneId(deleted).value();
+    ASSERT_TRUE(harness.sceneEdit
+                    ->RequestSelection(EditorSelectionRequest{
+                        .source = EditorSelectionSource::Hierarchy, .target = deletedId})
+                    .IsOk());
 
     auto services = harness.Services();
     ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
 
-    EXPECT_FALSE(harness.editContext.selection.Contains(deleted));
-    EXPECT_TRUE(harness.editContext.selection.Contains(survivor));
-    ASSERT_TRUE(harness.editContext.selection.primary.has_value());
-    EXPECT_EQ(*harness.editContext.selection.primary, survivor);
+    EXPECT_FALSE(harness.editContext.selection.HasSelection());
 }
 
 TEST(EditorScenePanelIntegration, DeleteFailurePreservesSelection) {
     RouterHarness harness;
     harness.SetUp();
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
     ASSERT_TRUE(
         harness.world
             .AddComponent<UnregisteredDeleteComponent>(entity, UnregisteredDeleteComponent{9})
             .IsOk());
-    harness.editContext.selection.SelectSingle(entity);
+    ASSERT_TRUE(harness.sceneEdit
+                    ->RequestSelection(EditorSelectionRequest{
+                        .source = EditorSelectionSource::Hierarchy, .target = entityId})
+                    .IsOk());
     const auto entityCountBefore = harness.world.GetEntityCount();
 
     auto services = harness.Services();
@@ -181,7 +193,11 @@ TEST(EditorScenePanelIntegration, DeleteDuringActiveMergeGestureDoesNotMutateSce
     RouterHarness harness;
     harness.SetUp();
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
-    harness.editContext.selection.SelectSingle(entity);
+    const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
+    ASSERT_TRUE(harness.sceneEdit
+                    ->RequestSelection(EditorSelectionRequest{
+                        .source = EditorSelectionSource::Hierarchy, .target = entityId})
+                    .IsOk());
     const editor_framework::EditorCommandMergeKey mergeKey{.gestureId = 41};
     ASSERT_TRUE(harness.editContext.commandStack.BeginMergeGesture(mergeKey).IsOk());
 
@@ -197,7 +213,11 @@ TEST(EditorScenePanelIntegration, DeleteDuringActiveToolTransactionDoesNotMutate
     RouterHarness harness;
     harness.SetUp();
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
-    harness.editContext.selection.SelectSingle(entity);
+    const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
+    ASSERT_TRUE(harness.sceneEdit
+                    ->RequestSelection(EditorSelectionRequest{
+                        .source = EditorSelectionSource::Hierarchy, .target = entityId})
+                    .IsOk());
     auto* document = harness.documents.GetActiveDocument();
     ASSERT_NE(document, nullptr);
     ASSERT_TRUE(harness.toolManager.Transaction()
