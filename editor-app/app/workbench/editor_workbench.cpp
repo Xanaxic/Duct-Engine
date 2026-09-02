@@ -3,6 +3,7 @@
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/composition/editor_product_layout.h"
+#include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_viewport_input_router.h"
 #include "editor-app/app/product/editor_domain_session.h"
@@ -180,6 +181,7 @@ struct EditorWorkbench::Impl {
             productSurface->AbortFrame();
         }
         viewportInputRouter.EndCapture();
+        domainSession.Viewport().ClearViewportInputOwnership();
         SyncPointerMode(engine.window);
         auto domainAbort = domainSession.AbortFrame();
         ReleaseEditorFrameLocals();
@@ -627,6 +629,28 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         return duct::PropagateError(std::move(pendingCommands).TakeError(),
                                     "EditorWorkbench pending command execution");
     }
+    if (impl_->frameInput != nullptr) {
+        const EditorInputOwnershipFacts ownership{
+            .navigationCaptured = impl_->viewportInputRouter.IsCaptured(),
+            .viewportImageFocused = impl_->domainSession.Viewport().LastImageFocused(),
+            .textInputActive = impl_->inputCapture.wantTextInput,
+            .modalOpen = impl_->HasPendingInteraction(),
+        };
+        const bool viewportHovered =
+            ownership.navigationCaptured || impl_->domainSession.Viewport().LastPaneHovered();
+        auto resolved = impl_->domainSession.ResolveEditorInput(
+            *impl_->frameInput, ownership, viewportHovered,
+            impl_->viewportInputRouter.ShouldSuppressViewportActions(
+                impl_->inputCapture.wantTextInput));
+        if (resolved.IsErr()) {
+            auto aborted = abortFrame();
+            if (aborted.IsErr()) {
+                return Result<void>::Err(std::move(aborted).TakeError());
+            }
+            return duct::PropagateError(std::move(resolved).TakeError(),
+                                        "EditorWorkbench input resolve");
+        }
+    }
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
     if (!impl_->productSurface.has_value()) {
         auto aborted = abortFrame();
@@ -793,19 +817,12 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
     if (!impl_->domainSession.Viewport().CurrentPane().has_value()) {
         // The pane can no longer own navigation, but matching releases still need to reach Input.
         impl_->viewportInputRouter.EndCapture();
+        impl_->domainSession.Viewport().ClearViewportInputOwnership();
     }
     if (impl_->frameInput != nullptr) {
-        const auto& pane = impl_->domainSession.Viewport().CurrentPane();
-        // The navigation gate reads the same ownership state as the event router, so the two can
-        // never disagree about whether the viewport owns this frame's input.
-        const bool viewportHovered =
-            impl_->viewportInputRouter.IsCaptured() ||
-            (pane.has_value() && (pane->geometry.imageHovered || pane->geometry.paneHovered));
-        result = CombineEditorFrameResults(
-            std::move(result), impl_->domainSession.TickViewportNavigation(
-                                   *impl_->frameInput, impl_->frameDeltaSeconds, viewportHovered,
-                                   impl_->viewportInputRouter.ShouldSuppressViewportActions(
-                                       impl_->inputCapture.wantCaptureKeyboard)));
+        result = CombineEditorFrameResults(std::move(result),
+                                           impl_->domainSession.TickViewportNavigation(
+                                               *impl_->frameInput, impl_->frameDeltaSeconds));
     }
     impl_->SyncPointerMode(engine.window);
     result = CombineEditorFrameResults(std::move(result), impl_->domainSession.EndFrame());
@@ -862,6 +879,10 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     case ET::TextInput: {
         DUCT_TRY_ASSIGN(const auto viewportFacts, impl_->ResolveViewportInputFacts(event));
         DUCT_TRY_ASSIGN(viewportRoute, impl_->viewportInputRouter.Observe(event, viewportFacts));
+        if (event.type == ET::MouseButtonDown) {
+            impl_->domainSession.Viewport().SetViewportKeyboardOwned(
+                viewportFacts.target == EditorSceneViewportEventTarget::Pointer);
+        }
         // Apply the pointer mode on the owner thread while handling the event, so the cursor
         // hides on the very press that started the gesture rather than one frame later.
         impl_->SyncPointerMode(engine.window);
@@ -889,7 +910,7 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
             return Result<ER>::Ok(ER::PassThrough);
         }
         switch (const auto shortcut = ResolveEditorShortcut(
-                    event, impl_->inputCapture.wantCaptureKeyboard, impl_->CanSaveSceneNow(),
+                    event, impl_->inputCapture.wantTextInput, impl_->CanSaveSceneNow(),
                     impl_->domainSession.EditContext().commandStack.CanUndo(),
                     impl_->domainSession.EditContext().commandStack.CanRedo(),
                     impl_->CanDeleteSceneSelection());

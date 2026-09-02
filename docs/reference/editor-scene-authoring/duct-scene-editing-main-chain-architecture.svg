@@ -76,7 +76,7 @@
 <text x="102" y="599" class="boxtitle">现有 Surfaces（结构不变）</text>
 <text x="104" y="631" class="body" fill="#A6ADB5">Hierarchy → EditorSelectionRequest</text>
 <text x="104" y="656" class="body" fill="#A6ADB5">Inspector → Property Begin/Update/Commit/Cancel</text>
-<text x="104" y="681" class="body" fill="#A6ADB5">Create deck → 选择 Box；其他类型可见但禁用</text>
+<text x="104" y="681" class="body" fill="#A6ADB5">Create+默认 Box 即放置；Deck 折叠不是门槛</text>
 <text x="104" y="706" class="body" fill="#A6ADB5">Surface 只产生 typed intent，不直接写 Scene</text>
 <text x="104" y="731" class="body" fill="#A6ADB5">禁用控件不注册有效 intent，也不刷错误</text>
 <rect x="80" y="850" width="440" height="240" rx="14" fill="#171A1E" stroke="#64A8FF" stroke-width="1.6" filter="url(#shadow)"/>

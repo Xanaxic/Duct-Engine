@@ -37,7 +37,7 @@ namespace {
 
 } // namespace
 
-auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboard, bool canSave,
+auto ResolveEditorShortcut(const platform::Event& event, bool wantTextInput, bool canSave,
                            bool canUndo, bool canRedo, bool canDelete) noexcept
     -> EditorShortcutDecision {
     using ET = platform::EventType;
@@ -47,9 +47,6 @@ auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboar
     case ET::KeyDown:
     case ET::KeyUp:
     case ET::TextInput:
-        if (wantCaptureKeyboard) {
-            return EditorShortcutDecision{.route = ER::Consumed};
-        }
         break;
     default:
         return {};
@@ -73,6 +70,11 @@ auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboar
         }
         return EditorShortcutDecision{.route = ER::Consumed, .action = EditorShortcutAction::Redo};
     }
+
+    if (wantTextInput) {
+        return EditorShortcutDecision{.route = ER::Consumed};
+    }
+
     if (IsDeleteShortcut(event)) {
         if (event.data.key.repeat || !canDelete) {
             return EditorShortcutDecision{.route = ER::Consumed};

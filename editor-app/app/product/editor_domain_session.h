@@ -37,6 +37,7 @@ class SceneWorld;
 
 namespace duct::editor {
 
+struct EditorInputOwnershipFacts;
 class EditorCommandRouter;
 class EditorDocumentController;
 struct EditorProjectSession;
@@ -69,8 +70,11 @@ class EditorDomainSession final {
     [[nodiscard]] auto FrameSerial() const noexcept -> std::uint64_t;
     [[nodiscard]] auto IsFrameActive() const noexcept -> bool;
 
-    [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds,
-                                              bool viewportHovered, bool wantsTextInput)
+    [[nodiscard]] auto ResolveEditorInput(const platform::Input& input,
+                                          const EditorInputOwnershipFacts& ownership,
+                                          bool viewportHovered, bool imguiWantsTextInput)
+        -> Result<void>;
+    [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds)
         -> Result<void>;
     [[nodiscard]] auto DrawViewportOverlay(dgui::DguiCanvas& canvas,
                                            const dgui::DguiContext& dguiContext,

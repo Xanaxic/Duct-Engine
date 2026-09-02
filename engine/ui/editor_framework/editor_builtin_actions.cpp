@@ -159,30 +159,31 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
         BIND("duct.action.viewport.focus_selection", CTX::Viewport, c);
     }
 
-    // Tool bindings: Panel context.
+    // Tool shortcuts bind to Gizmo so RMB capture {Viewport, Global} and unfocused
+    // {Panel, Global} cannot light them. Bare Q/W/E/R are a different chord from RMB+key.
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
         c.key = KC::Q;
-        BIND("duct.action.tool.select", CTX::Panel, c);
+        BIND("duct.action.tool.select", CTX::Gizmo, c);
     }
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
         c.key = KC::W;
-        BIND("duct.action.tool.translate", CTX::Panel, c);
+        BIND("duct.action.tool.translate", CTX::Gizmo, c);
     }
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
         c.key = KC::E;
-        BIND("duct.action.tool.rotate", CTX::Panel, c);
+        BIND("duct.action.tool.rotate", CTX::Gizmo, c);
     }
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
         c.key = KC::R;
-        BIND("duct.action.tool.scale", CTX::Panel, c);
+        BIND("duct.action.tool.scale", CTX::Gizmo, c);
     }
 
 #undef BIND

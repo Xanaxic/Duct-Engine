@@ -907,7 +907,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
             .imguiInitialized = impl_->uiHost->IsInitialized(),
             .wantCaptureMouse = captureState.Unwrap().wantCaptureMouse,
-            .wantCaptureKeyboard = captureState.Unwrap().wantCaptureKeyboard,
+            .wantTextInput = captureState.Unwrap().wantTextInput,
         });
 
         EditorFrameDesc frameDesc;
@@ -1743,7 +1743,7 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
     impl_->workbench->SetInputCaptureState(EditorInputCaptureState{
         .imguiInitialized = eventResult.Unwrap().initialized,
         .wantCaptureMouse = eventResult.Unwrap().capture.wantCaptureMouse,
-        .wantCaptureKeyboard = eventResult.Unwrap().capture.wantCaptureKeyboard,
+        .wantTextInput = eventResult.Unwrap().capture.wantTextInput,
     });
     if (eventResult.Unwrap().interactionFrozen) {
         return Result<ER>::Ok(ER::Consumed);

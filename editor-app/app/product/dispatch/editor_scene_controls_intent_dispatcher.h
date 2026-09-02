@@ -7,11 +7,12 @@
 
 namespace duct::editor {
 
-class EditorToolManager;
+class EditorSceneEditCoordinator;
 
 [[nodiscard]] auto DispatchEditorToolboxIntents(EditorSceneControlsUiState& state,
                                                 std::span<const EditorToolboxIntent> intents,
-                                                EditorToolManager& tools) -> Result<void>;
+                                                EditorSceneEditCoordinator& sceneEdit)
+    -> Result<void>;
 [[nodiscard]] auto
 DispatchEditorSceneContextToolbarIntents(std::span<const EditorContextToolbarIntent> intents)
     -> Result<void>;

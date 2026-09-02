@@ -29,11 +29,42 @@ constexpr duct::platform::KeyModifierFlags kCtrl{
     return event;
 }
 
-TEST(EditorShortcuts, WantCaptureKeyboardConsumesWithoutAction) {
+[[nodiscard]] auto MakePlainKeyUp(duct::platform::KeyCode key) -> duct::platform::Event {
+    duct::platform::Event event;
+    event.type = duct::platform::EventType::KeyUp;
+    event.data.key.key = static_cast<std::int32_t>(key);
+    return event;
+}
+
+TEST(EditorShortcuts, WantTextInputConsumesPlainKeyWithoutAction) {
     const auto decision = duct::editor::ResolveEditorShortcut(
-        MakeKeyDown(duct::platform::KeyCode::Z), true, true, true, false);
+        MakePlainKeyDown(duct::platform::KeyCode::W), true, true, true, false);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
+}
+
+TEST(EditorShortcuts, WantTextInputAllowsSaveShortcut) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakeKeyDown(duct::platform::KeyCode::S), true, true, false, false);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::Save);
+}
+
+TEST(EditorShortcuts, ToolKeyPassesThroughWhenNotEditingText) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakePlainKeyDown(duct::platform::KeyCode::W), false, true, true, true);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::PassThrough);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
+}
+
+TEST(EditorShortcuts, KeyUpPassesThroughWhenNotEditingText) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakePlainKeyUp(duct::platform::KeyCode::W), false, true, true, true);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::PassThrough);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
 }
 
@@ -101,7 +132,7 @@ TEST(EditorShortcuts, DeleteWithoutSelectionStillConsumes) {
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
 }
 
-TEST(EditorShortcuts, WantCaptureKeyboardConsumesDeleteWithoutAction) {
+TEST(EditorShortcuts, WantTextInputConsumesDeleteWithoutAction) {
     const auto decision = duct::editor::ResolveEditorShortcut(
         MakePlainKeyDown(duct::platform::KeyCode::Delete), true, true, false, false, true);
 

@@ -376,11 +376,10 @@ TEST(EditorViewportInputRouter, RoutedNavigationPressReachesInputAndActivatesThe
     input.ApplyEvent(press);
     ASSERT_TRUE(input.IsMouseButtonDown(duct::platform::MouseButton::Right));
 
-    constexpr std::array kContexts{
-        duct::editor_framework::EditorInputContext::Viewport,
-        duct::editor_framework::EditorInputContext::Panel,
-        duct::editor_framework::EditorInputContext::Global,
-    };
+        constexpr std::array kContexts{
+            duct::editor_framework::EditorInputContext::Viewport,
+            duct::editor_framework::EditorInputContext::Global,
+        };
     auto resolved = inputSystem.ResolveFrame({
         .input = input,
         .activeContexts = kContexts,

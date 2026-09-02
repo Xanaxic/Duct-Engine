@@ -1,18 +1,43 @@
 #include "editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.h"
 
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/ui/editor_tools/editor_tool_manager.h"
 
 namespace duct::editor {
 
+namespace {
+
+[[nodiscard]] auto ProductToolId(EditorSceneTool tool) -> Result<EditorToolId> {
+    switch (tool) {
+    case EditorSceneTool::Select:
+        return Result<EditorToolId>::Ok(EditorToolId::Select);
+    case EditorSceneTool::Move:
+        return Result<EditorToolId>::Ok(EditorToolId::Move);
+    case EditorSceneTool::Rotate:
+        return Result<EditorToolId>::Ok(EditorToolId::Rotate);
+    case EditorSceneTool::Scale:
+        return Result<EditorToolId>::Ok(EditorToolId::Scale);
+    case EditorSceneTool::Create:
+    case EditorSceneTool::Transform:
+    case EditorSceneTool::Pivot:
+        break;
+    }
+    return Result<EditorToolId>::Err(ErrorCode::InvalidData,
+                                     "Scene Toolbox tool has no product backend",
+                                     ErrorSubsystem::Editor);
+}
+
+} // namespace
+
 auto DispatchEditorToolboxIntents(EditorSceneControlsUiState& state,
                                   std::span<const EditorToolboxIntent> intents,
-                                  EditorToolManager& tools) -> Result<void> {
+                                  EditorSceneEditCoordinator& sceneEdit) -> Result<void> {
     for (const EditorToolboxIntent& intent : intents) {
         if (const auto* selected = std::get_if<EditorSelectToolboxToolIntent>(&intent)) {
-            DUCT_TRY_ASSIGN(const std::string_view toolName, EditorProductToolName(selected->tool));
-            (void)toolName;
+            DUCT_TRY_ASSIGN(const auto toolId, ProductToolId(selected->tool));
+            (void)toolId;
         } else {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
@@ -24,8 +49,8 @@ auto DispatchEditorToolboxIntents(EditorSceneControlsUiState& state,
     EditorSceneControlsUiState next = state;
     for (const EditorToolboxIntent& intent : intents) {
         if (const auto* selected = std::get_if<EditorSelectToolboxToolIntent>(&intent)) {
-            DUCT_TRY_ASSIGN(const std::string_view toolName, EditorProductToolName(selected->tool));
-            DUCT_TRY(tools.Activate(toolName));
+            DUCT_TRY_ASSIGN(const auto toolId, ProductToolId(selected->tool));
+            DUCT_TRY(sceneEdit.RequestTool(toolId));
             continue;
         }
     }

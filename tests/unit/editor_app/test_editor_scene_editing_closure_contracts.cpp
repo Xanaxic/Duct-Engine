@@ -1,12 +1,152 @@
-#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "editor-app/app/product/dispatch/editor_input_ownership.h"
+#include "editor-app/app/workbench/editor_workbench.h"
+
+#include "engine/application/engine_context.h"
+#include "engine/application/event_routing.h"
+#include "engine/application/render_path.h"
+#include "engine/ecs/world.h"
+#include "engine/platform/event.h"
+#include "engine/platform/input.h"
+#include "engine/scene/scene_world.h"
+#include "engine/ui/editor_framework/editor_action_registry.h"
+#include "engine/ui/editor_framework/editor_binding_registry.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
+#include "engine/ui/editor_framework/editor_input_system.h"
 
 #include <gtest/gtest.h>
+
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <vector>
 
 namespace duct::editor {
 namespace {
 
+[[nodiscard]] auto Contains(std::span<const editor_framework::EditorInputContext> contexts,
+                            editor_framework::EditorInputContext value) -> bool {
+    for (const auto context : contexts) {
+        if (context == value) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto MakeKey(platform::EventType type, platform::KeyCode key) -> platform::Event {
+    platform::Event event;
+    event.type = type;
+    event.data.key.key = static_cast<std::int32_t>(key);
+    return event;
+}
+
+class WorkbenchKeyboardRenderPath final : public app::IRenderPath {
+  public:
+    explicit WorkbenchKeyboardRenderPath(EditorWorkbench& workbench) : workbench_(&workbench) {}
+
+    auto Name() const noexcept -> std::string_view override { return "workbench-keyboard"; }
+    auto Tick(app::EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
+    auto BuildFrameGraph(app::RenderPathFrameContext&) -> Result<void> override {
+        return Result<void>::Ok();
+    }
+    void OnFramebufferResized(app::EngineContext&, std::uint32_t, std::uint32_t) override {}
+    void Shutdown(app::RenderPathShutdownContext) override {}
+
+    auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
+        -> Result<app::EventRouteResult> override {
+        return workbench_->HandleEvent(engine, event);
+    }
+
+  private:
+    EditorWorkbench* workbench_ = nullptr;
+};
+
 TEST(EditorSceneEditingClosure, ViewportToolShortcutsDoNotShareNavigationCapture) {
-    GTEST_SKIP() << "Viewport keyboard ownership is not yet the tool-shortcut gate";
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
+    EditorWorkbench workbench;
+    EditorSettingsSession settings;
+    ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk())
+        << "Workbench Initialize failed";
+    workbench.SetInputCaptureState({
+        .imguiInitialized = true,
+        .wantTextInput = false,
+    });
+
+    platform::Input input;
+    input.BeginFrame();
+    engine.input = &input;
+    WorkbenchKeyboardRenderPath path{workbench};
+
+    const auto down = MakeKey(platform::EventType::KeyDown, platform::KeyCode::W);
+    auto decision = app::RouteEventDecision(down, &path, engine);
+    EXPECT_FALSE(decision.consumed);
+    EXPECT_TRUE(decision.applyToInput);
+    if (decision.applyToInput) {
+        input.ApplyEvent(down);
+    }
+    EXPECT_TRUE(input.IsKeyDown(platform::KeyCode::W));
+    EXPECT_TRUE(input.WasKeyPressed(platform::KeyCode::W));
+
+    const auto captured =
+        ActiveEditorInputContexts({.navigationCaptured = true, .viewportImageFocused = true});
+    EXPECT_TRUE(Contains(captured, editor_framework::EditorInputContext::Viewport));
+    EXPECT_FALSE(Contains(captured, editor_framework::EditorInputContext::Gizmo));
+
+    editor_framework::EditorActionRegistry actions;
+    editor_framework::EditorBindingRegistry bindings{actions};
+    editor_framework::EditorInputSystem inputSystem{actions, bindings};
+    ASSERT_TRUE(editor_framework::RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+    const auto translate = actions.Find("duct.action.tool.translate").Unwrap();
+    auto capturedStates = inputSystem.ResolveFrame({
+        .input = input,
+        .activeContexts = captured,
+        .viewportHovered = true,
+        .imguiWantsTextInput = false,
+    });
+    ASSERT_TRUE(capturedStates.IsOk()) << capturedStates.GetError().Message();
+    bool translatePressed = false;
+    for (const auto& state : capturedStates.Unwrap()) {
+        if (state.action == translate && state.pressed) {
+            translatePressed = true;
+        }
+    }
+    EXPECT_FALSE(translatePressed);
+
+    workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
+}
+
+TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    app::EngineContext engine{.world = &world, .sceneWorld = &sceneWorld};
+    EditorWorkbench workbench;
+    EditorSettingsSession settings;
+    ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk())
+        << "Workbench Initialize failed";
+    workbench.SetInputCaptureState({
+        .imguiInitialized = true,
+        .wantTextInput = true,
+    });
+
+    platform::Input input;
+    input.BeginFrame();
+    engine.input = &input;
+    WorkbenchKeyboardRenderPath path{workbench};
+
+    const auto down = MakeKey(platform::EventType::KeyDown, platform::KeyCode::W);
+    auto decision = app::RouteEventDecision(down, &path, engine);
+    EXPECT_TRUE(decision.consumed);
+    EXPECT_FALSE(decision.applyToInput);
+    if (decision.applyToInput) {
+        input.ApplyEvent(down);
+    }
+    EXPECT_FALSE(input.IsKeyDown(platform::KeyCode::W));
+    EXPECT_FALSE(input.WasKeyPressed(platform::KeyCode::W));
+
+    workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
 }
 
 TEST(EditorSceneEditingClosure, RepeatedBoxPlacementUsesAFreshEntityId) {

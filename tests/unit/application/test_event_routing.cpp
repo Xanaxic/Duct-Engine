@@ -155,6 +155,13 @@ static Event MakeKeyDown(KeyCode kc) {
     return e;
 }
 
+static Event MakeKeyUp(KeyCode kc) {
+    Event e;
+    e.type = EventType::KeyUp;
+    e.data.key.key = static_cast<std::int32_t>(kc);
+    return e;
+}
+
 static Event MakeQuit() {
     Event e;
     e.type = EventType::Quit;
@@ -252,6 +259,35 @@ TEST(EventRouting, ConsumedInputDoesNotEnterInput) {
     EXPECT_FALSE(input.WasKeyPressed(KeyCode::A))
         << "Key A must NOT be in Input when consumed by render path";
     EXPECT_EQ(path.handleEventCallCount, 1) << "HandleEvent must still be called once";
+}
+
+TEST(EventRouting, ConsumedKeyUpStillAppliesWhenInputHoldsTheKey) {
+    Input input;
+    input.BeginFrame();
+    input.ApplyEvent(MakeKeyDown(KeyCode::W));
+    EXPECT_TRUE(input.IsKeyDown(KeyCode::W));
+
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{.input = &input};
+
+    auto decision = RouteEventDecision(MakeKeyUp(KeyCode::W), &path, ctx);
+    EXPECT_TRUE(decision.consumed);
+    EXPECT_TRUE(decision.applyToInput) << "A held key must receive its matching release";
+    if (decision.applyToInput) {
+        input.ApplyEvent(MakeKeyUp(KeyCode::W));
+    }
+    EXPECT_FALSE(input.IsKeyDown(KeyCode::W));
+}
+
+TEST(EventRouting, ConsumedKeyUpDoesNotApplyWhenInputDoesNotHoldTheKey) {
+    Input input;
+    input.BeginFrame();
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{.input = &input};
+
+    auto decision = RouteEventDecision(MakeKeyUp(KeyCode::W), &path, ctx);
+    EXPECT_TRUE(decision.consumed);
+    EXPECT_FALSE(decision.applyToInput);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

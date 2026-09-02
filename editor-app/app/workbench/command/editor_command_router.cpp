@@ -212,25 +212,24 @@ auto EditorCommandRouter::RegisterBuiltinCommands() -> Result<void> {
 
     const auto registerToolCommand = [&](std::string_view stableName, std::string_view displayName,
                                          std::string_view actionName,
-                                         std::string_view toolName) -> Result<void> {
+                                         EditorToolId tool) -> Result<void> {
         return registerCommand(editor_framework::EditorCommandDesc{.stableName = stableName,
                                                                    .displayName = displayName,
                                                                    .defaultActionName = actionName},
                                std::make_unique<LambdaCommandHandler>(
-                                   [this, tool = std::string(toolName)](
-                                       editor_framework::EditorCommandInvokeContext&) {
-                                       return desc_.tools->Activate(tool);
+                                   [this, tool](editor_framework::EditorCommandInvokeContext&) {
+                                       return desc_.sceneEdit->RequestTool(tool);
                                    }));
     };
 
     DUCT_TRY(registerToolCommand("duct.command.tool.select", "Select", "duct.action.tool.select",
-                                 "select"));
+                                 EditorToolId::Select));
     DUCT_TRY(registerToolCommand("duct.command.tool.translate", "Translate",
-                                 "duct.action.tool.translate", "translate"));
+                                 "duct.action.tool.translate", EditorToolId::Move));
     DUCT_TRY(registerToolCommand("duct.command.tool.rotate", "Rotate", "duct.action.tool.rotate",
-                                 "rotate"));
-    DUCT_TRY(
-        registerToolCommand("duct.command.tool.scale", "Scale", "duct.action.tool.scale", "scale"));
+                                 EditorToolId::Rotate));
+    DUCT_TRY(registerToolCommand("duct.command.tool.scale", "Scale", "duct.action.tool.scale",
+                                 EditorToolId::Scale));
 
     return Result<void>::Ok();
 }

@@ -18,7 +18,7 @@ struct EditorShortcutDecision {
     EditorShortcutAction action = EditorShortcutAction::None;
 };
 
-[[nodiscard]] auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboard,
+[[nodiscard]] auto ResolveEditorShortcut(const platform::Event& event, bool wantTextInput,
                                          bool canSave, bool canUndo, bool canRedo,
                                          bool canDelete = false) noexcept -> EditorShortcutDecision;
 

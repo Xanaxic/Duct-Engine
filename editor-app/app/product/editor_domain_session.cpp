@@ -2,6 +2,7 @@
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
+#include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/interaction/editor_scene_interaction_session.h"
 #include "editor-app/app/product/interaction/editor_selection_controller.h"
@@ -66,24 +67,31 @@ constexpr log::Category kLogCategory{"EditorDomainSession"};
     return writer == nullptr ? Result<void>::Ok() : writer->CompleteGate();
 }
 
-[[nodiscard]] auto ResolveToolActionIds(const editor_framework::EditorActionRegistry& registry)
-    -> Result<EditorToolActionIds> {
-    EditorToolActionIds ids{};
+struct ToolShortcutIds {
+    editor_framework::EditorActionId select{};
+    editor_framework::EditorActionId translate{};
+    editor_framework::EditorActionId rotate{};
+    editor_framework::EditorActionId scale{};
+};
+
+[[nodiscard]] auto ResolveToolShortcutIds(const editor_framework::EditorActionRegistry& registry)
+    -> Result<ToolShortcutIds> {
+    ToolShortcutIds ids{};
     const auto assign = [&](editor_framework::EditorActionId& target,
                             const char* stableName) -> Result<void> {
         auto found = registry.Find(stableName);
         if (found.IsErr()) {
             return duct::PropagateError(std::move(found).TakeError(),
-                                        "EditorDomainSession tool action IDs");
+                                        "EditorDomainSession tool shortcut IDs");
         }
         target = found.Unwrap();
         return Result<void>::Ok();
     };
-    DUCT_TRY(assign(ids.selectTool, "duct.action.tool.select"));
-    DUCT_TRY(assign(ids.translateTool, "duct.action.tool.translate"));
-    DUCT_TRY(assign(ids.rotateTool, "duct.action.tool.rotate"));
-    DUCT_TRY(assign(ids.scaleTool, "duct.action.tool.scale"));
-    return Result<EditorToolActionIds>::Ok(ids);
+    DUCT_TRY(assign(ids.select, "duct.action.tool.select"));
+    DUCT_TRY(assign(ids.translate, "duct.action.tool.translate"));
+    DUCT_TRY(assign(ids.rotate, "duct.action.tool.rotate"));
+    DUCT_TRY(assign(ids.scale, "duct.action.tool.scale"));
+    return Result<ToolShortcutIds>::Ok(ids);
 }
 
 [[nodiscard]] auto RegisterDefaultTools(EditorToolManager& manager) -> Result<void> {
@@ -136,6 +144,7 @@ struct EditorDomainSession::Impl {
     EditorCommandRouter commandRouter{};
     editor_framework::ViewportNavIds navIds{};
     editor_framework::ViewportNavigationTool navTool{};
+    ToolShortcutIds toolShortcuts{};
     EditorToolManager toolManager{};
     EditorSceneInteractionSession sceneInteraction{};
     EditorSelectionController sceneSelection{};
@@ -252,8 +261,7 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
                                                                  *next->bindingRegistry));
     next->inputSystem.emplace(next->actionRegistry, *next->bindingRegistry);
     DUCT_TRY_ASSIGN(next->navIds, editor_framework::ResolveViewportNavIds(next->actionRegistry));
-    DUCT_TRY_ASSIGN(auto toolIds, ResolveToolActionIds(next->actionRegistry));
-    next->toolManager.SetToolActionIds(toolIds);
+    DUCT_TRY_ASSIGN(next->toolShortcuts, ResolveToolShortcutIds(next->actionRegistry));
     DUCT_TRY(RegisterDefaultTools(next->toolManager));
 
     next->sceneEdit->SetToolManager(&next->toolManager);
@@ -401,26 +409,48 @@ auto EditorDomainSession::IsFrameActive() const noexcept -> bool {
     return impl_ && impl_->frameActive;
 }
 
-auto EditorDomainSession::TickViewportNavigation(const platform::Input& input, float deltaSeconds,
-                                                 bool viewportHovered, bool wantsTextInput)
+auto EditorDomainSession::ResolveEditorInput(const platform::Input& input,
+                                             const EditorInputOwnershipFacts& ownership,
+                                             bool viewportHovered, bool imguiWantsTextInput)
+    -> Result<void> {
+    if (!impl_ || !impl_->frameActive || !impl_->inputSystem.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Editor input resolve requires an active domain frame",
+                                 ErrorSubsystem::Editor);
+    }
+    const auto contexts = ActiveEditorInputContexts(ownership);
+    DUCT_TRY_ASSIGN(impl_->frameActionStates,
+                    impl_->inputSystem->ResolveFrame(editor_framework::EditorInputFrameDesc{
+                        .input = input,
+                        .activeContexts = contexts,
+                        .viewportHovered = viewportHovered,
+                        .imguiWantsTextInput = imguiWantsTextInput,
+                    }));
+
+    for (const auto& state : impl_->frameActionStates) {
+        if (!state.pressed) {
+            continue;
+        }
+        if (state.action == impl_->toolShortcuts.select) {
+            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Select));
+        } else if (state.action == impl_->toolShortcuts.translate) {
+            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Move));
+        } else if (state.action == impl_->toolShortcuts.rotate) {
+            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Rotate));
+        } else if (state.action == impl_->toolShortcuts.scale) {
+            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Scale));
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto EditorDomainSession::TickViewportNavigation(const platform::Input& input, float deltaSeconds)
     -> Result<void> {
     if (!impl_ || !impl_->frameActive || !impl_->inputSystem.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Viewport navigation requires an active domain frame",
                                  ErrorSubsystem::Editor);
     }
-    const std::array contexts{
-        editor_framework::EditorInputContext::Viewport,
-        editor_framework::EditorInputContext::Panel,
-        editor_framework::EditorInputContext::Global,
-    };
-    DUCT_TRY_ASSIGN(impl_->frameActionStates,
-                    impl_->inputSystem->ResolveFrame(editor_framework::EditorInputFrameDesc{
-                        .input = input,
-                        .activeContexts = contexts,
-                        .viewportHovered = viewportHovered,
-                        .imguiWantsTextInput = wantsTextInput,
-                    }));
     const auto [mouseDx, mouseDy] = input.GetMouseDelta();
     impl_->navTool.Tick(
         editor_framework::ViewportNavFrameDesc{

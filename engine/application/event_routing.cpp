@@ -40,6 +40,11 @@ auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath, E
     }
 
     d.applyToInput = !isSystemEvent && !d.consumed;
+    if (!d.applyToInput && !isSystemEvent && ctx.input != nullptr &&
+        event.type == platform::EventType::KeyUp) {
+        const auto key = static_cast<platform::KeyCode>(event.data.key.key);
+        d.applyToInput = ctx.input->IsKeyDown(key);
+    }
 
     const bool isCloseRequest = isCloseEvent;
     if (isCloseRequest) {

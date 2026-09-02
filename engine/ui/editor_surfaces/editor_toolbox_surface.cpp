@@ -64,9 +64,9 @@ constexpr std::array kSceneTools{
 };
 static_assert(kSceneTools.size() == kEditorSceneToolCount);
 
-constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
-    dgui::DguiKey::Q, dgui::DguiKey::W, dgui::DguiKey::E,
-    dgui::DguiKey::R, dgui::DguiKey::T, dgui::DguiKey::Insert,
+constexpr std::array kSurfaceLocalShortcuts{
+    std::pair{dgui::DguiKey::T, EditorSceneTool::Transform},
+    std::pair{dgui::DguiKey::Insert, EditorSceneTool::Pivot},
 };
 
 [[nodiscard]] auto ResolveShortcut(const dgui::DguiContext& context,
@@ -75,10 +75,10 @@ constexpr std::array<dgui::DguiKey, 6> kSceneToolShortcutKeys{
     if (!desc.interactionEnabled || desc.input.textInputActive) {
         return Result<std::optional<EditorSceneTool>>::Ok(std::nullopt);
     }
-    for (std::size_t index = 0; index < kSceneToolShortcutKeys.size(); ++index) {
-        DUCT_TRY_ASSIGN(auto key, dgui::KeyPressed(context, kSceneToolShortcutKeys[index], false));
-        if (key.pressed && desc.model.toolEnabled[index]) {
-            return Result<std::optional<EditorSceneTool>>::Ok(EditorSceneToolFromIndex(index));
+    for (const auto& [key, tool] : kSurfaceLocalShortcuts) {
+        DUCT_TRY_ASSIGN(auto pressed, dgui::KeyPressed(context, key, false));
+        if (pressed.pressed && desc.model.toolEnabled[EditorSceneToolIndex(tool)]) {
+            return Result<std::optional<EditorSceneTool>>::Ok(tool);
         }
     }
     if (desc.input.shiftDown) {

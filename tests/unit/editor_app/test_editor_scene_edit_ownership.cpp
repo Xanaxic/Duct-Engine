@@ -217,6 +217,18 @@ TEST(EditorSceneEditOwnership, RequestToolCancelsThenActivates) {
     EXPECT_EQ(harness.tools.ActiveToolName(), "translate");
 }
 
+TEST(EditorSceneEditOwnership, RequestToolSameToolDoesNotCancelActiveTransaction) {
+    OwnershipHarness harness;
+    ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Move).IsOk());
+    ASSERT_TRUE(
+        harness.tools.Transaction()
+            .Begin(harness.document, editor_framework::EditorTransactionDesc{.label = "Preview"})
+            .IsOk());
+    ASSERT_TRUE(harness.coordinator.RequestTool(EditorToolId::Move).IsOk());
+    EXPECT_TRUE(harness.tools.Transaction().IsActive());
+    EXPECT_EQ(harness.tools.ActiveToolName(), "translate");
+}
+
 TEST(EditorSceneEditOwnership, DocumentLifecycleClearBumpsSelectionGeneration) {
     OwnershipHarness harness;
     const auto generation = harness.coordinator.SelectionGeneration();

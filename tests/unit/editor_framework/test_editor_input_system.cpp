@@ -629,6 +629,37 @@ TEST(EditorBuiltinActions, AllActionsRegistered) {
     EXPECT_TRUE(actions.Find("duct.action.tool.scale").IsOk());
 }
 
+TEST(EditorBuiltinActions, ToolShortcutsBindToGizmo) {
+    EditorActionRegistry actions;
+    EditorBindingRegistry bindings(actions);
+    ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+
+    InputChord chord;
+    chord.kind = InputTriggerKind::Key;
+    chord.key = platform::KeyCode::W;
+
+    auto gizmo = bindings.Resolve(EditorInputContext::Gizmo, chord);
+    ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
+    ASSERT_TRUE(gizmo.Unwrap().has_value());
+    auto translate = actions.Find("duct.action.tool.translate");
+    ASSERT_TRUE(translate.IsOk());
+    EXPECT_EQ(gizmo.Unwrap()->value, translate.Unwrap().value);
+
+    auto panel = bindings.Resolve(EditorInputContext::Panel, chord);
+    ASSERT_TRUE(panel.IsOk()) << panel.GetError().Message();
+    EXPECT_FALSE(panel.Unwrap().has_value());
+
+    InputChord q;
+    q.kind = InputTriggerKind::Key;
+    q.key = platform::KeyCode::Q;
+    auto gizmoQ = bindings.Resolve(EditorInputContext::Gizmo, q);
+    ASSERT_TRUE(gizmoQ.IsOk());
+    ASSERT_TRUE(gizmoQ.Unwrap().has_value());
+    auto select = actions.Find("duct.action.tool.select");
+    ASSERT_TRUE(select.IsOk());
+    EXPECT_EQ(gizmoQ.Unwrap()->value, select.Unwrap().value);
+}
+
 TEST(EditorBuiltinActions, RegisterTwiceFails) {
     EditorActionRegistry actions;
     EditorBindingRegistry bindings(actions);

@@ -259,6 +259,16 @@ duct_add_gtest(duct_test_editor_viewport_input_router
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_input_ownership
+    SOURCES test_editor_input_ownership.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_framework
+        duct_platform
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_scene_panel_integration
     SOURCES test_editor_scene_panel_integration.cpp
     LIBS
@@ -287,6 +297,11 @@ duct_add_gtest(duct_test_editor_scene_editing_closure_contracts
     SOURCES test_editor_scene_editing_closure_contracts.cpp
     LIBS
         duct_editor_app
+        duct_application
+        duct_editor_framework
+        duct_platform
+        duct_scene
+        duct_ecs
         duct_core
     LABELS "unit;editor_app"
 )

@@ -117,9 +117,12 @@ app-private 纯状态机 `EditorViewportInputRouter` 拥有：
   绑定的右键即进入捕获，直到同一按键抬起才结束。期间同一窗口的鼠标与键盘输入路由到引擎，忽略
   UI claim 与指针是否已离开 rect；捕获期间交给引擎的 Down 键或鼠标按钮，其匹配 Up 即使晚于右键释放也
   保持 Engine owner，避免 `platform::Input` 留下卡住的 WASD、modifier 或 mouse button。
-- `EditorWorkbench::HandleEvent` 与 `EndEditorFrame` 的 `TickViewportNavigation` 门控读同一份 router
-  状态；导航捕获期间 router 覆盖 `wantCaptureKeyboard`，已聚焦 text field 不能造成“光标已隐藏但相机
-  不动”。窗口失焦、窗口关闭与进程退出会清空完整 routing state；pane 消失或帧 abort 只结束手势，
+- `EditorWorkbench::HandleEvent` 与 `BeginEditorFrame` 的 `ResolveEditorInput` 读同一份 router
+  捕获状态；Q/W/E/R 工具快捷键只在 Viewport image 拥有键盘且未捕获、无文本、无 modal 时进入
+  `Gizmo` context。导航捕获期间 resolve set 只有 `Viewport` + `Global`。`TickViewportNavigation`
+  消费同一帧已解析的 action，不再二次 `ResolveFrame`。导航捕获期间 router 覆盖 `wantCaptureKeyboard`，
+  已聚焦 text field 不能造成“光标已隐藏但相机不动”。窗口失焦、窗口关闭与进程退出会清空完整 routing
+  state；pane 消失或帧 abort 只结束手势，
   保留已归引擎的控制键直到匹配 Up；teardown 清空全部状态。
 - Router 只输出期望指针模式；唯一副作用点是幂等的 `SyncPointerMode()`，在事件处理后（按下即隐藏光标，
   不留一帧绝对位移）、帧末和 teardown/abort 三处调用 `Window::SetRelativePointerMode`。

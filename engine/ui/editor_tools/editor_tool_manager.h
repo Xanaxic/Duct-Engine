@@ -2,10 +2,10 @@
 
 // EditorToolManager owns viewport tool activation and one shared document
 // transaction. A tool switch cancels any active transaction before deactivation
-// so previews cannot leak across tools.
+// so previews cannot leak across tools. Keyboard tool shortcuts are consumed by
+// the product session before overlay tick.
 
 #include "engine/core/error/result.h"
-#include "engine/ui/editor_framework/editor_action_registry.h"
 #include "engine/ui/editor_framework/editor_transaction.h"
 #include "engine/ui/editor_tools/editor_tool.h"
 
@@ -14,15 +14,6 @@
 #include <vector>
 
 namespace duct::editor {
-
-/// Pre-resolved action IDs for tool switching.
-/// Fill once at startup via EditorActionRegistry::Find.
-struct EditorToolActionIds {
-    editor_framework::EditorActionId selectTool{};
-    editor_framework::EditorActionId translateTool{};
-    editor_framework::EditorActionId rotateTool{};
-    editor_framework::EditorActionId scaleTool{};
-};
 
 class EditorToolManager {
   public:
@@ -49,13 +40,8 @@ class EditorToolManager {
 
     // ---- Per-frame ----------------------------------------------------------
 
-    /// Consume tool-switch actions and tick the active tool.
-    /// toolActionIds must be pre-resolved at startup.
+    /// Tick the active tool. Keyboard tool switching is not consumed here.
     [[nodiscard]] auto Tick(const EditorToolFrameDesc& desc) -> Result<void>;
-
-    /// Store pre-resolved tool action IDs (call once after action registry is
-    /// populated).
-    void SetToolActionIds(EditorToolActionIds ids) noexcept { toolActionIds_ = ids; }
 
     // ---- Direct access to the owned transaction ----------------------------
     // Exposed so EditorWorkbench can call Cancel() on document close.
@@ -73,7 +59,6 @@ class EditorToolManager {
     std::size_t activeIndex_ = std::size_t(-1); // -1 = none
 
     editor_framework::EditorTransaction transaction_;
-    EditorToolActionIds toolActionIds_{};
 };
 
 } // namespace duct::editor

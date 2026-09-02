@@ -66,6 +66,12 @@ class EditorViewportController {
         -> Result<void>;
 
     void BeginViewportLayoutFrame() noexcept;
+    void ClearViewportInputOwnership() noexcept;
+    /// Pointer-down ownership of Viewport keyboard. Image hit grants it; any other
+    /// pointer-down releases it. Draw observation does not assign this bit.
+    void SetViewportKeyboardOwned(bool owned) noexcept;
+    [[nodiscard]] auto LastImageFocused() const noexcept -> bool;
+    [[nodiscard]] auto LastPaneHovered() const noexcept -> bool;
     [[nodiscard]] auto ObserveViewportPane(platform::WindowId window,
                                            const EditorSceneViewportPaneGeometry& geometry)
         -> Result<void>;
@@ -91,6 +97,8 @@ class EditorViewportController {
     std::optional<EditorViewportSize> currentFrameRenderSize_;
     std::optional<EditorViewportSize> lastAppliedRenderSize_;
     std::optional<EditorViewportPaneObservation> currentPane_;
+    bool lastImageFocused_ = false;
+    bool lastPaneHovered_ = false;
     render_overlays::AnalyticGridOverlayConfig gridConfig_{};
     EditorViewportPreviewDiagnostic previewDiagnostic_{};
 };

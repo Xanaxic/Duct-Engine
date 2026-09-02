@@ -29,7 +29,8 @@ struct EventRouteDecision {
     bool consumed = false;
 
     /// Whether the event should be passed to Input::ApplyEvent.
-    /// Always true for system events; false when consumed by the render path.
+    /// System events never apply. A consumed KeyUp still applies when Input already
+    /// holds that key, so a later UI capture cannot stick a matching release.
     bool applyToInput = false;
 
     /// Whether a close-like system event asked the render path for permission
@@ -67,7 +68,7 @@ struct EventRouteDecision {
 ///   - isSystemEvent classification (Quit/WindowClose/FramebufferResize)
 ///   - calling renderPath->HandleEvent for non-system events
 ///   - consumed flag derivation (error → PassThrough, not a silent drop)
-///   - applyToInput = !consumed
+///   - applyToInput = !consumed, except a consumed KeyUp of a currently held key
 ///   - close request callback for Quit/WindowClose
 ///   - requestQuit for proceeded close events and unconsumed Esc KeyDown
 ///

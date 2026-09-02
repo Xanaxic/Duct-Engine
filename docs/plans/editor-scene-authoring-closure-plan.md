@@ -55,7 +55,10 @@
    - 保留现有 Create UI 结构、类别、卡片和辅助控件。
    - 只开放 Primitive / Box。
    - 其余类型仍显示，禁用且不产生 intent。
-   - Box 选择后进入连续 placement 模式；每次 Viewport 左键点击都构造新的命令与新的 `SceneEntityId`。
+   - 激活 Create（rail 或 Shift+A）立即武装默认 Primitive / Box（现有 `EditorSceneCreateDeckModel::type = 0`），进入连续 placement；不必展开 Context Deck，也不必再点 Box 卡片。
+   - `contextDeckExpanded` 不是 placement 前置条件。Deck 只编辑 kind/config；折叠时仍用当前武装的 kind。
+   - 本轮不因选中 Create 自动展开 Deck（与 Select/Move/Rotate/Scale 同一 chrome 规则）。
+   - 每次 Viewport 左键点击都构造新的命令与新的 `SceneEntityId`。
    - 创建后自动选中；Create/Box 保持激活，可继续创建。
    - Undo 删除；Redo 使用同一持久 ID 重建。
 5. 快捷键：
@@ -75,6 +78,7 @@
 ### 2.2 明确不做
 
 - 不改 Dock、Toolbar、Hierarchy、Inspector、Create deck 的布局与视觉结构。
+- 不把 Context Deck 展开当作 Create 门槛；不因选中 Create 自动展开 Deck；不把 Box 卡片复制到 Tool Rail。
 - 不开放 Sphere、Plane、Cylinder、Light、Camera、Volume 等 Create 类型。
 - 不做多选、框选、套索、outline、hover highlight。
 - 不做 GPU ID buffer picking、异步 readback 或 physics picking。
@@ -118,7 +122,7 @@
 3. **只有 Viewport pane 的 overlay phase 可以调用 Viewport Gizmo draw。**
 4. `EditorToolManager` 只决定工具与生成 Gizmo observation，不再拥有 `EditorTransaction`（SC-5 落地；SC-2 只把绘制放回 Viewport pane）。
 5. Inspector Surface 只返回 typed intents；不直接修改 Scene，不直接控制 command stack。
-6. Create deck 只选择 create kind/config；真正创建发生在 Viewport placement 请求。
+6. Create kind/config 是 Create 工具的 session 状态，不是 Context Deck 的可见性。Deck 只编辑该状态；`contextDeckExpanded` 不是 placement 前置条件。激活 Create（rail 或 Shift+A）立即武装默认 Primitive/Box。真正创建发生在 Viewport placement 请求。
 7. `DguiCanvas` 的 native draw list 不暴露给 app/product；DGUI 内部通过传入的 canvas 绑定正确目标。
 
 ### 4.2 Identity
@@ -672,10 +676,12 @@ struct EditorSceneCreateCapabilities {
 - Category/列表/卡片/辅助区布局不变。
 - Create toolbox slot启用。
 - Transform/Pivot 等未接 backend 的槽继续显示但禁用。
+- 选中 Create 不改变 `contextDeckExpanded`。Deck 展开与否由用户经 Tool Rail 辅助按钮控制，与其它工具相同。
 
 ### Placement 状态
 
-- Create tool 激活且 Box selected：等待 Viewport click。
+- Create tool 激活即武装默认 Box（model `type = 0`）。Deck 折叠时同样等待 Viewport click；打开 Deck 时 Box 卡片为 selected，其余 disabled。
+- 用户在 Deck 里改 kind 才会换武装对象；本轮除 Box 外的卡片不发 intent，因此武装对象保持 Box。
 - 每次 click：
   1. 用 picking ray 与 construction plane `Y=0` 求交。
   2. 生成 `EditorBoxPlacementRequest`。
@@ -1271,7 +1277,7 @@ class EditorDiagnosticLatch {
 2. 稳定 AssetId。
 3. Create tool slot启用。
 4. Box enabled；其余 type disabled。
-5. Create deck选择 Box。
+5. 激活 Create 即武装默认 Box；placement 不读取、不要求 `contextDeckExpanded`。Deck 可见时 Box 为 selected，其余 disabled。
 6. Viewport click计算 construction plane。
 7. 每 click fresh ID + fresh command。
 8. Execute 成功后 auto-select。
@@ -1288,6 +1294,7 @@ class EditorDiagnosticLatch {
 - Undo 后创建新 Box正确截断 redo branch。
 - Apply 中间失败无半实体。
 - disabled type无 intent、无日志。
+- Context Deck 折叠时仍可连续放置 Box；选中 Create 不自动展开 Deck。
 - preview mesh AssetId从未出现在 Create Box command。
 - Save/Load 后 Box 仍可解析与渲染。
 
@@ -1534,6 +1541,8 @@ engine/ui/editor_surfaces/editor_output_log_surface.*
 
 - Box enabled，其余显示 disabled。
 - disabled type 0 intent。
+- Create 激活且 Deck 折叠：Viewport click 仍放置 Box。
+- 选中 Create 不把 `contextDeckExpanded` 改为 true。
 - Create 100 次 ID unique。
 - create auto-select。
 - Create 保持激活。
@@ -1684,6 +1693,7 @@ python -m pytest tools/archmap/tests -q
 - [ ] Inspector 所有结束/中断路径关闭 merge。
 - [ ] Create UI 没有删减或重排。
 - [ ] 只有 Box 可用，其余类型可见 disabled。
+- [ ] 激活 Create 即武装 Box；Context Deck 折叠时仍可放置；选中 Create 不自动展开 Deck。
 - [ ] Box 可连续创建 100 次，无 ID/资源/命令复用。
 - [ ] Create Undo/Redo、save/load成立。
 - [ ] Unsaved dialog符合 Duct，且不使用 `DuctModalSurface`。

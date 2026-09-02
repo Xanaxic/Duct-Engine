@@ -99,11 +99,13 @@ TEST(EditorToolManager, ActivateCancelsActiveTransactionBeforeSwitchingTool) {
     EXPECT_EQ(manager.ActiveToolName(), "two");
 }
 
-TEST(EditorToolManager, ToolSwitchActionForUnregisteredToolReturnsErr) {
+TEST(EditorToolManager, TickDoesNotSwitchToolsFromActionStates) {
     duct::editor::EditorToolManager manager;
-    manager.SetToolActionIds(duct::editor::EditorToolActionIds{
-        .selectTool = duct::editor_framework::EditorActionId{1},
-    });
+    auto select = std::make_unique<FakeTool>("select");
+    auto* selectPtr = select.get();
+    ASSERT_TRUE(manager.Register(std::move(select)).IsOk());
+    ASSERT_TRUE(manager.Register(std::make_unique<FakeTool>("translate")).IsOk());
+    ASSERT_TRUE(manager.Activate("select").IsOk());
 
     const duct::editor_framework::EditorActionState state{
         .action = duct::editor_framework::EditorActionId{1},
@@ -114,5 +116,7 @@ TEST(EditorToolManager, ToolSwitchActionForUnregisteredToolReturnsErr) {
     desc.actionStates = std::span<const duct::editor_framework::EditorActionState>(&state, 1);
 
     auto tick = manager.Tick(desc);
-    EXPECT_TRUE(tick.IsErr());
+    ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
+    EXPECT_EQ(manager.ActiveToolName(), "select");
+    EXPECT_EQ(selectPtr->tickCount, 1);
 }

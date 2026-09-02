@@ -28,10 +28,9 @@ namespace {
 using namespace duct;
 using namespace duct::editor_framework;
 
-// Mirrors the context stack EditorWorkbench::TickViewportNavigation builds.
-constexpr std::array<EditorInputContext, 3> kContexts{
+// Mirrors the captured-navigation activation set used by product input resolve.
+constexpr std::array<EditorInputContext, 2> kContexts{
     EditorInputContext::Viewport,
-    EditorInputContext::Panel,
     EditorInputContext::Global,
 };
 

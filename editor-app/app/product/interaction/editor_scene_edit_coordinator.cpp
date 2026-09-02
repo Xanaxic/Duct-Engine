@@ -117,7 +117,6 @@ auto EditorSceneEditCoordinator::RequestSelection(const EditorSelectionRequest& 
 }
 
 auto EditorSceneEditCoordinator::RequestTool(EditorToolId tool) -> Result<void> {
-    DUCT_TRY(CancelActive(EditorInteractionCancelReason::ToolChanging));
     if (tools_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorSceneEditCoordinator has no tool manager",
@@ -129,6 +128,10 @@ auto EditorSceneEditCoordinator::RequestTool(EditorToolId tool) -> Result<void> 
                                  "EditorSceneEditCoordinator received an unknown tool",
                                  ErrorSubsystem::Editor);
     }
+    if (tools_->ActiveToolName() == name) {
+        return Result<void>::Ok();
+    }
+    DUCT_TRY(CancelActive(EditorInteractionCancelReason::ToolChanging));
     return tools_->Activate(name);
 }
 

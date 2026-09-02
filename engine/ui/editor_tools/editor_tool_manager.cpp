@@ -1,8 +1,8 @@
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ui/editor_framework/editor_action_registry.h"
-#include "engine/ui/editor_framework/editor_input_system.h"
+
+#include <string>
 
 namespace duct::editor {
 
@@ -62,37 +62,6 @@ auto EditorToolManager::ActiveToolName() const noexcept -> std::string_view {
 }
 
 auto EditorToolManager::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
-    // Check for tool-switch actions.
-    const auto& ids = toolActionIds_;
-
-    for (const auto& state : desc.actionStates) {
-        if (!state.pressed) {
-            continue;
-        }
-
-        std::string_view switchToName{};
-        if (ids.selectTool.IsValid() && state.action == ids.selectTool) {
-            switchToName = "select";
-        }
-        if (ids.translateTool.IsValid() && state.action == ids.translateTool) {
-            switchToName = "translate";
-        }
-        if (ids.rotateTool.IsValid() && state.action == ids.rotateTool) {
-            switchToName = "rotate";
-        }
-        if (ids.scaleTool.IsValid() && state.action == ids.scaleTool) {
-            switchToName = "scale";
-        }
-
-        if (!switchToName.empty()) {
-            auto activateResult = Activate(switchToName);
-            if (activateResult.IsErr()) {
-                return activateResult;
-            }
-        }
-    }
-
-    // Tick the active tool.
     if (activeIndex_ == std::size_t(-1)) {
         return Result<void>::Ok();
     }

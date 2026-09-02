@@ -1782,7 +1782,7 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
     if (pending.sceneUnits.has_value()) {
         auto& units = *pending.sceneUnits;
         DUCT_TRY(DispatchEditorToolboxIntents(next.sceneControls, units.toolboxIntents,
-                                              desc.domain->Tools()));
+                                              desc.domain->SceneEdit()));
         next.sceneControls.toolRailScrollOffset = units.nextToolRailScrollOffset;
         DUCT_TRY(DispatchEditorSceneViewportIntents(next.viewport, units.viewportIntents, {}));
         if (!pending.paneIntents.hierarchy.empty()) {
