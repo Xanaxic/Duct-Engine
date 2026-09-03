@@ -192,7 +192,8 @@ auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiGizmo
 
     const float snap[3] = {desc.snapValue.x, desc.snapValue.y, desc.snapValue.z};
     const bool changed = ImGuizmo::Manipulate(view, projection, operation.Unwrap(), mode.Unwrap(),
-                                              object, nullptr, desc.snapEnabled ? snap : nullptr);
+                                              object, nullptr, desc.snapEnabled ? snap : nullptr,
+                                              nullptr, nullptr, desc.activationAllowed);
 
     return Result<DguiGizmoResult>::Ok(DguiGizmoResult{
         .objectMatrix = changed ? FromNativeMatrix(object) : desc.objectMatrix,

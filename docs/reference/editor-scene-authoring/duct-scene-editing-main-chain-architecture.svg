@@ -62,11 +62,11 @@
 <rect x="80" y="220" width="440" height="310" rx="14" fill="#171A1E" stroke="#64A8FF" stroke-width="1.6" filter="url(#shadow)"/>
 <rect x="80" y="220" width="6" height="310" rx="3" fill="#64A8FF"/>
 <text x="102" y="254" class="boxtitle">Viewport Pane（绘制 Owner）</text>
-<text x="104" y="286" class="mono" fill="#F0F2F4">ViewportImage + imageRect</text>
+<text x="104" y="286" class="mono" fill="#F0F2F4">AddImage + imageRect（纯绘制，无 hit target）</text>
 <text x="104" y="311" class="body" fill="#A6ADB5">DguiCanvas 在 pane scope 内绑定真实 draw list</text>
 <text x="104" y="336" class="body" fill="#A6ADB5">Overlay phase：Gizmo → pointer arbitration</text>
 <text x="104" y="361" class="body" fill="#A6ADB5">             → Create placement / Picking</text>
-<text x="104" y="386" class="body" fill="#A6ADB5">输出 focus / active / hovered / input facts</text>
+<text x="104" y="386" class="body" fill="#A6ADB5">输出几何 hover / keyboard-owner focus / gizmo claim</text>
 <text x="104" y="411" class="body" fill="#A6ADB5">Gizmo clip 到 imageRect；pane 结束后不再绘制</text>
 <rect x="105" y="432" width="390" height="62" rx="8" fill="#111820" stroke="#64A8FF" stroke-width="1"/>
 <text x="124" y="456" class="mono">Draw order</text>

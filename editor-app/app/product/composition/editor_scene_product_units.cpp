@@ -6,6 +6,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
+#include "engine/ui/editor_tools/editor_tool_manager.h"
 
 #include <cmath>
 #include <string>
@@ -37,7 +38,8 @@ class EditorSceneProductViewportOverlay final : public IEditorSceneViewportOverl
         : domain_(&domain), deltaSeconds_(deltaSeconds) {}
 
     auto Draw(dgui::DguiCanvas& viewportCanvas, const dgui::DguiContext& context,
-              const EditorSceneViewportOverlayFrame& frame) -> Result<void> override {
+              const EditorSceneViewportOverlayFrame& frame)
+        -> Result<EditorSceneViewportOverlayResult> override {
         const editor_widgets::EditorViewportRect viewportRect{
             .x = frame.imageRect.min.x,
             .y = frame.imageRect.min.y,
@@ -47,8 +49,12 @@ class EditorSceneProductViewportOverlay final : public IEditorSceneViewportOverl
         DUCT_TRY(domain_->DrawViewportOverlay(
             viewportCanvas, context, viewportRect, frame.dpiScale, deltaSeconds_,
             EditorGizmoOwnerFacts{.imageFocused = frame.imageFocused,
-                                  .imageActive = frame.imageActive}));
-        return Result<void>::Ok();
+                                  .activationAllowed = frame.activationAllowed}));
+        return Result<EditorSceneViewportOverlayResult>::Ok(
+            EditorSceneViewportOverlayResult{
+                .pointerHovered = domain_->Tools().ViewportGizmoClaim().hovered,
+                .pointerActive = domain_->Tools().ViewportGizmoClaim().active,
+            });
     }
 
   private:
@@ -114,6 +120,8 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
                                  .uiScale = desc.uiScale,
                                  .input = desc.input,
                                  .interactionEnabled = desc.interactionEnabled,
+                                 .viewportKeyboardOwned =
+                                     desc.domain->Viewport().LastImageFocused(),
                                  .context = &desc.frame->Context(),
                                  .overlay = &overlay}));
     result.viewportIntents = std::move(viewport.intents);
@@ -127,7 +135,8 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
              .input = desc.input,
              .interactionEnabled = desc.interactionEnabled,
              .chromeClaimed = viewport.chromePointerClaimed,
-             .scenePreviewAvailable = viewport.scenePreviewAvailable}));
+             .scenePreviewAvailable = viewport.scenePreviewAvailable,
+             .gizmoClaim = viewport.overlayClaim}));
     }
     return Result<EditorSceneProductUnitsResult>::Ok(std::move(result));
 }

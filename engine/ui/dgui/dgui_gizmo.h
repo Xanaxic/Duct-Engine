@@ -30,6 +30,8 @@ struct DguiGizmoDesc {
     DguiRect viewportRect{};
     bool snapEnabled = false;
     math::float3 snapValue{};
+    // Duct activation ownership for this frame, decided by the editor viewport input arbiter.
+    bool activationAllowed = false;
 };
 
 struct DguiGizmoResult {

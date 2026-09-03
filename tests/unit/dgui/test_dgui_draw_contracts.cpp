@@ -179,45 +179,6 @@ void EndTestWindow() {
     return true;
 }
 
-[[nodiscard]] auto DrawViewportImageFrame(duct::dgui::DguiRuntime& runtime,
-                                          const duct::ui_runtime::UiDrawContext& draw)
-    -> duct::Result<duct::dgui::DguiViewportImageResult> {
-    BeginTestWindow();
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw);
-    if (frameResult.IsErr()) {
-        EndTestWindow();
-        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-            std::move(frameResult).TakeError());
-    }
-    auto frame = std::move(frameResult).Unwrap();
-    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
-    if (canvasResult.IsErr()) {
-        auto aborted = frame.Abort();
-        EndTestWindow();
-        if (aborted.IsErr()) {
-            return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-                std::move(aborted).TakeError());
-        }
-        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(
-            std::move(canvasResult).TakeError());
-    }
-    auto image = canvasResult.Unwrap().ViewportImage(duct::dgui::DguiViewportImageDesc{
-        .id = duct::dgui::DguiId{.value = "duct.test.viewport.image"},
-        .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000100000001ULL),
-        .rect =
-            duct::dgui::DguiRect{.min = {.x = 16.0F, .y = 20.0F}, .max = {.x = 112.0F, .y = 76.0F}},
-    });
-    auto ended = frame.End();
-    EndTestWindow();
-    if (image.IsErr()) {
-        return image;
-    }
-    if (ended.IsErr()) {
-        return duct::Result<duct::dgui::DguiViewportImageResult>::Err(std::move(ended).TakeError());
-    }
-    return image;
-}
-
 } // namespace
 
 TEST(DguiDrawContracts, InvalidContextReturnsErr) {
@@ -722,12 +683,6 @@ TEST(DguiDrawContracts, ForegroundCanvasRoutesDrawsAndRejectsInteraction) {
         .rect = TestRect(),
     });
     EXPECT_TRUE(hit.IsErr());
-    auto image = canvas.ViewportImage(duct::dgui::DguiViewportImageDesc{
-        .id = duct::dgui::DguiId{.value = "duct.test.foreground.image"},
-        .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000100000001ULL),
-        .rect = TestRect(),
-    });
-    EXPECT_TRUE(image.IsErr());
     auto invalidLayer =
         duct::dgui::DguiCanvas::Create(frame, static_cast<duct::dgui::DguiCanvasLayer>(255));
     EXPECT_TRUE(invalidLayer.IsErr());
@@ -1214,42 +1169,6 @@ TEST(DguiDrawContracts, CapturesRequestedHitTargetLogicalRect) {
 
     EXPECT_TRUE(frame.End().IsOk());
     EndTestWindow();
-}
-
-TEST(DguiDrawContracts, ViewportImageReportsTypedHoverActiveAndFocus) {
-    ImGuiContextGuard guard;
-    duct::dgui::DguiRuntime runtime;
-    duct::ui_theme::UiThemeRuntimeStore theme;
-    duct::ui_runtime::UiIconRegistry icons;
-    duct::ui_runtime::UiTexturePolicy texturePolicy;
-    auto draw = MakeDrawContext(theme, icons, texturePolicy);
-    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
-
-    auto idle = DrawViewportImageFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
-    EXPECT_FLOAT_EQ(idle.Unwrap().rect.min.x, 16.0F);
-    EXPECT_FLOAT_EQ(idle.Unwrap().rect.min.y, 20.0F);
-    EXPECT_FLOAT_EQ(idle.Unwrap().rect.max.x, 112.0F);
-    EXPECT_FLOAT_EQ(idle.Unwrap().rect.max.y, 76.0F);
-    EXPECT_FALSE(idle.Unwrap().hovered);
-    EXPECT_FALSE(idle.Unwrap().active);
-    EXPECT_FALSE(idle.Unwrap().focused);
-
-    ImGui::GetIO().AddMousePosEvent(64.0F, 48.0F);
-    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
-    auto pressed = DrawViewportImageFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
-    EXPECT_TRUE(pressed.Unwrap().hovered);
-    EXPECT_TRUE(pressed.Unwrap().active);
-    EXPECT_TRUE(pressed.Unwrap().focused);
-
-    ImGui::GetIO().AddMousePosEvent(64.0F, 48.0F);
-    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
-    auto released = DrawViewportImageFrame(runtime, draw.Unwrap());
-    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
-    EXPECT_TRUE(released.Unwrap().hovered);
-    EXPECT_FALSE(released.Unwrap().active);
-    EXPECT_TRUE(released.Unwrap().focused);
 }
 
 TEST(DguiDrawContracts, MainWorkAreaPlacementSupportsBorderlessCustomChromeRoot) {

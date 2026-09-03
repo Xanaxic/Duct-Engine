@@ -552,38 +552,6 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
     return Result<DguiHitTargetResult>::Ok(interaction);
 }
 
-auto DguiCanvas::ViewportImage(const DguiViewportImageDesc& desc)
-    -> Result<DguiViewportImageResult> {
-    if (layer_ != DguiCanvasLayer::Window) {
-        return Result<DguiViewportImageResult>::Err(
-            ErrorCode::InvalidState, "DGUI foreground canvas cannot submit interactive images",
-            duct::ErrorSubsystem::Editor);
-    }
-    if (!desc.texture.IsValid()) {
-        return Result<DguiViewportImageResult>::Err(ErrorCode::InvalidData,
-                                                    "DGUI viewport image texture is invalid",
-                                                    duct::ErrorSubsystem::Editor);
-    }
-    auto hitValidation = ValidateHitTarget(DguiHitTargetDesc{.id = desc.id, .rect = desc.rect});
-    if (hitValidation.IsErr()) {
-        return Result<DguiViewportImageResult>::Err(std::move(hitValidation).TakeError());
-    }
-    auto image = AddImage(desc.texture, desc.rect.min, desc.rect.max, desc.uv, desc.tint);
-    if (image.IsErr()) {
-        return Result<DguiViewportImageResult>::Err(std::move(image).TakeError());
-    }
-    auto interaction = HitTarget(DguiHitTargetDesc{.id = desc.id, .rect = desc.rect});
-    if (interaction.IsErr()) {
-        return Result<DguiViewportImageResult>::Err(std::move(interaction).TakeError());
-    }
-    return Result<DguiViewportImageResult>::Ok(DguiViewportImageResult{
-        .rect = desc.rect,
-        .hovered = interaction.Unwrap().hovered,
-        .active = interaction.Unwrap().active,
-        .focused = interaction.Unwrap().focused,
-    });
-}
-
 auto DguiCanvas::BeginClipScope(const DguiCanvasClipScopeDesc& desc)
     -> Result<DguiCanvasClipScope> {
     auto valid = ValidateClipScopeDesc(desc);

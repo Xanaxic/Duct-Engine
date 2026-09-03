@@ -24,8 +24,9 @@ class EditorToolManager;
 
 struct EditorGizmoOwnerFacts {
     bool imageFocused = true;
-    bool imageActive = true;
     bool navigationCaptured = false;
+    // Duct activation ownership for this frame; threaded into the native gizmo activation.
+    bool activationAllowed = false;
 };
 
 struct EditorBoxPlacementRequest {

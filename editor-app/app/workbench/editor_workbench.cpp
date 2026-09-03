@@ -905,6 +905,7 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     case ET::WindowFocus:
         impl_->SyncPointerMode(engine.window);
         if (!event.data.windowFocus.gained) {
+            impl_->domainSession.Viewport().ClearViewportInputOwnership();
             DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
                 EditorInteractionCancelReason::WindowFocusLost));
         }
@@ -945,6 +946,21 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     case ET::TextInput: {
         DUCT_TRY_ASSIGN(viewportFacts, impl_->ResolveViewportInputFacts(event));
         DUCT_TRY_ASSIGN(viewportRoute, impl_->viewportInputRouter.Observe(event, viewportFacts));
+        // Pointer-down assigns the viewport keyboard owner (left button only, mirroring the retired
+        // background hit-target semantics). The draw observation never assigns this bit. A press on
+        // a gizmo handle must also grant ownership even though the gizmo's own capture request
+        // routes it to Editor: the last-frame hover claim distinguishes it from popup-consumed
+        // presses, which never hover a handle.
+        if (event.type == ET::MouseButtonDown &&
+            event.data.mouseButton.button ==
+                static_cast<std::uint8_t>(platform::MouseButton::Left)) {
+            const bool gizmoHoveredLastFrame =
+                impl_->domainSession.Tools().ViewportGizmoClaim().hovered;
+            impl_->domainSession.Viewport().SetViewportKeyboardOwned(
+                viewportFacts.target == EditorSceneViewportEventTarget::Pointer &&
+                (viewportRoute.route == EditorViewportInputRoute::Engine ||
+                 gizmoHoveredLastFrame));
+        }
         // Apply the pointer mode on the owner thread while handling the event, so the cursor
         // hides on the very press that started the gesture rather than one frame later.
         impl_->SyncPointerMode(engine.window);

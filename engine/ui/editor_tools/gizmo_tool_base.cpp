@@ -123,6 +123,7 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
     drawDesc.viewportRect = *desc.viewportRect;
     drawDesc.canvas = desc.canvas;
     drawDesc.dguiContext = desc.dguiContext;
+    drawDesc.activationAllowed = desc.activationAllowed;
 
     auto gizmoResult = gizmo_.Draw(drawDesc);
     if (gizmoResult.IsErr()) {

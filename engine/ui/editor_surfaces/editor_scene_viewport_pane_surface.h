@@ -39,9 +39,17 @@ struct EditorSceneViewportOverlayFrame {
     float dpiScale = 1.0F;
     dgui::DguiInputState input{};
     bool imageHovered = false;
-    bool imageActive = false;
     bool imageFocused = false;
     bool interactionEnabled = true;
+    // Duct activation ownership for this frame: the viewport input arbiter decided the pointer
+    // belongs to the viewport and the gizmo may claim a click. The overlay must thread it through
+    // to the native gizmo activation.
+    bool activationAllowed = false;
+};
+
+struct EditorSceneViewportOverlayResult {
+    bool pointerHovered = false;
+    bool pointerActive = false;
 };
 
 class IEditorSceneViewportOverlay {
@@ -50,7 +58,7 @@ class IEditorSceneViewportOverlay {
     [[nodiscard]] virtual auto Draw(dgui::DguiCanvas& viewportCanvas,
                                     const dgui::DguiContext& context,
                                     const EditorSceneViewportOverlayFrame& frame)
-        -> Result<void> = 0;
+        -> Result<EditorSceneViewportOverlayResult> = 0;
 };
 
 struct EditorSceneViewportPaneDesc {
@@ -61,12 +69,14 @@ struct EditorSceneViewportPaneDesc {
     EditorSceneViewportFonts fonts{};
     EditorSceneViewportStyle style{};
     EditorSceneViewportTextureSlot texture{};
-    dgui::DguiId imageId{.value = "editor.scene_viewport.image"};
     ui_runtime::UiLayoutScale uiScale;
     // Screen-space pointer facts used to report pane hover. The pane reads this geometrically and
     // never registers a hit target for it, so reporting hover cannot steal input from the image.
     dgui::DguiInputState input{};
     bool interactionEnabled = true;
+    // Keyboard ownership of the viewport, decided by the product event path (EditorViewportController).
+    // This is the single focus fact; no draw-time ImGui focus is used.
+    bool viewportKeyboardOwned = false;
     const dgui::DguiContext* context = nullptr;
     IEditorSceneViewportOverlay* overlay = nullptr;
 };
@@ -80,7 +90,6 @@ struct EditorSceneViewportPaneGeometry {
     bool paneHovered = false;
     bool imageFocused = false;
     bool imageHovered = false;
-    bool imageActive = false;
 };
 
 struct EditorSceneViewportPaneResult {
@@ -88,13 +97,14 @@ struct EditorSceneViewportPaneResult {
     std::vector<EditorSceneViewportIntent> intents;
     bool chromePointerClaimed = false;
     bool scenePreviewAvailable = false;
+    // Surface-local overlay claim from this frame's overlay pass.
+    EditorSceneViewportOverlayResult overlayClaim{};
 };
 
 [[nodiscard]] auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc)
     -> Result<void>;
 [[nodiscard]] auto
-BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& desc,
-                                     const dgui::DguiViewportImageResult& imageInteraction = {})
+BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& desc)
     -> Result<EditorSceneViewportPaneGeometry>;
 [[nodiscard]] auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas,
                                                const EditorSceneViewportPaneDesc& desc)

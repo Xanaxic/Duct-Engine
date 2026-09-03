@@ -390,8 +390,14 @@ struct EditorSceneViewportOverlayFrame {
     dgui::DguiRect imageRect{};
     dgui::DguiInputState input{};
     bool imageHovered = false;
-    bool imageActive = false;
     bool imageFocused = false;
+    bool interactionEnabled = true;
+    bool activationAllowed = false;
+};
+
+struct EditorSceneViewportOverlayResult {
+    bool pointerHovered = false;
+    bool pointerActive = false;
 };
 
 class IEditorSceneViewportOverlay {
@@ -400,20 +406,21 @@ class IEditorSceneViewportOverlay {
     [[nodiscard]] virtual auto Draw(
         dgui::DguiCanvas& viewportCanvas,
         const dgui::DguiContext& context,
-        const EditorSceneViewportOverlayFrame& frame) -> Result<void> = 0;
+        const EditorSceneViewportOverlayFrame& frame)
+        -> Result<EditorSceneViewportOverlayResult> = 0;
 };
 ```
 
 Pane 内顺序固定为：
 
 1. 计算 `imageRect`。
-2. `ViewportImage()`。
-3. 绘制现有 grid/status overlay。
+2. `AddImage()`（纯绘制，不提交任何 hit target / invisible button）。
+3. 计算几何 hover（`imageRect + pointerPosition`）与 `activationAllowed`（interaction、scene preview、keyboard owner、图内、非 chrome 几何）。
 4. 打开以 `imageRect` 为边界的 clip scope。
-5. 调用 `overlay->Draw(viewportCanvas, ...)`。
+5. 调用 `overlay->Draw(viewportCanvas, ...)`，把 `activationAllowed` 透传给原生 gizmo。
 6. 关闭 clip。
 7. 绘制需要位于最上层的 pane chrome。
-8. 返回 pane geometry/intents。
+8. 返回 pane geometry/intents/overlay claim。
 
 Workbench 中 pane 结束后的 `TickViewportTools()` 必须删除。不能保留为 fallback。
 
@@ -496,7 +503,7 @@ if (modalOpen) {
 
 ### Keyboard owner
 
-- 点击 Viewport image 后，`ViewportImageResult.focused` 成为 ownership 事实。
+- Viewport 内 LMB 按下后，`EditorViewportController::SetViewportKeyboardOwned(true)` 成为 ownership 事实（左键且未被其他 UI 消费时）。Draw 观察不分配该位。
 - 鼠标只 hover 不获得键盘所有权。
 - 点击 Hierarchy/Inspector/Console/Asset Browser 后，Viewport 失去 owner。
 - 文本控件 active 时，即使 Viewport 上一帧 focused，也不解析工具快捷键。

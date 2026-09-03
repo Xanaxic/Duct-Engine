@@ -37,6 +37,8 @@ struct EditorGizmoDrawDesc {
     EditorViewportRect viewportRect{};
     bool snapEnabled = false;
     duct::math::float3 snapValue{};
+    // Duct activation ownership for this frame, decided by the editor viewport input arbiter.
+    bool activationAllowed = false;
 
     // Borrowed pane canvas. Native gizmo drawing stays inside DGUI.
     dgui::DguiCanvas* canvas = nullptr;

@@ -6,6 +6,7 @@
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 
 #include <cstdint>
 #include <optional>
@@ -75,6 +76,9 @@ struct EditorViewportPointerSelectionRequest {
     bool interactionEnabled = true;
     bool chromeClaimed = false;
     bool scenePreviewAvailable = true;
+    // Surface-local overlay claim for this frame: real Gizmo hit-test results from the overlay
+    // pass. The product arbitration consumes this instead of re-reading the tool manager.
+    EditorSceneViewportOverlayResult gizmoClaim{};
 };
 
 [[nodiscard]] auto ResolveEditorViewportLmbOwner(const EditorViewportLmbFacts& facts) noexcept

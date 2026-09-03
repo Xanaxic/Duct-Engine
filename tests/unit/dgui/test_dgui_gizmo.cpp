@@ -309,6 +309,7 @@ TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
                                             duct::math::float3{0.0F, 1.0F, 0.0F});
     desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
                                                        320.0F / 240.0F, 0.1F, 100.0F);
+    desc.activationAllowed = true;
     const auto inputDesc = desc;
     const ImVec2 origin = ProjectObjectOrigin(desc);
     ImGuiIO& io = ImGui::GetIO();
@@ -352,6 +353,162 @@ TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
     EXPECT_GT(std::abs(outputOrigin.x - inputOrigin.x), 1.0F);
     EXPECT_GT(atOutput, 16);
     EXPECT_GT(atOutput, atInput);
+}
+
+TEST(DguiGizmo, ActivationRequiresExplicitPermission) {
+    ImGuiContextGuard guard;
+    DguiFrameFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    auto desc = ValidGizmoDesc();
+    desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
+                                            duct::math::float3{0.0F, 0.0F, 0.0F},
+                                            duct::math::float3{0.0F, 1.0F, 0.0F});
+    desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
+                                                       320.0F / 240.0F, 0.1F, 100.0F);
+    desc.activationAllowed = false;
+    const ImVec2 origin = ProjectObjectOrigin(desc);
+    ImGuiIO& io = ImGui::GetIO();
+    io.MousePos = origin;
+    io.MouseDown[0] = true;
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
+    ImGui::Begin("DGUI gizmo activation denied");
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto denied = duct::dgui::DrawGizmo(canvas, frame.Context(), desc);
+    ImGui::End();
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+
+    ASSERT_TRUE(denied.IsOk()) << denied.GetError().Message();
+    EXPECT_FALSE(denied.Unwrap().active);
+    EXPECT_FALSE(denied.Unwrap().changed);
+}
+
+TEST(DguiGizmo, PriorFrameHoverDoesNotBlockExplicitActivation) {
+    ImGuiContextGuard guard;
+    DguiFrameFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    ImGuiIO& io = ImGui::GetIO();
+    auto desc = ValidGizmoDesc();
+    desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
+                                            duct::math::float3{0.0F, 0.0F, 0.0F},
+                                            duct::math::float3{0.0F, 1.0F, 0.0F});
+    desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
+                                                       320.0F / 240.0F, 0.1F, 100.0F);
+    desc.activationAllowed = true;
+    const ImVec2 origin = ProjectObjectOrigin(desc);
+
+    // Frame 1: the pointer rests on a full-window button (the retired background hit-target shape)
+    // in the viewport window, exactly where the gizmo will sit. A fresh ImGui context does not
+    // register hover until its second frame, so repeat the same window once to establish it.
+    for (int frame = 0; frame < 2; ++frame) {
+        io.AddMousePosEvent(origin.x, origin.y);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+        ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
+        ImGui::Begin("DGUI gizmo viewport");
+        ImGui::InvisibleButton("##background.hover", ImVec2{320.0F, 240.0F});
+        ImGui::End();
+        ImGui::Render();
+    }
+
+    // Frame 2: slide-click on the gizmo handle in the same window in the same frame. The old
+    // hovered-item guess would reject this via HoveredIdPreviousFrame; explicit permission must
+    // not. The background button is not submitted this frame, so no item becomes active.
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    io.AddMousePosEvent(origin.x, origin.y);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    ImGui::NewFrame();
+    EXPECT_TRUE(ImGui::IsAnyItemHovered());
+    EXPECT_FALSE(ImGui::IsAnyItemActive());
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
+    ImGui::Begin("DGUI gizmo viewport");
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto clicked = duct::dgui::DrawGizmo(canvas, frame.Context(), desc);
+    ImGui::End();
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    EXPECT_TRUE(clicked.Unwrap().active);
+}
+
+TEST(DguiGizmo, HoverAcrossFramesKeepsActivationAlive) {
+    // The vendor hotspot latch must reset every Manipulate call: a hover-only frame followed by a
+    // click frame in the same process must still activate. ctest isolates cases per process, so
+    // this needs two frames inside one case to observe the latch at all.
+    ImGuiContextGuard guard;
+    DguiFrameFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    ImGuiIO& io = ImGui::GetIO();
+    auto desc = ValidGizmoDesc();
+    desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
+                                            duct::math::float3{0.0F, 0.0F, 0.0F},
+                                            duct::math::float3{0.0F, 1.0F, 0.0F});
+    desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
+                                                       320.0F / 240.0F, 0.1F, 100.0F);
+    desc.activationAllowed = true;
+    const ImVec2 origin = ProjectObjectOrigin(desc);
+
+    // Frame A: hover the handle without pressing. This engages the vendor hotspot latch; without
+    // a per-call reset every later frame would be blind.
+    auto hoverFrameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(hoverFrameResult.IsOk()) << hoverFrameResult.GetError().Message();
+    auto hoverFrame = std::move(hoverFrameResult).Unwrap();
+    io.AddMousePosEvent(origin.x, origin.y);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
+    ImGui::Begin("DGUI gizmo latch");
+    auto hoverCanvasResult = duct::dgui::DguiCanvas::Create(hoverFrame);
+    ASSERT_TRUE(hoverCanvasResult.IsOk()) << hoverCanvasResult.GetError().Message();
+    auto hoverCanvas = std::move(hoverCanvasResult).Unwrap();
+    auto hovered = duct::dgui::DrawGizmo(hoverCanvas, hoverFrame.Context(), desc);
+    ImGui::End();
+    EXPECT_TRUE(hoverFrame.End().IsOk());
+    ImGui::Render();
+    ASSERT_TRUE(hovered.IsOk()) << hovered.GetError().Message();
+    EXPECT_TRUE(hovered.Unwrap().hovered);
+
+    // Frame B: click the same handle. Must activate despite frame A's hover.
+    auto clickFrameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(clickFrameResult.IsOk()) << clickFrameResult.GetError().Message();
+    auto clickFrame = std::move(clickFrameResult).Unwrap();
+    io.AddMousePosEvent(origin.x, origin.y);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
+    ImGui::Begin("DGUI gizmo latch");
+    auto clickCanvasResult = duct::dgui::DguiCanvas::Create(clickFrame);
+    ASSERT_TRUE(clickCanvasResult.IsOk()) << clickCanvasResult.GetError().Message();
+    auto clickCanvas = std::move(clickCanvasResult).Unwrap();
+    auto clicked = duct::dgui::DrawGizmo(clickCanvas, clickFrame.Context(), desc);
+    ImGui::End();
+    EXPECT_TRUE(clickFrame.End().IsOk());
+    ImGui::Render();
+
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    EXPECT_TRUE(clicked.Unwrap().active);
 }
 
 TEST(DguiGizmo, DrawRejectsACanvasBoundToAnotherWindow) {

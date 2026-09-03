@@ -36,6 +36,7 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
                 },
             .snapEnabled = desc.snapEnabled,
             .snapValue = desc.snapValue,
+            .activationAllowed = desc.activationAllowed,
         });
     if (result.IsErr()) {
         return Result<EditorGizmoResult>::Err(std::move(result).TakeError());

@@ -69,6 +69,8 @@ struct EditorToolFrameDesc {
     const dgui::DguiContext* dguiContext = nullptr;
     /// Delta time in seconds for this frame.
     float deltaTimeSeconds = 0.0F;
+    /// Duct activation ownership for this frame, decided by the editor viewport input arbiter.
+    bool activationAllowed = false;
     /// Borrowed this-tick gizmo claim. ToolManager clears it before Tick.
     EditorViewportGizmoClaim* gizmoClaim = nullptr;
     /// Borrowed this-tick gizmo observation. ToolManager clears it before Tick.

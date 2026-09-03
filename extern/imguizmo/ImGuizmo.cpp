@@ -659,7 +659,7 @@ namespace IMGUIZMO_NAMESPACE
 
    struct Context
    {
-      Context() : mbUsing(false), mbUsingViewManipulate(false), mbEnable(true), mIsViewManipulatorHovered(false), mbUsingBounds(false)
+      Context() : mbUsing(false), mbUsingViewManipulate(false), mbEnable(true), mbActivationAllowed(false), mIsViewManipulatorHovered(false), mbUsingBounds(false)
       {
       }
 
@@ -697,6 +697,7 @@ namespace IMGUIZMO_NAMESPACE
       bool mbUsing;
       bool mbUsingViewManipulate;
       bool mbEnable;
+      bool mbActivationAllowed;
       bool mbMouseOver;
       bool mReversed; // reversed projection matrix
       bool mIsViewManipulatorHovered;
@@ -1676,7 +1677,11 @@ namespace IMGUIZMO_NAMESPACE
 
    static bool CanActivate()
    {
-      if (ImGui::IsMouseClicked(0) && !ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive())
+      // Duct: activation ownership is decided by the editor's viewport input arbiter and passed
+      // into Manipulate as activationAllowed. The global hovered-item guess is removed because
+      // the viewport no longer submits a background hit target; IsAnyItemActive() remains as a
+      // guard against activating while another widget is being dragged.
+      if (ImGui::IsMouseClicked(0) && gContext.mbActivationAllowed && !ImGui::IsAnyItemActive())
       {
          return true;
       }
@@ -2729,8 +2734,16 @@ namespace IMGUIZMO_NAMESPACE
       return radius < pixelRadius;
    }
 
-   bool Manipulate(const float* view, const float* projection, OPERATION operation, MODE mode, float* matrix, float* deltaMatrix, const float* snap, const float* localBounds, const float* boundsSnap)
+   bool Manipulate(const float* view, const float* projection, OPERATION operation, MODE mode, float* matrix, float* deltaMatrix, const float* snap, const float* localBounds, const float* boundsSnap, bool activationAllowed)
    {
+      // Duct: per-frame activation ownership from the viewport input arbiter. The value is applied
+      // unconditionally each call, so no cross-frame stale state survives.
+      gContext.mbActivationAllowed = activationAllowed;
+      // Duct: mbOverGizmoHotspot is per-frame hover state. Upstream resets it in BeginFrame(),
+      // which the Duct integration intentionally bypasses (Duct binds its own canvas/draw list
+      // via SetDrawlist). Without this reset a single hovered frame would suppress all later
+      // hover detection and activation permanently.
+      gContext.mbOverGizmoHotspot = false;
       gContext.mDrawList->PushClipRect (ImVec2 (gContext.mX, gContext.mY), ImVec2 (gContext.mX + gContext.mWidth, gContext.mY + gContext.mHeight), false);
 
       // Scale is always local or matrix will be skewed when applying world scale or oriented matrix

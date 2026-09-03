@@ -111,9 +111,8 @@ and app-private UI dispatchers.
 
 ## Viewport 输入归属
 
-Viewport 图像本身是 DGUI/ImGui item，悬停时 native toolkit 必然声明 `wantCaptureMouse`。因此
-"UI 是否想要鼠标"不能单独决定事件归属，否则相机导航的右键永远进不了 `platform::Input`。归属由
-app-private 纯状态机 `EditorViewportInputRouter` 拥有：
+Viewport 图像本身是**纯绘制**（`AddImage`，不提交任何 hit target / invisible button），不再产生
+native `wantCaptureMouse`。归属由 app-private 纯状态机 `EditorViewportInputRouter` 拥有：
 
 - 输入是 `ResolveEditorSceneViewportEventTarget` 的判定结果加上 native toolkit 的 mouse claim；
   输出是 route 决策（`Engine` 即直接 `PassThrough`，`Editor` 进入 mouse consume 或 keyboard
@@ -147,9 +146,11 @@ app-private 纯状态机 `EditorViewportInputRouter` 拥有：
   不留一帧绝对位移）、帧末和 teardown/abort 三处调用 `Window::SetRelativePointerMode`。
 - 已知限制：相对指针模式的 capability 在 X11/Wayland 上 fail-closed，Linux 会降级为"路由照常接通、
   但光标不隐藏且在屏幕边缘停住"，并显式记录一条降级日志，不静默假装成功。
-- Scene Viewport pane 的 `paneHovered` 由 DGUI 输入快照的 screen-space 指针位置对 pane rect 做纯几何
-  包含判断得出，不注册额外 hit target，避免报告 hover 的同时抢走图像的输入。
-- Scene Viewport pane chrome（Layout / Transport，以及 layout control 启用时的 Quad cell）用与绘制相同的几何判定指针占用。产品点选发生在 pane 返回这些事实之后；`EditorDomainSession` 初始化时通过 `LoadResourceNow<T>` 持有正式 Box mesh/material，任一资源缺失则在打开 Scene 前失败。Create 工具激活时 Viewport LMB 由 `EditorSceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。preview texture unavailable 时 overlay 仍可 tick Gizmo，但不改变 Selection。
+- Scene Viewport pane 的 `paneHovered`/`imageHovered` 由 DGUI 输入快照的 screen-space 指针位置对
+  pane/image rect 做纯几何包含判断得出，不注册任何 hit target；Gizmo 的激活权由产品事件路径
+  （`EditorViewportController::SetViewportKeyboardOwned` + pane 的 `activationAllowed` 合取）显式
+  授予，vendored ImGuizmo 不再读取全局 hovered item 猜测。
+- Scene Viewport pane chrome（Layout / Transport，以及 layout control 启用时的 Quad cell）用与绘制相同的几何判定指针占用。产品点选发生在 pane 返回这些事实之后；`EditorDomainSession` 初始化时通过 `LoadResourceNow<T>` 持有正式 Box mesh/material，任一资源缺失则在打开 Scene 前失败。Create 工具激活时 Viewport LMB 由 `EditorSceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。preview texture unavailable 时 overlay 仍可 tick Gizmo（`activationAllowed=false`），但不改变 Selection。
 
 ## Workspace / Window Host 现行路径
 

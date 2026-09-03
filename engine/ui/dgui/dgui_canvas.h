@@ -45,21 +45,6 @@ struct DguiHitTargetDesc {
 
 using DguiHitTargetResult = DguiInteractionResult;
 
-struct DguiViewportImageDesc {
-    DguiId id{};
-    ui_runtime::UiTextureHandle texture{};
-    DguiRect rect{};
-    DguiUvRect uv{};
-    DguiColor tint = 0xFFFFFFFFU;
-};
-
-struct DguiViewportImageResult {
-    DguiRect rect{};
-    bool hovered = false;
-    bool active = false;
-    bool focused = false;
-};
-
 struct DguiCanvasClipScopeDesc {
     DguiVec2 min{};
     DguiVec2 max{};
@@ -142,8 +127,6 @@ class DguiCanvas final {
     [[nodiscard]] auto ItemSpacingX() const noexcept -> float;
 
     [[nodiscard]] auto HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult>;
-    [[nodiscard]] auto ViewportImage(const DguiViewportImageDesc& desc)
-        -> Result<DguiViewportImageResult>;
     [[nodiscard]] auto BeginClipScope(const DguiCanvasClipScopeDesc& desc)
         -> Result<DguiCanvasClipScope>;
 
