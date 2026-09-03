@@ -71,6 +71,7 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
 
     EditorSceneProductUnitsResult result{
         .nextToolRailScrollOffset = desc.toolRailScrollOffset,
+        .contextDeckTool = std::nullopt,
     };
     DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(*desc.frame));
     if (desc.geometry->scopes.toolStation.has_value()) {
@@ -96,6 +97,7 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
                                .interactionEnabled = desc.interactionEnabled}));
         result.toolboxIntents = std::move(toolbox.intents);
         result.nextToolRailScrollOffset = toolbox.nextToolRailScrollOffset;
+        result.contextDeckTool = toolbox.contextDeckTool;
     }
 
     const auto scene = desc.scene->View();

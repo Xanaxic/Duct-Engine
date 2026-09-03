@@ -17,6 +17,7 @@
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/editor_surfaces/editor_toolbox_surface.h"
 
+#include <optional>
 #include <vector>
 
 namespace duct::editor {
@@ -50,6 +51,8 @@ struct EditorSceneProductUnitsResult {
     std::vector<EditorToolboxIntent> toolboxIntents;
     std::vector<EditorSceneViewportIntent> viewportIntents;
     float nextToolRailScrollOffset = 0.0F;
+    // Deck owner drawn this frame; nullopt when the deck was closed or not materialized.
+    std::optional<EditorSceneTool> contextDeckTool{std::nullopt};
 };
 
 [[nodiscard]] auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)

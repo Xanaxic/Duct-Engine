@@ -107,6 +107,10 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     return static_cast<std::size_t>(section);
 }
 
+static_assert(SectionIndex(EditorSceneContextDeckSection::Help) + 1 ==
+              kEditorSceneContextDeckSectionCount);
+static_assert(kSectionIds.size() == kEditorSceneContextDeckSectionCount);
+
 [[nodiscard]] constexpr auto ChoiceIndex(EditorSceneContextDeckChoice choice) noexcept
     -> std::size_t {
     return static_cast<std::size_t>(choice);
@@ -398,7 +402,8 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     context.y += Scaled(context, 3.0F);
     const std::size_t index = SectionIndex(section);
     const Rect header{context.deck.x, context.y, context.deck.width, Scaled(context, 22.0F)};
-    auto interaction = Hit(context, kSectionIds[index], header);
+    auto interaction = Hit(context, kSectionIds[index], header,
+                           context.desc.chromeInteractionEnabled);
     if (interaction.IsErr()) {
         return Result<bool>::Err(std::move(interaction).TakeError());
     }
@@ -1258,9 +1263,27 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
 
 } // namespace
 
+auto MakeDefaultEditorSceneContextDeckModels(EditorSceneCreateCapabilities createCapabilities)
+    -> std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> {
+    return {
+        EditorSceneContextDeckModel{.content = EditorSceneSelectDeckModel{}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Move}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Rotate}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Scale}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Transform}},
+        EditorSceneContextDeckModel{
+            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Pivot}},
+        EditorSceneContextDeckModel{.content = EditorSceneCreateDeckModel{
+                                        .capabilities = std::move(createCapabilities)}},
+    };
+}
+
 auto EditorSceneContextDeckTool(const EditorSceneContextDeckModel& model)
-    -> Result<EditorSceneTool> {
-    if (std::holds_alternative<EditorSceneSelectDeckModel>(model.content)) {
+    -> Result<EditorSceneTool> {    if (std::holds_alternative<EditorSceneSelectDeckModel>(model.content)) {
         return Result<EditorSceneTool>::Ok(EditorSceneTool::Select);
     }
     if (const auto* transform = std::get_if<EditorSceneTransformDeckModel>(&model.content)) {
@@ -1367,7 +1390,7 @@ auto DrawEditorSceneContextDeck(dgui::DguiCanvas& canvas, const dgui::DguiContex
     const float viewportHeight = viewport.height / context.scale.Value();
     const float maxScroll = std::max(0.0F, contentHeight - viewportHeight);
     float nextScroll = desc.model.scrollOffset;
-    if (desc.interactionEnabled && Contains(viewport, desc.input.pointerPosition)) {
+    if (desc.chromeInteractionEnabled && Contains(viewport, desc.input.pointerPosition)) {
         nextScroll -= desc.input.scrollDelta.y * 28.0F;
     }
     nextScroll = std::clamp(nextScroll, 0.0F, maxScroll);

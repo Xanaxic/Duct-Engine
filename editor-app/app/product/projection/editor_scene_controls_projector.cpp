@@ -2,32 +2,9 @@
 
 #include "engine/core/error/error_code.h"
 
-#include <array>
+#include <cmath>
 
 namespace duct::editor {
-
-namespace {
-
-[[nodiscard]] auto BuildContextDecks()
-    -> std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> {
-    return {
-        EditorSceneContextDeckModel{.content = EditorSceneSelectDeckModel{}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Move}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Rotate}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Scale}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Transform}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Pivot}},
-        EditorSceneContextDeckModel{.content = EditorSceneCreateDeckModel{
-                                        .capabilities = MakeProductEditorSceneCreateCapabilities()}},
-    };
-}
-
-} // namespace
 
 auto EditorSceneToolFromProductName(std::string_view name) -> Result<EditorSceneTool> {
     if (name == "select") {
@@ -71,8 +48,27 @@ auto EditorProductToolName(EditorSceneTool tool) -> Result<std::string_view> {
                                          ErrorSubsystem::Editor);
 }
 
+auto ValidateEditorSceneControlsUiState(const EditorSceneControlsUiState& state)
+    -> Result<void> {
+    if (!std::isfinite(state.toolRailScrollOffset) || state.toolRailScrollOffset < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Product scene controls require a finite tool rail scroll offset",
+                                 ErrorSubsystem::Editor);
+    }
+    for (const auto& deck : state.contextDecks) {
+        if (!std::isfinite(deck.scrollOffset) || deck.scrollOffset < 0.0F) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Product scene controls require a finite context deck scroll offset",
+                ErrorSubsystem::Editor);
+        }
+    }
+    return Result<void>::Ok();
+}
+
 auto ProjectEditorSceneControls(EditorProductFrameView frame,
-                                const EditorWorkspaceToolStationState& toolStation)
+                                const EditorWorkspaceToolStationState& toolStation,
+                                const EditorSceneControlsUiState& uiState)
     -> Result<EditorSceneControlsProjection> {
     if (frame.frameSerial == 0 || frame.activeToolName.empty()) {
         return Result<EditorSceneControlsProjection>::Err(
@@ -86,12 +82,18 @@ auto ProjectEditorSceneControls(EditorProductFrameView frame,
 
     EditorSceneControlsProjection projection;
     const auto tool = selectedTool.Unwrap();
+    auto contextDecks =
+        MakeDefaultEditorSceneContextDeckModels(MakeProductEditorSceneCreateCapabilities());
+    for (std::size_t index = 0; index < contextDecks.size(); ++index) {
+        contextDecks[index].sections = uiState.contextDecks[index].sections;
+        contextDecks[index].scrollOffset = uiState.contextDecks[index].scrollOffset;
+    }
     projection.toolbox = {
         .selectedTool = tool,
         .contextDeckOpen = toolStation.contextDeckExpanded,
         .toolEnabled = {true, true, true, true, false, false, true},
         .contextDeckControlsEnabled = tool == EditorSceneTool::Create,
-        .contextDecks = BuildContextDecks(),
+        .contextDecks = std::move(contextDecks),
     };
     projection.contextToolbar = {
         .selectedTool = tool,

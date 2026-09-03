@@ -155,6 +155,7 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
     EditorToolboxSurfaceResult result{
         .intents = {},
         .nextToolRailScrollOffset = desc.toolRailScrollOffset,
+        .contextDeckTool = std::nullopt,
     };
     if (desc.contentRect.Width() <= 0.0F || desc.contentRect.Height() <= 0.0F) {
         return Result<EditorToolboxSurfaceResult>::Ok(std::move(result));
@@ -206,7 +207,11 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
         contextDeckRect.Width() >= desc.metrics.minimumContextDeckWidth * desc.uiScale.Value();
     if (desc.model.contextDeckOpen && contextDeckMaterialized) {
         const std::size_t toolIndex = EditorSceneToolIndex(effectiveTool);
+        result.contextDeckTool = effectiveTool;
         const auto& tool = kSceneTools[toolIndex];
+        const bool deckChromeInteraction = desc.interactionEnabled;
+        const bool deckContentInteraction =
+            desc.interactionEnabled && desc.model.contextDeckControlsEnabled;
         DUCT_TRY_ASSIGN(
             auto deck,
             DrawEditorSceneContextDeck(
@@ -223,9 +228,8 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
                  .style = desc.style.contextDeck,
                  .input = desc.input,
                  .uiScale = desc.uiScale,
-                 .chromeInteractionEnabled = desc.interactionEnabled,
-                 .interactionEnabled =
-                     desc.interactionEnabled && desc.model.contextDeckControlsEnabled}));
+                 .chromeInteractionEnabled = deckChromeInteraction,
+                 .interactionEnabled = deckContentInteraction}));
         for (auto& intent : deck.intents) {
             result.intents.emplace_back(std::move(intent));
         }

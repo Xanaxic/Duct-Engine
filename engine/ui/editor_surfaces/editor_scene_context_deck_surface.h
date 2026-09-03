@@ -77,6 +77,8 @@ enum class EditorScenePivotAction : std::uint8_t {
     ResetPivot,
 };
 
+inline constexpr std::size_t kEditorSceneContextDeckSectionCount = 4;
+
 struct EditorSceneSelectDeckModel {
     std::size_t selectionScope = 0;
     bool marqueeContain = false;
@@ -187,7 +189,7 @@ using EditorSceneContextDeckContent =
 
 struct EditorSceneContextDeckModel {
     EditorSceneContextDeckContent content = EditorSceneSelectDeckModel{};
-    std::array<bool, 4> sections{true, true, true, true};
+    std::array<bool, kEditorSceneContextDeckSectionCount> sections{true, true, true, true};
     float scrollOffset = 0.0F;
 };
 
@@ -230,8 +232,11 @@ struct EditorSceneContextDeckDesc {
     EditorSceneContextDeckStyle style{};
     dgui::DguiInputState input{};
     ui_runtime::UiLayoutScale uiScale;
-    // Panel chrome remains operable even when the projected tool backend does not yet own the
-    // deck's content controls. Product-wide interaction freezes must disable both flags.
+    // Deck chrome covers the collapse control, section expansion, and deck scrolling. These are
+    // view state owned by the product session and stay operable even when the projected tool
+    // backend does not yet own the deck's content controls. interactionEnabled only gates
+    // content controls (choices, options, filters, Create type/category, pivot actions).
+    // Product-wide interaction freezes must disable both flags.
     bool chromeInteractionEnabled = true;
     bool interactionEnabled = true;
 };
@@ -283,6 +288,10 @@ using EditorSceneContextDeckIntent =
 struct EditorSceneContextDeckResult {
     std::vector<EditorSceneContextDeckIntent> intents;
 };
+
+[[nodiscard]] auto MakeDefaultEditorSceneContextDeckModels(
+    EditorSceneCreateCapabilities createCapabilities = {})
+    -> std::array<EditorSceneContextDeckModel, kEditorSceneToolCount>;
 
 [[nodiscard]] auto EditorSceneContextDeckTool(const EditorSceneContextDeckModel& model)
     -> Result<EditorSceneTool>;

@@ -1249,7 +1249,8 @@ struct EditorProductSurface::Impl {
         next.scene.emplace(std::move(scene));
         DUCT_TRY_ASSIGN(
             auto controls,
-            ProjectEditorSceneControls(desc.frame, workspaceSession->AcceptedState().toolStation));
+            ProjectEditorSceneControls(desc.frame, workspaceSession->AcceptedState().toolStation,
+                                       state.sceneControls));
         if (!state.sceneVisualReview.has_value()) {
             DUCT_TRY_ASSIGN(auto hierarchy, EditorHierarchyProjection::Project(
                                                 {.sceneWorld = desc.engine->sceneWorld,
@@ -1788,7 +1789,7 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
     if (pending.sceneUnits.has_value()) {
         auto& units = *pending.sceneUnits;
         DUCT_TRY(DispatchEditorToolboxIntents(next.sceneControls, units.toolboxIntents,
-                                              desc.domain->SceneEdit()));
+                                              desc.domain->SceneEdit(), units.contextDeckTool));
         next.sceneControls.toolRailScrollOffset = units.nextToolRailScrollOffset;
         DUCT_TRY(DispatchEditorSceneViewportIntents(next.viewport, units.viewportIntents, {}));
         if (!pending.paneIntents.hierarchy.empty()) {

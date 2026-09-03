@@ -19,30 +19,12 @@ constexpr std::array kViewportCells{
 };
 constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,126 draws"};
 
-[[nodiscard]] auto ContextDecks()
-    -> std::array<EditorSceneContextDeckModel, kEditorSceneToolCount> {
-    return {
-        EditorSceneContextDeckModel{.content = EditorSceneSelectDeckModel{}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Move}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Rotate}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Scale}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Transform}},
-        EditorSceneContextDeckModel{
-            .content = EditorSceneTransformDeckModel{.tool = EditorSceneTool::Pivot}},
-        EditorSceneContextDeckModel{.content = EditorSceneCreateDeckModel{}},
-    };
-}
-
 TEST(EditorPaneSurfaceContracts, ToolboxOwnsExpandedAndRailOnlyGeometry) {
     EditorToolboxSurfaceDesc desc{
         .contentRect = {{0.0F, 0.0F}, {320.0F, 700.0F}},
         .model = {.selectedTool = EditorSceneTool::Select,
                   .contextDeckOpen = true,
-                  .contextDecks = ContextDecks()},
+                  .contextDecks = MakeDefaultEditorSceneContextDeckModels()},
         .uiScale = duct::test::MakeUiLayoutScale(),
     };
     EXPECT_TRUE(ValidateEditorToolbox(desc).IsOk());
@@ -71,7 +53,7 @@ TEST(EditorPaneSurfaceContracts, ToolboxRailColumnStaysPutWhenTheContextDeckOpen
         .contentRect = {{12.0F, 8.0F}, {52.0F, 708.0F}},
         .model = {.selectedTool = EditorSceneTool::Select,
                   .contextDeckOpen = false,
-                  .contextDecks = ContextDecks()},
+                  .contextDecks = MakeDefaultEditorSceneContextDeckModels()},
         .uiScale = duct::test::MakeUiLayoutScale(),
     };
     const auto collapsedRail = EditorToolboxToolRailRect(desc);

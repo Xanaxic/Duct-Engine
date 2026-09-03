@@ -9,6 +9,7 @@
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <array>
+#include <optional>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -81,6 +82,9 @@ using EditorToolboxIntent =
 struct EditorToolboxSurfaceResult {
     std::vector<EditorToolboxIntent> intents;
     float nextToolRailScrollOffset = 0.0F;
+    // Tool that owns the Deck intents emitted this frame (the actually drawn deck). Nullopt
+    // when the deck was closed or not materialized, so any Deck intent alongside it is invalid.
+    std::optional<EditorSceneTool> contextDeckTool{std::nullopt};
 };
 
 [[nodiscard]] auto EditorToolboxToolLabel(EditorSceneTool tool) -> Result<std::string_view>;
