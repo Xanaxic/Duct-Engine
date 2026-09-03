@@ -54,6 +54,8 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
     REG("duct.action.save", "Save", K::Trigger);
     REG("duct.action.undo", "Undo", K::Trigger);
     REG("duct.action.redo", "Redo", K::Trigger);
+    REG("duct.action.edit.delete", "Delete", K::Trigger);
+    REG("duct.action.interaction.cancel", "Cancel Interaction", K::Trigger);
 
     REG("duct.action.viewport.navigate", "Viewport Navigate", K::Continuous);
     REG("duct.action.viewport.move_forward", "Move Forward", K::Continuous);
@@ -64,8 +66,6 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
     REG("duct.action.viewport.move_down", "Move Down", K::Continuous);
     REG("duct.action.viewport.speed_boost", "Speed Boost", K::Continuous);
     REG("duct.action.viewport.adjust_speed", "Adjust Speed", K::Axis);
-    REG("duct.action.viewport.focus_selection", "Focus Selection", K::Trigger);
-
     REG("duct.action.tool.select", "Select Tool", K::Trigger);
     REG("duct.action.tool.create", "Create Tool", K::Trigger);
     REG("duct.action.tool.translate", "Translate Tool", K::Trigger);
@@ -90,6 +90,7 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
         c.key = KC::S;
         c.modifiers = F::Ctrl;
         BIND("duct.action.save", CTX::Global, c);
+        BIND("duct.action.save", CTX::TextEditing, c);
     }
     {
         InputChord c;
@@ -104,6 +105,20 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
         c.key = KC::Y;
         c.modifiers = F::Ctrl;
         BIND("duct.action.redo", CTX::Global, c);
+    }
+    {
+        InputChord c;
+        c.kind = InputTriggerKind::Key;
+        c.key = KC::Delete;
+        BIND("duct.action.edit.delete", CTX::Workspace, c);
+    }
+    {
+        InputChord c;
+        c.kind = InputTriggerKind::Key;
+        c.key = KC::Escape;
+        BIND("duct.action.interaction.cancel", CTX::Global, c);
+        BIND("duct.action.interaction.cancel", CTX::Viewport, c);
+        BIND("duct.action.interaction.cancel", CTX::Modal, c);
     }
 
     // Viewport — navigate: trigger = RMB press (no additional key, no gate).
@@ -152,47 +167,38 @@ auto RegisterBuiltinActionsAndBindings(EditorActionRegistry& actions,
         BIND("duct.action.viewport.adjust_speed", CTX::Viewport, c);
     }
 
-    // focus_selection: F key, no gate, Viewport context.
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::F;
-        BIND("duct.action.viewport.focus_selection", CTX::Viewport, c);
-    }
-
-    // Tool shortcuts bind to Gizmo so RMB capture {Viewport, Global} and unfocused
-    // {Panel, Global} cannot light them. Bare Q/W/E/R and Shift+A are different chords from
-    // navigation inputs.
+    // Toolbox / Tool Station tool switching lives on Workspace. Bare Q/W/E/R and
+    // Shift+C are different chords from RMB-gated Viewport navigation inputs.
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
         c.key = KC::Q;
-        BIND("duct.action.tool.select", CTX::Gizmo, c);
+        BIND("duct.action.tool.select", CTX::Workspace, c);
     }
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
-        c.key = KC::A;
+        c.key = KC::C;
         c.modifiers = F::Shift;
-        BIND("duct.action.tool.create", CTX::Gizmo, c);
+        BIND("duct.action.tool.create", CTX::Workspace, c);
     }
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
         c.key = KC::W;
-        BIND("duct.action.tool.translate", CTX::Gizmo, c);
+        BIND("duct.action.tool.translate", CTX::Workspace, c);
     }
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
         c.key = KC::E;
-        BIND("duct.action.tool.rotate", CTX::Gizmo, c);
+        BIND("duct.action.tool.rotate", CTX::Workspace, c);
     }
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
         c.key = KC::R;
-        BIND("duct.action.tool.scale", CTX::Gizmo, c);
+        BIND("duct.action.tool.scale", CTX::Workspace, c);
     }
 
 #undef BIND

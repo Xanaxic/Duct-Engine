@@ -9,7 +9,9 @@
 #include <gtest/gtest.h>
 #include <imgui.h>
 
+#include <algorithm>
 #include <array>
+#include <limits>
 #include <string_view>
 #include <utility>
 
@@ -178,6 +180,54 @@ TEST(DguiGizmo, ValidGizmoUsesTheBoundCanvasDrawList) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_FALSE(result.Unwrap().changed);
+}
+
+TEST(DguiGizmo, VulkanProjectionPlacesTheGizmoAtTheRenderedScreenAnchor) {
+    ImGuiContextGuard guard;
+    DguiFrameFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
+    ImGui::Begin("DGUI gizmo projection");
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto desc = ValidGizmoDesc();
+    desc.objectMatrix.m[3][1] = 0.5F;
+    desc.objectMatrix.m[3][2] = 0.5F;
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const int firstGizmoVertex = drawList->VtxBuffer.Size;
+    auto result = duct::dgui::DrawGizmo(canvas, frame.Context(), desc);
+
+    float minimumWhiteY = std::numeric_limits<float>::max();
+    float maximumWhiteY = std::numeric_limits<float>::lowest();
+    int whiteVertexCount = 0;
+    for (int index = firstGizmoVertex; index < drawList->VtxBuffer.Size; ++index) {
+        const ImDrawVert& vertex = drawList->VtxBuffer[index];
+        if (vertex.col != IM_COL32_WHITE) {
+            continue;
+        }
+        minimumWhiteY = std::min(minimumWhiteY, vertex.pos.y);
+        maximumWhiteY = std::max(maximumWhiteY, vertex.pos.y);
+        ++whiteVertexCount;
+    }
+
+    ImGui::End();
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_GT(whiteVertexCount, 0);
+    constexpr float kExpectedRenderedScreenY = 180.0F;
+    EXPECT_NEAR((minimumWhiteY + maximumWhiteY) * 0.5F, kExpectedRenderedScreenY, 0.5F);
 }
 
 TEST(DguiGizmo, DrawRejectsACanvasBoundToAnotherWindow) {

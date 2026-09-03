@@ -155,8 +155,6 @@ struct EditorCloseFloatingWindowIntent {
     std::uint64_t baseRevision = 0;
 };
 
-struct EditorCancelWorkspaceGestureIntent {};
-
 struct EditorSetContextDeckExpandedIntent {
     bool expanded = false;
     std::uint64_t baseRevision = 0;
@@ -179,7 +177,7 @@ using EditorWorkspaceIntent =
                  EditorPressBottomStripSpanGripIntent, EditorMoveBottomStripSpanGripIntent,
                  EditorReleaseBottomStripSpanGripIntent, EditorPressPaneGroupDragIntent,
                  EditorMovePaneGroupDragIntent, EditorReleasePaneGroupDragIntent,
-                 EditorCloseFloatingWindowIntent, EditorCancelWorkspaceGestureIntent,
-                 EditorSetContextDeckExpandedIntent, EditorSetBottomStripCollapsedIntent>;
+                 EditorCloseFloatingWindowIntent, EditorSetContextDeckExpandedIntent,
+                 EditorSetBottomStripCollapsedIntent>;
 
 } // namespace duct::editor

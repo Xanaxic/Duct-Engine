@@ -1904,8 +1904,6 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
         } else if (const auto* closeFloating =
                        std::get_if<EditorCloseFloatingWindowIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->CloseFloatingWindow(*closeFloating));
-        } else if (std::holds_alternative<EditorCancelWorkspaceGestureIntent>(intent)) {
-            impl_->workspaceSession->CancelWorkspaceGesture();
         } else if (const auto* deck = std::get_if<EditorSetContextDeckExpandedIntent>(&intent)) {
             DUCT_TRY(impl_->workspaceSession->SetContextDeckExpanded(
                 *deck, *pending.workspaceGeometry.geometry));

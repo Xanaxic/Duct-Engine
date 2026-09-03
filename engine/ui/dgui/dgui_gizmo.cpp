@@ -92,6 +92,17 @@ void ToNativeMatrix(const math::float4x4& matrix, float out[16]) noexcept {
     }
 }
 
+void ToNativeProjectionMatrix(const math::float4x4& matrix, float out[16]) noexcept {
+    ToNativeMatrix(matrix, out);
+
+    // Duct projections target a positive-height Vulkan viewport, while ImGuizmo converts from
+    // Y-up clip space to top-left screen space internally. Convert the projection at this private
+    // vendor seam so scene rendering and the gizmo produce the same screen-space anchor.
+    for (int column = 0; column < 4; ++column) {
+        out[column * 4 + 1] = -out[column * 4 + 1];
+    }
+}
+
 [[nodiscard]] auto FromNativeMatrix(const float in[16]) noexcept -> math::float4x4 {
     math::float4x4 matrix{};
     for (int column = 0; column < 4; ++column) {
@@ -176,7 +187,7 @@ auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiGizmo
     float projection[16]{};
     float object[16]{};
     ToNativeMatrix(desc.view, view);
-    ToNativeMatrix(desc.projection, projection);
+    ToNativeProjectionMatrix(desc.projection, projection);
     ToNativeMatrix(desc.objectMatrix, object);
 
     const float snap[3] = {desc.snapValue.x, desc.snapValue.y, desc.snapValue.z};

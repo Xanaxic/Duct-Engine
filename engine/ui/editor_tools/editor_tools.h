@@ -5,7 +5,7 @@
 // Public includes for the full editor tools layer:
 //   EditorToolManager — registers/activates/ticks tools and reports observations.
 //   SelectTool        — Q selection tool.
-//   CreateTool        — Shift+A placement tool.
+//   CreateTool        — Shift+C placement tool.
 //   TranslateTool     — W: translate gizmo.
 //   RotateTool        — E: rotate gizmo.
 //   ScaleTool         — R: scale gizmo.

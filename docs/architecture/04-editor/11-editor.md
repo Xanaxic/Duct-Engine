@@ -85,10 +85,12 @@ and app-private UI dispatchers.
   section relief、asset thumbnail 与非 overlay scrollbar，并只返回 section/scroll intents。
   app-private preview adapter 只负责
   preview state 映射与 intent 执行，不再拥有这些区域的绘制算法。Hierarchy 投影仍不新增
-  删除控件；正式 Delete 入口由 `EditorWorkbench::HandleEvent` 的 Delete shortcut 进入
-  `EditorCommandRouter`，再通过 `EditorCommandStack` 执行 `DeleteEntityCommand`。
-  文本输入占用、Inspector merge gesture、活跃 gizmo session 或无有效 primary 时，shortcut
-  只消费事件而不执行删除；成功执行后才剪枝失效 selection。
+  删除控件；正式 Delete 入口由 `EditorWorkbench::HandleEvent` 将精确 `Delete @ Workspace`
+  binding 解析成 `duct.action.edit.delete`，再按 command 的 `defaultActionName` 反查
+  `EditorCommandId`，通过 `EditorCommandRouter` / `EditorCommandStack` 执行
+  `DeleteEntityCommand`。文本输入占用、Inspector merge gesture、活跃 gizmo session 或无有效
+  primary 时，事件仍由 binding owner 消费，但 `CanExecute` 阻止命令执行；成功执行后才剪枝失效
+  selection。
 - 旧 writable `InspectorPanel` 已随退役 panel library 删除；正式 Context Inspector 的 property
   Begin/Update/Commit/Cancel 由 `EditorSceneEditCoordinator` / `EditorSceneInteractionSession`
   拥有。row `editing` 由 session 的 active Inspector key 投影；Inspector UI state 只保留
@@ -120,13 +122,25 @@ app-private 纯状态机 `EditorViewportInputRouter` 拥有：
   绑定的右键即进入捕获，直到同一按键抬起才结束。期间同一窗口的鼠标与键盘输入路由到引擎，忽略
   UI claim 与指针是否已离开 rect；捕获期间交给引擎的 Down 键或鼠标按钮，其匹配 Up 即使晚于右键释放也
   保持 Engine owner，避免 `platform::Input` 留下卡住的 WASD、modifier 或 mouse button。
-- `EditorWorkbench::HandleEvent` 与 `BeginEditorFrame` 的 `ResolveEditorInput` 读同一份 router
-  捕获状态；Q/W/E/R 工具快捷键只在 Viewport image 拥有键盘且未捕获、无文本、无 modal 时进入
-  `Gizmo` context。导航捕获期间 resolve set 只有 `Viewport` + `Global`。`TickViewportNavigation`
-  消费同一帧已解析的 action，不再二次 `ResolveFrame`。导航捕获期间 router 覆盖 `wantCaptureKeyboard`，
-  已聚焦 text field 不能造成“光标已隐藏但相机不动”。窗口失焦、窗口关闭与进程退出会清空完整 routing
-  state；pane 消失或帧 abort 只结束手势，
-  保留已归引擎的控制键直到匹配 Up；teardown 清空全部状态。
+- `EditorBindingRegistry` 是离散快捷键的唯一 chord 数据源。UI backend 先处理 native event，随后
+  `EditorWorkbench::HandleEvent` 对 KeyDown **无条件**做精确 Trigger 解析，并通过 command
+  `defaultActionName` 的唯一反向索引排队 `EditorCommandId`；repeat KeyDown 只 claim，不重复执行。
+  未 claim 的键：导航捕获时 `PassThrough` 进入 `platform::Input`；否则若 imgui 仍要键盘或文本则
+  `Consumed` 留给控件；其余 `PassThrough`。`wantCaptureKeyboard` 不再决定能否解析快捷键。
+  `ResolveFrame` 只生成 Continuous / Axis 状态，不再产生第二份 Trigger。
+- Q/W/E/R 与 Shift+C 是 Toolbox / Tool Station 的工具切换，绑定在 `Workspace`，与按钮、菜单走同一
+  `action → command` 表。Idle 链是 `{Panel, Workspace, Global}`，不要求 Viewport 键盘焦点。文本使用
+  `{TextEditing}`，仅产品 `Ctrl+S` 进入 command，编辑键由文本控件消费；modal 使用 `{Modal}`。
+  导航捕获期间只激活 `{Viewport}`，因此工具 chord 不会切换工具，Escape 由 Viewport cancel binding
+  结束捕获。`EditorInputContext::Gizmo` 留给以后的 gizmo 局部 chord，idle / 焦点链不再注入它。
+  `TickViewportNavigation` 消费同一帧已解析的 Continuous / Axis action。导航捕获期间 router 覆盖
+  `wantCaptureKeyboard`，已聚焦 text field 不能造成“光标已隐藏但相机不动”。窗口失焦、窗口关闭与
+  进程退出会清空完整 routing state；pane 消失或帧 abort 只结束手势，保留已归引擎的控制键直到匹配
+  Up；teardown 清空全部状态。
+- `duct.action.interaction.cancel` 是唯一不映射 document command 的 Trigger：Workbench 按 dirty
+  modal、RMB navigation、Workspace gesture、Scene interaction、Create tool、idle 的优先级处理。
+  Idle Escape 仍被消费，不进入 Application 的默认退出。Primary 与 supplemental window 使用相同
+  action/context 规则；Global 表示 Editor application scope，不表示 primary window。
 - Router 只输出期望指针模式；唯一副作用点是幂等的 `SyncPointerMode()`，在事件处理后（按下即隐藏光标，
   不留一帧绝对位移）、帧末和 teardown/abort 三处调用 `Window::SetRelativePointerMode`。
 - 已知限制：相对指针模式的 capability 在 X11/Wayland 上 fail-closed，Linux 会降级为"路由照常接通、

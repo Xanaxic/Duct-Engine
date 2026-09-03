@@ -289,7 +289,7 @@ Project Manager palette 映射见
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
 | 定义 | editor_widgets | [DuctToolRail tooltip](../../../engine/ui/editor_widgets/duct_tool_rail.cpp#L325) | foreground canvas 上固定宽高 surface、border、label、shortcut、hint | token + 调用方透明度 | rail item hover 时显示 | 不是 ImGui native tooltip |
-| 调用 | Scene Toolbox | [tool tooltip data](../../../engine/ui/editor_surfaces/editor_toolbox_pane_surface.cpp#L23) / [style mapping](../../../engine/ui/editor_surfaces/editor_toolbox_pane_surface.cpp#L98) | Q/W/E/R/T/Insert/Shift+A shortcut + hint | token + 内联透明度 | hover 对应 tool item | 7 项 |
+| 调用 | Scene Toolbox | [tool tooltip data](../../../engine/ui/editor_surfaces/editor_toolbox_pane_surface.cpp#L23) / [style mapping](../../../engine/ui/editor_surfaces/editor_toolbox_pane_surface.cpp#L98) | Q/W/E/R/T/Insert/Shift+C shortcut + hint | token + 内联透明度 | hover 对应 tool item | 7 项 |
 | 调用 | Materials | [tool rail tooltip style](../../../engine/ui/editor_surfaces/editor_material_workspace_surface.cpp#L934) | 与 DuctToolRail 相同 shell | token + 内联透明度 | hover 显示 | material items |
 | 调用 | Animation | [tool rail tooltip style](../../../engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp#L1092) | 与 DuctToolRail 相同 shell | token + 内联透明度 | hover 显示 | animation items |
 | 调用 | Profiler | [tool rail tooltip style](../../../engine/ui/editor_surfaces/editor_profiler_workspace_surface.cpp#L876) | 与 DuctToolRail 相同 shell | token + 内联透明度 | hover 显示 | profiler items |

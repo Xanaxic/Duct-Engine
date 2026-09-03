@@ -148,8 +148,6 @@ set(DUCT_EDITOR_APP_SOURCES
     workbench/editor_workbench.cpp
     workbench/command/editor_command_router.h
     workbench/command/editor_command_router.cpp
-    workbench/command/editor_shortcuts.h
-    workbench/command/editor_shortcuts.cpp
     workbench/document/editor_scene_binding.h
     workbench/document/editor_scene_binding.cpp
     workbench/document/editor_scene_file_io.h

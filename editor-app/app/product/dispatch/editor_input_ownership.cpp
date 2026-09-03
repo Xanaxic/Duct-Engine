@@ -7,15 +7,15 @@ auto ActiveEditorInputContexts(const EditorInputOwnershipFacts& facts)
     using Ctx = editor_framework::EditorInputContext;
 
     if (facts.modalOpen) {
-        return {Ctx::Panel, Ctx::Global};
+        return {Ctx::Modal};
+    }
+    if (facts.textInputActive) {
+        return {Ctx::TextEditing};
     }
     if (facts.navigationCaptured) {
-        return {Ctx::Viewport, Ctx::Global};
+        return {Ctx::Viewport};
     }
-    if (facts.viewportImageFocused && !facts.textInputActive) {
-        return {Ctx::Gizmo, Ctx::Viewport, Ctx::Panel, Ctx::Global};
-    }
-    return {Ctx::Panel, Ctx::Global};
+    return {Ctx::Panel, Ctx::Workspace, Ctx::Global};
 }
 
 } // namespace duct::editor

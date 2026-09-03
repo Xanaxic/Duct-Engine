@@ -16,6 +16,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+
 namespace {
 
 using namespace duct::editor_framework;
@@ -25,6 +27,7 @@ constexpr auto kCtrlModifiers = platform::KeyModifierFlags{} | platform::KeyModi
 constexpr auto kShiftModifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Shift;
 constexpr std::uint16_t kRawSdlCtrlMask = 0x00C0;
 constexpr std::uint16_t kRawSdlLShiftMask = 0x0001;
+constexpr auto kInsertKey = static_cast<platform::KeyCode>(0x40000049);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EditorSelection multi-select tests
@@ -238,6 +241,17 @@ TEST(EditorBindingRegistry, ResolveMissReturnsOkNullopt) {
     EXPECT_FALSE(result.Unwrap().has_value());
 }
 
+TEST(EditorBindingRegistry, RejectsTwoOwnersForTheSameContextChord) {
+    EditorActionRegistry actions;
+    ASSERT_TRUE(actions.Register({"duct.action.first", "First", EditorActionKind::Trigger}).IsOk());
+    ASSERT_TRUE(
+        actions.Register({"duct.action.second", "Second", EditorActionKind::Trigger}).IsOk());
+    EditorBindingRegistry bindings(actions);
+    const InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Q};
+    ASSERT_TRUE(bindings.Bind({"duct.action.first", EditorInputContext::Gizmo, chord}).IsOk());
+    EXPECT_TRUE(bindings.Bind({"duct.action.second", EditorInputContext::Gizmo, chord}).IsErr());
+}
+
 TEST(EditorBindingRegistry, HigherPriorityContextWins) {
     // Same chord bound in two contexts; Viewport > Panel.
     EditorActionRegistry actions;
@@ -340,8 +354,7 @@ static EditorActionRegistry MakeBasicRegistry() {
     return reg;
 }
 
-// Trigger action: pressed=true on keydown, not on repeat.
-TEST(EditorInputSystem, TriggerActionPressedOnKeyDownEdge) {
+TEST(EditorInputSystem, TriggerActionResolvesFromExactKeyDownEvent) {
     EditorActionRegistry actions = MakeBasicRegistry();
     EditorBindingRegistry bindings(actions);
 
@@ -352,20 +365,21 @@ TEST(EditorInputSystem, TriggerActionPressedOnKeyDownEdge) {
 
     EditorInputSystem sys(actions, bindings);
 
-    FakeInput fake;
-    fake.PressKeyWithModifiers(platform::KeyCode::Z, kCtrlModifiers, kRawSdlCtrlMask);
+    platform::Event event;
+    event.type = platform::EventType::KeyDown;
+    event.data.key.key = static_cast<std::int32_t>(platform::KeyCode::Z);
+    event.data.key.modifiers = kCtrlModifiers;
+    const EditorInputContext context = EditorInputContext::Global;
+    auto resolution = sys.ResolveTriggerEvent({.event = event, .activeContexts = {&context, 1}});
+    ASSERT_TRUE(resolution.IsOk());
+    EXPECT_TRUE(resolution.Unwrap().claimed);
+    ASSERT_TRUE(resolution.Unwrap().pressedAction.has_value());
+    EXPECT_EQ(*resolution.Unwrap().pressedAction, actions.Find("duct.action.undo").Unwrap());
 
-    EditorInputContext ctx = EditorInputContext::Global;
-    EditorInputFrameDesc desc{.input = fake.input,
-                              .activeContexts = {&ctx, 1},
-                              .viewportHovered = false,
-                              .imguiWantsTextInput = false};
-    auto states = sys.ResolveFrame(desc);
-    ASSERT_TRUE(states.IsOk());
-    const auto& sv = states.Unwrap();
-    ASSERT_EQ(sv.size(), 1u);
-    EXPECT_TRUE(sv[0].pressed);
-    EXPECT_EQ(sv[0].kind, EditorActionKind::Trigger);
+    event.data.key.modifiers = kCtrlModifiers | platform::KeyModifier::Shift;
+    resolution = sys.ResolveTriggerEvent({.event = event, .activeContexts = {&context, 1}});
+    ASSERT_TRUE(resolution.IsOk());
+    EXPECT_FALSE(resolution.Unwrap().claimed);
 }
 
 TEST(EditorInputSystem, UnknownBoundActionReturnsErr) {
@@ -392,9 +406,7 @@ TEST(EditorInputSystem, UnknownBoundActionReturnsErr) {
     EXPECT_TRUE(states.IsErr());
 }
 
-// Repeat keydown: WasKeyPressed is only set on first down-edge. A second
-// KeyDown event when the key is already down should NOT fire pressed again.
-TEST(EditorInputSystem, TriggerNotFiredOnRepeatKeydown) {
+TEST(EditorInputSystem, RepeatedTriggerIsClaimedWithoutAnotherAction) {
     EditorActionRegistry actions = MakeBasicRegistry();
     EditorBindingRegistry bindings(actions);
 
@@ -404,39 +416,41 @@ TEST(EditorInputSystem, TriggerNotFiredOnRepeatKeydown) {
     ASSERT_TRUE(bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
 
     EditorInputSystem sys(actions, bindings);
+    platform::Event event;
+    event.type = platform::EventType::KeyDown;
+    event.data.key.key = static_cast<std::int32_t>(platform::KeyCode::Z);
+    event.data.key.modifiers = kCtrlModifiers;
+    event.data.key.repeat = true;
+    const EditorInputContext context = EditorInputContext::Global;
+
+    auto resolution = sys.ResolveTriggerEvent({.event = event, .activeContexts = {&context, 1}});
+    ASSERT_TRUE(resolution.IsOk());
+    EXPECT_TRUE(resolution.Unwrap().claimed);
+    EXPECT_FALSE(resolution.Unwrap().pressedAction.has_value());
+
+    event.type = platform::EventType::KeyUp;
+    resolution = sys.ResolveTriggerEvent({.event = event, .activeContexts = {&context, 1}});
+    ASSERT_TRUE(resolution.IsOk());
+    EXPECT_FALSE(resolution.Unwrap().claimed);
+}
+
+TEST(EditorInputSystem, ResolveFrameNeverEmitsTriggerActions) {
+    EditorActionRegistry actions = MakeBasicRegistry();
+    EditorBindingRegistry bindings(actions);
+    ASSERT_TRUE(bindings
+                    .Bind({"duct.action.undo",
+                           EditorInputContext::Global,
+                           {.kind = InputTriggerKind::Key,
+                            .key = platform::KeyCode::Z,
+                            .modifiers = EditorModifierFlag::Ctrl}})
+                    .IsOk());
+    EditorInputSystem sys(actions, bindings);
     FakeInput fake;
-
-    // Frame 1: press.
     fake.PressKeyWithModifiers(platform::KeyCode::Z, kCtrlModifiers, kRawSdlCtrlMask);
-    EditorInputContext ctx = EditorInputContext::Global;
-    {
-        EditorInputFrameDesc desc{.input = fake.input, .activeContexts = {&ctx, 1}};
-        auto states = sys.ResolveFrame(desc);
-        ASSERT_TRUE(states.IsOk());
-        ASSERT_EQ(states.Unwrap().size(), 1u);
-        EXPECT_TRUE(states.Unwrap()[0].pressed);
-    }
-
-    // Frame 2: simulated repeat (key stays down but no new down edge in our
-    // Input). BeginFrame clears keysPressed_, so pressed = false.
-    fake.input.BeginFrame();
-    // Simulate SDL repeat event: re-send KeyDown while already down.
-    // In our Input implementation, if key was already down, pressed stays false.
-    {
-        platform::Event ev;
-        ev.type = platform::EventType::KeyDown;
-        ev.data.key.key = static_cast<std::int32_t>(platform::KeyCode::Z);
-        ev.data.key.modifiers = kCtrlModifiers;
-        ev.data.key.mods = kRawSdlCtrlMask;
-        fake.input.ApplyEvent(ev);
-    }
-    {
-        EditorInputFrameDesc desc{.input = fake.input, .activeContexts = {&ctx, 1}};
-        auto states = sys.ResolveFrame(desc);
-        ASSERT_TRUE(states.IsOk());
-        // No Trigger state should be emitted on repeat.
-        EXPECT_TRUE(states.Unwrap().empty());
-    }
+    const EditorInputContext context = EditorInputContext::Global;
+    auto states = sys.ResolveFrame({.input = fake.input, .activeContexts = {&context, 1}});
+    ASSERT_TRUE(states.IsOk());
+    EXPECT_TRUE(states.Unwrap().empty());
 }
 
 // Continuous action: held=true while all gates are down.
@@ -622,6 +636,8 @@ TEST(EditorBuiltinActions, AllActionsRegistered) {
     EXPECT_TRUE(actions.Find("duct.action.save").IsOk());
     EXPECT_TRUE(actions.Find("duct.action.undo").IsOk());
     EXPECT_TRUE(actions.Find("duct.action.redo").IsOk());
+    EXPECT_TRUE(actions.Find("duct.action.edit.delete").IsOk());
+    EXPECT_TRUE(actions.Find("duct.action.interaction.cancel").IsOk());
     EXPECT_TRUE(actions.Find("duct.action.viewport.move_forward").IsOk());
     EXPECT_TRUE(actions.Find("duct.action.viewport.speed_boost").IsOk());
     EXPECT_TRUE(actions.Find("duct.action.viewport.adjust_speed").IsOk());
@@ -630,7 +646,38 @@ TEST(EditorBuiltinActions, AllActionsRegistered) {
     EXPECT_TRUE(actions.Find("duct.action.tool.scale").IsOk());
 }
 
-TEST(EditorBuiltinActions, CreateShortcutBindsShiftAOnlyToGizmo) {
+TEST(EditorBuiltinActions, CreateShortcutBindsShiftCOnlyToWorkspace) {
+    EditorActionRegistry actions;
+    EditorBindingRegistry bindings(actions);
+    ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+
+    InputChord shiftC;
+    shiftC.kind = InputTriggerKind::Key;
+    shiftC.key = platform::KeyCode::C;
+    shiftC.modifiers = EditorModifierFlag::Shift;
+
+    auto workspace = bindings.Resolve(EditorInputContext::Workspace, shiftC);
+    ASSERT_TRUE(workspace.IsOk()) << workspace.GetError().Message();
+    ASSERT_TRUE(workspace.Unwrap().has_value());
+    auto create = actions.Find("duct.action.tool.create");
+    ASSERT_TRUE(create.IsOk());
+    EXPECT_EQ(workspace.Unwrap()->value, create.Unwrap().value);
+
+    auto gizmo = bindings.Resolve(EditorInputContext::Gizmo, shiftC);
+    ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
+    EXPECT_FALSE(gizmo.Unwrap().has_value());
+
+    auto panel = bindings.Resolve(EditorInputContext::Panel, shiftC);
+    ASSERT_TRUE(panel.IsOk()) << panel.GetError().Message();
+    EXPECT_FALSE(panel.Unwrap().has_value());
+
+    shiftC.modifiers = EditorModifierFlag::None;
+    auto bareC = bindings.Resolve(EditorInputContext::Workspace, shiftC);
+    ASSERT_TRUE(bareC.IsOk()) << bareC.GetError().Message();
+    EXPECT_FALSE(bareC.Unwrap().has_value());
+}
+
+TEST(EditorBuiltinActions, ShiftADoesNotBindCreate) {
     EditorActionRegistry actions;
     EditorBindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
@@ -640,24 +687,16 @@ TEST(EditorBuiltinActions, CreateShortcutBindsShiftAOnlyToGizmo) {
     shiftA.key = platform::KeyCode::A;
     shiftA.modifiers = EditorModifierFlag::Shift;
 
+    auto workspace = bindings.Resolve(EditorInputContext::Workspace, shiftA);
+    ASSERT_TRUE(workspace.IsOk()) << workspace.GetError().Message();
+    EXPECT_FALSE(workspace.Unwrap().has_value());
+
     auto gizmo = bindings.Resolve(EditorInputContext::Gizmo, shiftA);
     ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
-    ASSERT_TRUE(gizmo.Unwrap().has_value());
-    auto create = actions.Find("duct.action.tool.create");
-    ASSERT_TRUE(create.IsOk());
-    EXPECT_EQ(gizmo.Unwrap()->value, create.Unwrap().value);
-
-    auto panel = bindings.Resolve(EditorInputContext::Panel, shiftA);
-    ASSERT_TRUE(panel.IsOk()) << panel.GetError().Message();
-    EXPECT_FALSE(panel.Unwrap().has_value());
-
-    shiftA.modifiers = EditorModifierFlag::None;
-    auto bareA = bindings.Resolve(EditorInputContext::Gizmo, shiftA);
-    ASSERT_TRUE(bareA.IsOk()) << bareA.GetError().Message();
-    EXPECT_FALSE(bareA.Unwrap().has_value());
+    EXPECT_FALSE(gizmo.Unwrap().has_value());
 }
 
-TEST(EditorBuiltinActions, ToolShortcutsBindToGizmo) {
+TEST(EditorBuiltinActions, ToolShortcutsBindToWorkspace) {
     EditorActionRegistry actions;
     EditorBindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
@@ -666,12 +705,16 @@ TEST(EditorBuiltinActions, ToolShortcutsBindToGizmo) {
     chord.kind = InputTriggerKind::Key;
     chord.key = platform::KeyCode::W;
 
-    auto gizmo = bindings.Resolve(EditorInputContext::Gizmo, chord);
-    ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
-    ASSERT_TRUE(gizmo.Unwrap().has_value());
+    auto workspace = bindings.Resolve(EditorInputContext::Workspace, chord);
+    ASSERT_TRUE(workspace.IsOk()) << workspace.GetError().Message();
+    ASSERT_TRUE(workspace.Unwrap().has_value());
     auto translate = actions.Find("duct.action.tool.translate");
     ASSERT_TRUE(translate.IsOk());
-    EXPECT_EQ(gizmo.Unwrap()->value, translate.Unwrap().value);
+    EXPECT_EQ(workspace.Unwrap()->value, translate.Unwrap().value);
+
+    auto gizmo = bindings.Resolve(EditorInputContext::Gizmo, chord);
+    ASSERT_TRUE(gizmo.IsOk()) << gizmo.GetError().Message();
+    EXPECT_FALSE(gizmo.Unwrap().has_value());
 
     auto panel = bindings.Resolve(EditorInputContext::Panel, chord);
     ASSERT_TRUE(panel.IsOk()) << panel.GetError().Message();
@@ -680,12 +723,89 @@ TEST(EditorBuiltinActions, ToolShortcutsBindToGizmo) {
     InputChord q;
     q.kind = InputTriggerKind::Key;
     q.key = platform::KeyCode::Q;
-    auto gizmoQ = bindings.Resolve(EditorInputContext::Gizmo, q);
-    ASSERT_TRUE(gizmoQ.IsOk());
-    ASSERT_TRUE(gizmoQ.Unwrap().has_value());
+    auto workspaceQ = bindings.Resolve(EditorInputContext::Workspace, q);
+    ASSERT_TRUE(workspaceQ.IsOk());
+    ASSERT_TRUE(workspaceQ.Unwrap().has_value());
     auto select = actions.Find("duct.action.tool.select");
     ASSERT_TRUE(select.IsOk());
-    EXPECT_EQ(gizmoQ.Unwrap()->value, select.Unwrap().value);
+    EXPECT_EQ(workspaceQ.Unwrap()->value, select.Unwrap().value);
+}
+
+TEST(EditorBuiltinActions, TriggerEventsRequireExactModifiersAndKnownProductChords) {
+    EditorActionRegistry actions;
+    EditorBindingRegistry bindings(actions);
+    ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+    EditorInputSystem inputSystem(actions, bindings);
+    constexpr std::array contexts{EditorInputContext::Panel, EditorInputContext::Workspace,
+                                  EditorInputContext::Global};
+
+    const auto resolve = [&](platform::KeyCode key, platform::KeyModifierFlags modifiers = {}) {
+        platform::Event event;
+        event.type = platform::EventType::KeyDown;
+        event.data.key.key = static_cast<std::int32_t>(key);
+        event.data.key.modifiers = modifiers;
+        return inputSystem.ResolveTriggerEvent({.event = event, .activeContexts = contexts});
+    };
+
+    auto save = resolve(platform::KeyCode::S, kCtrlModifiers);
+    ASSERT_TRUE(save.IsOk());
+    EXPECT_TRUE(save.Unwrap().claimed);
+    auto saveWithShift =
+        resolve(platform::KeyCode::S, kCtrlModifiers | platform::KeyModifier::Shift);
+    ASSERT_TRUE(saveWithShift.IsOk());
+    EXPECT_FALSE(saveWithShift.Unwrap().claimed);
+
+    auto deleteKey = resolve(platform::KeyCode::Delete);
+    ASSERT_TRUE(deleteKey.IsOk());
+    EXPECT_TRUE(deleteKey.Unwrap().claimed);
+    auto controlDelete = resolve(platform::KeyCode::Delete, kCtrlModifiers);
+    ASSERT_TRUE(controlDelete.IsOk());
+    EXPECT_FALSE(controlDelete.Unwrap().claimed);
+
+    auto cancel = resolve(platform::KeyCode::Escape);
+    ASSERT_TRUE(cancel.IsOk());
+    EXPECT_TRUE(cancel.Unwrap().claimed);
+    EXPECT_EQ(cancel.Unwrap().context, EditorInputContext::Global);
+    auto shiftCancel = resolve(platform::KeyCode::Escape, kShiftModifiers);
+    ASSERT_TRUE(shiftCancel.IsOk());
+    EXPECT_FALSE(shiftCancel.Unwrap().claimed);
+
+    auto create = resolve(platform::KeyCode::C, kShiftModifiers);
+    ASSERT_TRUE(create.IsOk());
+    EXPECT_TRUE(create.Unwrap().claimed);
+    auto createWithCtrl =
+        resolve(platform::KeyCode::C, kShiftModifiers | platform::KeyModifier::Ctrl);
+    ASSERT_TRUE(createWithCtrl.IsOk());
+    EXPECT_FALSE(createWithCtrl.Unwrap().claimed);
+
+    EXPECT_FALSE(resolve(platform::KeyCode::A, kShiftModifiers).Unwrap().claimed);
+    EXPECT_FALSE(resolve(platform::KeyCode::T).Unwrap().claimed);
+    EXPECT_FALSE(resolve(kInsertKey).Unwrap().claimed);
+}
+
+TEST(EditorBuiltinActions, TextEditingOnlyExposesSaveProductCommand) {
+    EditorActionRegistry actions;
+    EditorBindingRegistry bindings(actions);
+    ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+    EditorInputSystem inputSystem(actions, bindings);
+    const EditorInputContext context = EditorInputContext::TextEditing;
+
+    const auto resolve = [&](platform::KeyCode key, platform::KeyModifierFlags modifiers = {}) {
+        platform::Event event;
+        event.type = platform::EventType::KeyDown;
+        event.data.key.key = static_cast<std::int32_t>(key);
+        event.data.key.modifiers = modifiers;
+        return inputSystem.ResolveTriggerEvent({.event = event, .activeContexts = {&context, 1}})
+            .Unwrap();
+    };
+
+    EXPECT_TRUE(resolve(platform::KeyCode::S, kCtrlModifiers).claimed);
+    EXPECT_FALSE(resolve(platform::KeyCode::Z, kCtrlModifiers).claimed);
+    EXPECT_FALSE(resolve(platform::KeyCode::Y, kCtrlModifiers).claimed);
+    EXPECT_FALSE(resolve(platform::KeyCode::Delete).claimed);
+    EXPECT_FALSE(resolve(platform::KeyCode::Escape).claimed);
+    EXPECT_FALSE(resolve(platform::KeyCode::Q).claimed);
+    EXPECT_FALSE(resolve(platform::KeyCode::C, kShiftModifiers).claimed);
 }
 
 TEST(EditorBuiltinActions, RegisterTwiceFails) {

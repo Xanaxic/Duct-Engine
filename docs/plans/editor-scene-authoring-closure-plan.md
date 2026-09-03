@@ -55,7 +55,7 @@
    - 保留现有 Create UI 结构、类别、卡片和辅助控件。
    - 只开放 Primitive / Box。
    - 其余类型仍显示，禁用且不产生 intent。
-   - 激活 Create（rail 或 Shift+A）立即武装默认 Primitive / Box（现有 `EditorSceneCreateDeckModel::type = 0`），进入连续 placement；不必展开 Context Deck，也不必再点 Box 卡片。
+   - 激活 Create（rail 或 Shift+C）立即武装默认 Primitive / Box（现有 `EditorSceneCreateDeckModel::type = 0`），进入连续 placement；不必展开 Context Deck，也不必再点 Box 卡片。
    - `contextDeckExpanded` 不是 placement 前置条件。Deck 只编辑 kind/config；折叠时仍用当前武装的 kind。
    - 本轮不因选中 Create 自动展开 Deck（与 Select/Move/Rotate/Scale 同一 chrome 规则）。
    - 每次 Viewport 左键点击都构造新的命令与新的 `SceneEntityId`。
@@ -122,7 +122,7 @@
 3. **只有 Viewport pane 的 overlay phase 可以调用 Viewport Gizmo draw。**
 4. `EditorToolManager` 只决定工具与生成 Gizmo observation，不再拥有 `EditorTransaction`（SC-5 落地；SC-2 只把绘制放回 Viewport pane）。
 5. Inspector Surface 只返回 typed intents；不直接修改 Scene，不直接控制 command stack。
-6. Create kind/config 是 Create 工具的 session 状态，不是 Context Deck 的可见性。Deck 只编辑该状态；`contextDeckExpanded` 不是 placement 前置条件。激活 Create（rail 或 Shift+A）立即武装默认 Primitive/Box。真正创建发生在 Viewport placement 请求。
+6. Create kind/config 是 Create 工具的 session 状态，不是 Context Deck 的可见性。Deck 只编辑该状态；`contextDeckExpanded` 不是 placement 前置条件。激活 Create（rail 或 Shift+C）立即武装默认 Primitive/Box。真正创建发生在 Viewport placement 请求。
 7. `DguiCanvas` 的 native draw list 不暴露给 app/product；DGUI 内部通过传入的 canvas 绑定正确目标。
 
 ### 4.2 Identity
@@ -457,38 +457,39 @@ struct EditorGizmoObservation {
 
 `editor_framework::EditorInputContext` 在 OVR-009 下冻结，SC-3 **不得**新增 `ViewportTool` 枚举值。需要新条目时，先独立做 stable-ID registry batch。
 
-本轮用现有 context 的**激活集**表达仲裁，而不是加宽中央枚举：
+本轮用现有 context 的**激活集**表达仲裁，而不是加宽中央枚举。离散 Trigger 在 native
+event 阶段解析；`ResolveFrame()` 只保留 Continuous / Axis：
 
 - Navigation 继续绑定 `Viewport`。
 - Q/W/E/R 从 `Panel` 移到现有更高优先级、且 RMB capture 时不进入 resolve set 的 context（优先复用 `Gizmo` 或证明 `Viewport` 单独激活即可）。
-- RMB capture 时 resolve set 只含导航所需 context + `Global`。
+- RMB capture 时 Trigger / frame resolve set 只含导航所需 `Viewport` context；Escape 在该 context
+  有 cancel binding。
 - Viewport 未拥有键盘、文本编辑或 modal 打开时，不激活工具快捷键 context。
 
 ### Context 激活
 
 ```cpp
-const bool viewportKeyboardOwner =
-    pane.imageFocused &&
-    !input.textInputActive &&
-    !modalOpen;
-
-if (viewportInputRouter.IsCaptured()) {
-    contexts = {Viewport, Global}; // 仅导航绑定所在 context
-} else if (viewportKeyboardOwner) {
-    contexts = {toolShortcutContext, Viewport, Panel, Global};
+if (modalOpen) {
+    contexts = {Modal};
+} else if (input.textInputActive) {
+    contexts = {TextEditing};
+} else if (viewportInputRouter.IsCaptured()) {
+    contexts = {Viewport};
+} else if (sceneViewportIsEventKeyboardTarget) {
+    contexts = {Gizmo, Viewport, Panel, Workspace, Global};
 } else {
-    contexts = {Panel, Global};
+    contexts = {Panel, Workspace, Global};
 }
 ```
 
-`toolShortcutContext` 必须是现有 `EditorInputContext` 值，不能是新枚举项。
+`Gizmo` 是现有 `EditorInputContext` 值；本批没有新增枚举项。
 
 ### 绑定
 
 - Navigation：
   - RMB+W/A/S/D/Q/E。
-- 工具快捷键（Q Select / W Move / E Rotate / R Scale）：
-  - 绑定在 `toolShortcutContext`，不绑定 `Panel`。
+- 工具快捷键（Q Select / W Move / E Rotate / R Scale / Shift+C Create）：
+  - 绑定在 `Gizmo`，不绑定 `Panel`。
 - 不添加“检测 RMB 时忽略 W”的特殊条件；正确做法是 context 不同时激活。
 - `RequestTool()` 前统一 Cancel `ToolChanging`。
 - 工具 action 只认 key-down edge，不按 held 每帧重复切换。
@@ -927,24 +928,25 @@ class EditorDiagnosticLatch {
 2. 若失焦：
    - `CancelActive(WindowFocusLost / PointerCaptureLost)`。
 3. 再由 `EditorViewportInputRouter` 决定 Engine/Editor route。
-4. 只有 Editor 可见的键事件进入 editor action system。
-5. modal open 时不向工具快捷键 context 产生 action。
+4. `EditorInputSystem::ResolveTriggerEvent()` 按 event modifier 精确匹配唯一 binding owner；repeat
+   KeyDown 只 claim，不产生第二次 action。
+5. action 通过 command registry 的唯一 `defaultActionName` 反查 `EditorCommandId`；cancel action 由
+   Workbench 按 owner 优先级立即处理。
+6. 已 claim 或 native UI keyboard capture 的事件被消费；只有未处理的 engine-owned 事件进入全局
+   `platform::Input`。
 
 不可在 event 与 frame polling 两条路径各生成一次同一 tool action。
 
 ## 6.2 Begin frame
 
-1. `EditorDomainSession::BeginFrame()` 清本帧 action edge。
+1. `EditorDomainSession::BeginFrame()` 清本帧 Continuous / Axis action state。
 2. `EditorSceneEditCoordinator::BeginFrame()`：
    - 重置 owner heartbeat；
    - snapshot document/selection generation；
    - 应用上一事件阶段的 cancellation。
 3. `EditorViewportController::BeginViewportLayoutFrame()`。
-4. 计算本帧 active input contexts。
-5. 在绘制前处理 tool-switch edge：
-   - Cancel active；
-   - Activate tool；
-   - 之后构建 projection。
+4. 计算本帧 active input contexts，解析 viewport navigation 的 Continuous / Axis 状态。
+5. 执行 event 阶段排队的 `EditorCommandId`；每个 command 先查询 `CanExecute`，不可执行是正常 no-op。
 
 ## 6.3 Draw
 
@@ -1117,10 +1119,10 @@ class EditorDiagnosticLatch {
 
 1. 不得新增 `ViewportTool`；用现有 `EditorInputContext` 激活集完成仲裁。若现有值不够，先停并做独立 registry batch。
 2. Q/W/E/R 从 Panel 移到工具快捷键所用的现有 context。
-3. RMB capture 时 contexts 只含 Navigation 所用 context + Global。
-4. Viewport focus + no text + no modal 才激活工具快捷键 context。
+3. RMB capture 时 contexts 只含 `Viewport`；Escape 使用该 context 的 cancel binding。
+4. Scene Viewport 是事件 keyboard target 且 no text + no modal 时才激活 `Gizmo`。
 5. tool switch 先 Cancel active。
-6. 确保 key-down edge 只消费一次。
+6. Trigger 只从 native event 解析；repeat key-down 保持 claim，但不重复执行。
 7. 测试 Q 隐性冲突，不只测试 W/E。
 
 ### 必测矩阵

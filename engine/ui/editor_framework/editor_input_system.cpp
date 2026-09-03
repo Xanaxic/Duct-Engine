@@ -1,29 +1,39 @@
 #include "engine/ui/editor_framework/editor_input_system.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <optional>
 
 namespace duct::editor_framework {
 
+namespace {
+
+[[nodiscard]] auto ToEditorModifiers(platform::KeyModifierFlags modifiers) noexcept
+    -> EditorModifierFlag {
+    using EditorFlag = EditorModifierFlag;
+    using PlatformFlag = platform::KeyModifier;
+    auto result = EditorFlag::None;
+    if (modifiers.Has(PlatformFlag::Ctrl)) {
+        result = result | EditorFlag::Ctrl;
+    }
+    if (modifiers.Has(PlatformFlag::Shift)) {
+        result = result | EditorFlag::Shift;
+    }
+    if (modifiers.Has(PlatformFlag::Alt)) {
+        result = result | EditorFlag::Alt;
+    }
+    if (modifiers.Has(PlatformFlag::Gui)) {
+        result = result | EditorFlag::Gui;
+    }
+    return result;
+}
+
+} // namespace
+
 EditorInputSystem::EditorInputSystem(EditorActionRegistry& actions, EditorBindingRegistry& bindings)
     : actions_(&actions), bindings_(&bindings) {}
-
-// ── Helper: is the chord's trigger key/button pressed this frame (edge) ──────
-
-auto EditorInputSystem::IsChordTriggerPressed(const InputChord& chord,
-                                              const platform::Input& input) const noexcept -> bool {
-    switch (chord.kind) {
-    case InputTriggerKind::Key:
-        return input.WasKeyPressed(chord.key);
-    case InputTriggerKind::MouseButton:
-        return input.WasMouseButtonPressed(chord.mouseButton);
-    case InputTriggerKind::Axis:
-        return false; // Axis actions don't have a "pressed" edge
-    }
-    return false;
-}
 
 // ── Helper: is the chord's trigger key/button currently held ─────────────────
 
@@ -68,6 +78,42 @@ auto EditorInputSystem::IsChordGateHeld(const InputChord& chord,
         return true; // no gate → always satisfied
     }
     return input.IsMouseButtonDown(chord.heldMouseButton);
+}
+
+auto EditorInputSystem::ResolveTriggerEvent(const EditorTriggerEventDesc& desc) const
+    -> Result<EditorTriggerEventResolution> {
+    EditorTriggerEventResolution resolution;
+    if (desc.event.type != platform::EventType::KeyDown) {
+        return Result<EditorTriggerEventResolution>::Ok(resolution);
+    }
+
+    InputChord eventChord;
+    eventChord.kind = InputTriggerKind::Key;
+    eventChord.key = static_cast<platform::KeyCode>(desc.event.data.key.key);
+    eventChord.modifiers = ToEditorModifiers(desc.event.data.key.modifiers);
+
+    std::vector<EditorInputContext> contexts(desc.activeContexts.begin(),
+                                             desc.activeContexts.end());
+    std::sort(contexts.begin(), contexts.end(), [](EditorInputContext a, EditorInputContext b) {
+        return ContextPriority(a) > ContextPriority(b);
+    });
+    for (const auto context : contexts) {
+        DUCT_TRY_ASSIGN(const auto action, bindings_->Resolve(context, eventChord));
+        if (!action.has_value()) {
+            continue;
+        }
+        DUCT_TRY_ASSIGN(const auto kind, actions_->GetKind(*action));
+        if (kind != EditorActionKind::Trigger) {
+            continue;
+        }
+        resolution.claimed = true;
+        resolution.context = context;
+        if (!desc.event.data.key.repeat) {
+            resolution.pressedAction = *action;
+        }
+        return Result<EditorTriggerEventResolution>::Ok(resolution);
+    }
+    return Result<EditorTriggerEventResolution>::Ok(resolution);
 }
 
 // ── ResolveFrame ─────────────────────────────────────────────────────────────
@@ -144,21 +190,10 @@ auto EditorInputSystem::ResolveFrame(const EditorInputFrameDesc& desc)
                 bool emit = false;
 
                 switch (kind) {
-                case EditorActionKind::Trigger: {
-                    if (!modsOk || !gateOk) {
-                        break;
-                    }
-                    // WasKeyPressed / WasMouseButtonPressed return true only on the
-                    // actual down-edge. SDL key-repeat events do not produce a new
-                    // down-edge in our Input implementation, so repeat is naturally
-                    // suppressed — no frame-global isKeyRepeat needed (spec §5.1).
-                    state.pressed = IsChordTriggerPressed(chord, desc.input);
-                    if (state.pressed) {
-                        emit = true;
-                        claimed.push_back(chord);
-                    }
+                case EditorActionKind::Trigger:
+                    // Trigger actions resolve from the owning native-window event before
+                    // Application defaults. They must not reappear from primary Input here.
                     break;
-                }
                 case EditorActionKind::Continuous: {
                     const bool triggerHeld = IsChordTriggerHeld(chord, desc.input);
                     state.held = modsOk && gateOk && triggerHeld;

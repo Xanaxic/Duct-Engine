@@ -81,35 +81,6 @@ constexpr log::Category kLogCategory{"EditorDomainSession"};
     return writer == nullptr ? Result<void>::Ok() : writer->CompleteGate();
 }
 
-struct ToolShortcutIds {
-    editor_framework::EditorActionId select{};
-    editor_framework::EditorActionId create{};
-    editor_framework::EditorActionId translate{};
-    editor_framework::EditorActionId rotate{};
-    editor_framework::EditorActionId scale{};
-};
-
-[[nodiscard]] auto ResolveToolShortcutIds(const editor_framework::EditorActionRegistry& registry)
-    -> Result<ToolShortcutIds> {
-    ToolShortcutIds ids{};
-    const auto assign = [&](editor_framework::EditorActionId& target,
-                            const char* stableName) -> Result<void> {
-        auto found = registry.Find(stableName);
-        if (found.IsErr()) {
-            return duct::PropagateError(std::move(found).TakeError(),
-                                        "EditorDomainSession tool shortcut IDs");
-        }
-        target = found.Unwrap();
-        return Result<void>::Ok();
-    };
-    DUCT_TRY(assign(ids.select, "duct.action.tool.select"));
-    DUCT_TRY(assign(ids.create, "duct.action.tool.create"));
-    DUCT_TRY(assign(ids.translate, "duct.action.tool.translate"));
-    DUCT_TRY(assign(ids.rotate, "duct.action.tool.rotate"));
-    DUCT_TRY(assign(ids.scale, "duct.action.tool.scale"));
-    return Result<ToolShortcutIds>::Ok(ids);
-}
-
 [[nodiscard]] auto RegisterDefaultTools(EditorToolManager& manager) -> Result<void> {
     DUCT_TRY(manager.Register(std::make_unique<SelectTool>()));
     DUCT_TRY(manager.Register(std::make_unique<CreateTool>()));
@@ -117,6 +88,34 @@ struct ToolShortcutIds {
     DUCT_TRY(manager.Register(std::make_unique<RotateTool>()));
     DUCT_TRY(manager.Register(std::make_unique<ScaleTool>()));
     return manager.Activate("select");
+}
+
+[[nodiscard]] auto
+ValidateTriggerDispatchClosure(const editor_framework::EditorActionRegistry& actions,
+                               const editor_framework::EditorBindingRegistry& bindings,
+                               const EditorCommandRouter& commands) -> Result<void> {
+    std::vector<editor_framework::EditorActionId> boundActions;
+    bindings.ForEachBinding(
+        [&](editor_framework::EditorActionId action, editor_framework::EditorInputContext,
+            const editor_framework::InputChord&) { boundActions.push_back(action); });
+
+    for (const auto action : boundActions) {
+        DUCT_TRY_ASSIGN(const auto descriptor, actions.Get(action));
+        if (descriptor.kind != editor_framework::EditorActionKind::Trigger) {
+            continue;
+        }
+        if (descriptor.stableName == "duct.action.interaction.cancel") {
+            continue;
+        }
+        DUCT_TRY_ASSIGN(const auto command, commands.ResolveDefaultCommand(descriptor.stableName));
+        if (!command.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Trigger action has no command route: " +
+                                         std::string(descriptor.stableName),
+                                     ErrorSubsystem::Editor);
+        }
+    }
+    return Result<void>::Ok();
 }
 
 // Load diagnostics must never be dropped: every entry that receives a
@@ -173,7 +172,6 @@ struct EditorDomainSession::Impl {
     EditorCommandRouter commandRouter{};
     editor_framework::ViewportNavIds navIds{};
     editor_framework::ViewportNavigationTool navTool{};
-    ToolShortcutIds toolShortcuts{};
     EditorToolManager toolManager{};
     EditorSceneInteractionSession sceneInteraction{};
     EditorSelectionController sceneSelection{};
@@ -311,7 +309,6 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
                                                                  *next->bindingRegistry));
     next->inputSystem.emplace(next->actionRegistry, *next->bindingRegistry);
     DUCT_TRY_ASSIGN(next->navIds, editor_framework::ResolveViewportNavIds(next->actionRegistry));
-    DUCT_TRY_ASSIGN(next->toolShortcuts, ResolveToolShortcutIds(next->actionRegistry));
     DUCT_TRY(RegisterDefaultTools(next->toolManager));
 
     next->sceneEdit->SetToolManager(&next->toolManager);
@@ -324,6 +321,8 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
         .sceneEdit = &*next->sceneEdit,
     }));
     DUCT_TRY(next->commandRouter.RegisterBuiltinCommands());
+    DUCT_TRY(ValidateTriggerDispatchClosure(next->actionRegistry, *next->bindingRegistry,
+                                            next->commandRouter));
     DUCT_TRY(CompleteStartupGate(startupGates));
 
     next->initialized = true;
@@ -473,22 +472,6 @@ auto EditorDomainSession::ResolveEditorInput(const platform::Input& input,
                         .imguiWantsTextInput = imguiWantsTextInput,
                     }));
 
-    for (const auto& state : impl_->frameActionStates) {
-        if (!state.pressed) {
-            continue;
-        }
-        if (state.action == impl_->toolShortcuts.select) {
-            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Select));
-        } else if (state.action == impl_->toolShortcuts.create) {
-            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Create));
-        } else if (state.action == impl_->toolShortcuts.translate) {
-            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Move));
-        } else if (state.action == impl_->toolShortcuts.rotate) {
-            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Rotate));
-        } else if (state.action == impl_->toolShortcuts.scale) {
-            DUCT_TRY(impl_->sceneEdit->RequestTool(EditorToolId::Scale));
-        }
-    }
     return Result<void>::Ok();
 }
 
@@ -692,6 +675,10 @@ auto EditorDomainSession::SceneBinding() const noexcept -> const EditorSceneBind
 }
 auto EditorDomainSession::CommandRouter() noexcept -> EditorCommandRouter& {
     return impl_->commandRouter;
+}
+auto EditorDomainSession::Actions() const noexcept
+    -> const editor_framework::EditorActionRegistry& {
+    return impl_->actionRegistry;
 }
 auto EditorDomainSession::InputSystem() noexcept -> editor_framework::EditorInputSystem* {
     return impl_ && impl_->inputSystem ? &*impl_->inputSystem : nullptr;

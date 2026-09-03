@@ -54,4 +54,19 @@ auto EditorActionRegistry::GetKind(EditorActionId id) const -> Result<EditorActi
                                          duct::ErrorSubsystem::Editor);
 }
 
+auto EditorActionRegistry::Get(EditorActionId id) const -> Result<EditorActionDesc> {
+    for (const auto& entry : entries_) {
+        if (entry.id == id) {
+            return Result<EditorActionDesc>::Ok(EditorActionDesc{
+                .stableName = entry.stableName,
+                .displayName = entry.displayName,
+                .kind = entry.kind,
+            });
+        }
+    }
+    return Result<EditorActionDesc>::Err(ErrorCode::EntityNotFound,
+                                         "EditorActionRegistry::Get: unknown action id",
+                                         duct::ErrorSubsystem::Editor);
+}
+
 } // namespace duct::editor_framework

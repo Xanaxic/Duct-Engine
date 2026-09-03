@@ -10,7 +10,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <utility>
 
@@ -59,37 +58,10 @@ constexpr std::array kSceneTools{
         .iconRole = ui_theme::EditorIconRole::EditorCreateGeometry,
         .label = "Create",
         .tooltip =
-            DuctToolRailTooltipDesc{.shortcut = "Shift+A", .hint = "Choose an object and place it"},
+            DuctToolRailTooltipDesc{.shortcut = "Shift+C", .hint = "Choose an object and place it"},
         .separatorBefore = true},
 };
 static_assert(kSceneTools.size() == kEditorSceneToolCount);
-
-constexpr std::array kSurfaceLocalShortcuts{
-    std::pair{dgui::DguiKey::T, EditorSceneTool::Transform},
-    std::pair{dgui::DguiKey::Insert, EditorSceneTool::Pivot},
-};
-
-[[nodiscard]] auto ResolveShortcut(const dgui::DguiContext& context,
-                                   const EditorToolboxSurfaceDesc& desc)
-    -> Result<std::optional<EditorSceneTool>> {
-    if (!desc.interactionEnabled || desc.input.textInputActive) {
-        return Result<std::optional<EditorSceneTool>>::Ok(std::nullopt);
-    }
-    for (const auto& [key, tool] : kSurfaceLocalShortcuts) {
-        DUCT_TRY_ASSIGN(auto pressed, dgui::KeyPressed(context, key, false));
-        if (pressed.pressed && desc.model.toolEnabled[EditorSceneToolIndex(tool)]) {
-            return Result<std::optional<EditorSceneTool>>::Ok(tool);
-        }
-    }
-    if (desc.input.shiftDown) {
-        DUCT_TRY_ASSIGN(auto createKey, dgui::KeyPressed(context, dgui::DguiKey::A, false));
-        if (createKey.pressed &&
-            desc.model.toolEnabled[EditorSceneToolIndex(EditorSceneTool::Create)]) {
-            return Result<std::optional<EditorSceneTool>>::Ok(EditorSceneTool::Create);
-        }
-    }
-    return Result<std::optional<EditorSceneTool>>::Ok(std::nullopt);
-}
 
 [[nodiscard]] auto BuildToolRailStyle(const EditorToolboxSurfaceDesc& desc)
     -> editor_widgets::DuctToolRailStyle {
@@ -189,11 +161,6 @@ auto DrawEditorToolbox(dgui::DguiCanvas& canvas, dgui::DguiCanvas& foregroundCan
     }
 
     EditorSceneTool effectiveTool = desc.model.selectedTool;
-    DUCT_TRY_ASSIGN(auto shortcut, ResolveShortcut(dguiContext, desc));
-    if (shortcut.has_value() && *shortcut != effectiveTool) {
-        effectiveTool = *shortcut;
-        result.intents.emplace_back(EditorSelectToolboxToolIntent{effectiveTool});
-    }
 
     const dgui::DguiRect railRect = EditorToolboxToolRailRect(desc);
     const editor_widgets::DuctToolRailDesc railDesc{

@@ -12,6 +12,14 @@ auto EditorBindingRegistry::Bind(EditorActionBindingDesc desc) -> Result<void> {
     if (idResult.IsErr()) {
         return duct::PropagateError(std::move(idResult).TakeError(), "EditorBindingRegistry::Bind");
     }
+    for (const auto& binding : bindings_) {
+        if (binding.context == desc.context && binding.chord == desc.chord) {
+            return Result<void>::Err(
+                ErrorCode::AlreadyExists,
+                "EditorBindingRegistry::Bind: chord is already owned in this context",
+                duct::ErrorSubsystem::Editor);
+        }
+    }
     bindings_.push_back(Binding{
         .actionId = idResult.Unwrap(),
         .context = desc.context,

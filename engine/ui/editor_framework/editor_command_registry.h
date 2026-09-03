@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -39,7 +40,7 @@ struct EditorCommandDesc {
     std::string_view defaultActionName; // "duct.action.save"
 };
 
-/// Command invocation context — passed to IEditorCommandHandler::Execute.
+/// Command invocation context — passed to IEditorCommandHandler availability and execution.
 /// Holds borrowed services + active document state for the current invocation.
 /// Runtime service bag, not a persistent contract.
 struct EditorCommandInvokeContext {
@@ -53,6 +54,8 @@ struct EditorCommandInvokeContext {
 class IEditorCommandHandler {
   public:
     virtual ~IEditorCommandHandler() = default;
+    [[nodiscard]] virtual auto CanExecute(const EditorCommandInvokeContext& ctx) const
+        -> Result<bool> = 0;
     [[nodiscard]] virtual auto Execute(EditorCommandInvokeContext& ctx) -> Result<void> = 0;
 };
 
@@ -67,13 +70,23 @@ class EditorCommandRegistry {
         EditorCommandRegistry&&) noexcept; // defined in .cpp (Impl incomplete here)
     auto operator=(EditorCommandRegistry&&) noexcept -> EditorCommandRegistry&; // defined in .cpp
 
-    /// Register a command + handler. Duplicate stableName returns Err.
+    /// Register a command + handler. Duplicate stableName or non-empty defaultActionName
+    /// returns Err.
     [[nodiscard]] auto Register(EditorCommandDesc desc,
                                 std::unique_ptr<IEditorCommandHandler> handler)
         -> Result<EditorCommandId>;
 
     /// Resolve a stable name to its handle. Unknown name returns Err.
     [[nodiscard]] auto Find(std::string_view stableName) const -> Result<EditorCommandId>;
+
+    /// Resolve the single command associated with a registered action. A missing mapping is
+    /// normal control flow; duplicate non-empty mappings are rejected during Register().
+    [[nodiscard]] auto FindByDefaultActionName(std::string_view actionName) const
+        -> Result<std::optional<EditorCommandId>>;
+
+    /// Query whether a registered command is currently executable.
+    [[nodiscard]] auto CanExecute(EditorCommandId id, const EditorCommandInvokeContext& ctx) const
+        -> Result<bool>;
 
     /// Execute a registered command by handle.
     [[nodiscard]] auto Execute(EditorCommandId id, EditorCommandInvokeContext& ctx) -> Result<void>;

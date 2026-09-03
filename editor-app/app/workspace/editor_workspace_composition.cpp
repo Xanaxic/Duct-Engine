@@ -107,7 +107,6 @@ struct CompositionContext {
     dgui::DguiCanvas& foregroundCanvas;
     const dgui::DguiContext& dguiContext;
     const dgui::DguiInputState& input;
-    bool cancelWorkspaceGesture = false;
     EditorWorkspaceFrameResult& result;
     dgui::DguiColor workspaceBackdrop = 0;
     std::optional<EditorMovePaneTabIntent> paneTabMove;
@@ -456,7 +455,7 @@ struct ResolvedPaneTab {
                              .acceptedRevision = context.desc.revision,
                          });
     }
-    if (groupDragSource && !context.cancelWorkspaceGesture &&
+    if (groupDragSource &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
         KeepTargetedMove(context.paneGroupDragMove,
                          EditorMovePaneGroupDragIntent{
@@ -469,7 +468,6 @@ struct ResolvedPaneTab {
     }
     if (pointerOverDestinationTabStrip && dropVisual.has_value() &&
         tabStrip.layout.insertionIndex.has_value() && groupGesture != nullptr &&
-        !context.cancelWorkspaceGesture &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
         KeepTargetedMove(context.paneGroupDragMove,
                          EditorMovePaneGroupDragIntent{
@@ -481,8 +479,7 @@ struct ResolvedPaneTab {
                              .acceptedRevision = context.desc.revision,
                          });
     }
-    if (groupDragSource && !context.cancelWorkspaceGesture &&
-        context.input.primaryPointerReleased) {
+    if (groupDragSource && context.input.primaryPointerReleased) {
         context.paneGroupDragRelease = EditorReleasePaneGroupDragIntent{
             .pointer = {.x = context.input.pointerPosition.x, .y = context.input.pointerPosition.y},
             .pointerHost = context.desc.pointerHost,
@@ -514,7 +511,7 @@ struct ResolvedPaneTab {
                              });
         }
     }
-    if (gestureSourceIndex.has_value() && !context.cancelWorkspaceGesture &&
+    if (gestureSourceIndex.has_value() &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
         KeepTargetedMove(context.paneTabMove,
                          EditorMovePaneTabIntent{
@@ -526,7 +523,7 @@ struct ResolvedPaneTab {
                          });
     }
     if (pointerOverDestinationTabStrip && dropVisual.has_value() &&
-        tabStrip.layout.insertionIndex.has_value() && !context.cancelWorkspaceGesture &&
+        tabStrip.layout.insertionIndex.has_value() &&
         context.desc.feedback.IsPaneTabGestureActive() &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
         KeepTargetedMove(context.paneTabMove,
@@ -539,8 +536,7 @@ struct ResolvedPaneTab {
                              .acceptedRevision = context.desc.revision,
                          });
     }
-    if (gestureSourceIndex.has_value() && !context.cancelWorkspaceGesture &&
-        context.input.primaryPointerReleased) {
+    if (gestureSourceIndex.has_value() && context.input.primaryPointerReleased) {
         const auto& sourceRect = tabStrip.layout.tabs[*gestureSourceIndex].rect;
         const bool releasedOverSource = context.input.pointerPosition.x >= sourceRect.min.x &&
                                         context.input.pointerPosition.x <= sourceRect.max.x &&
@@ -983,7 +979,7 @@ struct BottomStripControlVisual {
             .baseRevision = context.desc.revision,
         });
     }
-    if (gestureActive && !context.cancelWorkspaceGesture &&
+    if (gestureActive &&
         (context.input.primaryPointerDown || context.input.primaryPointerReleased)) {
         context.bottomStripSpanMove = EditorMoveBottomStripSpanGripIntent{
             .pointer = {.x = context.input.pointerPosition.x, .y = context.input.pointerPosition.y},
@@ -991,7 +987,7 @@ struct BottomStripControlVisual {
             .frameDeltaSeconds = context.desc.frameDeltaSeconds,
         };
     }
-    if (gestureActive && !context.cancelWorkspaceGesture && context.input.primaryPointerReleased) {
+    if (gestureActive && context.input.primaryPointerReleased) {
         context.bottomStripSpanRelease = EditorReleaseBottomStripSpanGripIntent{
             .baseRevision = context.desc.revision,
         };
@@ -1133,9 +1129,6 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
             "Workspace composition requires an active UI theme");
     }
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.frame.Context()));
-    DUCT_TRY_ASSIGN(auto escape,
-                    dgui::KeyPressed(desc.frame.Context(), dgui::DguiKey::Escape, false));
-    const bool cancelWorkspaceGesture = escape.pressed && desc.feedback.IsWorkspaceGestureActive();
     DUCT_TRY_ASSIGN(auto workspaceBackdrop,
                     dguiContext.ResolveColor(ui_theme::UiColorRole::SurfaceCanvas));
     DUCT_TRY_ASSIGN(auto canvas, dgui::DguiCanvas::Create(desc.frame));
@@ -1148,7 +1141,6 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
         .foregroundCanvas = foregroundCanvas,
         .dguiContext = dguiContext,
         .input = input,
-        .cancelWorkspaceGesture = cancelWorkspaceGesture,
         .result = result,
         .workspaceBackdrop = workspaceBackdrop,
     };
@@ -1183,9 +1175,6 @@ auto ComposeEditorWorkspaceFrame(const EditorWorkspaceFrameDesc& desc)
     }
     if (context.bottomStripSpanRelease.has_value()) {
         result.intents.emplace_back(*context.bottomStripSpanRelease);
-    }
-    if (cancelWorkspaceGesture) {
-        result.intents.emplace_back(EditorCancelWorkspaceGestureIntent{});
     }
     return Result<EditorWorkspaceFrameResult>::Ok(std::move(result));
 }

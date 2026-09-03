@@ -38,6 +38,14 @@ duct_add_gtest(duct_test_editor_command_stack
     LABELS unit
 )
 
+duct_add_gtest(duct_test_editor_command_registry
+    SOURCES test_editor_command_registry.cpp
+    LIBS
+        duct_core
+        duct_editor_framework
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_editor_document_registry
     SOURCES test_editor_document_registry.cpp
     LIBS

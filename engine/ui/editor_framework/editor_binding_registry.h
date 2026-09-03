@@ -82,7 +82,8 @@ class EditorBindingRegistry {
     EditorBindingRegistry(EditorBindingRegistry&&) = default;
     auto operator=(EditorBindingRegistry&&) -> EditorBindingRegistry& = default;
 
-    /// Bind a chord in a context to an action.
+    /// Bind a chord in a context to an action. Unknown actions and an already-owned
+    /// context/chord pair return Err.
     /// Returns Err if actionName is not registered in the action registry.
     [[nodiscard]] auto Bind(EditorActionBindingDesc desc) -> Result<void>;
 

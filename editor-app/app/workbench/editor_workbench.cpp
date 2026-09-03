@@ -11,7 +11,6 @@
 #include "editor-app/app/product/editor_product_style_sheet.h"
 #include "editor-app/app/product/editor_product_surface.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
-#include "editor-app/app/workbench/command/editor_shortcuts.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_pending_close_surface.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
@@ -36,6 +35,8 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/editor_framework/editor_action_registry.h"
+#include "engine/ui/editor_framework/editor_input_system.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_settings.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
@@ -131,7 +132,7 @@ struct EditorWorkbench::Impl {
     EditorProductStyleSheet styleSheet{};
     const EditorProductResolvedStyle* frameStyle = nullptr;
     std::optional<EditorDirtyDecisionAction> pendingDirtyDecisionAction{};
-    std::deque<std::string> pendingCommands{};
+    std::deque<editor_framework::EditorCommandId> pendingCommands{};
 
     [[nodiscard]] auto CaptureEditorSettings(platform::Window* window) -> Result<void> {
         if (settings == nullptr) {
@@ -251,22 +252,6 @@ struct EditorWorkbench::Impl {
         });
     }
 
-    [[nodiscard]] auto CanSaveSceneNow() const noexcept -> bool {
-        return domainSession.DocumentController().CanSaveSceneNow();
-    }
-
-    [[nodiscard]] auto CanDeleteSceneSelection() noexcept -> bool {
-        const auto& editContext = domainSession.EditContext();
-        if (editContext.sceneWorld == nullptr || !editContext.selection.primary.has_value() ||
-            editContext.commandStack.IsMergeGestureActive() ||
-            domainSession.SceneEdit().HasActiveInteraction()) {
-            return false;
-        }
-        const auto primary = *editContext.selection.primary;
-        return editContext.sceneWorld->GetWorld().IsEntityValid(primary) &&
-               editContext.sceneWorld->GetSceneId(primary).has_value();
-    }
-
     [[nodiscard]] auto HasPendingDirtyDecision() const noexcept -> bool {
         return domainSession.DocumentController().PendingClose().has_value() ||
                domainSession.DocumentController().PendingDocumentAction().has_value();
@@ -297,14 +282,6 @@ struct EditorWorkbench::Impl {
                 }
                 return Result<ER>::Ok(ER::Consumed);
             }
-            if (key == platform::KeyCode::Escape) {
-                auto completed = domainSession.DocumentController().CompletePendingDirtyDecision(
-                    engine, EditorDirtyDecisionAction::Cancel);
-                if (completed.IsErr()) {
-                    return Result<ER>::Err(std::move(completed).TakeError());
-                }
-                return Result<ER>::Ok(ER::Consumed);
-            }
         }
 
         switch (event.type) {
@@ -321,8 +298,8 @@ struct EditorWorkbench::Impl {
         }
     }
 
-    void QueueCommandByName(std::string_view stableName) {
-        pendingCommands.emplace_back(stableName);
+    void QueueCommand(editor_framework::EditorCommandId command) {
+        pendingCommands.emplace_back(command);
     }
 
     [[nodiscard]] auto ExecutePendingCommands() -> Result<void> {
@@ -332,11 +309,69 @@ struct EditorWorkbench::Impl {
                                      ErrorSubsystem::Editor);
         }
         while (!pendingCommands.empty()) {
-            std::string stableName = std::move(pendingCommands.front());
+            const auto command = pendingCommands.front();
             pendingCommands.pop_front();
-            DUCT_TRY(domainSession.CommandRouter().ExecuteByName(stableName, *frameServices));
+            DUCT_TRY(domainSession.CommandRouter().Execute(command, *frameServices));
         }
         return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto ExecuteCancelAction(app::EngineContext& engine) -> Result<void> {
+        if (HasPendingDirtyDecision()) {
+            return domainSession.DocumentController().CompletePendingDirtyDecision(
+                engine, EditorDirtyDecisionAction::Cancel);
+        }
+        if (viewportInputRouter.IsCaptured()) {
+            viewportInputRouter.EndCapture();
+            SyncPointerMode(engine.window);
+            return Result<void>::Ok();
+        }
+        if (workspaceSession.has_value() &&
+            workspaceSession->Feedback().IsWorkspaceGestureActive()) {
+            workspaceSession->CancelWorkspaceGesture();
+            return Result<void>::Ok();
+        }
+        if (domainSession.SceneEdit().HasActiveInteraction()) {
+            return domainSession.SceneEdit().CancelActive(EditorInteractionCancelReason::Escape);
+        }
+        if (domainSession.Tools().ActiveToolName() == "create") {
+            return domainSession.SceneEdit().RequestTool(EditorToolId::Select);
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto
+    ResolveTriggerEvent(app::EngineContext& engine, const platform::Event& event,
+                        std::span<const editor_framework::EditorInputContext> activeContexts)
+        -> Result<bool> {
+        auto* inputSystem = domainSession.InputSystem();
+        if (inputSystem == nullptr) {
+            return Result<bool>::Err(ErrorCode::InvalidState,
+                                     "Editor trigger resolution requires the input system",
+                                     ErrorSubsystem::Editor);
+        }
+        DUCT_TRY_ASSIGN(
+            const auto resolution,
+            inputSystem->ResolveTriggerEvent({.event = event, .activeContexts = activeContexts}));
+        if (!resolution.pressedAction.has_value()) {
+            return Result<bool>::Ok(resolution.claimed);
+        }
+
+        DUCT_TRY_ASSIGN(const auto action, domainSession.Actions().Get(*resolution.pressedAction));
+        if (action.stableName == "duct.action.interaction.cancel") {
+            DUCT_TRY(ExecuteCancelAction(engine));
+            return Result<bool>::Ok(true);
+        }
+        DUCT_TRY_ASSIGN(const auto command,
+                        domainSession.CommandRouter().ResolveDefaultCommand(action.stableName));
+        if (!command.has_value()) {
+            return Result<bool>::Err(ErrorCode::InvalidState,
+                                     "Resolved Trigger action has no command route: " +
+                                         std::string(action.stableName),
+                                     ErrorSubsystem::Editor);
+        }
+        QueueCommand(*command);
+        return Result<bool>::Ok(true);
     }
 };
 
@@ -632,7 +667,6 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
     if (impl_->frameInput != nullptr) {
         const EditorInputOwnershipFacts ownership{
             .navigationCaptured = impl_->viewportInputRouter.IsCaptured(),
-            .viewportImageFocused = impl_->domainSession.Viewport().LastImageFocused(),
             .textInputActive = impl_->inputCapture.wantTextInput,
             .modalOpen = impl_->HasPendingInteraction(),
         };
@@ -876,10 +910,23 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
         break;
     }
 
-    if (impl_->HasPendingInteraction()) {
+    if (impl_->domainSession.DocumentController().HasPendingNativeDialog()) {
         return impl_->HandlePendingInteractionEvent(engine, event);
     }
 
+    if (impl_->HasPendingDirtyDecision()) {
+        if (event.type == ET::KeyDown) {
+            const auto contexts = ActiveEditorInputContexts({.modalOpen = true});
+            DUCT_TRY_ASSIGN(const bool claimed,
+                            impl_->ResolveTriggerEvent(engine, event, contexts));
+            if (claimed) {
+                return Result<ER>::Ok(ER::Consumed);
+            }
+        }
+        return impl_->HandlePendingInteractionEvent(engine, event);
+    }
+
+    EditorViewportInputFacts viewportFacts{};
     EditorViewportInputDecision viewportRoute{};
     switch (event.type) {
     case ET::MouseMove:
@@ -889,12 +936,8 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
     case ET::KeyDown:
     case ET::KeyUp:
     case ET::TextInput: {
-        DUCT_TRY_ASSIGN(const auto viewportFacts, impl_->ResolveViewportInputFacts(event));
+        DUCT_TRY_ASSIGN(viewportFacts, impl_->ResolveViewportInputFacts(event));
         DUCT_TRY_ASSIGN(viewportRoute, impl_->viewportInputRouter.Observe(event, viewportFacts));
-        if (event.type == ET::MouseButtonDown) {
-            impl_->domainSession.Viewport().SetViewportKeyboardOwned(
-                viewportFacts.target == EditorSceneViewportEventTarget::Pointer);
-        }
         // Apply the pointer mode on the owner thread while handling the event, so the cursor
         // hides on the very press that started the gesture rather than one frame later.
         impl_->SyncPointerMode(engine.window);
@@ -915,43 +958,27 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
 
     case ET::KeyDown:
     case ET::KeyUp:
-    case ET::TextInput:
-        if (viewportRoute.route == EditorViewportInputRoute::Engine) {
-            // The navigation gesture and any matching release keep their engine ownership;
-            // editor shortcuts must not fire from fly controls or steal their release edge.
-            return Result<ER>::Ok(ER::PassThrough);
-        }
-        switch (const auto shortcut = ResolveEditorShortcut(
-                    event, impl_->inputCapture.wantTextInput, impl_->CanSaveSceneNow(),
-                    impl_->domainSession.EditContext().commandStack.CanUndo(),
-                    impl_->domainSession.EditContext().commandStack.CanRedo(),
-                    impl_->CanDeleteSceneSelection(),
-                    impl_->domainSession.SceneEdit().HasActiveInteraction());
-                shortcut.action) {
-        case EditorShortcutAction::Save:
-            impl_->QueueCommandByName("duct.command.file.save");
-            return Result<ER>::Ok(ER::Consumed);
-        case EditorShortcutAction::Undo:
-            impl_->QueueCommandByName("duct.command.edit.undo");
-            return Result<ER>::Ok(ER::Consumed);
-        case EditorShortcutAction::Redo:
-            impl_->QueueCommandByName("duct.command.edit.redo");
-            return Result<ER>::Ok(ER::Consumed);
-        case EditorShortcutAction::Delete:
-            impl_->QueueCommandByName("duct.command.edit.delete");
-            return Result<ER>::Ok(ER::Consumed);
-        case EditorShortcutAction::CancelGesture:
-            DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
-                EditorInteractionCancelReason::Escape));
-            if (impl_->domainSession.Tools().ActiveToolName() == "create" &&
-                !impl_->domainSession.SceneEdit().HasActiveInteraction()) {
-                DUCT_TRY(impl_->domainSession.SceneEdit().RequestTool(EditorToolId::Select));
+    case ET::TextInput: {
+        const bool navigationCaptured =
+            impl_->viewportInputRouter.IsCaptured() &&
+            event.windowId == impl_->viewportInputRouter.CaptureWindow();
+        if (event.type == ET::KeyDown) {
+            const auto contexts = ActiveEditorInputContexts(EditorInputOwnershipFacts{
+                .navigationCaptured = navigationCaptured,
+                .textInputActive = impl_->inputCapture.wantTextInput,
+            });
+            DUCT_TRY_ASSIGN(const bool claimed,
+                            impl_->ResolveTriggerEvent(engine, event, contexts));
+            if (claimed) {
+                return Result<ER>::Ok(ER::Consumed);
             }
+        }
+        if (!navigationCaptured &&
+            (impl_->inputCapture.wantCaptureKeyboard || impl_->inputCapture.wantTextInput)) {
             return Result<ER>::Ok(ER::Consumed);
-        case EditorShortcutAction::None:
-            return Result<ER>::Ok(shortcut.route);
         }
         return Result<ER>::Ok(ER::PassThrough);
+    }
 
     default:
         return Result<ER>::Ok(ER::PassThrough);

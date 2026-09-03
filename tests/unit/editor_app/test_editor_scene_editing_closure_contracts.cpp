@@ -63,6 +63,32 @@ class WorkbenchKeyboardRenderPath final : public app::IRenderPath {
     EditorWorkbench* workbench_ = nullptr;
 };
 
+class SupplementalWindowOwner final : public app::ISupplementalPresentationPath {
+  public:
+    [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept override {
+        return window == supplementalWindow;
+    }
+
+    [[nodiscard]] auto CollectPresentationTargets(app::EngineContext&)
+        -> Result<std::vector<rhi::PresentationTargetHandle>> override {
+        return Result<std::vector<rhi::PresentationTargetHandle>>::Ok({});
+    }
+
+    [[nodiscard]] auto
+    OnSupplementalPresentationFrameResult(app::EngineContext&,
+                                          const app::SupplementalPresentationFrameResult&)
+        -> Result<void> override {
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto ServiceSupplementalPresentationRetirementsAtSafePoint(app::EngineContext&)
+        -> Result<void> override {
+        return Result<void>::Ok();
+    }
+
+    platform::WindowId supplementalWindow{2, 1};
+};
+
 TEST(EditorSceneEditingClosure, ViewportToolShortcutsDoNotShareNavigationCapture) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -86,38 +112,27 @@ TEST(EditorSceneEditingClosure, ViewportToolShortcutsDoNotShareNavigationCapture
 
     const auto down = MakeKey(platform::EventType::KeyDown, platform::KeyCode::W);
     auto decision = app::RouteEventDecision(down, &path, engine);
-    EXPECT_FALSE(decision.consumed);
-    EXPECT_TRUE(decision.applyToInput);
+    EXPECT_TRUE(decision.consumed);
+    EXPECT_FALSE(decision.applyToInput);
     if (decision.applyToInput) {
         input.ApplyEvent(down);
     }
-    EXPECT_TRUE(input.IsKeyDown(platform::KeyCode::W));
-    EXPECT_TRUE(input.WasKeyPressed(platform::KeyCode::W));
+    EXPECT_FALSE(input.IsKeyDown(platform::KeyCode::W));
+    EXPECT_FALSE(input.WasKeyPressed(platform::KeyCode::W));
 
-    const auto captured =
-        ActiveEditorInputContexts({.navigationCaptured = true, .viewportImageFocused = true});
+    const auto captured = ActiveEditorInputContexts({.navigationCaptured = true});
     EXPECT_TRUE(Contains(captured, editor_framework::EditorInputContext::Viewport));
+    EXPECT_FALSE(Contains(captured, editor_framework::EditorInputContext::Workspace));
     EXPECT_FALSE(Contains(captured, editor_framework::EditorInputContext::Gizmo));
 
     editor_framework::EditorActionRegistry actions;
     editor_framework::EditorBindingRegistry bindings{actions};
     editor_framework::EditorInputSystem inputSystem{actions, bindings};
     ASSERT_TRUE(editor_framework::RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
-    const auto translate = actions.Find("duct.action.tool.translate").Unwrap();
-    auto capturedStates = inputSystem.ResolveFrame({
-        .input = input,
-        .activeContexts = captured,
-        .viewportHovered = true,
-        .imguiWantsTextInput = false,
-    });
-    ASSERT_TRUE(capturedStates.IsOk()) << capturedStates.GetError().Message();
-    bool translatePressed = false;
-    for (const auto& state : capturedStates.Unwrap()) {
-        if (state.action == translate && state.pressed) {
-            translatePressed = true;
-        }
-    }
-    EXPECT_FALSE(translatePressed);
+    auto capturedTrigger =
+        inputSystem.ResolveTriggerEvent({.event = down, .activeContexts = captured});
+    ASSERT_TRUE(capturedTrigger.IsOk()) << capturedTrigger.GetError().Message();
+    EXPECT_FALSE(capturedTrigger.Unwrap().claimed);
 
     workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
 }
@@ -152,6 +167,38 @@ TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
     }
     EXPECT_FALSE(input.IsKeyDown(platform::KeyCode::W));
     EXPECT_FALSE(input.WasKeyPressed(platform::KeyCode::W));
+
+    workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
+}
+
+TEST(EditorSceneEditingClosure, IdleEscapeIsConsumedInPrimaryAndSupplementalWindows) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    app::EngineContext engine{
+        .primaryWindowId = {1, 1}, .world = &world, .sceneWorld = &sceneWorld};
+    test_support::EditorBoxResourceHarness editorBox;
+    ASSERT_TRUE(editorBox.Initialize().IsOk());
+    editorBox.Bind(engine);
+    EditorWorkbench workbench;
+    EditorSettingsSession settings;
+    ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk());
+    workbench.SetInputCaptureState({.imguiInitialized = true});
+    WorkbenchKeyboardRenderPath path{workbench};
+    SupplementalWindowOwner supplemental;
+
+    auto escape = MakeKey(platform::EventType::KeyDown, platform::KeyCode::Escape);
+    escape.windowId = engine.primaryWindowId;
+    auto primary = app::RouteApplicationEventDecision(escape, &path, &supplemental, engine);
+    ASSERT_TRUE(primary.IsOk()) << primary.GetError().Message();
+    EXPECT_TRUE(primary.Unwrap().consumed);
+    EXPECT_FALSE(primary.Unwrap().requestQuit);
+
+    escape.windowId = supplemental.supplementalWindow;
+    auto secondary = app::RouteApplicationEventDecision(escape, &path, &supplemental, engine);
+    ASSERT_TRUE(secondary.IsOk()) << secondary.GetError().Message();
+    EXPECT_TRUE(secondary.Unwrap().consumed);
+    EXPECT_TRUE(secondary.Unwrap().routedToSupplementalOwner);
+    EXPECT_FALSE(secondary.Unwrap().requestQuit);
 
     workbench.Shutdown(engine, EditorWorkbenchShutdownPolicy::DiscardTransientState);
 }

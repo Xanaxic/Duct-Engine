@@ -66,6 +66,9 @@ class EditorActionRegistry {
     /// Returns the action kind for a registered id, or Err if unknown.
     [[nodiscard]] auto GetKind(EditorActionId id) const -> Result<EditorActionKind>;
 
+    /// Look up an action's descriptor by process-local id.
+    [[nodiscard]] auto Get(EditorActionId id) const -> Result<EditorActionDesc>;
+
   private:
     struct Entry {
         std::string stableName;  // registry-owned copy

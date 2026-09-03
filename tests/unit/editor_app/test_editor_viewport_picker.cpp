@@ -1,5 +1,6 @@
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/product/editor_domain_session.h"
+#include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
@@ -27,7 +28,10 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_action_registry.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
+#include "engine/ui/editor_framework/editor_input_system.h"
+#include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
@@ -489,7 +493,7 @@ TEST_F(EditorViewportPointerSelectionTest, NavigationCaptureDoesNotPick) {
     platform::Input platformInput;
     platformInput.BeginFrame();
     auto resolved = session_.ResolveEditorInput(
-        platformInput, {.navigationCaptured = true, .viewportImageFocused = true}, true, false);
+        platformInput, {.navigationCaptured = true}, true, false);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
 
     const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
@@ -503,18 +507,37 @@ TEST_F(EditorViewportPointerSelectionTest, NavigationCaptureDoesNotPick) {
     EXPECT_FALSE(session_.EditContext().selection.HasSelection());
 }
 
-TEST_F(EditorViewportPointerSelectionTest, ShiftAActivatesCreateToolOnProductDomainPath) {
-    platform::Input input;
-    input.BeginFrame();
+TEST_F(EditorViewportPointerSelectionTest, ShiftCActivatesCreateToolOnProductDomainPath) {
+    platform::Event shiftC;
+    shiftC.type = platform::EventType::KeyDown;
+    shiftC.data.key.key = static_cast<std::int32_t>(platform::KeyCode::C);
+    shiftC.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Shift;
+    const auto contexts = ActiveEditorInputContexts({});
+    auto resolved =
+        session_.InputSystem()->ResolveTriggerEvent({.event = shiftC, .activeContexts = contexts});
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+    ASSERT_TRUE(resolved.Unwrap().pressedAction.has_value());
+    auto action = session_.Actions().Get(*resolved.Unwrap().pressedAction);
+    ASSERT_TRUE(action.IsOk()) << action.GetError().Message();
+    auto command = session_.CommandRouter().ResolveDefaultCommand(action.Unwrap().stableName);
+    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
+    ASSERT_TRUE(command.Unwrap().has_value());
+    editor_framework::EditorServices services{};
+    ASSERT_TRUE(session_.CommandRouter().Execute(*command.Unwrap(), services).IsOk());
+    EXPECT_EQ(session_.Tools().ActiveToolName(), "create");
+}
+
+TEST_F(EditorViewportPointerSelectionTest, ShiftADoesNotActivateCreateAfterNavigationEnds) {
     platform::Event shiftA;
     shiftA.type = platform::EventType::KeyDown;
     shiftA.data.key.key = static_cast<std::int32_t>(platform::KeyCode::A);
     shiftA.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Shift;
-    input.ApplyEvent(shiftA);
-
-    auto resolved = session_.ResolveEditorInput(input, {.viewportImageFocused = true}, true, false);
+    const auto contexts = ActiveEditorInputContexts({});
+    auto resolved =
+        session_.InputSystem()->ResolveTriggerEvent({.event = shiftA, .activeContexts = contexts});
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
-    EXPECT_EQ(session_.Tools().ActiveToolName(), "create");
+    EXPECT_FALSE(resolved.Unwrap().claimed);
+    EXPECT_EQ(session_.Tools().ActiveToolName(), "select");
 }
 
 TEST_F(EditorViewportPointerSelectionTest, DisabledInteractionDoesNotPick) {

@@ -7,16 +7,15 @@
 namespace duct::editor {
 
 /// Per-frame facts that decide which frozen EditorInputContext values are active.
-/// Capture, viewport image focus, text, and modal are mutually exclusive owners for
-/// tool shortcuts; navigation stays on Viewport when a gesture already owns the pointer.
+/// Modal, text, and navigation capture select a single exclusive chain used by both
+/// event-time Trigger arbitration and frame-time Continuous / Axis resolution.
 struct EditorInputOwnershipFacts {
     bool navigationCaptured = false;
-    bool viewportImageFocused = false;
     bool textInputActive = false;
     bool modalOpen = false;
 };
 
-/// Builds the ResolveFrame activation set. Does not widen EditorInputContext.
+/// Builds the ordered activation set. Does not widen EditorInputContext.
 [[nodiscard]] auto ActiveEditorInputContexts(const EditorInputOwnershipFacts& facts)
     -> std::vector<editor_framework::EditorInputContext>;
 

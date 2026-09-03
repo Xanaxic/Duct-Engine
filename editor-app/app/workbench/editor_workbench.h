@@ -79,6 +79,7 @@ struct EditorDrawContext {
 struct EditorInputCaptureState {
     bool imguiInitialized = false;
     bool wantCaptureMouse = false;
+    bool wantCaptureKeyboard = false;
     bool wantTextInput = false;
 };
 

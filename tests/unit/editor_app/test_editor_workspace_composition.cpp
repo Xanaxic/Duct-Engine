@@ -573,7 +573,7 @@ TEST(EditorWorkspaceComposition, PropagatesActivePaneDrawFailure) {
     EXPECT_EQ(registry.assetBrowser->drawCalls, 1U);
 }
 
-TEST(EditorWorkspaceComposition, EscapePublishesGestureCancelOnly) {
+TEST(EditorWorkspaceComposition, EscapeDoesNotPublishAWorkspaceIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
     CompositionUiFixture ui;
     dgui::DguiRuntime runtime;
@@ -595,9 +595,7 @@ TEST(EditorWorkspaceComposition, EscapePublishesGestureCancelOnly) {
     const auto composed = DrawComposition(session, registry, geometry, runtime, ui);
 
     ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
-    ASSERT_EQ(composed.Unwrap().intents.size(), 1U);
-    EXPECT_TRUE(std::holds_alternative<EditorCancelWorkspaceGestureIntent>(
-        composed.Unwrap().intents.front()));
+    EXPECT_TRUE(composed.Unwrap().intents.empty());
 }
 
 } // namespace

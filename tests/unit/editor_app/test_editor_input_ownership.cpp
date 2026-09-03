@@ -32,26 +32,28 @@ using namespace duct::editor_framework;
 TEST(EditorInputOwnership, CaptureExcludesToolShortcutContext) {
     const auto contexts = ActiveEditorInputContexts({.navigationCaptured = true});
     EXPECT_TRUE(Contains(contexts, EditorInputContext::Viewport));
-    EXPECT_TRUE(Contains(contexts, EditorInputContext::Global));
+    EXPECT_FALSE(Contains(contexts, EditorInputContext::Global));
     EXPECT_FALSE(Contains(contexts, EditorInputContext::Gizmo));
     EXPECT_FALSE(Contains(contexts, EditorInputContext::Panel));
 }
 
-TEST(EditorInputOwnership, ViewportKeyboardOwnerIncludesGizmo) {
-    const auto contexts = ActiveEditorInputContexts({.viewportImageFocused = true});
-    EXPECT_TRUE(Contains(contexts, EditorInputContext::Gizmo));
-    EXPECT_TRUE(Contains(contexts, EditorInputContext::Viewport));
+TEST(EditorInputOwnership, IdleIncludesWorkspaceNotGizmo) {
+    const auto contexts = ActiveEditorInputContexts({});
+    EXPECT_TRUE(Contains(contexts, EditorInputContext::Panel));
+    EXPECT_TRUE(Contains(contexts, EditorInputContext::Workspace));
+    EXPECT_TRUE(Contains(contexts, EditorInputContext::Global));
+    EXPECT_FALSE(Contains(contexts, EditorInputContext::Gizmo));
+    EXPECT_FALSE(Contains(contexts, EditorInputContext::Viewport));
 }
 
-TEST(EditorInputOwnership, TextAndOtherPaneAndModalExcludeGizmo) {
-    EXPECT_FALSE(Contains(ActiveEditorInputContexts({.viewportImageFocused = true,
-                                                     .textInputActive = true}),
-                          EditorInputContext::Gizmo));
+TEST(EditorInputOwnership, TextAndModalExcludeWorkspaceTools) {
+    EXPECT_FALSE(Contains(ActiveEditorInputContexts({.textInputActive = true}),
+                          EditorInputContext::Workspace));
     EXPECT_FALSE(Contains(ActiveEditorInputContexts({}), EditorInputContext::Gizmo));
     EXPECT_FALSE(Contains(ActiveEditorInputContexts({.navigationCaptured = true, .modalOpen = true}),
                           EditorInputContext::Viewport));
     EXPECT_FALSE(Contains(ActiveEditorInputContexts({.navigationCaptured = true, .modalOpen = true}),
-                          EditorInputContext::Gizmo));
+                          EditorInputContext::Workspace));
 }
 
 void Feed(platform::Input& input, bool rmbDown, platform::KeyCode key) {
@@ -103,16 +105,19 @@ struct ActionProbe {
         EXPECT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
         return resolved.IsOk() ? std::move(resolved).Unwrap() : std::vector<EditorActionState>{};
     }
-};
 
-[[nodiscard]] auto Pressed(const std::vector<EditorActionState>& states, EditorActionId id) -> bool {
-    for (const auto& state : states) {
-        if (state.action == id && state.pressed) {
-            return true;
-        }
+    [[nodiscard]] auto ResolveTrigger(platform::KeyCode key, const EditorInputOwnershipFacts& facts)
+        -> EditorTriggerEventResolution {
+        platform::Event event;
+        event.type = platform::EventType::KeyDown;
+        event.data.key.key = static_cast<std::int32_t>(key);
+        const auto contexts = ActiveEditorInputContexts(facts);
+        auto resolved =
+            inputSystem.ResolveTriggerEvent({.event = event, .activeContexts = contexts});
+        EXPECT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+        return resolved.IsOk() ? resolved.Unwrap() : EditorTriggerEventResolution{};
     }
-    return false;
-}
+};
 
 [[nodiscard]] auto Held(const std::vector<EditorActionState>& states, EditorActionId id) -> bool {
     for (const auto& state : states) {
@@ -123,77 +128,51 @@ struct ActionProbe {
     return false;
 }
 
-TEST(EditorInputOwnership, ViewportFocusedSwitchesToolsWithoutNavigating) {
+TEST(EditorInputOwnership, IdleSwitchesToolsWithoutNavigating) {
     ActionProbe probe;
-    const EditorInputOwnershipFacts focused{.viewportImageFocused = true};
+    const EditorInputOwnershipFacts idle{};
 
-    platform::Input w;
-    Feed(w, false, platform::KeyCode::W);
-    auto wStates = probe.Resolve(w, focused);
-    EXPECT_TRUE(Pressed(wStates, probe.translate));
-    EXPECT_FALSE(Held(wStates, probe.forward));
-
-    platform::Input e;
-    Feed(e, false, platform::KeyCode::E);
-    auto eStates = probe.Resolve(e, focused);
-    EXPECT_TRUE(Pressed(eStates, probe.rotate));
-    EXPECT_FALSE(Held(eStates, probe.up));
-
-    platform::Input q;
-    Feed(q, false, platform::KeyCode::Q);
-    auto qStates = probe.Resolve(q, focused);
-    EXPECT_TRUE(Pressed(qStates, probe.select));
-    EXPECT_FALSE(Held(qStates, probe.down));
-
-    platform::Input r;
-    Feed(r, false, platform::KeyCode::R);
-    auto rStates = probe.Resolve(r, focused);
-    EXPECT_TRUE(Pressed(rStates, probe.scale));
+    EXPECT_EQ(probe.ResolveTrigger(platform::KeyCode::W, idle).pressedAction, probe.translate);
+    EXPECT_EQ(probe.ResolveTrigger(platform::KeyCode::E, idle).pressedAction, probe.rotate);
+    EXPECT_EQ(probe.ResolveTrigger(platform::KeyCode::Q, idle).pressedAction, probe.select);
+    EXPECT_EQ(probe.ResolveTrigger(platform::KeyCode::R, idle).pressedAction, probe.scale);
 }
 
 TEST(EditorInputOwnership, RmbCaptureNavigatesWithoutSwitchingTools) {
     ActionProbe probe;
-    const EditorInputOwnershipFacts captured{.navigationCaptured = true,
-                                             .viewportImageFocused = true};
+    const EditorInputOwnershipFacts captured{.navigationCaptured = true};
 
     platform::Input w;
     Feed(w, true, platform::KeyCode::W);
     auto wStates = probe.Resolve(w, captured);
     EXPECT_TRUE(Held(wStates, probe.forward));
-    EXPECT_FALSE(Pressed(wStates, probe.translate));
+    EXPECT_FALSE(probe.ResolveTrigger(platform::KeyCode::W, captured).claimed);
 
     platform::Input e;
     Feed(e, true, platform::KeyCode::E);
     auto eStates = probe.Resolve(e, captured);
     EXPECT_TRUE(Held(eStates, probe.up));
-    EXPECT_FALSE(Pressed(eStates, probe.rotate));
+    EXPECT_FALSE(probe.ResolveTrigger(platform::KeyCode::E, captured).claimed);
 
     platform::Input q;
     Feed(q, true, platform::KeyCode::Q);
     auto qStates = probe.Resolve(q, captured);
     EXPECT_TRUE(Held(qStates, probe.down));
-    EXPECT_FALSE(Pressed(qStates, probe.select));
+    EXPECT_FALSE(probe.ResolveTrigger(platform::KeyCode::Q, captured).claimed);
 
     platform::Input r;
     Feed(r, true, platform::KeyCode::R);
-    auto rStates = probe.Resolve(r, captured);
-    EXPECT_FALSE(Pressed(rStates, probe.scale));
+    (void)probe.Resolve(r, captured);
+    EXPECT_FALSE(probe.ResolveTrigger(platform::KeyCode::R, captured).claimed);
 }
 
-TEST(EditorInputOwnership, TextHierarchyAndModalDoNotSwitchTools) {
+TEST(EditorInputOwnership, TextAndModalDoNotSwitchTools) {
     ActionProbe probe;
 
-    platform::Input w;
-    Feed(w, false, platform::KeyCode::W);
-    EXPECT_FALSE(Pressed(probe.Resolve(w, {.viewportImageFocused = true, .textInputActive = true}),
-                         probe.translate));
-    EXPECT_FALSE(Pressed(probe.Resolve(w, {}), probe.translate));
-    EXPECT_FALSE(Pressed(probe.Resolve(w, {.viewportImageFocused = true, .modalOpen = true}),
-                         probe.translate));
-
-    platform::Input q;
-    Feed(q, false, platform::KeyCode::Q);
-    EXPECT_FALSE(Pressed(probe.Resolve(q, {}), probe.select));
+    EXPECT_FALSE(probe.ResolveTrigger(platform::KeyCode::W, {.textInputActive = true}).claimed);
+    EXPECT_TRUE(probe.ResolveTrigger(platform::KeyCode::W, {}).claimed);
+    EXPECT_FALSE(probe.ResolveTrigger(platform::KeyCode::W, {.modalOpen = true}).claimed);
+    EXPECT_TRUE(probe.ResolveTrigger(platform::KeyCode::Q, {}).claimed);
 }
 
 } // namespace

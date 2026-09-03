@@ -31,6 +31,7 @@ struct EditorCommandRegistry::Impl {
     std::vector<std::unique_ptr<CommandRecord>> records;
     std::unordered_map<std::uint64_t, CommandRecord*> handleToRecord;
     std::unordered_map<std::string, CommandRecord*> nameToRecord;
+    std::unordered_map<std::string, CommandRecord*> actionToRecord;
 
     [[nodiscard]] auto FindByHandle(EditorCommandId id) const -> const CommandRecord* {
         const auto it = handleToRecord.find(id.value);
@@ -69,6 +70,14 @@ auto EditorCommandRegistry::Register(EditorCommandDesc desc,
             "EditorCommandRegistry::Register: duplicate stableName '" + name + "'",
             duct::ErrorSubsystem::Editor);
     }
+    const auto actionName = std::string(desc.defaultActionName);
+    if (!actionName.empty() &&
+        impl_->actionToRecord.find(actionName) != impl_->actionToRecord.end()) {
+        return Result<EditorCommandId>::Err(
+            ErrorCode::AlreadyExists,
+            "EditorCommandRegistry::Register: duplicate defaultActionName '" + actionName + "'",
+            duct::ErrorSubsystem::Editor);
+    }
 
     const auto handle = EditorCommandId{core::StableTypeHash(desc.stableName)};
     if (handle.value == 0) {
@@ -87,7 +96,7 @@ auto EditorCommandRegistry::Register(EditorCommandDesc desc,
     record->id = handle;
     record->stableName = name;
     record->displayName = std::string(desc.displayName);
-    record->defaultActionName = std::string(desc.defaultActionName);
+    record->defaultActionName = actionName;
     record->handler = std::move(handler);
     record->desc.stableName = record->stableName;
     record->desc.displayName = record->displayName;
@@ -97,6 +106,9 @@ auto EditorCommandRegistry::Register(EditorCommandDesc desc,
     impl_->records.push_back(std::move(record));
     impl_->handleToRecord[handle.value] = raw;
     impl_->nameToRecord[raw->stableName] = raw;
+    if (!raw->defaultActionName.empty()) {
+        impl_->actionToRecord[raw->defaultActionName] = raw;
+    }
 
     return Result<EditorCommandId>::Ok(handle);
 }
@@ -115,6 +127,41 @@ auto EditorCommandRegistry::Find(std::string_view stableName) const -> Result<Ed
                                             duct::ErrorSubsystem::Editor);
     }
     return Result<EditorCommandId>::Ok(it->second->id);
+}
+
+auto EditorCommandRegistry::FindByDefaultActionName(std::string_view actionName) const
+    -> Result<std::optional<EditorCommandId>> {
+    if (actionName.empty()) {
+        return Result<std::optional<EditorCommandId>>::Err(
+            ErrorCode::InvalidData,
+            "EditorCommandRegistry::FindByDefaultActionName: empty action name",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (!impl_) {
+        return Result<std::optional<EditorCommandId>>::Ok(std::nullopt);
+    }
+    const auto it = impl_->actionToRecord.find(std::string(actionName));
+    if (it == impl_->actionToRecord.end()) {
+        return Result<std::optional<EditorCommandId>>::Ok(std::nullopt);
+    }
+    return Result<std::optional<EditorCommandId>>::Ok(it->second->id);
+}
+
+auto EditorCommandRegistry::CanExecute(EditorCommandId id,
+                                       const EditorCommandInvokeContext& ctx) const
+    -> Result<bool> {
+    if (!impl_) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "EditorCommandRegistry::CanExecute: unknown command id",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    const auto* record = impl_->FindByHandle(id);
+    if (record == nullptr) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "EditorCommandRegistry::CanExecute: unknown command id",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    return record->handler->CanExecute(ctx);
 }
 
 auto EditorCommandRegistry::Execute(EditorCommandId id, EditorCommandInvokeContext& ctx)
