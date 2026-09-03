@@ -33,8 +33,6 @@ struct EditorViewportInputFacts {
     /// Result of ResolveEditorSceneViewportEventTarget for this event, or None when no viewport
     /// pane is currently presented.
     EditorSceneViewportEventTarget target = EditorSceneViewportEventTarget::None;
-    /// The native UI toolkit's claim on this event class for the current frame.
-    bool uiWantsMouse = false;
 };
 
 struct EditorViewportInputDecision {
@@ -43,6 +41,12 @@ struct EditorViewportInputDecision {
     /// True while a navigation gesture owns the pointer, including the event that started it.
     bool captured = false;
 };
+
+/// Resolves whether a primary-button press transfers keyboard ownership to the viewport.
+/// Pointer routing is authoritative: presses owned by UI or outside the image clear ownership.
+[[nodiscard]] auto ResolveViewportKeyboardOwnership(
+    const platform::Event& event, const EditorViewportInputFacts& facts,
+    const EditorViewportInputDecision& decision) noexcept -> std::optional<bool>;
 
 /// Decides who owns viewport-adjacent input, and whether the pointer should be in relative mode.
 ///

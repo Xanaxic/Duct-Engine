@@ -25,18 +25,13 @@ namespace {
            point.x < rect.max.x && point.y >= rect.min.y && point.y < rect.max.y;
 }
 
-[[nodiscard]] auto ComputePointerHover(const EditorSceneViewportPaneDesc& desc,
-                                       const dgui::DguiRect& imageRect) noexcept -> bool {
-    return ContainsPoint(imageRect, desc.input.pointerPosition);
-}
-
 [[nodiscard]] auto ComputeActivationAllowed(const EditorSceneViewportPaneDesc& desc,
                                             const dgui::DguiRect& imageRect,
                                             const EditorSceneViewportLayout& layout) noexcept
     -> bool {
     if (!desc.interactionEnabled || !desc.viewportKeyboardOwned ||
         desc.texture.state != EditorSceneViewportTextureState::Valid ||
-        !ComputePointerHover(desc, imageRect)) {
+        !ContainsPoint(imageRect, desc.input.pointerPosition)) {
         return false;
     }
     return !EditorSceneViewportChromeContainsPointer(layout, desc.model, desc.uiScale,
@@ -78,8 +73,8 @@ namespace {
     if (!dgui::IsFiniteNonEmptyRect(frame.imageRect)) {
         return Result<EditorSceneViewportOverlayResult>::Ok({});
     }
-    DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope(
-                                   {.min = frame.imageRect.min, .max = frame.imageRect.max}));
+    DUCT_TRY_ASSIGN(
+        auto clip, canvas.BeginClipScope({.min = frame.imageRect.min, .max = frame.imageRect.max}));
     auto overlayResult = desc.overlay->Draw(canvas, *desc.context, frame);
     auto clipEnd = clip.End();
     if (overlayResult.IsErr()) {
@@ -117,8 +112,8 @@ auto ValidateEditorSceneViewportPane(const EditorSceneViewportPaneDesc& desc) ->
         desc.uiScale.Value() <= 0.0F || !std::isfinite(desc.metrics.quadCellGap) ||
         desc.metrics.quadCellGap < 0.0F || (!product && !harness) ||
         (!textureValid && !textureUnavailable) ||
-        (textureValid && (!desc.texture.texture.IsValid() ||
-                          !desc.texture.unavailableReason.empty())) ||
+        (textureValid &&
+         (!desc.texture.texture.IsValid() || !desc.texture.unavailableReason.empty())) ||
         (textureUnavailable && desc.texture.texture.IsValid()) ||
         (product && textureUnavailable && desc.texture.unavailableReason.empty())) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -148,7 +143,7 @@ auto BuildEditorSceneViewportPaneGeometry(const EditorSceneViewportPaneDesc& des
         .paneFocused = desc.viewportKeyboardOwned,
         .paneHovered = ContainsPoint(desc.contentRect, desc.input.pointerPosition),
         .imageFocused = desc.viewportKeyboardOwned,
-        .imageHovered = ComputePointerHover(desc, desc.contentRect),
+        .imageHovered = ContainsPoint(desc.contentRect, desc.input.pointerPosition),
     };
     return Result<EditorSceneViewportPaneGeometry>::Ok(geometry);
 }
@@ -204,8 +199,7 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
         .imageHovered = geometry.imageHovered,
         .imageFocused = geometry.imageFocused,
         .interactionEnabled = desc.interactionEnabled,
-        .activationAllowed =
-            ComputeActivationAllowed(desc, geometry.imageRect, layout),
+        .activationAllowed = ComputeActivationAllowed(desc, geometry.imageRect, layout),
     };
     DUCT_TRY_ASSIGN(auto overlayClaim, DrawPaneOverlay(canvas, desc, overlayFrame));
     DUCT_TRY_ASSIGN(auto drawn, DrawEditorSceneViewport(

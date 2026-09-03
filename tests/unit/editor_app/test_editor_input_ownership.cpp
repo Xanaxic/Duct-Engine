@@ -50,10 +50,24 @@ TEST(EditorInputOwnership, TextAndModalExcludeWorkspaceTools) {
     EXPECT_FALSE(Contains(ActiveEditorInputContexts({.textInputActive = true}),
                           EditorInputContext::Workspace));
     EXPECT_FALSE(Contains(ActiveEditorInputContexts({}), EditorInputContext::Gizmo));
-    EXPECT_FALSE(Contains(ActiveEditorInputContexts({.navigationCaptured = true, .modalOpen = true}),
-                          EditorInputContext::Viewport));
-    EXPECT_FALSE(Contains(ActiveEditorInputContexts({.navigationCaptured = true, .modalOpen = true}),
-                          EditorInputContext::Workspace));
+    EXPECT_FALSE(
+        Contains(ActiveEditorInputContexts({.navigationCaptured = true, .modalOpen = true}),
+                 EditorInputContext::Viewport));
+    EXPECT_FALSE(
+        Contains(ActiveEditorInputContexts({.navigationCaptured = true, .modalOpen = true}),
+                 EditorInputContext::Workspace));
+}
+
+TEST(EditorInputOwnership, PanePermissionActivatesGizmoOutsideNavigation) {
+    EXPECT_TRUE(ResolveEditorGizmoActivationAllowed({.paneAllowsActivation = true}));
+    EXPECT_FALSE(ResolveEditorGizmoActivationAllowed({.paneAllowsActivation = false}));
+}
+
+TEST(EditorInputOwnership, NavigationCaptureDeniesGizmoActivation) {
+    EXPECT_FALSE(ResolveEditorGizmoActivationAllowed(
+        {.paneAllowsActivation = true, .navigationCaptured = true}));
+    EXPECT_FALSE(ResolveEditorGizmoActivationAllowed(
+        {.paneAllowsActivation = false, .navigationCaptured = true}));
 }
 
 void Feed(platform::Input& input, bool rmbDown, platform::KeyCode key) {

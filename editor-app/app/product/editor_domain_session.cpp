@@ -519,10 +519,12 @@ auto EditorDomainSession::DrawViewportOverlay(
     desc.canvas = &canvas;
     desc.dguiContext = &dguiContext;
     desc.deltaTimeSeconds = deltaSeconds;
-    desc.activationAllowed = ownerFacts.activationAllowed;
+    ownerFacts.navigationCaptured = impl_->navigationCaptured;
+    desc.activationAllowed =
+        ResolveEditorGizmoActivationAllowed({.paneAllowsActivation = ownerFacts.activationAllowed,
+                                             .navigationCaptured = ownerFacts.navigationCaptured});
     DUCT_TRY(impl_->toolManager.Tick(desc));
     impl_->sceneEdit->SetActiveDocument(impl_->documentRegistry.GetActiveDocument());
-    ownerFacts.navigationCaptured = impl_->navigationCaptured;
     return impl_->sceneEdit->ObserveGizmo(impl_->toolManager.LastGizmoObservation(), ownerFacts);
 }
 
@@ -546,8 +548,7 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
         request.input.pointerPosition.y < request.imageRect.max.y;
     const EditorViewportLmbFacts facts{
         .interactionEnabled = request.interactionEnabled,
-        .gizmoUsing = request.gizmoClaim.pointerActive ||
-                      impl_->sceneEdit->HasActiveInteraction(),
+        .gizmoUsing = request.gizmoClaim.pointerActive || impl_->sceneEdit->HasActiveInteraction(),
         .gizmoHovered = request.gizmoClaim.pointerHovered,
         .chromeClaimed = request.chromeClaimed,
         .navigationCaptured = impl_->navigationCaptured,

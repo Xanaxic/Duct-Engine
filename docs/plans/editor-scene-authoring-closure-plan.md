@@ -146,7 +146,7 @@
 
 ### 4.4 Input
 
-21. Hover 不是 keyboard ownership；Viewport image 的 focus/capture 才是。
+21. Hover 不是 keyboard ownership；Viewport 内左键按下的最终 router owner 才能转移 keyboard ownership。
 22. 文本编辑期间 Q/W/E/R 不切工具。
 23. RMB navigation capture 期间 resolve contexts 不含工具快捷键所在 context；不得为此加宽冻结的 `EditorInputContext` 枚举。
 24. 工具快捷键只消费 key-down edge，一次按下只切换一次。
@@ -415,14 +415,20 @@ Pane 内顺序固定为：
 
 1. 计算 `imageRect`。
 2. `AddImage()`（纯绘制，不提交任何 hit target / invisible button）。
-3. 计算几何 hover（`imageRect + pointerPosition`）与 `activationAllowed`（interaction、scene preview、keyboard owner、图内、非 chrome 几何）。
+3. 计算几何 hover（`imageRect + pointerPosition`）与 pane-local activation permission（interaction、scene preview、keyboard owner、图内、非 chrome 几何）。
 4. 打开以 `imageRect` 为边界的 clip scope。
-5. 调用 `overlay->Draw(viewportCanvas, ...)`，把 `activationAllowed` 透传给原生 gizmo。
+5. 调用 `overlay->Draw(viewportCanvas, ...)`；DomainSession 在工具 Tick 前排除 RMB navigation capture，再把最终 `activationAllowed` 传给原生 gizmo。
 6. 关闭 clip。
 7. 绘制需要位于最上层的 pane chrome。
 8. 返回 pane geometry/intents/overlay claim。
 
-Workbench 中 pane 结束后的 `TickViewportTools()` 必须删除。不能保留为 fallback。
+Viewport tools 只在 pane 的 overlay pass 中 Tick；Workbench 不在 pane 结束后再次 Tick。
+
+Viewport 图像只通过 `AddImage()` 写 draw list，ImGuizmo `Manipulate` 也不请求 ImGui 全局 mouse
+capture。Native backend 会先收到事件以驱动 pane chrome，但 window 级 `WantCaptureMouse` 不参与
+Viewport pointer route；精确 image geometry 归 `EditorViewportInputRouter` 所有。Router 是 pointer
+press/release 的唯一 owner；`Manipulate` 的
+`activationAllowed` 为必填参数，命中、hover、active 与矩阵变化仍由 ImGuizmo 自身计算。
 
 ---
 

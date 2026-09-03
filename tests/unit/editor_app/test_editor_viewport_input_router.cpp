@@ -1,9 +1,7 @@
 // Viewport input ownership tests.
 //
-// The regression these lock down: the viewport image is an ImGui item, so hovering it always sets
-// wantCaptureMouse. When the workbench consumed every mouse event on that flag alone, the right
-// mouse button never reached platform::Input and the whole navigate chord was dead. Ownership is
-// therefore a gesture state machine, not a per-event predicate.
+// The viewport image is pure draw output. Product routing owns pointer gestures and derives
+// keyboard ownership from the same event decision, not from draw-time UI state.
 
 #include "editor-app/app/product/dispatch/editor_viewport_input_router.h"
 
@@ -23,6 +21,7 @@
 namespace {
 
 using duct::editor::EditorSceneViewportEventTarget;
+using duct::editor::EditorViewportInputDecision;
 using duct::editor::EditorViewportInputFacts;
 using duct::editor::EditorViewportInputRoute;
 using duct::editor::EditorViewportInputRouter;
@@ -62,17 +61,63 @@ auto KeyEvent(duct::platform::EventType type, duct::platform::WindowId window,
     return event;
 }
 
-/// Facts as they look while the pointer is over the viewport image: the UI toolkit always claims
-/// the mouse there, because the image itself is one of its items.
 auto OverViewport() -> EditorViewportInputFacts {
-    return {.target = EditorSceneViewportEventTarget::Pointer, .uiWantsMouse = true};
+    return {.target = EditorSceneViewportEventTarget::Pointer};
 }
 
 auto OverPanel() -> EditorViewportInputFacts {
-    return {.target = EditorSceneViewportEventTarget::None, .uiWantsMouse = true};
+    return {.target = EditorSceneViewportEventTarget::None};
 }
 
-TEST(EditorViewportInputRouter, NavigationPressOverTheImageWinsAgainstTheUiMouseClaim) {
+TEST(EditorViewportInputRouter, PrimaryPressAssignsKeyboardOwnershipFromItsFinalRoute) {
+    constexpr auto kLeftButton = static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
+    const auto press =
+        MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1), kLeftButton);
+
+    auto owned = duct::editor::ResolveViewportKeyboardOwnership(
+        press, {.target = EditorSceneViewportEventTarget::Pointer},
+        {.route = EditorViewportInputRoute::Engine});
+    ASSERT_TRUE(owned.has_value());
+    EXPECT_TRUE(*owned);
+
+    auto uiOwned = duct::editor::ResolveViewportKeyboardOwnership(
+        press, {.target = EditorSceneViewportEventTarget::Pointer},
+        {.route = EditorViewportInputRoute::Editor});
+    ASSERT_TRUE(uiOwned.has_value());
+    EXPECT_FALSE(*uiOwned);
+
+    auto outside = duct::editor::ResolveViewportKeyboardOwnership(
+        press, {.target = EditorSceneViewportEventTarget::None},
+        {.route = EditorViewportInputRoute::Engine});
+    ASSERT_TRUE(outside.has_value());
+    EXPECT_FALSE(*outside);
+}
+
+TEST(EditorViewportInputRouter, NonPrimaryPressEventsDoNotChangeKeyboardOwnership) {
+    const EditorViewportInputFacts facts{
+        .target = EditorSceneViewportEventTarget::Pointer,
+    };
+    const EditorViewportInputDecision decision{.route = EditorViewportInputRoute::Engine};
+    constexpr auto kLeftButton = static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
+
+    EXPECT_FALSE(
+        duct::editor::ResolveViewportKeyboardOwnership(
+            MouseButtonEvent(duct::platform::EventType::MouseButtonUp, Window(1), kLeftButton),
+            facts, decision)
+            .has_value());
+    EXPECT_FALSE(duct::editor::ResolveViewportKeyboardOwnership(
+                     MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
+                                      kNavigationButton),
+                     facts, decision)
+                     .has_value());
+    EXPECT_FALSE(
+        duct::editor::ResolveViewportKeyboardOwnership(
+            KeyEvent(duct::platform::EventType::KeyDown, Window(1), duct::platform::KeyCode::W),
+            facts, decision)
+            .has_value());
+}
+
+TEST(EditorViewportInputRouter, NavigationPressOverTheImageStartsCapture) {
     EditorViewportInputRouter router;
 
     auto press = router.Observe(
@@ -93,8 +138,8 @@ TEST(EditorViewportInputRouter, GestureSurvivesThePointerLeavingTheViewportRect)
                              OverViewport())
                     .IsOk());
 
-    // The pointer is now over a different pane, and that pane's items claim both mouse and
-    // keyboard. The gesture owns the input anyway.
+    // The pointer is now over a different pane with keyboard ownership. The active gesture still
+    // owns the input.
     auto motion = router.Observe(MouseMoveEvent(Window(1), 40.0F, -12.0F), OverPanel());
     ASSERT_TRUE(motion.IsOk()) << motion.GetError().Message();
     EXPECT_EQ(motion.Unwrap().route, EditorViewportInputRoute::Engine);
@@ -290,18 +335,16 @@ TEST(EditorViewportInputRouter, PressOutsideTheViewportNeverStartsAGesture) {
     EXPECT_EQ(router.DesiredPointerMode(), EditorViewportPointerMode::Absolute);
 }
 
-TEST(EditorViewportInputRouter, HoverWithoutAGestureStillRespectsTheUiClaim) {
+TEST(EditorViewportInputRouter, ViewportGeometryOwnsPointerEventsWithoutAGesture) {
     EditorViewportInputRouter router;
 
-    auto claimed = router.Observe(MouseMoveEvent(Window(1), 1.0F, 1.0F), OverViewport());
-    ASSERT_TRUE(claimed.IsOk());
-    EXPECT_EQ(claimed.Unwrap().route, EditorViewportInputRoute::Editor);
+    auto inside = router.Observe(MouseMoveEvent(Window(1), 1.0F, 1.0F), OverViewport());
+    ASSERT_TRUE(inside.IsOk());
+    EXPECT_EQ(inside.Unwrap().route, EditorViewportInputRoute::Engine);
 
-    auto unclaimed =
-        router.Observe(MouseMoveEvent(Window(1), 1.0F, 1.0F),
-                       {.target = EditorSceneViewportEventTarget::Pointer, .uiWantsMouse = false});
-    ASSERT_TRUE(unclaimed.IsOk());
-    EXPECT_EQ(unclaimed.Unwrap().route, EditorViewportInputRoute::Engine);
+    auto outside = router.Observe(MouseMoveEvent(Window(1), 1.0F, 1.0F), OverPanel());
+    ASSERT_TRUE(outside.IsOk());
+    EXPECT_EQ(outside.Unwrap().route, EditorViewportInputRoute::Editor);
 }
 
 TEST(EditorViewportInputRouter, LosingFocusEndsTheGestureWithoutAButtonRelease) {
@@ -376,10 +419,10 @@ TEST(EditorViewportInputRouter, RoutedNavigationPressReachesInputAndActivatesThe
     input.ApplyEvent(press);
     ASSERT_TRUE(input.IsMouseButtonDown(duct::platform::MouseButton::Right));
 
-        constexpr std::array kContexts{
-            duct::editor_framework::EditorInputContext::Viewport,
-            duct::editor_framework::EditorInputContext::Global,
-        };
+    constexpr std::array kContexts{
+        duct::editor_framework::EditorInputContext::Viewport,
+        duct::editor_framework::EditorInputContext::Global,
+    };
     auto resolved = inputSystem.ResolveFrame({
         .input = input,
         .activeContexts = kContexts,

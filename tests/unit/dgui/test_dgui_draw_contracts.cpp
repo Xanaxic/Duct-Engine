@@ -189,6 +189,40 @@ TEST(DguiDrawContracts, InvalidContextReturnsErr) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(DguiDrawContracts, CanvasImageAddsDrawGeometryWithoutSubmittingAnItem) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    ImGui::GetIO().AddMousePosEvent(48.0F, 40.0F);
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const int vertexCountBefore = drawList->VtxBuffer.Size;
+    const ImGuiID lastItemBefore = GImGui->LastItemData.ID;
+    auto added = canvas.AddImage(duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL),
+                                 {.x = 16.0F, .y = 20.0F}, {.x = 112.0F, .y = 56.0F},
+                                 duct::dgui::DguiUvRect{}, 0xFFFFFFFFU);
+
+    ASSERT_TRUE(added.IsOk()) << added.GetError().Message();
+    EXPECT_EQ(drawList->VtxBuffer.Size, vertexCountBefore + 4);
+    EXPECT_EQ(GImGui->LastItemData.ID, lastItemBefore);
+    EXPECT_FALSE(ImGui::IsAnyItemHovered());
+    EXPECT_FALSE(ImGui::IsAnyItemActive());
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, MainViewportResizePresentationRequiresActiveFrame) {
     auto result = duct::dgui::DguiFrame{}.DrawMainViewportResizePresentation(
         duct::dgui::DguiMainViewportResizePresentationDesc{.label = "Resizing..."});

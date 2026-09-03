@@ -2240,11 +2240,6 @@ namespace IMGUIZMO_NAMESPACE
       // move
       if (gContext.mbUsing && (gContext.GetCurrentID() == gContext.mEditingID) && IsTranslateType(gContext.mCurrentHandleType))
       {
-#if IMGUI_VERSION_NUM >= 18723
-         ImGui::SetNextFrameWantCaptureMouse(true);
-#else
-         ImGui::CaptureMouseFromApp();
-#endif
          const float signedLength = IntersectRayPlane(gContext.mRayOrigin, gContext.mRayVector, gContext.mTranslationPlan);
          const float len = fabsf(signedLength); // near plan
          const vec_t newPos = gContext.mRayOrigin + gContext.mRayVector * len;
@@ -2314,14 +2309,6 @@ namespace IMGUIZMO_NAMESPACE
          vec_t gizmoHitProportion;
          type = gContext.mbOverGizmoHotspot ? MT_NONE : GetMoveType(op, &gizmoHitProportion);
          gContext.mbOverGizmoHotspot |= type != MT_NONE;
-         if (type != MT_NONE)
-         {
-#if IMGUI_VERSION_NUM >= 18723
-            ImGui::SetNextFrameWantCaptureMouse(true);
-#else
-            ImGui::CaptureMouseFromApp();
-#endif
-         }
          if (CanActivate() && type != MT_NONE)
          {
             gContext.mbUsing = true;
@@ -2364,15 +2351,6 @@ namespace IMGUIZMO_NAMESPACE
          // find new possible way to scale
          type = gContext.mbOverGizmoHotspot ? MT_NONE : GetScaleType(op);
          gContext.mbOverGizmoHotspot |= type != MT_NONE;
-
-         if (type != MT_NONE)
-         {
-#if IMGUI_VERSION_NUM >= 18723
-            ImGui::SetNextFrameWantCaptureMouse(true);
-#else
-            ImGui::CaptureMouseFromApp();
-#endif
-         }
          if (CanActivate() && type != MT_NONE)
          {
             gContext.mbUsing = true;
@@ -2394,11 +2372,6 @@ namespace IMGUIZMO_NAMESPACE
       // scale
       if (gContext.mbUsing && (gContext.GetCurrentID() == gContext.mEditingID) && IsScaleType(gContext.mCurrentHandleType))
       {
-#if IMGUI_VERSION_NUM >= 18723
-         ImGui::SetNextFrameWantCaptureMouse(true);
-#else
-         ImGui::CaptureMouseFromApp();
-#endif
          const float len = IntersectRayPlane(gContext.mRayOrigin, gContext.mRayVector, gContext.mTranslationPlan);
          vec_t newPos = gContext.mRayOrigin + gContext.mRayVector * len;
          vec_t newOrigin = newPos - gContext.mRelativeOrigin * gContext.mScreenFactor;
@@ -2488,15 +2461,6 @@ namespace IMGUIZMO_NAMESPACE
          type = gContext.mbOverGizmoHotspot ? MT_NONE : GetRotateType(op);
          gContext.mbOverGizmoHotspot |= type != MT_NONE;
 
-         if (type != MT_NONE)
-         {
-#if IMGUI_VERSION_NUM >= 18723
-            ImGui::SetNextFrameWantCaptureMouse(true);
-#else
-            ImGui::CaptureMouseFromApp();
-#endif
-         }
-
          if (type == MT_ROTATE_SCREEN)
          {
             applyRotationLocaly = true;
@@ -2528,11 +2492,6 @@ namespace IMGUIZMO_NAMESPACE
       // rotation
       if (gContext.mbUsing && (gContext.GetCurrentID() == gContext.mEditingID) && IsRotateType(gContext.mCurrentHandleType))
       {
-#if IMGUI_VERSION_NUM >= 18723
-         ImGui::SetNextFrameWantCaptureMouse(true);
-#else
-         ImGui::CaptureMouseFromApp();
-#endif
          gContext.mRotationAngle = ComputeAngleOnPlan();
          if (snap)
          {
@@ -2734,7 +2693,7 @@ namespace IMGUIZMO_NAMESPACE
       return radius < pixelRadius;
    }
 
-   bool Manipulate(const float* view, const float* projection, OPERATION operation, MODE mode, float* matrix, float* deltaMatrix, const float* snap, const float* localBounds, const float* boundsSnap, bool activationAllowed)
+   bool Manipulate(const float* view, const float* projection, OPERATION operation, MODE mode, float* matrix, bool activationAllowed, float* deltaMatrix, const float* snap, const float* localBounds, const float* boundsSnap)
    {
       // Duct: per-frame activation ownership from the viewport input arbiter. The value is applied
       // unconditionally each call, so no cross-frame stale state survives.

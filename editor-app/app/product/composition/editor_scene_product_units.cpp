@@ -5,8 +5,8 @@
 #include "engine/platform/window.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_layout.h"
-#include "engine/ui/editor_widgets/editor_viewport_rect.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
+#include "engine/ui/editor_widgets/editor_viewport_rect.h"
 
 #include <cmath>
 #include <string>
@@ -50,11 +50,11 @@ class EditorSceneProductViewportOverlay final : public IEditorSceneViewportOverl
             viewportCanvas, context, viewportRect, frame.dpiScale, deltaSeconds_,
             EditorGizmoOwnerFacts{.imageFocused = frame.imageFocused,
                                   .activationAllowed = frame.activationAllowed}));
-        return Result<EditorSceneViewportOverlayResult>::Ok(
-            EditorSceneViewportOverlayResult{
-                .pointerHovered = domain_->Tools().ViewportGizmoClaim().hovered,
-                .pointerActive = domain_->Tools().ViewportGizmoClaim().active,
-            });
+        const auto gizmoClaim = domain_->Tools().ViewportGizmoClaim();
+        return Result<EditorSceneViewportOverlayResult>::Ok(EditorSceneViewportOverlayResult{
+            .pointerHovered = gizmoClaim.hovered,
+            .pointerActive = gizmoClaim.active,
+        });
     }
 
   private:
@@ -108,22 +108,22 @@ auto ComposeEditorSceneProductUnits(const EditorSceneProductUnitsDesc& desc)
 
     const auto scene = desc.scene->View();
     EditorSceneProductViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
-    DUCT_TRY_ASSIGN(auto viewport,
-                    DrawEditorSceneViewportPane(
-                        canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
-                                 .mode = EditorSceneViewportPaneMode::Product,
-                                 .metrics = {.quadCellGap = 2.0F},
-                                 .model = scene.viewport,
-                                 .fonts = {.body = desc.typography->body},
-                                 .style = desc.style.viewport,
-                                 .texture = scene.texture,
-                                 .uiScale = desc.uiScale,
-                                 .input = desc.input,
-                                 .interactionEnabled = desc.interactionEnabled,
-                                 .viewportKeyboardOwned =
-                                     desc.domain->Viewport().LastImageFocused(),
-                                 .context = &desc.frame->Context(),
-                                 .overlay = &overlay}));
+    DUCT_TRY_ASSIGN(
+        auto viewport,
+        DrawEditorSceneViewportPane(
+            canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
+                     .mode = EditorSceneViewportPaneMode::Product,
+                     .metrics = {.quadCellGap = 2.0F},
+                     .model = scene.viewport,
+                     .fonts = {.body = desc.typography->body},
+                     .style = desc.style.viewport,
+                     .texture = scene.texture,
+                     .uiScale = desc.uiScale,
+                     .input = desc.input,
+                     .interactionEnabled = desc.interactionEnabled,
+                     .viewportKeyboardOwned = desc.domain->Viewport().LastImageFocused(),
+                     .context = &desc.frame->Context(),
+                     .overlay = &overlay}));
     result.viewportIntents = std::move(viewport.intents);
     if (viewport.geometry.visible && viewport.geometry.imageRect.Width() > 0.0F &&
         viewport.geometry.imageRect.Height() > 0.0F) {

@@ -15,8 +15,17 @@ struct EditorInputOwnershipFacts {
     bool modalOpen = false;
 };
 
+struct EditorGizmoActivationFacts {
+    bool paneAllowsActivation = false;
+    bool navigationCaptured = false;
+};
+
 /// Builds the ordered activation set. Does not widen EditorInputContext.
 [[nodiscard]] auto ActiveEditorInputContexts(const EditorInputOwnershipFacts& facts)
     -> std::vector<editor_framework::EditorInputContext>;
+
+/// Applies the product-level navigation exclusion after the pane has resolved its local geometry.
+[[nodiscard]] auto
+ResolveEditorGizmoActivationAllowed(const EditorGizmoActivationFacts& facts) noexcept -> bool;
 
 } // namespace duct::editor

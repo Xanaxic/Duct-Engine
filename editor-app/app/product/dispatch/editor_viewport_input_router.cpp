@@ -36,6 +36,18 @@ constexpr auto kNavigationButtonValue =
 
 } // namespace
 
+auto ResolveViewportKeyboardOwnership(const platform::Event& event,
+                                      const EditorViewportInputFacts& facts,
+                                      const EditorViewportInputDecision& decision) noexcept
+    -> std::optional<bool> {
+    if (event.type != platform::EventType::MouseButtonDown ||
+        event.data.mouseButton.button != static_cast<std::uint8_t>(platform::MouseButton::Left)) {
+        return std::nullopt;
+    }
+    return facts.target == EditorSceneViewportEventTarget::Pointer &&
+           decision.route == EditorViewportInputRoute::Engine;
+}
+
 auto EditorViewportInputRouter::PressedControl(const platform::Event& event) noexcept
     -> std::optional<OwnedControl> {
     if (event.type == platform::EventType::KeyDown) {
@@ -167,7 +179,11 @@ auto EditorViewportInputRouter::Observe(const platform::Event& event,
         // fly chords are gated on the navigation button being held.
         route = EditorViewportInputRoute::Engine;
     } else if (IsMouseEvent(event.type)) {
-        route = facts.target == EditorSceneViewportEventTarget::Pointer && !facts.uiWantsMouse
+        // The native backend receives every event before this router. Its WantCaptureMouse flag
+        // includes a hovered pane window even when no control is targeted, so it cannot represent
+        // product ownership inside the viewport. Exact viewport geometry is authoritative here;
+        // pane chrome resolves its own actions later in the product arbitration pass.
+        route = facts.target == EditorSceneViewportEventTarget::Pointer
                     ? EditorViewportInputRoute::Engine
                     : EditorViewportInputRoute::Editor;
     } else {

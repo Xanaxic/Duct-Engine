@@ -111,12 +111,16 @@ and app-private UI dispatchers.
 
 ## Viewport 输入归属
 
-Viewport 图像本身是**纯绘制**（`AddImage`，不提交任何 hit target / invisible button），不再产生
-native `wantCaptureMouse`。归属由 app-private 纯状态机 `EditorViewportInputRouter` 拥有：
+Viewport 图像和变换 Gizmo 都不提交 native hit target，也不请求 native 全局 mouse capture。
+`AddImage` 只画图；ImGuizmo `Manipulate` 只做 handle 命中、hover、激活与矩阵操作。指针归属和匹配的
+button release 由 app-private 纯状态机 `EditorViewportInputRouter` 单独拥有：
 
-- 输入是 `ResolveEditorSceneViewportEventTarget` 的判定结果加上 native toolkit 的 mouse claim；
-  输出是 route 决策（`Engine` 即直接 `PassThrough`，`Editor` 进入 mouse consume 或 keyboard
+- 输入是 `ResolveEditorSceneViewportEventTarget` 的精确几何判定；输出是 route 决策（`Engine` 即
+  直接 `PassThrough`，`Editor` 进入 mouse consume 或 keyboard
   shortcut/UI 仲裁）与期望的指针模式。
+- Native backend 在 Workbench 前接收所有事件，以便 pane chrome 正常交互；但 ImGui 的
+  `WantCaptureMouse` 仅因鼠标位于 pane window 就可能为真，不能代表 Viewport 产品 owner，因此不参与
+  pane 内 pointer route。产品层以 viewport geometry、overlay claim 与 chrome claim 做最终仲裁。
 - 导航手势是状态机而非 per-event 布尔：在 Viewport 图像上按下 `duct.action.viewport.navigate`
   绑定的右键即进入捕获，直到同一按键抬起才结束。期间同一窗口的鼠标与键盘输入路由到引擎，忽略
   UI claim 与指针是否已离开 rect；捕获期间交给引擎的 Down 键或鼠标按钮，其匹配 Up 即使晚于右键释放也
@@ -147,9 +151,11 @@ native `wantCaptureMouse`。归属由 app-private 纯状态机 `EditorViewportIn
 - 已知限制：相对指针模式的 capability 在 X11/Wayland 上 fail-closed，Linux 会降级为"路由照常接通、
   但光标不隐藏且在屏幕边缘停住"，并显式记录一条降级日志，不静默假装成功。
 - Scene Viewport pane 的 `paneHovered`/`imageHovered` 由 DGUI 输入快照的 screen-space 指针位置对
-  pane/image rect 做纯几何包含判断得出，不注册任何 hit target；Gizmo 的激活权由产品事件路径
-  （`EditorViewportController::SetViewportKeyboardOwned` + pane 的 `activationAllowed` 合取）显式
-  授予，vendored ImGuizmo 不再读取全局 hovered item 猜测。
+  pane/image rect 做纯几何包含判断得出，不注册任何 hit target。左键按下后的最终 router route
+  决定 `EditorViewportController::SetViewportKeyboardOwned`；pane 再以 interaction、有效 preview、
+  keyboard owner、图内和非 chrome 几何算出局部许可，DomainSession 最后排除 RMB navigation
+  capture，得到传给 `Manipulate` 的 `activationAllowed`。vendored ImGuizmo 不读取全局 hovered item
+  猜测，也不反向抢 ImGui 全局 mouse capture。
 - Scene Viewport pane chrome（Layout / Transport，以及 layout control 启用时的 Quad cell）用与绘制相同的几何判定指针占用。产品点选发生在 pane 返回这些事实之后；`EditorDomainSession` 初始化时通过 `LoadResourceNow<T>` 持有正式 Box mesh/material，任一资源缺失则在打开 Scene 前失败。Create 工具激活时 Viewport LMB 由 `EditorSceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。preview texture unavailable 时 overlay 仍可 tick Gizmo（`activationAllowed=false`），但不改变 Selection。
 
 ## Workspace / Window Host 现行路径

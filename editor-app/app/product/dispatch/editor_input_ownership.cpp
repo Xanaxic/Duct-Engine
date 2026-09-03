@@ -18,4 +18,8 @@ auto ActiveEditorInputContexts(const EditorInputOwnershipFacts& facts)
     return {Ctx::Panel, Ctx::Workspace, Ctx::Global};
 }
 
+auto ResolveEditorGizmoActivationAllowed(const EditorGizmoActivationFacts& facts) noexcept -> bool {
+    return facts.paneAllowsActivation && !facts.navigationCaptured;
+}
+
 } // namespace duct::editor
