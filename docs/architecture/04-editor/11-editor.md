@@ -128,12 +128,14 @@ app-private 纯状态机 `EditorViewportInputRouter` 拥有：
   未 claim 的键：导航捕获时 `PassThrough` 进入 `platform::Input`；否则若 imgui 仍要键盘或文本则
   `Consumed` 留给控件；其余 `PassThrough`。`wantCaptureKeyboard` 不再决定能否解析快捷键。
   `ResolveFrame` 只生成 Continuous / Axis 状态，不再产生第二份 Trigger。
+  `TickViewportNavigation` 在 `BeginEditorFrame` 里于 `ResolveFrame` 之后立刻消费这些 action，因此
+  overlay、picking 与 Scene extract 共用最终相机；`EndEditorFrame` 不再更新导航。
 - Q/W/E/R 与 Shift+C 是 Toolbox / Tool Station 的工具切换，绑定在 `Workspace`，与按钮、菜单走同一
   `action → command` 表。Idle 链是 `{Panel, Workspace, Global}`，不要求 Viewport 键盘焦点。文本使用
   `{TextEditing}`，仅产品 `Ctrl+S` 进入 command，编辑键由文本控件消费；modal 使用 `{Modal}`。
   导航捕获期间只激活 `{Viewport}`，因此工具 chord 不会切换工具，Escape 由 Viewport cancel binding
   结束捕获。`EditorInputContext::Gizmo` 留给以后的 gizmo 局部 chord，idle / 焦点链不再注入它。
-  `TickViewportNavigation` 消费同一帧已解析的 Continuous / Axis action。导航捕获期间 router 覆盖
+  导航捕获期间 router 覆盖
   `wantCaptureKeyboard`，已聚焦 text field 不能造成“光标已隐藏但相机不动”。窗口失焦、窗口关闭与
   进程退出会清空完整 routing state；pane 消失或帧 abort 只结束手势，保留已归引擎的控制键直到匹配
   Up；teardown 清空全部状态。

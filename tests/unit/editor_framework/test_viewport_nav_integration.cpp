@@ -191,4 +191,24 @@ TEST(ViewportNavIntegration, RmbMouseDragRotatesCamera) {
     EXPECT_LT(camera.pitchRadians, 0.0F);
 }
 
+TEST(ViewportNavIntegration, SameMouseDeltaAppliesAgainOnASecondTick) {
+    NavHarness h;
+    platform::Input input;
+    duct::editor::EditorViewportCameraState camera{};
+    duct::editor::EditorViewportCameraTuning tuning{};
+
+    FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/false, 0.0F);
+    h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/false, /*mouseDx=*/50.0F,
+            /*mouseDy=*/20.0F, 1.0F / 60.0F, camera, tuning);
+    const float yawAfterFirstTick = camera.yawRadians;
+    const float pitchAfterFirstTick = camera.pitchRadians;
+    EXPECT_LT(yawAfterFirstTick, 0.0F);
+    EXPECT_LT(pitchAfterFirstTick, 0.0F);
+
+    h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/false, /*mouseDx=*/50.0F,
+            /*mouseDy=*/20.0F, 1.0F / 60.0F, camera, tuning);
+    EXPECT_LT(camera.yawRadians, yawAfterFirstTick);
+    EXPECT_LT(camera.pitchRadians, pitchAfterFirstTick);
+}
+
 } // namespace

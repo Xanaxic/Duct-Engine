@@ -23,7 +23,8 @@ Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移�
 并在 Viewport pane 的 bound canvas 上绘制 gizmo、报告本帧 observation。
 
 `EditorToolManager` 持有激活工具，由 Viewport pane overlay 在 bound canvas 上调用当前工具的
-`Tick`，并用本帧 pane image 尺寸构建相机投影。Q/W/E/R 与 Shift+C 工具快捷键由 editor-app
+`Tick`，并用本帧 pane image 尺寸、以及 `BeginEditorFrame` 里导航更新之后的相机快照构建投影。
+Gizmo 当帧绘制跟 `Manipulate` 输出矩阵一致。Q/W/E/R 与 Shift+C 工具快捷键由 editor-app
 在 native event 阶段通过 `EditorBindingRegistry` 解析，按 action 的 command 映射进入
 `EditorSceneEditCoordinator::RequestTool`，不由 Toolbox surface 或 `Tick` 轮询。工具通过 `EditorToolFrameDesc`
 接收 framework 服务借用引用，不缓存跨帧指针。Scene 预览与 Undo 事务由

@@ -1,5 +1,9 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include "engine/core/math/angle.h"
+#include "engine/core/math/mat4.h"
+#include "engine/core/math/vec3.h"
+#include "engine/core/math/vec4.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_gizmo.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -11,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <string_view>
 #include <utility>
@@ -122,6 +127,66 @@ struct DguiFrameFixture {
     };
 }
 
+void ToNativeMatrix(const duct::math::float4x4& matrix, float out[16]) {
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            out[column * 4 + row] = matrix.m[column][row];
+        }
+    }
+}
+
+// Matches ImGuizmo worldToPos(view * projection) so click targets and draw-list
+// checks use the same screen anchor Manipulate draws.
+[[nodiscard]] auto ProjectObjectOrigin(const duct::dgui::DguiGizmoDesc& desc) -> ImVec2 {
+    float view[16]{};
+    float projection[16]{};
+    float viewProjection[16]{};
+    ToNativeMatrix(desc.view, view);
+    ToNativeMatrix(desc.projection, projection);
+    for (int column = 0; column < 4; ++column) {
+        projection[column * 4 + 1] = -projection[column * 4 + 1];
+    }
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            viewProjection[i * 4 + j] = view[i * 4 + 0] * projection[0 * 4 + j] +
+                                        view[i * 4 + 1] * projection[1 * 4 + j] +
+                                        view[i * 4 + 2] * projection[2 * 4 + j] +
+                                        view[i * 4 + 3] * projection[3 * 4 + j];
+        }
+    }
+    const float x = desc.objectMatrix.m[3][0];
+    const float y = desc.objectMatrix.m[3][1];
+    const float z = desc.objectMatrix.m[3][2];
+    const float clipX = x * viewProjection[0] + y * viewProjection[4] + z * viewProjection[8] +
+                        viewProjection[12];
+    const float clipY = x * viewProjection[1] + y * viewProjection[5] + z * viewProjection[9] +
+                        viewProjection[13];
+    const float clipW = x * viewProjection[3] + y * viewProjection[7] + z * viewProjection[11] +
+                        viewProjection[15];
+    duct::math::float4 trans{clipX, clipY, 0.0F, clipW};
+    trans = trans * (0.5F / trans.w);
+    trans.x += 0.5F;
+    trans.y += 0.5F;
+    trans.y = 1.0F - trans.y;
+    return ImVec2{desc.viewportRect.min.x + trans.x * desc.viewportRect.Width(),
+                  desc.viewportRect.min.y + trans.y * desc.viewportRect.Height()};
+}
+
+[[nodiscard]] auto CountVerticesNear(const ImDrawList& drawList, int firstVertex, ImVec2 target,
+                                     float radius) -> int {
+    int count = 0;
+    const float radiusSq = radius * radius;
+    for (int index = firstVertex; index < drawList.VtxBuffer.Size; ++index) {
+        const ImDrawVert& vertex = drawList.VtxBuffer[index];
+        const float dx = vertex.pos.x - target.x;
+        const float dy = vertex.pos.y - target.y;
+        if ((dx * dx) + (dy * dy) <= radiusSq) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 } // namespace
 
 TEST(DguiGizmo, InvalidOperationIsRejectedBeforeNativeContext) {
@@ -228,6 +293,65 @@ TEST(DguiGizmo, VulkanProjectionPlacesTheGizmoAtTheRenderedScreenAnchor) {
     ASSERT_GT(whiteVertexCount, 0);
     constexpr float kExpectedRenderedScreenY = 180.0F;
     EXPECT_NEAR((minimumWhiteY + maximumWhiteY) * 0.5F, kExpectedRenderedScreenY, 0.5F);
+}
+
+TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
+    ImGuiContextGuard guard;
+    DguiFrameFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    auto desc = ValidGizmoDesc();
+    desc.view = duct::math::float4x4::LookAt(duct::math::float3{0.0F, 0.0F, 4.0F},
+                                            duct::math::float3{0.0F, 0.0F, 0.0F},
+                                            duct::math::float3{0.0F, 1.0F, 0.0F});
+    desc.projection = duct::math::float4x4::Perspective(duct::math::DegreesToRadians(60.0F),
+                                                       320.0F / 240.0F, 0.1F, 100.0F);
+    const auto inputDesc = desc;
+    const ImVec2 origin = ProjectObjectOrigin(desc);
+    ImGuiIO& io = ImGui::GetIO();
+    io.MousePos = origin;
+    io.MouseDown[0] = true;
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
+    ImGui::Begin("DGUI gizmo translate drag");
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+
+    auto pressed = duct::dgui::DrawGizmo(canvas, frame.Context(), desc);
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+
+    io.MousePos = ImVec2{origin.x + 48.0F, origin.y};
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const int firstGizmoVertex = drawList->VtxBuffer.Size;
+    auto dragged = duct::dgui::DrawGizmo(canvas, frame.Context(), desc);
+
+    ImGui::End();
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+
+    ASSERT_TRUE(dragged.IsOk()) << dragged.GetError().Message();
+    ASSERT_TRUE(dragged.Unwrap().changed);
+    ASSERT_TRUE(dragged.Unwrap().active);
+    ASSERT_GT(drawList->VtxBuffer.Size, firstGizmoVertex);
+
+    auto outputDesc = inputDesc;
+    outputDesc.objectMatrix = dragged.Unwrap().objectMatrix;
+    const ImVec2 outputOrigin = ProjectObjectOrigin(outputDesc);
+    const ImVec2 inputOrigin = ProjectObjectOrigin(inputDesc);
+    constexpr float kOriginRadius = 12.0F;
+    const int atOutput = CountVerticesNear(*drawList, firstGizmoVertex, outputOrigin, kOriginRadius);
+    const int atInput = CountVerticesNear(*drawList, firstGizmoVertex, inputOrigin, kOriginRadius);
+    EXPECT_GT(std::abs(outputDesc.objectMatrix.m[3][0] - inputDesc.objectMatrix.m[3][0]), 0.01F);
+    EXPECT_GT(std::abs(outputOrigin.x - inputOrigin.x), 1.0F);
+    EXPECT_GT(atOutput, 16);
+    EXPECT_GT(atOutput, atInput);
 }
 
 TEST(DguiGizmo, DrawRejectsACanvasBoundToAnotherWindow) {

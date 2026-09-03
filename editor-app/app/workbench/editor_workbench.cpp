@@ -686,6 +686,18 @@ auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorF
         }
     }
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
+    if (impl_->frameInput != nullptr) {
+        auto navigation = impl_->domainSession.TickViewportNavigation(*impl_->frameInput,
+                                                                      impl_->frameDeltaSeconds);
+        if (navigation.IsErr()) {
+            auto aborted = abortFrame();
+            if (aborted.IsErr()) {
+                return Result<void>::Err(std::move(aborted).TakeError());
+            }
+            return duct::PropagateError(std::move(navigation).TakeError(),
+                                        "EditorWorkbench viewport navigation");
+        }
+    }
     if (!impl_->productSurface.has_value()) {
         auto aborted = abortFrame();
         if (aborted.IsErr()) {
@@ -852,11 +864,6 @@ auto EditorWorkbench::EndEditorFrame(app::EngineContext& engine) -> Result<void>
         // The pane can no longer own navigation, but matching releases still need to reach Input.
         impl_->viewportInputRouter.EndCapture();
         impl_->domainSession.Viewport().ClearViewportInputOwnership();
-    }
-    if (impl_->frameInput != nullptr) {
-        result = CombineEditorFrameResults(std::move(result),
-                                           impl_->domainSession.TickViewportNavigation(
-                                               *impl_->frameInput, impl_->frameDeltaSeconds));
     }
     impl_->SyncPointerMode(engine.window);
     result = CombineEditorFrameResults(std::move(result), impl_->domainSession.EndFrame());

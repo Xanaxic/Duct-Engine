@@ -2771,6 +2771,11 @@ namespace IMGUIZMO_NAMESPACE
 
       gContext.mOperation = operation;
       gContext.mHoveredHandleType = (!gContext.mbUsing && !gContext.mbUsingBounds) ? type : MT_NONE;
+      if (manipulated)
+      {
+         // Draw from the matrix Manipulate just wrote so overlay matches this frame's output.
+         ComputeContext(view, projection, matrix, (operation & SCALE) ? LOCAL : mode);
+      }
       if (!gContext.mbUsingBounds)
       {
          DrawRotationGizmo(operation, type);
