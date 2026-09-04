@@ -1,30 +1,53 @@
-# Batch RF-12 — Render Asset Cook Pipeline Spec
+# Batch RF-12 — Render Asset Cook and Render Stack Identity Spec
 
-> Status: active executable spec
-> Depends on: RF-11
-> Scope: shader/material/mesh/environment cook, project asset database, pack/runtime load closure
-> Language: Chinese
+> **Status**：active executable spec
+> **Depends on**：RF-11
+> **Architecture authority**：
+> [`ADR-0003`](../adr/0003-render-stack-scene-pipeline-and-extension-boundaries.md) and
+> [`Render Stack Architecture Convergence Plan`](render-stack-architecture-convergence-plan.md)
+> **Scope**：shader/material/mesh/environment cook、project asset database、pack/runtime load，
+> 以及 Render Stack structural identity / compatibility closure。
+> **Language**：Chinese
 
 ## 1. 目标
 
-把 RF-06/RF-07/RF-08 的 render asset contracts 接入长期 project cook/pack/runtime load pipeline。RF-12 结束后，rendering 不再依赖 dev-only manifest convenience 或 built-in resource shortcuts 来证明 real-content rendering；project assets must import, cook, pack/mount, load, upload, and render through explicit versioned records.
+把 RF-06/RF-07/RF-08 的 render asset contracts 接入长期 project cook/pack/runtime load
+pipeline，并为后续 Render Stack 建立确定性的 cook identity。
 
-Ordering contract: RF-06/RF-07/RF-08 deliver source schema finalization plus importer/in-tool migration. RF-12 delivers project-level pack manifest, bundle/chunk, runtime mount, and production cooked-load closure. Before RF-12, runtime cannot require cooked-only assets to prove the product path; after RF-12, runtime cannot keep legacy schema dual-read or dev manifest shortcuts as production behavior.
+RF-12 结束后：
+
+- rendering 不再依赖 dev-only manifest convenience 或 built-in resource shortcuts 证明
+  real-content rendering；
+- project render assets 可以经过 import -> cook -> pack -> mount -> load -> residency -> render；
+- runtime 只读取当前 cooked schema，不执行 silent migration；
+- Render Stack structural inputs、material model、technique/feature versions、semantic contract versions
+  与 platform/quality profile 会参与 cook/cache compatibility；
+- source identity、cooked artifact identity、resolved stack identity 与 runtime handle 明确分域。
+
+本批次不实现完整 `RenderStackResolver`。它只建立持久/cook 数据合同，使 RF-13～RF-16 后续产生的
+真实 stack/technique/material contracts 能够进入同一确定性 pipeline，而不需要重写 RF-12。
 
 ## 2. 非目标
 
-- 不实现完整 Content Browser UI；只补必要 project asset/cook foundation and minimal tool/editor hooks.
-- 不让 shipping/runtime target depend on importer/Assimp/JSON/tool-only libraries.
-- 不把 `.ductmanifest` dev mounting 当作 shipping bundle contract.
-- 不在 runtime 静默迁移旧 resource schema.
+- 不实现完整 Content Browser UI。
+- 不让 shipping/runtime target 依赖 importer、Assimp、JSON 或 tool-only libraries。
+- 不把 `.ductmanifest` dev mounting 当作 shipping bundle contract。
+- 不在 runtime 静默迁移旧 resource/schema。
+- 不实现通用 plugin runtime、动态加载或 runtime ABI。
+- 不把 `LookProfile` 的每个艺术参数都塞进 geometry/material cook key。
+- 不用 runtime RHI/residency handles 表示 stack、asset 或 artifact identity。
+- 不因本批次只有一个 pipeline/material model 就提前建立大型 extension registry。
 
-## 3. 当前 repo 事实
+## 3. 当前仓库事实
 
-- `engine/resource/**` has `AssetRegistry`, resource refs, mesh/material/texture/environment resources.
-- `tools/asset_importer/**`, `tools/asset_database/**`, `tools/asset_manifest_io/**` exist.
-- `docs/architecture/02-systems/06c-cook-pack-pipeline.md` is planned and states no `duct-cook` or pack/bundle target exists.
-- Current `/engine` built-ins and dev manifests are not final project cook/pack runtime path.
-- Real-content DamagedHelmet GPU E2E exists and is a candidate gate.
+- `engine/resource/**` 已有 `AssetRegistry`、resource refs、mesh/material/texture/environment resources。
+- `tools/asset_importer/**`、`tools/asset_database/**`、`tools/asset_manifest_io/**` 已存在。
+- 当前 `/engine` built-ins 与 dev manifests 不是最终 project cook/pack runtime path。
+- `SceneRenderer` / Forward 已能消费真实 mesh/material/environment residency。
+- DamagedHelmet GPU E2E 是 real-content gate 候选。
+- 当前正式 material model 只有 StandardPBR；当前正式 pipeline 只有 Forward。
+- `RenderStackAsset` / `ResolvedRenderStack` 尚未实现；本批次只能定义 versioned persistence/cook
+  identity，不得声称 resolver 已闭合。
 
 ## 4. Real entry path
 
@@ -33,47 +56,55 @@ source asset + .ductmeta AssetId
   -> import graph
   -> cook profile
   -> render asset cook records
+  -> render-stack structural inputs / compatibility records
   -> pack/bundle manifest
   -> runtime mount
   -> AssetRegistry / ResourceRegistry
   -> GPU upload/residency
-  -> Forward pipeline render
+  -> selected product RenderPipeline
 ```
 
 Hard invariants:
 
-- `AssetId` identifies source/project asset; `ArtifactId` identifies import/cook output and is not a project-stable source identity.
-- Source path is mutable locator/provenance only, never identity.
-- Runtime handle / residency handle is process-local runtime state and must never be serialized as source or artifact identity.
-- Cook outputs are deterministic by source hash, tool version, schema version, platform profile, and settings.
-- Failed cook cannot overwrite last known good runtime artifact.
-- Runtime loads cooked current schema only; migration happens in tool/cook.
-- Production environment/sky/IBL assets resolve through cooked `EnvironmentAsset` records in the pack/runtime manifest, not hardcoded `/engine` resource paths or `GpuEnvironmentCache` private built-ins.
-- Importer/in-tool migration outputs from RF-06/RF-07/RF-08 are not a substitute for RF-12 pack/runtime mount.
+- `AssetId` 标识 project/source asset。
+- `ArtifactId` 标识 deterministic import/cook output。
+- `RenderStackAssetId` 标识持久技术栈资产；它不是 resolved runtime state。
+- `ResolvedRenderStackHash` 标识经过验证的 structural composition 与版本集合，不是用户可编辑
+  source identity。
+- source path 只作为 locator/provenance。
+- runtime/resource/residency/RHI handles 只属于 process-local runtime。
+- cook output 由 source hash、tool/schema versions、platform profile、settings 与 relevant stack
+  structural versions共同决定。
+- failed cook 不能覆盖 last-known-good artifact。
+- runtime 只加载当前 cooked schema。
+- production environment/sky/IBL 必须通过 cooked project assets，不以硬编码 `/engine` 路径作为
+  产品证明。
+- Look-only 参数不应无条件导致所有 mesh/material/shader artifact 重 cook；只有改变 shader variant、
+  resource layout 或 structural compatibility 的输入进入对应 key。
 
 ## 5. File targets
 
 - `engine/resource/**`
 - `engine/rendering/render_assets/**`
+- `engine/rendering/shader_system/**` only where cook/package identity is required
 - `tools/asset_database/**`
 - `tools/asset_importer/**`
 - `tools/asset_manifest_io/**`
-- new `tools/cook/**` / `tools/pack/**` under repo-consistent tool target ownership
-- `editor-app/**` only for minimal project asset/cook UI hooks if needed
+- new `tools/cook/**` / `tools/pack/**` under repo-consistent tool ownership
+- `editor-app/**` only for minimum project cook/settings hooks
 - `resources/engine/**`
 - `tests/unit/resource/**`
-- `tests/unit/rendering/assets/**` or current rendering tests
+- `tests/unit/rendering/assets/**`
 - `tests/integration/tools/**`
 - `tests/integration/rendering/**`
 - `tests/data/**`
-- `docs/architecture/02-systems/06a-asset-identity-database.md`
-- `docs/architecture/02-systems/06b-import-graph.md` if present
-- `docs/architecture/02-systems/06c-cook-pack-pipeline.md`
-- `docs/architecture/02-systems/06d-runtime-resource-resolution.md`
+- relevant architecture docs
 
-## 6. Data contract
+## 6. Data contracts
 
-Define:
+### 6.1 Existing render asset/cook records
+
+Define or finalize:
 
 - `RenderCookRecord`
 - `ShaderCookRecord`
@@ -91,59 +122,119 @@ Define:
 - `SourceAssetLocator`
 - `RuntimeResourceHandleBinding`
 
-Records must include schema versions, tool versions, source hashes, platform profile, dependency asset ids, artifact ids, and output validation hashes.
+### 6.2 Render Stack identity records
 
-Identity-domain rules:
+Define persistence/cook-facing records without implementing the runtime resolver:
 
-- `AssetId`: stable project/source identity from `.ductmeta`.
-- `ArtifactId`: deterministic cook/import output identity, changes with schema/profile/source/tool inputs.
-- source path: non-identity locator/provenance; moving a source asset must preserve `AssetId`.
-- runtime handle/residency handle: non-persistent runtime binding; never appears in pack manifests as identity.
-- `EnvironmentAsset`: cooked project asset for environment/sky/IBL payloads, replacing hardcoded engine-resource proof paths for production runtime mode.
+- `RenderStackAssetId`
+- `RenderStackAssetSchemaVersion`
+- `RenderStackStructuralRecord`
+- `RenderQualityProfileId`
+- `MaterialModelVersionRecord`
+- `RenderTechniqueVersionRecord`
+- `RenderFeatureVersionRecord`
+- `RenderSemanticContractVersionRecord`
+- `RenderShaderVariantSetRecord`
+- `ResolvedRenderStackHash`
+- `RenderStackCookCompatibilityReport`
+
+`RenderStackStructuralRecord` must be data-only and may contain:
+
+```text
+pipelineFamilyId
+enabledStaticModuleIds
+allowedTechniqueIds
+materialModelIds
+postChainStructureId
+requiredSemanticContracts
+declaredFallbackPolicies
+schema/version identities
+```
+
+It must not contain:
+
+- runtime object pointers；
+- RHI/resource/residency handles；
+- mutable active-frame state；
+- concrete Forward private class names；
+- current Scene sky/environment content；
+- editor-only UI state。
+
+### 6.3 Identity-domain rules
+
+| Domain | Meaning | Persistent |
+|---|---|---:|
+| `AssetId` | stable project/source identity | Yes |
+| `ArtifactId` | deterministic cooked/imported output | Yes |
+| `RenderStackAssetId` | source identity of stack asset | Yes |
+| `ResolvedRenderStackHash` | deterministic resolved structural signature | In cook/pack evidence |
+| source path | locator/provenance | No identity |
+| runtime resource handle | process-local binding | No |
+| residency handle | process-local GPU state | No |
+| RHI handle | backend-local live object | No |
+
+### 6.4 Cook-key partitioning
+
+Cook keys must be narrow enough to avoid global rebuilds:
+
+- Mesh geometry artifact depends on mesh source/schema/cook settings and optional meshlet/cluster settings。
+- Material artifact depends on material schema/model、shader interface and relevant platform/profile。
+- Shader package depends on source、compiler、entry/variant、material/technique contract and backend profile。
+- Environment artifact depends on source、bake settings、environment schema。
+- Render stack artifact depends on structural ids/versions、platform/quality profile and resolved compatibility。
+- Look-only parameter changes should remain runtime/asset data unless they alter compile-time variants。
 
 ## 7. Implementation order
 
-1. Reconfirm asset identity split (`AssetId` vs `ArtifactId`).
-2. Define render asset cook records and pack manifest schemas.
-3. Add deterministic cook cache key computation.
-4. Add interrupted run recovery and last-good protection.
-5. Integrate shader/material/mesh/environment cook from RF-06/RF-08/RF-07/current environment resources, consuming their importer/in-tool migration contracts without reintroducing runtime legacy readers.
-6. Migrate current `GpuEnvironmentCache` / built-in environment proof path into cooked `EnvironmentAsset` + pack manifest records, with provider residency consumed by RF-14.
-7. Add runtime mount path that registers cooked assets directly without tool-only dependencies.
-8. Add explicit semantic-domain validation for `AssetId`, `ArtifactId`, source path and runtime/residency handles.
-9. Update DamagedHelmet real-content test to use the cook path where feasible.
-10. Add docs and validation tools.
+1. Reconfirm `AssetId` vs `ArtifactId` ownership and validation。
+2. Define render asset cook records and pack manifest schemas。
+3. Add deterministic cook cache key computation and last-good protection。
+4. Add `RenderStackAssetId` / structural record / resolved hash data contracts。
+5. Add version sets for material models、techniques、features and semantics。
+6. Partition cook keys to prevent look-only changes from invalidating unrelated artifacts。
+7. Integrate shader/material/mesh/environment cook。
+8. Migrate current built-in environment proof path into cooked `EnvironmentAsset` records。
+9. Add runtime mount path without tool-only dependencies。
+10. Add compatibility validation before product pipeline creation。
+11. Update real-content GPU E2E to consume cooked current-schema artifacts。
+12. Update docs and negative validation tools。
 
 ## 8. Error handling
 
 Fail visibly for:
 
-- missing `.ductmeta` / invalid source `AssetId`
-- stale or incompatible cook artifact
-- platform profile mismatch
-- schema version mismatch
-- partial interrupted cook output
-- runtime attempts to load dev/tool-only manifest in shipping path
-- source path used as persistent identity
-- runtime handle/residency handle serialized into cook/pack identity fields
-- production environment asset resolved only through hardcoded engine resource paths
+- missing/invalid `.ductmeta` or source `AssetId`；
+- stale/incompatible cook artifact；
+- platform/profile mismatch；
+- schema or extension-version mismatch；
+- partial interrupted cook output；
+- shipping runtime attempts to load dev/tool-only manifest；
+- source path used as identity；
+- runtime/residency/RHI handle serialized as persistent identity；
+- unresolved material model/technique/semantic version referenced by stack record；
+- stack structural hash mismatch with packed shader/material variants；
+- production environment resolves only through hardcoded built-in path；
+- failed cook would overwrite last-known-good artifact。
 
-No mtime-only cook cache, no path hash identities, no failed-cook overwrite.
+No mtime-only cache、path-hash identity、runtime schema migration or hidden compatibility fallback。
 
 ## 9. Tests
 
 Cover:
 
-- cook key determinism.
-- interrupted cook recovery.
-- source asset move keeps `AssetId`.
-- artifact id changes when schema/profile/source changes.
-- source path changes do not change identity and are recorded only as locator/provenance.
-- runtime handles/residency handles are rejected from persistent cook/pack identity fields.
-- cooked `EnvironmentAsset` appears in the pack manifest and loads without hardcoded `/engine` resource shortcuts.
-- runtime mounts cooked manifest without tool dependencies.
-- render asset round-trip through cook -> load -> upload -> render.
-- old schema rejected by production runtime unless a tool/cook migration has produced current cooked records.
+- cook key determinism；
+- interrupted cook recovery；
+- source asset move preserves `AssetId`；
+- artifact id changes when source/schema/profile/tool inputs change；
+- source path changes do not change identity；
+- runtime/residency/RHI handles rejected from persistent records；
+- `RenderStackAssetId` and `ResolvedRenderStackHash` cannot be confused；
+- technique/material/semantic version change invalidates only relevant artifacts；
+- LookProfile runtime-only change does not invalidate unrelated mesh artifacts；
+- cooked `EnvironmentAsset` appears in pack manifest and loads without hardcoded shortcut；
+- runtime mounts cooked manifest without tool dependencies；
+- render asset round trip through cook -> load -> upload -> render；
+- incompatible stack/shader/material variant set fails before frame execution。
 
 Required targets:
 
@@ -151,6 +242,7 @@ Required targets:
 duct_test_asset_identity
 duct_test_cook_pack
 duct_test_render_asset_cook
+duct_test_render_stack_cook
 duct_test_pack_manifest_rejection
 duct_test_gpu_real_model_e2e
 duct_test_render_asset_pack_runtime
@@ -160,22 +252,15 @@ duct_test_render_asset_pack_runtime
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-msvc-ninja-no-benchmark -R "^duct_test_asset_identity$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-msvc-ninja-no-benchmark -R "^duct_test_cook_pack$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-msvc-ninja-no-benchmark -R "^duct_test_render_asset_cook$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-msvc-ninja-no-benchmark -R "^duct_test_pack_manifest_rejection$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_asset_identity$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_cook_pack$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_asset_cook$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_pack_manifest_rejection$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu -DDUCT_FETCH_TEST_ASSETS=ON
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_asset_identity
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_cook_pack
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_render_asset_cook
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_render_stack_cook
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_(asset_identity|cook_pack|render_asset_cook|render_stack_cook|pack_manifest_rejection)$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_gpu_real_model_e2e$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-gpu -R "^duct_test_render_asset_pack_runtime$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_gpu_real_model_e2e$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure --no-tests=error -R "^duct_test_render_asset_pack_runtime$"
+python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci\rendering_gpu_gate_manifest.json --strict-no-skips
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -186,18 +271,25 @@ git diff --check
 
 ## 11. Acceptance criteria
 
-- Render assets have deterministic cook/pack records.
-- Runtime can mount/load cooked render assets without importer/tool dependencies.
-- DamagedHelmet or equivalent real-content gate proves project asset -> cook -> runtime -> GPU path.
-- Asset identity and artifact identity remain separate.
-- Source path and runtime/residency handle semantic domains are locked by tests; neither may act as persistent identity.
-- Environment/sky/IBL production path uses cooked `EnvironmentAsset` plus pack manifest records and no longer relies on hardcoded resources/engine paths or `GpuEnvironmentCache` private built-ins as proof.
-- The RF-06/RF-07/RF-08 migration story is closed through importer/tool/cook, not runtime dual-read compatibility.
-- Docs no longer imply dev manifests are final shipping path.
-- GPU targets used by `debug-gpu` are registered with the `gpu` label, plus backend/window labels where applicable.
+- Render assets have deterministic versioned cook/pack records。
+- Runtime loads current cooked assets without importer/tool dependencies。
+- Asset、artifact、stack source、resolved stack and runtime handle identities remain separate。
+- Render stack structural versions participate in compatibility/cook evidence。
+- Cook-key partitioning avoids global rebuilds for look-only changes。
+- Real content proves project asset -> cook -> mount -> residency -> pipeline render。
+- Environment/sky/IBL production path no longer relies on hardcoded built-in proof paths。
+- Old schema upgrade happens in importer/cook, not runtime。
+- Missing/incompatible stack variants fail before rendering，without silent replacement。
+- GPU gate remains strict and backend labels stay accurate。
 
 ## 12. Stop conditions
 
-- If runtime needs to link importer/database/tool JSON code to load cooked render assets, stop and repair boundary.
-- If failed cook can overwrite last-good artifact, stop before proceeding.
-- If environment/BRDF LUT/skybox still only works through built-in resource path, RF-12/RF-14 must split ownership correctly.
+- Runtime links importer/database/tool JSON code。
+- A failed cook can replace last-good output。
+- Source path or runtime handle becomes identity。
+- `ResolvedRenderStackHash` is manually authored or used as source asset identity。
+- Look-only values are indiscriminately added to every cook key。
+- Stack records serialize Forward/private RHI implementation details。
+- Built-in environment path remains the only production proof。
+- Runtime dual-reads old and new schemas。
+- A one-implementation extension registry is introduced solely to satisfy future wording。
