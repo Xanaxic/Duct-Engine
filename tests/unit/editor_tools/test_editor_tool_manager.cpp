@@ -2,12 +2,10 @@
 #include "engine/ui/editor_tools/translate_tool.h"
 
 #include "engine/ui/editor_framework/edit_context.h"
-#include "engine/ui/editor_framework/editor_input_system.h"
 
 #include <gtest/gtest.h>
 
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 
@@ -73,7 +71,7 @@ TEST(EditorToolManager, ActivateSwitchesTheActiveTool) {
     EXPECT_EQ(manager.ActiveToolName(), "two");
 }
 
-TEST(EditorToolManager, TickDoesNotSwitchToolsFromActionStates) {
+TEST(EditorToolManager, TickLeavesTheActiveToolUnchanged) {
     duct::editor::EditorToolManager manager;
     auto select = std::make_unique<FakeTool>("select");
     auto* selectPtr = select.get();
@@ -81,14 +79,7 @@ TEST(EditorToolManager, TickDoesNotSwitchToolsFromActionStates) {
     ASSERT_TRUE(manager.Register(std::make_unique<FakeTool>("translate")).IsOk());
     ASSERT_TRUE(manager.Activate("select").IsOk());
 
-    const duct::editor_framework::EditorActionState state{
-        .action = duct::editor_framework::EditorActionId{1},
-        .kind = duct::editor_framework::EditorActionKind::Trigger,
-        .pressed = true,
-    };
     duct::editor::EditorToolFrameDesc desc{};
-    desc.actionStates = std::span<const duct::editor_framework::EditorActionState>(&state, 1);
-
     auto tick = manager.Tick(desc);
     ASSERT_TRUE(tick.IsOk()) << tick.GetError().Message();
     EXPECT_EQ(manager.ActiveToolName(), "select");

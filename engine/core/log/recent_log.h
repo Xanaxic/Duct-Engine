@@ -41,9 +41,8 @@ struct RecentLogDelta {
 // (including afterSequence == 0), resetRequired is true and entries is the current window.
 [[nodiscard]] auto ReadRecentLogDelta(std::uint64_t afterSequence) -> RecentLogDelta;
 
-// Returns an owned, sequence-stable snapshot of the logger's bounded recent-entry history.
-// Eviction is a presentation-history policy and is reported separately from sink failures.
-// Product frame presentation must use QueryRecentLogRevision / ReadRecentLogDelta instead.
+// Copies the current bounded window. Tests, benches, and explicit store reset use this copy.
+// Incremental consumers use QueryRecentLogRevision / ReadRecentLogDelta.
 [[nodiscard]] auto SnapshotRecentLogEntries() -> RecentLogSnapshot;
 
 } // namespace duct::log

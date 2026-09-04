@@ -4,16 +4,34 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <ranges>
-#include <string>
 #include <string_view>
 
 namespace duct::editor {
 
 namespace {
 
+constexpr std::string_view kOutputLogEntryPrefix = "output:/entry/";
+
 [[nodiscard]] auto IsChannelId(std::string_view value) noexcept -> bool {
     return value == kEditorOutputAllChannelsId || value.starts_with("output:/channel/");
+}
+
+[[nodiscard]] auto ParseEntrySequence(std::string_view stableId) noexcept
+    -> std::optional<std::uint64_t> {
+    if (!stableId.starts_with(kOutputLogEntryPrefix) ||
+        stableId.size() == kOutputLogEntryPrefix.size()) {
+        return std::nullopt;
+    }
+    std::uint64_t sequence = 0;
+    for (const char character : stableId.substr(kOutputLogEntryPrefix.size())) {
+        if (character < '0' || character > '9') {
+            return std::nullopt;
+        }
+        sequence = sequence * 10U + static_cast<std::uint64_t>(character - '0');
+    }
+    return sequence;
 }
 
 } // namespace
@@ -44,29 +62,19 @@ auto EditorOutputLogProjection::HasChannel(std::string_view stableId) const noex
 auto EditorOutputLogProjection::ResolveEntry(std::string_view stableId) const
     -> Result<std::uint64_t> {
     const auto entry = std::ranges::find(entries_, stableId, &EditorOutputLogEntryModel::stableId);
-    if (entry == entries_.end()) {
+    const auto sequence = ParseEntrySequence(stableId);
+    if (entry == entries_.end() || !sequence.has_value()) {
         return Result<std::uint64_t>::Err(
             ErrorCode::FileNotFound, "Output Log entry does not exist", ErrorSubsystem::Editor);
     }
-    const auto prefix = std::string_view{"output:/entry/"};
-    if (!stableId.starts_with(prefix)) {
-        return Result<std::uint64_t>::Err(
-            ErrorCode::FileNotFound, "Output Log entry does not exist", ErrorSubsystem::Editor);
-    }
-    std::uint64_t sequence = 0;
-    for (const char character : stableId.substr(prefix.size())) {
-        if (character < '0' || character > '9') {
-            return Result<std::uint64_t>::Err(
-                ErrorCode::FileNotFound, "Output Log entry does not exist", ErrorSubsystem::Editor);
-        }
-        sequence = sequence * 10U + static_cast<std::uint64_t>(character - '0');
-    }
-    return Result<std::uint64_t>::Ok(sequence);
+    return Result<std::uint64_t>::Ok(*sequence);
 }
 auto EditorOutputLogProjection::EntryAction(std::uint64_t sequence) const
     -> Result<EditorOutputLogEntryAction> {
-    const auto prefix = std::string("output:/entry/") + std::to_string(sequence);
-    const auto entry = std::ranges::find(entries_, prefix, &EditorOutputLogEntryModel::stableId);
+    const auto entry = std::ranges::find_if(entries_, [sequence](const auto& candidate) {
+        const auto parsed = ParseEntrySequence(candidate.stableId);
+        return parsed.has_value() && *parsed == sequence;
+    });
     if (entry == entries_.end()) {
         return Result<EditorOutputLogEntryAction>::Err(
             ErrorCode::FileNotFound, "Output Log entry does not exist", ErrorSubsystem::Editor);

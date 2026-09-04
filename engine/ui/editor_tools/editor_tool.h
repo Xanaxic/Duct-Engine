@@ -2,20 +2,18 @@
 
 // IEditorTool — abstract interface for all viewport tools.
 //
-// Tools receive per-frame state (viewport render context, action states,
-// borrowed services) and produce gizmo observations. Scene mutation is owned
-// by the product coordinator, not by the tool.
+// Tools receive per-frame viewport/gizmo state and produce observations.
+// Scene mutation is owned by the product coordinator, not by the tool.
+// Tool switching is resolved from native events before Tick.
 
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/ui/editor_widgets/editor_gizmo.h"
 
-#include <span>
 #include <string_view>
 
 namespace duct::editor_framework {
-struct EditorActionState;
 struct EditContext;
 } // namespace duct::editor_framework
 
@@ -53,8 +51,6 @@ struct EditorGizmoObservation {
 
 /// Per-frame descriptor passed to IEditorTool::Tick.
 struct EditorToolFrameDesc {
-    /// Resolved input action states from EditorInputSystem::ResolveFrame().
-    std::span<const editor_framework::EditorActionState> actionStates;
     /// Editor mutable context (selection + scene world + command stack).
     editor_framework::EditContext* editContext = nullptr;
     /// Viewport rectangle in screen space (for gizmo placement).

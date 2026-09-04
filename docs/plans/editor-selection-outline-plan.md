@@ -3,7 +3,6 @@
 > **目标仓库**：Duct Engine  
 > **状态**：可执行设计；authoring 主链已闭合后的独立 Viewport 反馈批次。  
 > **架构图（先看图）**：[当前代码库 + 分版目标](../reference/editor-selection-outline/duct-editor-selection-outline-architecture.svg)  
-> **不改**：[`editor-scene-authoring-closure-plan.md`](editor-scene-authoring-closure-plan.md)（历史批次稿；§2.2 曾排除 outline，由本文接续，不回写那份计划）。  
 > **不改 archmap front-matter**，除非实现时真的新增 CMake target（本计划默认不新增）。
 
 **English.** This is the executable plan for Viewport selection silhouette. The SVG is the source picture of current HEAD versus versioned target. Do not add `SelectionManager` or `ViewportRenderer`. Do not use packed `D24S8` as the first GPU resource.
@@ -501,7 +500,6 @@ Linux 若动 RHI：`.\tools\run_wsl_linux_verification.ps1 -Compiler both` 在 d
 - `docs/architecture/04-editor/11-editor.md`：Viewport 选中反馈 owner。  
 - `docs/architecture/04-editor/editor-tools.md`：selection overlay 不再是「仍属后续」——改为第一版已做 silhouette，marquee 仍后续。  
 - `docs/architecture/CODEBASE_REALITY.md` / `IMPLEMENTATION_STATUS.md`：depth sampling、editor overlay 行。  
-- **不**改 `docs/plans/editor-scene-authoring-closure-plan.md`。  
 - archmap：仅当 front-matter/依赖变化时才 `python -m archmap.cli check` 等。
 
 ---

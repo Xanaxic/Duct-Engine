@@ -511,7 +511,6 @@ auto EditorDomainSession::DrawViewportOverlay(
                                          viewportRect.width, viewportRect.height, dpiScale));
     DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(renderSize));
     EditorToolFrameDesc desc{};
-    desc.actionStates = impl_->frameActionStates;
     desc.editContext = &impl_->editContext;
     desc.viewportRect = &viewportRect;
     desc.viewMatrix = &view.viewMatrix.m[0][0];
