@@ -22,6 +22,7 @@
 #include "editor-app/app/workspace/editor_workspace_codec.h"
 #include "editor-app/app/workspace/editor_workspace_session.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
+#include "engine/ui/editor_framework/editor_document_registry.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
@@ -798,11 +799,18 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                                         "EditorWorkbench pending-close modal anchor");
         }
         auto anchor = std::move(anchorResult).Unwrap();
+        auto cancelled = impl_->domainSession.SceneEdit().NotifyModalOpening();
+        if (cancelled.IsErr()) {
+            return Result<void>::Err(std::move(cancelled).TakeError());
+        }
+        const auto* activeDocument = impl_->domainSession.Documents().GetActiveDocument();
         auto pendingSurface = DrawEditorPendingCloseSurface(EditorPendingCloseSurfaceDesc{
-            .dgui = &servicesValue.dguiFrame->Context(),
+            .frame = servicesValue.dguiFrame,
             .pendingClose = pendingClose.has_value() ? &*pendingClose : nullptr,
             .pendingDocumentAction =
                 pendingDocumentAction.has_value() ? &*pendingDocumentAction : nullptr,
+            .documentName = activeDocument != nullptr ? activeDocument->DisplayName()
+                                                      : std::string_view{},
         });
         if (pendingSurface.IsErr()) {
             return Result<void>::Err(std::move(pendingSurface).TakeError());

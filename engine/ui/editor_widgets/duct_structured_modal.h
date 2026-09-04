@@ -27,10 +27,22 @@ struct DuctStructuredModalGeometry {
     dgui::DguiRect closeButtonRect{};
 };
 
+struct DuctStructuredModalRegions {
+    dgui::DguiRect headerRect{};
+    dgui::DguiRect bodyRect{};
+    dgui::DguiRect footerRect{};
+};
+
 struct DuctStructuredModalResult {
     DuctStructuredModalGeometry geometry{};
     bool closeClicked = false;
 };
+
+/// Tiles header, body, and footer inside `modalRect`. Header must be tall enough for the catalog
+/// close action; body must remain a finite non-empty band.
+[[nodiscard]] auto ResolveDuctStructuredModalRegions(dgui::DguiRect modalRect, float headerHeight,
+                                                     float footerHeight)
+    -> Result<DuctStructuredModalRegions>;
 
 /// Resolves the catalog modal header geometry without drawing. The body, footer, and optional
 /// sidebar regions must form one contained structured modal surface.

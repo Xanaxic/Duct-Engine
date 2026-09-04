@@ -5,17 +5,19 @@
 #include "engine/core/error/result.h"
 
 #include <optional>
+#include <string_view>
 
 namespace duct::dgui {
-class DguiContext;
+class DguiFrame;
 } // namespace duct::dgui
 
 namespace duct::editor {
 
 struct EditorPendingCloseSurfaceDesc {
-    const dgui::DguiContext* dgui = nullptr;
+    dgui::DguiFrame* frame = nullptr;
     const EditorPendingCloseState* pendingClose = nullptr;
     const EditorPendingDocumentActionState* pendingDocumentAction = nullptr;
+    std::string_view documentName{};
 };
 
 struct EditorPendingCloseSurfaceResult {

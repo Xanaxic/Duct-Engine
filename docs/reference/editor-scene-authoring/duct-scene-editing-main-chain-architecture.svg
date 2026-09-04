@@ -93,7 +93,7 @@
 <text x="104" y="1191" class="body" fill="#A6ADB5">DguiPopupScope：只负责 modality / focus</text>
 <text x="104" y="1216" class="body" fill="#A6ADB5">DuctStructuredModal：专用 Duct body</text>
 <text x="104" y="1241" class="body" fill="#A6ADB5">Save primary · Discard destructive · Cancel</text>
-<text x="104" y="1266" class="body" fill="#EC6A6A">禁止 DuctModalSurface</text>
+<text x="104" y="1266" class="body" fill="#A6ADB5">pending-close 事务由 DocumentController 持有</text>
 <rect x="620" y="220" width="560" height="245" rx="14" fill="#171A1E" stroke="#F7931A" stroke-width="1.6" filter="url(#shadow)"/>
 <rect x="620" y="220" width="6" height="245" rx="3" fill="#F7931A"/>
 <text x="642" y="254" class="boxtitle">EditorSceneEditCoordinator</text>

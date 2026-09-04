@@ -4,83 +4,12 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
-#include "engine/ui/dgui/dgui_widgets.h"
-#include "engine/ui/editor_widgets/duct_dialog_button_row.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
-#include <array>
-#include <cstddef>
-#include <string>
 
 namespace duct::editor_widgets {
-
-namespace {
-
-[[nodiscard]] auto
-DrawOptionalActions(const dgui::DguiContext& context, const DuctWidgetActionDesc* primary,
-                    const DuctWidgetActionDesc* secondary, const DuctWidgetActionDesc* tertiary,
-                    DuctModalSurfaceActionSlot defaultFocusedAction)
-    -> Result<DuctDialogButtonRowResult> {
-    struct ModalActionEntry {
-        DuctModalSurfaceActionSlot slot = DuctModalSurfaceActionSlot::None;
-        const DuctWidgetActionDesc* action = nullptr;
-    };
-    const ModalActionEntry actions[] = {
-        ModalActionEntry{.slot = DuctModalSurfaceActionSlot::Primary, .action = primary},
-        ModalActionEntry{.slot = DuctModalSurfaceActionSlot::Secondary, .action = secondary},
-        ModalActionEntry{.slot = DuctModalSurfaceActionSlot::Tertiary, .action = tertiary},
-    };
-    std::array<DuctDialogButtonDesc, 3> buttons{};
-    std::size_t buttonCount = 0;
-    for (const auto& entry : actions) {
-        if (entry.action == nullptr) {
-            continue;
-        }
-        buttons[buttonCount++] = DuctDialogButtonDesc{
-            .action = *entry.action,
-            .defaultFocused = entry.slot == defaultFocusedAction,
-        };
-    }
-    return DuctDialogButtonRow(
-        context, {.id = {.value = "duct.modal.actions"},
-                  .buttons = std::span<const DuctDialogButtonDesc>(buttons.data(), buttonCount)});
-}
-
-[[nodiscard]] auto ValidateModalActionSlot(DuctModalSurfaceActionSlot slot, const char* label)
-    -> Result<void> {
-    switch (slot) {
-    case DuctModalSurfaceActionSlot::None:
-    case DuctModalSurfaceActionSlot::Primary:
-    case DuctModalSurfaceActionSlot::Secondary:
-    case DuctModalSurfaceActionSlot::Tertiary:
-        return Result<void>::Ok();
-    }
-    return Result<void>::Err(ErrorCode::InvalidData,
-                             std::string("DuctModalSurface ") + label + " slot is invalid",
-                             duct::ErrorSubsystem::Editor);
-}
-
-[[nodiscard]] auto ResolveModalActionId(DuctModalSurfaceActionSlot slot,
-                                        const DuctWidgetActionDesc* primary,
-                                        const DuctWidgetActionDesc* secondary,
-                                        const DuctWidgetActionDesc* tertiary) noexcept
-    -> DuctWidgetActionId {
-    switch (slot) {
-    case DuctModalSurfaceActionSlot::Primary:
-        return primary != nullptr ? primary->actionId : DuctWidgetActionId{};
-    case DuctModalSurfaceActionSlot::Secondary:
-        return secondary != nullptr ? secondary->actionId : DuctWidgetActionId{};
-    case DuctModalSurfaceActionSlot::Tertiary:
-        return tertiary != nullptr ? tertiary->actionId : DuctWidgetActionId{};
-    case DuctModalSurfaceActionSlot::None:
-        break;
-    }
-    return DuctWidgetActionId{};
-}
-
-} // namespace
 
 auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                         const DuctFeedbackBannerDesc& desc) -> Result<void> {
@@ -126,110 +55,6 @@ auto DuctFeedbackBanner(const dgui::DguiContext& context, dgui::DguiCanvas& canv
                                    desc.diagnostic, {contentLeft, desc.rect.min.y + 45.0F},
                                    {contentRight, desc.rect.max.y - 16.0F}));
     return scope.End();
-}
-
-auto DuctModalSurface(const dgui::DguiContext& context, const DuctModalSurfaceDesc& desc)
-    -> Result<DuctModalSurfaceResult> {
-    if (!desc.id.IsValid()) {
-        return Result<DuctModalSurfaceResult>::Err(ErrorCode::InvalidData,
-                                                   "DuctModalSurface requires a stable DGUI id",
-                                                   duct::ErrorSubsystem::Editor);
-    }
-    auto title = detail::ValidateStableLabel(desc.title, "DuctModalSurface");
-    if (title.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(title).TakeError());
-    }
-    auto message = detail::ValidateStableLabel(desc.message, "DuctModalSurface");
-    if (message.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(message).TakeError());
-    }
-    auto size = detail::ValidateNonNegativeSize(desc.width, "DuctModalSurface");
-    if (size.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(size).TakeError());
-    }
-    if (desc.activeModalDepth != 1) {
-        return Result<DuctModalSurfaceResult>::Err(
-            ErrorCode::InvalidData,
-            "DuctModalSurface modal stacking requires an explicit product policy",
-            duct::ErrorSubsystem::Editor);
-    }
-    if (auto slot = ValidateModalActionSlot(desc.defaultFocusedAction, "default focus");
-        slot.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(slot).TakeError());
-    }
-    if (auto slot = ValidateModalActionSlot(desc.confirmAction, "confirm"); slot.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(slot).TakeError());
-    }
-    if (auto slot = ValidateModalActionSlot(desc.cancelAction, "cancel"); slot.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(slot).TakeError());
-    }
-    if (desc.primaryAction != nullptr) {
-        auto valid = detail::ValidateAction(context, *desc.primaryAction, "DuctModalSurface");
-        if (valid.IsErr()) {
-            return Result<DuctModalSurfaceResult>::Err(std::move(valid).TakeError());
-        }
-    }
-    if (desc.secondaryAction != nullptr) {
-        auto valid = detail::ValidateAction(context, *desc.secondaryAction, "DuctModalSurface");
-        if (valid.IsErr()) {
-            return Result<DuctModalSurfaceResult>::Err(std::move(valid).TakeError());
-        }
-    }
-    if (desc.tertiaryAction != nullptr) {
-        auto valid = detail::ValidateAction(context, *desc.tertiaryAction, "DuctModalSurface");
-        if (valid.IsErr()) {
-            return Result<DuctModalSurfaceResult>::Err(std::move(valid).TakeError());
-        }
-    }
-
-    auto validContext = detail::ValidateContext(context, "DuctModalSurface");
-    if (validContext.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(validContext).TakeError());
-    }
-    auto idScope = dgui::DguiIdScope::Begin(context, desc.id);
-    if (idScope.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(idScope).TakeError());
-    }
-    auto scope = std::move(idScope).Unwrap();
-    auto heading = dgui::SeparatorText(context, desc.title);
-    if (heading.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(heading).TakeError());
-    }
-    auto detail = dgui::TextWrapped(context, desc.message);
-    if (detail.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(detail).TakeError());
-    }
-    if (desc.danger) {
-        auto severity =
-            dgui::TextLabel(context, "Action failed. Review the details and try again.");
-        if (severity.IsErr()) {
-            return Result<DuctModalSurfaceResult>::Err(std::move(severity).TakeError());
-        }
-    }
-    auto spacing = dgui::Spacing(context);
-    if (spacing.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(spacing).TakeError());
-    }
-
-    auto actions = DrawOptionalActions(context, desc.primaryAction, desc.secondaryAction,
-                                       desc.tertiaryAction, desc.defaultFocusedAction);
-    if (actions.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(actions).TakeError());
-    }
-    auto endScope = scope.End();
-    if (endScope.IsErr()) {
-        return Result<DuctModalSurfaceResult>::Err(std::move(endScope).TakeError());
-    }
-    return Result<DuctModalSurfaceResult>::Ok(DuctModalSurfaceResult{
-        .clickedActionId = actions.Unwrap().clickedActionId,
-        .defaultFocusedActionId =
-            ResolveModalActionId(desc.defaultFocusedAction, desc.primaryAction,
-                                 desc.secondaryAction, desc.tertiaryAction),
-        .confirmActionId = ResolveModalActionId(desc.confirmAction, desc.primaryAction,
-                                                desc.secondaryAction, desc.tertiaryAction),
-        .cancelActionId = ResolveModalActionId(desc.cancelAction, desc.primaryAction,
-                                               desc.secondaryAction, desc.tertiaryAction),
-    });
 }
 
 } // namespace duct::editor_widgets

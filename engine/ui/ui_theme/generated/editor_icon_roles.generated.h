@@ -116,10 +116,11 @@ enum class EditorIconRole {
     TemplateFirstPerson,
     TemplatePhysicsSandbox,
     EditorCheck,
+    EditorWarning,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::EditorCheck) + 1;
+    static_cast<std::size_t>(EditorIconRole::EditorWarning) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
@@ -235,6 +236,7 @@ inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIco
     {EditorIconRole::TemplateFirstPerson, "TemplateFirstPerson", "Template First Person", "icon"},
     {EditorIconRole::TemplatePhysicsSandbox, "TemplatePhysicsSandbox", "Template Physics Sandbox", "icon"},
     {EditorIconRole::EditorCheck, "EditorCheck", "Editor Check", "icon"},
+    {EditorIconRole::EditorWarning, "EditorWarning", "Editor Warning", "icon"},
 }};
 
 } // namespace duct::ui_theme

@@ -1732,6 +1732,22 @@
           "scale": 2
         }
       ]
+    },
+    {
+      "role": "EditorWarning",
+      "displayName": "Editor Warning",
+      "class": "icon",
+      "source": "icons/20/icon-warning-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     }
   ]
 }

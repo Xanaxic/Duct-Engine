@@ -161,6 +161,8 @@ set(DUCT_EDITOR_APP_SOURCES
     workbench/document/editor_scene_document_source.h
     workbench/document/editor_scene_document_source.cpp
     workbench/document/editor_dirty_document_state.h
+    workbench/document/editor_dirty_document_dialog.h
+    workbench/document/editor_dirty_document_dialog.cpp
     workbench/document/editor_pending_close_surface.h
     workbench/document/editor_pending_close_surface.cpp
     workbench/viewport/editor_viewport_camera.h

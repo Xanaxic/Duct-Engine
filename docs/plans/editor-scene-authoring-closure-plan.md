@@ -26,7 +26,7 @@
 - `EditorSelectionController`：唯一 Selection 写 owner。
 - `EditorCommandStack`：持久 Scene 变更历史；Create、Inspector、Gizmo 最终都形成正式命令。
 - `EditorOutputLogStore`：增量日志缓存；没有 source/UI revision 变化时不重投影。
-- `EditorDirtyDocumentDialog`：专用 Duct 对话框 body；原生 modal 只负责模态和焦点，不使用 `DuctModalSurface`。
+- `EditorDirtyDocumentDialog`：专用 Duct 对话框 body；原生 modal 只负责模态和焦点。
 
 **这次不保留上一轮失败实现的兼容层、旧状态字段、替代路径、临时 Box 资源或错误合同测试。**
 
@@ -69,7 +69,7 @@
    - 使用 Duct 专用结构化对话框。
    - Save 为默认/主操作，Discard 为 destructive，Cancel 为普通操作。
    - Escape = Cancel；Enter = Save；Discard 永远不是默认键。
-   - 不使用 `DuctModalSurface` 或任何泛化 model/modal surface 作为 body。
+   - 使用 `EditorDirtyDocumentDialog` + `DuctStructuredModal`；产品自己画 body。
 7. 性能与日志：
    - Output Log 不再每帧全量复制/格式化/排序。
    - 稳定不变的 warning/error 状态不再每帧新增同一条日志。
@@ -107,7 +107,7 @@
 | Frame abort 不恢复 | `EditorDomainSession::AbortFrame()` 当前等价于正常 End | abort 没进入 transaction cancel | `AbortFrame()` 首先取消 active interaction，再清 frame action |
 | Merge cancel 失败可卡死 | `CancelMergeGesture()` 在某条 Revert 失败时提前 return | `activeMergeGesture_` 可能仍保留 | cleanup-guaranteed cancel：成功路径恢复 redo/save point；Revert 失败时仍释放 merge、不把历史改写成成功 cancel、清 save point 使 `IsDirty()==true` |
 | Error/Warning 每帧刷新 | `EditorProductSurface` 每帧调用 full recent-log snapshot；projection 每次重建所有 entry/channel/string | 没有 source revision、delta 和 projection cache | atomic revision + delta API + persistent `EditorOutputLogStore` + filtered index cache |
-| Unsaved dialog 不符合 Duct | 当前 pending-close body 调用通用 `DuctModalSurface` | 使用了错误的视觉 owner | 专用 `EditorDirtyDocumentDialog` + `DuctStructuredModal` shell |
+| Unsaved dialog 不符合 Duct | 当前 pending-close body 调用过期 MessageModal recipe | 使用了错误的视觉 owner | 专用 `EditorDirtyDocumentDialog` + `DuctStructuredModal` shell |
 
 ---
 
@@ -820,10 +820,11 @@ selection.Apply({.source = Create, .target = createdId}, ...);
 
 禁止：
 
-- `DuctModalSurface`。
+- 过期 MessageModal recipe 或任何泛化 title/message/三槽对话框作为 body。
 - 将 Discard 设为默认动作。
 - 依赖按钮顺序猜测 action。
 - 在对话框内复制 pending-close 状态机。
+- 新增通用 MessageModal 控件。
 
 视觉只使用现有 Duct token、字体、图标、间距和 button semantic；不改 workspace UI。
 
@@ -1337,12 +1338,12 @@ class EditorDiagnosticLatch {
 ### 工作
 
 1. 保留原 pending-close state machine。
-2. body 改用 `DuctStructuredModal`。
-3. Duct warning icon、文档名、错误区、footer actions。
+2. body 改用 `DuctStructuredModal`；抽出 `ResolveDuctStructuredModalRegions`，Unsaved 与 Reset Workspace 共用。
+3. Duct warning icon、文档名、错误区、footer canvas `DuctButton`。
 4. Save/Discard/Cancel typed result。
 5. Enter/Escape/default focus。
 6. 打开前 Cancel active gesture。
-7. 删除 `DuctModalSurface` 调用和对应测试 residue。
+7. 删除过期 MessageModal recipe 本体、调用和对应测试 residue。
 
 ### 门禁
 
@@ -1416,7 +1417,7 @@ Idle、无新日志、UI 不变时：
    - direct selection writes；
    - Panel Q/W/E/R bindings；
    - Create command cache/reuse；
-   - `DuctModalSurface` pending-close usage；
+   - 过期 MessageModal recipe pending-close usage；
    - product full recent snapshot；
    -旧失败计划术语和测试。
 3. 更新 architecture 文档中的 owner、入口与生命周期。
@@ -1715,7 +1716,7 @@ python -m pytest tools/archmap/tests -q
 - [ ] 激活 Create 即武装 Box；Context Deck 折叠时仍可放置；选中 Create 不自动展开 Deck。
 - [ ] Box 可连续创建 100 次，无 ID/资源/命令复用。
 - [ ] Create Undo/Redo、save/load成立。
-- [ ] Unsaved dialog符合 Duct，且不使用 `DuctModalSurface`。
+- [ ] Unsaved dialog 使用 `EditorDirtyDocumentDialog` + `DuctStructuredModal`。
 - [ ] Output Log idle frame不全量重投影。
 - [ ] 稳定 warning/error不每帧重复。
 - [ ] 全量测试、Windows build、WSL portability、GPU/manual gate通过。

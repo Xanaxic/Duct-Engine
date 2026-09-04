@@ -95,6 +95,51 @@ constexpr float kGeometryTolerance = 0.5F;
 
 } // namespace
 
+auto ResolveDuctStructuredModalRegions(dgui::DguiRect modalRect, float headerHeight,
+                                       float footerHeight) -> Result<DuctStructuredModalRegions> {
+    if (!dgui::IsFiniteNonEmptyRect(modalRect) || !std::isfinite(headerHeight) ||
+        !std::isfinite(footerHeight) || headerHeight <= 0.0F || footerHeight <= 0.0F) {
+        return Result<DuctStructuredModalRegions>::Err(
+            ErrorCode::InvalidData,
+            "DuctStructuredModal regions require a finite modal rect and positive band heights",
+            ErrorSubsystem::Editor);
+    }
+    if (headerHeight < kCloseButtonSize) {
+        return Result<DuctStructuredModalRegions>::Err(
+            ErrorCode::InvalidData, "DuctStructuredModal header cannot fit the close action",
+            ErrorSubsystem::Editor);
+    }
+    if (headerHeight + footerHeight >= modalRect.Height()) {
+        return Result<DuctStructuredModalRegions>::Err(
+            ErrorCode::InvalidData, "DuctStructuredModal header and footer leave no body region",
+            ErrorSubsystem::Editor);
+    }
+    const dgui::DguiRect headerRect{
+        .min = modalRect.min,
+        .max = {.x = modalRect.max.x, .y = modalRect.min.y + headerHeight},
+    };
+    const dgui::DguiRect footerRect{
+        .min = {.x = modalRect.min.x, .y = modalRect.max.y - footerHeight},
+        .max = modalRect.max,
+    };
+    const dgui::DguiRect bodyRect{
+        .min = {.x = modalRect.min.x, .y = headerRect.max.y},
+        .max = {.x = modalRect.max.x, .y = footerRect.min.y},
+    };
+    if (!dgui::IsFiniteNonEmptyRect(headerRect) || !dgui::IsFiniteNonEmptyRect(bodyRect) ||
+        !dgui::IsFiniteNonEmptyRect(footerRect)) {
+        return Result<DuctStructuredModalRegions>::Err(
+            ErrorCode::InvalidData,
+            "DuctStructuredModal tiled regions must be finite and non-empty",
+            ErrorSubsystem::Editor);
+    }
+    return Result<DuctStructuredModalRegions>::Ok({
+        .headerRect = headerRect,
+        .bodyRect = bodyRect,
+        .footerRect = footerRect,
+    });
+}
+
 auto ResolveDuctStructuredModalGeometry(const DuctStructuredModalDesc& desc)
     -> Result<DuctStructuredModalGeometry> {
     DUCT_TRY(ValidateRegions(desc));

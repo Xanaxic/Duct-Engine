@@ -4,8 +4,8 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `4`
-- Semantic roles: `106`
-- Packed variants: `212`
+- Semantic roles: `107`
+- Packed variants: `214`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x136` | `cd9c482ec0e03af4ef8c82ee9d6d964740957b8ca777afafc6fbad5e29198ed6` |
-| `duct_editor_icons_2x` | `1024x272` | `16d83fa1641dca95590c6eac47ca18b12bb54f20b8367c1a63390c4fe813bb6b` |
+| `duct_editor_icons` | `512x136` | `e99d038b609033028f1617f8549ad76b36afeee0dfde5145549b199cd2d8faa8` |
+| `duct_editor_icons_2x` | `1024x272` | `3274256c480bc2461e6d0b347bb0282c5209f6694bd0947d1294fee1d476f0f7` |
 
 ## Role Mapping
 
@@ -130,6 +130,7 @@
 | `TemplateFirstPerson` | `1x` | `duct_editor_icons` | Template First Person | `icon` | `resources/source/design/icons/48/icon-template-first-person-48-regular.svg` | `827b0371aa9632220f5b39c18c0eb234538f99461d21dc77324bd87377f5a73c` | `260,88,48,48` |
 | `TemplatePhysicsSandbox` | `1x` | `duct_editor_icons` | Template Physics Sandbox | `icon` | `resources/source/design/icons/48/icon-template-physics-sandbox-48-regular.svg` | `b631e9e50811d61752fca96f46e056558f50120696a3ef33ae90d9a6fbeb5b65` | `310,88,48,48` |
 | `EditorCheck` | `1x` | `duct_editor_icons` | Editor Check | `icon` | `resources/source/design/icons/20/icon-editor-check-20-regular.svg` | `05f5f6ad8a32b89f5dd29bb5b285157b0bb16c27780f70ed6e5da0372e0f7a66` | `360,88,20,20` |
+| `EditorWarning` | `1x` | `duct_editor_icons` | Editor Warning | `icon` | `resources/source/design/icons/20/icon-warning-20-regular.svg` | `d4d5a9a6b392953a560a8fb494231ed8cd26d0900e55e4f21e9b35af4704b997` | `382,88,20,20` |
 | `ChromeMinimize` | `2x` | `duct_editor_icons_2x` | Chrome Minimize | `icon` | `resources/source/design/icons/20/icon-window-minimize-20-regular.svg` | `be1bed5ea460e5554b91a823724e3cf94fe09c6dfbd8ab85ea5073b0cd5ea72a` | `0,0,40,40` |
 | `ChromeMaximize` | `2x` | `duct_editor_icons_2x` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `44,0,40,40` |
 | `ChromeUnmaximize` | `2x` | `duct_editor_icons_2x` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `959b9c3f7c90cd76f07edb375905c6db80844264971dbe30cb0074147ab2cc51` | `88,0,40,40` |
@@ -233,3 +234,4 @@
 | `TemplateFirstPerson` | `2x` | `duct_editor_icons_2x` | Template First Person | `icon` | `resources/source/design/icons/48/icon-template-first-person-48-regular.svg` | `827b0371aa9632220f5b39c18c0eb234538f99461d21dc77324bd87377f5a73c` | `520,176,96,96` |
 | `TemplatePhysicsSandbox` | `2x` | `duct_editor_icons_2x` | Template Physics Sandbox | `icon` | `resources/source/design/icons/48/icon-template-physics-sandbox-48-regular.svg` | `b631e9e50811d61752fca96f46e056558f50120696a3ef33ae90d9a6fbeb5b65` | `620,176,96,96` |
 | `EditorCheck` | `2x` | `duct_editor_icons_2x` | Editor Check | `icon` | `resources/source/design/icons/20/icon-editor-check-20-regular.svg` | `05f5f6ad8a32b89f5dd29bb5b285157b0bb16c27780f70ed6e5da0372e0f7a66` | `720,176,40,40` |
+| `EditorWarning` | `2x` | `duct_editor_icons_2x` | Editor Warning | `icon` | `resources/source/design/icons/20/icon-warning-20-regular.svg` | `d4d5a9a6b392953a560a8fb494231ed8cd26d0900e55e4f21e9b35af4704b997` | `764,176,40,40` |

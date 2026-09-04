@@ -44,7 +44,7 @@ Manager IO、document dirty state 或 native context。
 | `DuctCheckbox` | canvas-rect Checkbox 视觉核心；投影 checked / unchecked / indeterminate，不拥有产品值或行命中 |
 | `DuctRow` / `DuctCard` | canvas-rect selectable chrome；PM Project/Template 使用目录登记的区域 recipe，surface 保留领域内容与选择状态 |
 | `DuctFeedbackBanner` | §2.1 canvas-rect 的 Editor UI 帧恢复诊断 recipe；只拥有纯显示 Banner 内部视觉 |
-| `DuctPanelHeader` / `DuctModalSurface` | canvas PanelHeader 与 grouped modal recipe |
+| `DuctPanelHeader` / `DuctStructuredModal` | canvas PanelHeader 与 structured modal shell |
 | `DuctToolbar` | editor toolbar composition |
 | `DuctWindowChromeButtonStrip` / `DuctWindowChromeButton` | window chrome geometry 与本帧交互；按 ProjectManager / MainWindow / ToolWindow 分区复用 canvas recipe，并显式接收产品级 interaction enabled 状态 |
 | `DuctWindowChrome` / `DuctToolWindowChrome` | 以显式 canvas rect 组合标题条和窗口控制；Tool Window 使用 `28` 高紧凑 Chrome，只返回 Maximize/Restore/Close；不拥有 topology、产品标题来源或平台窗口行为 |

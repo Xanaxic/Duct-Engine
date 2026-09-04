@@ -1,6 +1,9 @@
 #include "editor_product_layout.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/editor_widgets/duct_structured_modal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -130,17 +133,25 @@ auto ResolveEditorResetConfirmationLayout(float originX, float originY,
     const float height = kResetConfirmationHeight * uiScale;
     const float headerHeight = kResetConfirmationHeaderHeight * uiScale;
     const float footerHeight = kResetConfirmationFooterHeight * uiScale;
+    const dgui::DguiRect modalRect{
+        .min = {.x = originX, .y = originY},
+        .max = {.x = originX + width, .y = originY + height},
+    };
+    DUCT_TRY_ASSIGN(const auto regions, editor_widgets::ResolveDuctStructuredModalRegions(
+                                            modalRect, headerHeight, footerHeight));
+    const auto toLogical = [](const dgui::DguiRect& rect) noexcept -> EditorWorkspaceLogicalRect {
+        return {
+            .x = rect.min.x,
+            .y = rect.min.y,
+            .width = rect.Width(),
+            .height = rect.Height(),
+        };
+    };
     return Result<EditorResetConfirmationLayout>::Ok({
-        .modal = {.x = originX, .y = originY, .width = width, .height = height},
-        .header = {.x = originX, .y = originY, .width = width, .height = headerHeight},
-        .body = {.x = originX,
-                 .y = originY + headerHeight,
-                 .width = width,
-                 .height = height - headerHeight - footerHeight},
-        .footer = {.x = originX,
-                   .y = originY + height - footerHeight,
-                   .width = width,
-                   .height = footerHeight},
+        .modal = toLogical(modalRect),
+        .header = toLogical(regions.headerRect),
+        .body = toLogical(regions.bodyRect),
+        .footer = toLogical(regions.footerRect),
     });
 }
 

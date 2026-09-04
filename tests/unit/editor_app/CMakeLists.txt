@@ -235,6 +235,20 @@ duct_add_gtest(duct_test_editor_workspace_product_path
     LABELS "unit;editor_app"
 )
 
+find_package(imgui CONFIG REQUIRED)
+duct_add_gtest(duct_test_editor_dirty_document_dialog
+    SOURCES test_editor_dirty_document_dialog.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_widgets
+        duct_dgui
+        duct_ui_theme
+        duct_ui_runtime
+        duct_core
+        imgui::imgui
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_product_style_sheet
     SOURCES test_editor_product_style_sheet.cpp
     LIBS

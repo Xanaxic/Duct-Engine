@@ -80,9 +80,9 @@ Project Manager palette 映射见
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [DguiPopupScope::BeginModal](../../../engine/ui/dgui/dgui_controls.cpp#L866) | 原生 modal window 与 dim background | token | modal 焦点与关闭生命周期 | 只提供容器 |
-| 定义 | editor_widgets | [DuctModalSurface](../../../engine/ui/editor_widgets/duct_feedback.cpp#L294) | 标题、正文、可选详情；动作区消费 DuctDialogButtonRow | token | 任意有序 Primary / Secondary 角色与 Normal / destructive 后果；默认焦点 | MessageModal 复合内容；Utility 不进入 dialog row |
-| 定义 | editor_widgets | [DuctStructuredModal](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L132) | header/body/footer 与可选 sidebar/inset；header 小型安静关闭钮 | token | 返回 Utility + Normal 关闭 intent；popup 生命周期、Esc/Enter 与事务由产品持有 | PM 结构化 modal 复合 shell |
-| 调用 | Editor | [Unsaved Changes](../../../editor-app/app/workbench/document/editor_pending_close_surface.cpp#L68) | BeginModal + DuctModalSurface | token | Save / Discard / Cancel | 生产关闭保护 |
+| 定义 | editor_widgets | [DuctStructuredModal](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L132) | header/body/footer 与可选 sidebar/inset；header 小型安静关闭钮 | token | 返回 Utility + Normal 关闭 intent；popup 生命周期、Esc/Enter 与事务由产品持有 | PM 与 Editor dirty-document / Reset 结构化 modal 复合 shell |
+| 调用 | Editor | [Unsaved Changes](../../../editor-app/app/workbench/document/editor_dirty_document_dialog.cpp) | BeginModal + DuctStructuredModal + 产品 body | token | Save / Discard / Cancel | 生产关闭保护；footer 为 canvas Dialog `DuctButton` |
+| 调用 | Editor | [Reset Workspace](../../../editor-app/app/product/editor_product_surface.cpp#L1098) | BeginModal + DuctStructuredModal + 产品 body | token | Reset / Cancel | 与 Unsaved 共用区域几何 helper |
 | 调用 | Project Manager | [Settings](../../../engine/ui/editor_surfaces/project_manager_surface_settings.cpp#L73) | BeginModal + DuctStructuredModal + PM 设置内容 | token | 设置选择、toggle、关闭 | 结构 shell 已提升；产品状态与事务不变 |
 | 调用 | Project Manager | [New Project](../../../engine/ui/editor_surfaces/project_manager_surface_new_project.cpp#L93) | BeginModal + DuctStructuredModal + PM 表单 | token | 输入、创建、取消；Enter/Esc 保持 | 消费统一结构 shell |
 | 调用 | Project Manager | [Save Template](../../../engine/ui/editor_surfaces/project_manager_surface_save_template.cpp#L78) | BeginModal + DuctStructuredModal + PM 表单/checkbox | token | 保存、取消；Enter/Esc 保持 | 消费统一结构 shell |
@@ -196,13 +196,13 @@ Project Manager palette 映射见
 |---|---|---|---|---|---|---|
 | 定义 | dgui | [Button / IconButton](../../../engine/ui/dgui/dgui_widgets.cpp#L537) | control/accent/danger/transparent role；rest/hover/pressed/disabled/selected | token | pressed/hovered/active | 仅作为 DuctButton 的底层绘制原语；产品/surface 不直调 |
 | 定义 | editor_widgets | [DuctButton](../../../engine/ui/editor_widgets/duct_button.cpp) | §2.1 canvas-rect；按目录区域 kind 分皮；消费 Primary / Secondary / Utility 与 Normal / Destructive Entry / Destructive Commit | token / 产品 style sheet | 返回 interaction 与 clicked | 不是一种皮；`dgui::Button` 只服务 ImGui-layout recipe |
-| 定义 | editor_widgets | [DuctDialogButtonRow](../../../engine/ui/editor_widgets/duct_dialog_button_row.cpp#L30) | 任意有序 Primary / Secondary 角色；后果独立 | token / 产品 style sheet | disabled、唯一默认焦点标记、点击 action id | DuctModalSurface 已消费；Utility 非 dialog action |
+| 定义 | editor_widgets | [DuctDialogButtonRow](../../../engine/ui/editor_widgets/duct_dialog_button_row.cpp#L30) | 任意有序 Primary / Secondary 角色；后果独立 | token / 产品 style sheet | disabled、唯一默认焦点标记、点击 action id | immediate-mode dialog action row；Utility 非 dialog action |
 | 定义 | editor_widgets internal | [DrawActionButton](../../../engine/ui/editor_widgets/duct_widget_internal.cpp) | ImGui-layout recipe 内部走 `dgui::Button` / `IconButton` | token | 返回是否点击 | Feedback、project widgets、dialog row 内部调用 |
 | 适配 | Project Manager | [Action / Text / Filter presenters](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L162) | 保留 PM 既有尺寸、图标/文字布局和区域视觉族；直接读取共享 role/effect | token / 产品 style sheet | pressed/disabled/selected | 不再定义 PM 本地 tone/语义枚举；局部 presenter 是 catalog 登记视觉族，不是另一套语义 |
 | 调用 | Project Manager | [project actions](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L298) / [template actions](../../../engine/ui/editor_surfaces/project_manager_surface_controls_templates.cpp#L229) | detail panel 与 toolbar 提交共享动作语义，由 PM presenter 保留旧视觉 | token / 产品 style sheet | Open/Create 为 Primary；普通替代为 Secondary；Filter 为 Utility + selected | Remove/Delete 入口为 Destructive Entry；中性底红内容，hover 才红边 |
 | 调用 | Project Manager confirmation | [final actions](../../../engine/ui/editor_surfaces/project_manager_surface_confirmation.cpp#L184) | modal footer 文本按钮 | token | Remove / Delete Template / Reset / Cancel | 最终动作是 Destructive Commit，保留实心红视觉 |
 | 调用 | Project Manager feedback | [Reset Recent List recovery](../../../engine/ui/editor_surfaces/project_manager_surface_feedback.cpp#L160) | modal footer PM presenter | token / 产品 style sheet | 打开 Reset confirmation | Reset 为 Destructive Entry；Dismiss 为 Secondary + Normal |
-| 调用 | Editor modal | [Unsaved Changes action row](../../../editor-app/app/workbench/document/editor_pending_close_surface.cpp#L68) | DuctModalSurface + DuctDialogButtonRow | token / 产品 style sheet | Save/Discard/Cancel | Primary + Normal / Secondary + Destructive Commit / Secondary + Normal；Discard 无二次确认 |
+| 调用 | Editor modal | [Unsaved Changes action row](../../../editor-app/app/workbench/document/editor_dirty_document_dialog.cpp) | canvas `DuctButton` in structured footer | token / 产品 style sheet | Save/Discard/Cancel | Primary + Normal / Secondary + Destructive Commit / Secondary + Normal；Discard 无二次确认；Enter 映射 Save |
 | 调用 | Workspace empty | [restore actions](../../../engine/ui/editor_surfaces/editor_workspace_empty_surface.cpp#L190) | 中央中性 action presenter | token / 产品 style sheet | Restore Scene / Restore All | 语义为 Primary / Secondary + Normal；两者都保留迁移前中性视觉族 |
 | 调用 | Console / Output / Asset | [console action](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L120) / [output action](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L171) / [asset command](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L190) | 各 surface 的 catalog 登记 toolbar presenter | token / 产品 style sheet | 执行、清空、toggle、导航、导入等 | toolbar 为 Utility + Normal；Console Execute 为 Primary + Normal，但保留紧凑中性 command 视觉；selected 正交表达 |
 
@@ -312,7 +312,7 @@ Project Manager palette 映射见
 |---|---|---|---|---|
 | Select | 普通选择：DuctSelect，供 PM / Asset Sort / Console / Output / Inspector / Context Toolbar / Deck 消费 | Debug Configuration：catalog 登记的局部强调特例 | 临时 Settings 与 Asset Filter：catalog 登记的非普通 select 入口 | Materials/Animation/Profiler：只有下拉外观、无命中，不属于已裁定普通 select |
 | Popup menu | DGUI MenuItem / SelectOption | Global toolbar canvas row | Asset Browser canvas overlay | Workspace tab context MenuItem |
-| Modal | Dgui modal + DuctModalSurface（MessageModal） | Dgui modal + DuctStructuredModal（PM 五个结构化 modal） | — | — |
+| Modal | Dgui modal + DuctStructuredModal | — | — | — |
 | Window actions | DuctWindowChrome | DuctToolWindowChrome | Editor ProductChrome 内联 | — |
 | Toolbar | DuctToolbar（Asset / Console / Output 等） | DuctToolRail（多 workspace 调用） | Global/Context toolbar 内联 | PM 自有 toolbar composition |
 | Tab | DuctWorkspaceTabStrip | native dock tab | Global toolbar workspace tab | Hierarchy / Work Tray / PM navigation 内容 tab |
@@ -450,7 +450,7 @@ Project Manager palette 映射见
 | Panel shell | 调用 | editor_surfaces | [Inspector](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp)、[Material](../../../engine/ui/editor_surfaces/editor_material_workspace_surface.cpp)、[Animation](../../../engine/ui/editor_surfaces/editor_animation_workspace_surface.cpp)、[Profiler](../../../engine/ui/editor_surfaces/editor_profiler_workspace_surface.cpp) | 标准 PanelHeader；Deck collapse / viewport 多段正文仍在 surface | token |
 | Popup shell | 定义 | dgui | [DguiPopupScope](../../../engine/ui/dgui/dgui_controls.cpp#L819) | native popup window shell | token |
 | Popup shell | 并行实现 | editor_surfaces | [Asset Browser Filter menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L980) | pane 内 canvas popup-like surface（仅 Filter；Add 命令菜单已迁 DguiPopupScope 文法） | token + 内联透明度 |
-| Modal shell | 定义 | dgui/editor_widgets | [BeginModal](../../../engine/ui/dgui/dgui_controls.cpp#L866)、[DuctModalSurface](../../../engine/ui/editor_widgets/duct_feedback.cpp#L294)、[DuctStructuredModal](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L132) | popup 容器、MessageModal 内容与结构化 header/body/footer/sidebar 分层 | token |
+| Modal shell | 定义 | dgui/editor_widgets | [BeginModal](../../../engine/ui/dgui/dgui_controls.cpp#L866)、[DuctStructuredModal](../../../engine/ui/editor_widgets/duct_structured_modal.cpp#L132) | popup 容器与结构化 header/body/footer/sidebar 分层 | token |
 | Modal shell | 调用 | Project Manager | [Settings modal](../../../engine/ui/editor_surfaces/project_manager_surface_settings.cpp#L73) | 五个 PM modal 统一消费 DuctStructuredModal；PM 保留产品内容与事务 | token |
 | Raised surface | 定义 | editor_widgets | [DrawDuctRaisedSurface](../../../engine/ui/editor_widgets/duct_raised_surface.cpp#L29) | Rest/Hovered/Pressed 三态矩形 surface | token |
 | Raised surface | 调用 | Global toolbar | [workspace tabs](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L337) | Scene / Materials / Animation / Profiler tab surface | token + global toolbar 内联色 |
@@ -586,8 +586,9 @@ e8c66eda refactor(editor-surfaces): consume unified action buttons
 不是必须覆盖所有区域的单一皮肤。Project Manager、Asset Browser、Console/Output 与 Workspace
 Empty 恢复迁移前视觉族，但不再持有本地产品 tone/语义枚举，也不从颜色反推动作后果。
 
-Modal 真实路径为：产品持有 popup 生命周期、Esc/Enter、表单状态与关闭事务；MessageModal 使用
-`DuctModalSurface + DuctDialogButtonRow`；Settings、New Project、Save Template、Confirmation、
+Modal 真实路径为：产品持有 popup 生命周期、Esc/Enter、表单状态与关闭事务；Unsaved Changes 与
+Reset Workspace 使用 `BeginModal + DuctStructuredModal` 与 canvas footer `DuctButton`，区域切块走
+`ResolveDuctStructuredModalRegions`；Settings、New Project、Save Template、Confirmation、
 Feedback 五个 Project Manager modal 使用 `DuctStructuredModal` shell。被替代的 PM 自绘 modal
 结构与局部 modal 关闭钮绘制已经删除；footer 的区域视觉由共享语义驱动的 PM presenter 保留。
 

@@ -1,5 +1,6 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/ui/editor_widgets/duct_structured_modal.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
@@ -116,6 +117,31 @@ struct StructuredModalFixture {
 }
 
 } // namespace
+
+TEST(DuctStructuredModal, TilesHeaderBodyFooterAndRejectsInvalidBands) {
+    const duct::dgui::DguiRect modal{.min = {.x = 100.0F, .y = 80.0F},
+                                     .max = {.x = 500.0F, .y = 264.0F}};
+    const auto regions =
+        duct::editor_widgets::ResolveDuctStructuredModalRegions(modal, 48.0F, 56.0F);
+    ASSERT_TRUE(regions.IsOk()) << regions.GetError().Message();
+    EXPECT_FLOAT_EQ(regions.Unwrap().headerRect.min.x, 100.0F);
+    EXPECT_FLOAT_EQ(regions.Unwrap().headerRect.min.y, 80.0F);
+    EXPECT_FLOAT_EQ(regions.Unwrap().headerRect.max.y, 128.0F);
+    EXPECT_FLOAT_EQ(regions.Unwrap().bodyRect.min.y, 128.0F);
+    EXPECT_FLOAT_EQ(regions.Unwrap().bodyRect.max.y, 208.0F);
+    EXPECT_FLOAT_EQ(regions.Unwrap().footerRect.min.y, 208.0F);
+    EXPECT_FLOAT_EQ(regions.Unwrap().footerRect.max.y, 264.0F);
+
+    const auto shortHeader =
+        duct::editor_widgets::ResolveDuctStructuredModalRegions(modal, 24.0F, 56.0F);
+    ASSERT_TRUE(shortHeader.IsErr());
+    EXPECT_EQ(shortHeader.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    const auto noBody =
+        duct::editor_widgets::ResolveDuctStructuredModalRegions(modal, 80.0F, 120.0F);
+    ASSERT_TRUE(noBody.IsErr());
+    EXPECT_EQ(noBody.GetError().Code(), duct::ErrorCode::InvalidData);
+}
 
 TEST(DuctStructuredModal, ResolvesCatalogHeaderAndCloseGeometry) {
     const auto geometry = duct::editor_widgets::ResolveDuctStructuredModalGeometry(MakeDesc());
