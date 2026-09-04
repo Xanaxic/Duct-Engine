@@ -295,7 +295,7 @@ Optional downgrade只可由`ResolvedRenderStack`中的预先声明策略发生�
 - first-party complex feature through same model；
 - two first-party stacks resolve independently。
 
-Candidate targets only after implementation is admitted:
+Candidate targets only after implementation is admitted：
 
 ```text
 duct_test_render_extension_descriptor
@@ -323,29 +323,29 @@ git diff --check
 
 ## 12. Acceptance criteria
 
-RF-17 can only close when:
+RF-17 can only close when：
 
-- extension descriptors aredomain-specific andresolver-consumed；
+- extension descriptors are domain-specific and resolver-consumed；
 - built-ins use the same validation/resolution path where contract shape is genuinely shared；
 - runtime rendering remains static-linked/cook-time；
-- noextension mutatesprivate render core state；
-- noactive-frame structural registration/unload；
-- two first-party stacks and onecomplex feature prove the model；
+- no extension mutates private render core state；
+- no active-frame structural registration/unload；
+- two first-party stacks and one complex feature prove the model；
 - failures are diagnostic and setup-visible；
-- public graduation level isexplicit for eachsurface；
-- whole-pipeline replacement remainsinternal unless separately proven。
+- public graduation level is explicit for each surface；
+- whole-pipeline replacement remains internal unless separately proven。
 
 ## 13. Stop conditions
 
-Stop immediately if:
+Stop immediately if：
 
 - implementation starts before §4 gates。
 - a universal callback list is proposed。
 - runtime dynamic loading is introduced。
 - only one implementation backs a new registry。
-- current Forward/Traditional private types leak intopublic descriptors。
-- `RenderOverlayPass` is renamed and expanded into genericRenderFeature。
-- common metadata replacesdomain-specific contracts。
+- current Forward/Traditional private types leak into public descriptors。
+- `RenderOverlayPass` is renamed and expanded into a generic RenderFeature。
+- common metadata replaces domain-specific contracts。
 - `None`/Disabled/test doubles are used to claim second implementation。
 - a full plugin ABI/lifecycle is built before source/static extension requirements are known。
 - active frame can observe registry mutation。
