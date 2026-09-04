@@ -42,6 +42,7 @@ struct EditorOutputLogEntryModel {
     std::string_view time;
     EditorOutputLogSeverity severity = EditorOutputLogSeverity::Info;
     std::string_view channelId;
+    std::string_view channelLabel;
     std::string_view message;
     std::string_view detail;
     EditorOutputLogEntryAction action = EditorOutputLogEntryAction::None;
@@ -122,10 +123,22 @@ struct EditorOutputLogResult {
 
 namespace detail {
 
+inline constexpr float kOutputLogCollapsedRowHeight = 27.0F;
+inline constexpr float kOutputLogExpandedRowHeight = 51.0F;
+
+struct EditorOutputLogVisibleRowWindow {
+    std::size_t first = 0;
+    std::size_t last = 0;
+};
+
 [[nodiscard]] auto OutputLogSeverityControlLabel(EditorOutputLogSeverity severity,
                                                  const EditorOutputLogCounts& counts)
     -> std::string;
 [[nodiscard]] auto OutputLogCollapsedMessage(std::string_view message) noexcept -> std::string_view;
+[[nodiscard]] auto ResolveEditorOutputLogVisibleRowWindow(
+    std::size_t filteredCount, std::optional<std::size_t> expandedIndex, float collapsedHeight,
+    float expandedHeight, float scroll, float bodyHeight, std::size_t overscan = 1)
+    -> EditorOutputLogVisibleRowWindow;
 
 } // namespace detail
 

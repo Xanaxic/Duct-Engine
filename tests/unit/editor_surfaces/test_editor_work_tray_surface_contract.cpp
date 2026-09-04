@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <utility>
 #include <variant>
 
@@ -237,7 +238,7 @@ TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
                                   EditorOutputLogChannelModel{"compiler", "Compiler"}};
     constexpr std::array entries{
         EditorOutputLogEntryModel{"shader", "22:41:06", EditorOutputLogSeverity::Error, "compiler",
-                                  "Shader compilation failed", "duct_surface.glsl:128",
+                                  "Compiler", "Shader compilation failed", "duct_surface.glsl:128",
                                   EditorOutputLogEntryAction::OpenSource}};
     const EditorOutputLogModel valid{.channels = channels,
                                      .entries = entries,
@@ -253,7 +254,7 @@ TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
     EXPECT_TRUE(ValidateEditorOutputLogModel(missingExpansion).IsErr());
     constexpr std::array missingEntryChannel{
         EditorOutputLogEntryModel{"shader", "22:41:06", EditorOutputLogSeverity::Error, "renderer",
-                                  "Shader compilation failed", "duct_surface.glsl:128",
+                                  "Renderer", "Shader compilation failed", "duct_surface.glsl:128",
                                   EditorOutputLogEntryAction::OpenSource}};
     auto invalidEntryChannel = valid;
     invalidEntryChannel.entries = missingEntryChannel;
@@ -267,7 +268,7 @@ TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
     EXPECT_TRUE(ValidateEditorOutputLogModel(invalidAggregate).IsErr());
     constexpr std::array nonSourceEntries{
         EditorOutputLogEntryModel{"script", "22:41:06", EditorOutputLogSeverity::Warning,
-                                  "compiler", "Deprecated API used", "script.lua:14"}};
+                                  "compiler", "Compiler", "Deprecated API used", "script.lua:14"}};
     auto invalidExpansionTarget = valid;
     invalidExpansionTarget.entries = nonSourceEntries;
     invalidExpansionTarget.expandedEntryId = "script";
@@ -297,6 +298,19 @@ TEST(EditorOutputLogPresentation, UsesRuntimeCountsAndKeepsTheRootDiagnosticVisi
     EXPECT_EQ(detail::OutputLogCollapsedMessage(diagnostic),
               "[Rendering/InvalidState] resource state mismatch @ frame_graph.cpp:42");
     EXPECT_EQ(detail::OutputLogCollapsedMessage("single-line warning"), "single-line warning");
+}
+
+TEST(EditorOutputLogPresentation, VisibleRowWindowCoversTheViewportPlusOverscan) {
+    const auto window = detail::ResolveEditorOutputLogVisibleRowWindow(
+        4096, std::nullopt, 27.0F, 51.0F, 27.0F * 100.0F, 27.0F * 10.0F, 1);
+    EXPECT_EQ(window.first, 99U);
+    EXPECT_EQ(window.last, 111U);
+    EXPECT_LT(window.last - window.first, 4096U);
+
+    const auto expanded = detail::ResolveEditorOutputLogVisibleRowWindow(
+        4096, std::optional<std::size_t>{100}, 27.0F, 51.0F, 27.0F * 100.0F, 27.0F * 10.0F, 1);
+    EXPECT_LE(expanded.first, 100U);
+    EXPECT_GT(expanded.last, 100U);
 }
 
 TEST(EditorOutputLogInteraction, ChannelDropdownCommitsTheChosenStableIdentity) {

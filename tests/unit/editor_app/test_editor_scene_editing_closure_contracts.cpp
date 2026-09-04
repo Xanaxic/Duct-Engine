@@ -1,11 +1,15 @@
 #include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "editor-app/app/product/diagnostics/editor_output_log_store.h"
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
+#include "editor-app/app/product/projection/editor_output_log_projector.h"
 #include "editor-app/app/workbench/editor_workbench.h"
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/event_routing.h"
 #include "engine/application/render_path.h"
+#include "engine/core/log/log.h"
+#include "engine/core/log/recent_log.h"
 #include "engine/ecs/world.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
@@ -204,7 +208,25 @@ TEST(EditorSceneEditingClosure, IdleEscapeIsConsumedInPrimaryAndSupplementalWind
 }
 
 TEST(EditorSceneEditingClosure, UnchangedOutputLogDoesNotRebuildProjection) {
-    GTEST_SKIP() << "Output Log still uses a full recent-entry snapshot on the product frame";
+    (void)log::Shutdown();
+    ASSERT_TRUE(log::Init({.enableConsoleSink = false, .enableFileSink = false}).IsOk());
+    log::SetLevel(log::Level::Verbose);
+    EditorOutputLogUiState state;
+    EditorOutputLogStore store;
+    ASSERT_TRUE(store.Sync(state, true).IsOk());
+    ASSERT_TRUE(store.Sync(state, true).IsOk());
+    const auto idle = store.LastSyncStats();
+    EXPECT_TRUE(idle.reusedIdle);
+    EXPECT_FALSE(idle.copiedDelta);
+    EXPECT_FALSE(idle.formattedEntries);
+    EXPECT_FALSE(idle.rebuiltFilter);
+    const auto sequence = log::SnapshotRecentLogEntries().nextSequence;
+    for (int frame = 0; frame < 600; ++frame) {
+        ASSERT_TRUE(store.Sync(state, true).IsOk());
+        EXPECT_TRUE(store.LastSyncStats().reusedIdle);
+    }
+    EXPECT_EQ(log::SnapshotRecentLogEntries().nextSequence, sequence);
+    EXPECT_TRUE(log::Shutdown().IsOk());
 }
 
 } // namespace

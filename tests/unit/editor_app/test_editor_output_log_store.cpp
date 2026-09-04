@@ -1,0 +1,126 @@
+#include "editor-app/app/product/diagnostics/editor_output_log_store.h"
+
+#include "engine/core/log/log.h"
+#include "engine/core/log/recent_log.h"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <string>
+
+namespace duct::editor {
+namespace {
+
+[[nodiscard]] auto MakeLog(std::uint64_t sequence, log::Level level, std::string category,
+                           std::string message) -> log::RecentLogEntry {
+    return {.sequence = sequence,
+            .entry = {.level = level,
+                      .category = std::move(category),
+                      .message = std::move(message),
+                      .timestamp = std::chrono::system_clock::time_point{std::chrono::milliseconds{
+                          sequence * 1000}},
+                      .file = "source.cpp",
+                      .line = static_cast<int>(sequence)}};
+}
+
+} // namespace
+
+TEST(EditorOutputLogStore, IdleSyncReusesProjectionWithoutCopyOrFilterRebuild) {
+    log::RecentLogSnapshot source{
+        .entries = {MakeLog(1, log::Level::Info, "Editor", "opened scene"),
+                    MakeLog(2, log::Level::Warn, "Resource", "missing thumbnail")},
+        .capacity = 8,
+        .nextSequence = 3,
+    };
+    EditorOutputLogUiState state;
+    EditorOutputLogStore store;
+    ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
+    EXPECT_TRUE(store.LastSyncStats().copiedDelta);
+    EXPECT_TRUE(store.LastSyncStats().formattedEntries);
+    EXPECT_TRUE(store.LastSyncStats().rebuiltFilter);
+
+    (void)log::Shutdown();
+    ASSERT_TRUE(
+        log::Init({.enableConsoleSink = false, .enableFileSink = false, .recentEntryCapacity = 8})
+            .IsOk());
+    log::SetLevel(log::Level::Verbose);
+    EditorOutputLogStore live;
+    ASSERT_TRUE(live.Sync(state, true).IsOk());
+    ASSERT_TRUE(live.Sync(state, true).IsOk());
+    const auto idle = live.LastSyncStats();
+    EXPECT_TRUE(idle.reusedIdle);
+    EXPECT_FALSE(idle.copiedDelta);
+    EXPECT_FALSE(idle.formattedEntries);
+    EXPECT_FALSE(idle.rebuiltFilter);
+
+    const auto quietSequence = log::SnapshotRecentLogEntries().nextSequence;
+    for (int frame = 0; frame < 600; ++frame) {
+        ASSERT_TRUE(live.Sync(state, true).IsOk());
+        EXPECT_TRUE(live.LastSyncStats().reusedIdle);
+    }
+    EXPECT_EQ(log::SnapshotRecentLogEntries().nextSequence, quietSequence);
+    EXPECT_TRUE(log::Shutdown().IsOk());
+}
+
+TEST(EditorOutputLogStore, DeltaAppendRebuildsFilterAndClosedPaneSkipsFilter) {
+    (void)log::Shutdown();
+    ASSERT_TRUE(
+        log::Init({.enableConsoleSink = false, .enableFileSink = false, .recentEntryCapacity = 8})
+            .IsOk());
+    log::SetLevel(log::Level::Verbose);
+    const log::Category category{"Editor"};
+    EditorOutputLogUiState state;
+    EditorOutputLogStore store;
+    ASSERT_TRUE(store.Sync(state, false).IsOk());
+    EXPECT_TRUE(store.LastSyncStats().copiedDelta);
+    EXPECT_FALSE(store.LastSyncStats().rebuiltFilter);
+
+    log::Write(log::Level::Warn, category, "missing thumbnail");
+    ASSERT_TRUE(store.Sync(state, false).IsOk());
+    EXPECT_TRUE(store.LastSyncStats().copiedDelta);
+    EXPECT_TRUE(store.LastSyncStats().formattedEntries);
+    EXPECT_FALSE(store.LastSyncStats().rebuiltFilter);
+    EXPECT_TRUE(store.Projection().Model().entries.empty());
+
+    ASSERT_TRUE(store.Sync(state, true).IsOk());
+    EXPECT_TRUE(store.LastSyncStats().rebuiltFilter);
+    ASSERT_EQ(store.Projection().Model().entries.size(), 1U);
+    EXPECT_EQ(store.Projection().Model().entries.front().channelLabel, "Editor");
+
+    state.search = "missing";
+    ASSERT_TRUE(store.Sync(state, true).IsOk());
+    EXPECT_TRUE(store.LastSyncStats().rebuiltFilter);
+    EXPECT_FALSE(store.LastSyncStats().copiedDelta);
+    EXPECT_EQ(store.Projection().Model().entries.size(), 1U);
+
+    state.search = "viewport";
+    ASSERT_TRUE(store.Sync(state, true).IsOk());
+    EXPECT_TRUE(store.Projection().Model().entries.empty());
+    EXPECT_TRUE(log::Shutdown().IsOk());
+}
+
+TEST(EditorOutputLogStore, EvictionTrimsPrefixWithoutDroppingLiveEntries) {
+    log::RecentLogSnapshot source{
+        .entries = {MakeLog(1, log::Level::Info, "Editor", "first"),
+                    MakeLog(2, log::Level::Info, "Editor", "second")},
+        .capacity = 2,
+        .evictedEntryCount = 0,
+        .nextSequence = 3,
+    };
+    EditorOutputLogUiState state;
+    EditorOutputLogStore store;
+    ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
+    ASSERT_EQ(store.Projection().Model().entries.size(), 2U);
+
+    source.entries = {MakeLog(2, log::Level::Info, "Editor", "second"),
+                      MakeLog(3, log::Level::Error, "Editor", "third")};
+    source.evictedEntryCount = 1;
+    source.nextSequence = 4;
+    ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
+    ASSERT_EQ(store.Projection().Model().entries.size(), 2U);
+    EXPECT_EQ(store.Projection().Model().entries.front().message, "second");
+    EXPECT_EQ(store.Projection().Model().entries.back().message, "third");
+    EXPECT_EQ(store.Projection().Model().counts.errors, 1U);
+}
+
+} // namespace duct::editor

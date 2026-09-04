@@ -329,6 +329,59 @@ TEST(LogFailureModel, LoggerOwnsBoundedSequenceStableRecentHistory) {
     EXPECT_TRUE(duct::log::Shutdown().IsOk());
 }
 
+TEST(LogFailureModel, RecentHistoryRevisionAndDeltaSkipUnchangedCopies) {
+    (void)duct::log::Shutdown();
+    duct::log::SetLevel(duct::log::Level::Verbose);
+    ASSERT_TRUE(duct::log::Init(
+                    {.enableConsoleSink = false, .enableFileSink = false, .recentEntryCapacity = 2})
+                    .IsOk());
+
+    const auto initialRevision = duct::log::QueryRecentLogRevision();
+    const auto firstSync = duct::log::ReadRecentLogDelta(0);
+    EXPECT_TRUE(firstSync.resetRequired);
+    EXPECT_TRUE(firstSync.entries.empty());
+    EXPECT_EQ(firstSync.nextSequence, 1U);
+
+    const duct::log::Category category{"Recent"};
+    duct::log::Write(duct::log::Level::Info, category, "first");
+    const auto afterFirst = duct::log::QueryRecentLogRevision();
+    EXPECT_NE(afterFirst.value, initialRevision.value);
+
+    const auto firstDelta = duct::log::ReadRecentLogDelta(0);
+    ASSERT_EQ(firstDelta.entries.size(), 1U);
+    EXPECT_TRUE(firstDelta.resetRequired);
+    EXPECT_EQ(firstDelta.entries[0].sequence, 1U);
+    EXPECT_EQ(firstDelta.firstSequence, 1U);
+
+    duct::log::Write(duct::log::Level::Warn, category, "second");
+    const auto append = duct::log::ReadRecentLogDelta(1);
+    ASSERT_EQ(append.entries.size(), 1U);
+    EXPECT_FALSE(append.resetRequired);
+    EXPECT_EQ(append.entries[0].sequence, 2U);
+    EXPECT_EQ(append.entries[0].entry.message, "second");
+
+    const auto quietRevision = duct::log::QueryRecentLogRevision();
+    const auto quietDelta = duct::log::ReadRecentLogDelta(2);
+    EXPECT_EQ(duct::log::QueryRecentLogRevision().value, quietRevision.value);
+    EXPECT_TRUE(quietDelta.entries.empty());
+    EXPECT_FALSE(quietDelta.resetRequired);
+
+    duct::log::Write(duct::log::Level::Error, category, "third");
+    const auto evicted = duct::log::ReadRecentLogDelta(2);
+    EXPECT_FALSE(evicted.resetRequired);
+    ASSERT_EQ(evicted.entries.size(), 1U);
+    EXPECT_EQ(evicted.firstSequence, 2U);
+    EXPECT_EQ(evicted.entries[0].sequence, 3U);
+    EXPECT_EQ(evicted.entries[0].entry.message, "third");
+    EXPECT_EQ(evicted.evictedEntryCount, 1U);
+
+    const auto behind = duct::log::ReadRecentLogDelta(1);
+    EXPECT_TRUE(behind.resetRequired);
+    ASSERT_EQ(behind.entries.size(), 2U);
+    EXPECT_EQ(behind.entries.front().sequence, 2U);
+    EXPECT_TRUE(duct::log::Shutdown().IsOk());
+}
+
 TEST(LogFailureModel, AsyncSinkDrainsOnShutdown) {
     auto countingSink = std::make_unique<CountingSink>();
     auto* rawCountingSink = countingSink.get();

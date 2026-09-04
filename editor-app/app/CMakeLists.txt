@@ -92,6 +92,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/projection/editor_asset_browser_projector.cpp
     product/projection/editor_output_log_projector.h
     product/projection/editor_output_log_projector.cpp
+    product/diagnostics/editor_output_log_store.h
+    product/diagnostics/editor_output_log_store.cpp
     product/dispatch/editor_scene_intent_dispatcher.h
     product/dispatch/editor_scene_intent_dispatcher.cpp
     product/dispatch/editor_viewport_input_router.h

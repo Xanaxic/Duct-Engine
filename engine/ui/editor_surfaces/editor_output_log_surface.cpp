@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -44,6 +43,51 @@ auto OutputLogCollapsedMessage(std::string_view message) noexcept -> std::string
     return message.substr(0, message.find_first_of("\r\n"));
 }
 
+auto ResolveEditorOutputLogVisibleRowWindow(std::size_t filteredCount,
+                                            std::optional<std::size_t> expandedIndex,
+                                            float collapsedHeight, float expandedHeight,
+                                            float scroll, float bodyHeight, std::size_t overscan)
+    -> EditorOutputLogVisibleRowWindow {
+    if (filteredCount == 0U || collapsedHeight <= 0.0F || bodyHeight <= 0.0F) {
+        return {};
+    }
+    const float extra = expandedHeight - collapsedHeight;
+    const auto rowHeight = [&](std::size_t index) {
+        return expandedIndex == index ? expandedHeight : collapsedHeight;
+    };
+    const auto prefixBefore = [&](std::size_t index) {
+        float y = static_cast<float>(index) * collapsedHeight;
+        if (expandedIndex.has_value() && *expandedIndex < index) {
+            y += extra;
+        }
+        return y;
+    };
+    std::size_t first = static_cast<std::size_t>(std::max(scroll, 0.0F) / collapsedHeight);
+    if (expandedIndex.has_value() && *expandedIndex < first) {
+        first = static_cast<std::size_t>(std::max(scroll - extra, 0.0F) / collapsedHeight);
+    }
+    if (first >= filteredCount) {
+        first = filteredCount - 1U;
+    }
+    while (first > 0U && prefixBefore(first) + rowHeight(first) <= scroll) {
+        --first;
+    }
+    while (first + 1U < filteredCount && prefixBefore(first) + rowHeight(first) <= scroll) {
+        ++first;
+    }
+    std::size_t last = first;
+    while (last < filteredCount && prefixBefore(last) < scroll + bodyHeight) {
+        ++last;
+    }
+    if (first >= overscan) {
+        first -= overscan;
+    } else {
+        first = 0;
+    }
+    last = std::min(filteredCount, last + overscan);
+    return {.first = first, .last = last};
+}
+
 } // namespace detail
 
 namespace {
@@ -62,10 +106,6 @@ struct DrawContext {
     EditorOutputLogResult result;
 };
 
-struct VisibleEntry {
-    const EditorOutputLogEntryModel* entry = nullptr;
-    std::string_view channelLabel;
-};
 struct SeverityControl {
     EditorOutputLogSeverity severity = EditorOutputLogSeverity::Info;
     float width = 0.0F;
@@ -99,16 +139,6 @@ constexpr std::array kSeverityControls{
 [[nodiscard]] auto Contains(const Rect& rect, dgui::DguiVec2 point) noexcept -> bool {
     return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y &&
            point.y < rect.y + rect.height;
-}
-[[nodiscard]] auto ContainsCaseInsensitive(std::string_view value, std::string_view query) -> bool {
-    if (query.empty()) {
-        return true;
-    }
-    return std::search(value.begin(), value.end(), query.begin(), query.end(),
-                       [](char left, char right) {
-                           return std::tolower(static_cast<unsigned char>(left)) ==
-                                  std::tolower(static_cast<unsigned char>(right));
-                       }) != value.end();
 }
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::DguiColor color,
                         float rounding = 0.0F) -> Result<void> {
@@ -290,8 +320,8 @@ auto ValidateEditorOutputLogModel(const EditorOutputLogModel& model) -> Result<v
     for (std::size_t index = 0; index < model.entries.size(); ++index) {
         const auto& entry = model.entries[index];
         if (entry.stableId.empty() || entry.time.empty() || entry.channelId.empty() ||
-            entry.message.empty() || !IsValidEditorOutputLogSeverity(entry.severity) ||
-            !IsValidAction(entry.action)) {
+            entry.channelLabel.empty() || entry.message.empty() ||
+            !IsValidEditorOutputLogSeverity(entry.severity) || !IsValidAction(entry.action)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Output Log entry is incomplete or invalid",
                                      ErrorSubsystem::Editor);
@@ -387,9 +417,6 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     DUCT_TRY(Fill(context, body, desc.style.canvas));
     DUCT_TRY(Fill(context, status, desc.style.panel));
 
-    const auto active = std::find_if(
-        desc.model.channels.begin(), desc.model.channels.end(),
-        [&](const auto& candidate) { return candidate.stableId == desc.model.activeChannelId; });
     float x = toolbar.x + Scaled(context, 7.0F);
     const Rect channel{x, toolbar.y + Scaled(context, 6.0F), Scaled(context, 118.0F),
                        Scaled(context, 26.0F)};
@@ -475,26 +502,20 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
     DUCT_TRY(TextVerticalCenter(context, desc.fonts.annotation, columns, "MESSAGE",
                                 desc.style.textMuted, kMessageX, 10.0F));
 
-    std::vector<VisibleEntry> visible;
+    std::optional<std::size_t> expandedIndex;
+    float contentHeight = 0.0F;
     if (!desc.model.cleared) {
-        for (const auto& entry : desc.model.entries) {
-            const auto entryChannel = std::find_if(
-                desc.model.channels.begin(), desc.model.channels.end(),
-                [&](const auto& candidate) { return candidate.stableId == entry.channelId; });
-            if ((!desc.model.severity.has_value() || entry.severity == *desc.model.severity) &&
-                (active->allChannels || entry.channelId == active->stableId) &&
-                (ContainsCaseInsensitive(entry.message, desc.model.search) ||
-                 ContainsCaseInsensitive(entryChannel->label, desc.model.search) ||
-                 ContainsCaseInsensitive(SeverityLabel(entry.severity), desc.model.search) ||
-                 ContainsCaseInsensitive(entry.detail, desc.model.search))) {
-                visible.push_back({.entry = &entry, .channelLabel = entryChannel->label});
+        for (std::size_t index = 0; index < desc.model.entries.size(); ++index) {
+            if (desc.model.entries[index].stableId == desc.model.expandedEntryId) {
+                expandedIndex = index;
             }
         }
-    }
-    float contentHeight = 0.0F;
-    for (const auto& item : visible) {
-        contentHeight +=
-            Scaled(context, item.entry->stableId == desc.model.expandedEntryId ? 51.0F : 27.0F);
+        contentHeight = static_cast<float>(desc.model.entries.size()) *
+                        Scaled(context, detail::kOutputLogCollapsedRowHeight);
+        if (expandedIndex.has_value()) {
+            contentHeight += Scaled(context, detail::kOutputLogExpandedRowHeight -
+                                                 detail::kOutputLogCollapsedRowHeight);
+        }
     }
     DUCT_TRY_ASSIGN(auto scrollMetrics,
                     ComputeEditorWorkTrayScrollMetrics(body.height, contentHeight, layoutScale));
@@ -518,89 +539,98 @@ auto DrawEditorOutputLog(dgui::DguiCanvas& canvas, const dgui::DguiContext& dgui
                     canvas.BeginClipScope({.min = Min(body),
                                            .max = {.x = body.x + body.width + Scaled(context, 1.0F),
                                                    .y = body.y + body.height}}));
-    float y = body.y - scroll;
-    for (std::size_t index = 0; index < visible.size(); ++index) {
-        const auto& item = visible[index];
-        const auto& entry = *item.entry;
-        const bool expanded = entry.stableId == desc.model.expandedEntryId;
-        const float rowHeight = Scaled(context, expanded ? 51.0F : 27.0F);
+    const auto window = detail::ResolveEditorOutputLogVisibleRowWindow(
+        desc.model.cleared ? 0 : desc.model.entries.size(), expandedIndex,
+        Scaled(context, detail::kOutputLogCollapsedRowHeight),
+        Scaled(context, detail::kOutputLogExpandedRowHeight), scroll, body.height);
+    const float extra =
+        Scaled(context, detail::kOutputLogExpandedRowHeight - detail::kOutputLogCollapsedRowHeight);
+    float y =
+        body.y - scroll +
+        static_cast<float>(window.first) * Scaled(context, detail::kOutputLogCollapsedRowHeight);
+    if (expandedIndex.has_value() && *expandedIndex < window.first) {
+        y += extra;
+    }
+    for (std::size_t index = window.first; index < window.last; ++index) {
+        const auto& entry = desc.model.entries[index];
+        const bool expanded = expandedIndex == index;
+        const float rowHeight = Scaled(context, expanded ? detail::kOutputLogExpandedRowHeight
+                                                         : detail::kOutputLogCollapsedRowHeight);
         const Rect row{body.x, y, body.width - gutterWidth, rowHeight};
-        const Rect rowHeader{row.x, row.y, row.width, Scaled(context, 27.0F)};
-        if (row.y + row.height >= body.y && row.y <= body.y + body.height) {
-            DUCT_TRY_ASSIGN(auto interaction,
-                            editor_widgets::DuctRow(dguiContext, canvas,
-                                                    {.id = {.value = "editor.output_log.row." +
-                                                                     std::string(entry.stableId)},
-                                                     .rect = ToDguiRect(row),
-                                                     .primaryActionRect = ToDguiRect(rowHeader),
-                                                     .kind = editor_widgets::DuctRowKind::Log,
-                                                     .interactionEnabled = desc.interactionEnabled,
-                                                     .alternate = index % 2 == 1,
-                                                     .alternateFillAlpha = 80,
-                                                     .hoverFillAlpha = 110,
-                                                     .scale = layoutScale}));
-            if (interaction.interaction.pressed) {
-                if (!entry.detail.empty() &&
-                    entry.action == EditorOutputLogEntryAction::OpenSource) {
-                    context.result.intents.emplace_back(
-                        EditorToggleOutputLogEntryIntent{.stableId = std::string(entry.stableId)});
-                } else if (entry.action != EditorOutputLogEntryAction::None) {
-                    context.result.intents.emplace_back(EditorRequestOutputLogEntryActionIntent{
-                        .stableId = std::string(entry.stableId), .action = entry.action});
-                }
+        const Rect rowHeader{row.x, row.y, row.width,
+                             Scaled(context, detail::kOutputLogCollapsedRowHeight)};
+        DUCT_TRY_ASSIGN(auto interaction,
+                        editor_widgets::DuctRow(dguiContext, canvas,
+                                                {.id = {.value = "editor.output_log.row." +
+                                                                 std::string(entry.stableId)},
+                                                 .rect = ToDguiRect(row),
+                                                 .primaryActionRect = ToDguiRect(rowHeader),
+                                                 .kind = editor_widgets::DuctRowKind::Log,
+                                                 .interactionEnabled = desc.interactionEnabled,
+                                                 .alternate = index % 2 == 1,
+                                                 .alternateFillAlpha = 80,
+                                                 .hoverFillAlpha = 110,
+                                                 .scale = layoutScale}));
+        if (interaction.interaction.pressed) {
+            if (!entry.detail.empty() && entry.action == EditorOutputLogEntryAction::OpenSource) {
+                context.result.intents.emplace_back(
+                    EditorToggleOutputLogEntryIntent{.stableId = std::string(entry.stableId)});
+            } else if (entry.action != EditorOutputLogEntryAction::None) {
+                context.result.intents.emplace_back(EditorRequestOutputLogEntryActionIntent{
+                    .stableId = std::string(entry.stableId), .action = entry.action});
             }
-            const auto severityColor = SeverityColor(context, entry.severity);
-            DUCT_TRY(Fill(context,
-                          {row.x + Scaled(context, 1.0F), row.y + Scaled(context, 6.0F),
-                           Scaled(context, 2.0F), Scaled(context, 15.0F)},
-                          severityColor, Scaled(context, 1.0F)));
-            DUCT_TRY(
-                TextVerticalCenter(context, desc.fonts.body,
-                                   {row.x, row.y, Scaled(context, 82.0F), Scaled(context, 27.0F)},
-                                   entry.time, desc.style.textMuted, kTimeX));
-            DUCT_TRY(
-                TextVerticalCenter(context, desc.fonts.body,
-                                   {row.x, row.y, Scaled(context, 174.0F), Scaled(context, 27.0F)},
-                                   SeverityLabel(entry.severity), severityColor, kSeverityX));
-            DUCT_TRY(
-                TextVerticalCenter(context, desc.fonts.body,
-                                   {row.x, row.y, Scaled(context, 282.0F), Scaled(context, 27.0F)},
-                                   item.channelLabel, desc.style.textSecondary, kChannelX));
+        }
+        const auto severityColor = SeverityColor(context, entry.severity);
+        DUCT_TRY(Fill(context,
+                      {row.x + Scaled(context, 1.0F), row.y + Scaled(context, 6.0F),
+                       Scaled(context, 2.0F), Scaled(context, 15.0F)},
+                      severityColor, Scaled(context, 1.0F)));
+        DUCT_TRY(TextVerticalCenter(context, desc.fonts.body,
+                                    {row.x, row.y, Scaled(context, 82.0F),
+                                     Scaled(context, detail::kOutputLogCollapsedRowHeight)},
+                                    entry.time, desc.style.textMuted, kTimeX));
+        DUCT_TRY(TextVerticalCenter(context, desc.fonts.body,
+                                    {row.x, row.y, Scaled(context, 174.0F),
+                                     Scaled(context, detail::kOutputLogCollapsedRowHeight)},
+                                    SeverityLabel(entry.severity), severityColor, kSeverityX));
+        DUCT_TRY(TextVerticalCenter(context, desc.fonts.body,
+                                    {row.x, row.y, Scaled(context, 282.0F),
+                                     Scaled(context, detail::kOutputLogCollapsedRowHeight)},
+                                    entry.channelLabel, desc.style.textSecondary, kChannelX));
+        DUCT_TRY(TextVerticalCenter(
+            context, desc.fonts.body,
+            {row.x, row.y, row.width, Scaled(context, detail::kOutputLogCollapsedRowHeight)},
+            detail::OutputLogCollapsedMessage(entry.message),
+            entry.action == EditorOutputLogEntryAction::LocateAsset ? desc.style.text
+                                                                    : desc.style.textSecondary,
+            kMessageX));
+        if (expanded) {
+            const Rect source{row.x + Scaled(context, kMessageX),
+                              row.y + Scaled(context, detail::kOutputLogCollapsedRowHeight),
+                              row.width - Scaled(context, kMessageX + 8.0F),
+                              Scaled(context, 24.0F)};
+            DUCT_TRY_ASSIGN(
+                auto sourceInteraction,
+                Hit(context, "editor.output_log.detail." + std::string(entry.stableId), source));
+            DUCT_TRY(canvas.AddIcon(
+                ui_theme::EditorIconRole::EditorChevronDown,
+                {.x = source.x, .y = source.y + Scaled(context, 6.0F)},
+                {.x = source.x + Scaled(context, 11.0F), .y = source.y + Scaled(context, 17.0F)},
+                desc.style.textMuted));
+            const std::string label =
+                std::string(entry.detail) +
+                (entry.stableId == desc.model.openedEntryId ? "  · opened" : "  · click to open");
             DUCT_TRY(TextVerticalCenter(
-                context, desc.fonts.body, {row.x, row.y, row.width, Scaled(context, 27.0F)},
-                detail::OutputLogCollapsedMessage(entry.message),
-                entry.action == EditorOutputLogEntryAction::LocateAsset ? desc.style.text
-                                                                        : desc.style.textSecondary,
-                kMessageX));
-            if (expanded) {
-                const Rect source{
-                    row.x + Scaled(context, kMessageX), row.y + Scaled(context, 27.0F),
-                    row.width - Scaled(context, kMessageX + 8.0F), Scaled(context, 24.0F)};
-                DUCT_TRY_ASSIGN(auto sourceInteraction,
-                                Hit(context,
-                                    "editor.output_log.detail." + std::string(entry.stableId),
-                                    source));
-                DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown,
-                                        {.x = source.x, .y = source.y + Scaled(context, 6.0F)},
-                                        {.x = source.x + Scaled(context, 11.0F),
-                                         .y = source.y + Scaled(context, 17.0F)},
-                                        desc.style.textMuted));
-                const std::string label =
-                    std::string(entry.detail) + (entry.stableId == desc.model.openedEntryId
-                                                     ? "  · opened"
-                                                     : "  · click to open");
-                DUCT_TRY(TextVerticalCenter(
-                    context, desc.fonts.body, source, label,
-                    sourceInteraction.hovered ? desc.style.text : desc.style.accentHigh, 17.0F));
-                if (sourceInteraction.pressed && entry.action != EditorOutputLogEntryAction::None) {
-                    context.result.intents.emplace_back(EditorRequestOutputLogEntryActionIntent{
-                        .stableId = std::string(entry.stableId), .action = entry.action});
-                }
+                context, desc.fonts.body, source, label,
+                sourceInteraction.hovered ? desc.style.text : desc.style.accentHigh, 17.0F));
+            if (sourceInteraction.pressed && entry.action != EditorOutputLogEntryAction::None) {
+                context.result.intents.emplace_back(EditorRequestOutputLogEntryActionIntent{
+                    .stableId = std::string(entry.stableId), .action = entry.action});
             }
         }
         y += rowHeight;
     }
-    if (visible.empty()) {
+    if (desc.model.cleared || desc.model.entries.empty()) {
         DUCT_TRY(
             Text(context, desc.fonts.body,
                  {.x = body.x + Scaled(context, 14.0F), .y = body.y + Scaled(context, 14.0F)},

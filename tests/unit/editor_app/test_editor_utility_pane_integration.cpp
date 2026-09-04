@@ -1,6 +1,7 @@
 #include "editor-app/app/product/development/editor_asset_browser_visual_review.h"
 #include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
+#include "editor-app/app/product/diagnostics/editor_output_log_store.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
@@ -139,13 +140,15 @@ TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPause
         .nextSequence = 3,
     };
     EditorOutputLogUiState state;
-    auto projected = EditorOutputLogProjection::Project(source, state);
+    EditorOutputLogStore store;
+    auto projected = store.ApplySnapshot(source, state, true);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
-    auto projection = std::move(projected).Unwrap();
+    const auto& projection = store.Projection();
     ASSERT_EQ(projection.Model().entries.size(), 2U);
     EXPECT_EQ(projection.Model().counts.warnings, 1U);
     EXPECT_EQ(projection.Model().channels.size(), 3U);
     EXPECT_EQ(projection.Model().entries.front().action, EditorOutputLogEntryAction::None);
+    EXPECT_EQ(projection.Model().entries.front().channelLabel, "Editor");
 
     const std::string selectedChannel{projection.Model().channels[1].stableId};
     const std::array<EditorOutputLogIntent, 1> selectChannel{
@@ -161,10 +164,11 @@ TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPause
 
     source.entries.push_back(MakeLog(3, log::Level::Error, "Rendering", "device warning"));
     source.nextSequence = 4;
-    auto paused = EditorOutputLogProjection::Project(source, state);
+    auto paused = store.ApplySnapshot(source, state, true);
     ASSERT_TRUE(paused.IsOk()) << paused.GetError().Message();
-    auto pausedProjection = std::move(paused).Unwrap();
-    EXPECT_EQ(pausedProjection.Model().entries.size(), 2U);
+    const auto& pausedProjection = store.Projection();
+    EXPECT_EQ(pausedProjection.Model().entries.size(), 1U);
+    EXPECT_EQ(pausedProjection.Model().entries.front().channelLabel, "Editor");
 
     const auto searchBefore = state.search;
     const std::array<EditorOutputLogIntent, 2> rejectedBatch{

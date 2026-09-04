@@ -72,7 +72,7 @@
    - 使用 `EditorDirtyDocumentDialog` + `DuctStructuredModal`；产品自己画 body。
 7. 性能与日志：
    - Output Log 不再每帧全量复制/格式化/排序。
-   - 稳定不变的 warning/error 状态不再每帧新增同一条日志。
+   - 稳定 sticky 条件由 owner 持有为当前状态（status bar / pane availability），不每帧写入 logger ring。
    - 列表绘制成本与可见行数相关，而不是与历史总行数相关。
 
 ### 2.2 明确不做
@@ -155,9 +155,9 @@
 ### 4.5 Diagnostics
 
 26. 禁用控件不产生 intent，因此不能靠 dispatcher 每帧返回“不支持”错误。
-27. 相同稳定故障只在状态进入时记录一次；恢复时可记录一次恢复摘要。
+27. 稳定 sticky 条件由 owning caller 持有为 keyed 当前状态；false→true 最多写一条 log，true→false 最多一条 recovery。禁止通用 latch、全局 throttle 或按 message 去重。
 28. 没有新增日志且 Output Log UI 状态未变化时，不复制 entry、不格式化时间、不排序 channel、不重建过滤结果。
-29. Fatal/Error 的真实性与顺序不能被全局 throttle 破坏。
+29. Fatal/Error 的真实性与顺序不能被全局 throttle 或 message-text 去重破坏。
 
 ---
 
@@ -843,6 +843,7 @@ struct RecentLogRevision {
 
 struct RecentLogDelta {
     std::vector<RecentLogEntry> entries;
+    std::uint64_t firstSequence = 0;
     std::uint64_t nextSequence = 1;
     std::uint64_t evictedEntryCount = 0;
     std::size_t capacity = 0;
@@ -880,55 +881,32 @@ Store 持有：
 - expanded/opened ID；
 - prefix/row metrics。
 
-Projection key：
+Filter key（只有这些变化才重建 filtered indices）：
 
 ```text
 sourceRevision
 activeChannel
 severity
-searchRevision
+search
 paused
 clearedSequence
-expandedEntryId
 ```
 
-只有 key 变化才重建 filtered indices。
+`expandedEntryId` 与 `scroll` 是 layout keys，不是 filter keys。展开一行不得重建过滤结果。
 
 ### 绘制
 
-- `EditorOutputLogModel` 直接提供已过滤 entry span或 index span。
+- `EditorOutputLogModel.entries` 是已经过滤的 span。
 - 每 entry 已包含 channel label，不在 Draw 中 `find_if`。
 - collapsed row 高度固定；expanded 只有一行，可 O(1) 计算 content height。
 - 根据 scroll 直接计算 first/last visible row，只 draw 可见窗口加 1 行 overscan。
 - 关闭 Output Log pane 时仍可轻量积累 delta，但不做过滤/行布局。
 
-### 稳定诊断 latch
+### Sticky diagnostics
 
-新增 app-side 状态型诊断：
+Event log 与 current diagnostics 分开：logger ring 只做 append-only 增量读；稳定故障保持为 owner 上的 keyed 当前状态（已有 `viewportDiagnostic` / pane availability / status bar）。
 
-```cpp
-struct EditorDiagnosticKey {
-    ErrorSubsystem subsystem{};
-    ErrorCode code{};
-    std::uint64_t siteId = 0;
-    std::uint64_t contextGeneration = 0;
-};
-
-class EditorDiagnosticLatch {
-  public:
-    void Enter(EditorDiagnosticKey key, const Error& error);
-    void Recover(EditorDiagnosticKey key);
-};
-```
-
-语义：
-
-- false -> true：记录一次。
-- true -> true：不重复。
-- true -> false：可记录一次恢复摘要。
-- context generation 改变：视为新问题。
-
-只用于**同一状态跨帧重复检测**，例如同一个 preview unavailable 条件。不能包住一次性命令错误、不同实体/资产错误、Fatal 或不同 root cause。
+禁止新增通用 `EditorDiagnosticLatch`、全局 throttle 或按 message 去重。若产品帧路径出现对同一稳定条件的每帧 `DUCT_LOG_*`，在 **owning caller** 改为 false→true 一条、true→false 可选一条 recovery。没有这样的调用点就不加类型。
 
 ---
 
@@ -1358,31 +1336,31 @@ class EditorDiagnosticLatch {
 
 ---
 
-## Batch SC-9 — 增量 Output Log 与状态诊断
+## Batch SC-9 — 增量 Output Log
 
 ### 新增
 
 - recent log revision/delta API。
 - `EditorOutputLogStore`。
-- `EditorDiagnosticLatch`。
 
 ### 修改
 
 - product surface。
 - output log projector/surface。
 - log tests/benchmarks。
+- 本计划 §5.12 / 本批次合同（去掉通用 latch）。
 
 ### 工作
 
 1. Product frame path移除 full snapshot。
 2. source revision unchanged直接复用 store/projection。
-3. delta append/eviction reset。
+3. delta append/eviction reset；live window 前缀淘汰时 trim，不整窗重格式化。
 4. channel intern/count增量维护。
 5. filter key cache。
 6. visible row window。
-7. 稳定诊断 transition latch。
-8. 不同 root errors保持独立。
-9. 添加 profile counters/benchmarks。
+7. 审计产品帧 `DUCT_LOG_*`：若有稳定条件每帧写 ring，在 owner 改为 sticky 状态；否则不加 latch 类型。
+8. Fatal/Error 保持独立顺序。
+9. Store `SyncStats` 作为 idle 门禁；可选 core-log benchmark 比较 Query 与 Snapshot。
 
 ### 性能门禁
 
@@ -1395,11 +1373,11 @@ Idle、无新日志、UI 不变时：
 - 0 OutputLog-owned heap allocation。
 - 只有可见行进入 row draw。
 
-稳定故障连续 600 帧：
+600 idle Sync、logger 安静：
 
-- 第 1 帧新增 1 条。
-- 后 599 帧新增 0 条。
-- 恢复最多新增 1 条 recovery。
+- `reusedIdle == true`。
+- ring `nextSequence` 不变。
+- sticky viewport unavailable 不写入 ring（status bar 拥有当前状态）。
 
 ### Commit
 
@@ -1444,8 +1422,6 @@ editor-app/app/product/interaction/editor_selection_controller.h
 editor-app/app/product/interaction/editor_selection_controller.cpp
 editor-app/app/product/diagnostics/editor_output_log_store.h
 editor-app/app/product/diagnostics/editor_output_log_store.cpp
-editor-app/app/product/diagnostics/editor_diagnostic_latch.h
-editor-app/app/product/diagnostics/editor_diagnostic_latch.cpp
 editor-app/app/workbench/viewport/editor_viewport_picker.h
 editor-app/app/workbench/viewport/editor_viewport_picker.cpp
 editor-app/app/workbench/document/editor_dirty_document_dialog.h
@@ -1591,9 +1567,10 @@ engine/ui/editor_surfaces/editor_output_log_surface.*
 - ring eviction reset。
 - pause/clear/search/channel/severity行为。
 - 4096 entries只 draw visible rows。
-- stable diagnostic 600 frames only once。
+- 600 idle Sync 不增长 ring、不重建 store。
+- sticky 条件不每帧写 ring。
 - different errors不被错误合并。
-- Fatal不经过 latch。
+- Fatal/Error 不被 throttle 或 text-dedup 改写。
 - benchmark记录 idle refresh与 changed refresh。
 
 ---
@@ -1617,8 +1594,8 @@ engine/ui/editor_surfaces/editor_output_log_surface.*
 | Create Box 资源未加载 | 半实体或 preview mesh fallback | 命令前 validation；失败无 mutation |
 | Gizmo overlay不在正确 pane | 画到别的 window或不可见 | canvas绑定 draw target，scope mismatch hard error |
 | Output Log 无新数据 | 每帧 copy/format/filter | revision fast path零重建 |
-| 同一 preview error持续 | 每帧新增 warn | transition latch只记录一次 |
-| 不同资产同时报错 | 全局 throttle吞信息 | key包含 context，分别记录 |
+| 同一 preview error持续 | 每帧新增 warn | owner 持有 sticky 状态；ring 不增长 |
+| 不同资产同时报错 | 全局 throttle吞信息 | 不引入 throttle；各自独立写 ring |
 | Modal 打开时拖动仍在进行 | 背景 Scene继续 mutate | ModalOpening cancellation barrier |
 
 ---
@@ -1638,7 +1615,6 @@ editor.output_log.entries_copied
 editor.output_log.entries_formatted
 editor.output_log.filter_rebuilds
 editor.output_log.rows_drawn
-editor.diagnostics.transitions_emitted
 editor.viewport.pick_requests
 editor.viewport.pick_candidates
 editor.viewport.pick_triangles_tested
@@ -1650,7 +1626,7 @@ editor.scene.active_interaction
 1. Empty Scene，Output Log 关闭，600 idle frames。
 2. Empty Scene，Output Log 打开，4096 existing entries，600 idle frames。
 3. 每 60 帧新增 1 条日志。
-4. 稳定 warning 条件持续 600 帧。
+4. sticky viewport unavailable 持续 600 帧（ring 不增长）。
 5. 100 Box scene，正常导航。
 6. 100 Box scene，连续 picking。
 7. Gizmo 5 秒拖动。
@@ -1718,7 +1694,7 @@ python -m pytest tools/archmap/tests -q
 - [ ] Create Undo/Redo、save/load成立。
 - [ ] Unsaved dialog 使用 `EditorDirtyDocumentDialog` + `DuctStructuredModal`。
 - [ ] Output Log idle frame不全量重投影。
-- [ ] 稳定 warning/error不每帧重复。
+- [ ] sticky warning/error 不每帧写入 logger ring。
 - [ ] 全量测试、Windows build、WSL portability、GPU/manual gate通过。
 - [ ] 无兼容层、无临时状态、无 preview asset冒充正式资源。
 - [ ] 旧错误路径、测试、注释和计划残留已删除。

@@ -103,7 +103,8 @@ and app-private UI dispatchers.
   surface 通过 DGUI 单点绘制其 toolbar、deck、主内容和附属面板，只返回 owning typed intents。
   app-private dev-only visual-review fixture 仅提供显式人工审查数据，不进入正式产品路径。Materials / Animation / Profiler surfaces 不在正式产品路径上。正式 Asset Database、Material Graph、Animation
   document/command 与 Profiler
-  sample-query/capture owner、Console backend 均尚未接通。Output Log 已由 `log::SnapshotRecentLogEntries` 与 `EditorOutputLogProjection` 接入。本阶段不把
+  sample-query/capture owner、Console backend 均尚未接通。Output Log 已由
+  `log::QueryRecentLogRevision` / `log::ReadRecentLogDelta` 与长期 `EditorOutputLogStore` 接入；产品帧不再调用 `SnapshotRecentLogEntries`。本阶段不把
   Preview fixture 伪装为产品数据服务。Console / Output 的 scrollbar 仅在溢出时预留真实 gutter，
   不覆盖内容或相邻分割线。
 - 旧 `editor_ui` property renderer、旧 gallery、临时空 workspace 和旧 native visual

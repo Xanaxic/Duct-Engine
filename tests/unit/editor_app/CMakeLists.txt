@@ -401,6 +401,14 @@ duct_add_gtest(duct_test_editor_box_placement
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_output_log_store
+    SOURCES test_editor_output_log_store.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_utility_pane_integration
     SOURCES test_editor_utility_pane_integration.cpp
     LIBS

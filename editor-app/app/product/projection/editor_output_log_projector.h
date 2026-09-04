@@ -1,7 +1,6 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/core/log/recent_log.h"
 #include "engine/ui/editor_surfaces/editor_output_log_surface.h"
 
 #include <cstdint>
@@ -11,6 +10,8 @@
 #include <vector>
 
 namespace duct::editor {
+
+class EditorOutputLogStore;
 
 inline constexpr std::string_view kEditorOutputAllChannelsId = "output:/all";
 
@@ -29,14 +30,11 @@ struct EditorOutputLogUiState {
 
 class EditorOutputLogProjection final {
   public:
-    [[nodiscard]] static auto Project(const log::RecentLogSnapshot& source,
-                                      const EditorOutputLogUiState& state)
-        -> Result<EditorOutputLogProjection>;
-
+    EditorOutputLogProjection() = default;
     EditorOutputLogProjection(const EditorOutputLogProjection&) = delete;
     auto operator=(const EditorOutputLogProjection&) -> EditorOutputLogProjection& = delete;
-    EditorOutputLogProjection(EditorOutputLogProjection&& other) noexcept;
-    auto operator=(EditorOutputLogProjection&& other) noexcept -> EditorOutputLogProjection&;
+    EditorOutputLogProjection(EditorOutputLogProjection&&) = delete;
+    auto operator=(EditorOutputLogProjection&&) -> EditorOutputLogProjection& = delete;
 
     [[nodiscard]] auto Model() const noexcept -> const EditorOutputLogModel&;
     [[nodiscard]] auto LatestSequence() const noexcept -> std::uint64_t;
@@ -46,27 +44,8 @@ class EditorOutputLogProjection final {
         -> Result<EditorOutputLogEntryAction>;
 
   private:
-    struct ChannelStorage {
-        std::string stableId{};
-        std::string label{};
-        bool allChannels = false;
-    };
-    struct EntryStorage {
-        std::uint64_t sequence = 0;
-        std::string stableId{};
-        std::string time{};
-        EditorOutputLogSeverity severity = EditorOutputLogSeverity::Info;
-        std::string channelId{};
-        std::string message{};
-        std::string detail{};
-        EditorOutputLogEntryAction action = EditorOutputLogEntryAction::None;
-    };
+    friend class EditorOutputLogStore;
 
-    EditorOutputLogProjection() = default;
-    void RebuildModel();
-
-    std::vector<ChannelStorage> channelStorage_{};
-    std::vector<EntryStorage> entryStorage_{};
     std::vector<EditorOutputLogChannelModel> channels_{};
     std::vector<EditorOutputLogEntryModel> entries_{};
     std::string activeChannelId_{};

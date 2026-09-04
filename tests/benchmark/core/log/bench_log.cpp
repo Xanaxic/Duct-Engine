@@ -2,6 +2,7 @@
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_ring_buffer.h"
 #include "engine/core/log/log_sinks.h"
+#include "engine/core/log/recent_log.h"
 
 #include "../../math/bench_utils.h"
 
@@ -115,6 +116,31 @@ TEST(CoreLogBenchmark, RecordsTiming) {
         });
         duct::bench::PrintResult("facade write", summary);
         duct::bench::Record("facade write null sink", "core-log", summary, kIterations);
+
+        const duct::log::Category fillCategory{"Bench", duct::log::Level::Verbose};
+        for (int i = 0; i < 512; ++i) {
+            duct::log::Write(duct::log::Level::Info, fillCategory, "seed %d", i);
+        }
+        const auto querySummary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                checksum += static_cast<double>(duct::log::QueryRecentLogRevision().value);
+            }
+            return checksum;
+        });
+        duct::bench::PrintResult("recent revision query", querySummary);
+        duct::bench::Record("recent log revision query", "core-log", querySummary, kIterations);
+        const auto snapshotSummary =
+            duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+                double checksum = 0.0;
+                for (int i = 0; i < iterations; ++i) {
+                    checksum +=
+                        static_cast<double>(duct::log::SnapshotRecentLogEntries().entries.size());
+                }
+                return checksum;
+            });
+        duct::bench::PrintResult("recent snapshot", snapshotSummary);
+        duct::bench::Record("recent log snapshot copy", "core-log", snapshotSummary, kIterations);
         ASSERT_TRUE(duct::log::Shutdown().IsOk());
     }
 

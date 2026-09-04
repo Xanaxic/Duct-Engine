@@ -7,6 +7,7 @@
 #include "editor-app/app/product/development/editor_asset_browser_visual_review.h"
 #include "editor-app/app/product/development/editor_console_visual_review.h"
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
+#include "editor-app/app/product/diagnostics/editor_output_log_store.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
@@ -31,7 +32,6 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
-#include "engine/core/log/recent_log.h"
 #include "engine/platform/window.h"
 #include "engine/ui/dgui/dgui_auxiliary_host_window.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -170,7 +170,7 @@ struct PendingProductFrame {
     std::optional<EditorHierarchyProjection> hierarchy{};
     std::optional<EditorInspectorProjection> inspector{};
     std::optional<EditorAssetBrowserProjection> assetBrowser{};
-    std::optional<EditorOutputLogProjection> outputLog{};
+    const EditorOutputLogProjection* outputLog = nullptr;
     std::vector<EditorProductMainMenuIntent> mainMenuIntents{};
     EditorWorkspacePage mainMenuPage = EditorWorkspacePage::Scene;
     std::vector<EditorGlobalToolbarIntent> globalIntents{};
@@ -189,6 +189,20 @@ struct PendingProductFrame {
 
 template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto LayoutContainsPane(const EditorWorkspaceLayout& layout,
+                                      const EditorPaneStableKey& pane) -> bool {
+    for (const auto& node : layout.nodes.Nodes()) {
+        const auto* group = std::get_if<EditorWorkspacePaneGroup>(&node.content);
+        if (group == nullptr) {
+            continue;
+        }
+        if (std::ranges::find(group->tabs, pane) != group->tabs.end()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 [[nodiscard]] auto FindFloatingToolWindow(std::vector<FloatingToolWindowRuntime>& runtimes,
@@ -1216,6 +1230,7 @@ struct EditorProductSurface::Impl {
     std::optional<EditorProjectContentCatalog> assetCatalog{};
     std::string assetUnavailableReason{};
     EditorInspectorIntentDispatcher inspectorDispatcher{};
+    EditorOutputLogStore outputLogStore{};
     std::vector<FloatingToolWindowRuntime> floatingToolWindows{};
     std::optional<PendingProductFrame> pending{};
     std::uint64_t geometryGeneration = 0;
@@ -1247,10 +1262,10 @@ struct EditorProductSurface::Impl {
                                                                     .capabilities = {},
                                                                     .texture = texture}));
         next.scene.emplace(std::move(scene));
-        DUCT_TRY_ASSIGN(
-            auto controls,
-            ProjectEditorSceneControls(desc.frame, workspaceSession->AcceptedState().toolStation,
-                                       state.sceneControls));
+        DUCT_TRY_ASSIGN(auto controls,
+                        ProjectEditorSceneControls(desc.frame,
+                                                   workspaceSession->AcceptedState().toolStation,
+                                                   state.sceneControls));
         if (!state.sceneVisualReview.has_value()) {
             DUCT_TRY_ASSIGN(auto hierarchy, EditorHierarchyProjection::Project(
                                                 {.sceneWorld = desc.engine->sceneWorld,
@@ -1275,9 +1290,10 @@ struct EditorProductSurface::Impl {
                                                                               state.assetBrowser));
             next.assetBrowser.emplace(std::move(asset));
         }
-        DUCT_TRY_ASSIGN(auto output, EditorOutputLogProjection::Project(
-                                         log::SnapshotRecentLogEntries(), state.outputLog));
-        next.outputLog.emplace(std::move(output));
+        const bool outputLogOpen =
+            LayoutContainsPane(workspaceSession->AcceptedState().layout, paneKeys.output);
+        DUCT_TRY(outputLogStore.Sync(state.outputLog, outputLogOpen));
+        next.outputLog = &outputLogStore.Projection();
         return Result<std::pair<PendingProductFrame, EditorSceneControlsProjection>>::Ok(
             {std::move(next), std::move(controls)});
     }
@@ -1610,6 +1626,9 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             paneFrame.console = EditorConsolePaneFrame{.availability = availability,
                                                        .surface = {.availability = availability}};
         }
+        if (next.outputLog == nullptr) {
+            return InvalidState<void>("Output Log projection is missing");
+        }
         paneFrame.outputLog = EditorOutputLogPaneFrame{
             .availability = ready,
             .surface = {.model = next.outputLog->Model(),
@@ -1808,18 +1827,16 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             pending.paneIntents.inspectorOwner.paneDrawn) {
             desc.domain->SceneEdit().SetActiveDocument(
                 desc.domain->Documents().GetActiveDocument());
-            DUCT_TRY(RouteEditorInspectorIntents({.visualReview = next.sceneVisualReview.has_value()
-                                                                      ? &*next.sceneVisualReview
-                                                                      : nullptr,
-                                                  .dispatcher = &impl_->inspectorDispatcher,
-                                                  .state = &next.inspector,
-                                                  .projection = pending.inspector.has_value()
-                                                                    ? &*pending.inspector
-                                                                    : nullptr,
-                                                  .sceneEdit = &desc.domain->SceneEdit(),
-                                                  .intents = pending.paneIntents.inspector,
-                                                  .owner = &pending.paneIntents.inspectorOwner,
-                                                  .reflection = desc.domain->Reflection()}));
+            DUCT_TRY(RouteEditorInspectorIntents(
+                {.visualReview =
+                     next.sceneVisualReview.has_value() ? &*next.sceneVisualReview : nullptr,
+                 .dispatcher = &impl_->inspectorDispatcher,
+                 .state = &next.inspector,
+                 .projection = pending.inspector.has_value() ? &*pending.inspector : nullptr,
+                 .sceneEdit = &desc.domain->SceneEdit(),
+                 .intents = pending.paneIntents.inspector,
+                 .owner = &pending.paneIntents.inspectorOwner,
+                 .reflection = desc.domain->Reflection()}));
         }
         if (!pending.paneIntents.assetBrowser.empty()) {
             if (next.assetBrowserVisualReview.has_value()) {
@@ -1834,6 +1851,9 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
             }
         }
         if (!pending.paneIntents.outputLog.empty()) {
+            if (pending.outputLog == nullptr) {
+                return InvalidState<void>("Output Log intents lost their product projection");
+            }
             DUCT_TRY(DispatchEditorOutputLogIntents(next.outputLog, *pending.outputLog,
                                                     pending.paneIntents.outputLog));
         }

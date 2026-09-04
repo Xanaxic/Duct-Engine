@@ -5,6 +5,7 @@
 #include "recent_log.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <deque>
@@ -41,6 +42,11 @@ std::deque<RecentLogEntry> gRecentEntries;
 std::size_t gRecentEntryCapacity = LogConfig{}.recentEntryCapacity;
 std::uint64_t gRecentEvictedEntryCount = 0;
 std::uint64_t gRecentNextSequence = 1;
+std::atomic<std::uint64_t> gRecentRevision{0};
+
+void BumpRecentRevision() noexcept {
+    gRecentRevision.fetch_add(1, std::memory_order_release);
+}
 
 std::string VFormatMessage(const char* format, va_list args) {
     va_list argsCopy;
@@ -80,12 +86,14 @@ void ResetRecentEntries(std::size_t capacity) {
     gRecentEntryCapacity = capacity;
     gRecentEvictedEntryCount = 0;
     gRecentNextSequence = 1;
+    BumpRecentRevision();
 }
 
 void RecordRecentEntry(const LogEntry& entry) {
     if (gRecentEntryCapacity == 0U ||
         gRecentNextSequence == std::numeric_limits<std::uint64_t>::max()) {
         ++gRecentEvictedEntryCount;
+        BumpRecentRevision();
         return;
     }
     if (gRecentEntries.size() == gRecentEntryCapacity) {
@@ -94,6 +102,7 @@ void RecordRecentEntry(const LogEntry& entry) {
     }
     gRecentEntries.push_back(
         RecentLogEntry{.sequence = gRecentNextSequence++, .entry = OwnedLogEntry::From(entry)});
+    BumpRecentRevision();
 }
 
 void RecordError(Error error) {
@@ -352,6 +361,33 @@ LogHealth GetHealth() {
     std::scoped_lock lock(gLoggerMutex);
     SyncHealthState();
     return gHealth;
+}
+
+RecentLogRevision QueryRecentLogRevision() noexcept {
+    return RecentLogRevision{.value = gRecentRevision.load(std::memory_order_acquire)};
+}
+
+RecentLogDelta ReadRecentLogDelta(std::uint64_t afterSequence) {
+    std::scoped_lock lock(gLoggerMutex);
+    RecentLogDelta delta{
+        .firstSequence = gRecentEntries.empty() ? 0 : gRecentEntries.front().sequence,
+        .nextSequence = gRecentNextSequence,
+        .evictedEntryCount = gRecentEvictedEntryCount,
+        .capacity = gRecentEntryCapacity,
+    };
+    const bool behindLiveWindow =
+        afterSequence == 0U || gRecentEntries.empty() || afterSequence < delta.firstSequence;
+    if (behindLiveWindow) {
+        delta.resetRequired = true;
+        delta.entries.assign(gRecentEntries.begin(), gRecentEntries.end());
+        return delta;
+    }
+    for (const auto& entry : gRecentEntries) {
+        if (entry.sequence > afterSequence) {
+            delta.entries.push_back(entry);
+        }
+    }
+    return delta;
 }
 
 RecentLogSnapshot SnapshotRecentLogEntries() {
