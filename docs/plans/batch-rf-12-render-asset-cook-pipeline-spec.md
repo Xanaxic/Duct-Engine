@@ -25,7 +25,7 @@ RF-12 结束后：
 - source identity、cooked artifact identity、resolved stack identity 与 runtime handle 明确分域。
 
 本批次不实现完整 `RenderStackResolver`。它只建立持久/cook 数据合同，使 RF-13～RF-16 后续产生的
-真实 stack/technique/material contracts能够进入同一确定性 pipeline，而不需要重写 RF-12。
+真实 stack/technique/material contracts 能够进入同一确定性 pipeline，而不需要重写 RF-12。
 
 ## 2. 非目标
 
@@ -79,7 +79,7 @@ Hard invariants:
 - runtime 只加载当前 cooked schema。
 - production environment/sky/IBL 必须通过 cooked project assets，不以硬编码 `/engine` 路径作为
   产品证明。
-- Look-only 参数不应无条件导致所有 mesh/material/shader artifact重 cook；只有改变 shader variant、
+- Look-only 参数不应无条件导致所有 mesh/material/shader artifact 重 cook；只有改变 shader variant、
   resource layout 或 structural compatibility 的输入进入对应 key。
 
 ## 5. File targets
