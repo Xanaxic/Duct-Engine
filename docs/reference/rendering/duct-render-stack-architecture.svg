@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="2080" viewBox="0 0 2400 2080" role="img" aria-labelledby="title desc">
+  <title id="title">Duct Render Stack Architecture</title>
+  <desc id="desc">Target architecture separating project configuration, render stack resolution, render scene, views, official pipeline composition, frame graph, GPU infrastructure, and the internal whole-pipeline replacement seam.</desc>
+
+  <defs>
+    <style>
+      .bg { fill: #101214; }
+      .panel { fill: #191c20; stroke: #343941; stroke-width: 2; }
+      .panelStrong { fill: #1d2126; stroke: #59616d; stroke-width: 2.5; }
+      .panelSoft { fill: #15181c; stroke: #2b3037; stroke-width: 2; }
+      .accentPanel { fill: #211b14; stroke: #f7931a; stroke-width: 2.5; }
+      .title { fill: #f5f7fa; font: 700 38px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; }
+      .subtitle { fill: #aeb6c2; font: 400 17px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; }
+      .section { fill: #f5f7fa; font: 700 23px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; }
+      .heading { fill: #f5f7fa; font: 700 18px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; }
+      .body { fill: #d7dce4; font: 400 15px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; }
+      .small { fill: #aeb6c2; font: 400 13px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; }
+      .tiny { fill: #89929f; font: 400 12px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; }
+      .orange { fill: #f7931a; }
+      .orangeText { fill: #f8a943; font: 700 15px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; }
+      .tagText { fill: #111315; font: 700 12px "Noto Sans CJK SC","Microsoft YaHei",Arial,sans-serif; }
+      .line { stroke: #707986; stroke-width: 2.4; fill: none; }
+      .lineOrange { stroke: #f7931a; stroke-width: 2.8; fill: none; }
+      .dash { stroke: #707986; stroke-width: 2; stroke-dasharray: 9 8; fill: none; }
+      .divider { stroke: #343941; stroke-width: 1.5; }
+    </style>
+
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 Z" fill="#707986"/>
+    </marker>
+    <marker id="arrowOrange" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 Z" fill="#f7931a"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="2400" height="2080"/>
+
+  <!-- Header -->
+  <text class="title" x="80" y="62">DUCT RENDER STACK ARCHITECTURE</text>
+  <text class="subtitle" x="80" y="94">Target state — strong official renderer, no mandatory canonical look, explicit composition and extension boundaries</text>
+
+  <rect class="accentPanel" x="1650" y="32" width="670" height="78" rx="12"/>
+  <text class="orangeText" x="1680" y="61">DESIGN INTENT</text>
+  <text class="small" x="1680" y="85">默认渲染栈必须完整可用；视觉风格由 Stack、Material、Environment、Technique 与 Feature 共同决定。</text>
+
+  <!-- Configuration -->
+  <rect class="panelStrong" x="80" y="145" width="2240" height="170" rx="16"/>
+  <rect class="orange" x="80" y="145" width="8" height="170"/>
+  <text class="section" x="110" y="181">1. Project / Cook Configuration</text>
+  <text class="small" x="110" y="207">持久、版本化、可 cook 的项目输入；不保存运行时句柄，不把画面风格压进一个巨型 Profile。</text>
+
+  <rect class="panelSoft" x="110" y="228" width="330" height="60" rx="10"/>
+  <text class="heading" x="132" y="254">RenderStackAsset</text>
+  <text class="tiny" x="132" y="276">技术结构 / pipeline family / feature set</text>
+
+  <rect class="panelSoft" x="460" y="228" width="315" height="60" rx="10"/>
+  <text class="heading" x="482" y="254">RenderQualityProfile</text>
+  <text class="tiny" x="482" y="276">平台、预算、分辨率、质量等级</text>
+
+  <rect class="panelSoft" x="795" y="228" width="270" height="60" rx="10"/>
+  <text class="heading" x="817" y="254">LookProfile</text>
+  <text class="tiny" x="817" y="276">曝光、颜色、creative look</text>
+
+  <rect class="panelSoft" x="1085" y="228" width="330" height="60" rx="10"/>
+  <text class="heading" x="1107" y="254">Material / Shader Assets</text>
+  <text class="tiny" x="1107" y="276">schema、compiler、variants、cook</text>
+
+  <rect class="panelSoft" x="1435" y="228" width="330" height="60" rx="10"/>
+  <text class="heading" x="1457" y="254">Scene Environment Assets</text>
+  <text class="tiny" x="1457" y="276">sky、atmosphere、IBL source、fog</text>
+
+  <rect class="panelSoft" x="1785" y="228" width="505" height="60" rx="10"/>
+  <text class="heading" x="1807" y="254">Static Extension Descriptors</text>
+  <text class="tiny" x="1807" y="276">静态链接 / cook-time；runtime 渲染路径不动态加载</text>
+
+  <!-- Resolver -->
+  <path class="lineOrange" d="M1200 315 L1200 355" marker-end="url(#arrowOrange)"/>
+  <rect class="accentPanel" x="370" y="370" width="1660" height="190" rx="16"/>
+  <text class="section" x="405" y="409">2. Render Stack Resolver / Compiler</text>
+  <text class="small" x="405" y="435">注册表只回答“有什么”；Resolver 才回答“能否组合、由谁生产语义资源、采用哪条显式 fallback”。</text>
+
+  <rect class="panelSoft" x="405" y="458" width="285" height="72" rx="10"/>
+  <text class="heading" x="427" y="485">Dependency / Conflict</text>
+  <text class="tiny" x="427" y="508">依赖、互斥、cardinality、order</text>
+
+  <rect class="panelSoft" x="710" y="458" width="285" height="72" rx="10"/>
+  <text class="heading" x="732" y="485">Capability Resolution</text>
+  <text class="tiny" x="732" y="508">RHI / pipeline / view purpose</text>
+
+  <rect class="panelSoft" x="1015" y="458" width="305" height="72" rx="10"/>
+  <text class="heading" x="1037" y="485">Semantic Producers</text>
+  <text class="tiny" x="1037" y="508">typed + versioned resource contracts</text>
+
+  <rect class="panelSoft" x="1340" y="458" width="305" height="72" rx="10"/>
+  <text class="heading" x="1362" y="485">Fallback Resolution</text>
+  <text class="tiny" x="1362" y="508">声明式、可诊断、非 silent</text>
+
+  <rect class="panelSoft" x="1665" y="458" width="330" height="72" rx="10"/>
+  <text class="heading" x="1687" y="485">Cook / Shader Variants</text>
+  <text class="tiny" x="1687" y="508">stack hash、platform profile、versions</text>
+
+  <path class="lineOrange" d="M1200 560 L1200 600" marker-end="url(#arrowOrange)"/>
+  <rect class="panelStrong" x="765" y="615" width="870" height="92" rx="14"/>
+  <text class="section" x="805" y="650">ResolvedRenderStack</text>
+  <text class="body" x="805" y="681">immutable · versioned · hashed · fully validated · stable for an active pipeline instance</text>
+
+  <!-- RenderScene / View -->
+  <path class="line" d="M1200 707 L1200 750" marker-end="url(#arrow)"/>
+  <rect class="panel" x="80" y="765" width="1010" height="250" rx="16"/>
+  <rect class="orange" x="80" y="765" width="8" height="250"/>
+  <text class="section" x="110" y="803">3. RenderScene</text>
+  <text class="small" x="110" y="829">持久 renderer-facing 场景状态；与“如何渲染这一视图”的 Pipeline 分离。</text>
+
+  <rect class="panelSoft" x="110" y="855" width="290" height="125" rx="10"/>
+  <text class="heading" x="132" y="883">RenderSceneProcessors</text>
+  <text class="body" x="132" y="911">Mesh / Light / Water</text>
+  <text class="body" x="132" y="936">Terrain / Particle / Atmosphere</text>
+  <text class="tiny" x="132" y="963">管理 feature-specific persistent state</text>
+
+  <rect class="panelSoft" x="420" y="855" width="300" height="125" rx="10"/>
+  <text class="heading" x="442" y="883">Render Proxies / Packets</text>
+  <text class="body" x="442" y="911">stable scene identity</text>
+  <text class="body" x="442" y="936">material / geometry intent</text>
+  <text class="tiny" x="442" y="963">backend-neutral; no RHI draw handles</text>
+
+  <rect class="panelSoft" x="740" y="855" width="315" height="125" rx="10"/>
+  <text class="heading" x="762" y="883">Shared Scene Data</text>
+  <text class="body" x="762" y="911">Lights / Environment</text>
+  <text class="body" x="762" y="936">Bounds / Motion / Visibility inputs</text>
+  <text class="tiny" x="762" y="963">current SceneRenderer migrates here</text>
+
+  <rect class="panel" x="1130" y="765" width="1190" height="250" rx="16"/>
+  <rect class="orange" x="1130" y="765" width="8" height="250"/>
+  <text class="section" x="1160" y="803">4. View / View Family</text>
+  <text class="small" x="1160" y="829">同一 RenderScene 可被多条 Pipeline、多个用途不同的 View 消费。</text>
+
+  <rect class="panelSoft" x="1160" y="855" width="205" height="82" rx="10"/>
+  <text class="heading" x="1182" y="883">Game View</text>
+  <text class="tiny" x="1182" y="910">main camera</text>
+
+  <rect class="panelSoft" x="1385" y="855" width="205" height="82" rx="10"/>
+  <text class="heading" x="1407" y="883">Editor View</text>
+  <text class="tiny" x="1407" y="910">selection / grid</text>
+
+  <rect class="panelSoft" x="1610" y="855" width="205" height="82" rx="10"/>
+  <text class="heading" x="1632" y="883">Shadow View</text>
+  <text class="tiny" x="1632" y="910">light-space</text>
+
+  <rect class="panelSoft" x="1835" y="855" width="205" height="82" rx="10"/>
+  <text class="heading" x="1857" y="883">Reflection View</text>
+  <text class="tiny" x="1857" y="910">auxiliary</text>
+
+  <rect class="panelSoft" x="2060" y="855" width="225" height="82" rx="10"/>
+  <text class="heading" x="2082" y="883">Probe / XR / Preview</text>
+  <text class="tiny" x="2082" y="910">explicit view purposes</text>
+
+  <text class="small" x="1160" y="975">Feature descriptors declare supported view purposes, history scope and auxiliary-view policy.</text>
+
+  <!-- Pipeline -->
+  <path class="lineOrange" d="M585 1015 L585 1060 L1200 1060 L1200 1090" marker-end="url(#arrowOrange)"/>
+  <path class="lineOrange" d="M1725 1015 L1725 1060 L1200 1060" />
+  <rect class="panelStrong" x="80" y="1105" width="2240" height="575" rx="18"/>
+  <rect class="orange" x="80" y="1105" width="8" height="575"/>
+  <text class="section" x="110" y="1143">5. Official Duct Render Pipeline</text>
+  <text class="small" x="110" y="1169">完整官方产品，不是空壳。当前 Forward/Traditional 路径是迁移源；长期由 Stack 决定技术组合，不定义强制“Duct 画风”。</text>
+
+  <!-- Pipeline left column -->
+  <rect class="panelSoft" x="110" y="1200" width="495" height="430" rx="12"/>
+  <text class="heading" x="135" y="1231">Core Domain Systems</text>
+  <line class="divider" x1="135" y1="1246" x2="580" y2="1246"/>
+  <text class="body" x="145" y="1278">• Visibility / Culling</text>
+  <text class="body" x="145" y="1308">• Geometry dispatch</text>
+  <text class="body" x="145" y="1338">• Material / Shading</text>
+  <text class="body" x="145" y="1368">• Direct lighting</text>
+  <text class="body" x="145" y="1398">• Indirect lighting / Reflections</text>
+  <text class="body" x="145" y="1428">• Shadows</text>
+  <text class="body" x="145" y="1458">• Transparency / Volumes</text>
+  <text class="body" x="145" y="1488">• Environment</text>
+  <text class="body" x="145" y="1518">• Post / Reconstruction</text>
+  <text class="body" x="145" y="1548">• Output / Display mapping</text>
+  <text class="tiny" x="135" y="1597">Core owns orchestration and invariants;</text>
+  <text class="tiny" x="135" y="1617">extensions contribute through typed contracts.</text>
+
+  <!-- Technique column -->
+  <rect class="panelSoft" x="625" y="1200" width="510" height="430" rx="12"/>
+  <text class="heading" x="650" y="1231">Domain Techniques / Contributions</text>
+  <line class="divider" x1="650" y1="1246" x2="1110" y2="1246"/>
+  <text class="orangeText" x="650" y="1279">Geometry — many per frame</text>
+  <text class="body" x="670" y="1307">Traditional · GPU-driven indexed · Mesh Shader</text>
+  <text class="orangeText" x="650" y="1343">Material models — many per frame</text>
+  <text class="body" x="670" y="1371">Standard PBR · Unlit · Toon · future domains</text>
+  <text class="orangeText" x="650" y="1407">Indirect / Reflection — ordered contributions</text>
+  <text class="body" x="670" y="1435">IBL · Lightmap · Probe/DDGI · Screen-space · RT</text>
+  <text class="orangeText" x="650" y="1471">Environment — scoped selection</text>
+  <text class="body" x="670" y="1499">SkyModel · Atmosphere · EnvironmentLightingSource</text>
+  <text class="orangeText" x="650" y="1535">Output chain — controlled single chain</text>
+  <text class="body" x="670" y="1563">Exposure · Creative look · Tonemap · Display mapping</text>
+  <text class="tiny" x="650" y="1600">Do not collapse these into one global “Provider” switch.</text>
+
+  <!-- Feature column -->
+  <rect class="panelSoft" x="1155" y="1200" width="495" height="430" rx="12"/>
+  <text class="heading" x="1180" y="1231">Render Feature Modules</text>
+  <line class="divider" x1="1180" y1="1246" x2="1625" y2="1246"/>
+  <text class="body" x="1190" y="1278">• Water</text>
+  <text class="body" x="1190" y="1308">• Cloud</text>
+  <text class="body" x="1190" y="1338">• Terrain</text>
+  <text class="body" x="1190" y="1368">• Particle / VFX</text>
+  <text class="body" x="1190" y="1398">• Decal</text>
+  <text class="body" x="1190" y="1428">• Outline / Editor visualization</text>
+  <text class="body" x="1190" y="1458">• Post effects</text>
+  <text class="body" x="1190" y="1488">• Custom domain integrations</text>
+  <text class="tiny" x="1180" y="1532">A module may contribute scene processing,</text>
+  <text class="tiny" x="1180" y="1552">techniques, passes, shaders, cook data and diagnostics.</text>
+  <rect x="1180" y="1575" width="430" height="34" rx="17" fill="#f7931a"/>
+  <text class="tagText" x="1220" y="1597">Module category ≠ one universal inheritance hierarchy</text>
+
+  <!-- Shared services -->
+  <rect class="panelSoft" x="1670" y="1200" width="620" height="205" rx="12"/>
+  <text class="heading" x="1695" y="1231">Shared Renderer Services</text>
+  <line class="divider" x1="1695" y1="1246" x2="2265" y2="1246"/>
+  <text class="body" x="1705" y="1278">HiZ / Depth Pyramid</text>
+  <text class="body" x="1990" y="1278">GPU Scene</text>
+  <text class="body" x="1705" y="1308">Temporal History</text>
+  <text class="body" x="1990" y="1308">Light Clusters</text>
+  <text class="body" x="1705" y="1338">Ray Tracing Scene / TLAS</text>
+  <text class="body" x="1990" y="1338">Noise / Sampling</text>
+  <text class="tiny" x="1695" y="1380">Multiple consumers resolve to one compatible producer.</text>
+
+  <rect class="accentPanel" x="1670" y="1425" width="620" height="205" rx="12"/>
+  <text class="heading" x="1695" y="1456">Semantic Resource Catalog</text>
+  <line class="divider" x1="1695" y1="1471" x2="2265" y2="1471"/>
+  <text class="body" x="1705" y="1502">SceneDepth · LinearDepth · SceneColor</text>
+  <text class="body" x="1705" y="1532">MotionVectors · SurfaceNormals · ObjectMask</text>
+  <text class="body" x="1705" y="1562">IndirectDiffuse · IndirectSpecular · AerialPerspective</text>
+  <text class="tiny" x="1695" y="1596">Typed + versioned + scoped; not bare strings or private fields.</text>
+
+  <!-- Lower layers -->
+  <path class="line" d="M1200 1680 L1200 1720" marker-end="url(#arrow)"/>
+  <rect class="panelStrong" x="80" y="1735" width="1580" height="105" rx="14"/>
+  <rect class="orange" x="80" y="1735" width="8" height="105"/>
+  <text class="section" x="110" y="1774">6. FrameGraph</text>
+  <text class="body" x="110" y="1808">passes · resources · dependencies · barriers · transient lifetime · history · physicalization · scheduling</text>
+
+  <path class="line" d="M870 1840 L870 1875" marker-end="url(#arrow)"/>
+  <rect class="panel" x="80" y="1890" width="1580" height="115" rx="14"/>
+  <rect class="orange" x="80" y="1890" width="8" height="115"/>
+  <text class="section" x="110" y="1929">7. Rendering Infrastructure / RHI</text>
+  <text class="body" x="110" y="1963">Shader System · Pipeline Cache · Residency · GPU Runtime · Render Runtime · Vulkan · D3D12</text>
+  <text class="tiny" x="110" y="1989">These layers provide execution capability; they do not encode a project’s visual identity.</text>
+
+  <!-- Internal seam -->
+  <rect class="accentPanel" x="1705" y="1735" width="615" height="270" rx="14"/>
+  <text class="section" x="1735" y="1774">Engine Internal SPI</text>
+  <text class="small" x="1735" y="1802">保留整套 Pipeline replacement，但暂不冻结为公共插件 ABI。</text>
+  <rect class="panelSoft" x="1735" y="1826" width="555" height="54" rx="9"/>
+  <text class="heading" x="1760" y="1859">RenderRuntimePipelineProvider</text>
+  <path class="lineOrange" d="M2012 1880 L2012 1910" marker-end="url(#arrowOrange)"/>
+  <rect class="panelSoft" x="1735" y="1922" width="555" height="54" rx="9"/>
+  <text class="heading" x="1760" y="1955">Whole Pipeline: Raster / Path Tracer / Experimental</text>
+
+  <path class="dash" d="M1705 1870 L1640 1870 L1640 1787 L1660 1787"/>
+
+  <!-- Footer -->
+  <text class="tiny" x="80" y="2044">Current-repo rule: RenderOverlay remains a narrow editor/debug seam. RenderOverlayMeshDraw is not the general Render Feature geometry contract.</text>
+</svg>
