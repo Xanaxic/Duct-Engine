@@ -99,7 +99,7 @@ Hard invariants:
 - `tests/integration/rendering/**`
 - relevant docs
 
-Do not create placeholder libraries without current product consumption.
+Do not create placeholder libraries without current product consumption。
 
 ## 6. Contracts to define
 
@@ -132,7 +132,7 @@ cluster/streaming schema version
 validation hash
 ```
 
-Meshlet builder output must be deterministic for identical inputs.
+Meshlet builder output must be deterministic for identical inputs。
 
 ### 6.2 Runtime residency
 
@@ -231,7 +231,7 @@ This batch must not add fake implementations for:
 - full virtualized material/geometry system。
 
 Placeholders are allowed only as versioned data fields with a current validation/debug consumer. Empty classes,
-unused registries or claims of “Nanite readiness” without executable evidence are rejected.
+unused registries or claims of “Nanite readiness” without executable evidence are rejected。
 
 ## 8. Implementation order
 
@@ -333,7 +333,7 @@ git diff --check
 ## 12. Acceptance criteria
 
 - Meshlet data is deterministic/versioned cook output。
-- Mesh Shader is a real RF-15 geometry technique。
+- Mesh Shader is a real geometry technique built on the RF-15 contract。
 - Traditional、GPU-driven indexed and Mesh Shader coexist。
 - routing and fallback are explicit and diagnosable。
 - Depth/Opaque/ObjectMask product variants are real。
