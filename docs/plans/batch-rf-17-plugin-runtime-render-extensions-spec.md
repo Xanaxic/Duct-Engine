@@ -1,352 +1,67 @@
-# Batch RF-17 — Static Render Extensions and Public API Graduation Spec
+# RF-17 静态渲染扩展与 API 毕业合同
 
-> **Status**：direction anchor — implementation deferred
-> **Architecture authority**：
-> [`ADR-0003`](../adr/0003-render-stack-scene-pipeline-and-extension-boundaries.md) and
-> [`Render Stack Architecture Convergence Plan`](render-stack-architecture-convergence-plan.md)
-> **Depends on**：RF-16 and the graduation gates in §4
-> **Scope**：future static-linked/cook-time render extension descriptors、validation、lifecycle and
-> selective public API graduation。
-> **Language**：Chinese
+> Status: direction anchor；完整扩展 SDK 仍 deferred，不是当前开工任务。
+> Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
+> Entry: [Rendering R-7](render-stack-architecture-convergence-plan.md)。
 
-## 1. 当前裁决
+## 1. 裁决
 
-RF-17 不得现在开工实现通用 plugin runtime。
+Duct 可以扩展 GI、Sky、Shadow、Material 和自定义功能；这些能力不等于运行时动态加载。
+保持 OVR-010：runtime rendering 不引入 LoadLibrary/dlopen、第三方 binary hot-unload 或 sandbox。
+第一方与第三方高级扩展使用 source/static linking、build/cook registration、明确版本与校验。
 
-原因不是 Duct 放弃可扩展渲染，而是当前只有少量真实实现，尚不足以证明长期 contract：
+窄的实际接口可以提前实现和消费；不需要先建通用 PluginManifest/PluginRegistry/生命周期框架。
+也不需要等 Mesh Shader、DDGI、完整 Water 才允许写一个真实 post pass 或第二材质。
 
-- one product pipeline family: Forward；
-- current geometry migration source: Traditional indexed；
-- one formal material model: StandardPBR；
-- current Sky path: HDRI/environment v0；
-- narrow overlays: analytic grid + selection outline；
-- one importer family and limited cook/runtime closure。
+## 2. 两级准入
 
-在这个阶段创建：
+### 领域内接口
 
-```text
-PluginManifest
-PluginRegistry
-ExtensionDomain
-full lifecycle state machine
-dynamic loading host
-universal RenderFeature interface
-```
+同领域至少两个真实实现共同验证 schema、输入/输出、owner、错误、pass/Shader/cook 与适用性。
+Disabled、wrapper、测试替身不算第二实现。配置/Shader authoring 不以高级 SDK 全部完成为门槛。
 
-只会把一个实现的私有形状搬进公共注册函数，并过早冻结错误 API。
+从实际共用字段中提炼 descriptor；不要先规定几十项未使用字段。材质、post、scene processor
+和 geometry 有不同 cardinality/lifetime，不以字符串+void pointer 统一全部注册。
 
-RF-17 保留方向，但只有 §4 的真实消费者门槛满足后，才允许拆成可执行子批次。
+### 完整高级扩展包
 
-## 2. 长期目标
+公开通用 module packaging 与长期 source compatibility 前，需要：两个真实 first-party stacks；
+一个覆盖 Scene+material/Shader+graph+tool/cook 的复杂 Feature；领域组合校验、诊断、CPU/GPU
+lifetime 与失败证据。只对宣称支持的领域提出相应实现门槛，不强制每个包都包含 Mesh Shader。
 
-成熟后的 Duct render extensions应支持：
+Whole-pipeline replacement 保持现有内部 provider seam；另有两个真实完整 pipeline 的消费与
+生命周期证据后再讨论公开。共享基础设施不表示任意材质能跨任意 pipeline 自动兼容。
+
+## 3. 静态扩展的最小执行链
 
 ```text
-static/source-linked module
-  -> versioned extension descriptor
-  -> build/cook integration
-  -> dependency/capability validation
-  -> RenderStackResolver
-  -> ResolvedRenderStack
-  -> pipeline instance creation
-  -> RenderScene / technique / pass / material contributions
+source/static module + build/cook descriptors
+→ identity/version/dependency validation
+→ available variants and compatibility signature
+→ device/pipeline policy resolution
+→ Scene / pipeline instances
+→ per-view graph contribution
+→ drain / GPU retirement / destruction
 ```
 
-Built-ins与third-party static extensions应共享：
-
-- descriptor schema；
-- identity/version/dependency validation；
-- capability/semantic declaration；
-- cook/shader/package integration；
-- diagnostics；
-- active-frame structural mutation restrictions。
-
-它们不必共享一个不现实的稳定 binary C++ ABI。
-
-## 3. 非目标
-
-- 不支持runtime rendering路径中的`LoadLibrary`、`dlopen`或任意动态卸载。
-- 不建立untrusted plugin sandbox。
-- 不把extension降级成global callback list。
-- 不允许extension直接修改render_core/pipeline private state。
-- 不允许active frame注册、卸载或重解结构性stack。
-- 不要求每个domain都使用同一个base class。
-- 不把whole-pipeline replacement立即公开。
-- 不让当前Overlay API成为所有render extensions的入口。
-- 不把`None`、Disabled、stub、test double或lab算作真实第二实现。
-- 不在没有真实cook/runtime consumer时创建新engine static library。
-
-## 4. 启动门槛
-
-RF-17只有在以下全部满足后才能进入实现：
-
-### 4.1 Render Stack foundation
-
-- `RenderStackAsset`最小结构真实存在。
-- `RenderStackResolver`能生成immutable、versioned、hashed `ResolvedRenderStack`。
-- dependency/conflict/cardinality/semantic/fallback validation有产品路径与negative tests。
-- editor/debug可以检查resolved结果。
-
-### 4.2 Multiple real domain implementations
-
-至少存在：
-
-- 两个真实SkyModel：HDRI + Procedural；
-- 两个真实geometry techniques：Traditional + GPU-driven indexed；
-- 第三个Mesh Shader route若RF-16已完成则作为额外验证；
-- 多个真实PostChain passes：至少Tonemap + Bloom；
-- 两个真实material models或一个正式Material extension slice：StandardPBR + Toon/Unlit；
-- 两个明显不同的first-party Render Stack：ReferencePbrDesktop + StylizedDesktop。
-
-### 4.3 One complex cross-domain feature
-
-至少一个first-party复杂Feature真实闭合：
-
-```text
-Water / Terrain / Cloud / equivalent
-```
-
-它必须覆盖：
-
-- Scene component/schema；
-- import/cook；
-- RenderScene persistent state；
-- one or more domain techniques/passes；
-- shaders/material integration；
-- semantic dependencies；
-- editor settings；
-- diagnostics/golden/performance evidence。
-
-只有这种消费者才能验证module-level extension contract，而不是把“Feature”误写成AddPass回调。
-
-### 4.4 Product evidence
-
-- Vulkan + D3D12适用性明确。
-- build/cook/runtime路径真实。
-- no-silent-fallback。
-- active-frame mutation规则已有测试。
-- shader variant/performance成本可观察。
-
-## 5. Extension domains
-
-成熟后可分别毕业的domain包括：
-
-- RenderScene processor；
-- geometry technique；
-- material model/compiler；
-- shadow technique；
-- indirect-lighting contribution；
-- reflection contribution；
-- SkyModel；
-- Atmosphere technique；
-- post/reconstruction pass；
-- shared renderer service；
-- debug/editor overlay；
-- shader package；
-- asset importer/cook contribution；
-- whole pipeline provider（internal until separately graduated）。
-
-每个domain必须有自己的cardinality、lifecycle、semantic与compatibility contract。不要建立一个
-`ExtensionDomain`字符串加任意void pointer的万能注册表。
-
-## 6. Future descriptor model
-
-当门槛满足时，定义最小descriptor family：
-
-### 6.1 Common metadata
-
-- `RenderExtensionId`
-- `RenderExtensionVersion`
-- `DeclaringModuleId`
-- `BuildIntegrationMode`
-- `LifecycleCompatibility`
-- `SupportedPipelineFamilies`
-- `SupportedViewPurposes`
-- `RequiredRhiCapabilities`
-- `RequiredSemanticContracts`
-- `ProvidedSemanticContracts`
-- `Dependencies`
-- `Conflicts`
-- `CookSchemaVersions`
-- `ShaderPackageIds`
-- `ValidationSuites`
-
-### 6.2 Domain-specific descriptor
-
-Common metadata不得取代domain-specific contract。例如：
-
-- Geometry descriptor声明item/material/pass participation。
-- Material descriptor声明compiler/cook/pass variants。
-- Sky descriptor声明background/environment-lighting/atmosphere语义。
-- Post descriptor声明input/output/history/order。
-- Shared service descriptor声明scope与single-producer rules。
-
-### 6.3 Manifest timing
-
-如果未来需要一个source/static module manifest，它用于：
-
-- build/cook discovery；
-- dependency/version validation；
-- packaging；
-- tooling/display。
-
-它不意味着runtime动态加载。Shipping runtime可消费cook后的resolved descriptor table，而不是解析
-tool-only manifest或加载未知binary。
-
-## 7. Lifecycle policy
-
-不预先实现十一态通用plugin状态机。先按真实owner定义最小生命周期：
-
-```text
-Discovered at build/cook
-  -> Validated
-  -> Included in ResolvedRenderStack
-  -> Instance created with pipeline/scene
-  -> Active
-  -> Drained
-  -> Destroyed
-```
-
-Rules:
-
-- structural registration在pipeline instance创建前完成。
-- active frame不可新增/移除required extension。
-- pipeline recreation必须先drain相关frames/resources。
-- persistent RenderScene processor与per-pipeline technique的destroy顺序分别定义。
-- shader hot reload是tooling-owned transaction，不等于extension unload。
-- whole pipeline replacement继续由现有runtime provider owner控制。
-
-如果未来真实需求要求更细状态，再从真实失败/ownership场景扩展；不为理论完整性先造状态。
-
-## 8. Public API graduation levels
-
-### Level 1 — stable authoring/config surface
-
-优先公开：
-
-- material parameters；
-- shader authoring；
-- LookProfile；
-- Sky/Environment assets；
-- render settings；
-- fullscreen/post effect authoring；
-- debug views。
-
-### Level 2 — advanced static extension source API
-
-在门槛满足后选择性公开：
-
-- RenderFeatureModule descriptors；
-- RenderScene processors；
-- domain techniques；
-- post passes；
-- material compiler/model extension；
-- semantic requests；
-- diagnostics hooks。
-
-### Level 3 — whole pipeline replacement
-
-保持engine-internal SPI，直到至少两个真实whole pipelines共同验证：
-
-- scene/view input；
-- lifecycle；
-- output；
-- diagnostics；
-- cook/material compatibility；
-- editor integration。
-
-Public source compatibility、binary ABI与dynamic loading是三件不同的承诺，必须分别裁决。
-
-## 9. Error handling
-
-未来实现必须显式失败于：
-
-- duplicate/incompatible extension identity；
-- version range mismatch；
-- dependency cycle/missing dependency；
-- domain cardinality conflict；
-- missing required RHI capability；
-- missing/incompatible semantic producer；
-- unsupported pipeline family/view purpose；
-- cook/schema/shader package mismatch；
-- required validation suite failure；
-- extension visible before validation/resolution；
-- registration after pipeline instance creation；
-- unload/removal while active frames or resources remain；
-- extension access concrete private state outside its granted contract。
-
-Optional downgrade只可由`ResolvedRenderStack`中的预先声明策略发生。
-
-## 10. Tests required when activated
-
-- descriptor parse/validation；
-- identity/version ranges；
-- dependency ordering/cycle rejection；
-- domain cardinality；
-- semantic producer/consumer resolution；
-- pipeline/view compatibility；
-- static built-in and static third-party-equivalent module paths；
-- cook/package inclusion；
-- required extension failure aborts setup；
-- active-frame registration/removal rejection；
-- drain/destroy ordering；
-- no private-header dependency；
-- no runtime dynamic loading；
-- first-party complex feature through same model；
-- two first-party stacks resolve independently。
-
-Candidate targets only after implementation is admitted：
-
-```text
-duct_test_render_extension_descriptor
-duct_test_render_stack_resolver
-duct_test_render_extension_lifecycle
-duct_test_render_extension_cook
-duct_test_render_extension_boundaries
-```
-
-Do not create empty targets now merely to reserve names。
-
-## 11. Verification when activated
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_(extension|stack)"
-python tools/check_include_boundaries.py
-archmap check
-archmap generate
-archmap check --generated
-pytest tools/archmap/tests
-git diff --check
-```
-
-## 12. Acceptance criteria
-
-RF-17 can only close when：
-
-- extension descriptors are domain-specific and resolver-consumed；
-- built-ins use the same validation/resolution path where contract shape is genuinely shared；
-- runtime rendering remains static-linked/cook-time；
-- no extension mutates private render core state；
-- no active-frame structural registration/unload；
-- two first-party stacks and one complex feature prove the model；
-- failures are diagnostic and setup-visible；
-- public graduation level is explicit for each surface；
-- whole-pipeline replacement remains internal unless separately proven。
-
-## 13. Stop conditions
-
-Stop immediately if：
-
-- implementation starts before §4 gates。
-- a universal callback list is proposed。
-- runtime dynamic loading is introduced。
-- only one implementation backs a new registry。
-- current Forward/Traditional private types leak into public descriptors。
-- `RenderOverlayPass` is renamed and expanded into a generic RenderFeature。
-- common metadata replaces domain-specific contracts。
-- `None`/Disabled/test doubles are used to claim second implementation。
-- a full plugin ABI/lifecycle is built before source/static extension requirements are known。
-- active frame can observe registry mutation。
-- tool/cook manifest parsing becomes a shipping runtime dependency。
+build/cook signature 与设备 selection fingerprint 分开。shipping runtime 消费构建后的数据，不
+为读取它链接 tool JSON/importer 或动态扫描未知 binaries。
+
+注册在可见实例创建前完成；active frame 不变更结构表。参数变化、每帧物体路由、cache update
+不是结构注册。真正结构更换采用验证、预算检查、安全边界切换与旧资源 retirement。
+Shader package 热重载是 tooling-owned transaction，不等于 module unload。
+
+## 4. 未来 API 验收
+
+每个可公开领域给出：stable ID/version、支持的 pipeline/view/geometry/material、required/provided
+semantics、shared-service scope key、依赖/冲突、fallback policy、cook variant、实例 owner 与销毁
+顺序、negative tests。第一方不得以私有后门绕过本应由公共合同保证的语义；不强迫一切内部优化
+都变成公共 ABI。
+
+至少验证：duplicate IDs、version mismatch、依赖环、缺 capability/producer、错误 scope、
+unsupported pass/material、cook/package mismatch、迟到注册、GPU 在用时卸载、候选失败不半切换。
+证据通过 [Rendering §7](render-stack-architecture-convergence-plan.md#7-验收测试发现与进度证据)
+的实际目标发现与产品测试给出；本文件不授权创建空 plugin targets。
+
+停止：单一实现先建大框架、将所有窄 API 等待完整 SDK、runtime 动态加载、global callback list、
+跨帧裸借用 Editor 指针、模块直接修改 Forward internals、未经过组合/生命周期验证就承诺稳定 ABI。

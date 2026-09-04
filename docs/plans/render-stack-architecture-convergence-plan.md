@@ -1,846 +1,259 @@
-# Render Stack Architecture Convergence Plan
+# Rendering 架构与分阶段执行计划
 
-> **Status**：approved macro plan
-> **Decision authority**：[`ADR-0003`](../adr/0003-render-stack-scene-pipeline-and-extension-boundaries.md)
-> **Baseline**：`main @ 2c52bf90f3e83ae2f7b2b5969f70e54acf900490`
-> **Target diagram**：[`docs/reference/rendering/duct-render-stack-architecture.svg`](../reference/rendering/duct-render-stack-architecture.svg)
-> **Scope**：收敛 Duct 的 RenderScene、View、RenderPipeline、RenderStack、Material、Technique、
-> Semantic Resource 与扩展边界；协调 RF-12 至 RF-18。
-> **Nature**：这是活跃宏观计划，不是“立即建立全量插件框架”的授权。
+> Status: active staged execution plan；第一可实施 slice 为 R-1 / RF-13A。
+> Baseline: `main @ 80faeb6845f6cf4deee0902aab6baedbc3890140`。
+> 本文件替代此前仅有目标分类、缺少闭合实施入口的宏观计划；不声明目标 Renderer 已实现。
+> Decisions: [ADR-0003](../adr/0003-render-stack-scene-pipeline-and-extension-boundaries.md)，
+> [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
+> 对照：[Asset Browser 执行入口](asset-browser-product-closure-plan.md)，
+> [目标架构图](../reference/rendering/duct-render-stack-architecture.svg)，
+> [联合审查记录](../reference/rendering/asset-rendering-review.md)。
 
----
+## 1. 愿景与本轮裁决
 
-## 1. 结论
+Duct 提供完整官方渲染器，并使 Material/Shading、Lighting、Environment、Color、Reconstruction
+与扩展效果具有正式变化路径。默认好用不等于强制某种画风。画风还取决于资产与美术指导，不能
+用“采用某引擎必然只有一种画面”作为技术前提。
 
-Duct 的长期渲染产品模型固定为：
+保持现有 Pipeline provider、RenderItemBatch、FrameGraph、GpuRuntime/residency 和错误合同。
+不为一张图一次性建立 RenderScene manager、全局 resolver、全部 domain registry 与 plugin runtime。
+先用真实产品 slice 验证边界；复杂算法按能力明确增加，不承诺从此所有功能都不动 RHI。
 
-```text
-Project / Cook Configuration
-  -> Render Stack Resolver
-  -> ResolvedRenderStack
-  -> RenderScene
-  -> View / ViewFamily
-  -> Official Duct RenderPipeline
-  -> FrameGraph
-  -> GPU Runtime / RHI
-```
+项目可以先执行 Asset Browser AB-1～4。Browser 不是本计划的子模块，GI/Mesh Shader 也不是它的
+前置。两者在 import/artifact publication、resource version 与 preview 上共享合同。
 
-官方 RenderPipeline 必须完整、可生产使用，不是空壳。Duct 不定义强制的唯一视觉风格；项目画面由
-`RenderStackAsset`、Material/Shading、Scene Environment、domain techniques、Render Features、
-`RenderQualityProfile` 与 `LookProfile` 的受控组合决定。
-
-Whole-pipeline replacement 继续由现有 `RenderRuntimePipelineProvider` 作为 engine-internal SPI
-保留，但在多个真实 pipeline 验证前不冻结为稳定 public SDK/ABI。
-
-本计划纠正以下过度简化：
-
-- 不把所有扩展压进一个 `RenderFeature` 或 `Provider` 基类。
-- 不把 Geometry、Material、GI、Reflection 当成全局一对一 provider slot。
-- 不把技术结构、硬件质量、艺术 look 和 Scene Environment 合成一个巨型 Profile。
-- 不把当前 `RenderOverlayPass` / `RenderOverlayMeshDraw` 扩展成通用渲染插件 API。
-- 不在只有一个真实实现时预建大型 registry、plugin runtime 或十一态生命周期。
-- 不把 static-linked extension 误写成 runtime dynamic loading。
-
----
-
-## 2. 与现有 RF plans 的权威关系
-
-本计划与 ADR-0003 是 RF-12 至 RF-18 的架构上位约束。
-
-在各 RF spec 完成逐条重写前，若出现冲突，按以下优先级执行：
+## 2. 当前真实路径
 
 ```text
-AGENTS.md / project overrides
-  > ADR-0003
-  > 本宏观计划
-  > 单个 RF spec
-  > 历史/归档计划
+Application RenderFrameTransaction / RenderSetup / RenderFrameLifecycle
+  → Editor or runtime adapter
+  → RenderRuntimePipelineRegistry / RenderRuntimePipelineProvider
+  → Forward RenderPipelineInstance
+  → SceneRenderer extraction / RenderItemBatch / VisibilitySet
+  → internal TraditionalGeometryBackend
+  → FrameGraph + pipeline-owned transient physicalization
+  → RHI submission / GPU retirement
 ```
 
-这不授权 Agent 跳过单个 RF spec 的 executable acceptance、错误政策或测试门槛。它只修正
-domain ownership、cardinality、extension timing 和长期 public contract。
+代码依据：`render_core/render_pipeline.h`、`render_runtime/render_runtime_pipeline_registry.h`、
+`pipelines/forward/**`、`scene_renderer/**`、`resource/resource_registry.h`。
+当前已有 StandardPBR、indexed draws、HDRI/IBL、tonemap、Editor grid/selection；没有证据说明
+RenderStackResolver、可变 GI、GPU-driven、Mesh Shader 或公共 Feature SDK 已完成。
 
----
+`RenderOverlayMeshDraw` 仍携带 vertex/index buffers；它不是长期跨 geometry 的 coverage 合同。
+`EnvironmentResource` 保存 environment/irradiance/prefilter cubemaps；BRDF LUT 是独立资源，
+不能继续写成 `.ductenv` 内嵌 LUT。`GpuEnvironmentCache` 不是待重建的架构 owner。
 
-## 3. 当前仓库事实
+## 3. 稳定职责，不按框机械建类
 
-### 3.1 已存在且应复用
-
-- `render_runtime::RenderRuntimePipelineRegistry`
-- `render_runtime::RenderRuntimePipelineProvider`
-- neutral `RenderPipelineInstance` lifecycle
-- `SceneRenderer::GetRenderItemBatch()` / `GetVisibilitySet()`
-- backend-neutral `RenderItem`
-- Forward product pipeline
-- internal `TraditionalGeometryBackend`
-- FrameGraph pass/resource/access/lifetime/physicalization
-- typed render residency
-- ShaderLibrary / package / reflection contract
-- versioned mesh/material/texture/environment resources
-- analytic grid + editor selection outline typed overlay consumers
-- Vulkan + D3D12 product backend parity direction
-- explicit no-silent-fallback and Result/error policy
-
-### 3.2 当前实现不代表永久架构
-
-以下是当前工作实现，不得自动视为长期唯一答案：
-
-- Forward 是唯一产品 pipeline。
-- StandardPBR 是唯一正式 material schema。
-- Traditional indexed path 是主要 geometry backend。
-- Scene extraction 由当前 `SceneRenderer` central query 完成。
-- 单 directional light、HDRI/IBL v0、Reinhard tonemap。
-- `RenderOverlayMeshDraw` 只支持 renderer-ready opaque static indexed draw。
-- Render capabilities 主要覆盖 output/frame-level 能力，尚无完整 semantic capability catalog。
-- cook/pack、PostChain、GI/sky techniques、GPU-driven、Mesh Shader 与 public render extensions 仍是
-  active plans，不是已实现能力。
-
-### 3.3 当前 selection outline 的架构意义
-
-Selection outline 已证明：
-
-- editor semantic state 可以保持在 Editor；
-- stable `SceneEntityId` 可以映射到 renderer-ready frame data；
-- effect work 可以进入 FrameGraph；
-- sampled depth capability 可以完整打通 Vulkan 与 D3D12；
-- 一个“小效果”若没有中层 contract，会迫使 editor、runtime、pipeline、backend、RHI 同时变化。
-
-但当前 `RenderOverlayMeshDraw` 不能推广为通用 geometry contribution，因为它直接携带 indexed
-vertex/index RHI handles，无法覆盖 Mesh Shader、indirect GPU draws、skinning、terrain、particles
-和 procedural geometry。
-
----
-
-## 4. 目标 owner 模型
-
-### 4.1 Project / Cook Configuration
-
-#### `RenderStackAsset`
-
-拥有：
-
-- pipeline family id；
-- enabled first-party / static feature modules；
-- allowed and preferred domain techniques；
-- supported material models；
-- PostChain/reconstruction/output structure；
-- required semantic contracts；
-- declared compatibility/fallback policy。
-
-不拥有：
-
-- 当前 Scene 的 sky/environment content；
-- 每个平台的所有数值质量设置；
-- Camera/Volume creative look overrides；
-- runtime handles。
-
-#### `RenderQualityProfile`
-
-拥有：
-
-- platform/hardware tier；
-- resolution/render scale；
-- quality budgets；
-- shadow/GI/reflection/volumetric/AA/upscaling quality；
-- allowed explicit downgrade/fallback chains；
-- memory/performance limits。
-
-#### `LookProfile`
-
-拥有：
-
-- exposure policy；
-- creative color transform；
-- color grading；
-- bloom character；
-- stylized thresholds；
-- art-facing defaults。
-
-可由 Scene Volume、Camera 或 shot override，不能改写 pipeline structural contract。
-
-#### Scene Environment assets/components
-
-拥有：
-
-- active `SkyAsset` / `SkyModel` config；
-- `AtmosphereAsset` / parameters；
-- environment lighting source；
-- fog/aerial perspective settings；
-- time/weather-facing parameters。
-
-### 4.2 `RenderStackResolver`
-
-输入：
+### 3.1 三组输入共同进入 Pipeline
 
 ```text
-RenderStackAsset
-RenderQualityProfile
-installed static descriptors
-RHI / backend feature profile
-pipeline family capabilities
-view purpose
-cook/shader availability
+Scene → extraction / RenderScene data ───────────┐
+Camera / View requests / output purpose ─────────┼→ selected Pipeline → FrameGraph
+Build/cook compatibility + resolved policies ────┘
 ```
 
-输出：
+RenderScene 是 renderer-facing 世界状态；Pipeline 决定如何画；View 指定相机、用途与输出。
+一个 Scene 可被多个 View/Pipeline 消费，但独立资产预览可使用隔离的 Preview scene。
+View purpose 与 XR/multiview 配置是不同维度，不把 XR 当作所有 camera purpose 的替代项。
+
+现有 SceneRenderer 是 extraction 起点，不通过再包一层薄类宣称完成 RenderScene。
+Scene update snapshot 的不可变性、生命周期与 renderer-owned GPU 表示必须分别定义。
+保持 ADR-0002：没有真实线程移交与资源完成证据，不把 Application frame transaction 随便搬走。
+
+### 3.2 配置与解析时机
+
+| 内容 | Owner / 生命周期 |
+|---|---|
+| RenderStackAsset | 项目技术组合与支持集合；真实资产出现时复用 AssetId 体系 |
+| Quality profile | 平台预算与显式选择政策，不等于美术 look |
+| Look settings/profile | 曝光/创意调色等参数；参数变化不无条件重 cook |
+| Environment | Scene 内容/参数；按 view/volume 解析，不放进全局 stack |
+| Cook compatibility signature | build target、实际版本和依赖的确定性签名 |
+| ResolvedRenderStack | pipeline 创建时的不可变支持集合与路由政策 |
+| Frame semantic bindings | 每图/每 view 的资源与有效性；绝不持久化 ResourceHandle |
+
+Cook 打包的是目标平台需要的 variants；设备创建从中选可用组合；每帧在规则内选择 item/pass
+route。三者不是一个 hash，也不是每帧重跑完整模块发现。资源流送导致物体变化不要求重建 stack。
+
+### 3.3 扩展的正确粒度
+
+- 一个模块可贡献 Scene processing、Shader/material、graph pass、tool/cook 和 diagnostics；
+  不强迫全部继承一个 AddPass 基类。
+- Geometry 区分 producer、deformation、submission 三轴；只实现当前需要的合法组合。
+- Material model 按材质混用，涉及 source schema、编译、Shader variants、pass participation。
+- Shadow 可按光源选择；GI/reflection 可混合，但必须定义覆盖与组合，不能假设全部直接相加。
+- HDRI/Procedural 是 SkyModel 的产品选择；完整 Atmosphere 可额外提供 transmittance/aerial data。
+- 共享服务按兼容 scope 去重，而非全局 singleton。两个相机的 HiZ 不得误用同一结果。
+- public source API、stable binary ABI、动态加载分别裁决；runtime 动态加载仍禁止。
+
+### 3.4 GPU 所有权
+
+FrameGraph 管图内依赖、读写、barrier、transient 规划和执行。Persistent history/PSO/descriptor/
+scene GPU state 由现有 pipeline/service/GpuRuntime/residency/RHI owners 持有并退休，必要时导入图。
+不能因 graph Reset 就释放 GPU 在用的 persistent 对象；不能从一个 RenderFeature 私建第二套 barrier。
+
+## 4. Semantic 的最低完整合同
+
+新增 semantic 先回答：生产什么、谁消费、scope、数据表示、坐标/色彩、extent/sample、当前与历史
+版本、validity、读写方式。数据表示可以是 texture、buffer、参数或受约束的 Shader sampling API。
+
+必须固定的例子：
+
+- Color：working space、scene/display referred、pre-exposure、alpha、render/output extent。
+- Depth：device/linear、compare/reversed-Z、clip convention、MSAA resolve。
+- Motion：current→previous 或反向、pixel/UV、jitter、无效像素、current/previous pose。
+- GI：irradiance 与已乘 BRDF radiance 不可混用；probe query 不强制转成全屏纹理。
+- History：view/pipeline/pass/config key、最近成功提交版本、初始化/失效原因；不是简单 frame-slot 下标。
+
+生产者选择政策可在 create 时固定；本帧具体 handles 在 graph build 时绑定。顺序依赖须显式进入
+图或 pipeline build 合同；不能假定现有 FrameGraph 已自动支持任意 DAG 排序、async queue 或所有
+subresource hazards。每项能力须由真实 tests 证明。
+
+## 5. 跨 Asset Browser 的唯一交接
+
+共用 `.ductmeta` / project asset index / importer / artifact publication。Browser 不拥有 shader
+layout 或材质 schema；Rendering 不拥有项目扫描与资产改名。
+
+新 import 发布完整依赖集合，resource owner 在安全时机采用版本；已加载资源 reimport 可显式
+ReloadRequired。未完成 live rebind 前，不能直接 Unregister/Register 后声称场景已换新资源。
+RF-12 的 shipping pack 复用这些服务，不创建第二数据库或第二 Editor importer。
+
+未来 Preview 请求携带资产版本、view purpose、recipe 与 look/output 配置，返回 UI 可消费结果。
+其场景、任务调度、缓存、GPU retirement 有各自 owner。Browser 不暴露 Forward/private geometry。
+
+## 6. 实施顺序与依赖图
 
 ```text
-ResolvedRenderStack
+当前产品基线 ─→ AB-1 ─→ AB-2 ─→ AB-3（文件事务）
+                        ├────→ AB-4（Scene authoring）
+                        └────→ RF-12（shipping cook/pack）
+当前产品基线 ─→ R-1 / RF-13A ─→ R-2（真实第二材质 + 最小组合解析）
+                     └→ RF-13B/C（history、motion、temporal/output gates）
+R-1 + 合法环境资源 ─→ R-3 / RF-14
+R-2 + R-3 + 已实现 pass participation ─→ R-4 / RF-15 ─→ R-5 / RF-16
+R-2 + R-3 ─→ R-6（第一方风格差异验证）；不等待 R-5
+每个 slice ─→ diagnostics / negative tests / GPU gates
 ```
 
-必须完成：
+一个箭头代表真实数据/能力前置，不代表必须先完成编号较小的全部文档。RF-18 的相应 diagnostics
+随能力进入，不等 RF-17。两个主计划以此图协调；不可形成 AB 等 RF-12、RF-12 又等 AB 的循环。
 
-- identity/version validation；
-- dependency ordering；
-- conflict detection；
-- cardinality validation；
-- semantic producer selection；
-- shared-service coalescing；
-- material/geometry compatibility；
-- view-purpose compatibility；
-- explicit fallback/downgrade selection；
-- shader/cook variant resolution；
-- deterministic stack hash。
+### R-1 / RF-13A：最小 PostChain，保持现有效果
 
-禁止：
+前置：当前可工作的 Forward、ShaderLibrary、FrameGraph、输出路径。
+详见 [RF-13](batch-rf-13-post-chain-temporal-foundation-spec.md)。
 
-- active frame 中重新注册结构性 extension；
-- 每帧全局依赖求解；
-- 缺功能时默默换 technique；
-- 由 Feature 直接读取 concrete pipeline private state。
+只做：现有 SceneColor/ViewportColor 的明确语义、Tonemap 经正式 PostChain、Bloom 第二真实 pass、
+显式顺序/读写/错误政策、Editor selection/grid 不回归。先保留当前默认视觉，再独立启用 Bloom。
 
-### 4.3 `RenderScene`
+不做：全部 semantic 名称、通用 plugin host、GPU Scene、世界增量同步、TAA 占位实现。
+验收：关闭 Bloom 的输出与原路径在规定容差内一致；启用 Bloom 有可测结果与受控开销；尺寸变化、
+空 Scene、offscreen/swapchain、错误 Shader、Vulkan/D3D12 适用路径可验证。
 
-目标职责：
+### R-2：第二个真实材质与最小组合解析
 
-- 持有 renderer-facing persistent Scene state；
-- 接收 game/editor Scene 的变更；
-- 运行 `RenderSceneProcessor`；
-- 维护 backend-neutral render proxies/packets；
-- 暴露 lights、environment、bounds、motion、material/geometry intent；
-- 为多个 View/Pipeline 提供稳定输入。
+前置：R-1。真实消费者为 StandardPBR 与 Unlit；后续 Toon 不是第一步必须完成的复杂模型。
+修改 `render_assets/material`、resource material schema、shader package 与 Forward 消费，不新建
+全局 ServiceLocator。OVR-009 的 MaterialModelId 冻结须在此真实第二实现 slice 正式解开为稳定身份
+与注册/验证，不能继续给 enum 加项，也不凭文档先造无消费者 registry。
 
-迁移规则：
+实现顺序：material identity/schema/显式迁移 → PBR/Unlit 编译与绑定 → depth/color/mask 等能力表 →
+冷启动组合校验 → 同场景混合 → diagnostics → tests。基础解析先校验显式选项，不写自动求最优的
+通用约束求解器。真实 RenderStack asset 出现时再加入 cook artifact/signature。
 
-- 当前 `SceneRenderer` 是 extraction migration source。
-- 不要求一次性重命名或重写。
-- 新复杂 feature 不应继续以中央 `SceneRenderer::OnUpdate()` 的 `if(component)` 形式无限加宽。
-- 第二个真实 contributor 出现时，再抽取对应 processor registry。
-- `RenderItemBatch` 可以继续作为 frame-local compatibility output，直到 RenderScene packet contract
-  被真实消费者验证。
+验收：同一帧 PBR 与 Unlit 并存；未知模型与缺变体错误定位到资产；Unlit 不被强制环境照明；
+alpha/deform/motion 只在已有真实路径下可选。不能以两个名称映射同一 Shader 冒充第二模型。
 
-### 4.4 `View` / `ViewFamily`
+### R-3 / RF-14：光源、天空、IBL 与第一阴影路径
 
-必须表达：
+前置：R-1 需要的语义及合法资源，不要求完成 TAA、全部 RF-12 或公共 resolver SDK。
+详见 [RF-14](batch-rf-14-lighting-shadows-gi-sky-spec.md)。
 
-- view purpose；
-- camera/transform/projection；
-- viewport/output extent；
-- visibility mask；
-- jitter/reconstruction state；
-- history scope；
-- auxiliary view relation；
-- multiview/XR relation。
+按多灯数据 → 保持 HDRI/IBL → 第二 Procedural Sky → 可见天空/照明源分离 → 第一 Shadow
+technique 分批。保留高级 GI/RT 未实现状态，不建空 GI/Atmosphere registry。
+验收：背景黑而 HDRI 照明有效；Procedural 背景配独立 HDRI；两种天空均有实际输出；shadow 使用
+正确 material coverage；不重复累计同一间接光。
 
-最低 view purposes：
+### R-4 / RF-15：真实 GPU-driven indexed 与覆盖合同
 
-```text
-Game
-Editor
-Shadow
-Reflection
-ProbeCapture
-AssetPreview
-Thumbnail
-XR
-Debug
-```
+前置：已实现材质/pass 能力与 indirect/compute 资源合同。
+详见 [RF-15](batch-rf-15-gpu-driven-rendering-spec.md)。
 
-Feature/Technique descriptor 必须声明它支持哪些 view purposes，不允许默认假设“所有 camera 都是
-main game camera”。
+把 CPU indexed 与 GPU-driven indexed 作为同帧可用 submission routes。路由规则在 setup 固定，
+实际 item 在每帧按数据解析；实现 compute culling/indirect/HiZ 时只支持已验证 queue 行为。
+将 Selection 的 indexed replay 接线替换为 geometry-owned ObjectMask request/coverage；
+原 seam 的调用者、tests、注释同步迁移，不长期保留两条正式路径。
 
-### 4.5 Official Duct `RenderPipeline`
+验收：真实资产中两路都确实执行；culling 结果、遮挡边界、moving camera、missing residency、
+ObjectMask、提交失败和 GPU retirement 均有证据；不能靠回退传统路由让 GPU-driven gate 通过。
 
-拥有：
+### R-5 / RF-16：可选 Mesh Shader 能力
 
-- frame composition；
-- core domain orchestration；
-- RenderScene/View consumption；
-- semantic catalog binding；
-- feature/technique scheduling；
-- FrameGraph build；
-- error and downgrade reporting；
-- output/display mapping；
-- pipeline-instance lifecycle。
+前置：R-4 的共享输入、route 与测试基础；有实际支持硬件。
+详见 [RF-16](batch-rf-16-meshlet-mesh-shader-virtual-geometry-spec.md)。
 
-不拥有：
+实现 cook meshlet 数据与真实 mesh-shader submission，验证 depth/color/ObjectMask；shadow、
+velocity、deformation 只接受实际支持的组合。Meshlet 是所选实现的数据设计，不称为所有 Mesh
+Shader API 的强制格式。不要把 virtual-geometry page/streaming 占位当成本 slice 已交付。
 
-- project asset identity；
-- importer/cook tool implementation；
-- app/editor UI state；
-- backend-specific Scene component identity；
-- hidden resource lifetime outside FrameGraph/pipeline-owned persistent resources。
+### R-6：风格验证，不等于两套完整 Renderer
 
----
+前置：R-2 与 R-3；不等待 R-5。
 
-## 5. Extension taxonomy
+第一套 ReferencePbrDesktop；第二套 StylizedDesktop 使用真实 Unlit/风格化材质、程序化天空、
+不同创意色彩政策和按需描边。PBR/Unlit 可同场景共存；Toon 扩展单独证明 Shader/light contract。
 
-### 5.1 `RenderFeatureModule`
+验收：同一基础场景形成可解释差异；不必强制 filmic/TAA；Editor/Game/Preview 明确各自政策；
+不支持的材质/技术在组合校验时报错。每套独立 golden 与性能基线，而非靠 UI 名称证明“多画风”。
 
-模块级包装，可提供多种 contribution：
+### R-7：扩展按领域开放
 
-```text
-scene/component schema
-cook integration
-RenderSceneProcessor
-domain techniques
-graph passes
-shader packages
-material models
-semantic producers/consumers
-diagnostics/debug views
-editor settings metadata
-```
+[RF-17](batch-rf-17-plugin-runtime-render-extensions-spec.md) 仍限制完整 SDK；不把它当作前面
+静态官方代码、配置或窄接口的前置。完整高级扩展包在双栈与真实跨域 Feature 后再毕业。
+[RF-18](batch-rf-18-editor-tooling-debug-profiling-spec.md) 的已有数据源工具随对应 slice 推进。
 
-不要设计：
+## 7. 验收、测试发现与进度证据
 
-```cpp
-class IRenderFeature {
-    virtual void AddPass(FrameGraph&) = 0;
-};
-```
+每次只领一个 slice，并在 PR 中记录：基线 SHA、入口/owner、可见结果、异常状态、schema 影响、
+实际目标与 case 清单、真实 GPU 适用性、性能与回归输出、已移除旧路径。没有运行的测试明确列出。
 
-作为覆盖所有需求的唯一接口。
-
-### 5.2 Domain techniques
-
-Technique 是某个 domain 的实现贡献，cardinality 由 domain 决定。
-
-#### Geometry techniques
-
-- Traditional indexed
-- GPU-driven indexed
-- Mesh Shader / meshlet
-- Skinned
-- Terrain
-- Particle / procedural
-
-同一帧可并存。路由单位是 item/batch，不是全局 renderer 开关。
-
-#### Material models
-
-- StandardPBR
-- Unlit
-- Toon/NPR
-- future Hair/Subsurface/custom domains
-
-同帧可并存。必须通过 material compiler/cook/runtime classification。
-
-#### Lighting contributions
-
-- direct-light evaluation strategy；
-- shadow techniques；
-- indirect-lighting contributions；
-- reflection contributions。
-
-GI/reflection不是简单全局 provider 单选。
-
-#### Environment
-
-- SkyModel：每个 Environment 一个 active model；
-- AtmosphereTechnique：零或一个主要系统；
-- EnvironmentLightingSource：sky-derived、external HDRI、probe/constant 等；
-- Fog/AerialPerspective 可由 atmosphere 或独立 feature 提供，但 semantic producer 必须唯一/可组合
-  地解析。
-
-#### Post / Reconstruction
-
-- ordered graph contributions；
-- controlled single reconstruction/output chain；
-- history lifecycle由 FrameGraph/pipeline persistent owner管理。
-
-### 5.3 Shared renderer services
-
-第一批目标候选：
-
-- Depth Pyramid / HiZ
-- GPU Scene
-- Temporal History service
-- Light Cluster
-- Ray Tracing Scene / TLAS
-- common noise/sampling tables
-
-Resolver 根据消费者需求只选择一个兼容 producer，Feature 不重复私建。
-
-### 5.4 Editor/debug overlay
-
-`RenderOverlayPass` 保持独立、窄、typed：
-
-- analytic grid；
-- editor selection outline；
-- future debug/editor-only overlays。
-
-它不作为 Water、Cloud、GI、Decal、Post 或通用 geometry feature host。
-
----
-
-## 6. Semantic resource contracts
-
-### 6.1 第一批 catalog 候选
-
-```text
-SceneColor
-ViewportColor
-SceneDepthDevice
-SceneDepthLinear
-SurfaceNormals
-MaterialProperties
-MotionVectors
-ObjectMask
-DepthPyramid
-IndirectDiffuse
-IndirectSpecular
-AmbientOcclusion
-AtmosphericTransmittance
-AerialPerspective
-Exposure
-```
-
-不要求一次全部实现。
-
-### 6.2 每个 contract 的最小字段
-
-```text
-SemanticId
-ContractVersion
-Scope
-FormatClass
-ColorOrCoordinateSpace
-ExtentPolicy
-SamplePolicy
-HistoryPolicy
-ProducerCardinality
-AccessClass
-SupportedViewPurposes
-```
-
-### 6.3 Resolver 规则
-
-- 一个 required single-producer semantic 不得有零个或多个未裁决 producer。
-- composable semantic 必须定义 blend/priority/coverage contract，不允许 arbitrary pass order。
-- optional semantic 缺失只能按 stack 中已声明的 downgrade 处理。
-- Feature 只能访问 resolved context 授予的 semantic handle。
-- semantic 最终映射到 FrameGraph resource；persistent history由 pipeline-owned history contract管理。
-- concrete RHI handle 只在 FrameGraph execute/physicalization 允许的作用域出现。
-
----
-
-## 7. Material / Shading 子架构
-
-Material flexibility 是实现“无固定 Duct 味”的核心，必须单独规划。
-
-### 7.1 最低合同
-
-```text
-MaterialModelId
-MaterialSchemaVersion
-MaterialDomain
-MaterialCompiler
-MaterialPassParticipation
-MaterialClassification
-MaterialCookRecord
-MaterialShaderVariantSet
-MaterialPlatformSimplification
-```
-
-### 7.2 Pass participation
-
-每个 material model 必须显式声明其参与能力：
-
-- depth；
-- shadow；
-- opaque；
-- alpha-test；
-- transparent；
-- velocity；
-- selection/object mask；
-- lighting；
-- auxiliary capture。
-
-不得由 selection、shadow 或 motion-vector feature 私自假设 StandardPBR vertex/index layout。
-
-### 7.3 Compatibility
-
-`ResolvedRenderStack` 必须验证：
-
-- active pipeline family 是否支持该 model；
-- active geometry technique 是否能执行该 model；
-- required pass variants 是否已 cook；
-- selected quality/platform profile 是否允许；
-- unsupported material 是可定位的 asset compatibility error，不是粉色材质或 silent replacement。
-
----
-
-## 8. First-party Render Stack 验证
-
-### 8.1 `ReferencePbrDesktop`
-
-目标是现代、稳定、可作为质量和正确性基准的默认技术栈，不命名为永久“Duct Look”。
-
-最低预期：
-
-- StandardPBR；
-- modern raster/Forward+ evolution；
-- soft shadow baseline；
-- environment lighting；
-- explicit indirect/reflection chain；
-- neutral/filmic configurable output；
-- supported temporal reconstruction；
-- Vulkan/D3D12 parity。
-
-### 8.2 `StylizedDesktop`
-
-最低预期：
-
-- Toon 或 Unlit + stylized lit material；
-- ramp/quantized direct lighting；
-- stylized/hard shadow；
-- simple/disabled indirect options；
-- procedural graphic sky；
-- outline；
-- creative color transform；
-- no mandatory filmic tonemap；
-- no mandatory TAA。
-
-### 8.3 双栈验收
-
-- 共用 RenderScene/View/Pipeline/FrameGraph/RHI 基础。
-- 不给 `EngineContext`、中央 `RenderItemKind`、Forward private class 加 stack-specific 特例。
-- Material compatibility 和缺失 technique 显式报错。
-- Editor、Game、Preview 至少能明确显示当前 stack。
-- 两套 golden 独立。
-- shader variant 数量和 GPU cost 可观察。
-- 切换 stack 是 pipeline re-resolution/recreation，不是在 active frame 中突变内部结构。
-
----
-
-## 9. 与 RF-12～RF-18 的整合
-
-### 9.1 RF-12 — Render Asset Cook
-
-必须补入：
-
-- `RenderStackAsset` 与 schema version；
-- `ResolvedRenderStackHash` 或等价 deterministic identity；
-- feature/technique/material model versions；
-- selected platform/quality profile identity；
-- shader/material variant set；
-- semantic contract versions；
-- stack compatibility/cook diagnostics。
-
-Cook cache key 必须随 stack structural inputs、platform profile、tool/schema/extension version 变化。
-Look-only runtime/volume 参数不应无条件导致所有 geometry/material artifact 重 cook。
-
-### 9.2 RF-13 — PostChain / Temporal
-
-RF-13 是第一批真实 semantic + ordered graph contribution 验证，不是全量 Render Feature SDK。
-
-必须增加：
-
-- `RenderSemanticCatalog` v0；
-- typed Post input/output contract；
-- View/history scope；
-- Creative Look 与 Display Mapping 的语义分离；
-- Tonemap + Bloom 至少两个真实 first-party pass；
-- TAA/reconstruction 的单一 chain resolution；
-- deterministic history invalidation diagnostics。
-
-禁止：
-
-- pass 通过具体 Forward private target name 取资源；
-- PostPass registry 在只有 Tonemap 一个真实 pass 时提前泛化过度；
-- app/editor 持有 temporal history。
-
-### 9.3 RF-14 — Lighting / Shadow / GI / Sky
-
-必须重写成两个组合 owner：
-
-```text
-LightingSystem
-  -> direct lights
-  -> shadow techniques
-  -> indirect-lighting contributions
-  -> reflection contributions
-
-EnvironmentSystem
-  -> SkyModel
-  -> AtmosphereTechnique
-  -> EnvironmentLightingSource
-  -> fog/aerial semantics
-```
-
-必须：
-
-- visible sky 与 environment lighting source 可分离；
-- 至少 HDRI + Procedural Sky 两个真实 SkyModel 后再引入 sky registry；
-- `DisabledGI`、stub、test double 不算第二个真实 GI；
-- GI/reflection contribution 的 composition/coverage/priority 明确；
-- physical atmosphere 不被压成 `GetSkyTexture()`；
-- environment selection、IBL residency 不留在 `scene_renderer` private cache/system。
-
-### 9.4 RF-15 — GPU-driven
-
-修改“backend selection”语义：
-
-- 建立 GPU Scene / indirection / HiZ shared services；
-- `GpuDrivenIndexedGeometryTechnique` 与 Traditional 可同帧存在；
-- Profile 声明 allowed/preferred techniques；
-- resolver 按 item/batch、asset payload、material、view purpose 和 capabilities 路由；
-- explicit fallback chain 可存在，但必须进入 `ResolvedRenderStack` 与 diagnostics；
-- selection/object mask、depth、shadow、velocity 等 coverage contract 必须能由 geometry technique 提供。
-
-### 9.5 RF-16 — Meshlet / Mesh Shader
-
-保持：
-
-- meshlet属于 cook/schema；
-- Mesh Shader 是 geometry technique；
-- traditional path不被污染；
-- capability gate 显式。
-
-补充：
-
-- Mesh Shader不是全局 renderer；
-- 与 GPU-driven indexed、skinning、terrain、editor paths可共存；
-- selection/object mask、shadow/depth/motion variants必须在 material/geometry pass participation 中
-  显式；
-- virtual geometry page/cluster identity进入 deterministic cook/version contract；
-- 不允许 editor overlay依赖 indexed RHI draw seam来支持 Mesh Shader entity。
-
-### 9.6 RF-17 — Extensions
-
-继续保持 direction-only / deferred。
-
-启动条件至少包括：
-
-- 两个真实 SkyModel；
-- 两个真实 geometry techniques；
-- 多个 PostChain passes；
-- 两个明显不同的 first-party Render Stack；
-- 一个跨 Scene + Graph + Material/Cook 的复杂 Feature（Water、Terrain 或等价）；
-- resolver/semantic contract已由上述消费者验证。
-
-即使启动：
-
-- runtime rendering path 仍禁止动态加载；
-- built-ins和third-party static extensions共享descriptor/validation，不要求共享不合理的稳定 C++ ABI；
-- 不建立一个万能 `ExtensionDomain` callback list；
-- active frame禁止结构性 registration/unload。
-
-### 9.7 RF-18 — Editor / Debug / Profiling
-
-新增工具目标：
-
-- Resolved Render Stack Inspector；
-- dependency/conflict graph；
-- semantic producer/consumer viewer；
-- view-purpose inspector；
-- per-feature/pass GPU cost；
-- geometry technique routing view；
-- material compatibility/variant inspector；
-- history invalidation diagnostics；
-- stack hash/cook provenance；
-- first-party stack golden management。
-
----
-
-## 10. 实施门槛与顺序
-
-### Gate A — 文档收口
-
-完成条件：
-
-- ADR-0003 accepted；
-- 本宏观计划存在；
-- SVG目标图存在；
-- RF-12～RF-18 的执行不再使用冲突的全局-provider/全局-geometry-switch语义。
-
-本次变更只完成 Gate A。
-
-### Gate B — Post semantic slice
-
-真实消费者：
-
-- Tonemap；
-- Bloom；
-- Selection outline或debug display只可作为辅助验证，不代替两个post consumer。
-
-交付：
-
-- semantic descriptor最小集；
-- resolved semantic handles；
-- PostChain owner；
-- history scope。
-
-### Gate C — Environment model slice
-
-真实消费者：
-
-- HDRI SkyModel；
-- Procedural SkyModel；
-- sky-derived与external environment lighting source。
-
-交付：
-
-- Environment组合owner；
-- SkyModel registry（此时才有第二实现）；
-- cook/residency contract；
-- editor/scene settings projection。
-
-### Gate D — Geometry routing slice
-
-真实消费者：
-
-- Traditional indexed；
-- GPU-driven indexed；
-- 后续 Mesh Shader。
-
-交付：
-
-- per-item/batch technique routing；
-- pass participation；
-- coverage/object-mask contract；
-- metrics/debug view。
-
-### Gate E — Second first-party stack
-
-交付：
-
-- `StylizedDesktop`；
-- Toon/Unlit material path；
-- independent look/output policy；
-- golden/performance/compatibility evidence。
-
-### Gate F — Public extension surface
-
-只有 A～E 证明 contract 后，才能决定哪些 C++ interfaces/version promises 对第三方稳定。
-
----
-
-## 11. Admission rules
-
-### 11.1 Registry admission
-
-新增 registry 前必须列出至少两个默认产品路径真实实现及其共同/差异 contract。以下不算：
-
-- `Disabled`/`None`；
-- test double；
-- lab；
-- plan/doc；
-- compatibility alias；
-- wrapper around the only implementation。
-
-### 11.2 New engine target admission
-
-遵守现有 convergence rule：必须有当期默认产品路径真实消费者、明确帧阶段与失败行为。仅有
-module/tests/doc 不构成准入。
-
-### 11.3 Public API admission
-
-Public extension API 必须：
-
-- 不暴露 concrete Forward/Traditional/private RHI state；
-- 有版本与 compatibility policy；
-- 有至少两个 first-party implementations/consumers；
-- 有 Vulkan/D3D12 或显式 platform applicability；
-- 有 diagnostics 与 negative tests；
-- 有 cook/runtime lifecycle；
-- 有 unload/registration policy；
-- 有性能/variant预算。
-
----
-
-## 12. Review checklist
-
-每个 rendering PR 必须回答：
-
-1. 这是 Scene data、RenderScene state、View、Pipeline、Technique、Feature、Pass、Shared Service、
-   Material Model 还是 Tooling？
-2. 谁是 persistent owner？谁是 frame-local owner？
-3. 它的 cardinality 是 one、many、per-item、per-light、per-view 还是 ordered chain？
-4. 它需要和产生哪些 typed semantics？
-5. 它支持哪些 view purposes？
-6. 它是否进入 FrameGraph？是否偷建了第二套 resource/pass lifetime？
-7. 它是否把 RHI handles 泄漏给不应知道 geometry backend 的上层？
-8. 它的 cook/schema/shader variant identity 是什么？
-9. fallback 是否在 stack 中预先解析并可诊断？
-10. 是否为只有一个实现的domain提前建registry？
-11. 是否修改中央 enum/struct/EngineContext只是为了加一个新能力？
-12. 当前实现是否被误写成永久 public contract？
-13. Selection/object mask、shadow、depth、velocity是否复用active geometry/material participation？
-14. Vulkan与D3D12证据分别是什么？
-15. Editor/Game/Preview之间的view-purpose差异是否显式？
-
----
-
-## 13. Acceptance criteria
-
-本宏观计划完成的最终判据：
-
-- `RenderScene`、`View`、`RenderPipeline` owner分离。
-- `RenderStackAsset`、`RenderQualityProfile`、`LookProfile`职责分离。
-- `ResolvedRenderStack`是确定、不可变、可诊断、带hash的组合结果。
-- semantic contracts不是裸string或concrete private target。
-- Geometry、Material、GI/Reflection的真实cardinality被支持。
-- current Overlay没有成为通用RenderFeature API。
-- RF-13～RF-16真实消费者逐步压出contract，而不是一次性搭空架子。
-- runtime rendering无动态插件加载。
-- `ReferencePbrDesktop`与`StylizedDesktop`证明Duct没有架构强制的单一引擎脸。
-- 公开扩展只在多个真实消费者后冻结。
-- 所有GPU work仍由FrameGraph拥有。
-- D3D12不是文档占位，而是持续parity target。
-
----
-
-## 14. Stop conditions
-
-出现以下任一情况立即停止并修复架构：
-
-- 新Feature直接include Forward/Traditional private headers。
-- Feature通过`RenderOverlayMeshDraw`实现通用Mesh Shader/GPU-driven geometry。
-- 每加一个semantic都向中央固定enum无约束追加，却没有registry admission判断。
-- `RendererProfile`同时拥有stack结构、质量、look和scene environment。
-- 全局`GIProvider`/`GeometryProvider`强迫真实many-cardinality domain二选一。
-- active frame中注册、卸载或重新求解结构性extension。
-- Feature私建HiZ、TLAS、history等已有共享service。
-- Material model不经过compiler/cook/pass participation。
-- unsupported组合走silent fallback或默认材质/默认天空。
-- Scene Renderer重新输出backend-specific draw commands。
-- FrameGraph之外出现第二套barrier/transient/history owner。
-- 在没有第二个真实实现时新建大规模plugin/registry framework。
-- 文档声称public extension稳定，但没有first-party dual-stack与negative compatibility证据。
-
----
-
-## 15. 本次文档批次的验证
-
-由于本批次只修改 ADR、宏观计划与 SVG，不修改 `docs/architecture/**` front-matter 或生成物，
-不触发 architecture registry 内容变化。合入前仍应执行：
+测试目标名是构建契约，不是代码已实现的证据。读取当前 CMake，使用 ctest 的 JSON 发现结果，
+逐组检查应有 case 数非零；不能一个 OR regex 匹配到一组就通过全部 gate。
+实际 target 可能映射 `target::case`，regex 使用 `^目标名(::|$)`。不建空 target 满足计划名称。
 
 ```powershell
-git diff --check
-python -c "import xml.etree.ElementTree as ET; ET.parse(r'docs/reference/rendering/duct-render-stack-architecture.svg')"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --show-only=json-v1
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja-gpu-assets
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu --target duct_fetch_gltf_samples
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja-gpu
+python tools/ci/run_gpu_rendering_gate.py --preset debug-gpu --manifest tools/ci/rendering_gpu_gate_manifest.json --strict-no-skips
 python tools/check_include_boundaries.py
 archmap check
+archmap generate
 archmap check --generated
 pytest tools/archmap/tests
+git diff --check
 ```
 
-SVG应另外人工检查：
+定向测试在全量回归前执行。Golden 固定 scene/asset revisions、camera、seed、time、exposure、
+extent、jitter/history 和 backend；没有正式 stack hash 时记录实际 pipeline/shader/settings 指纹，
+不能为了 golden 提前伪造 ResolvedRenderStack。性能记录真实机器、配置与容差，不编造通用帧预算。
 
-- 2400×2080 viewBox；
-- 所有文本留在所属框内；
-- 箭头不穿过文本；
-- GitHub SVG渲染正常；
-- 暗色背景下对比度足够；
-- 缩放后仍能区分七个主要层级。
+History 初帧/resize/camera cut 是正常初始化或失效状态，不是运行时必然失败；所选 temporal
+算法缺少必需 motion/depth 则是配置错误。Device-lost/abort 不把未提交数据变成下一帧有效 history。
+
+## 8. 文档维护与停止条件
+
+ADR-0004 的具体澄清优先于旧 ADR-0003 过宽句子；其余愿景保持。两份执行入口给出顺序，RF
+文件给出领域验收细节。目录/owner 演化同步更新模块文档与 reality/status；不为计划给 archmap
+增加并不存在的 CMake module。已 accepted ADR 不编辑，用新 ADR 记录真正决策变化。
+
+停止并修复：Browser/Renderer 各建资产服务；runtime hash 反向依赖 cook；永久配置存 FG handle；
+全局共享错相机 HiZ；GI/IBL 重复计光；skin/mesh-shader 互斥建模；所有 GPU 对象交给 graph 销毁；
+只复制 span 就叫 immutable snapshot；未知 variant 自动换默认材质；为后续所有功能先建空框架；
+把 GPU mock、缺失 CTest case 或未运行的 CI 说成通过。
