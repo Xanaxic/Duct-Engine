@@ -7,7 +7,7 @@
 > For the **current codebase reality** (what actually exists vs doc-only), read
 > `docs/architecture/CODEBASE_REALITY.md`. Do not trust phase/feature claims in prose as
 > implemented contract.
-> You have to read `CLAUDE.md` first.
+> `CLAUDE.md` forwards here; no return read is needed.
 
 ## Project Overview
 
@@ -17,22 +17,41 @@ foundation are implemented. Gameplay-facing systems such as physics, scripting, 
 and save remain design-stage — see `docs/architecture/CODEBASE_REALITY.md` for the authoritative
 real-vs-planned split.
 
-## Mandatory Pre-Coding Checklist
+## Task Authority and Scope
 
-Before writing any code in this repo, read in order:
-1. This file (`AGENTS.md`) — short mandatory order + non-negotiable rules
-2. `docs/architecture/CODEBASE_REALITY.md` — what is real vs doc-only (kills the planned-as-implemented trap)
-3. Identify the real user/system entry path for this task. Before changing local modules, state the
-   end-to-end path that must work, the required state machine, hard invariants at each state, and
-   the owner that must be on the real path. A class, module, CMake target, helper API, or doc claim
-   existing in the repo is not proof that the actual product/runtime path is wired through it. If a
-   decision affects architecture direction, user-facing workflow, persistence format, platform
-   behavior, or public contract and cannot be verified from local repo evidence, stop and ask the
-   user instead of silently guessing.
-4. Relevant module doc(s) under `docs/architecture/` — template: 职责 → 依赖 → 模块划分 → 接口 → 设计决策
-5. `docs/engineering/agent-coding-guidelines.md` — universal coding rules
-6. `docs/engineering/project-coding-overrides.md` — project-specific overrides (if non-empty)
-7. `docs/README.md` — 文档分类规范(新建 / 输出任何文档前必读;决定文档放哪个目录、怎么命名)
+These rules apply to every model, whether working independently or taking a handoff. Within
+repository guidance, explicit user decisions take precedence, followed by this file, applicable
+`docs/engineering/project-coding-overrides.md` entries, and the Base coding guidelines. Architecture
+documents define domain contracts; plans and skills supply task-specific instructions within them.
+A request to execute is not permission to waive a contract or user acceptance gate.
+
+- For a direct task, own the outcome through verification. A bounded fix with a known contract
+  does not require a separate plan or another model's approval.
+- For an approved plan, preserve its scope, decisions, acceptance gates, and stop conditions.
+  Choose routine implementation details autonomously. Revalidate source paths and assumptions;
+  correct a factual reference when the contract is unchanged and report the correction.
+- Resolve uncertain facts through inspection. Ask only when missing information changes a product,
+  architecture, persistence, platform, or public contract, or requires a user-reserved decision.
+  Pause the dependent work and continue useful work within the agreed boundary.
+- If a reviewer is assigned, provide the diff, verification evidence, and unresolved issues for
+  independent acceptance. Otherwise the current agent owns verification; do not assume a later
+  model will catch mistakes or claim self-review is independent review.
+- Respect the user's model and budget choices. These rules do not require delegation. A model's
+  capability does not expand its authority, and a smaller model does not get weaker quality gates.
+
+## Required Context
+
+Before changing code, read this entry, the relevant parts of `docs/architecture/CODEBASE_REALITY.md`,
+the module architecture docs, `docs/engineering/agent-coding-guidelines.md`, and applicable entries
+in `docs/engineering/project-coding-overrides.md`. Read the current task or plan and inspect the
+affected source, tests, and build wiring. Reuse context already read in this task unless it changed.
+For documentation changes, read `docs/README.md` and the sources needed to verify the edited claims;
+unrelated implementation documents are not prerequisites.
+
+For architecture, lifecycle, persistence, and workflow changes, state the real end-to-end entry
+path, owner, relevant states and invariants before implementation. Follow Non-Negotiable Rule 5
+for closure. For a small change inside an established contract, explain the affected behavior and
+verification briefly; do not invent a state machine or a full architecture report.
 
 ## Command Execution Rules
 
@@ -47,48 +66,25 @@ match the command syntax to the actual active shell shown by the tool/environmen
 - If a command fails with `command not found`, stop and translate the command to the active shell
   instead of retrying the same syntax.
 - Prefer cross-shell tools already used in this repo: `rg`, `cmake`, `ctest`, and `tools/` scripts.
+- Prefer CodeGraph for indexed code exploration and call-chain analysis. Use scoped `rg`/file
+  reads for docs/configs, unavailable indexes, or details the graph does not cover.
 
 ## Tool Calling Rules
 
-When calling tools, follow these rules strictly. They override conflicting habits from chat
-training.
-
-### Argument Formatting
-
-1. Omit optional fields you do not need. Do not send `null`, empty strings, empty objects, or empty
-   arrays as placeholders. If an optional field has no value, leave it out of the JSON entirely.
-2. Match the container type exactly:
-   - Array fields take JSON arrays, such as `["a", "b"]`; never a stringified array, object, or bare
-     string.
-   - Single-element arrays still need brackets, such as `["foo"]`, not `"foo"`.
-   - Object fields take JSON objects, not arrays or strings.
-3. Strings are raw strings. Do not wrap values in extra quotes, code fences, or Markdown.
-4. Numbers and booleans are unquoted: `30`, not `"30"`; `true`, not `"true"`.
-
-### Paths and Identifiers
-
-5. File paths, URLs, IDs, and similar fields passed to tools must be plain raw values. Never format
-   them as Markdown links, never wrap them in backticks, and never add explanatory parentheses.
-6. If a tool description says "path", treat the field as input to a filesystem call. Use no
-   formatting or decoration.
-
-### Related Parameters
-
-7. When a tool has paired parameters, such as `offset` + `limit`, `start` + `end`, or `from` + `to`,
-   provide both or neither. Read the description; half of a pair often produces an error.
-
-### Recovery
-
-8. If a tool returns a validation error, read the error message carefully and fix only what it
-   complains about. Do not rewrite the whole call. Do not retry the same arguments.
-9. If a tool returns a "Note:" with a defaulted value, treat it as informational, not an error.
-
-### Tool Selection
-
-10. Use the tool whose description matches your intent most specifically. Do not reach for a shell
-    command if a dedicated tool exists.
+- Follow the actual tool schema, including types and paired-parameter requirements. Omit unused
+  optional arguments; pass paths and IDs as raw values. Fix the reported cause before retrying a
+  validation error. Examples in project documents do not override a tool's current schema.
+- Prefer the available tool whose purpose matches the task. Use shell commands when no suitable
+  dedicated tool exists or repository scripts are the relevant interface.
 
 ## Build & Test Commands
+
+Select verification by changed behavior and affected contracts. Code changes need the affected
+build targets and relevant tests; expand to broader suites when shared foundations, integration
+paths, a failure, or an explicit gate require it. Documentation-only changes need content/link
+checks and `git diff --check`, not an engine build. Required GPU, platform, archmap, and manual UI
+gates remain binding when applicable. Once relevant checks pass, repeat only for new changes or
+unresolved risk. These commands are a reference, not a checklist to run for every task.
 
 Preset priority for local Windows builds: use MSVC + Ninja first, then clang-cl + Ninja only when
 the MSVC path fails or the tool-call actually stalls with no output in this session.
@@ -105,14 +101,14 @@ the MSVC path fails or the tool-call actually stalls with no output in this sess
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
 
 # Run all tests for the default MSVC+Ninja tree (benchmark excluded; use debug-benchmark /
-# release-benchmark to opt in — see §Benchmark below)
+# release-benchmark to opt in)
 .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 
 # Run a single CTest test by target/name filter
-ctest --preset debug --output-on-failure -R duct_test_vec3
+ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R duct_test_vec3
 
 # Run tests filtered by label
-ctest --test-dir build/debug -L unit --output-on-failure
+ctest --preset debug-msvc-ninja-no-benchmark -L unit --output-on-failure
 
 # Linux portability check from Windows via WSL
 .\tools\run_wsl_linux_verification.ps1 -Compiler both

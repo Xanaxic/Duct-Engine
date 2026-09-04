@@ -1,6 +1,6 @@
 # Agent 代码准则（Base）
 
-更新时间：2026-05-13
+更新时间：2026-09-05
 适用范围：本仓库内所有由 Agent 生成、修改、重构、测试的代码与文档。
 
 ## 1. 目标
@@ -9,13 +9,9 @@
 
 ## 2. 规则优先级
 
-当规则冲突时，按以下顺序决策：
-
-1. 用户当次明确要求
-2. 工作区 AI 入口：`AGENTS.md`（仓库根，IDE 中立，全助手通用唯一真身）
-3. 本文档（`docs/engineering/agent-coding-guidelines.md`）
-4. 对应架构文档（`docs/architecture/`）
-5. 通用语言/工具默认规范
+规则优先级与独立执行、计划交接的职责，统一见仓库根 `AGENTS.md` 的
+`Task Authority and Scope`。本文提供通用编码基线；适用的项目覆盖项优先于本文。
+技能和计划不能自行放宽项目合同，普通实现细节不需要额外批准。
 
 ## 3. 开始编码前（必须）
 
@@ -86,7 +82,7 @@
    - 把任务拆成前置 foundation batch，再执行功能 batch；
    - 停止实现并提交 repo-grounded plan。
    不允许因为上层能力暂缺而把核心数据模型做成未来必然推翻的临时模型。
-7. 临时桥接只能用于清晰隔离的测试、demo 或工具入口，必须命名、注释或文档标明“temporary/imported-output/test-only”语义，并不得泄漏到 public runtime contract、持久文件格式、跨模块引用或后续架构文档中。
+7. 测试、demo 或工具适配必须清晰隔离，用实际用途和身份语义命名（如测试 fixture、导入输出），遵守 `AGENTS.md` 的 Durable Product Vocabulary。它们不得冒充 public runtime contract、持久文件格式或跨模块共享模型；架构文档必须准确标明其适用范围。
 8. 对身份系统尤其严格：运行时 handle 不能当持久 UID；路径或输出文件名 hash 不能当项目资产 GUID；imported-output ID 不能冒充 project-stable asset identity；序列化格式一旦写入持久数据，必须有明确版本、迁移或兼容策略。
 
 ## 6. 错误处理与可观测性（强约束）
@@ -106,26 +102,14 @@
 
 ## 8. 构建与测试门槛（提交前）
 
-至少满足：
+验证范围、平台 preset 和命令以 `AGENTS.md` 的 `Build & Test Commands` 为准。
 
-1. 配置成功：`cmake --preset debug-vcpkg`（或当前任务指定 preset）
-2. 构建成功：`cmake --build --preset debug-vcpkg`
-3. 测试通过：`ctest --preset debug --output-on-failure`
-
-Agent 在 Windows 本地执行构建/测试时，必须优先使用 `debug-msvc-vcpkg-ninja` preset。GPU
-验证使用 `debug-msvc-vcpkg-ninja-gpu`；canonical `debug-gpu` test preset 绑定该 Ninja
-构建树。NMake preset 已从仓库移除；禁止通过命令行临时重建 NMake 路径。
-
-预计超过 30 秒的命令必须通过 `tools/run_with_watchdog.ps1` 包裹，避免静默构建让操作者长时间等待。
-该脚本会持续打印 heartbeat，超过 no-output timeout 会终止进程树并输出日志尾部。示例：
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_mesh_import_core
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R duct_test_mesh_import_core
-```
-
-若任务仅影响局部模块，可先跑定向测试；最终仍需说明未执行项与原因。
+- 代码改动构建受影响目标并运行相关测试；需要配置时先确保配置成功。
+- 修复 bug、改变行为或合同，要有能区分正确与错误行为的证据。采用 TDD 时记录真实 RED/GREEN；已有实现的补测不冒充 TDD。不为纯文案或机械性修改新建镜像实现的测试。
+- 共享基础、跨模块接线、失败信号或明确 gate 要求时扩大验证；相关检查通过后，无新改动或未决风险不重复跑全量。
+- 纯文档改动核对内容和引用并运行 `git diff --check`，不要求引擎构建；涉及 archmap 的变更仍执行其专门门槛。
+- 预计超过 30 秒的 Windows 本地构建/测试命令使用 `tools/run_with_watchdog.ps1`。
+- 报告实际命令、结果，以及本任务所需但未完成的验证和原因。自动化、GPU 执行、人工验收分别说明；“实现完成”不替代用户明确保留的验收。
 
 ## 9. 文档同步规则
 

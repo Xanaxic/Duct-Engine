@@ -1,4 +1,4 @@
 interface:
   display_name: "Duct Task Executor"
-  short_description: "Implement Duct tasks from approved plans."
-  default_prompt: "Use $duct-engine-task-executor to implement this approved Duct-Engine plan while following project docs."
+  short_description: "Implement scoped Duct tasks and plan handoffs."
+  default_prompt: "Use $duct-engine-task-executor to implement this Duct Engine task within the agreed contract and verify the affected behavior."

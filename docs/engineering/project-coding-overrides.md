@@ -1,13 +1,13 @@
-# 项目级代码准则覆盖（Template）
+# 项目级代码准则覆盖
 
-更新时间：2026-08-17
+更新时间：2026-09-05
 适用范围：仅覆盖 `docs/engineering/agent-coding-guidelines.md` 中不适合本项目的差异项。
 
 ## 使用原则
 
 1. 只写差异，不复制 Base 全文。
 2. 未在本文档声明的规则，默认沿用 Base。
-3. 冲突时遵循优先级：用户要求 > 工作区 AI 入口（`AGENTS.md`）> 本覆盖文档 > Base。
+3. 规则优先级统一见 `AGENTS.md` 的 `Task Authority and Scope`；本文的适用覆盖项优先于 Base。
 4. 所有覆盖项必须写明原因与生效范围。
 
 ## 覆盖项格式
@@ -128,14 +128,3 @@
 - Reason: `Result<T>`、`std::unique_ptr` owner、`std::string` 不能安全跨 DLL 边界。跨边界只能退化成错误码 + opaque handle，而当前最值钱的 GPU owner / transactional physicalization 会是第一批被拆掉的东西。收益只是省一次重启。
 - Risk: 第三方 runtime 渲染扩展必须静态链进树内或走 cook；这是有意取舍。
 - Verification: Review 出现 `LoadLibrary`、`dlopen`、plugin ABI、hot-reload host、C API sandbox 时，确认其不在 runtime 渲染路径。工具链 / cook 例外必须在 PR 中显式声明。事实依据见 `extension-boundary-convergence-plan.md` §2 / §7.5。
-
-## 典型示例（按需删除）
-
-### OVR-EXAMPLE-001: 允许临时跳过非关键路径测试（仅原型分支）
-
-- Base Rule: 第 8 章 构建与测试门槛
-- Override: 在 `feature/prototype-*` 分支上允许只执行定向测试，但必须在 PR 描述中补充未执行测试列表。
-- Scope: 分支模式 `feature/prototype-*`
-- Reason: 原型阶段迭代速度优先
-- Risk: 回归风险上升
-- Verification: 合并前必须回到完整测试门槛

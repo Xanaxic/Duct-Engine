@@ -1,4 +1,4 @@
 interface:
   display_name: "Duct Plan Review"
   short_description: "Review Duct plans for drift and shortcuts."
-  default_prompt: "Use $duct-engine-plan-review to review this Duct-Engine plan per the generic duct-review-chain protocol: single round, model-agnostic, findings verified before editing."
+  default_prompt: "Use $duct-engine-plan-review to review this Duct Engine plan against current code and project contracts, with evidence for each finding."

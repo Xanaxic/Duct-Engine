@@ -1,79 +1,55 @@
 ---
 name: duct-engine-task-executor
-description: Execute approved Duct-Engine implementation tasks from a plan while following project docs and coding constraints. Use when the user asks to implement a plan, complete a batch, write code according to a Markdown spec, fix verified review findings, run builds/tests, or commit task work while respecting Duct architecture, AGENTS.md, agent-coding-guidelines, and project overrides.
+description: Implement Duct Engine tasks from an approved plan or a direct request with a settled contract. Use for scoped fixes, feature implementation, and execution handoffs with repository-grounded verification.
 ---
 
 # Duct Engine Task Executor
 
-## Purpose
+Deliver the requested behavior on the real product path with verifiable evidence. All models
+follow the same project contracts. `AGENTS.md` owns authority, required context, coding rules,
+verification scope, and canonical commands; this skill explains how to apply them to execution.
 
-Implement Duct-Engine tasks according to the approved plan and project rules. Do not improvise a different architecture just because it is faster.
+## Establish the Task
 
-## Required Reading
+Read the request or active plan, `AGENTS.md`, and the applicable context it specifies. Inspect
+the checkout and `git status --short`; preserve unrelated work. Use CodeGraph for indexed code
+and scoped reads for docs, configuration, or uncovered details.
 
-Before editing code, read:
+- **Direct request:** Establish the outcome, boundary, existing contract, and appropriate proof.
+  Execute a bounded task directly. When architecture or product decisions remain unresolved,
+  investigate the facts and prepare the smallest useful plan or focused question before changing
+  the dependent contract. A separate plan is not required merely because none exists.
+- **Plan handoff:** Revalidate source paths, APIs, prerequisites, and current state. Follow the
+  agreed scope, owners, invariants, order constraints, acceptance gates, and stop conditions.
+  Choose routine implementation details. Correct stale references when semantics are unchanged
+  and report them; raise contract or scope mismatches before implementing a different direction.
 
-1. The approved plan or issue/task text
-2. `AGENTS.md`
-3. Relevant `docs/architecture/**` docs
-4. `docs/engineering/agent-coding-guidelines.md`
-5. `docs/engineering/project-coding-overrides.md` if non-empty
-6. Existing source, tests, CMake, and checker scripts for the touched area
+If a missing dependency requires new foundations beyond the authorized scope, report that gap.
+Do not expand the assignment or substitute a shortcut to make a local test pass.
 
-If no plan exists and the task has architectural risk, stop and write or request a plan before coding.
+## Implement and Verify
 
-## Execution Rules
+1. Trace the affected entry path and owner. For architecture or workflow changes, establish the
+   relevant states, invariants, and observable failures before implementation.
+2. Apply a coherent, scoped change using project-native APIs and patterns. Update callers and
+   documentation required by the active contract; preserve unrelated edits.
+3. Verify changed behavior and failure cases at the relevant boundary. Use the existing checks
+   where adequate; add meaningful regression coverage for bugs or changed contracts. TDD is a
+   method to use when requested or appropriate, not a prerequisite for every edit.
+4. Build affected targets and run relevant tests using `AGENTS.md`. Expand verification when the
+   change or a required gate warrants it. Do not treat listed commands as an unconditional full
+   suite. Keep mandatory GPU, platform, archmap, and manual gates intact.
+5. Review the diff for contract violations, incomplete product wiring, forbidden vocabulary,
+   and unrelated changes. Run `git diff --check`. Report actual evidence and missing required
+   checks; never infer success from a helper's existence or a prior run.
 
-- Follow the plan unless repo reality proves it is stale or unsafe.
-- If the plan is wrong, do not silently deviate. Explain the mismatch, update the plan if authorized, then implement the corrected path.
-- Keep edits scoped to the task. Do not perform opportunistic refactors or broad formatting.
-- Preserve layer direction and public contracts.
-- Do not use shortcut architecture: path hashes as GUIDs, runtime handles as persistent IDs, magic constants, silent fallbacks, fake ownership, or test-only mappings in runtime/public contracts.
-- Avoid over-defensive or redundant code. Add wrappers only when they enforce a real invariant, ownership boundary, error policy, cross-platform boundary, or remove meaningful duplication.
-- Use project-native patterns: `Result<T>`, explicit errors, RAII, C++20, local naming conventions, and existing module APIs.
-- Update docs when public APIs, dependencies, workflows, or validation commands change.
+## Handoff and Completion
 
-## Implementation Workflow
+Summarize the delivered behavior, important files, commands/results, deviations, and unresolved
+requirements. If a reviewer is assigned, provide enough evidence to reproduce acceptance. The
+reviewer must inspect the real diff, contracts, failure paths, and relevant verification rather
+than accept the implementer's summary alone. Without a reviewer, the executor owns these checks.
 
-1. Inspect `git status --short` and identify unrelated changes.
-2. Read the required docs and the touched code.
-3. Map plan steps to exact files, tests, and CMake targets.
-4. Apply the smallest coherent patch.
-5. Add or update focused tests for behavior, edge cases, and contracts.
-6. Run formatting only on touched files when appropriate.
-7. Run targeted verification first, then broader verification when the touched surface warrants it.
-8. Review the diff for architecture drift, redundant defensive glue, and accidental unrelated edits.
-9. Commit only when the user asks to commit.
-
-## Verification Defaults
-
-For Windows local verification, use the canonical watchdog-wrapped MSVC + Ninja commands from
-`AGENTS.md`:
-
-```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
-```
-
-For GPU work, use `debug-msvc-vcpkg-ninja-gpu` with the canonical `debug-gpu` test preset. NMake
-presets have been removed; do not reconstruct an ad-hoc NMake path.
-
-For Linux portability or compiler-sensitivity work from Windows, prefer:
-
-```powershell
-.\tools\run_wsl_linux_verification.ps1 -Compiler both
-```
-
-Always run `git diff --check` before claiming completion when files changed. If a command cannot run, state exactly why and what risk remains.
-
-## Final Response
-
-Summarize:
-
-- What was implemented
-- Important files changed
-- Verification run and result
-- Any plan deviations, residual risks, or uncommitted work
-
-Do not claim a build/test passed unless it actually ran.
+Distinguish implemented, automatically verified, independently reviewed, and manually accepted.
+If the user reserved visual acceptance, expose the small reviewable change and stop at that gate.
+Do not continue another batch or commit unless authorized; commit only when the user asks.
