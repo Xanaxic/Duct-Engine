@@ -115,6 +115,11 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
         return controls_->GetSceneDepthFrameGraphResource();
     }
 
+    [[nodiscard]] auto GetOverlayMeshDraws() const noexcept
+        -> std::span<const render::RenderOverlayMeshDraw> override {
+        return controls_->GetOverlayMeshDraws();
+    }
+
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
         -> render_runtime::RenderRuntimeFrameDiagnostics override {
         return ToRuntimeDiagnostics(controls_->GetFrameDiagnostics());

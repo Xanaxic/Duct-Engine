@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -136,6 +137,11 @@ class RenderRuntimePipelineControls {
         -> frame_graph::ResourceHandle = 0;
     [[nodiscard]] virtual auto GetSceneDepthFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle = 0;
+    /// Returns renderer-ready overlay draws only after a successful Extract. A failed Extract
+    /// exposes an empty view rather than the previous or partial frame. The borrowed view is
+    /// invalidated when the next Extract begins or the runtime shuts down.
+    [[nodiscard]] virtual auto GetOverlayMeshDraws() const noexcept
+        -> std::span<const render::RenderOverlayMeshDraw> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept
         -> RenderRuntimeFrameDiagnostics = 0;
 

@@ -74,14 +74,15 @@ class AnalyticGridOverlayPass final : public render::RenderOverlayPass {
 
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto Build(render::RenderOverlayFrameContext& context) -> Result<void> override;
+    [[nodiscard]] auto Build(render::RenderOverlayFrameContext& context,
+                             render::RenderOverlayPhase phase) -> Result<void> override;
 
   private:
     AnalyticGridOverlayPass() = default;
 
     [[nodiscard]] auto Initialize(const AnalyticGridOverlayPassCreateDesc& desc) -> Result<void>;
-    [[nodiscard]] auto EnsurePipeline(rhi::Format sceneColorFormat,
-                                      rhi::Format sceneDepthFormat) -> Result<void>;
+    [[nodiscard]] auto EnsurePipeline(rhi::Format sceneColorFormat, rhi::Format sceneDepthFormat)
+        -> Result<void>;
     void DestroyPipeline() noexcept;
     void DestroyResources() noexcept;
 

@@ -79,6 +79,19 @@ constexpr std::uint32_t kD3D12PlacedResourceFamilyCount = 4;
     return DXGI_FORMAT_UNKNOWN;
 }
 
+[[nodiscard]] auto ToD3D12TextureResourceFormat(Format format, TextureUsage usage) noexcept
+    -> DXGI_FORMAT {
+    if (HasAnyFlag(usage, TextureUsage::Sampled)) {
+        if (format == Format::D32_SFloat) {
+            return DXGI_FORMAT_R32_TYPELESS;
+        }
+        if (format == Format::D16_UNorm) {
+            return DXGI_FORMAT_R16_TYPELESS;
+        }
+    }
+    return ToD3D12Format(format);
+}
+
 [[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
     -> std::uint32_t {
     return std::max(1u, baseExtent >> mipLevel);
@@ -396,7 +409,7 @@ auto MakeD3D12TextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOU
         return Result<D3D12_RESOURCE_DESC>::Err(std::move(validation).TakeError());
     }
 
-    const DXGI_FORMAT format = ToD3D12Format(desc.format);
+    const DXGI_FORMAT format = ToD3D12TextureResourceFormat(desc.format, desc.usage);
 
     D3D12_RESOURCE_DESC resourceDesc{};
     resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;

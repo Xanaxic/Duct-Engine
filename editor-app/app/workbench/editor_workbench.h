@@ -5,6 +5,7 @@
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
+#include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
@@ -17,6 +18,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace duct::app {
 struct EngineContext;
@@ -143,6 +145,10 @@ class EditorWorkbench {
     /// must not render with hardcoded fallback colours.
     [[nodiscard]] auto BuildAnalyticGridOverlayConfig() const
         -> Result<render_overlays::AnalyticGridOverlayConfig>;
+    [[nodiscard]] auto BuildSelectionOutlineConfig() const
+        -> Result<render_overlays::EditorSelectionOutlineConfig>;
+    [[nodiscard]] auto SnapshotSelectedSceneEntities() const
+        -> Result<std::vector<core::SceneEntityId>>;
 
     void RecordPreviewDeviceLost(std::string_view message) noexcept;
 

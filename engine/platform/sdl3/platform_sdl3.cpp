@@ -663,11 +663,12 @@ auto Platform::SetPointerCapture(std::optional<WindowId> windowId)
     if (hoveredWindow.IsErr()) {
         return Result<PointerCaptureUpdateOutcome>::Err(std::move(hoveredWindow).TakeError());
     }
-    SDL_Window* pointerFocus = hoveredWindow.Unwrap().value_or(nullptr);
-#else
-    SDL_Window* pointerFocus = SDL_GetMouseFocus();
+    if (hoveredWindow.Unwrap().value_or(nullptr) != record.window) {
+        return Result<PointerCaptureUpdateOutcome>::Ok(
+            PointerCaptureUpdateOutcome::DeferredFocusChanged);
+    }
 #endif
-    return impl_->pointerCapture_.Begin(record.id, record.window, pointerFocus, buttons);
+    return impl_->pointerCapture_.Begin(record.id, record.window, SDL_GetMouseFocus(), buttons);
 }
 
 auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {

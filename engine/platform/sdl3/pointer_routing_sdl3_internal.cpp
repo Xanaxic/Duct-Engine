@@ -127,7 +127,7 @@ auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWin
             PointerCaptureUpdateOutcome::DeferredButtonReleased);
     }
     if (operations_.captureMouse == nullptr || operations_.getWindowFlags == nullptr ||
-        operations_.getError == nullptr) {
+        operations_.getMouseFocus == nullptr || operations_.getError == nullptr) {
         return Result<PointerCaptureUpdateOutcome>::Err(
             ErrorCode::InvalidState, "Pointer capture backend operations are incomplete",
             ErrorSubsystem::Platform);
@@ -149,7 +149,12 @@ auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWin
         buttonsDown_ = 0;
     }
     if (!operations_.captureMouse(true)) {
-        return Result<PointerCaptureUpdateOutcome>::Err(NativeFailure("SDL_CaptureMouse(true)"));
+        Error captureError = NativeFailure("SDL_CaptureMouse(true)");
+        if (operations_.getMouseFocus() != targetWindow) {
+            return Result<PointerCaptureUpdateOutcome>::Ok(
+                PointerCaptureUpdateOutcome::DeferredFocusChanged);
+        }
+        return Result<PointerCaptureUpdateOutcome>::Err(std::move(captureError));
     }
     if ((operations_.getWindowFlags(targetWindow) & SDL_WINDOW_MOUSE_CAPTURE) == 0) {
         const bool rolledBack = operations_.captureMouse(false);

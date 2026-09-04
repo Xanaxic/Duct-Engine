@@ -114,10 +114,10 @@ class Platform {
     [[nodiscard]] auto GetGlobalPointerPosition() const -> Result<DesktopLogicalPosition>;
     [[nodiscard]] auto GetPointerFocusWindowId() const -> Result<std::optional<WindowId>>;
 
-    // Process-global capture is permitted only for CrossWindowDrag and the current physical
-    // pointer window during an actual button-down/drag interval. std::nullopt releases capture.
-    // A requested window that stopped being the physical pointer window is reported as a
-    // non-fatal DeferredFocusChanged outcome so callers can retry from a fresh snapshot.
+    // Process-global capture is permitted only for CrossWindowDrag, while the target is both the
+    // current physical pointer window and SDL mouse-focus owner, during an actual button-down/drag
+    // interval. std::nullopt releases capture. Loss of either window fact before native capture is
+    // a non-fatal DeferredFocusChanged outcome so callers can retry from a fresh snapshot.
     [[nodiscard]] auto SetPointerCapture(std::optional<WindowId> windowId)
         -> Result<PointerCaptureUpdateOutcome>;
 

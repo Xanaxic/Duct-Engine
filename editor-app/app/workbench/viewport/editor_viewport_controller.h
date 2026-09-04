@@ -5,6 +5,7 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/window_id.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
+#include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
@@ -86,6 +87,8 @@ class EditorViewportController {
     [[nodiscard]] auto
     BuildAnalyticGridOverlayConfig(const ui_theme::UiThemeRuntimeStore& theme) const
         -> Result<render_overlays::AnalyticGridOverlayConfig>;
+    [[nodiscard]] auto BuildSelectionOutlineConfig(const ui_theme::UiThemeRuntimeStore& theme) const
+        -> Result<render_overlays::EditorSelectionOutlineConfig>;
 
     void RecordPreviewDeviceLost(std::string_view message);
     void ClearPreviewDiagnostic() noexcept;

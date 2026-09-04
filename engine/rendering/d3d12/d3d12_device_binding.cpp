@@ -706,13 +706,6 @@ auto D3D12Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Res
                     "D3D12 UpdateBindGroup: sampled image write requires Sampled texture usage",
                     duct::ErrorSubsystem::Rendering);
             }
-            if (IsDepthFormat(texture.info.format)) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: sampled depth textures require a typeless depth SRV "
-                    "contract",
-                    duct::ErrorSubsystem::Rendering);
-            }
             if (texture.info.dimension != TextureDimension::Texture2D &&
                 texture.info.dimension != TextureDimension::TextureCube) {
                 return Result<void>::Err(

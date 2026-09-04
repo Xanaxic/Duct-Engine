@@ -468,7 +468,13 @@ void AnalyticGridOverlayPass::DestroyResources() noexcept {
     vertexShader_.Reset();
 }
 
-auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context) -> Result<void> {
+auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context,
+                                    render::RenderOverlayPhase phase) -> Result<void> {
+    if (phase != render::RenderOverlayPhase::SceneColorBeforeTonemap) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Analytic grid overlay requires the pre-tonemap phase",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     if (!config_.visible) {
         return Result<void>::Ok();
     }

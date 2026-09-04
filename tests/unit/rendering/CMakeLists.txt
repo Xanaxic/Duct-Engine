@@ -243,6 +243,7 @@ duct_add_gtest(duct_test_forward_pipeline
 )
 target_compile_definitions(duct_test_forward_pipeline PRIVATE
     DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_material
@@ -316,6 +317,22 @@ duct_add_gtest(duct_test_analytic_grid_overlay
     LABELS "unit;rendering;overlay"
 )
 target_compile_definitions(duct_test_analytic_grid_overlay PRIVATE
+    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
+)
+
+duct_add_gtest(duct_test_editor_selection_outline
+    SOURCES test_editor_selection_outline.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_frame_graph
+        duct_render_core
+        duct_render_overlays
+        duct_shader_system
+        duct_test_shared
+    LABELS "unit;rendering;overlay"
+)
+target_compile_definitions(duct_test_editor_selection_outline PRIVATE
     DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
 

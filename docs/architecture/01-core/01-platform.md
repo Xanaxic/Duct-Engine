@@ -270,8 +270,10 @@ X11/Wayland 在 global position capability 闭合前只产生 local。旧回放/
 false；`Input` 与当前单窗口 ImGui input adapter 只消费 local。
 
 `Platform::SetPointerCapture(Some(id))` 只在 active backend 支持 capture 且 Platform 创建时选择
-`CrossWindowDrag` 时可用。ID 必须 live、对应当前 `SDL_GetMouseFocus()` window，且至少一个 mouse button
-真实处于 down 状态；只有全部 captured buttons release 前的短 drag burst 可以持有 process-global capture。
+`CrossWindowDrag` 时可用。ID 必须 live、同时对应当前物理 hover window 与 `SDL_GetMouseFocus()` window，且至少
+一个 mouse button 真实处于 down 状态；只有全部 captured buttons release 前的短 drag burst 可以持有
+process-global capture。若物理 hover 或 SDL mouse focus 在 native capture 前变化，返回非致命
+`DeferredFocusChanged`，调用方只能从新快照重试，不得把正常的窗口切换升级成 Platform 失败。
 controller 记录 typed owner 与 native window，并在最后一个 button-up、window focus loss、event-pipeline fault、
 Window retirement/destruction 和 Platform shutdown 释放。native release 失败不会清除仍活跃的逻辑 owner，
 也不会允许另一窗口夺取 capture；错误显式返回，native window cleanup 延后到 SDL shutdown 以避免悬空指针。
@@ -1312,7 +1314,7 @@ Platform pointer routing:
   GetPointerRoutingPolicy() → Result<PointerRoutingPolicy>
   GetGlobalPointerPosition() → Result<DesktopLogicalPosition>
   GetPointerFocusWindowId() → Result<optional<WindowId>>
-  SetPointerCapture(optional<WindowId>) → Result<void>
+  SetPointerCapture(optional<WindowId>) → Result<PointerCaptureUpdateOutcome>
 
 // ═══════════════════════════════════════════
 // 事件

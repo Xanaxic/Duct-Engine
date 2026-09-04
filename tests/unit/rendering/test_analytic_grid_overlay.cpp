@@ -47,11 +47,10 @@ using duct::tests::rendering::MockDevice;
 
 void AddScenePass(FrameGraph& graph, ResourceHandle color, ResourceHandle depth) {
     auto& builder = graph.GetBuilder();
-    auto pass = builder.BeginPass(
-        "scene_color", duct::frame_graph::PassType::Graphics,
-        [](duct::frame_graph::ExecuteContext&) -> duct::Result<void> {
-            return duct::Result<void>::Ok();
-        });
+    auto pass = builder.BeginPass("scene_color", duct::frame_graph::PassType::Graphics,
+                                  [](duct::frame_graph::ExecuteContext&) -> duct::Result<void> {
+                                      return duct::Result<void>::Ok();
+                                  });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
     auto colorAttachment =
         builder.SetColorAttachment(color, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
@@ -80,14 +79,37 @@ TEST(AnalyticGridOverlay, RejectsInvalidConfig) {
     EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridOverlayConfig(config).IsErr());
 }
 
+TEST(AnalyticGridOverlay, RejectsPostTonemapPhase) {
+    MockDevice device;
+    auto shaderLibraryResult =
+        duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
+    auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
+    auto pass =
+        AnalyticGridOverlayPass::Create(duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
+            .device = &device,
+            .shaderLibrary = &shaderLibrary,
+        });
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
+    FrameGraph graph;
+    duct::render::RenderOverlayFrameContext context{.frameGraph = graph};
+
+    auto build =
+        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap);
+
+    ASSERT_TRUE(build.IsErr());
+    EXPECT_EQ(build.GetError().Code(), duct::ErrorCode::InvalidData);
+    pass.Unwrap()->Shutdown();
+}
+
 TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     MockDevice device;
     auto shaderLibraryResult =
         duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
-    auto pass = AnalyticGridOverlayPass::Create(
-        duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
+    auto pass =
+        AnalyticGridOverlayPass::Create(duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
             .device = &device,
             .shaderLibrary = &shaderLibrary,
         });
@@ -112,7 +134,8 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
         .viewProjectionMatrix = duct::math::float4x4::Identity(),
     };
 
-    auto build = pass.Unwrap()->Build(context);
+    auto build =
+        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap);
     ASSERT_TRUE(build.IsOk()) << build.GetError().Message();
     auto compile = graph.Compile();
     ASSERT_TRUE(compile.IsOk()) << compile.GetError().Message();
@@ -147,8 +170,8 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
         duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
     auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
-    auto pass = AnalyticGridOverlayPass::Create(
-        duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
+    auto pass =
+        AnalyticGridOverlayPass::Create(duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
             .device = &device,
             .shaderLibrary = &shaderLibrary,
         });
@@ -173,7 +196,8 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
         .viewProjectionMatrix = duct::math::float4x4::Identity(),
     };
 
-    auto build = pass.Unwrap()->Build(context);
+    auto build =
+        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap);
     EXPECT_TRUE(build.IsErr());
     EXPECT_NE(std::string(build.GetError().Message()).find("scene color resource format"),
               std::string::npos);

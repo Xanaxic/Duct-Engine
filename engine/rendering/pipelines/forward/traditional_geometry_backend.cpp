@@ -80,6 +80,7 @@ static constexpr log::Category kLogCategory{"TraditionalGeometryBackend"};
 [[nodiscard]] auto ValidateOverlayPhase(render::RenderOverlayPhase phase) noexcept -> bool {
     switch (phase) {
     case render::RenderOverlayPhase::SceneColorBeforeTonemap:
+    case render::RenderOverlayPhase::ViewportColorAfterTonemap:
         return true;
     }
     return false;
@@ -101,17 +102,40 @@ static constexpr log::Category kLogCategory{"TraditionalGeometryBackend"};
                                          overlay.id,
                                      duct::ErrorSubsystem::Rendering);
         }
-        if (!ValidateOverlayPhase(overlay.phase)) {
+        if (overlay.phases.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ConfigureOverlayPasses overlay pass '" + overlay.id +
-                                         "' uses an unsupported phase",
+                                         "' must declare at least one phase",
                                      duct::ErrorSubsystem::Rendering);
         }
-        if (!overlay.writesSceneColor) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ConfigureOverlayPasses overlay pass '" + overlay.id +
-                                         "' must write scene color in Forward",
-                                     duct::ErrorSubsystem::Rendering);
+        std::unordered_set<std::uint8_t> phases;
+        for (const auto phase : overlay.phases) {
+            if (!ValidateOverlayPhase(phase) ||
+                !phases.insert(static_cast<std::uint8_t>(phase)).second) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "ConfigureOverlayPasses overlay pass '" + overlay.id +
+                                             "' has an unsupported or duplicate phase",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+        }
+        const auto hasPhase = [&overlay](render::RenderOverlayPhase phase) {
+            return std::find(overlay.phases.begin(), overlay.phases.end(), phase) !=
+                   overlay.phases.end();
+        };
+        if (overlay.writesSceneColor &&
+            !hasPhase(render::RenderOverlayPhase::SceneColorBeforeTonemap)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ConfigureOverlayPasses scene-color writes require pre-tonemap participation",
+                duct::ErrorSubsystem::Rendering);
+        }
+        const bool usesViewportColor = overlay.readsViewportColor || overlay.writesViewportColor;
+        if (usesViewportColor != hasPhase(render::RenderOverlayPhase::ViewportColorAfterTonemap)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "ConfigureOverlayPasses viewport-color access must match post-tonemap "
+                "participation",
+                duct::ErrorSubsystem::Rendering);
         }
         if (overlay.readsSceneDepth && !preserveSceneDepth) {
             return Result<void>::Err(
@@ -172,6 +196,26 @@ auto MakeForwardDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::F
     return Result<ForwardDrawQueuePipelineState>::Err(
         ErrorCode::InvalidData,
         "Forward traditional geometry backend unsupported render queue for scene color",
+        duct::ErrorSubsystem::Rendering);
+}
+
+[[nodiscard]] auto ToOverlaySurfaceCoverage(scene_renderer::RenderQueue queue)
+    -> Result<render::RenderOverlaySurfaceCoverage> {
+    switch (queue) {
+    case scene_renderer::RenderQueue::Opaque:
+        return Result<render::RenderOverlaySurfaceCoverage>::Ok(
+            render::RenderOverlaySurfaceCoverage::Opaque);
+    case scene_renderer::RenderQueue::AlphaTest:
+        return Result<render::RenderOverlaySurfaceCoverage>::Ok(
+            render::RenderOverlaySurfaceCoverage::AlphaTest);
+    case scene_renderer::RenderQueue::Transparent:
+        return Result<render::RenderOverlaySurfaceCoverage>::Ok(
+            render::RenderOverlaySurfaceCoverage::Transparent);
+    case scene_renderer::RenderQueue::ShadowCaster:
+        break;
+    }
+    return Result<render::RenderOverlaySurfaceCoverage>::Err(
+        ErrorCode::InvalidData, "Forward overlay draw cannot expose the ShadowCaster queue",
         duct::ErrorSubsystem::Rendering);
 }
 
@@ -435,6 +479,8 @@ struct TraditionalGeometryBackend::Impl {
     std::vector<ForwardDrawCommand> opaqueDrawCommands;
     std::vector<ForwardDrawCommand> alphaTestDrawCommands;
     std::vector<ForwardDrawCommand> transparentDrawCommands;
+    std::vector<render::RenderOverlayMeshDraw> overlayMeshDraws;
+    bool overlayMeshDrawsPublished = false;
     rhi::BindGroupHandle currentEnvironmentBindGroup;
     rhi::BindGroupHandle environmentBindGroupOverride;
     bool currentFrameHasEnvironmentLighting = false;
@@ -958,6 +1004,21 @@ auto AppendForwardDrawCommand(
         .model = item.worldFromLocal,
         .materialBindGroup = material->bindGroup,
     });
+    auto coverage = ToOverlaySurfaceCoverage(item.queue);
+    if (coverage.IsErr()) {
+        return Result<void>::Err(std::move(coverage).TakeError());
+    }
+    impl.overlayMeshDraws.push_back(render::RenderOverlayMeshDraw{
+        .sourceSceneEntity = item.sourceSceneEntity,
+        .kind = render::RenderOverlayMeshKind::StaticMesh,
+        .coverage = coverage.Unwrap(),
+        .vertexBuffer = meshGpu.vertexBuffer,
+        .indexBuffer = meshGpu.indexBuffer,
+        .firstIndex = item.firstIndex,
+        .indexCount = item.indexCount,
+        .vertexOffset = 0,
+        .worldFromLocal = item.worldFromLocal,
+    });
     return Result<void>::Ok();
 }
 
@@ -967,6 +1028,7 @@ auto BuildForwardDrawCommandsFromRenderItems(
     impl.opaqueDrawCommands.clear();
     impl.alphaTestDrawCommands.clear();
     impl.transparentDrawCommands.clear();
+    impl.overlayMeshDraws.clear();
 
     const auto& batch = impl.sceneRenderer->GetRenderItemBatch();
     const auto items = batch.GetItems();
@@ -1038,6 +1100,7 @@ auto BuildForwardDrawCommandsFromRenderItems(
     impl.opaqueDrawCommands.reserve(items.size());
     impl.alphaTestDrawCommands.reserve(items.size());
     impl.transparentDrawCommands.reserve(items.size());
+    impl.overlayMeshDraws.reserve(items.size());
     std::vector<scene_renderer::RenderItem> transparentItems;
     transparentItems.reserve(items.size());
 
@@ -1735,6 +1798,7 @@ auto TraditionalGeometryBackend::Name() const noexcept -> std::string_view {
 
 auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Result<void> {
     impl_->frameDiagnostics = {};
+    impl_->overlayMeshDrawsPublished = false;
 
     auto contextResult = ValidateTraditionalGeometryContext(engine, impl_->cameraSource);
     if (contextResult.IsErr()) {
@@ -1873,6 +1937,7 @@ auto TraditionalGeometryBackend::Tick(ForwardSceneRuntimeContext& engine) -> Res
     if (consumeResult.IsErr()) {
         return Result<void>::Err(std::move(consumeResult).TakeError());
     }
+    impl_->overlayMeshDrawsPublished = true;
     return Result<void>::Ok();
 }
 
@@ -2185,6 +2250,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         }
     }
 
+    std::optional<render::RenderOverlayFrameContext> overlayContext;
     if (hasOverlayPasses) {
         const bool overlayReadsSceneDepth = std::any_of(
             impl_->overlayPasses.begin(), impl_->overlayPasses.end(),
@@ -2195,7 +2261,7 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
                 "Forward traditional geometry backend overlay passes require preserveSceneDepth",
                 duct::ErrorSubsystem::Rendering);
         }
-        render::RenderOverlayFrameContext overlayContext{
+        overlayContext.emplace(render::RenderOverlayFrameContext{
             .frameGraph = context.frameGraph,
             .sceneColorResource = impl_->frameTargets.SceneColorResource(),
             .sceneDepthResource = impl_->frameTargets.SceneDepthResource(),
@@ -2203,22 +2269,23 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
             .sceneDepthFormat = impl_->frameTargets.SceneDepthFormat(),
             .viewportWidth = impl_->frameTargets.SceneColorWidth(),
             .viewportHeight = impl_->frameTargets.SceneColorHeight(),
+            .frameSlot = frameResource.frameSlot,
+            .framesInFlight = frameResource.framesInFlight,
             .viewMatrix = impl_->currentViewData.viewMatrix,
             .projectionMatrix = impl_->currentViewData.projectionMatrix,
             .viewProjectionMatrix = impl_->currentViewData.viewProjectionMatrix,
             .cameraPosition = impl_->currentViewData.cameraPosition,
-        };
+        });
         for (std::size_t overlayIndex = 0; overlayIndex < impl_->overlayPasses.size();
              ++overlayIndex) {
             const auto& overlayDesc = impl_->overlayPasses[overlayIndex];
-            if (overlayDesc.phase != render::RenderOverlayPhase::SceneColorBeforeTonemap) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Forward traditional geometry backend overlay pass '" +
-                                             overlayDesc.id +
-                                             "' is not supported in the pre-tonemap phase",
-                                         duct::ErrorSubsystem::Rendering);
+            if (std::find(overlayDesc.phases.begin(), overlayDesc.phases.end(),
+                          render::RenderOverlayPhase::SceneColorBeforeTonemap) ==
+                overlayDesc.phases.end()) {
+                continue;
             }
-            auto overlayResult = overlayDesc.pass->Build(overlayContext);
+            auto overlayResult = overlayDesc.pass->Build(
+                *overlayContext, render::RenderOverlayPhase::SceneColorBeforeTonemap);
             if (overlayResult.IsErr()) {
                 return duct::PropagateError(std::move(overlayResult).TakeError(),
                                             "Forward traditional geometry backend overlay pass '" +
@@ -2231,6 +2298,30 @@ auto TraditionalGeometryBackend::BuildFrameGraph(ForwardFrameGraphContext& conte
         impl_->frameTargets.AddTonemapPass(context.frameGraph, frameResource, primaryTarget);
     if (tonemapResult.IsErr()) {
         return Result<void>::Err(std::move(tonemapResult).TakeError());
+    }
+    if (overlayContext.has_value()) {
+        overlayContext->viewportColorResource = impl_->frameTargets.ViewportColorResource();
+        overlayContext->viewportColorFormat = impl_->frameTargets.ViewportColorFormat();
+        for (const auto& overlayDesc : impl_->overlayPasses) {
+            if (std::find(overlayDesc.phases.begin(), overlayDesc.phases.end(),
+                          render::RenderOverlayPhase::ViewportColorAfterTonemap) ==
+                overlayDesc.phases.end()) {
+                continue;
+            }
+            if (overlayContext->viewportColorResource == frame_graph::kInvalidResourceHandle) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Forward post-tonemap overlays require ViewportTexture output",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            auto overlayResult = overlayDesc.pass->Build(
+                *overlayContext, render::RenderOverlayPhase::ViewportColorAfterTonemap);
+            if (overlayResult.IsErr()) {
+                return duct::PropagateError(std::move(overlayResult).TakeError(),
+                                            "Forward traditional geometry backend overlay pass '" +
+                                                overlayDesc.id + "' failed");
+            }
+        }
     }
     return Result<void>::Ok();
 }
@@ -2308,6 +2399,13 @@ auto TraditionalGeometryBackend::GetSceneColorFrameGraphResource() const noexcep
 auto TraditionalGeometryBackend::GetSceneDepthFrameGraphResource() const noexcept
     -> frame_graph::ResourceHandle {
     return impl_ ? impl_->frameTargets.SceneDepthResource() : frame_graph::kInvalidResourceHandle;
+}
+
+auto TraditionalGeometryBackend::GetOverlayMeshDraws() const noexcept
+    -> std::span<const render::RenderOverlayMeshDraw> {
+    return impl_ && impl_->overlayMeshDrawsPublished
+               ? std::span<const render::RenderOverlayMeshDraw>(impl_->overlayMeshDraws)
+               : std::span<const render::RenderOverlayMeshDraw>{};
 }
 
 auto TraditionalGeometryBackend::GetFrameDiagnostics() const noexcept

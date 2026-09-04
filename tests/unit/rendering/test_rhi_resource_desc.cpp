@@ -298,15 +298,14 @@ TEST(RhiResourceDesc, DepthFormatWithColorAttachmentFails) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
-TEST(RhiResourceDesc, DepthFormatWithDepthAndSampledFails) {
+TEST(RhiResourceDesc, DepthFormatWithDepthAndSampledIsValid) {
     duct::rhi::TextureDesc desc{};
     desc.width = 1920;
     desc.height = 1080;
     desc.format = duct::rhi::Format::D32_SFloat;
     desc.usage = duct::rhi::TextureUsage::DepthStencilAttachment | duct::rhi::TextureUsage::Sampled;
     const auto result = duct::rhi::Validate(desc);
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
 }
 
 TEST(RhiResourceDesc, DepthFormatWithSampledOnlyFails) {

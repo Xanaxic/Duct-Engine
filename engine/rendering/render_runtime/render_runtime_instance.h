@@ -76,6 +76,11 @@ class RenderRuntimeInstance final {
         -> frame_graph::ResourceHandle;
     [[nodiscard]] auto GetSceneDepthFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle;
+    /// Returns renderer-ready overlay draws only after a successful Extract. A failed Extract
+    /// exposes an empty view rather than the previous or partial frame. The borrowed view is
+    /// invalidated when the next Extract begins or Shutdown is called.
+    [[nodiscard]] auto GetOverlayMeshDraws() const noexcept
+        -> std::span<const render::RenderOverlayMeshDraw>;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> RenderRuntimeFrameDiagnostics;
 
     [[nodiscard]] auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height)

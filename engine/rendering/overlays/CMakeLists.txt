@@ -1,6 +1,8 @@
 add_library(duct_render_overlays STATIC
     analytic_grid_overlay.h
     analytic_grid_overlay.cpp
+    editor_selection_outline.h
+    editor_selection_outline.cpp
 )
 
 target_include_directories(duct_render_overlays PUBLIC
@@ -35,4 +37,6 @@ duct_target_precompiled_headers(duct_render_overlays)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     analytic_grid_overlay.h
     analytic_grid_overlay.cpp
+    editor_selection_outline.h
+    editor_selection_outline.cpp
 )

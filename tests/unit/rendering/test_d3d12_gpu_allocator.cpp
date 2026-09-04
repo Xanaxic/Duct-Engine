@@ -208,6 +208,26 @@ TEST(D3D12GpuAllocator, ConvertsBackendNeutralOptimizedClearValues) {
     EXPECT_FALSE(absentResult.Unwrap().has_value());
 }
 
+TEST(D3D12GpuAllocator, SampledDepthTextureUsesTypelessResourceFormat) {
+    TextureDesc depthTexture{
+        .width = 16,
+        .height = 16,
+        .format = Format::D32_SFloat,
+        .usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled,
+    };
+
+    auto resourceDesc = MakeD3D12TextureResourceDesc(depthTexture);
+
+    ASSERT_TRUE(resourceDesc.IsOk()) << resourceDesc.GetError().Message();
+    EXPECT_EQ(resourceDesc.Unwrap().Format, DXGI_FORMAT_R32_TYPELESS);
+
+    depthTexture.format = Format::D16_UNorm;
+    resourceDesc = MakeD3D12TextureResourceDesc(depthTexture);
+
+    ASSERT_TRUE(resourceDesc.IsOk()) << resourceDesc.GetError().Message();
+    EXPECT_EQ(resourceDesc.Unwrap().Format, DXGI_FORMAT_R16_TYPELESS);
+}
+
 TEST(D3D12GpuAllocator, UninitializedAllocatorReportsD3D12MABoundary) {
     D3D12GpuAllocator allocator;
     const RhiBackingBlockDesc desc{

@@ -41,6 +41,7 @@ struct FakeCaptureState {
     int enableCalls = 0;
     int disableCalls = 0;
     SDL_Window* target = nullptr;
+    SDL_Window* mouseFocus = nullptr;
 };
 
 auto SDLCALL FakeCaptureMouse(bool enabled) -> bool {
@@ -71,6 +72,10 @@ auto SDLCALL FakeGetWindowFlags(SDL_Window* window) -> SDL_WindowFlags {
     return 0;
 }
 
+auto SDLCALL FakeGetMouseFocus() -> SDL_Window* {
+    return gFakeCaptureState != nullptr ? gFakeCaptureState->mouseFocus : nullptr;
+}
+
 auto SDLCALL FakeGetError() -> const char* {
     return "injected pointer capture failure";
 }
@@ -79,6 +84,7 @@ auto SDLCALL FakeGetError() -> const char* {
     return SdlPointerCaptureOperations{
         .captureMouse = &FakeCaptureMouse,
         .getWindowFlags = &FakeGetWindowFlags,
+        .getMouseFocus = &FakeGetMouseFocus,
         .getError = &FakeGetError,
     };
 }
@@ -293,6 +299,7 @@ TEST(SdlPointerCaptureController, NativeFailuresNeverInventSuccessfulState) {
     const WindowId targetId{.index = 11U, .generation = 12U};
     auto* target = reinterpret_cast<SDL_Window*>(static_cast<std::uintptr_t>(6U));
     state.target = target;
+    state.mouseFocus = target;
     state.failEnable = true;
     auto begin = controller.Begin(targetId, target, target, SDL_BUTTON_LMASK);
     ASSERT_TRUE(begin.IsErr());
@@ -307,6 +314,24 @@ TEST(SdlPointerCaptureController, NativeFailuresNeverInventSuccessfulState) {
     EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::PlatformFailure);
     EXPECT_TRUE(controller.Target().has_value());
     EXPECT_TRUE(state.active);
+}
+
+TEST(SdlPointerCaptureController, FocusLossDuringNativeAcquireDefersRetry) {
+    FakeCaptureState state{};
+    SdlPointerCaptureController controller(FakeOperations());
+    controller.Configure(true);
+
+    const WindowId targetId{.index = 21U, .generation = 22U};
+    auto* target = reinterpret_cast<SDL_Window*>(static_cast<std::uintptr_t>(11U));
+    state.target = target;
+    state.failEnable = true;
+
+    auto begin = controller.Begin(targetId, target, target, SDL_BUTTON_LMASK);
+
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    EXPECT_EQ(begin.Unwrap(), PointerCaptureUpdateOutcome::DeferredFocusChanged);
+    EXPECT_FALSE(controller.Target().has_value());
+    EXPECT_FALSE(state.active);
 }
 
 TEST(SdlPointerCaptureController, NativeWindowStaysAliveWhileCaptureRetainsItsOwner) {

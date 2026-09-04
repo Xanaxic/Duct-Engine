@@ -64,6 +64,8 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
         -> frame_graph::ResourceHandle override;
     [[nodiscard]] auto GetSceneDepthFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle override;
+    [[nodiscard]] auto GetOverlayMeshDraws() const noexcept
+        -> std::span<const render::RenderOverlayMeshDraw> override;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
         -> ForwardPipelineFrameDiagnostics override;
 

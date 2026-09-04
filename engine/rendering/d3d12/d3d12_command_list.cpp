@@ -93,10 +93,11 @@ namespace {
                                  "BeginRendering: depth attachment format must be a depth format",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (depthTextureInfo.usage != TextureUsage::DepthStencilAttachment) {
+    if (!IsAllowedDepthTextureUsage(depthTextureInfo.usage)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth texture usage must be exactly DepthStencilAttachment",
+            "BeginRendering: depth texture usage must be DepthStencilAttachment, optionally "
+            "combined with Sampled",
             duct::ErrorSubsystem::Rendering);
     }
     if (depthTextureInfo.format != info.depthAttachment.format) {

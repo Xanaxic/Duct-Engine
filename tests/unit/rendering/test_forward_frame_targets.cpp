@@ -124,7 +124,8 @@ TEST(ForwardFrameTargets, DeclaresSceneColorAndDepthAsPhysicalizedTransients) {
     EXPECT_EQ(sceneColor->textureUsage, duct::rhi::TextureUsage::ColorAttachment |
                                             duct::rhi::TextureUsage::Sampled |
                                             duct::rhi::TextureUsage::TransferSrc);
-    EXPECT_EQ(sceneDepth->textureUsage, duct::rhi::TextureUsage::DepthStencilAttachment);
+    EXPECT_EQ(sceneDepth->textureUsage,
+              duct::rhi::TextureUsage::DepthStencilAttachment | duct::rhi::TextureUsage::Sampled);
     ASSERT_TRUE(sceneColor->optimizedClearValue.has_value());
     EXPECT_FLOAT_EQ(sceneColor->optimizedClearValue->color.r, 0.05F);
     EXPECT_FLOAT_EQ(sceneColor->optimizedClearValue->color.g, 0.1F);

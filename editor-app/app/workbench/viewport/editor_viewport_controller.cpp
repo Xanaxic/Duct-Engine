@@ -13,6 +13,9 @@ namespace duct::editor {
 
 namespace {
 
+constexpr float kSelectionOutlineOccludedColorScale = 0.36F;
+constexpr float kSelectionOutlineOccludedAlpha = 0.42F;
+
 [[nodiscard]] auto ResolveThemeColor(const ui_theme::UiThemeRuntimeStore& theme,
                                      ui_theme::UiColorRole role, const char* label)
     -> Result<math::float4> {
@@ -224,6 +227,32 @@ auto EditorViewportController::BuildAnalyticGridOverlayConfig(
             std::move(validation).TakeError());
     }
     return Result<render_overlays::AnalyticGridOverlayConfig>::Ok(config);
+}
+
+auto EditorViewportController::BuildSelectionOutlineConfig(
+    const ui_theme::UiThemeRuntimeStore& theme) const
+    -> Result<render_overlays::EditorSelectionOutlineConfig> {
+    auto selectionColor = ResolveThemeColor(theme, ui_theme::UiColorRole::SelectionOutline,
+                                            "Editor selection outline color");
+    if (selectionColor.IsErr()) {
+        return Result<render_overlays::EditorSelectionOutlineConfig>::Err(
+            std::move(selectionColor).TakeError());
+    }
+    const auto visible = selectionColor.Unwrap();
+    render_overlays::EditorSelectionOutlineConfig config;
+    config.visibleColor = visible;
+    config.occludedColor = {
+        visible.x * kSelectionOutlineOccludedColorScale,
+        visible.y * kSelectionOutlineOccludedColorScale,
+        visible.z * kSelectionOutlineOccludedColorScale,
+        kSelectionOutlineOccludedAlpha,
+    };
+    auto validation = render_overlays::ValidateEditorSelectionOutlineConfig(config);
+    if (validation.IsErr()) {
+        return Result<render_overlays::EditorSelectionOutlineConfig>::Err(
+            std::move(validation).TakeError());
+    }
+    return Result<render_overlays::EditorSelectionOutlineConfig>::Ok(config);
 }
 
 void EditorViewportController::RecordPreviewDeviceLost(std::string_view message) {

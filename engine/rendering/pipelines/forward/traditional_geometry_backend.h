@@ -169,6 +169,11 @@ class TraditionalGeometryBackend final {
         -> frame_graph::ResourceHandle;
     [[nodiscard]] auto GetSceneDepthFrameGraphResource() const noexcept
         -> frame_graph::ResourceHandle;
+    /// Returns renderer-ready mesh draws only after Tick completes successfully. The borrowed view
+    /// is invalidated when the next Tick begins or this backend shuts down; failed ticks publish an
+    /// empty view.
+    [[nodiscard]] auto GetOverlayMeshDraws() const noexcept
+        -> std::span<const render::RenderOverlayMeshDraw>;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
         -> const ForwardPipelineFrameDiagnostics&;
 

@@ -305,7 +305,7 @@ auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuild
     auto sceneDepth = builder.CreateTexture(frame_graph::FrameGraphTextureDesc{
         .width = offscreenWidth_,
         .height = offscreenHeight_,
-        .usage = rhi::TextureUsage::DepthStencilAttachment,
+        .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
         .format = sceneDepthFormat_,
         .optimizedClearValue =
             rhi::TextureOptimizedClearValue{

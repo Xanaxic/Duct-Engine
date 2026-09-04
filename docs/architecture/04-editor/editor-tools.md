@@ -62,7 +62,9 @@ Gizmo 当帧绘制跟 `Manipulate` 输出矩阵一致。Q/W/E/R 与 Shift+C 工�
 
 ## 已知简化 / 差距
 
-- **SelectTool** 仍不做 mouse-picking。点选由 editor-app 产品 Viewport picker 拥有；框选、
-  multi-hit marquee 和 selection overlay 仍属后续工作。
+- **SelectTool** 仍不做 mouse-picking。点选由 editor-app 产品 Viewport picker 拥有；框选和
+  multi-hit marquee 仍属后续工作。选中反馈由 editor-app 从 `EditContext.selection` 采样稳定
+  Scene identity，并交给 render overlay 的 GPU silhouette 路径；它不改变 tool、picking 或
+  Selection 的 owner。Gizmo 继续由 DGUI pane overlay 绘制，不参加 selection mask。
 - **Gizmo 事务只覆盖 Scene 文档**。Material/Blueprint/Graph 等 document 类型接入时，需要各自
   提供 document command/context，而不能复用 SceneCommandContext。

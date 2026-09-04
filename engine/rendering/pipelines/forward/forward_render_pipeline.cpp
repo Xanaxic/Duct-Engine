@@ -239,6 +239,12 @@ auto ForwardRenderPipelineInstance::GetSceneDepthFrameGraphResource() const noex
                     : frame_graph::kInvalidResourceHandle;
 }
 
+auto ForwardRenderPipelineInstance::GetOverlayMeshDraws() const noexcept
+    -> std::span<const render::RenderOverlayMeshDraw> {
+    return backend_ ? backend_->GetOverlayMeshDraws()
+                    : std::span<const render::RenderOverlayMeshDraw>{};
+}
+
 auto ForwardRenderPipelineInstance::GetFrameDiagnostics() const noexcept
     -> ForwardPipelineFrameDiagnostics {
     return backend_ ? backend_->GetFrameDiagnostics() : ForwardPipelineFrameDiagnostics{};

@@ -175,11 +175,11 @@ TEST(VulkanCommandList, ValidateDepthAttachment_MissingDepthUsageFails) {
     EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
 }
 
-TEST(VulkanCommandList, ValidateDepthAttachment_MixedDepthUsageFails) {
+TEST(VulkanCommandList, ValidateDepthAttachment_DepthAndSampledUsageIsValid) {
     auto info = MakeValidDepthInfo();
     auto ti = MakeValidDepthTextureInfo();
     ti.usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled;
-    EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
+    EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsOk());
 }
 
 TEST(VulkanCommandList, ValidateDepthAttachment_FormatMismatchFails) {

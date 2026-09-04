@@ -1,0 +1,290 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1980" viewBox="0 0 2400 1980" role="img" aria-labelledby="title desc">
+<title id="title">Duct Editor 选中描边架构</title>
+<desc id="desc">当前 Viewport 链路对照分版目标。Selection 留在 EditContext。Renderer 消费 selected SceneEntityId 与 RenderItem。不新建 SelectionManager / ViewportRenderer。第一版不用 packed D24S8。</desc>
+<defs>
+  <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#64A8FF"/>
+  </marker>
+  <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#F7931A"/>
+  </marker>
+  <marker id="arrow-green" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#70D49A"/>
+  </marker>
+  <marker id="arrow-gray" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#A6ADB5"/>
+  </marker>
+  <marker id="arrow-purple" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#B79CFF"/>
+  </marker>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+    <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#000000" flood-opacity="0.34"/>
+  </filter>
+  <style>
+    .title { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 36px; font-weight: 700; fill: #F0F2F4; }
+    .subtitle { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 16px; fill: #A6ADB5; }
+    .lane { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 17px; font-weight: 700; fill: #F0F2F4; }
+    .boxtitle { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 18px; font-weight: 700; fill: #F0F2F4; }
+    .body { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 14px; fill: #A6ADB5; }
+    .mono { font-family: "JetBrains Mono","Cascadia Mono","Noto Sans Mono",monospace; font-size: 13px; fill: #F0F2F4; }
+    .chip { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 12px; font-weight: 700; fill: #101214; }
+    .label { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 13px; font-weight: 600; fill: #F0F2F4; }
+  </style>
+</defs>
+
+<rect x="0" y="0" width="2400" height="1980" fill="#0D0F11"/>
+<rect x="0" y="0" width="2400" height="118" fill="#111417"/>
+<rect x="0" y="114" width="2400" height="4" fill="#F7931A"/>
+<text x="48" y="52" class="title">DUCT — Viewport 选中描边架构</text>
+<text x="48" y="84" class="subtitle">先对齐 HEAD。不新建 SelectionManager / ViewportRenderer。SelectionDepth 用 D32，SelectionClass 用 color。Gizmo 仍走 DGUI。</text>
+
+<line x1="1280" y1="36" x2="1322" y2="36" stroke="#A6ADB5" stroke-width="3" marker-end="url(#arrow-gray)"/>
+<text x="1334" y="41" class="label">当前</text>
+<line x1="1520" y1="36" x2="1562" y2="36" stroke="#F7931A" stroke-width="3" marker-end="url(#arrow-orange)"/>
+<text x="1574" y="41" class="label">第一版</text>
+<line x1="1720" y1="36" x2="1762" y2="36" stroke="#64A8FF" stroke-width="3" marker-end="url(#arrow-blue)"/>
+<text x="1774" y="41" class="label">第二版</text>
+<line x1="1920" y1="36" x2="1962" y2="36" stroke="#B79CFF" stroke-width="3" marker-end="url(#arrow-purple)"/>
+<text x="1974" y="41" class="label">第三版</text>
+<line x1="1280" y1="72" x2="1322" y2="72" stroke="#70D49A" stroke-width="3" marker-end="url(#arrow-green)"/>
+<text x="1334" y="77" class="label">读取 / 合成</text>
+<rect x="1720" y="58" width="18" height="18" rx="3" fill="#2A1C10" stroke="#F7931A"/>
+<text x="1746" y="72" class="label">禁止新建 owner</text>
+
+<rect x="48" y="140" width="2304" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="48" y="140" width="6" height="42" rx="3" fill="#A6ADB5"/>
+<text x="70" y="168" class="lane">HEAD：GPU 没有选中反馈。Selection 只喂 Hierarchy / Inspector / Gizmo。</text>
+
+<rect x="64" y="204" width="360" height="250" rx="14" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.5" filter="url(#shadow)"/>
+<rect x="64" y="204" width="6" height="250" rx="3" fill="#A6ADB5"/>
+<text x="86" y="236" class="boxtitle">选中写入口</text>
+<text x="88" y="268" class="mono">EditorSelectionController</text>
+<text x="88" y="292" class="body">EditContext.selection 的唯一写者</text>
+<text x="88" y="316" class="body">primary + selected EntityHandle</text>
+<text x="88" y="340" class="body">产品路径目前仍是 SelectSingle</text>
+<text x="88" y="364" class="body">来源：Viewport / Hierarchy / Create</text>
+<text x="88" y="388" class="body">不是 ECS 组件，也不是 Scene 字段</text>
+<text x="88" y="424" class="mono" fill="#70D49A">保留。不要加 SelectionManager</text>
+
+<rect x="456" y="204" width="360" height="250" rx="14" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.5" filter="url(#shadow)"/>
+<rect x="456" y="204" width="6" height="250" rx="3" fill="#A6ADB5"/>
+<text x="478" y="236" class="boxtitle">Viewport 点选</text>
+<text x="480" y="268" class="mono">EditorViewportPicker</text>
+<text x="480" y="292" class="body">CPU ray，AABB 再 triangle</text>
+<text x="480" y="316" class="body">没有 GPU ObjectID / HitProxy</text>
+<text x="480" y="340" class="body">LMB: Gizmo &gt; Chrome &gt; Nav &gt; Create &gt; Pick</text>
+<text x="480" y="364" class="body">命中后 RequestSelection(Viewport)</text>
+<text x="480" y="424" class="mono" fill="#70D49A">与 SelectionDepth 保持独立</text>
+
+<rect x="848" y="204" width="360" height="250" rx="14" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.5" filter="url(#shadow)"/>
+<rect x="848" y="204" width="6" height="250" rx="3" fill="#A6ADB5"/>
+<text x="870" y="236" class="boxtitle">Extract 输出</text>
+<text x="872" y="268" class="mono">RenderItem</text>
+<text x="872" y="292" class="body">sourceSceneEntity / EntityHandle</text>
+<text x="872" y="316" class="body">worldFromLocal、mesh、submesh</text>
+<text x="872" y="340" class="body">还没有 editorSelected 位</text>
+<text x="872" y="364" class="body">没有 RenderObject / RenderProxy</text>
+<text x="872" y="424" class="mono" fill="#70D49A">在这里求交。不加 proxy 层</text>
+
+<rect x="1240" y="204" width="540" height="250" rx="14" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.5" filter="url(#shadow)"/>
+<rect x="1240" y="204" width="6" height="250" rx="3" fill="#A6ADB5"/>
+<text x="1262" y="236" class="boxtitle">Forward GPU</text>
+<text x="1264" y="268" class="mono">scene_color - analytic_grid - tonemap</text>
+<text x="1264" y="292" class="body">SceneDepth = D32_SFloat, conventional Z</text>
+<text x="1264" y="316" class="body">clear 1.0，CompareOp::Less，无 stencil aspect</text>
+<text x="1264" y="340" class="body">grid 把 SceneDepth 当 depth attachment</text>
+<text x="1264" y="364" class="body">SceneDepth 尚未 ShaderRead（本批次补）</text>
+<text x="1264" y="388" class="body">overlay phase 目前只有 SceneColorBeforeTonemap</text>
+<text x="1264" y="424" class="mono" fill="#F7931A">第一版必须加 phase + depth sample</text>
+
+<rect x="1812" y="204" width="516" height="250" rx="14" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.5" filter="url(#shadow)"/>
+<rect x="1812" y="204" width="6" height="250" rx="3" fill="#A6ADB5"/>
+<text x="1834" y="236" class="boxtitle">UI 合成</text>
+<text x="1836" y="268" class="mono">ViewportColor 再 DGUI AddImage</text>
+<text x="1836" y="292" class="body">然后 ImGuizmo overlay，再 pane chrome</text>
+<text x="1836" y="316" class="body">Gizmo 是 CPU draw list，不是 GPU pass</text>
+<text x="1836" y="340" class="body">描边烧进 ViewportColor 后</text>
+<text x="1836" y="364" class="body">会被 Gizmo 盖住，轴线保持干净</text>
+<text x="1836" y="424" class="mono" fill="#70D49A">顺序已经正确。不做 GPU gizmo</text>
+
+<line x1="424" y1="329" x2="456" y2="329" stroke="#A6ADB5" stroke-width="2" marker-end="url(#arrow-gray)"/>
+<line x1="816" y1="329" x2="848" y2="329" stroke="#A6ADB5" stroke-width="2" marker-end="url(#arrow-gray)"/>
+<line x1="1208" y1="329" x2="1240" y2="329" stroke="#A6ADB5" stroke-width="2" marker-end="url(#arrow-gray)"/>
+<line x1="1780" y1="329" x2="1812" y2="329" stroke="#A6ADB5" stroke-width="2" marker-end="url(#arrow-gray)"/>
+
+<rect x="64" y="474" width="2264" height="52" rx="10" fill="#2A1C10" stroke="#F7931A"/>
+<text x="86" y="508" class="mono" fill="#F7931A">禁止：SelectionManager、ViewportRenderer、packed D24S8 作为第一份资源、用 SelectionDepth 做 picking、把 selected 写进 PBR 材质、推迟 PreviewGizmo</text>
+
+<rect x="48" y="552" width="2304" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="48" y="552" width="6" height="42" rx="3" fill="#F7931A"/>
+<text x="70" y="580" class="lane">目标合同。第一版是实线路径。第二、三版只生长 class 与几何 kind，不换 owner。</text>
+
+<rect x="64" y="616" width="280" height="300" rx="14" fill="#171A1E" stroke="#70D49A" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="64" y="616" width="6" height="300" rx="3" fill="#70D49A"/>
+<text x="86" y="648" class="boxtitle">Editor 域（不变）</text>
+<text x="88" y="680" class="mono">EditContext.selection</text>
+<text x="88" y="704" class="body">Controller 仍是唯一写者</text>
+<text x="88" y="728" class="body">adapter 读 primary / selected</text>
+<text x="88" y="752" class="body">产出 SceneEntityId 集合</text>
+<text x="88" y="776" class="body">renderer 永不 include edit_context</text>
+<rect x="86" y="800" width="236" height="28" rx="6" fill="#F7931A"/>
+<text x="98" y="819" class="chip">第一版 单选 class=1</text>
+<rect x="86" y="836" width="236" height="28" rx="6" fill="#64A8FF"/>
+<text x="98" y="855" class="chip">第二版 primary=1 其余=2</text>
+<rect x="86" y="872" width="236" height="28" rx="6" fill="#B79CFF"/>
+<text x="98" y="891" class="chip">第三版 hover=3 + 表面 tint</text>
+
+<rect x="376" y="616" width="300" height="300" rx="14" fill="#171A1E" stroke="#F7931A" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="376" y="616" width="6" height="300" rx="3" fill="#F7931A"/>
+<text x="398" y="648" class="boxtitle">Selected Draw Adapter</text>
+<text x="400" y="680" class="mono">ids 与 RenderOverlayMeshDraw 求交</text>
+<text x="400" y="704" class="body">picking 之后、Extract 之前采样</text>
+<text x="400" y="728" class="body">窗口在 EditorRenderPath::Tick</text>
+<text x="400" y="752" class="body">第一版只画 Opaque StaticMesh</text>
+<text x="400" y="776" class="body">Mask/Blend 跳过，禁止方卡轮廓</text>
+<rect x="398" y="800" width="256" height="28" rx="6" fill="#F7931A"/>
+<text x="410" y="819" class="chip">第一版 Opaque 交集</text>
+<rect x="398" y="836" width="256" height="28" rx="6" fill="#64A8FF"/>
+<text x="410" y="855" class="chip">第二版 participate 位</text>
+<rect x="398" y="872" width="256" height="28" rx="6" fill="#B79CFF"/>
+<text x="410" y="891" class="chip">第三版 Skinned / Instance</text>
+
+<rect x="708" y="616" width="320" height="300" rx="14" fill="#171A1E" stroke="#F7931A" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="708" y="616" width="6" height="300" rx="3" fill="#F7931A"/>
+<text x="730" y="648" class="boxtitle">EditorSelection mesh pass</text>
+<text x="732" y="680" class="mono">duct.editor.overlay.selection_outline</text>
+<text x="732" y="704" class="body">只画选中且 Opaque 的 mesh</text>
+<text x="732" y="728" class="body">VS：position + world transform</text>
+<text x="732" y="752" class="body">FS：写 depth + class，不采样材质</text>
+<text x="732" y="776" class="body">独立 PSO，不 fork scene shader</text>
+<rect x="730" y="800" width="276" height="28" rx="6" fill="#F7931A"/>
+<text x="742" y="819" class="chip">第一版 D32 + class color</text>
+<rect x="730" y="836" width="276" height="28" rx="6" fill="#64A8FF"/>
+<text x="742" y="855" class="chip">第二版 class 切开物体间边</text>
+<rect x="730" y="872" width="276" height="28" rx="6" fill="#B79CFF"/>
+<text x="742" y="891" class="chip">第三版 变形几何</text>
+
+<rect x="1060" y="616" width="300" height="140" rx="14" fill="#171A1E" stroke="#F7931A" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1060" y="616" width="6" height="140" rx="3" fill="#F7931A"/>
+<text x="1082" y="648" class="boxtitle">SelectionDepth</text>
+<text x="1084" y="680" class="mono">D32_SFloat transient</text>
+<text x="1084" y="704" class="body">与 SceneDepth 同格式，独立资源</text>
+<text x="1084" y="728" class="body">conventional Z，outline 里采样</text>
+
+<rect x="1060" y="776" width="300" height="140" rx="14" fill="#171A1E" stroke="#F7931A" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1060" y="776" width="6" height="140" rx="3" fill="#F7931A"/>
+<text x="1082" y="808" class="boxtitle">SelectionClass</text>
+<text x="1084" y="840" class="mono">color target，逻辑 stencil</text>
+<text x="1084" y="864" class="body">不是 RHI packed D24S8</text>
+<text x="1084" y="888" class="body">0 无，1 选中（第一版）</text>
+
+<rect x="1392" y="616" width="480" height="300" rx="14" fill="#171A1E" stroke="#F7931A" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1392" y="616" width="6" height="300" rx="3" fill="#F7931A"/>
+<text x="1414" y="648" class="boxtitle">SelectionOutline fullscreen</text>
+<text x="1416" y="680" class="mono">phase: ViewportColorAfterTonemap</text>
+<text x="1416" y="704" class="body">采样 SceneDepth + SelectionDepth + Class</text>
+<text x="1416" y="728" class="body">正负 2px 十字邻域，不用 Gaussian blur</text>
+<text x="1416" y="752" class="body">center==0 且 neighbor!=0 为外轮廓</text>
+<text x="1416" y="776" class="body">可见：Accent 2px alpha 1</text>
+<text x="1416" y="800" class="body">被挡：同色、更细、alpha 约 0.4</text>
+<text x="1416" y="824" class="body">颜色走 UiColorRole::SelectionOutline / Accent</text>
+<rect x="1414" y="852" width="436" height="28" rx="6" fill="#F7931A"/>
+<text x="1426" y="871" class="chip">第一版必须 depth ShaderRead + 可见/被挡边</text>
+<rect x="1414" y="888" width="212" height="20" rx="5" fill="#64A8FF"/>
+<text x="1424" y="903" class="chip">第二版比较 class</text>
+<rect x="1638" y="888" width="212" height="20" rx="5" fill="#B79CFF"/>
+<text x="1648" y="903" class="chip">第三版 inner highlight</text>
+
+<rect x="1904" y="616" width="432" height="300" rx="14" fill="#171A1E" stroke="#70D49A" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1904" y="616" width="6" height="300" rx="3" fill="#70D49A"/>
+<text x="1926" y="648" class="boxtitle">合成顺序（HEAD + 两 pass）</text>
+<text x="1928" y="680" class="mono">1 scene_color</text>
+<text x="1928" y="704" class="mono">2 analytic_grid</text>
+<text x="1928" y="728" class="mono">3 editor_selection mesh</text>
+<text x="1928" y="752" class="mono">4 tonemap to ViewportColor</text>
+<text x="1928" y="776" class="mono">5 selection_outline composite</text>
+<text x="1928" y="800" class="mono">6 DGUI image + ImGuizmo + chrome</text>
+<text x="1928" y="840" class="body">PickingPass 永不进这张图</text>
+<text x="1928" y="864" class="body">仍是 CPU EditorViewportPicker</text>
+<text x="1928" y="888" class="body">ObjectID 与 SelectionDepth 保持分离</text>
+
+<line x1="344" y1="766" x2="376" y2="766" stroke="#F7931A" stroke-width="2.4" marker-end="url(#arrow-orange)"/>
+<line x1="676" y1="766" x2="708" y2="766" stroke="#F7931A" stroke-width="2.4" marker-end="url(#arrow-orange)"/>
+<line x1="1028" y1="686" x2="1060" y2="686" stroke="#F7931A" stroke-width="2.4" marker-end="url(#arrow-orange)"/>
+<line x1="1028" y1="846" x2="1060" y2="846" stroke="#F7931A" stroke-width="2.4" marker-end="url(#arrow-orange)"/>
+<line x1="1360" y1="686" x2="1392" y2="686" stroke="#F7931A" stroke-width="2.4" marker-end="url(#arrow-orange)"/>
+<line x1="1360" y1="846" x2="1392" y2="846" stroke="#F7931A" stroke-width="2.4" marker-end="url(#arrow-orange)"/>
+<line x1="1872" y1="766" x2="1904" y2="766" stroke="#70D49A" stroke-width="2.4" marker-end="url(#arrow-green)"/>
+
+<rect x="64" y="948" width="2264" height="980" rx="14" fill="#111417" stroke="#343A40"/>
+<text x="88" y="988" class="boxtitle">同一条链上分版交付。不换 owner。</text>
+<text x="88" y="1016" class="subtitle">合同以本图为准。散文与图冲突时改散文。</text>
+
+<rect x="88" y="1040" width="720" height="860" rx="12" fill="#171A1E" stroke="#F7931A"/>
+<rect x="88" y="1040" width="720" height="48" rx="12" fill="#2A1C10"/>
+<text x="112" y="1072" class="boxtitle" fill="#F7931A">第一版 — 识别</text>
+<text x="112" y="1116" class="body">选中盒子后 Viewport 出现 2px 橙边。</text>
+<text x="112" y="1140" class="body">被挡部分用更暗的细边，不要整物体 X-ray 填色。</text>
+<text x="112" y="1164" class="body">Release / Undo 跟随同一帧的 EditContext.selection。</text>
+<text x="112" y="1200" class="mono">合同</text>
+<text x="112" y="1228" class="body">- 不新建 engine 库；扩展 duct_render_overlays</text>
+<text x="112" y="1252" class="body">- overlay phase ViewportColorAfterTonemap</text>
+<text x="112" y="1276" class="body">- SceneDepth / SelectionDepth ShaderRead</text>
+<text x="112" y="1300" class="body">- class：0 无 / 1 选中</text>
+<text x="112" y="1324" class="body">- 只 Opaque StaticMesh；Mask/Blend 不画</text>
+<text x="112" y="1348" class="body">- 邻域检测，禁止 blur/glow</text>
+<text x="112" y="1372" class="body">- 颜色 UiColorRole::SelectionOutline</text>
+<text x="112" y="1408" class="mono">验收</text>
+<text x="112" y="1436" class="body">- 无选中：无橙边</text>
+<text x="112" y="1460" class="body">- 有选中：Gizmo 轴线不被描边污染</text>
+<text x="112" y="1484" class="body">- 被挡：低 alpha 细边仍在</text>
+<text x="112" y="1508" class="body">- picking 仍是 EditorViewportPicker</text>
+<text x="112" y="1532" class="body">- 失败走 Result，禁止静默 fallback</text>
+<text x="112" y="1568" class="mono" fill="#F7931A">本版关闭产品缺口</text>
+<text x="112" y="1592" class="body">Hierarchy 能看出选中，Viewport 也能认出物体</text>
+
+<rect x="832" y="1040" width="720" height="860" rx="12" fill="#171A1E" stroke="#64A8FF"/>
+<rect x="832" y="1040" width="720" height="48" rx="12" fill="#102030"/>
+<text x="856" y="1072" class="boxtitle" fill="#64A8FF">第二版 — 分类与物体间边</text>
+<text x="856" y="1116" class="body">相邻被选物体之间仍保留边界。</text>
+<text x="856" y="1140" class="body">primary 与 secondary 同橙，class 值不同。</text>
+<text x="856" y="1176" class="mono">合同</text>
+<text x="856" y="1204" class="body">- class 1 = primary，2 = 其余 selected</text>
+<text x="856" y="1228" class="body">- 邻域 class 不同即画边</text>
+<text x="856" y="1252" class="body">- RenderItem.participatesInEditorSelection</text>
+<text x="856" y="1276" class="body">  （对应 UE 的 bUseSelectionOutline）</text>
+<text x="856" y="1300" class="body">- 仍不是硬件 stencil object id</text>
+<text x="856" y="1324" class="body">- 多选输入是独立产品批次</text>
+<text x="856" y="1348" class="body">- 本版只要求 class 合同</text>
+<text x="856" y="1372" class="body">- 本版不做 marquee / Shift-add</text>
+<text x="856" y="1408" class="mono">前置</text>
+<text x="856" y="1436" class="body">第一版 depth sample 与 mesh pass 已稳定</text>
+<text x="856" y="1460" class="body">不改 picking 或 Gizmo owner</text>
+<text x="856" y="1496" class="mono">不做</text>
+<text x="856" y="1524" class="body">- 每实体唯一 8-bit stencil id</text>
+<text x="856" y="1548" class="body">- packed DepthStencil 迁移</text>
+<text x="856" y="1572" class="body">- hover / inner highlight</text>
+
+<rect x="1576" y="1040" width="728" height="860" rx="12" fill="#171A1E" stroke="#B79CFF"/>
+<rect x="1576" y="1040" width="728" height="48" rx="12" fill="#1A1428"/>
+<text x="1600" y="1072" class="boxtitle" fill="#B79CFF">第三版 — 表面与更多几何</text>
+<text x="1600" y="1116" class="body">选中表面可有轻 inner highlight。Hover 可见。</text>
+<text x="1600" y="1140" class="body">Skinned / instance / 以后的 terrain 可加入。</text>
+<text x="1600" y="1176" class="mono">合同</text>
+<text x="1600" y="1204" class="body">- class 3 = hovered（指针观察，</text>
+<text x="1600" y="1228" class="body">  不写入 EditorSelection）</text>
+<text x="1600" y="1252" class="body">- inner highlight 强度走 theme，默认低</text>
+<text x="1600" y="1276" class="body">- participate 扩到更多 RenderItemKind</text>
+<text x="1600" y="1300" class="body">- 仍永不从 SelectionDepth picking</text>
+<text x="1600" y="1336" class="mono">第三版之后</text>
+<text x="1600" y="1364" class="body">- GPU ID buffer picking（独立合同）</text>
+<text x="1600" y="1388" class="body">- MSAA / TAA 感知描边</text>
+<text x="1600" y="1412" class="body">- 若 RHI 以后有 D32S8，存储可合并</text>
+<text x="1600" y="1436" class="body">  但不把第一版 D32+Class 当成失败设计留下</text>
+<text x="1600" y="1460" class="body">- AlphaTest clip / Transparent 覆盖（独立合同）</text>
+<text x="1600" y="1496" class="mono">不变量</text>
+<text x="1600" y="1524" class="body">Selection 不知道边怎么画</text>
+<text x="1600" y="1548" class="body">Renderer 不拥有谁被选中</text>
+<text x="1600" y="1572" class="body">Editor 只把 EntityId 变成 selected draws</text>
+</svg>

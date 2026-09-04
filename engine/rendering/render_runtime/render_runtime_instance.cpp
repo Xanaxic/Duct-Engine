@@ -136,6 +136,12 @@ auto RenderRuntimeInstance::GetSceneDepthFrameGraphResource() const noexcept
                      : frame_graph::kInvalidResourceHandle;
 }
 
+auto RenderRuntimeInstance::GetOverlayMeshDraws() const noexcept
+    -> std::span<const render::RenderOverlayMeshDraw> {
+    return controls_ ? controls_->GetOverlayMeshDraws()
+                     : std::span<const render::RenderOverlayMeshDraw>{};
+}
+
 auto RenderRuntimeInstance::GetFrameDiagnostics() const noexcept -> RenderRuntimeFrameDiagnostics {
     return controls_ ? controls_->GetFrameDiagnostics() : RenderRuntimeFrameDiagnostics{};
 }

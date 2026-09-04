@@ -1,4 +1,5 @@
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
+#include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/rendering/shader_system/shader_library.h"
 
 #include <gtest/gtest.h>
@@ -64,6 +65,47 @@ TEST(D3D12OverlayShaderContract, AnalyticGridPushConstantsFollowZeroBindGroupSpa
         EXPECT_NE(source.find("register(b0, space0)"), std::string::npos);
         EXPECT_EQ(source.find("register(b0, space3)"), std::string::npos);
     }
+}
+
+TEST(D3D12OverlayShaderContract, AcceptsCheckedInEditorSelectionDxilPackages) {
+    auto library = duct::shader::ShaderLibrary::LoadFromPackageRoot(ShaderRoot());
+    ASSERT_TRUE(library.IsOk()) << std::string(library.GetError().Message());
+
+    const std::array shaderIds{
+        duct::render_overlays::kEditorSelectionMaskShaderId,
+        duct::render_overlays::kEditorSelectionOutlineShaderId,
+    };
+    for (const auto* shaderId : shaderIds) {
+        duct::shader::ShaderVariantKey key;
+        key.shader = duct::shader::ShaderId{shaderId};
+        key.variant = duct::render_overlays::kEditorSelectionShaderVariant;
+        key.entryPoint = duct::shader::ShaderEntryPointId{
+            duct::render_overlays::kEditorSelectionShaderEntryPoint};
+
+        for (const auto stage :
+             {duct::shader::ShaderStage::Vertex, duct::shader::ShaderStage::Fragment}) {
+            auto package = library.Unwrap().FindVariantStage(key, stage, duct::rhi::Backend::D3D12);
+            ASSERT_TRUE(package.IsOk()) << package.GetError().Message();
+            EXPECT_EQ(package.Unwrap().bytecode.format, duct::rhi::ShaderBytecodeFormat::Dxil);
+            EXPECT_FALSE(package.Unwrap().bytecode.bytes.empty());
+            EXPECT_NE(package.Unwrap().sourcePath.find(".dxil"), std::string::npos);
+        }
+    }
+}
+
+TEST(D3D12OverlayShaderContract, EditorSelectionBindingsMatchPipelineLayoutSpaces) {
+    const std::string maskVertex =
+        ReadTextFile(ShaderRoot() / "overlays" / "editor_selection_mask.vert.hlsl");
+    ASSERT_FALSE(maskVertex.empty());
+    EXPECT_NE(maskVertex.find("register(b0, space0)"), std::string::npos);
+
+    const std::string outlineFragment =
+        ReadTextFile(ShaderRoot() / "overlays" / "editor_selection_outline.frag.hlsl");
+    ASSERT_FALSE(outlineFragment.empty());
+    EXPECT_NE(outlineFragment.find("register(t0, space0)"), std::string::npos);
+    EXPECT_NE(outlineFragment.find("register(t1, space0)"), std::string::npos);
+    EXPECT_NE(outlineFragment.find("register(t2, space0)"), std::string::npos);
+    EXPECT_NE(outlineFragment.find("register(b0, space1)"), std::string::npos);
 }
 
 } // namespace

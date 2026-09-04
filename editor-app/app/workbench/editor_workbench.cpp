@@ -1143,6 +1143,46 @@ auto EditorWorkbench::BuildAnalyticGridOverlayConfig() const
     return impl_->domainSession.Viewport().BuildAnalyticGridOverlayConfig(*impl_->theme);
 }
 
+auto EditorWorkbench::BuildSelectionOutlineConfig() const
+    -> Result<render_overlays::EditorSelectionOutlineConfig> {
+    if (!impl_ || !impl_->initialized || impl_->theme == nullptr) {
+        return Result<render_overlays::EditorSelectionOutlineConfig>::Err(
+            ErrorCode::NotInitialized,
+            "EditorWorkbench selection outline requires an active UI theme",
+            duct::ErrorSubsystem::Editor);
+    }
+    return impl_->domainSession.Viewport().BuildSelectionOutlineConfig(*impl_->theme);
+}
+
+auto EditorWorkbench::SnapshotSelectedSceneEntities() const
+    -> Result<std::vector<core::SceneEntityId>> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<std::vector<core::SceneEntityId>>::Err(ErrorCode::NotInitialized,
+                                                             "EditorWorkbench is not initialized",
+                                                             duct::ErrorSubsystem::Editor);
+    }
+    const auto* sceneWorld = impl_->domainSession.SceneWorld();
+    if (sceneWorld == nullptr) {
+        return Result<std::vector<core::SceneEntityId>>::Err(
+            ErrorCode::InvalidState, "EditorWorkbench has no active scene world",
+            duct::ErrorSubsystem::Editor);
+    }
+    std::vector<core::SceneEntityId> selectedEntities;
+    const auto& selection = impl_->domainSession.EditContext().selection;
+    selectedEntities.reserve(selection.selected.size());
+    for (const auto entity : selection.selected) {
+        const auto sceneEntity = sceneWorld->GetSceneId(entity);
+        if (!sceneEntity.has_value()) {
+            return Result<std::vector<core::SceneEntityId>>::Err(
+                ErrorCode::InvalidState,
+                "EditorWorkbench selection contains an entity outside the active scene",
+                duct::ErrorSubsystem::Editor);
+        }
+        selectedEntities.push_back(*sceneEntity);
+    }
+    return Result<std::vector<core::SceneEntityId>>::Ok(std::move(selectedEntities));
+}
+
 void EditorWorkbench::RecordPreviewDeviceLost(std::string_view message) noexcept {
     if (!impl_) {
         return;

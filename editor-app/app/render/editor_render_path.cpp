@@ -21,6 +21,7 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
+#include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -316,6 +317,7 @@ struct EditorRenderPath::Impl {
     bool renderFramePreparationActive = false;
     std::optional<EditorViewportSize> fallbackViewportSize;
     std::shared_ptr<render_overlays::AnalyticGridOverlayPass> gridOverlay;
+    std::shared_ptr<render_overlays::EditorSelectionOutlinePass> selectionOutline;
 
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
@@ -767,19 +769,42 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath analytic grid overlay");
     }
     auto gridOverlayPass = gridOverlay.Unwrap();
+    auto selectionOutline = render_overlays::EditorSelectionOutlinePass::Create(
+        render_overlays::EditorSelectionOutlinePassCreateDesc{
+            .device = context.rhiDevice,
+            .shaderLibrary = &shaderService,
+        });
+    if (selectionOutline.IsErr()) {
+        gridOverlayPass->Shutdown();
+        scene->Shutdown();
+        return duct::PropagateError(std::move(selectionOutline).TakeError(),
+                                    "EditorRenderPath selection outline");
+    }
+    auto selectionOutlinePass = selectionOutline.Unwrap();
     auto overlayInstall = scene->ConfigureOverlayPasses(render::RenderOverlaySetDesc{
         .passes =
             {
                 render::RenderOverlayPassDesc{
                     .id = "duct.editor.overlay.analytic_grid",
-                    .phase = render::RenderOverlayPhase::SceneColorBeforeTonemap,
+                    .phases = {render::RenderOverlayPhase::SceneColorBeforeTonemap},
                     .readsSceneDepth = true,
                     .writesSceneColor = true,
                     .pass = gridOverlayPass,
                 },
+                render::RenderOverlayPassDesc{
+                    .id = "duct.editor.overlay.selection_outline",
+                    .phases = {render::RenderOverlayPhase::SceneColorBeforeTonemap,
+                               render::RenderOverlayPhase::ViewportColorAfterTonemap},
+                    .readsSceneDepth = true,
+                    .writesSceneColor = false,
+                    .readsViewportColor = true,
+                    .writesViewportColor = true,
+                    .pass = selectionOutlinePass,
+                },
             },
     });
     if (overlayInstall.IsErr()) {
+        selectionOutlinePass->Shutdown();
         gridOverlayPass->Shutdown();
         scene->Shutdown();
         return duct::PropagateError(std::move(overlayInstall).TakeError(),
@@ -816,6 +841,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     path->impl_->shaderDir = shaderDir;
     path->impl_->scene = std::move(scene);
     path->impl_->gridOverlay = std::move(gridOverlayPass);
+    path->impl_->selectionOutline = std::move(selectionOutlinePass);
     path->impl_->uiHost = std::make_unique<EditorProductUiHost>();
     path->impl_->workbench = std::make_unique<EditorWorkbench>();
     path->impl_->setupDesc = std::move(setupDesc);
@@ -941,6 +967,18 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                                             "EditorRenderPath analytic grid apply");
             }
         }
+        if (impl_->selectionOutline) {
+            auto selectionConfig = impl_->workbench->BuildSelectionOutlineConfig();
+            if (selectionConfig.IsErr()) {
+                return duct::PropagateError(std::move(selectionConfig).TakeError(),
+                                            "EditorRenderPath selection outline config");
+            }
+            auto selectionApply = impl_->selectionOutline->SetConfig(selectionConfig.Unwrap());
+            if (selectionApply.IsErr()) {
+                return duct::PropagateError(std::move(selectionApply).TakeError(),
+                                            "EditorRenderPath selection outline apply");
+            }
+        }
 
         auto regResult = impl_->EnsureViewportTextureRegistered();
         if (regResult.IsErr()) {
@@ -1055,6 +1093,16 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         workbenchFrameActive = false;
     }
 
+    auto selectedEntities = impl_->workbench->SnapshotSelectedSceneEntities();
+    if (selectedEntities.IsErr()) {
+        return discardFinalizedError(std::move(selectedEntities)
+                                         .TakeError()
+                                         .WithContext("EditorRenderPath selection snapshot"));
+    }
+    if (impl_->selectionOutline) {
+        impl_->selectionOutline->ClearFrameSelection();
+    }
+
     auto previewPrepare = impl_->workbench->PrepareScenePreviewFrame(
         *impl_->scene, impl_->fallbackViewportSize->width, impl_->fallbackViewportSize->height);
     if (previewPrepare.IsErr()) {
@@ -1075,6 +1123,16 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
     if (sceneResult.IsErr()) {
         return discardFinalizedError(std::move(sceneResult).TakeError());
+    }
+    if (impl_->selectionOutline) {
+        auto selectionDraws = impl_->selectionOutline->SetFrameSelection(
+            impl_->scene->GetOverlayMeshDraws(), selectedEntities.Unwrap());
+        if (selectionDraws.IsErr()) {
+            return discardFinalizedError(
+                std::move(selectionDraws)
+                    .TakeError()
+                    .WithContext("EditorRenderPath selection draw adapter"));
+        }
     }
     auto regResult = impl_->EnsureViewportTextureRegistered();
     if (regResult.IsErr()) {
@@ -1363,6 +1421,10 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
     if (impl_->gridOverlay) {
         impl_->gridOverlay->Shutdown();
         impl_->gridOverlay.reset();
+    }
+    if (impl_->selectionOutline) {
+        impl_->selectionOutline->Shutdown();
+        impl_->selectionOutline.reset();
     }
     if (impl_->scene) {
         impl_->scene->Shutdown();

@@ -41,7 +41,14 @@ using Microsoft::WRL::ComPtr;
 }
 
 [[nodiscard]] inline auto ToD3D12ShaderResourceFormat(Format format) noexcept -> DXGI_FORMAT {
-    return ToD3D12CopyFormat(format);
+    switch (format) {
+    case Format::D32_SFloat:
+        return DXGI_FORMAT_R32_FLOAT;
+    case Format::D16_UNorm:
+        return DXGI_FORMAT_R16_UNORM;
+    default:
+        return ToD3D12CopyFormat(format);
+    }
 }
 
 [[nodiscard]] inline auto

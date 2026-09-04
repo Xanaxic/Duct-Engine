@@ -408,6 +408,13 @@ enum class TextureUsage : std::uint32_t {
     return (value & flag) != TextureUsage::None;
 }
 
+/// Depth textures may be attachment-only or attachment+sampled. Other usage bits are rejected.
+[[nodiscard]] constexpr auto IsAllowedDepthTextureUsage(TextureUsage usage) noexcept -> bool {
+    constexpr TextureUsage kAllowed = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled;
+    return HasAnyFlag(usage, TextureUsage::DepthStencilAttachment) &&
+           (usage & ~kAllowed) == TextureUsage::None;
+}
+
 // ---------------------------------------------------------------------------
 // Texture descriptor
 // ---------------------------------------------------------------------------
@@ -879,10 +886,11 @@ MakeRhiBackingBlockDescForPlacedResource(const RhiPlacedResourceRequirements& re
     }
     // Depth format usage constraints.
     if (IsDepthFormat(desc.format)) {
-        if (desc.usage != TextureUsage::DepthStencilAttachment) {
+        if (!IsAllowedDepthTextureUsage(desc.usage)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "TextureDesc: depth format requires usage to be exactly DepthStencilAttachment",
+                "TextureDesc: depth format requires DepthStencilAttachment with optional Sampled "
+                "usage",
                 duct::ErrorSubsystem::Rendering);
         }
     } else {
