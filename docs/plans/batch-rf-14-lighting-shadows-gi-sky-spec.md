@@ -365,7 +365,7 @@ duct_test_sky_golden
 ```
 
 Do not create `duct_test_gi` solely around `Disabled`/unsupported stubs and call the domain complete. A GI target
-becomes required when a real non-environment indirect technique exists.
+becomes required when a real non-environment indirect technique exists。
 
 ## 11. Verification
 
@@ -392,12 +392,12 @@ git diff --check
 - LightingSystem与EnvironmentSystem职责分离且由selected pipeline消费。
 - Standard light model与multi-light GPU data真实工作。
 - Shadow是domain technique，不是硬编码single implementation。
-- HDRI与Procedural是两个真实SkyModel。
-- visible sky与environment lighting source可分离。
-- GI/Reflection按contribution语义设计，不是假全局provider。
-- Environment/IBL最终policy不留在SceneRenderer private cache。
+- HDRI 与 Procedural是两个真实SkyModel。
+- visible sky 与 environment lighting source可分离。
+- GI/Reflection 按 contribution语义设计，不是假全局provider。
+- Environment/IBL 最终 policy不留在SceneRenderer private cache。
 - required缺失显式失败；optional downgrade可诊断。
-- public/editor不includebackend-private objects。
+- public/editor 不 includebackend-private objects。
 - lighting/shadow/sky goldens独立。
 - Vulkan/D3D12产品路径都有证据。
 
@@ -406,7 +406,7 @@ git diff --check
 - `EnvironmentProvider`成为同时拥有sky、IBL、GI、fog、atmosphere的万能接口。
 - `GIProvider`被实现成全局single slot并阻断hybrid contributions。
 - `DisabledGI`被当作第二实现建立registry。
-- HDRI与Procedural共用接口只剩`GetCubemap()`，导致physical atmosphere无路可走。
+- HDRI 与 Procedural共用接口只剩`GetCubemap()`，导致physical atmosphere无路可走。
 - visible sky和IBL source无法分离。
 - SceneRenderer private cache仍是最终environment/IBL owner。
 - missing asset/technique绑定默认资源。
