@@ -1,193 +1,318 @@
-# Batch RF-17 — Plugin Runtime and Render Extensions Spec
+# Batch RF-17 — Static Render Extensions and Public API Graduation Spec
 
-> Status: **direction anchor — 实现已推迟（2026-08-17）**。方向保留有效，但在存在**第二个真实
-> extension 消费者**之前不得开工实现。当前扩展点实例只有一个 pipeline（Forward）、一个 overlay
-> （analytic grid）、一个 importer（glTF）、一个项目模板（empty-project）；此时写下 §6 的十一项
-> 契约与十一态生命周期，只会得到一套单用户状态机。裁决与理由见
-> [`extension-boundary-convergence-plan.md`](extension-boundary-convergence-plan.md) §5.2。
-> 先按该计划 §6 只收口 scene component persistence（XB-1，见
-> XB-1 Scene Component Persistence（`2ff45cfb`；已完成并归档），
-> 不新建 `engine/plugin/**`，也不提前给 pane / transport 建单注册者表。动态加载按
-> OVR-010 永久排除在 runtime 渲染路径之外，不是本 spec 的后续阶段。
-> Depends on: RF-16
-> Scope: engine plugin runtime and rendering extension registration through manifest/version/lifecycle
-> Language: Chinese
+> **Status**：direction anchor — implementation deferred
+> **Architecture authority**：
+> [`ADR-0003`](../adr/0003-render-stack-scene-pipeline-and-extension-boundaries.md) and
+> [`Render Stack Architecture Convergence Plan`](render-stack-architecture-convergence-plan.md)
+> **Depends on**：RF-16 and the graduation gates in §4
+> **Scope**：future static-linked/cook-time render extension descriptors、validation、lifecycle and
+> selective public API graduation。
+> **Language**：Chinese
 
-## 1. 目标
+## 1. 当前裁决
 
-建立 engine-level plugin runtime，并让 rendering extension 通过同一 manifest/version/lifecycle/registry 标准接入。Built-in rendering modules should register through the same model. Dynamic loading can be future, but static-linked plugins must already obey the final contract.
+RF-17 不得现在开工实现通用 plugin runtime。
 
-## 2. 非目标
+原因不是 Duct 放弃可扩展渲染，而是当前只有少量真实实现，尚不足以证明长期 contract：
 
-- 不把 plugin 降级成 global callback list。
-- 不要求第一批实现 untrusted dynamic loading sandbox。
-- 不允许 plugin 直接改 render core private state。
-- 不允许 active frame 中卸载或注册影响当前 frame 的 required extension。
+- one product pipeline family: Forward；
+- current geometry migration source: Traditional indexed；
+- one formal material model: StandardPBR；
+- current Sky path: HDRI/environment v0；
+- narrow overlays: analytic grid + selection outline；
+- one importer family and limited cook/runtime closure。
 
-## 3. 当前 repo 事实
-
-- Current repo has no mature plugin runtime.
-- RF-01 render registry should be plugin-aware enough that RF-17 extends rather than replaces it.
-- Rendering extension points are pipeline, shading model, geometry backend, post pass, sky/GI provider, shader package, material schema.
-
-## 4. Real entry path
+在这个阶段创建：
 
 ```text
-plugin manifest
-  -> plugin discovery/static registration
-  -> ABI/version/dependency validation
-  -> lifecycle start
-  -> extension domain registry
-  -> render registry descriptors
-  -> RenderSetup capability negotiation
-  -> runtime instance creation
+PluginManifest
+PluginRegistry
+ExtensionDomain
+full lifecycle state machine
+dynamic loading host
+universal RenderFeature interface
 ```
 
-Hard invariants:
+只会把一个实现的私有形状搬进公共注册函数，并过早冻结错误 API。
 
-- Manifest/version/lifecycle are required even for static built-ins.
-- Required plugin failure aborts setup visibly.
-- No register-after-runtime-created unless explicit hot-reload capable.
-- No unload while active frame.
+RF-17 保留方向，但只有 §4 的真实消费者门槛满足后，才允许拆成可执行子批次。
 
-## 5. File targets
+## 2. 长期目标
 
-- `engine/plugin/**`
-- `engine/rendering/plugins/**`
-- `engine/rendering/render_core/render_registry.*`
-- `tools/plugin*`
-- `docs/architecture/**plugin**`
-- `tests/unit/plugin/**`
-- `tests/unit/rendering/plugins/**`
-- relevant architecture docs
-
-## 6. Contracts to define
-
-- `PluginManifest`
-- `PluginId`
-- `PluginAbiVersion`
-- `PluginVersionRange`
-- `PluginDependency`
-- `PluginLifecycleState`
-- `PluginRegistry`
-- `ExtensionDomain`
-- `RenderExtensionDescriptor`
-- `PluginDiagnostics`
-- `PluginValidationSuite`
-
-`PluginManifest` must enumerate at minimum:
-
-- `pluginId`
-- `displayName`
-- `pluginVersion`
-- `engineAbiVersionRange`
-- `dependencies`
-- `providedDomains`
-- `providedExtensions`
-- `shaderPackages`
-- `assetSchemas`
-- `requiredRhiFeatures`
-- `optionalRhiFeatures`
-- `validationSuites`
-- `staticLinked` / dynamic-loading capability flags
-- lifecycle compatibility flags, including whether hot reload/register-after-runtime-created is supported
-
-Required/optional RHI features must be represented in the manifest and fed into `RenderSetup` capability negotiation. Missing required feature aborts setup; missing optional feature may downgrade only with diagnostics.
-
-`PluginLifecycleState` must cover the full chain:
+成熟后的 Duct render extensions应支持：
 
 ```text
-Discovered
-  -> ManifestLoaded
-  -> AbiValidated
-  -> DependenciesResolved
-  -> Registered
-  -> Starting
+static/source-linked module
+  -> versioned extension descriptor
+  -> build/cook integration
+  -> dependency/capability validation
+  -> RenderStackResolver
+  -> ResolvedRenderStack
+  -> pipeline instance creation
+  -> RenderScene / technique / pass / material contributions
+```
+
+Built-ins与third-party static extensions应共享：
+
+- descriptor schema；
+- identity/version/dependency validation；
+- capability/semantic declaration；
+- cook/shader/package integration；
+- diagnostics；
+- active-frame structural mutation restrictions。
+
+它们不必共享一个不现实的稳定 binary C++ ABI。
+
+## 3. 非目标
+
+- 不支持runtime rendering路径中的`LoadLibrary`、`dlopen`或任意动态卸载。
+- 不建立untrusted plugin sandbox。
+- 不把extension降级成global callback list。
+- 不允许extension直接修改render_core/pipeline private state。
+- 不允许active frame注册、卸载或重解结构性stack。
+- 不要求每个domain都使用同一个base class。
+- 不把whole-pipeline replacement立即公开。
+- 不让当前Overlay API成为所有render extensions的入口。
+- 不把`None`、Disabled、stub、test double或lab算作真实第二实现。
+- 不在没有真实cook/runtime consumer时创建新engine static library。
+
+## 4. 启动门槛
+
+RF-17只有在以下全部满足后才能进入实现：
+
+### 4.1 Render Stack foundation
+
+- `RenderStackAsset`最小结构真实存在。
+- `RenderStackResolver`能生成immutable、versioned、hashed `ResolvedRenderStack`。
+- dependency/conflict/cardinality/semantic/fallback validation有产品路径与negative tests。
+- editor/debug可以检查resolved结果。
+
+### 4.2 Multiple real domain implementations
+
+至少存在：
+
+- 两个真实SkyModel：HDRI + Procedural；
+- 两个真实geometry techniques：Traditional + GPU-driven indexed；
+- 第三个Mesh Shader route若RF-16已完成则作为额外验证；
+- 多个真实PostChain passes：至少Tonemap + Bloom；
+- 两个真实material models或一个正式Material extension slice：StandardPBR + Toon/Unlit；
+- 两个明显不同的first-party Render Stack：ReferencePbrDesktop + StylizedDesktop。
+
+### 4.3 One complex cross-domain feature
+
+至少一个first-party复杂Feature真实闭合：
+
+```text
+Water / Terrain / Cloud / equivalent
+```
+
+它必须覆盖：
+
+- Scene component/schema；
+- import/cook；
+- RenderScene persistent state；
+- one or more domain techniques/passes；
+- shaders/material integration；
+- semantic dependencies；
+- editor settings；
+- diagnostics/golden/performance evidence。
+
+只有这种消费者才能验证module-level extension contract，而不是把“Feature”误写成AddPass回调。
+
+### 4.4 Product evidence
+
+- Vulkan + D3D12适用性明确。
+- build/cook/runtime路径真实。
+- no-silent-fallback。
+- active-frame mutation规则已有测试。
+- shader variant/performance成本可观察。
+
+## 5. Extension domains
+
+成熟后可分别毕业的domain包括：
+
+- RenderScene processor；
+- geometry technique；
+- material model/compiler；
+- shadow technique；
+- indirect-lighting contribution；
+- reflection contribution；
+- SkyModel；
+- Atmosphere technique；
+- post/reconstruction pass；
+- shared renderer service；
+- debug/editor overlay；
+- shader package；
+- asset importer/cook contribution；
+- whole pipeline provider（internal until separately graduated）。
+
+每个domain必须有自己的cardinality、lifecycle、semantic与compatibility contract。不要建立一个
+`ExtensionDomain`字符串加任意void pointer的万能注册表。
+
+## 6. Future descriptor model
+
+当门槛满足时，定义最小descriptor family：
+
+### 6.1 Common metadata
+
+- `RenderExtensionId`
+- `RenderExtensionVersion`
+- `DeclaringModuleId`
+- `BuildIntegrationMode`
+- `LifecycleCompatibility`
+- `SupportedPipelineFamilies`
+- `SupportedViewPurposes`
+- `RequiredRhiCapabilities`
+- `RequiredSemanticContracts`
+- `ProvidedSemanticContracts`
+- `Dependencies`
+- `Conflicts`
+- `CookSchemaVersions`
+- `ShaderPackageIds`
+- `ValidationSuites`
+
+### 6.2 Domain-specific descriptor
+
+Common metadata不得取代domain-specific contract。例如：
+
+- Geometry descriptor声明item/material/pass participation。
+- Material descriptor声明compiler/cook/pass variants。
+- Sky descriptor声明background/environment-lighting/atmosphere语义。
+- Post descriptor声明input/output/history/order。
+- Shared service descriptor声明scope与single-producer rules。
+
+### 6.3 Manifest timing
+
+如果未来需要一个source/static module manifest，它用于：
+
+- build/cook discovery；
+- dependency/version validation；
+- packaging；
+- tooling/display。
+
+它不意味着runtime动态加载。Shipping runtime可消费cook后的resolved descriptor table，而不是解析
+tool-only manifest或加载未知binary。
+
+## 7. Lifecycle policy
+
+不预先实现十一态通用plugin状态机。先按真实owner定义最小生命周期：
+
+```text
+Discovered at build/cook
+  -> Validated
+  -> Included in ResolvedRenderStack
+  -> Instance created with pipeline/scene
   -> Active
-  -> Stopping
-  -> Stopped
-  -> Unregistered
-  -> Failed
+  -> Drained
+  -> Destroyed
 ```
 
-No extension may become visible in render registries before ABI/dependency validation and lifecycle start complete. No unload/unregister may occur while an active frame can observe that extension.
+Rules:
 
-Rendering adapters:
+- structural registration在pipeline instance创建前完成。
+- active frame不可新增/移除required extension。
+- pipeline recreation必须先drain相关frames/resources。
+- persistent RenderScene processor与per-pipeline technique的destroy顺序分别定义。
+- shader hot reload是tooling-owned transaction，不等于extension unload。
+- whole pipeline replacement继续由现有runtime provider owner控制。
 
-- pipeline
-- shading model
-- geometry backend
-- post pass
-- sky/GI provider
-- shader package
-- material schema
-- asset import/cook extension
+如果未来真实需求要求更细状态，再从真实失败/ownership场景扩展；不为理论完整性先造状态。
 
-## 7. Implementation order
+## 8. Public API graduation levels
 
-1. Define plugin manifest schema with all fields listed in §6.
-2. Define ABI version and version range validator.
-3. Add static-linked plugin registration.
-4. Add lifecycle state machine with explicit transitions and invalid-transition diagnostics.
-5. Add dependency resolver.
-6. Add extension domain registry.
-7. Feed required/optional RHI features into `RenderSetup` capability negotiation.
-8. Adapt built-in rendering modules to register through the same path.
-9. Add plugin diagnostics and validation suite runner.
-10. Add dynamic loading placeholder that does not change extension contract.
+### Level 1 — stable authoring/config surface
 
-## 8. Error handling
+优先公开：
 
-Fail visibly for:
+- material parameters；
+- shader authoring；
+- LookProfile；
+- Sky/Environment assets；
+- render settings；
+- fullscreen/post effect authoring；
+- debug views。
 
-- missing/incompatible manifest.
-- ABI mismatch.
-- dependency cycle/missing dependency.
-- missing required RHI feature declared by a required plugin.
-- required extension failed validation.
-- extension visible before manifest/ABI/dependency/lifecycle validation completes.
-- registration after runtime creation without hot-reload capability.
-- unload requested during active frame.
+### Level 2 — advanced static extension source API
 
-## 9. Tests
+在门槛满足后选择性公开：
 
-Cover:
+- RenderFeatureModule descriptors；
+- RenderScene processors；
+- domain techniques；
+- post passes；
+- material compiler/model extension；
+- semantic requests；
+- diagnostics hooks。
 
-- manifest parse/validation.
-- manifest field validation for engine ABI range, shader packages, asset schemas, required/optional RHI features, provided domains and validation suites.
-- version range matching.
-- dependency ordering and cycle rejection.
-- lifecycle transition ordering and invalid transition rejection.
-- static built-in plugin registration.
-- render extension cannot bypass render registry.
-- required plugin failure aborts setup.
-- unload/register lifecycle guards.
+### Level 3 — whole pipeline replacement
 
-Required targets:
+保持engine-internal SPI，直到至少两个真实whole pipelines共同验证：
+
+- scene/view input；
+- lifecycle；
+- output；
+- diagnostics；
+- cook/material compatibility；
+- editor integration。
+
+Public source compatibility、binary ABI与dynamic loading是三件不同的承诺，必须分别裁决。
+
+## 9. Error handling
+
+未来实现必须显式失败于：
+
+- duplicate/incompatible extension identity；
+- version range mismatch；
+- dependency cycle/missing dependency；
+- domain cardinality conflict；
+- missing required RHI capability；
+- missing/incompatible semantic producer；
+- unsupported pipeline family/view purpose；
+- cook/schema/shader package mismatch；
+- required validation suite failure；
+- extension visible before validation/resolution；
+- registration after pipeline instance creation；
+- unload/removal while active frames or resources remain；
+- extension access concrete private state outside its granted contract。
+
+Optional downgrade只可由`ResolvedRenderStack`中的预先声明策略发生。
+
+## 10. Tests required when activated
+
+- descriptor parse/validation；
+- identity/version ranges；
+- dependency ordering/cycle rejection；
+- domain cardinality；
+- semantic producer/consumer resolution；
+- pipeline/view compatibility；
+- static built-in and static third-party-equivalent module paths；
+- cook/package inclusion；
+- required extension failure aborts setup；
+- active-frame registration/removal rejection；
+- drain/destroy ordering；
+- no private-header dependency；
+- no runtime dynamic loading；
+- first-party complex feature through same model；
+- two first-party stacks resolve independently。
+
+Candidate targets only after implementation is admitted:
 
 ```text
-duct_test_plugin
-duct_test_render_registry
-duct_test_extension
-duct_test_render_plugins
+duct_test_render_extension_descriptor
+duct_test_render_stack_resolver
+duct_test_render_extension_lifecycle
+duct_test_render_extension_cook
+duct_test_render_extension_boundaries
 ```
 
-## 10. Verification
+Do not create empty targets now merely to reserve names。
+
+## 11. Verification when activated
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_plugin
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_render_registry
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_extension
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_test_render_plugins
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-msvc-ninja-no-benchmark -R "^duct_test_plugin$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-msvc-ninja-no-benchmark -R "^duct_test_render_registry$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-msvc-ninja-no-benchmark -R "^duct_test_extension$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest -N --preset debug-msvc-ninja-no-benchmark -R "^duct_test_render_plugins$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_plugin$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_registry$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_extension$"
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_plugins$"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure --no-tests=error -R "^duct_test_render_(extension|stack)"
 python tools/check_include_boundaries.py
 archmap check
 archmap generate
@@ -196,18 +321,32 @@ pytest tools/archmap/tests
 git diff --check
 ```
 
-## 11. Acceptance criteria
+## 12. Acceptance criteria
 
-- Plugin runtime exists as engine-level contract.
-- Built-in rendering modules use the same manifest/lifecycle registration model.
-- Render plugin cannot bypass render registry.
-- Dynamic loading can be added later without changing render extension contracts.
-- Manifest fields for ABI, shader packages, asset schemas, RHI features, provided domains and validation suites are validated, not implied by code registration.
-- Plugin lifecycle follows the full discovered -> active -> stopped/unregistered chain and blocks visibility/unload at invalid states.
-- Failure is diagnostic and visible.
+RF-17 can only close when:
 
-## 12. Stop conditions
+- extension descriptors aredomain-specific andresolver-consumed；
+- built-ins use the same validation/resolution path where contract shape is genuinely shared；
+- runtime rendering remains static-linked/cook-time；
+- noextension mutatesprivate render core state；
+- noactive-frame structural registration/unload；
+- two first-party stacks and onecomplex feature prove the model；
+- failures are diagnostic and setup-visible；
+- public graduation level isexplicit for eachsurface；
+- whole-pipeline replacement remainsinternal unless separately proven。
 
-- If plugin runtime is only a global callback list, RF-17 fails.
-- If plugin lifecycle cannot prevent unload/register during active frame, stop and fix lifecycle.
-- If rendering plugin can mutate render_core private state directly, repair extension registry boundary.
+## 13. Stop conditions
+
+Stop immediately if:
+
+- implementation starts before §4 gates。
+- a universal callback list is proposed。
+- runtime dynamic loading is introduced。
+- only one implementation backs a new registry。
+- current Forward/Traditional private types leak intopublic descriptors。
+- `RenderOverlayPass` is renamed and expanded into genericRenderFeature。
+- common metadata replacesdomain-specific contracts。
+- `None`/Disabled/test doubles are used to claim second implementation。
+- a full plugin ABI/lifecycle is built before source/static extension requirements are known。
+- active frame can observe registry mutation。
+- tool/cook manifest parsing becomes a shipping runtime dependency。
