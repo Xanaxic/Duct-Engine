@@ -80,7 +80,7 @@ Hard invariants:
 - route selection在frame graph build前确定并进入diagnostics。
 - explicit fallback由stack policy声明；未声明route不自动降级。
 - HZB是shared service，多个消费者不得各建一份。
-- object mask、depth、shadow、velocity等coverage由active geometry technique提供。
+- object mask、depth、shadow、velocity等coverage由active geometry technique 提供。
 - active frame中的route不因异步resource暂缺而悄悄变化；resource failure显式传播或按resolved policy处理。
 - Vulkan与D3D12必须通过同一neutral geometry contract。
 
@@ -102,7 +102,7 @@ Hard invariants:
 - relevant docs
 
 New engine static libraries require a current default-product consumer and cannot be created just to mirror
-the directory diagram.
+the directory diagram。
 
 ## 6. Contracts to define
 
@@ -156,7 +156,7 @@ ReflectionCapture
 ```
 
 A technique may reject unsupported purposes. `ResolvedRenderStack` must catch required incompatibility before
-a frame is submitted.
+a frame is submitted。
 
 Selection outline target path:
 
@@ -170,7 +170,7 @@ Editor selected SceneEntityIds
 
 RF-15 need not migrate every current Editor path in the first sub-batch, but it must establish the contract and
 prove Traditional + GPU-driven object-mask coverage. New GPU-driven entities must not disappear from selection
-feedback because the editor only knows indexed RHI handles.
+feedback because the editor only knows indexed RHI handles。
 
 ### 6.3 GPU Scene and indirection
 
@@ -183,7 +183,7 @@ feedback because the editor only knows indexed RHI handles.
 - `GpuSceneUploadPlan`
 - `GpuSceneDiagnostics`
 
-Persistent SceneEntityId / AssetId may be carried for diagnostics/mapping, but GPU indices are not serialized.
+Persistent SceneEntityId / AssetId may be carried for diagnostics/mapping, but GPU indices are not serialized。
 
 ### 6.4 Culling and indirect execution
 
@@ -223,7 +223,7 @@ Skinned mesh:
   explicit unsupported in RF-15 or a named existing skinned route
 ```
 
-A missing payload must never trigger an undocumented backend switch.
+A missing payload must never trigger an undocumented backend switch。
 
 ## 7. Implementation order
 
@@ -302,7 +302,7 @@ duct_test_mixed_geometry_e2e
 ```
 
 The GPU-driven E2E must assert the resolved route/metrics; it cannot pass while silently exercising only the
-Traditional path.
+Traditional path。
 
 ## 10. Verification
 
