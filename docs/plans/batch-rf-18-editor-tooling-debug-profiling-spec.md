@@ -125,7 +125,9 @@ Define only when backed by real owners：
 - `ShaderHotReloadTransaction`
 - `RenderingLabGraduationChecklist`
 
-Snapshots must use stable ids/versions and copied/owned data。They must not expose：
+Snapshots must use stable ids/versions and copied/owned data。
+
+They must not expose：
 
 - `ForwardRenderPipelineInstance*`
 - `TraditionalGeometryBackend*`
