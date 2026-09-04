@@ -357,7 +357,7 @@ GI/reflection不是简单全局 provider 单选。
 
 - ordered graph contributions；
 - controlled single reconstruction/output chain；
-- history lifecycle由FrameGraph/pipeline persistent owner管理。
+- history lifecycle由 FrameGraph/pipeline persistent owner管理。
 
 ### 5.3 Shared renderer services
 
@@ -430,7 +430,7 @@ SupportedViewPurposes
 - composable semantic 必须定义 blend/priority/coverage contract，不允许 arbitrary pass order。
 - optional semantic 缺失只能按 stack 中已声明的 downgrade 处理。
 - Feature 只能访问 resolved context 授予的 semantic handle。
-- semantic 最终映射到 FrameGraph resource；persistent history由pipeline-owned history contract管理。
+- semantic 最终映射到 FrameGraph resource；persistent history由 pipeline-owned history contract管理。
 - concrete RHI handle 只在 FrameGraph execute/physicalization 允许的作用域出现。
 
 ---
@@ -597,25 +597,25 @@ EnvironmentSystem
 - Profile 声明 allowed/preferred techniques；
 - resolver 按 item/batch、asset payload、material、view purpose 和 capabilities 路由；
 - explicit fallback chain 可存在，但必须进入 `ResolvedRenderStack` 与 diagnostics；
-- selection/object mask、depth、shadow、velocity 等 coverage contract必须能由geometry technique提供。
+- selection/object mask、depth、shadow、velocity 等 coverage contract 必须能由 geometry technique 提供。
 
 ### 9.5 RF-16 — Meshlet / Mesh Shader
 
 保持：
 
-- meshlet属于cook/schema；
-- Mesh Shader是geometry technique；
+- meshlet属于 cook/schema；
+- Mesh Shader 是 geometry technique；
 - traditional path不被污染；
-- capability gate显式。
+- capability gate 显式。
 
 补充：
 
-- Mesh Shader不是全局renderer；
-- 与GPU-driven indexed、skinning、terrain、editor paths可共存；
-- selection/object mask、shadow/depth/motion variants必须在material/geometry pass participation中
+- Mesh Shader不是全局 renderer；
+- 与 GPU-driven indexed、skinning、terrain、editor paths可共存；
+- selection/object mask、shadow/depth/motion variants必须在 material/geometry pass participation 中
   显式；
-- virtual geometry page/cluster identity进入deterministic cook/version contract；
-- 不允许editor overlay依赖indexed RHI draw seam来支持Mesh Shader entity。
+- virtual geometry page/cluster identity进入 deterministic cook/version contract；
+- 不允许 editor overlay依赖 indexed RHI draw seam来支持 Mesh Shader entity。
 
 ### 9.6 RF-17 — Extensions
 
@@ -632,10 +632,10 @@ EnvironmentSystem
 
 即使启动：
 
-- runtime rendering path仍禁止动态加载；
-- built-ins和third-party static extensions共享descriptor/validation，不要求共享不合理的稳定C++ ABI；
-- 不建立一个万能`ExtensionDomain` callback list；
-- active frame禁止结构性registration/unload。
+- runtime rendering path 仍禁止动态加载；
+- built-ins和third-party static extensions共享descriptor/validation，不要求共享不合理的稳定 C++ ABI；
+- 不建立一个万能 `ExtensionDomain` callback list；
+- active frame禁止结构性 registration/unload。
 
 ### 9.7 RF-18 — Editor / Debug / Profiling
 
@@ -753,7 +753,7 @@ Public extension API 必须：
 - 有版本与 compatibility policy；
 - 有至少两个 first-party implementations/consumers；
 - 有 Vulkan/D3D12 或显式 platform applicability；
-- 有 diagnostics与negative tests；
+- 有 diagnostics 与 negative tests；
 - 有 cook/runtime lifecycle；
 - 有 unload/registration policy；
 - 有性能/variant预算。
@@ -771,9 +771,9 @@ Public extension API 必须：
 4. 它需要和产生哪些 typed semantics？
 5. 它支持哪些 view purposes？
 6. 它是否进入 FrameGraph？是否偷建了第二套 resource/pass lifetime？
-7. 它是否把 RHI handles泄漏给不应知道geometry backend的上层？
-8. 它的 cook/schema/shader variant identity是什么？
-9. fallback是否在stack中预先解析并可诊断？
+7. 它是否把 RHI handles 泄漏给不应知道 geometry backend 的上层？
+8. 它的 cook/schema/shader variant identity 是什么？
+9. fallback 是否在 stack 中预先解析并可诊断？
 10. 是否为只有一个实现的domain提前建registry？
 11. 是否修改中央 enum/struct/EngineContext只是为了加一个新能力？
 12. 当前实现是否被误写成永久 public contract？
@@ -792,7 +792,7 @@ Public extension API 必须：
 - `ResolvedRenderStack`是确定、不可变、可诊断、带hash的组合结果。
 - semantic contracts不是裸string或concrete private target。
 - Geometry、Material、GI/Reflection的真实cardinality被支持。
-- current Overlay没有成为通用Render Feature API。
+- current Overlay没有成为通用RenderFeature API。
 - RF-13～RF-16真实消费者逐步压出contract，而不是一次性搭空架子。
 - runtime rendering无动态插件加载。
 - `ReferencePbrDesktop`与`StylizedDesktop`证明Duct没有架构强制的单一引擎脸。
