@@ -90,11 +90,11 @@ Hard invariants:
 - `tests/data/rendering/golden/**`
 - relevant docs
 
-New engine targets require current default-product consumers.
+New engine targets require current default-product consumers。
 
 ## 6. Public diagnostics contracts
 
-Define only when backed by real owners:
+Define only when backed by real owners：
 
 - `RenderSettingsModel`
 - `RenderStackResolutionRequest`
@@ -125,7 +125,7 @@ Define only when backed by real owners:
 - `ShaderHotReloadTransaction`
 - `RenderingLabGraduationChecklist`
 
-Snapshots must use stable ids/versions and copied/owned data。They must not expose:
+Snapshots must use stable ids/versions and copied/owned data。They must not expose：
 
 - `ForwardRenderPipelineInstance*`
 - `TraditionalGeometryBackend*`
@@ -138,7 +138,7 @@ Snapshots must use stable ids/versions and copied/owned data。They must not exp
 
 ### 7.1 Render Stack settings
 
-Show separately:
+Show separately：
 
 ```text
 Render Stack Asset
@@ -151,24 +151,24 @@ Pending restart/recreate state
 
 Do not merge all fields into one undifferentiated “Renderer Profile” page。
 
-Structural changes:
+Structural changes：
 
 - validate request；
-- showdependency/capability errors；
-- drain/recreate pipeline only onexplicit apply；
-- preserve last-known-good pipeline onfailure；
-- mark Scene/Project dirty according toactual owner。
+- show dependency/capability errors；
+- drain/recreate pipeline only on explicit apply；
+- preserve last-known-good pipeline on failure；
+- mark Scene/Project dirty according to actual owner。
 
-Look-only changes may apply through their declaredruntime/volume path withoutrebuilding structural stack。
+Look-only changes may apply through their declared runtime/volume path without rebuilding structural stack。
 
 ### 7.2 Resolved Render Stack Inspector
 
-Show:
+Show：
 
 - stack asset id/version/hash；
-- selectedpipeline；
+- selected pipeline；
 - enabled modules；
-- resolved techniques andfallback chains；
+- resolved techniques and fallback chains；
 - material model support；
 - required/provided semantics；
 - quality/platform decisions；
@@ -178,7 +178,7 @@ Show:
 
 ### 7.3 Dependency / conflict graph
 
-Visualize:
+Visualize：
 
 - extension/module dependencies；
 - domain cardinality；
@@ -187,11 +187,11 @@ Visualize:
 - view-purpose compatibility；
 - shared-service coalescing。
 
-The graph must come fromresolver data, not ad hoc UI reconstruction。
+The graph must come from resolver data, not ad hoc UI reconstruction。
 
 ### 7.4 Semantic resource viewer
 
-For each semantic:
+For each semantic：
 
 - id/version；
 - scope；
@@ -205,7 +205,7 @@ For each semantic:
 
 ### 7.5 View / ViewFamily inspector
 
-Show:
+Show：
 
 - purpose；
 - camera/output；
@@ -217,7 +217,7 @@ Show:
 
 ### 7.6 Geometry routing view
 
-Show per aggregate and optional selected entity:
+Show per aggregate and optional selected entity：
 
 - requested/preferred technique；
 - resolved technique；
@@ -230,7 +230,7 @@ Show per aggregate and optional selected entity:
 
 ### 7.7 Material / shader inspector
 
-Show:
+Show：
 
 - material model/schema；
 - supported pipeline/techniques；
@@ -242,7 +242,7 @@ Show:
 
 ### 7.8 FrameGraph / profiler
 
-Show:
+Show：
 
 - pass order；
 - resource producer/consumer；
@@ -256,7 +256,7 @@ Show:
 
 ### 7.9 Debug views
 
-Minimum candidate views, only as underlying semantics exist:
+Minimum candidate views, only as underlying semantics exist：
 
 - SceneDepth device/linear；
 - normals/material properties；
@@ -274,7 +274,7 @@ Minimum candidate views, only as underlying semantics exist:
 
 ### 7.10 Capture / fault
 
-Optional integrations:
+Optional integrations：
 
 - RenderDoc / Vulkan；
 - PIX / D3D12；
@@ -282,11 +282,11 @@ Optional integrations:
 - Vulkan fault diagnostics；
 - optional vendor crash dump。
 
-Unavailable integrations returntyped availability and explanation。
+Unavailable integrations return typed availability and explanation。
 
 ## 8. Golden and deterministic profiles
 
-`DeterministicRenderProfile` must lock or record:
+`DeterministicRenderProfile` must lock or record：
 
 - RenderStackAssetId/version；
 - ResolvedRenderStackHash；
@@ -303,7 +303,7 @@ Unavailable integrations returntyped availability and explanation。
 - async variability policy；
 - output color/display contract。
 
-At minimum keep independent golden sets for:
+At minimum keep independent golden sets for：
 
 ```text
 ReferencePbrDesktop
@@ -314,7 +314,7 @@ A golden captured without stack hash/provenance is invalid。
 
 ## 9. Render-thread proof
 
-RF-18 must prove one real worker-side recording path:
+RF-18 must prove one real worker-side recording path：
 
 1. Product/main side builds immutable RenderFrameSnapshot or equivalent packet。
 2. Snapshot contains no borrowed mutable Editor/Scene/Application state。
@@ -327,7 +327,7 @@ The existence of a thread, job or `RenderPipelineInstance` alone is not proof。
 
 ## 10. Shader hot reload transaction
 
-Flow:
+Flow：
 
 ```text
 tooling trigger/watch
@@ -339,18 +339,18 @@ tooling trigger/watch
   -> publish diagnostics/provenance
 ```
 
-Rules:
+Rules：
 
-- nohalf-swapped package；
-- noactive-frame mutation；
-- failed reloaddoes not invalidatelast-known-good；
+- no half-swapped package；
+- no active-frame mutation；
+- failed reload does not invalidate last-known-good；
 - Material/RenderStack compatibility is rechecked；
 - hot reload is not extension unload；
-- shippingruntime need not include watchers/compiler。
+- shipping runtime need not include watchers/compiler。
 
 ## 11. Rendering lab graduation
 
-A lab can explore provisional implementation, but graduation requires:
+A lab can explore provisional implementation, but graduation requires：
 
 - implementation moved into correct `engine/` owner；
 - product consumer；
@@ -384,7 +384,7 @@ A lab can explore provisional implementation, but graduation requires:
 
 ## 13. Error handling
 
-Fail visibly for:
+Fail visibly for：
 
 - editor asks for unavailable profiler/capture/debug semantic；
 - diagnostics snapshot references expired live object；
@@ -400,11 +400,11 @@ Fail visibly for:
 - failed hot reload replaces old package；
 - structural setting changes mutate active frame。
 
-Nofake success panels、silent unavailable integration or log-only fatal diagnostics。
+No fake success panels、silent unavailable integration or log-only fatal diagnostics。
 
 ## 14. Tests
 
-Cover:
+Cover：
 
 - snapshot ownership/lifetime；
 - stack resolution diagnostics projection；
@@ -425,7 +425,7 @@ Cover:
 - abort/resize/device-lost handoff；
 - shader hot reload success/failure atomicity。
 
-Required targets evolve with real features:
+Required targets evolve with real features：
 
 ```text
 duct_test_render_diagnostics
@@ -463,8 +463,8 @@ git diff --check
 - GPU pass/resource/feature costs are visible。
 - structural stack changes are validated、drained and atomic。
 - last-known-good pipeline/shader package survives failures。
-- capture/fault tools reportavailability accurately。
-- goldens bind to deterministicstack/profile/provenance。
+- capture/fault tools report availability accurately。
+- goldens bind to deterministic stack/profile/provenance。
 - two first-party stacks have independent evidence。
 - rendering_lab remains a leaf。
 - real worker-side recording proves immutable handoff。
@@ -474,7 +474,7 @@ git diff --check
 
 - UI fabricates resolver/semantic/route state。
 - editor directly reads Forward/private fields。
-- settings merge stack、quality、look andenvironment into one giant object。
+- settings merge stack、quality、look and environment into one giant object。
 - structural edits mutate active frame。
 - diagnostics hold live pointers/RHI handles across frames。
 - golden lacks stack hash or deterministic profile。
