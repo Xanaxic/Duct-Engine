@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1500" viewBox="0 0 1680 1500" role="img" aria-labelledby="title desc">
+<title id="title">DUCT  /  ASSET BROWSER EXECUTION ARCHITECTURE</title>
+<desc id="desc">Browser consumes project assets. Import publication and live rendering version adoption are separate transactions.</desc>
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#f7931a"/></marker></defs>
+<rect width="1680" height="1500" fill="#101316"/>
+<g font-family="DejaVu Sans, Arial, sans-serif">
+<text x="50" y="61" font-size="32" fill="#ffffff" font-weight="bold">DUCT  /  ASSET BROWSER EXECUTION ARCHITECTURE</text>
+<text x="50" y="96" font-size="17" fill="#c4ccd5">Browser consumes project assets. Import publication and live rendering version adoption are separate transactions.</text>
+<text x="50" y="123" font-size="14" fill="#f7931a">TARGET RESPONSIBILITIES  /  not implemented modules  /  baseline 80faeb68</text>
+<rect x="50" y="155" width="770" height="145" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="70" y="188" font-size="21" fill="#ffffff" font-weight="bold">BROWSER SURFACE + PROJECTION</text>
+<text x="70" y="220" font-size="17" fill="#cbd4de">Existing DGUI and layout; typed user intents</text>
+<text x="70" y="246" font-size="17" fill="#cbd4de">Display source / task / artifact / binding state</text>
+<text x="70" y="272" font-size="17" fill="#cbd4de">No filesystem IO, importer or RHI work in Draw</text>
+<rect x="860" y="155" width="770" height="145" rx="8" fill="#241e16" stroke="#f7931a" stroke-width="2"/>
+<text x="880" y="188" font-size="21" fill="#ffffff" font-weight="bold">EDITOR PROJECT SESSION</text>
+<text x="880" y="220" font-size="17" fill="#cbd4de">Coordinator owns session epoch and task cancellation</text>
+<text x="880" y="246" font-size="17" fill="#cbd4de">One writer policy shared with CLI; explicit Busy</text>
+<text x="880" y="272" font-size="17" fill="#cbd4de">Commands return real outcomes before enabling capabilities</text>
+<path d="M820 225H853" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1245 300V345" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="50" y="348" width="1580" height="100" rx="8" fill="#241e16" stroke="#f7931a" stroke-width="2"/>
+<text x="70" y="381" font-size="21" fill="#ffffff" font-weight="bold">SHARED PROJECT ASSET SERVICE  /  TOOLING OWNER</text>
+<text x="70" y="413" font-size="17" fill="#cbd4de">Editor + CLI reuse asset_database / importer / manifest IO. No Browser-private DB; no tool dependency in shipping runtime.</text>
+<path d="M300 448V482" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M840 448V482" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1380 448V482" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="50" y="485" width="500" height="190" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="70" y="518" font-size="21" fill="#ffffff" font-weight="bold">IDENTITY + READ MODEL</text>
+<text x="70" y="550" font-size="17" fill="#cbd4de">.ductmeta owns source / subasset AssetId</text>
+<text x="70" y="576" font-size="17" fill="#cbd4de">Project index is rebuildable</text>
+<text x="70" y="602" font-size="17" fill="#cbd4de">Untracked locator is not a fake AssetId</text>
+<text x="70" y="628" font-size="17" fill="#cbd4de">Read-only scan does not create metadata</text>
+<text x="70" y="654" font-size="17" fill="#cbd4de">Source state can exist without an artifact</text>
+<rect x="590" y="485" width="500" height="190" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="610" y="518" font-size="21" fill="#ffffff" font-weight="bold">IMPORT / FILE TRANSACTION</text>
+<text x="610" y="550" font-size="17" fill="#cbd4de">Unique staging + input dependency closure</text>
+<text x="610" y="576" font-size="17" fill="#cbd4de">Validate identity, types and outputs</text>
+<text x="610" y="602" font-size="17" fill="#cbd4de">Journal + recoverable publish commit point</text>
+<text x="610" y="628" font-size="17" fill="#cbd4de">No delete-old-then-rename fallback</text>
+<text x="610" y="654" font-size="17" fill="#cbd4de">Reject stale epoch / generation / fingerprints</text>
+<rect x="1130" y="485" width="500" height="190" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="1150" y="518" font-size="21" fill="#ffffff" font-weight="bold">DEPENDENCY + MUTATION SAFETY</text>
+<text x="1150" y="550" font-size="17" fill="#cbd4de">Reimport: preserve verified subasset mapping</text>
+<text x="1150" y="576" font-size="17" fill="#cbd4de">Ambiguous reorder returns NeedsRemap</text>
+<text x="1150" y="602" font-size="17" fill="#cbd4de">Move source + sidecar + supported locators</text>
+<text x="1150" y="628" font-size="17" fill="#cbd4de">Unknown references are not zero references</text>
+<text x="1150" y="654" font-size="17" fill="#cbd4de">Trash / Restore only after recovery is proven</text>
+<path d="M300 675V719" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M840 675V704H1245V719" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="50" y="722" width="770" height="165" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="70" y="755" font-size="21" fill="#ffffff" font-weight="bold">CATALOG PUBLICATION</text>
+<text x="70" y="787" font-size="17" fill="#cbd4de">Owned immutable snapshot + catalog revision + session epoch</text>
+<text x="70" y="813" font-size="17" fill="#cbd4de">Browser selection survives by AssetId</text>
+<text x="70" y="839" font-size="17" fill="#cbd4de">UI borrows strings only while snapshot is alive</text>
+<text x="70" y="865" font-size="17" fill="#cbd4de">Explicit Refresh first; watchers are not business writers</text>
+<rect x="860" y="722" width="770" height="165" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="880" y="755" font-size="21" fill="#ffffff" font-weight="bold">ARTIFACT PUBLICATION</text>
+<text x="880" y="787" font-size="17" fill="#cbd4de">Publish a complete validated dependency set</text>
+<text x="880" y="813" font-size="17" fill="#cbd4de">Immutable artifact locations; preserve last-known-good</text>
+<text x="880" y="839" font-size="17" fill="#cbd4de">Resource mappings update at owner-thread safe boundary</text>
+<text x="880" y="865" font-size="17" fill="#cbd4de">Reimport success does not imply live GPU replacement</text>
+<path d="M435 887V934" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1245 887V934" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="50" y="937" width="770" height="165" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="70" y="970" font-size="21" fill="#ffffff" font-weight="bold">ASSET → SCENE AUTHORING</text>
+<text x="70" y="1002" font-size="17" fill="#cbd4de">Drag: project/session + source/subasset AssetId</text>
+<text x="70" y="1028" font-size="17" fill="#cbd4de">Drop revalidates asset, material and current Scene</text>
+<text x="70" y="1054" font-size="17" fill="#cbd4de">Existing Scene edit coordinator + CreateMeshEntityCommand</text>
+<text x="70" y="1080" font-size="17" fill="#cbd4de">One undo step; no half entity; no GPU handle in payload</text>
+<rect x="860" y="937" width="770" height="165" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="880" y="970" font-size="21" fill="#ffffff" font-weight="bold">RESOURCE + CURRENT RENDERER</text>
+<text x="880" y="1002" font-size="17" fill="#cbd4de">Existing CPU cache / ResourceRef / GPU residency owners</text>
+<text x="880" y="1028" font-size="17" fill="#cbd4de">New committed assets may be adopted through valid mappings</text>
+<text x="880" y="1054" font-size="17" fill="#cbd4de">Already loaded old version: explicit ReloadRequired</text>
+<text x="880" y="1080" font-size="17" fill="#cbd4de">Live rebind is a separate version + GPU retirement contract</text>
+<path d="M820 1015H853" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="50" y="1140" width="770" height="142" rx="8" fill="#241e16" stroke="#f7931a" stroke-width="2"/>
+<text x="70" y="1173" font-size="21" fill="#ffffff" font-weight="bold">NOW  /  INDEPENDENT OF RENDERING REFACTOR</text>
+<text x="70" y="1205" font-size="17" fill="#cbd4de">AB-1: read-only catalog and truthful states</text>
+<text x="70" y="1231" font-size="17" fill="#cbd4de">AB-2: import publication; then AB-3 file ops / AB-4 placement</text>
+<text x="70" y="1257" font-size="17" fill="#cbd4de">RF-12 reuses this service for shipping cook and pack</text>
+<rect x="860" y="1140" width="770" height="142" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="880" y="1173" font-size="21" fill="#ffffff" font-weight="bold">LATER  /  ISOLATED ASSET PREVIEW</text>
+<text x="880" y="1205" font-size="17" fill="#cbd4de">Preview request + scene/view + recipe/version cache</text>
+<text x="880" y="1231" font-size="17" fill="#cbd4de">2D thumbnail and GPU preview have separate real gates</text>
+<text x="880" y="1257" font-size="17" fill="#cbd4de">No private Forward dependency or device per thumbnail</text>
+<text x="50" y="1330" font-size="22" fill="#ffffff" font-weight="bold">SHARED BOUNDARY: AssetId → versioned artifacts → safe runtime adoption</text>
+<text x="50" y="1370" font-size="18" fill="#cbd4de">Asset Browser owns no render algorithm. Rendering owns no project file rename or source identity.</text>
+<text x="50" y="1410" font-size="18" fill="#cbd4de">State is not one Ready bit: source presence + task result + last-good artifact + active binding version.</text>
+<text x="50" y="1465" font-size="16" fill="#f7931a">Authority: ADR-0004   |   Read: docs/plans/asset-browser-product-closure-plan.md</text>
+</g></svg>
