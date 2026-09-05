@@ -1,9 +1,11 @@
 #pragma once
 #include "engine/ui/ui_runtime/ui_scale_environment.h"
 
+#include "editor_asset_drag_payload.h"
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
+#include <optional>
 
 #include <cstddef>
 #include <cstdint>
@@ -64,6 +66,12 @@ struct EditorAssetBrowserAssetModel {
     std::string_view extension{};
     std::string_view size{};
     std::string_view modified{};
+    std::string_view status{};
+    std::string_view sourcePath{};
+    std::string_view diagnostic{};
+    bool sourceAvailable = false;
+    bool trashed = false;
+    std::optional<EditorAssetDragPayload> dragPayload;
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
     EditorAssetBrowserPreviewKind preview = EditorAssetBrowserPreviewKind::Mesh;
 };
@@ -123,6 +131,8 @@ struct EditorAssetBrowserSplitLayout {
 [[nodiscard]] auto ProjectEditorAssetBrowserFolders(const EditorAssetBrowserModel& model)
     -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto ProjectEditorAssetBrowserAssets(const EditorAssetBrowserModel& model)
+    -> Result<std::vector<std::size_t>>;
+[[nodiscard]] auto ProjectEditorAssetBrowserChildFolders(const EditorAssetBrowserModel& model)
     -> Result<std::vector<std::size_t>>;
 
 [[nodiscard]] auto ComputeEditorAssetBrowserContentLayout(

@@ -79,6 +79,27 @@ constexpr std::array kAssets{
 
 } // namespace
 
+TEST(EditorAssetBrowserModel,
+     ChildFoldersFollowCurrentDirectoryAndSearchIndependentlyOfTreeExpansion) {
+    auto model = MakeModel();
+    model.filter = EditorAssetBrowserFilter::StaticMesh;
+    auto root = ProjectEditorAssetBrowserChildFolders(model);
+    ASSERT_TRUE(root.IsOk());
+    EXPECT_EQ(root.Unwrap(), (std::vector<std::size_t>{1, 3}));
+    model.currentFolderId = "environment";
+    auto nested = ProjectEditorAssetBrowserChildFolders(model);
+    ASSERT_TRUE(nested.IsOk());
+    EXPECT_EQ(nested.Unwrap(), (std::vector<std::size_t>{2}));
+    model.search = "CHAMBER";
+    auto match = ProjectEditorAssetBrowserChildFolders(model);
+    ASSERT_TRUE(match.IsOk());
+    EXPECT_EQ(match.Unwrap(), (std::vector<std::size_t>{2}));
+    model.search = "missing";
+    auto absent = ProjectEditorAssetBrowserChildFolders(model);
+    ASSERT_TRUE(absent.IsOk());
+    EXPECT_TRUE(absent.Unwrap().empty());
+}
+
 TEST(EditorAssetBrowserModelContract, RejectsDuplicateStableAssetIds) {
     auto assets = kAssets;
     assets[1].stableId = assets[0].stableId;

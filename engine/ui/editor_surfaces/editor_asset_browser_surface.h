@@ -22,6 +22,12 @@ enum class EditorAssetBrowserMenu : std::uint8_t {
 
 enum class EditorAssetBrowserAction : std::uint8_t {
     Import,
+    Refresh,
+    Reimport,
+    Rename,
+    Move,
+    Trash,
+    Restore,
     NewFolder,
     NewMaterial,
     NewPrefab,
@@ -36,6 +42,12 @@ struct EditorAssetBrowserUiState {
 };
 
 struct EditorAssetBrowserCapabilities {
+    bool refresh = false;
+    bool reimport = false;
+    bool renameAssets = false;
+    bool moveAssets = false;
+    bool trashAssets = false;
+    bool restoreAssets = false;
     bool importAssets = true;
     bool createFolder = true;
     bool createMaterial = true;
@@ -81,6 +93,7 @@ struct EditorAssetBrowserDesc {
     EditorAssetBrowserFonts fonts{};
     EditorAssetBrowserStyle style{};
     EditorSurfaceAvailability availability{};
+    std::string_view feedback{};
     EditorAssetBrowserCapabilities capabilities{};
     dgui::DguiInputState input{};
     bool interactionEnabled = true;

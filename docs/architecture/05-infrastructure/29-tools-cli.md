@@ -4,9 +4,9 @@ layer: 12
 title: Tools CLI
 status: v0
 group: infrastructure
-cmake_targets: [duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer]
-depends_on: [core, resource]
-depends_on_planned: [asset-identity-database, import-graph, runtime-resource-resolution, serialization, cook-pack-pipeline, gpu-runtime]
+cmake_targets: [duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer]
+depends_on: [core, resource, asset-identity-database]
+depends_on_planned: [import-graph, runtime-resource-resolution, serialization, cook-pack-pipeline, gpu-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -77,7 +77,18 @@ Current behavior:
   `model.ductmanifest`) recording every generated asset's canonical UUID `AssetId`,
   deterministic `ArtifactId`, typeName, relative path, kind, slot, and material→texture
   dependencies.
-- Existing mesh/material/texture/manifest outputs are rejected unless `--force` / `-f` is provided.
+- Existing outputs are never overwritten. `--force` / `-f` publishes to a fresh project artifact
+  directory and reports the resulting output and manifest paths. The previous files remain available.
+- `ImportProjectAsset` is the shared Editor/CLI operation. It captures the glTF root plus declared
+  external buffers/images into operation staging, imports the snapshot, and validates the source
+  package before committing through `ProjectAssetWriteSession`. Package-hash identity uses the
+  explicit `+source-package-v1+gltf-texcoords-v1` profile suffix. Source metadata format 2 retains input fingerprints
+  and material-slot matching evidence; ambiguous reimport returns NeedsRemap.
+- Mesh UVs preserve glTF's top-left texture origin, matching decoded texture rows. Authored tangent
+  handedness is preserved; missing tangents are generated with bitangents converted to Duct's
+  `cross(normal, tangent) * sign` convention. The texture-coordinate recipe identity publishes fresh
+  artifacts on reimport; stable asset identities remain unchanged. Existing imported projects need
+  Reimport followed by project reopen to admit the new artifacts; Refresh only rescans the catalog.
 - Output paths must use the `.ductmesh` extension.
 - Import reports include input/output/asset database/manifest paths, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, canonical UUID AssetIds, scene name when available, and structured warnings.
 - Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.

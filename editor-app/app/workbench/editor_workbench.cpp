@@ -1,4 +1,5 @@
 #include "editor_workbench.h"
+#include "editor-app/app/product/editor_project_assets.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/bootstrap/editor_settings_session.h"
@@ -252,14 +253,21 @@ struct EditorWorkbench::Impl {
         });
     }
 
+    bool closeAfterAssetOperation = false;
+
+    [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool {
+        return domainSession.DocumentController().HasPendingNativeDialog() ||
+               domainSession.ProjectAssets().HasPendingNativeDialog();
+    }
+
     [[nodiscard]] auto HasPendingDirtyDecision() const noexcept -> bool {
         return domainSession.DocumentController().PendingClose().has_value() ||
                domainSession.DocumentController().PendingDocumentAction().has_value();
     }
 
     [[nodiscard]] auto HasPendingInteraction() const noexcept -> bool {
-        return HasPendingDirtyDecision() ||
-               domainSession.DocumentController().HasPendingNativeDialog();
+        return HasPendingDirtyDecision() || HasPendingNativeDialog() ||
+               domainSession.ProjectAssets().IsSceneMutationBlocked();
     }
 
     [[nodiscard]] auto HandlePendingInteractionEvent(app::EngineContext& engine,
@@ -268,7 +276,7 @@ struct EditorWorkbench::Impl {
         using ER = app::EventRouteResult;
         using ET = platform::EventType;
 
-        if (domainSession.DocumentController().HasPendingNativeDialog()) {
+        if (HasPendingNativeDialog() || domainSession.ProjectAssets().IsSceneMutationBlocked()) {
             return Result<ER>::Ok(ER::Consumed);
         }
 
@@ -497,10 +505,7 @@ auto EditorWorkbench::LoadWorkspaceIfNeeded(platform::Window& window, float pane
     impl_->workspaceSession.emplace(std::move(workspaceSession));
     DUCT_TRY_ASSIGN(auto productSurface,
                     EditorProductSurface::Create(
-                        {.project = impl_->domainSession.ProjectSession().project
-                                        ? &*impl_->domainSession.ProjectSession().project
-                                        : nullptr,
-                         .consoleVisualReview = impl_->desc.consoleVisualReview,
+                        {.consoleVisualReview = impl_->desc.consoleVisualReview,
                          .sceneVisualReview = impl_->desc.sceneVisualReview,
                          .assetBrowserVisualReview = impl_->desc.assetBrowserVisualReview,
                          .initialUiScale = impl_->settings->Settings().uiScale,
@@ -753,6 +758,21 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
                       std::string(pendingNativeDialog.GetError().Message()).c_str());
     }
 
+    if (impl_->closeAfterAssetOperation &&
+        !impl_->domainSession.ProjectAssets().HasPendingNativeDialog() &&
+        !impl_->domainSession.ProjectAssets().IsSceneMutationBlocked()) {
+        impl_->closeAfterAssetOperation = false;
+        DUCT_TRY_ASSIGN(auto close, impl_->domainSession.DocumentController().RequestClose(
+                                        EditorCloseRequestSource::PlatformClose));
+        if (close == app::CloseDecision::Proceed) {
+            if (engine.applicationControl == nullptr)
+                return Result<void>::Err(ErrorCode::NotInitialized,
+                                         "Deferred close requires application control",
+                                         ErrorSubsystem::Editor);
+            engine.applicationControl->RequestQuit();
+        }
+    }
+
     auto drawResult = impl_->productSurface->Draw(
         {.engine = &engine,
          .domain = &impl_->domainSession,
@@ -772,7 +792,7 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
     const auto& pendingClose = impl_->domainSession.DocumentController().PendingClose();
     const auto& pendingDocumentAction =
         impl_->domainSession.DocumentController().PendingDocumentAction();
-    if (!impl_->domainSession.DocumentController().HasPendingNativeDialog() &&
+    if (!impl_->HasPendingNativeDialog() &&
         (pendingClose.has_value() || pendingDocumentAction.has_value())) {
         if (servicesValue.dguiFrame == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -809,8 +829,8 @@ auto EditorWorkbench::Draw(app::EngineContext& engine, EditorDrawContext& drawCo
             .pendingClose = pendingClose.has_value() ? &*pendingClose : nullptr,
             .pendingDocumentAction =
                 pendingDocumentAction.has_value() ? &*pendingDocumentAction : nullptr,
-            .documentName = activeDocument != nullptr ? activeDocument->DisplayName()
-                                                      : std::string_view{},
+            .documentName =
+                activeDocument != nullptr ? activeDocument->DisplayName() : std::string_view{},
         });
         if (pendingSurface.IsErr()) {
             return Result<void>::Err(std::move(pendingSurface).TakeError());
@@ -925,7 +945,7 @@ auto EditorWorkbench::HandleEvent(app::EngineContext& engine, const platform::Ev
         break;
     }
 
-    if (impl_->domainSession.DocumentController().HasPendingNativeDialog()) {
+    if (impl_->HasPendingNativeDialog()) {
         return impl_->HandlePendingInteractionEvent(engine, event);
     }
 
@@ -1011,6 +1031,11 @@ auto EditorWorkbench::OnCloseRequested(app::EngineContext& /*engine*/)
         return Result<app::CloseDecision>::Err(ErrorCode::NotInitialized,
                                                "EditorWorkbench is not initialized",
                                                duct::ErrorSubsystem::Editor);
+    }
+    if (impl_->domainSession.ProjectAssets().HasPendingNativeDialog() ||
+        impl_->domainSession.ProjectAssets().IsSceneMutationBlocked()) {
+        impl_->closeAfterAssetOperation = true;
+        return Result<app::CloseDecision>::Ok(app::CloseDecision::Defer);
     }
     auto cancelled = impl_->domainSession.SceneEdit().NotifyModalOpening();
     if (cancelled.IsErr()) {

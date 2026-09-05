@@ -11,6 +11,7 @@
 #include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -401,3 +402,42 @@ TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
     EXPECT_NE(result.GetError().Message().find("icon role"), std::string_view::npos);
     EXPECT_EQ(result.GetError().Message().find("live ImGui context"), std::string_view::npos);
 }
+
+namespace {
+TEST(DuctButton, AssetTextActionCentersItsLabelWithinTheHitRectangle) {
+    duct::dgui::test::ImGuiContextGuard guard(400, 240);
+    WidgetFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    duct::dgui::test::ImGuiWindowScope window("asset-action", 400, 240);
+    auto started = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(started.IsOk());
+    auto frame = std::move(started).Unwrap();
+    auto created = duct::dgui::DguiCanvas::Create(frame);
+    ASSERT_TRUE(created.IsOk());
+    auto canvas = std::move(created).Unwrap();
+    auto* draw = ImGui::GetWindowDrawList();
+    const int begin = draw->VtxBuffer.Size;
+    auto button = duct::editor_widgets::DuctButton(
+        frame.Context(), canvas,
+        {.id = {"centered-refresh"},
+         .rect = {{100, 80}, {162, 104}},
+         .kind = duct::editor_widgets::DuctButtonKind::AssetToolbar,
+         .semantics = {.role = duct::editor_widgets::DuctActionRole::Utility},
+         .presentation = duct::editor_widgets::DuctButtonPresentation::Text,
+         .label = "Refresh",
+         .fontRole = duct::ui_theme::UiFontRole::Body,
+         .scale = frame.Context().LayoutScale().Unwrap()});
+    ASSERT_TRUE(button.IsOk()) << button.GetError().Message();
+    float minX = 400, maxX = 0, minY = 240, maxY = 0;
+    for (int i = begin; i < draw->VtxBuffer.Size; ++i) {
+        const auto& p = draw->VtxBuffer[i].pos;
+        minX = std::min(minX, p.x);
+        maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y);
+        maxY = std::max(maxY, p.y);
+    }
+    EXPECT_NEAR((minX + maxX) * 0.5F, 131.0F, 2.0F);
+    EXPECT_NEAR((minY + maxY) * 0.5F, 92.0F, 2.0F);
+    ASSERT_TRUE(frame.End().IsOk());
+}
+} // namespace

@@ -552,6 +552,80 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
     return Result<DguiHitTargetResult>::Ok(interaction);
 }
 
+auto DguiCanvas::PublishDragDropSource(std::string_view type, std::span<const std::byte> bytes,
+                                       std::string_view preview) -> Result<bool> {
+    DUCT_TRY(ValidateActiveCanvas("DGUI drag source"));
+    if (layer_ != DguiCanvasLayer::Window || type.empty() || type.size() > 31 ||
+        type.find('\0') != std::string_view::npos || bytes.empty() || bytes.size() > 4096)
+        return Result<bool>::Err(ErrorCode::InvalidData, "DGUI drag payload is invalid",
+                                 ErrorSubsystem::Editor);
+    const auto& context = frame_->Context();
+    DUCT_TRY_ASSIGN(auto binding, context.ResolveFont(ui_theme::UiFontRole::Body));
+    DUCT_TRY_ASSIGN(auto font, ResolveFont(binding, "DGUI drag preview"));
+    DUCT_TRY_ASSIGN(auto textColor, context.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto background, context.ResolveColor(ui_theme::UiColorRole::SurfaceChrome));
+    DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::UiColorRole::Border));
+    DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
+    DUCT_TRY_ASSIGN(auto label,
+                    ElideText(binding, preview, 240.0F * scale.Value(), DguiTextElideMode::Middle));
+    ImGui::PushFont(font, binding.sizePx);
+    ImGui::PushStyleColor(ImGuiCol_Text, textColor);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, background);
+    ImGui::PushStyleColor(ImGuiCol_Border, border);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                        ImVec2(6.0F * scale.Value(), 4.0F * scale.Value()));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 3.0F * scale.Value());
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, scale.Value());
+    const bool dragging = ImGui::BeginDragDropSource();
+    if (dragging) {
+        const std::string payloadType(type);
+        ImGui::SetDragDropPayload(payloadType.c_str(), bytes.data(), bytes.size(), ImGuiCond_Once);
+        ImGui::TextUnformatted(label.text.data(), label.text.data() + label.text.size());
+        ImGui::EndDragDropSource();
+    }
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(3);
+    ImGui::PopFont();
+    return Result<bool>::Ok(dragging);
+}
+
+auto DguiCanvas::AcceptDragDrop(DguiId id, DguiRect rect, std::string_view type)
+    -> Result<std::optional<DguiDragDropPayload>> {
+    DUCT_TRY(ValidateActiveCanvas("DGUI drag target"));
+    DUCT_TRY(ValidateHitTarget({.id = id, .rect = rect}));
+    if (layer_ != DguiCanvasLayer::Window || type.empty() || type.size() > 31 ||
+        type.find('\0') != std::string_view::npos)
+        return Result<std::optional<DguiDragDropPayload>>::Err(
+            ErrorCode::InvalidData, "DGUI drag target is invalid", ErrorSubsystem::Editor);
+    const std::string targetId(id.value), payloadType(type);
+    std::optional<DguiDragDropPayload> result;
+    if (ImGui::BeginDragDropTargetCustom(ImRect(ToImVec2(rect.min), ToImVec2(rect.max)),
+                                         ImGui::GetID(targetId.c_str()))) {
+        auto accent = frame_->Context().ResolveColor(ui_theme::UiColorRole::Accent);
+        if (accent.IsErr()) {
+            ImGui::EndDragDropTarget();
+            return Result<std::optional<DguiDragDropPayload>>::Err(std::move(accent).TakeError());
+        }
+        ImGui::PushStyleColor(ImGuiCol_DragDropTarget, accent.Unwrap());
+        const auto* payload = ImGui::AcceptDragDropPayload(payloadType.c_str());
+        ImGui::PopStyleColor();
+        if (payload && payload->IsDelivery()) {
+            if (payload->DataSize <= 0 || payload->DataSize > 4096) {
+                ImGui::EndDragDropTarget();
+                return Result<std::optional<DguiDragDropPayload>>::Err(
+                    ErrorCode::InvalidData, "DGUI delivered payload is invalid",
+                    ErrorSubsystem::Editor);
+            }
+            const auto* begin = static_cast<const std::byte*>(payload->Data);
+            const auto pointer = ImGui::GetMousePos();
+            result =
+                DguiDragDropPayload{{begin, begin + payload->DataSize}, {pointer.x, pointer.y}};
+        }
+        ImGui::EndDragDropTarget();
+    }
+    return Result<std::optional<DguiDragDropPayload>>::Ok(std::move(result));
+}
+
 auto DguiCanvas::BeginClipScope(const DguiCanvasClipScopeDesc& desc)
     -> Result<DguiCanvasClipScope> {
     auto valid = ValidateClipScopeDesc(desc);

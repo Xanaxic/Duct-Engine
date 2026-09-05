@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <sstream>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 
 namespace duct::editor {
@@ -23,10 +24,6 @@ namespace {
     return relativePath.empty()
                ? std::string(kEditorProjectContentRootId)
                : std::string(kEditorProjectContentRootId) + std::string(relativePath);
-}
-
-[[nodiscard]] auto AssetId(std::string_view relativePath) -> std::string {
-    return std::string(kEditorProjectContentRootId) + std::string(relativePath);
 }
 
 [[nodiscard]] auto FormatSize(std::uintmax_t bytes) -> std::string {
@@ -91,110 +88,7 @@ struct ClassifiedAsset {
     return {};
 }
 
-struct ScanEntry {
-    std::filesystem::path path{};
-    std::string label{};
-    bool directory = false;
-};
-
-[[nodiscard]] auto ReadDirectory(const std::filesystem::path& directory)
-    -> Result<std::vector<ScanEntry>> {
-    std::error_code error;
-    std::filesystem::directory_iterator iterator(
-        directory, std::filesystem::directory_options::skip_permission_denied, error);
-    if (error) {
-        return Result<std::vector<ScanEntry>>::Err(ErrorCode::PermissionDenied,
-                                                   "Cannot enumerate project Content directory: " +
-                                                       error.message(),
-                                                   ErrorSubsystem::Editor);
-    }
-
-    std::vector<ScanEntry> entries;
-    for (const auto& entry : iterator) {
-        const auto status = entry.symlink_status(error);
-        if (error) {
-            return Result<std::vector<ScanEntry>>::Err(
-                ErrorCode::FileCorrupted,
-                "Cannot inspect project Content entry: " + error.message(), ErrorSubsystem::Editor);
-        }
-        if (std::filesystem::is_symlink(status) ||
-            (!std::filesystem::is_directory(status) && !std::filesystem::is_regular_file(status))) {
-            continue;
-        }
-        DUCT_TRY_ASSIGN(auto label, io::PathToUtf8(entry.path().filename()));
-        entries.push_back({.path = entry.path(),
-                           .label = std::move(label),
-                           .directory = std::filesystem::is_directory(status)});
-    }
-    std::ranges::sort(entries, [](const ScanEntry& left, const ScanEntry& right) {
-        if (left.directory != right.directory) {
-            return left.directory > right.directory;
-        }
-        return left.label < right.label;
-    });
-    return Result<std::vector<ScanEntry>>::Ok(std::move(entries));
-}
-
 } // namespace
-
-auto EditorProjectContentCatalog::ScanFolder(EditorProjectContentCatalog& catalog,
-                                             const std::filesystem::path& contentRoot,
-                                             const std::filesystem::path& directory,
-                                             std::size_t folderIndex) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto entries, ReadDirectory(directory));
-    for (const auto& entry : entries) {
-        std::error_code relativeError;
-        const auto relative = std::filesystem::relative(entry.path, contentRoot, relativeError);
-        if (relativeError) {
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Cannot resolve project Content relative path: " +
-                                         relativeError.message(),
-                                     ErrorSubsystem::Editor);
-        }
-        DUCT_TRY_ASSIGN(auto relativePath, io::PathToGenericUtf8(relative));
-        if (entry.directory) {
-            const std::size_t childIndex = catalog.folders_.size();
-            catalog.folders_.push_back({.stableId = FolderId(relativePath),
-                                        .label = entry.label,
-                                        .relativePath = relativePath,
-                                        .parentIndex = folderIndex,
-                                        .depth = catalog.folders_[folderIndex].depth + 1});
-            DUCT_TRY(EditorProjectContentCatalog::ScanFolder(catalog, contentRoot, entry.path,
-                                                             childIndex));
-            catalog.folders_[childIndex].expandable =
-                std::ranges::any_of(catalog.folders_, [childIndex](const auto& folder) {
-                    return folder.parentIndex == childIndex;
-                });
-            continue;
-        }
-
-        std::error_code error;
-        const auto bytes = std::filesystem::file_size(entry.path, error);
-        if (error) {
-            return Result<void>::Err(ErrorCode::FileCorrupted,
-                                     "Cannot read project asset size: " + error.message(),
-                                     ErrorSubsystem::Editor);
-        }
-        const auto modified = std::filesystem::last_write_time(entry.path, error);
-        if (error) {
-            return Result<void>::Err(ErrorCode::FileCorrupted,
-                                     "Cannot read project asset timestamp: " + error.message(),
-                                     ErrorSubsystem::Editor);
-        }
-        DUCT_TRY_ASSIGN(auto extension, io::PathToUtf8(entry.path.extension()));
-        const auto classified = Classify(extension);
-        catalog.assets_.push_back({.stableId = AssetId(relativePath),
-                                   .parentFolderId = catalog.folders_[folderIndex].stableId,
-                                   .label = entry.label,
-                                   .type = classified.type,
-                                   .extension = extension.empty() ? "(none)" : extension,
-                                   .size = FormatSize(bytes),
-                                   .modified = FormatModified(modified),
-                                   .icon = classified.icon,
-                                   .preview = classified.preview});
-    }
-    return Result<void>::Ok();
-}
 
 namespace {
 
@@ -204,48 +98,242 @@ namespace {
 
 } // namespace
 
-auto EditorProjectContentCatalog::Scan(const config::Project& project)
-    -> Result<EditorProjectContentCatalog> {
-    std::error_code error;
-    if (project.contentRoot.empty() || !std::filesystem::exists(project.contentRoot, error) ||
-        error || !std::filesystem::is_directory(project.contentRoot, error) || error) {
-        return Result<EditorProjectContentCatalog>::Err(
-            ErrorCode::FileNotFound, "Asset Browser requires the project's real Content directory",
-            ErrorSubsystem::Editor);
+auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCatalog& source,
+                                            std::span<const core::AssetId> reloadRequired,
+                                            core::ProjectId projectId, std::uint64_t sessionEpoch)
+    -> Result<EditorAssetBrowserCatalog> {
+    EditorAssetBrowserCatalog catalog;
+    std::unordered_map<std::string, std::size_t> folderIndices;
+    for (const auto& path : source.folders) {
+        DUCT_TRY_ASSIGN(auto nativePath, io::PathFromUtf8(path));
+        DUCT_TRY_ASSIGN(auto parent, io::PathToGenericUtf8(nativePath.parent_path()));
+        DUCT_TRY_ASSIGN(auto label, io::PathToUtf8(nativePath.filename()));
+        const auto index = catalog.folders_.size();
+        if ((!path.empty() && !folderIndices.contains(parent)) || folderIndices.contains(path)) {
+            return Result<EditorAssetBrowserCatalog>::Err(
+                ErrorCode::InvalidData,
+                "Asset catalog folders must have unique paths and precede their children",
+                ErrorSubsystem::Editor);
+        }
+        const auto parentIndex =
+            path.empty() ? kEditorAssetBrowserNoFolder : folderIndices.at(parent);
+        catalog.folders_.push_back(
+            {.stableId = FolderId(path),
+             .label = path.empty() ? "Content" : std::move(label),
+             .relativePath = path,
+             .parentIndex = parentIndex,
+             .depth = path.empty() ? 0 : catalog.folders_[parentIndex].depth + 1});
+        folderIndices.emplace(path, index);
+        if (parentIndex != kEditorAssetBrowserNoFolder) {
+            catalog.folders_[parentIndex].expandable = true;
+        }
     }
-
-    EditorProjectContentCatalog catalog;
-    catalog.contentRoot_ = std::filesystem::weakly_canonical(project.contentRoot, error);
-    if (error) {
-        return Result<EditorProjectContentCatalog>::Err(
-            ErrorCode::InvalidPath, "Cannot resolve project Content directory: " + error.message(),
-            ErrorSubsystem::Editor);
+    if (!folderIndices.contains("")) {
+        return Result<EditorAssetBrowserCatalog>::Err(ErrorCode::InvalidData,
+                                                      "Asset catalog requires its Content root",
+                                                      ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto rootLabel, io::PathToUtf8(catalog.contentRoot_.filename()));
-    catalog.folders_.push_back({.stableId = std::string(kEditorProjectContentRootId),
-                                .label = rootLabel.empty() ? "Content" : std::move(rootLabel),
-                                .relativePath = {},
-                                .parentIndex = kEditorAssetBrowserNoFolder,
-                                .depth = 0});
-    DUCT_TRY(EditorProjectContentCatalog::ScanFolder(catalog, catalog.contentRoot_,
-                                                     catalog.contentRoot_, 0));
-    catalog.folders_[0].expandable = catalog.folders_.size() > 1;
-    return Result<EditorProjectContentCatalog>::Ok(std::move(catalog));
+    for (const auto& asset : source.assets) {
+        DUCT_TRY_ASSIGN(auto nativePath, io::PathFromUtf8(asset.sourcePath));
+        const auto relative =
+            (source.projectRoot / nativePath).lexically_relative(source.contentRoot);
+        if (relative.empty() || relative.is_absolute() ||
+            std::ranges::any_of(relative, [](const auto& part) { return part == ".."; })) {
+            continue;
+        }
+        auto parent = relative.parent_path();
+        DUCT_TRY_ASSIGN(auto folder, io::PathToGenericUtf8(parent));
+        while (!folderIndices.contains(folder) && !parent.empty()) {
+            parent = parent.parent_path();
+            DUCT_TRY_ASSIGN(folder, io::PathToGenericUtf8(parent));
+        }
+        DUCT_TRY_ASSIGN(auto label, io::PathToUtf8(relative.filename()));
+        DUCT_TRY_ASSIGN(auto extension, io::PathToUtf8(relative.extension()));
+        auto classified = Classify(extension);
+        if (asset.artifact) {
+            switch (asset.artifact->kind) {
+            case resource::ManifestAssetKind::Mesh:
+                classified = Classify(".ductmesh");
+                break;
+            case resource::ManifestAssetKind::Material:
+                classified = Classify(".ductmat");
+                break;
+            case resource::ManifestAssetKind::Unknown:
+                break;
+            default:
+                classified = Classify(".png");
+                break;
+            }
+        }
+        if (!asset.subassetKey.empty()) {
+            label += " / " + asset.subassetKey;
+        }
+        // Untracked/conflicting rows use scoped locators only for presentation selection.
+        const auto key =
+            asset.identity == asset_database::AssetIdentityState::Valid && asset.assetId
+                ? "asset:" + core::FormatGuid(*asset.assetId)
+                : "source:" + std::to_string(asset.sourcePath.size()) + ":" + asset.sourcePath +
+                      ":" + asset.subassetKey;
+        std::string status;
+        const auto appendState = [&](std::string_view label) {
+            if (!status.empty()) {
+                status += " / ";
+            }
+            status += label;
+        };
+        using namespace asset_database;
+        switch (asset.identity) {
+        case AssetIdentityState::Untracked:
+            appendState("Untracked");
+            break;
+        case AssetIdentityState::Corrupt:
+            appendState("Corrupt identity");
+            break;
+        case AssetIdentityState::Conflict:
+            appendState("Identity conflict");
+            break;
+        case AssetIdentityState::Valid:
+            break;
+        }
+        switch (asset.presence) {
+        case AssetSourcePresence::Trashed:
+            appendState("Trashed");
+            break;
+        case AssetSourcePresence::Present:
+            break;
+        case AssetSourcePresence::Missing:
+            appendState("Source missing");
+            break;
+        case AssetSourcePresence::Unreadable:
+            appendState("Source unreadable");
+            break;
+        }
+        switch (asset.artifactState) {
+        case AssetArtifactState::Unknown:
+            appendState("Artifact unknown");
+            break;
+        case AssetArtifactState::Unrecorded:
+            if (asset.identity == AssetIdentityState::Valid)
+                appendState("Not imported");
+            break;
+        case AssetArtifactState::Recorded:
+            appendState("Artifact recorded");
+            break;
+        case AssetArtifactState::Missing:
+            appendState("Artifact missing");
+            break;
+        case AssetArtifactState::Unreadable:
+            appendState("Artifact unreadable");
+            break;
+        }
+        switch (asset.inputState) {
+        case asset_database::AssetInputState::Changed:
+            appendState("Stale");
+            break;
+        case asset_database::AssetInputState::Missing:
+            appendState("Input missing");
+            break;
+        case asset_database::AssetInputState::Unreadable:
+            appendState("Input unreadable");
+            break;
+        case asset_database::AssetInputState::Unknown:
+        case asset_database::AssetInputState::Current:
+            break;
+        }
+        if (asset.assetId &&
+            std::ranges::find(reloadRequired, *asset.assetId) != reloadRequired.end())
+            appendState("ReloadRequired");
+        catalog.assets_.push_back(
+            {.stableId = key,
+             .parentFolderId = FolderId(folder),
+             .label = std::move(label),
+             .type = classified.type,
+             .extension = extension.empty() ? "(none)" : extension,
+             .size = asset.sizeBytes ? FormatSize(*asset.sizeBytes) : "",
+             .modified = asset.modified ? FormatModified(*asset.modified) : "",
+             .status = std::move(status),
+             .sourcePath = asset.sourcePath,
+             .diagnostic = asset.diagnostic,
+             .sourceAvailable = asset.identity == AssetIdentityState::Valid &&
+                                asset.presence == AssetSourcePresence::Present,
+             .trashed = asset.presence == AssetSourcePresence::Trashed,
+             .dragPayload =
+                 !projectId.IsNull() && sessionEpoch != 0 && asset.assetId &&
+                         asset.identity == AssetIdentityState::Valid &&
+                         asset.presence == AssetSourcePresence::Present &&
+                         asset.artifactState == AssetArtifactState::Recorded && asset.artifact &&
+                         asset.artifact->kind == resource::ManifestAssetKind::Mesh &&
+                         (asset.inputState == AssetInputState::Current ||
+                          asset.inputState == AssetInputState::Unknown) &&
+                         std::ranges::find(reloadRequired, *asset.assetId) == reloadRequired.end()
+                     ? std::optional{EditorAssetDragPayload{projectId, sessionEpoch,
+                                                            *asset.assetId}}
+                     : std::nullopt,
+             .icon = classified.icon,
+             .preview = classified.preview});
+    }
+    return Result<EditorAssetBrowserCatalog>::Ok(std::move(catalog));
 }
 
-auto EditorProjectContentCatalog::ContentRoot() const noexcept -> const std::filesystem::path& {
-    return contentRoot_;
+void ReconcileEditorAssetBrowserState(const EditorAssetBrowserCatalog& catalog,
+                                      EditorAssetBrowserProductState& state) {
+    const auto hasFolder = [&](const std::string& id) {
+        return std::ranges::any_of(catalog.Folders(),
+                                   [&](const auto& folder) { return folder.stableId == id; });
+    };
+    while (!hasFolder(state.currentFolderId) &&
+           state.currentFolderId != kEditorProjectContentRootId) {
+        const auto slash = state.currentFolderId.find_last_of('/');
+        state.currentFolderId = slash < kEditorProjectContentRootId.size()
+                                    ? std::string(kEditorProjectContentRootId)
+                                    : state.currentFolderId.substr(0, slash);
+    }
+    // Preserve the selected registered identity even when its source moved between folders.
+    const auto selected = std::ranges::find(catalog.Assets(), state.selectedAssetId,
+                                            &EditorProjectContentAsset::stableId);
+    if (selected == catalog.Assets().end()) {
+        state.selectedAssetId.clear();
+    } else {
+        state.currentFolderId = selected->parentFolderId;
+    }
+    std::vector<std::string> history;
+    std::optional<std::size_t> currentIndex;
+    for (std::size_t index = 0; index < state.history.size(); ++index) {
+        if (hasFolder(state.history[index])) {
+            if (index == state.historyIndex && state.history[index] == state.currentFolderId) {
+                currentIndex = history.size();
+            }
+            history.push_back(state.history[index]);
+        }
+    }
+    if (!currentIndex) {
+        if (history.empty() || history.back() != state.currentFolderId) {
+            history.push_back(state.currentFolderId);
+        }
+        currentIndex = history.size() - 1;
+    }
+    state.history = std::move(history);
+    state.historyIndex = *currentIndex;
+    std::erase_if(state.collapsedFolderIds, [&](const auto& id) {
+        return !std::ranges::any_of(catalog.Folders(), [&](const auto& folder) {
+            return folder.stableId == id && folder.expandable;
+        });
+    });
+    state.surface.contentScroll = 0.0F;
+    state.surface.sourceScroll = 0.0F;
+    state.surface.openMenu = EditorAssetBrowserMenu::None;
 }
-auto EditorProjectContentCatalog::Folders() const noexcept
+
+auto EditorAssetBrowserCatalog::Folders() const noexcept
     -> const std::vector<EditorProjectContentFolder>& {
     return folders_;
 }
-auto EditorProjectContentCatalog::Assets() const noexcept
+auto EditorAssetBrowserCatalog::Assets() const noexcept
     -> const std::vector<EditorProjectContentAsset>& {
     return assets_;
 }
 
-auto ValidateEditorAssetBrowserProductState(const EditorProjectContentCatalog& catalog,
+auto ValidateEditorAssetBrowserProductState(const EditorAssetBrowserCatalog& catalog,
                                             const EditorAssetBrowserProductState& state)
     -> Result<void> {
     const auto hasFolder = [&](std::string_view id) {
@@ -287,7 +375,7 @@ auto ValidateEditorAssetBrowserProductState(const EditorProjectContentCatalog& c
     return Result<void>::Ok();
 }
 
-auto EditorAssetBrowserProjection::Project(const EditorProjectContentCatalog& catalog,
+auto EditorAssetBrowserProjection::Project(const EditorAssetBrowserCatalog& catalog,
                                            const EditorAssetBrowserProductState& state)
     -> Result<EditorAssetBrowserProjection> {
     DUCT_TRY(ValidateEditorAssetBrowserProductState(catalog, state));
@@ -367,6 +455,12 @@ void EditorAssetBrowserProjection::RebuildModel() {
                            .extension = asset.extension,
                            .size = asset.size,
                            .modified = asset.modified,
+                           .status = asset.status,
+                           .sourcePath = asset.sourcePath,
+                           .diagnostic = asset.diagnostic,
+                           .sourceAvailable = asset.sourceAvailable,
+                           .trashed = asset.trashed,
+                           .dragPayload = asset.dragPayload,
                            .icon = asset.icon,
                            .preview = asset.preview});
     }
@@ -387,7 +481,8 @@ auto EditorAssetBrowserProjection::Model() const noexcept -> const EditorAssetBr
     return model_;
 }
 auto EditorAssetBrowserProjection::Capabilities() const noexcept -> EditorAssetBrowserCapabilities {
-    return {.importAssets = false,
+    return {.refresh = true,
+            .importAssets = false,
             .createFolder = false,
             .createMaterial = false,
             .createPrefab = false};

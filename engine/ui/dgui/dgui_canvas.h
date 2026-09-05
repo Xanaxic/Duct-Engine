@@ -8,9 +8,11 @@
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace duct::dgui {
 
@@ -44,6 +46,11 @@ struct DguiHitTargetDesc {
 };
 
 using DguiHitTargetResult = DguiInteractionResult;
+
+struct DguiDragDropPayload {
+    std::vector<std::byte> bytes;
+    DguiVec2 pointerPosition;
+};
 
 struct DguiCanvasClipScopeDesc {
     DguiVec2 min{};
@@ -126,6 +133,13 @@ class DguiCanvas final {
     [[nodiscard]] auto WindowSize() const noexcept -> DguiVec2;
     [[nodiscard]] auto ItemSpacingX() const noexcept -> float;
 
+    /// Publishes owned payload bytes for the last native item while it is being dragged.
+    [[nodiscard]] auto PublishDragDropSource(std::string_view type,
+                                             std::span<const std::byte> bytes,
+                                             std::string_view preview) -> Result<bool>;
+    /// Uses native window and rectangle arbitration without creating a pointer hit item.
+    [[nodiscard]] auto AcceptDragDrop(DguiId id, DguiRect rect, std::string_view type)
+        -> Result<std::optional<DguiDragDropPayload>>;
     [[nodiscard]] auto HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTargetResult>;
     [[nodiscard]] auto BeginClipScope(const DguiCanvasClipScopeDesc& desc)
         -> Result<DguiCanvasClipScope>;

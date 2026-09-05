@@ -61,8 +61,9 @@ namespace {
            TransformIsFinite(observation.candidate);
 }
 
-[[nodiscard]] auto ResolveInspectorProperty(const EditorInspectorPropertyAddress& address,
-                                            const editor_framework::EditorReflectionContext& reflection)
+[[nodiscard]] auto
+ResolveInspectorProperty(const EditorInspectorPropertyAddress& address,
+                         const editor_framework::EditorReflectionContext& reflection)
     -> Result<core::PropertyInfo> {
     auto component = reflection.Types().GetComponentType(address.componentTypeHash);
     if (component.IsErr()) {
@@ -87,10 +88,9 @@ namespace {
     return Result<core::PropertyInfo>::Ok(*found);
 }
 
-[[nodiscard]] auto ValidateInspectorValue(const core::PropertyInfo& property,
-                                          const EditorInspectorPropertyValue& value,
-                                          const editor_framework::EditorReflectionContext& reflection)
-    -> Result<const void*> {
+[[nodiscard]] auto ValidateInspectorValue(
+    const core::PropertyInfo& property, const EditorInspectorPropertyValue& value,
+    const editor_framework::EditorReflectionContext& reflection) -> Result<const void*> {
     switch (property.type) {
     case core::PropertyType::Bool:
         if (const auto* typed = std::get_if<bool>(&value)) {
@@ -248,31 +248,42 @@ auto EditorSceneEditCoordinator::RequestTool(EditorToolId tool) -> Result<void> 
     return tools_->Activate(name);
 }
 
-auto EditorSceneEditCoordinator::PlaceBox(const EditorBoxPlacementRequest& request) -> Result<void> {
+auto EditorSceneEditCoordinator::PlaceBox(const EditorBoxPlacementRequest& request)
+    -> Result<void> {
+    return PlaceMesh({request.worldPosition, scene_renderer::kEditorBoxMeshAssetId,
+                      scene_renderer::kEditorBoxMaterialAssetId, "Box"});
+}
+
+auto EditorSceneEditCoordinator::PlaceMesh(const EditorMeshPlacementRequest& request)
+    -> Result<void> {
     if (editContext_->sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSceneEditCoordinator PlaceBox requires a SceneWorld",
+                                 "EditorSceneEditCoordinator PlaceMesh requires a SceneWorld",
                                  ErrorSubsystem::Editor);
     }
     if (activeDocument_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSceneEditCoordinator PlaceBox requires an active document",
+                                 "EditorSceneEditCoordinator PlaceMesh requires an active document",
                                  ErrorSubsystem::Editor);
     }
     if (!math::IsFinite(request.worldPosition)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSceneEditCoordinator PlaceBox requires a finite position",
+                                 "EditorSceneEditCoordinator PlaceMesh requires a finite position",
                                  ErrorSubsystem::Editor);
     }
 
+    if (HasActiveInteraction())
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Mesh placement requires an idle Scene interaction",
+                                 ErrorSubsystem::Editor);
     scene::Transform transform{};
     transform.position = request.worldPosition;
     DUCT_TRY_ASSIGN(auto command, editor_documents::CreateMeshEntityCommand::Create({
                                       .entityId = core::GenerateSceneEntityIdV4(),
-                                      .name = "Box",
+                                      .name = request.name,
                                       .transform = transform,
-                                      .meshAssetId = scene_renderer::kEditorBoxMeshAssetId,
-                                      .materialAssetId = scene_renderer::kEditorBoxMaterialAssetId,
+                                      .meshAssetId = request.meshId,
+                                      .materialAssetId = request.materialId,
                                   }));
     const auto entityId = command->EntityId();
     DUCT_TRY(activeDocument_->CommandStack().Execute(std::move(command),
@@ -433,8 +444,7 @@ auto EditorSceneEditCoordinator::ActiveInspectorKey() const noexcept -> const Ed
 
 auto EditorSceneEditCoordinator::DispatchInspector(
     std::span<const EditorInspectorIntent> intents,
-    const EditorInspectorOwnerObservation& observation,
-    const EditorInspectorProjection& projection,
+    const EditorInspectorOwnerObservation& observation, const EditorInspectorProjection& projection,
     const editor_framework::EditorReflectionContext& reflection) -> Result<void> {
     if (interaction_->Kind() == EditorInteractionKind::GizmoTransform) {
         return Result<void>::Ok();
@@ -456,8 +466,8 @@ auto EditorSceneEditCoordinator::DispatchInspector(
             address.componentTypeHash, std::move(property), newValue);
     };
 
-    const auto beginContinuous = [&](EditorUiKey key,
-                                     const EditorInspectorPropertyAddress& address) -> Result<void> {
+    const auto beginContinuous =
+        [&](EditorUiKey key, const EditorInspectorPropertyAddress& address) -> Result<void> {
         if (activeDocument_ == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
@@ -492,8 +502,8 @@ auto EditorSceneEditCoordinator::DispatchInspector(
             if (interaction_->Kind() == EditorInteractionKind::InspectorProperty) {
                 auto cancelled = CancelActive(EditorInteractionCancelReason::PreviewFailed);
                 if (cancelled.IsErr()) {
-                    return Result<void>::Err(std::move(error).TakeError().WithRelated(
-                        std::move(cancelled).TakeError()));
+                    return Result<void>::Err(
+                        std::move(error).TakeError().WithRelated(std::move(cancelled).TakeError()));
                 }
             }
             return error;
@@ -523,8 +533,7 @@ auto EditorSceneEditCoordinator::DispatchInspector(
             }
             auto resolved = projection.ResolveProperty(edit->key);
             if (resolved.IsErr()) {
-                dispatched =
-                    applyFailure(Result<void>::Err(std::move(resolved).TakeError()));
+                dispatched = applyFailure(Result<void>::Err(std::move(resolved).TakeError()));
                 break;
             }
             const EditorInspectorPropertyAddress address = std::move(resolved).Unwrap();
@@ -567,29 +576,27 @@ auto EditorSceneEditCoordinator::DispatchInspector(
             if (interaction_->Kind() != EditorInteractionKind::InspectorProperty ||
                 interaction_->InspectorKey() == nullptr ||
                 *interaction_->InspectorKey() != edit->key) {
-                dispatched = applyFailure(Result<void>::Err(
-                    ErrorCode::InvalidState,
-                    "Inspector property update does not match the active edit",
-                    ErrorSubsystem::Editor));
+                dispatched = applyFailure(
+                    Result<void>::Err(ErrorCode::InvalidState,
+                                      "Inspector property update does not match the active edit",
+                                      ErrorSubsystem::Editor));
                 break;
             }
             const auto* frozen = interaction_->InspectorAddress();
             if (frozen == nullptr) {
-                dispatched =
-                    applyFailure(Result<void>::Err(ErrorCode::InvalidState,
-                                                   "Inspector property update has no frozen address",
-                                                   ErrorSubsystem::Editor));
+                dispatched = applyFailure(Result<void>::Err(
+                    ErrorCode::InvalidState, "Inspector property update has no frozen address",
+                    ErrorSubsystem::Editor));
                 break;
             }
             auto projected = projection.ResolveProperty(edit->key);
             if (projected.IsErr()) {
-                dispatched =
-                    applyFailure(Result<void>::Err(std::move(projected).TakeError()));
+                dispatched = applyFailure(Result<void>::Err(std::move(projected).TakeError()));
                 break;
             }
             if (projected.Unwrap() != *frozen) {
-                dispatched = applyFailure(
-                    CancelActive(EditorInteractionCancelReason::TargetInvalidated));
+                dispatched =
+                    applyFailure(CancelActive(EditorInteractionCancelReason::TargetInvalidated));
                 break;
             }
             auto command = makeCommand(*frozen, edit->value);

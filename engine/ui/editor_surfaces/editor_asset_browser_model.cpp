@@ -166,10 +166,11 @@ auto ValidateEditorAssetBrowserModel(const EditorAssetBrowserModel& model) -> Re
     assetIds.reserve(model.assets.size());
     for (const auto& asset : model.assets) {
         if (asset.stableId.empty() || asset.label.empty() || asset.type.empty() ||
-            asset.extension.empty() || asset.size.empty() || asset.modified.empty()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset browser assets require complete presentation metadata",
-                                     ErrorSubsystem::Editor);
+            asset.extension.empty()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Asset browser assets require identity, label, type, and extension",
+                ErrorSubsystem::Editor);
         }
         if (!assetIds.emplace(asset.stableId).second) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -238,6 +239,26 @@ auto ProjectEditorAssetBrowserAssets(const EditorAssetBrowserModel& model)
             return a.label < b.label;
         }
         return a.stableId < b.stableId;
+    });
+    return Result<std::vector<std::size_t>>::Ok(std::move(projected));
+}
+
+auto ProjectEditorAssetBrowserChildFolders(const EditorAssetBrowserModel& model)
+    -> Result<std::vector<std::size_t>> {
+    DUCT_TRY(ValidateEditorAssetBrowserModel(model));
+    std::vector<std::size_t> projected;
+    for (std::size_t index = 0; index < model.folders.size(); ++index) {
+        const auto& folder = model.folders[index];
+        if (folder.parentIndex != kEditorAssetBrowserNoFolder &&
+            model.folders[folder.parentIndex].stableId == model.currentFolderId &&
+            ContainsCaseInsensitive(folder.label, model.search)) {
+            projected.push_back(index);
+        }
+    }
+    std::sort(projected.begin(), projected.end(), [&](std::size_t left, std::size_t right) {
+        const auto& a = model.folders[left];
+        const auto& b = model.folders[right];
+        return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
     });
     return Result<std::vector<std::size_t>>::Ok(std::move(projected));
 }

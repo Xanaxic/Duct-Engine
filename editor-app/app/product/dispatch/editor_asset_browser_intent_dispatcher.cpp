@@ -1,7 +1,9 @@
 #include "editor_asset_browser_intent_dispatcher.h"
+#include "editor-app/app/product/editor_project_assets.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/io/path_codec.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,8 +47,20 @@ void Navigate(EditorAssetBrowserProductState& state, std::string stableId) {
 [[nodiscard]] auto ActionEnabled(EditorAssetBrowserAction action,
                                  EditorAssetBrowserCapabilities capabilities) noexcept -> bool {
     switch (action) {
+    case EditorAssetBrowserAction::Refresh:
+        return capabilities.refresh;
+    case EditorAssetBrowserAction::Reimport:
+        return capabilities.reimport;
     case EditorAssetBrowserAction::Import:
         return capabilities.importAssets;
+    case EditorAssetBrowserAction::Trash:
+        return capabilities.trashAssets;
+    case EditorAssetBrowserAction::Restore:
+        return capabilities.restoreAssets;
+    case EditorAssetBrowserAction::Rename:
+        return capabilities.renameAssets;
+    case EditorAssetBrowserAction::Move:
+        return capabilities.moveAssets;
     case EditorAssetBrowserAction::NewFolder:
         return capabilities.createFolder;
     case EditorAssetBrowserAction::NewMaterial:
@@ -62,9 +76,13 @@ void Navigate(EditorAssetBrowserProductState& state, std::string stableId) {
 auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                                        const EditorAssetBrowserProjection& projection,
                                        std::span<const EditorAssetBrowserIntent> intents,
-                                       EditorAssetBrowserCapabilities capabilities)
-    -> Result<void> {
+                                       EditorAssetBrowserCapabilities capabilities,
+                                       EditorProjectAssets* projectAssets,
+                                       platform::Window* dialogOwner) -> Result<void> {
     EditorAssetBrowserProductState next = state;
+    bool refreshRequested = false;
+    bool importRequested = false;
+    bool reimportRequested = false;
     for (const auto& intent : intents) {
         auto applied = std::visit(
             [&](const auto& typed) -> Result<void> {
@@ -182,6 +200,20 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                     }
                     next.surface.openMenu = typed.menu;
                 } else if constexpr (std::is_same_v<T, EditorRequestAssetBrowserActionIntent>) {
+                    if (typed.action == EditorAssetBrowserAction::Refresh &&
+                        projectAssets != nullptr) {
+                        refreshRequested = true;
+                    } else if (typed.action == EditorAssetBrowserAction::Reimport &&
+                               projectAssets != nullptr) {
+                        reimportRequested = true;
+                    } else if (typed.action == EditorAssetBrowserAction::Import &&
+                               projectAssets != nullptr && dialogOwner != nullptr) {
+                        importRequested = true;
+                    } else {
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Asset Browser action has no operation owner",
+                                                 ErrorSubsystem::Editor);
+                    }
                     if (!ActionEnabled(typed.action, capabilities)) {
                         return Result<void>::Err(ErrorCode::InvalidState,
                                                  "Requested Asset Browser action is unavailable",
@@ -194,6 +226,27 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
         if (applied.IsErr()) {
             return applied;
         }
+    }
+    if (int(refreshRequested) + int(importRequested) + int(reimportRequested) > 1)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Asset Browser can start one operation at a time",
+                                 ErrorSubsystem::Editor);
+    if (reimportRequested) {
+        if (!projection.HasCurrentFolderAsset(next.selectedAssetId))
+            return Result<void>::Err(ErrorCode::AssetNotFound, "Reimport selection is stale",
+                                     ErrorSubsystem::Editor);
+        DUCT_TRY(projectAssets->Reimport(next.selectedAssetId));
+    } else if (importRequested) {
+        if (!next.currentFolderId.starts_with(kEditorProjectContentRootId))
+            return Result<void>::Err(ErrorCode::InvalidPath, "Asset folder is outside Content",
+                                     ErrorSubsystem::Editor);
+        DUCT_TRY_ASSIGN(
+            auto folder,
+            io::PathFromUtf8(
+                std::string_view(next.currentFolderId).substr(kEditorProjectContentRootId.size())));
+        DUCT_TRY(projectAssets->BeginImportDialog(*dialogOwner, folder));
+    } else if (refreshRequested) {
+        DUCT_TRY(projectAssets->Refresh());
     }
     state = std::move(next);
     return Result<void>::Ok();

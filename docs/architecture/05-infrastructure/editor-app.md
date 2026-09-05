@@ -6,7 +6,7 @@ status: v1
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene]
+depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -70,7 +70,20 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `--project`，Release 与 Project Manager preview 明确拒绝。Asset Browser fixture 在正式 Workspace
   composition 中提供足量目录、资产与独立 UI state，使 source/content 两处真实 overflow；其 typed
   intents 只提交给 fixture owner，Import/Create 等 IO capabilities 保持 fail-closed。未启用 fixture 时
-  Asset Browser 仍只消费真实项目 `Content` 扫描与正式 dispatcher。
+  Asset Browser 消费 `EditorDomainSession` 所属 `EditorProjectAssets` 发布的只读资产快照与正式 dispatcher。
+- `EditorProjectAssets` 在项目初始化时提交 JobSystem 查询，首次目录由主线程等待并接纳，保证
+  首帧 Scene extraction 前完成可用资产注册。后续操作在 domain BeginFrame 发布
+  `{ProjectId, sessionEpoch, revision, catalog}` owned immutable snapshot；失败保留上一份快照。
+  查询复用 `tools/asset_database/project_asset_catalog`，只读源、sidecar、Trash 与 schema 3 索引。
+  Browser 按 AssetId 保持选择，提供 Refresh、状态、Import/Reimport 和文件管理 Actions。
+  Import 使用异步原生文件选择器、共享 `ImportProjectAsset` worker 与主线程资源注册；重导入
+  保留旧绑定并显示 ReloadRequired，重开项目接纳最新产物。New Folder、Rename/Move、Trash/
+  Restore 使用同一项目 writer 和恢复日志。Trash 检查活动 Scene 的 owned 序列化快照及项目持久
+  引用，检查期间阻止 Scene 修改；未知引用格式或恢复目标冲突明确失败。
+  Browser 拖放仅传 ProjectId/sessionEpoch/AssetId；drop 在提交阶段复核源、manifest、资源绑定
+  和材质槽，经现有 `EditorSceneEditCoordinator` / `CreateMeshEntityCommand` 创建实体。
+  放置支持单子网格及明确材料关系，多子网格明确拒绝；Undo/Redo 和保存重开使用持久身份。
+  自动化闭环已接通；人工视觉与交互验收待维护者执行，真实缩略图属于后续 Preview 工作。
 - 正式 Editor 的 `EditorProductUiHost` 实现 typed managed-window platform bridge；
   `EditorWindowHostRuntime` 为每个 Workspace/Tool host 独立配置 Duct custom chrome、提交 hit-test，并把
   Workspace close 映射为 return transaction、Tool close 映射为 hide transaction。状态迁移提交前 host 不得

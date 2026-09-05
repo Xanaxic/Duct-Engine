@@ -5,7 +5,7 @@ title: Asset Identity Database
 status: v0
 path: tools/asset_database/
 group: tooling
-cmake_targets: []
+cmake_targets: [duct_asset_database]
 depends_on: [core, resource]
 standards:
   layer-discipline: implements
@@ -28,7 +28,7 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 
 - `duct_asset_database` 是项目所属的离线可重建索引。`duct_asset_importer --project`
   先加载 `.ductproj`，再从项目根推导唯一数据库路径；身份权威不在 DB 铸造。
-- 源身份保存在 `<source>.ductmeta`：`metaVersion: 1`、source `assetId`、可持久引用
+- 源身份保存在 `<source>.ductmeta`：`metaVersion: 2`、source `assetId`、可持久引用
   subasset `AssetId` 表和 CRC32 checksum。源文件与 `.ductmeta` 一起移动/改名时，
   `AssetId` 不变。
 - 数据库固定保存为 `<project>/.duct/assets.json`。JSON schemaVersion 为 `3`，资产路径
@@ -40,6 +40,43 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
   albedo_texture、normal_texture、metallic_roughness_texture、emissive_texture。
 - `duct_resource::AssetRegistry` 是运行时注册表，只保存 `AssetId -> VFS path/typeHash`；
   它不是项目数据库，不负责扫描源文件、分配 GUID、迁移或 cook 决策。
+
+## Read-only catalog
+
+`QueryProjectAssets` 读取项目 Content 文件、项目 sidecar 与固定位置 schema 3 索引，输出拥有
+数据的目录与源/子资产记录。查询不写 sidecar、索引或目录，不分配 AssetId。项目 `.git` 和
+`.duct` 内部目录不作源扫描；其他项目位置的 sidecar 参与身份冲突检查，Browser 只投影 Content。
+源存在性、身份状态、产物记录/文件状态分别表达。损坏索引保留源目录并报告 diagnostic，产物
+状态为 Unknown；无索引为 Unrecorded；Recorded 只表示已记录产物文件存在，不证明 Loaded、
+输入未变化、依赖完整或 import 成功历史。schema 3 没有最近失败任务或 live binding 信息。
+
+查询支持 cooperative cancellation，默认最多检查 100000 个文件系统条目及 100000 条资产记录；
+索引读取限制 64 MiB，单个 sidecar 限制 1 MiB。超限、目录枚举失败与路径越界显式失败，不返回
+冒充完整目录的截断结果。目录/metadata 链接被拒绝；源文件和 sidecar 的读取故障保留诊断。
+查询持有项目只读锁；首次 writer 出现会使未加锁的初始观察失效。待恢复的 journal 阻止查询。
+项目会话在后台请求恢复，再重新查询；查询本身始终不写。metadata 中有导入记录时，查询
+重新校验输入 SHA-256，分别报告 Current、Changed、Missing、Unreadable。
+
+## Project publication
+
+`PrepareAsset` 只准备内存中的身份与索引变更；`ProjectAssetWriteSession` 持有跨进程独占锁，
+一次发布源文件、sidecar、不可覆盖的产物、manifest 和最后的索引。journal schema 2 记录
+提交集合、前后摘要、显式新建目录与 case-only rename 原始拼写；恢复兼容 schema 1。未提交事务恢复前验证整个恢复集合，外部文件冲突保留日志并报错；
+已提交事务仅回收日志与操作目录。当前自动测试证明进程中断恢复，不代表已验证断电持久性。
+
+Trash 归档位于 `.duct/trash/<SourceAssetId>/`，`record.json` schema 1 保存原始项目相对路径、
+源包输入 SHA-256 与 metadata SHA-256；package 保存完整输入和 sidecar。Trash 保留索引与产物，
+Restore 校验归档、身份和目标冲突后原子恢复。源及 sidecar 的移动更新索引 locator，保留所有
+source/subasset AssetId；跨目录移动保留原始依赖供其他消费者使用，在目标位置复制完整依赖。
+未知引用不能视为无引用；引用检查覆盖打开的 Scene 快照、保存的 Scene、glTF URI、manifest
+与 material。Scene Undo 栈不承担文件事务回滚。
+
+### Source metadata migration
+
+metaVersion 2 在身份表之外保存可为空的 imported：导入 profile、输入相对路径及 SHA-256、
+材料槽身份匹配记录。CRC32 覆盖规范化的完整 payload。读取 metaVersion 1 使用该版本的
+checksum；下一次显式成功写入升级到 2，保留全部 AssetId。仅浏览不迁移。已具有子资产但
+没有匹配记录的源，重导入返回 NeedsRemap，不根据当前位置悄悄复用身份。
 
 ## Storage
 

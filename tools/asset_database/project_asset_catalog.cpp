@@ -1,0 +1,461 @@
+#include "project_asset_catalog.h"
+#include "project_asset_trash.h"
+#include "project_asset_write_session.h"
+
+#include "engine/core/error/result_macros.h"
+#include "engine/core/io/path_codec.h"
+
+#include <algorithm>
+#include <fstream>
+#include <map>
+#include <set>
+
+namespace duct::asset_database {
+namespace {
+
+bool IsContained(const std::filesystem::path& root, const std::filesystem::path& path) {
+    const auto relative = path.lexically_relative(root);
+    return !relative.empty() && !relative.is_absolute() &&
+           std::ranges::none_of(relative, [](const auto& part) { return part == ".."; });
+}
+
+auto CheckCancelled(const std::atomic_bool& cancelled) -> Result<void> {
+    if (cancelled.load(std::memory_order_acquire)) {
+        return Result<void>::Err(ErrorCode::OperationCancelled, "Asset query cancelled",
+                                 ErrorSubsystem::Tooling);
+    }
+    return Result<void>::Ok();
+}
+
+// Reject link traversal, including links in parents, before reading project-owned metadata.
+auto ValidateContainedPath(const std::filesystem::path& root, const std::filesystem::path& path)
+    -> Result<void> {
+    if (!IsContained(root, path)) {
+        return Result<void>::Err(ErrorCode::InvalidPath, "Asset path escapes project root",
+                                 ErrorSubsystem::Tooling);
+    }
+    std::filesystem::path current = root;
+    for (const auto& part : path.lexically_relative(root)) {
+        current /= part;
+        std::error_code ec;
+        const auto status = std::filesystem::symlink_status(current, ec);
+        if (ec == std::errc::no_such_file_or_directory) {
+            break;
+        }
+        if (ec || std::filesystem::is_symlink(status)) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "Asset path is unreadable or traverses a symbolic link",
+                                     ErrorSubsystem::Tooling);
+        }
+        const auto canonical = std::filesystem::weakly_canonical(current, ec);
+        if (ec || !IsContained(root, canonical)) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "Asset path resolves outside project root",
+                                     ErrorSubsystem::Tooling);
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto ReadIndex(const std::filesystem::path& root) -> Result<AssetDatabase> {
+    const auto path = AssetDatabasePathForProject(root);
+    DUCT_TRY(ValidateContainedPath(root, path));
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(path, ec);
+    if (ec) {
+        return Result<AssetDatabase>::Err(ErrorCode::PermissionDenied, ec.message(),
+                                          ErrorSubsystem::Tooling);
+    }
+    if (!exists) {
+        return CreateAssetDatabase(root);
+    }
+    constexpr std::uintmax_t kMaxIndexBytes = 64 * 1024 * 1024;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size > kMaxIndexBytes) {
+        return Result<AssetDatabase>::Err(ErrorCode::InvalidData,
+                                          "Asset index is unreadable or exceeds query byte limit",
+                                          ErrorSubsystem::Tooling);
+    }
+    std::ifstream stream(path, std::ios::binary);
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    if (!stream || !stream.read(reinterpret_cast<char*>(bytes.data()),
+                                static_cast<std::streamsize>(bytes.size()))) {
+        return Result<AssetDatabase>::Err(ErrorCode::FileCorrupted, "Cannot read asset index",
+                                          ErrorSubsystem::Tooling);
+    }
+    return ParseAssetDatabaseFromJson(bytes);
+}
+
+void InspectSource(ProjectAssetRecord& record, const std::filesystem::path& path) {
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(path, ec);
+    if (!exists || ec) {
+        record.presence = ec ? AssetSourcePresence::Unreadable : AssetSourcePresence::Missing;
+        if (ec) {
+            record.diagnostic = ec.message();
+        }
+        return;
+    }
+    const auto size = std::filesystem::file_size(path, ec);
+    if (!ec) {
+        record.sizeBytes = size;
+        const auto modified = std::filesystem::last_write_time(path, ec);
+        if (!ec) {
+            record.modified = modified;
+        }
+    }
+    if (ec) {
+        record.presence = AssetSourcePresence::Unreadable;
+        record.diagnostic = ec.message();
+    }
+}
+
+} // namespace
+
+auto QueryProjectAssets(const ProjectAssetQuery& query, const std::atomic_bool& cancelled)
+    -> Result<ProjectAssetCatalog> {
+    DUCT_TRY(CheckCancelled(cancelled));
+    if (query.projectRoot.empty() || query.contentRoot.empty() || query.maxEntries == 0) {
+        return Result<ProjectAssetCatalog>::Err(ErrorCode::InvalidPath,
+                                                "Asset query requires project and content roots",
+                                                ErrorSubsystem::Tooling);
+    }
+    std::error_code ec;
+    ProjectAssetCatalog catalog;
+    catalog.projectRoot = std::filesystem::canonical(query.projectRoot, ec);
+    if (ec) {
+        return Result<ProjectAssetCatalog>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                ErrorSubsystem::Tooling);
+    }
+    catalog.contentRoot = std::filesystem::canonical(query.contentRoot, ec);
+    if (ec || !IsContained(catalog.projectRoot, catalog.contentRoot)) {
+        return Result<ProjectAssetCatalog>::Err(ErrorCode::InvalidPath,
+                                                "Content directory must be inside the project",
+                                                ErrorSubsystem::Tooling);
+    }
+    DUCT_TRY(ValidateContainedPath(catalog.projectRoot, query.contentRoot));
+    DUCT_TRY_ASSIGN(auto readSession, ProjectAssetReadSession::Begin(catalog.projectRoot));
+    std::set<std::filesystem::path> sources;
+    catalog.folders.push_back("");
+    std::filesystem::recursive_directory_iterator it(catalog.projectRoot, ec), end;
+    if (ec) {
+        return Result<ProjectAssetCatalog>::Err(ErrorCode::PermissionDenied, ec.message(),
+                                                ErrorSubsystem::Tooling);
+    }
+    std::size_t visited = 0;
+    while (it != end) {
+        DUCT_TRY(CheckCancelled(cancelled));
+        if (++visited > query.maxEntries) {
+            return Result<ProjectAssetCatalog>::Err(ErrorCode::PoolExhausted,
+                                                    "Asset query exceeds entry limit",
+                                                    ErrorSubsystem::Tooling);
+        }
+        const auto path = it->path();
+        DUCT_TRY(ValidateContainedPath(catalog.projectRoot, path));
+        const auto status = it->symlink_status(ec);
+        if (ec) {
+            return Result<ProjectAssetCatalog>::Err(ErrorCode::PermissionDenied, ec.message(),
+                                                    ErrorSubsystem::Tooling);
+        }
+        const bool inContent =
+            IsContained(catalog.contentRoot, path) && path != catalog.contentRoot;
+        if (std::filesystem::is_directory(status)) {
+            if (path == catalog.projectRoot / ".git" || path == catalog.projectRoot / ".duct") {
+                it.disable_recursion_pending();
+            } else if (inContent) {
+                DUCT_TRY_ASSIGN(auto relative, io::PathToGenericUtf8(
+                                                   path.lexically_relative(catalog.contentRoot)));
+                catalog.folders.push_back(std::move(relative));
+            }
+        } else if (std::filesystem::is_regular_file(status) &&
+                   (inContent || path.extension() == ".ductmeta")) {
+            auto source = path;
+            if (source.extension() == ".ductmeta") {
+                source.replace_extension();
+            }
+            sources.insert(std::move(source));
+        }
+        it.increment(ec);
+        if (ec) {
+            return Result<ProjectAssetCatalog>::Err(ErrorCode::PermissionDenied, ec.message(),
+                                                    ErrorSubsystem::Tooling);
+        }
+    }
+    struct TrashSource {
+        std::filesystem::path path;
+        core::AssetId id;
+        std::string metadataHash;
+    };
+    std::map<std::filesystem::path, TrashSource> trashSources;
+    const auto trashRoot = catalog.projectRoot / ".duct/trash";
+    DUCT_TRY(ValidateContainedPath(catalog.projectRoot, trashRoot));
+    const bool hasTrash = std::filesystem::exists(trashRoot, ec);
+    if (ec)
+        return Result<ProjectAssetCatalog>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                ErrorSubsystem::Tooling);
+    if (hasTrash) {
+        std::filesystem::directory_iterator trashIt(trashRoot, ec), trashEnd;
+        if (ec)
+            return Result<ProjectAssetCatalog>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                    ErrorSubsystem::Tooling);
+        while (trashIt != trashEnd) {
+            DUCT_TRY(CheckCancelled(cancelled));
+            if (++visited > query.maxEntries)
+                return Result<ProjectAssetCatalog>::Err(ErrorCode::PoolExhausted,
+                                                        "Trash exceeds catalog limit",
+                                                        ErrorSubsystem::Tooling);
+            const auto recordPath = trashIt->path() / "record.json";
+            DUCT_TRY(ValidateContainedPath(catalog.projectRoot, recordPath));
+            const bool exists = std::filesystem::exists(recordPath, ec);
+            if (ec)
+                return Result<ProjectAssetCatalog>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                        ErrorSubsystem::Tooling);
+            if (exists) {
+                DUCT_TRY_ASSIGN(auto id, core::ParseAssetId(trashIt->path().filename().string()));
+                DUCT_TRY_ASSIGN(auto record, LoadAssetTrashRecord(catalog.projectRoot, id));
+                DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(record.sourcePath));
+                const auto original = catalog.projectRoot / relative;
+                DUCT_TRY(ValidateContainedPath(catalog.contentRoot, original));
+                const auto archived = trashIt->path() / "package" / relative.filename();
+                DUCT_TRY(ValidateContainedPath(catalog.projectRoot, SourceMetaPathFor(archived)));
+                if (!trashSources
+                         .emplace(original,
+                                  TrashSource{archived, record.sourceId, record.metadataHash})
+                         .second)
+                    return Result<ProjectAssetCatalog>::Err(ErrorCode::InvalidData,
+                                                            "Duplicate Trash source locator",
+                                                            ErrorSubsystem::Tooling);
+                sources.insert(original);
+                auto parent = original.parent_path().lexically_relative(catalog.contentRoot);
+                while (!parent.empty() && parent != ".") {
+                    DUCT_TRY_ASSIGN(auto folder, io::PathToGenericUtf8(parent));
+                    if (std::ranges::find(catalog.folders, folder) == catalog.folders.end())
+                        catalog.folders.push_back(folder);
+                    parent = parent.parent_path();
+                }
+            }
+            trashIt.increment(ec);
+            if (ec)
+                return Result<ProjectAssetCatalog>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                        ErrorSubsystem::Tooling);
+        }
+    }
+    std::ranges::sort(catalog.folders);
+    std::vector<AssetDatabaseEntry> entries;
+    auto database = ReadIndex(catalog.projectRoot);
+    if (database.IsErr()) {
+        catalog.indexDiagnostic = std::string(database.GetError().Message());
+    } else {
+        entries = database.Unwrap().GetEntries();
+        if (entries.size() > query.maxEntries) {
+            return Result<ProjectAssetCatalog>::Err(ErrorCode::PoolExhausted,
+                                                    "Asset index exceeds entry limit",
+                                                    ErrorSubsystem::Tooling);
+        }
+        for (const auto& entry : entries) {
+            DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(entry.sourcePath));
+            const auto path = (catalog.projectRoot / relative).lexically_normal();
+            DUCT_TRY(ValidateContainedPath(catalog.projectRoot, path));
+            sources.insert(path);
+        }
+    }
+    for (const auto& entry : entries) {
+        DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(entry.latestOutputPath));
+        const auto output = (catalog.projectRoot / relative).lexically_normal();
+        DUCT_TRY(ValidateContainedPath(catalog.projectRoot, output));
+        const bool ownsIdentity = std::filesystem::exists(SourceMetaPathFor(output), ec);
+        if (ec) {
+            return Result<ProjectAssetCatalog>::Err(ErrorCode::PermissionDenied, ec.message(),
+                                                    ErrorSubsystem::Tooling);
+        }
+        if (!ownsIdentity) {
+            sources.erase(output);
+        }
+    }
+    std::unordered_map<core::AssetId, std::vector<std::size_t>, core::AssetIdHash> identities;
+    std::uintmax_t fingerprintBytes = 0;
+    for (const auto& source : sources) {
+        DUCT_TRY(CheckCancelled(cancelled));
+        if (catalog.assets.size() >= query.maxEntries) {
+            return Result<ProjectAssetCatalog>::Err(ErrorCode::PoolExhausted,
+                                                    "Asset catalog exceeds entry limit",
+                                                    ErrorSubsystem::Tooling);
+        }
+        ProjectAssetRecord record;
+        if (!catalog.indexDiagnostic.empty()) {
+            record.artifactState = AssetArtifactState::Unknown;
+        }
+        DUCT_TRY_ASSIGN(record.sourcePath,
+                        io::PathToGenericUtf8(source.lexically_relative(catalog.projectRoot)));
+        InspectSource(record, source);
+        const auto archived = trashSources.find(source);
+        const bool trashed = archived != trashSources.end();
+        const auto identitySource = trashed ? archived->second.path : source;
+        if (trashed) {
+            record.diagnostic =
+                record.presence == AssetSourcePresence::Missing
+                    ? "Asset is in Trash."
+                    : "Asset is in Trash; its original path has a restore conflict.";
+            record.presence = AssetSourcePresence::Trashed;
+        }
+        const auto metaPath = SourceMetaPathFor(identitySource);
+        DUCT_TRY(ValidateContainedPath(catalog.projectRoot, metaPath));
+        const bool hasMeta = std::filesystem::exists(metaPath, ec);
+        if (ec) {
+            record.identity = AssetIdentityState::Corrupt;
+            record.diagnostic = ec.message();
+        } else if (hasMeta) {
+            constexpr std::uintmax_t kMaxSidecarBytes = 1024 * 1024;
+            const auto metaBytes = std::filesystem::file_size(metaPath, ec);
+            if (ec || metaBytes > kMaxSidecarBytes) {
+                record.identity = AssetIdentityState::Corrupt;
+                record.diagnostic = "Source metadata is unreadable or exceeds query byte limit";
+                catalog.assets.push_back(std::move(record));
+                continue;
+            }
+            auto meta = LoadSourceMeta(identitySource);
+            if (meta.IsErr()) {
+                record.identity = AssetIdentityState::Corrupt;
+                record.diagnostic = std::string(meta.GetError().Message());
+            } else {
+                if (trashed) {
+                    DUCT_TRY_ASSIGN(auto bytes, SerializeSourceMeta(meta.Unwrap()));
+                    if (meta.Unwrap().assetId != archived->second.id ||
+                        core::FormatSha256Hex(core::Sha256(bytes)) != archived->second.metadataHash)
+                        return Result<ProjectAssetCatalog>::Err(
+                            ErrorCode::InvalidData,
+                            "Trash identity metadata does not match its record",
+                            ErrorSubsystem::Tooling);
+                }
+                record.assetId = meta.Unwrap().assetId;
+                record.identity = AssetIdentityState::Valid;
+                if (meta.Unwrap().imported && !trashed) {
+                    record.inputState = AssetInputState::Current;
+                    for (const auto& [locator, expected] :
+                         meta.Unwrap().imported->inputFingerprints) {
+                        DUCT_TRY(CheckCancelled(cancelled));
+                        DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(locator));
+                        const auto dependency = source.parent_path() / relative;
+                        auto contained = ValidateContainedPath(catalog.projectRoot, dependency);
+                        if (contained.IsErr()) {
+                            record.inputState = AssetInputState::Unreadable;
+                            record.diagnostic = std::string(contained.GetError().Message());
+                            break;
+                        }
+                        const bool exists = std::filesystem::exists(dependency, ec);
+                        if (ec || !exists) {
+                            record.inputState =
+                                ec ? AssetInputState::Unreadable : AssetInputState::Missing;
+                            record.diagnostic = "Import input is unavailable: " + locator;
+                            break;
+                        }
+                        std::ifstream stream(dependency, std::ios::binary | std::ios::ate);
+                        const auto count = stream.tellg();
+                        if (!stream || count < 0 ||
+                            static_cast<std::uintmax_t>(count) > 512ULL * 1024 * 1024) {
+                            record.inputState = AssetInputState::Unreadable;
+                            record.diagnostic =
+                                "Import input exceeds the read limit or is unreadable: " + locator;
+                            break;
+                        }
+                        fingerprintBytes += static_cast<std::uintmax_t>(count);
+                        if (fingerprintBytes > 1024ULL * 1024 * 1024)
+                            return Result<ProjectAssetCatalog>::Err(
+                                ErrorCode::PoolExhausted,
+                                "Asset input verification exceeds query byte limit",
+                                ErrorSubsystem::Tooling);
+                        std::vector<std::byte> bytes(static_cast<std::size_t>(count));
+                        stream.seekg(0);
+                        stream.read(reinterpret_cast<char*>(bytes.data()),
+                                    static_cast<std::streamsize>(bytes.size()));
+                        if (!stream || stream.peek() != std::char_traits<char>::eof()) {
+                            record.inputState = AssetInputState::Unreadable;
+                            record.diagnostic =
+                                "Import input could not be read consistently: " + locator;
+                            break;
+                        }
+                        if (core::FormatSha256Hex(core::Sha256(bytes)) != expected) {
+                            record.inputState = AssetInputState::Changed;
+                            record.diagnostic = "Import input changed: " + locator;
+                            break;
+                        }
+                    }
+                }
+                std::map<std::string, core::AssetId> subassets(meta.Unwrap().subassets.begin(),
+                                                               meta.Unwrap().subassets.end());
+                if (subassets.size() >=
+                    query.maxEntries - std::min(query.maxEntries, catalog.assets.size())) {
+                    return Result<ProjectAssetCatalog>::Err(ErrorCode::PoolExhausted,
+                                                            "Asset catalog exceeds entry limit",
+                                                            ErrorSubsystem::Tooling);
+                }
+                for (const auto& [key, id] : subassets) {
+                    auto child = record;
+                    child.assetId = id;
+                    child.subassetKey = key;
+                    identities[id].push_back(catalog.assets.size());
+                    catalog.assets.push_back(std::move(child));
+                }
+            }
+        }
+        if (record.assetId) {
+            identities[*record.assetId].push_back(catalog.assets.size());
+        }
+        catalog.assets.push_back(std::move(record));
+        if (catalog.assets.size() > query.maxEntries) {
+            return Result<ProjectAssetCatalog>::Err(ErrorCode::PoolExhausted,
+                                                    "Asset catalog exceeds entry limit",
+                                                    ErrorSubsystem::Tooling);
+        }
+    }
+    for (const auto& [id, indices] : identities) {
+        if (indices.size() > 1) {
+            for (const auto index : indices) {
+                catalog.assets[index].identity = AssetIdentityState::Conflict;
+                catalog.assets[index].diagnostic = "Duplicate source/subasset AssetId";
+            }
+        }
+    }
+    std::unordered_map<core::AssetId, const AssetDatabaseEntry*, core::AssetIdHash> artifacts;
+    for (const auto& entry : entries) {
+        artifacts.emplace(entry.assetId, &entry);
+    }
+    for (auto& record : catalog.assets) {
+        DUCT_TRY(CheckCancelled(cancelled));
+        if (!record.assetId || record.identity != AssetIdentityState::Valid) {
+            continue;
+        }
+        const auto found = artifacts.find(*record.assetId);
+        if (found == artifacts.end()) {
+            continue;
+        }
+        const auto& entry = *found->second;
+        if (entry.subassetKey != record.subassetKey) {
+            record.identity = AssetIdentityState::Conflict;
+            record.diagnostic = "Index subasset does not match source identity";
+            continue;
+        }
+        record.artifact = entry;
+        DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(entry.latestOutputPath));
+        const auto output = (catalog.projectRoot / relative).lexically_normal();
+        auto contained = ValidateContainedPath(catalog.projectRoot, output);
+        if (contained.IsErr()) {
+            record.artifactState = AssetArtifactState::Unreadable;
+            record.diagnostic = std::string(contained.GetError().Message());
+            continue;
+        }
+        const bool exists = std::filesystem::is_regular_file(output, ec);
+        record.artifactState = ec && ec != std::errc::no_such_file_or_directory
+                                   ? AssetArtifactState::Unreadable
+                               : exists ? AssetArtifactState::Recorded
+                                        : AssetArtifactState::Missing;
+        if (record.artifactState == AssetArtifactState::Unreadable) {
+            record.diagnostic = ec.message();
+        }
+    }
+    DUCT_TRY(CheckCancelled(cancelled));
+    DUCT_TRY(readSession->ValidatePublication());
+    return Result<ProjectAssetCatalog>::Ok(std::move(catalog));
+}
+
+} // namespace duct::asset_database

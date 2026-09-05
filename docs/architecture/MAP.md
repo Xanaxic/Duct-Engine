@@ -361,6 +361,8 @@ flowchart TB
   m_editor_app --> m_camera
   m_editor_app --> m_resource
   m_editor_app --> m_scene
+  m_editor_app --> m_asset_identity_database
+  m_editor_app --> m_tools_cli
   m_editor_project --> m_core
   m_editor_project --> m_serialization
   m_editor_project --> m_scene
@@ -391,7 +393,7 @@ flowchart TB
   m_testing_gates --> m_testing
   m_tools_cli --> m_core
   m_tools_cli --> m_resource
-  m_tools_cli -. planned .-> m_asset_identity_database
+  m_tools_cli --> m_asset_identity_database
   m_tools_cli -. planned .-> m_import_graph
   m_tools_cli -. planned .-> m_runtime_resource_resolution
   m_tools_cli -. planned .-> m_serialization
@@ -571,7 +573,7 @@ flowchart TB
 | ecs-command-buffer | L3 | ECS Command Buffer | v0 |  | [01-core/ecs-command-buffer.md](01-core/ecs-command-buffer.md) | ecs |
 | ecs-scheduler | L3 | ECS Scheduler | v0 |  | [01-core/ecs-scheduler.md](01-core/ecs-scheduler.md) | ecs, ecs-command-buffer |
 | serialization | L3 | Serialization | v0 | duct_serialization | [01-core/14-serialization.md](01-core/14-serialization.md) | core |
-| asset-identity-database | L4 | Asset Identity Database | v0 |  | [02-systems/06a-asset-identity-database.md](02-systems/06a-asset-identity-database.md) | core, resource |
+| asset-identity-database | L4 | Asset Identity Database | v0 | duct_asset_database | [02-systems/06a-asset-identity-database.md](02-systems/06a-asset-identity-database.md) | core, resource |
 | cook-pack-pipeline | L4 | Cook Pack Pipeline | planned |  | [02-systems/06c-cook-pack-pipeline.md](02-systems/06c-cook-pack-pipeline.md) | core, resource, asset-identity-database, import-graph |
 | gpu-upload | L4 | GPU Upload | v0 | duct_gpu_upload | [01-core/03d-gpu-upload.md](01-core/03d-gpu-upload.md) | core, rendering-rhi, gpu-runtime, resource |
 | import-graph | L4 | Import Graph | v0 |  | [02-systems/06b-import-graph.md](02-systems/06b-import-graph.md) | core, resource, asset-identity-database |
@@ -613,7 +615,7 @@ flowchart TB
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene |
+| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | editor-window-hosts | L12 | Editor Window Hosts | v0 |  | [04-editor/editor-window-hosts.md](04-editor/editor-window-hosts.md) | core, platform, application, imgui-backend, dgui, ui-runtime |
 | editor-workspace-runtime | L12 | Editor Workspace Runtime | v0 |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, editor-framework, editor-widgets, dgui, ui-runtime |
@@ -622,4 +624,4 @@ flowchart TB
 | replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |
 | testing | L12 | Testing | v0 |  | [05-infrastructure/28-testing.md](05-infrastructure/28-testing.md) | build-system |
 | testing-gates | L12 | Testing Gates | v0 |  | [05-infrastructure/testing-gates.md](05-infrastructure/testing-gates.md) | build-system, testing |
-| tools-cli | L12 | Tools CLI | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource |
+| tools-cli | L12 | Tools CLI | v0 | duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource, asset-identity-database |

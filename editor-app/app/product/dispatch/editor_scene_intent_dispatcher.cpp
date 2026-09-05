@@ -90,6 +90,10 @@ auto DispatchEditorSceneViewportIntents(EditorSceneViewportUiState& state,
             next.activeView = view.Unwrap();
             continue;
         }
+        if (std::holds_alternative<EditorDropAssetIntoSceneIntent>(intent))
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Asset drop requires the Scene placement owner",
+                                     ErrorSubsystem::Editor);
         if (std::holds_alternative<EditorRequestSceneViewportTransportIntent>(intent)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,

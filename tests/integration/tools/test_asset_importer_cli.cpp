@@ -5,6 +5,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/importer_project.h"
 #include "tools/asset_importer/mesh_import.h"
+#include "tools/asset_database/asset_database.h"
 
 #include <gtest/gtest.h>
 
@@ -259,8 +260,8 @@ TEST_F(AssetImporterCli, OverwriteRefusal) {
     RemoveTempDir(tempDir);
 }
 
-// Test: --force overwrites an existing output file.
-TEST_F(AssetImporterCli, ForceOverwrite) {
+// Reimport publishes a new artifact generation.
+TEST_F(AssetImporterCli, ForcePublishesAnotherGeneration) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test_force.glb";
     auto outputPath = tempDir / "output_force.ductmesh";
@@ -279,8 +280,17 @@ TEST_F(AssetImporterCli, ForceOverwrite) {
     ASSERT_TRUE(exitCode == 0);
     ASSERT_TRUE(std::filesystem::exists(outputPath));
 
-    // Output should now be a valid .ductmesh, not "existing"
-    auto bytes = ReadBinaryFile(outputPath);
+    auto originalBytes = ReadBinaryFile(outputPath);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(originalBytes.data()), originalBytes.size()), "existing");
+    auto database = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir);
+    ASSERT_TRUE(database.IsOk());
+    std::filesystem::path publishedPath;
+    for (const auto& entry : database.Unwrap().GetEntries())
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh)
+            publishedPath = tempDir / entry.latestOutputPath;
+    ASSERT_FALSE(publishedPath.empty());
+    EXPECT_NE(outputPath, publishedPath);
+    auto bytes = ReadBinaryFile(publishedPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsOk());

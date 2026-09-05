@@ -564,6 +564,11 @@ struct ContentPlacement {
         return Result<ContentPlacement>::Ok(placed);
     }
     if (desc.kind == DuctButtonKind::AssetToolbar) {
+        if (desc.presentation == DuctButtonPresentation::Text) {
+            placed.text = {.x = desc.rect.min.x + (desc.rect.Width() - labelSize.x) * 0.5F,
+                           .y = desc.rect.min.y + (desc.rect.Height() - labelSize.y) * 0.5F};
+            return Result<ContentPlacement>::Ok(placed);
+        }
         if (desc.presentation == DuctButtonPresentation::Icon) {
             const bool toggleIcon = desc.assetTreatment == DuctButtonAssetTreatment::Toggle;
             const float iconSize = toggleIcon

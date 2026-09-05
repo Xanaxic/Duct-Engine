@@ -11,6 +11,12 @@ add_library(duct_asset_importer_core STATIC
     texture_decode.cpp
     material_asset_output.h
     material_asset_output.cpp
+    source_package.h
+    source_package.cpp
+    project_asset_import.h
+    project_asset_import.cpp
+    project_asset_files.h
+    project_asset_files.cpp
 )
 
 target_include_directories(duct_asset_importer_core PUBLIC
@@ -46,6 +52,7 @@ duct_set_target_warnings(duct_asset_importer_core)
 # Link Assimp privately so public headers don't leak Assimp types
 find_package(assimp CONFIG REQUIRED)
 target_link_libraries(duct_asset_importer_core PRIVATE assimp::assimp)
+target_link_libraries(duct_asset_importer_core PRIVATE duct_asset_manifest_io)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     mesh_import.h
@@ -58,6 +65,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     texture_decode.cpp
     material_asset_output.h
     material_asset_output.cpp
+    source_package.h
+    source_package.cpp
+    project_asset_import.h
+    project_asset_import.cpp
+    project_asset_files.h
+    project_asset_files.cpp
 )
 
 # duct_asset_importer — CLI executable

@@ -416,6 +416,34 @@ Settings 齿轮图标作为临时入口：
   窗口的视觉或信息架构；
 - Settings 窗口接入后，UI Scale 应迁入该窗口；不得把当前临时 popup 扩展为第二套 Settings 系统。
 
+## Asset Browser 操作与状态
+
+维护者于 2026-09-05 授权本任务按现有 UI 风格自行落实交互细节，AB-1～4 完成后统一人工验收。
+
+- Import / Refresh 使用 Asset Browser toolbar 的 Utility + Normal 安静文字按钮，文字在命中框内
+  水平和垂直居中；扫描中禁用重复提交。紧凑布局的 Import 使用同族安静图标按钮。
+- 状态用中性文字，列表增加 Status 列，网格在名称下方显示类型与状态；产物登记不表达 Loaded。
+- 底部以中性文字显示任务反馈、选中源的项目相对路径和具体诊断；长文字按所属区域裁切。
+- 空目录与搜索/过滤无结果使用不同文字；首次扫描失败保留可重试入口。
+- Content 主区的网格和列表均先显示当前目录的直接子文件夹，再显示资产；点击文件夹进入，
+  消费与左侧树相同的目录数据和导航 owner。搜索匹配文件夹名称，资产类型过滤仍保留目录导航。
+  标题分别统计文件夹和资产，空目录提示依据两者共同判定。
+- 网格中的文件夹使用独立的文件夹图标与居中名称，长名称中间省略；常态背景融入主区，悬停
+  时显示高亮。资产条目继续使用已有预览卡片。
+- Import/Reimport、New Folder/Rename/Move、Trash/Restore 复用命令菜单、owner-window 文件选择器
+  与标准对话框。动作角色和危险操作后果继续服从本目录的 Action Semantics。
+- 右键资产先选择该资产，再打开资产命令菜单；底部只显示反馈与路径。删除入口显示 Delete，确认按钮
+  使用 DestructiveCommit。业务操作仍执行引用检查和可 Restore 的 Trash 归档。
+- 资产拖放使用现有 Viewport 放置政策；表面只提交意图，合法性和 Scene 命令由业务 owner 处理。
+- 原生拖拽提示使用 Body 字体、中性色背景和边框，长名称在 240 logical px 内中间省略；原生
+  放置目标框消费主题 Accent 橙色，字体、间距和边框随统一 UI Scale 缩放。
+
+## Viewport 变换读数
+
+移动、旋转和缩放的实时读数由 DGUI 的 gizmo 适配层绑定 Body 字体与 TextSecondary 颜色，
+字号消费当前 UI Scale。每次绘制结束恢复原生字体与 gizmo 样式；变换计算和输入所有权继续
+沿既有 gizmo 路径执行。
+
 ## Asset Browser Filter 入口
 
 Asset Browser Filter 是带状态的过滤命令入口，不是普通下拉选择框：

@@ -875,9 +875,9 @@ static void TestI11_NoTextureMaterialNoDependency() {
     EXPECT_TRUE(material.GetAlbedoMap().assetId.IsNull());
 }
 
-// I12: --force overwrites manifest
+// Reimport publishes a new manifest and preserves previous files.
 
-static void TestI12_ForceOverwritesManifest() {
+static void TestForcePublishesAnotherManifest() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -896,8 +896,6 @@ static void TestI12_ForceOverwritesManifest() {
     auto manifestPath = ManifestPathForMesh(meshPath);
     EXPECT_TRUE(std::filesystem::exists(manifestPath));
 
-    // Read original manifest bytes
-    auto originalBytes = ReadBinaryFile(manifestPath);
 
     // Pre-create all output files with junk content
     {
@@ -923,7 +921,16 @@ static void TestI12_ForceOverwritesManifest() {
     const int exitCode = RunImporterForce(glbPath, meshPath);
     EXPECT_TRUE(exitCode == 0);
 
-    // Manifest should now be valid JSON (not junk)
+    const auto retained = ReadBinaryFile(manifestPath);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(retained.data()), retained.size()), "junk_manifest");
+    auto database = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir->Path());
+    ASSERT_TRUE(database.IsOk());
+    const auto previousPath = meshPath;
+    for (const auto& entry : database.Unwrap().GetEntries())
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh)
+            meshPath = tempDir->Path() / entry.latestOutputPath;
+    ASSERT_NE(previousPath, meshPath);
+    manifestPath = ManifestPathForMesh(meshPath);
     auto newManifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(newManifestBytes);
     ASSERT_TRUE(parseResult.IsOk());
@@ -1054,9 +1061,9 @@ static void TestI14_EmptyDependenciesWhenNoMaterials() {
     EXPECT_TRUE(manifest.dependencies.empty());
 }
 
-// I15: External texture bytes affect only the texture ArtifactId, not stable AssetIds.
+// The package profile tracks external input changes while preserving stable AssetIds.
 
-static void TestI15_TextureArtifactChangesWhenTextureSourceChanges() {
+static void TestPackageArtifactsChangeWhenTextureSourceChanges() {
     auto tempDir = CreateTempDir();
     ASSERT_TRUE(tempDir.has_value());
     auto bmpPath = tempDir->Path() / "tex.bmp";
@@ -1097,6 +1104,11 @@ static void TestI15_TextureArtifactChangesWhenTextureSourceChanges() {
     const int secondExitCode = RunImporterForce(glbPath, meshPath);
     EXPECT_TRUE(secondExitCode == 0);
 
+    auto database = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir->Path());
+    ASSERT_TRUE(database.IsOk());
+    for (const auto& entry : database.Unwrap().GetEntries())
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh)
+            meshPath = tempDir->Path() / entry.latestOutputPath;
     auto secondManifestBytes = ReadBinaryFile(ManifestPathForMesh(meshPath));
     auto secondParseResult = duct::asset_manifest_io::ParseManifestFromJson(secondManifestBytes);
     ASSERT_TRUE(secondParseResult.IsOk());
@@ -1119,8 +1131,8 @@ static void TestI15_TextureArtifactChangesWhenTextureSourceChanges() {
 
     EXPECT_TRUE(secondTextureAssetId == firstTextureAssetId);
     EXPECT_TRUE(secondTextureArtifactId != firstTextureArtifactId);
-    EXPECT_TRUE(secondMeshArtifactId == firstMeshArtifactId);
-    EXPECT_TRUE(secondMaterialArtifactId == firstMaterialArtifactId);
+    EXPECT_TRUE(secondMeshArtifactId != firstMeshArtifactId);
+    EXPECT_TRUE(secondMaterialArtifactId != firstMaterialArtifactId);
 }
 
 static void TestI16_FourTextureRolesAppearInManifest() {
@@ -1213,9 +1225,9 @@ TEST(ImporterManifestIntegration, RunsAllCases) {
     TestI9_ManifestDepMatchesMaterialSidecar();
     TestI10_FullChainManifestRegisterLoad();
     TestI11_NoTextureMaterialNoDependency();
-    TestI12_ForceOverwritesManifest();
+    TestForcePublishesAnotherManifest();
     TestI13_ExistingManifestRejectedWithoutForce();
     TestI14_EmptyDependenciesWhenNoMaterials();
-    TestI15_TextureArtifactChangesWhenTextureSourceChanges();
+    TestPackageArtifactsChangeWhenTextureSourceChanges();
     TestI16_FourTextureRolesAppearInManifest();
 }

@@ -7,6 +7,7 @@
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
+#include "engine/core/config/project_config.h"
 
 #include "tests/shared/temp_dir.h"
 #include "tests/support/ui_layout_scale_test_support.h"
@@ -55,11 +56,15 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
 
     config::Project project{.name = "Test",
                             .projectPath = {},
-                            .projectRoot = {},
+                            .projectRoot = directory.Path(),
                             .contentRoot = content,
                             .defaultScene = {},
                             .engineConfigPath = {}};
-    auto scanned = EditorProjectContentCatalog::Scan(project);
+    const std::atomic_bool cancelled = false;
+    auto queried =
+        asset_database::QueryProjectAssets({project.projectRoot, project.contentRoot}, cancelled);
+    ASSERT_TRUE(queried.IsOk()) << queried.GetError().Message();
+    auto scanned = EditorAssetBrowserCatalog::FromCatalog(queried.Unwrap());
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     auto catalog = std::move(scanned).Unwrap();
     ASSERT_EQ(catalog.Folders().size(), 3U);
@@ -83,7 +88,8 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     auto meshProjection = std::move(meshes).Unwrap();
     ASSERT_EQ(meshProjection.Model().assets.size(), 1U);
     EXPECT_EQ(meshProjection.Model().assets.front().type, "Static Mesh");
-    EXPECT_EQ(meshProjection.Model().assets.front().stableId, "content:/Meshes/wall.ductmesh");
+    EXPECT_EQ(meshProjection.Model().assets.front().stableId,
+              "source:28:Content/Meshes/wall.ductmesh:");
 
     const auto before = state.currentFolderId;
     const std::array<EditorAssetBrowserIntent, 1> unavailable{

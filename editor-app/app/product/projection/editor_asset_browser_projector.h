@@ -1,11 +1,12 @@
 #pragma once
 
-#include "engine/core/config/project_config.h"
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_surfaces/editor_asset_browser_surface.h"
+#include "tools/asset_database/project_asset_catalog.h"
 
 #include <cstddef>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -32,26 +33,28 @@ struct EditorProjectContentAsset {
     std::string extension{};
     std::string size{};
     std::string modified{};
+    std::string status{};
+    std::string sourcePath{};
+    std::string diagnostic{};
+    bool sourceAvailable = false;
+    bool trashed = false;
+    std::optional<EditorAssetDragPayload> dragPayload;
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorObject;
     EditorAssetBrowserPreviewKind preview = EditorAssetBrowserPreviewKind::Generic;
 };
 
-class EditorProjectContentCatalog final {
+class EditorAssetBrowserCatalog final {
   public:
-    [[nodiscard]] static auto Scan(const config::Project& project)
-        -> Result<EditorProjectContentCatalog>;
+    [[nodiscard]] static auto FromCatalog(const asset_database::ProjectAssetCatalog& catalog,
+                                          std::span<const core::AssetId> reloadRequired = {},
+                                          core::ProjectId projectId = {},
+                                          std::uint64_t sessionEpoch = 0)
+        -> Result<EditorAssetBrowserCatalog>;
 
-    [[nodiscard]] auto ContentRoot() const noexcept -> const std::filesystem::path&;
     [[nodiscard]] auto Folders() const noexcept -> const std::vector<EditorProjectContentFolder>&;
     [[nodiscard]] auto Assets() const noexcept -> const std::vector<EditorProjectContentAsset>&;
 
   private:
-    [[nodiscard]] static auto ScanFolder(EditorProjectContentCatalog& catalog,
-                                         const std::filesystem::path& contentRoot,
-                                         const std::filesystem::path& directory,
-                                         std::size_t folderIndex) -> Result<void>;
-
-    std::filesystem::path contentRoot_{};
     std::vector<EditorProjectContentFolder> folders_{};
     std::vector<EditorProjectContentAsset> assets_{};
 };
@@ -72,7 +75,7 @@ struct EditorAssetBrowserProductState {
 
 class EditorAssetBrowserProjection final {
   public:
-    [[nodiscard]] static auto Project(const EditorProjectContentCatalog& catalog,
+    [[nodiscard]] static auto Project(const EditorAssetBrowserCatalog& catalog,
                                       const EditorAssetBrowserProductState& state)
         -> Result<EditorAssetBrowserProjection>;
 
@@ -107,8 +110,11 @@ class EditorAssetBrowserProjection final {
     EditorAssetBrowserModel model_{};
 };
 
+void ReconcileEditorAssetBrowserState(const EditorAssetBrowserCatalog& catalog,
+                                      EditorAssetBrowserProductState& state);
+
 [[nodiscard]] auto
-ValidateEditorAssetBrowserProductState(const EditorProjectContentCatalog& catalog,
+ValidateEditorAssetBrowserProductState(const EditorAssetBrowserCatalog& catalog,
                                        const EditorAssetBrowserProductState& state) -> Result<void>;
 
 } // namespace duct::editor

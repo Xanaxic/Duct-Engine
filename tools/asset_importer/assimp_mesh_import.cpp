@@ -505,9 +505,10 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
     TraverseResult result;
     Assimp::Importer importer;
 
-    // Conservative import flags: triangulate, validate, sort by primitive type
-    unsigned int flags =
-        aiProcess_Triangulate | aiProcess_ValidateDataStructure | aiProcess_SortByPType;
+    // glTF and Duct texture rows use a top-left origin. Convert Assimp's bottom-left UVs
+    // back before publishing mesh data; authored tangents retain their glTF handedness.
+    unsigned int flags = aiProcess_Triangulate | aiProcess_ValidateDataStructure |
+                         aiProcess_SortByPType | aiProcess_FlipUVs;
 
     const aiScene* scene = importer.ReadFile(path.string(), flags);
 
@@ -596,6 +597,32 @@ auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions
                 "index count exceeds cap (" + std::to_string(options.maxIndices) +
                     "), got >= " + std::to_string(totalIndices),
                 duct::ErrorSubsystem::Tooling);
+        }
+    }
+
+    std::vector<unsigned int> generatedTangentMeshes;
+    for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+        if (!scene->mMeshes[i]->HasTangentsAndBitangents()) {
+            generatedTangentMeshes.push_back(i);
+        }
+    }
+    if (!generatedTangentMeshes.empty()) {
+        scene = importer.ApplyPostProcessing(aiProcess_CalcTangentSpace);
+        if (scene == nullptr) {
+            return duct::Result<MeshImportResult>::Err(
+                duct::ErrorCode::AssetCorrupted,
+                std::string("Assimp failed to generate tangents: ") + importer.GetErrorString(),
+                duct::ErrorSubsystem::Tooling);
+        }
+        // Assimp generates bitangents opposite to dP/dV. Duct's tangent sign reconstructs
+        // dP/dV as cross(normal, tangent) * sign; authored glTF tangents already use this rule.
+        for (const auto meshIndex : generatedTangentMeshes) {
+            auto& mesh = *scene->mMeshes[meshIndex];
+            if (mesh.HasTangentsAndBitangents()) {
+                for (unsigned int vertex = 0; vertex < mesh.mNumVertices; ++vertex) {
+                    mesh.mBitangents[vertex] *= -1.0F;
+                }
+            }
         }
     }
 

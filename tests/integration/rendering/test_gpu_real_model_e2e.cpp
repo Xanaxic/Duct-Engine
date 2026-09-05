@@ -2734,7 +2734,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     ASSERT_TRUE(assetDatabaseResult.IsOk()) << assetDatabaseResult.GetError().Message();
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
 
-    auto meshAssetIdResult = assetDatabase.FindOrCreateAsset(
+    auto meshAssetIdResult = assetDatabase.PrepareAsset(
         sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()),
         meshOutputPath);

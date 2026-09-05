@@ -1,6 +1,6 @@
 # Asset Browser 产品闭环执行计划
 
-> Status: active staged execution plan；当前入口 AB-1。
+> Status: active execution plan；维护者要求完成 SVG 的 NOW（AB-1～4）后统一人工测试；维护者已授权沿用现有 UI 风格自主落实细节。
 > Baseline: `main @ 80faeb6845f6cf4deee0902aab6baedbc3890140`。
 > 本文件定义目标合同与分批验收，不表示这些能力已经完成。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
@@ -22,11 +22,11 @@ Shader、GI。现有 UI 有某种图标/菜单，不代表对应业务已经可�
 
 | 位置 | 事实 | 本计划的处置 |
 |---|---|---|
-| `editor-app/app/product/projection/editor_asset_browser_projector.*` | `EditorProjectContentCatalog::Scan` 扫文件，行选择使用 string key | 改为项目服务的只读投影，不能把此 key 当持久 AssetId |
+| `editor-app/app/product/projection/editor_asset_browser_projector.*` | 已接项目资产快照的只读呈现转换；登记行使用 AssetId 键 | 继续补 Refresh 产品入口与状态视觉，不把未登记 locator 当持久 AssetId |
 | `editor_asset_browser_intent_dispatcher.cpp` | Import/Create 分支目前只检查 capability，未执行 IO | 开启按钮前必须接真实服务命令及结果，禁止返回假成功 |
 | `tools/asset_database/asset_database.h` | `.ductmeta` + DB schema 3 + import artifact 记录已存在 | 复用身份，不重造 UUID/第二数据库 |
 | `asset_database.cpp::ValidateEntries` | 每条记录要求有效 artifact/profile/output | 源目录与产物记录分层，支持未导入/失败/missing，不伪造空产物 |
-| `asset_database.cpp::WriteFileBytes` | 固定 `.tmp`；rename 失败后删除目标再试 | 写入功能前先完成安全替换、互斥和故障恢复 |
+| `asset_database.cpp::WriteSourceMeta` | 使用 core 原子替换；身份预检失败保留原 sidecar | 单文件替换已修复；整套产物发布仍需 writer 互斥与 journal 恢复 |
 | `asset_database.cpp::SemanticSubassetKey` | material/texture key 含 slot | reimport 需身份匹配验证，数组重排不能静默重定向引用 |
 | `engine/resource/resource_registry.h` | 单线程 owner，按路径复用已加载对象 | 磁盘导入与 live resource version 分开 |
 | `engine/ui/editor_documents/create_mesh_entity_command.*` | 已有 AssetId 驱动、失败回滚的 Scene command | 放置资产复用它和现有 Scene edit coordinator |
@@ -152,8 +152,9 @@ Delete 首先要求完整适用范围的引用检查（已保存资产、打开�
 
 ## 6. 分阶段执行
 
-一次只执行一个阶段；下一阶段只消费已合入的正式接口。每阶段 PR 交付：路径、owner、状态转换、
-负向测试、旧路径清理、人工场景证据与未实现边界。
+按依赖顺序实现 AB-1～4，后续步骤消费前序验证过的正式接口。维护者于 2026-09-05 要求
+全部完成后统一人工测试；阶段之间不再以 PR 合入或逐项人工测试作为继续执行的前置。
+各步骤仍需记录路径、owner、状态转换、负向测试与未实现边界；本任务未授权提交 Git commit。
 
 ### AB-1 项目目录与只读 Browser
 
@@ -165,8 +166,55 @@ Delete 首先要求完整适用范围的引用检查（已保存资产、打开�
 顺序：定义源/产物状态与查询 → 接项目 session → 发布 snapshot → 改 Browser projection → 接
 Refresh/导航/过滤/选择 → 移除正式路径的独立 Scan 事实源。visual-review fixture 继续隔离。
 
-验收：有 sidecar/无 sidecar/missing/corrupt/duplicate ID/未导入/失败均真实显示；打开目录不写磁盘；
+验收：有 sidecar/无 sidecar/missing/corrupt/duplicate ID/未导入均真实显示；扫描与读取失败可诊断；打开目录不写磁盘；
 关闭项目后迟到扫描被丢弃；refresh 后选择稳定；空目录、搜索无结果、只读路径有区分。
+
+#### 当前交付边界
+
+维护者已将执行范围扩展到 SVG 的 NOW（AB-1～4），最后统一人工测试。
+维护者随后明确确认本任务的 UI 实现细节由执行者沿用现有风格自行决定，最终统一人工测试。
+本次实现 `QueryProjectAssets` → `EditorProjectAssets` → `EditorAssetBrowserCatalog` → 既有 Browser。
+后台数据分别表达源、身份、产物状态；查询只读，项目会话拥有取消回收、epoch/revision 与快照。
+刷新、选择修复、状态投影、只读源路径和诊断已接到 Browser；首次查询完成前保留目录入口与
+查询反馈。AB-1 的新增入口与状态已通过相关自动测试；人工验收统一留到 AB-1～4 交付末尾。
+
+schema 3 不保存最近导入失败和 live binding；AB-1 不推断这些未知状态，也不为此迁移 schema。
+最近任务结果由 AB-2 的真实导入 owner 提供，Loaded/ReloadRequired 由资源接纳合同提供。
+本次验证记录在相关测试目标中，不能以后台 API 覆盖代替 UI 场景验收。
+
+2026-09-05 本地验证：MSVC + Ninja 构建 `duct_editor` 和以下四个测试目标通过。
+使用同一 vcpkg CMake 4.3.2 的 CTest，`--show-only=json-v1` 逐目标核对非零 case，再按
+`^目标名(::|$)` 单独执行：asset database 32/32、editor utility pane integration 14/14、
+editor product projection 7/7、editor viewport picker 31/31，共 84/84。
+真实 `EditorDomainSession` 的目录跨 EndFrame/AbortFrame 存活回归先失败、修复后通过。
+
+`check_include_boundaries.py`、`archmap check --strict`、ArchMap pytest 10/10 与
+`git diff --check` 通过；ArchMap outputs 已重新生成。`archmap check --generated` 的内容
+比较无 stale 报告，但命令仍因三个生成文件尚未提交而失败；未通过擅自提交来满足该检查。
+Editor 链接成功，runtime dependency 扫描仍报告 `HvsiFileTrust.dll` / `PdmUtilities.dll`
+未解析警告。本轮没有启动可见 Editor 做人工验收，也没有把自动化产品帧测试当成 GPU/人工证据。
+
+#### 完整 Browser UI 执行合同
+
+复用 [控件目录](../reference/editor-ui/control-catalog.md) 的 Asset Browser toolbar、命令菜单、
+标准 dialog button row 与 Action Semantics；不建立 Browser 专属控件皮肤。
+
+| 产品操作 | 提案 |
+|---|---|
+| Refresh | Import 旁的安静工具动作；扫描中禁用重复提交，保留当前快照 |
+| 状态与诊断 | 中性文字；列表增加 Status，网格名称下方显示；源、任务、产物、绑定状态分别来源于正式 owner |
+| Import / Reimport | 复用 owner-window 文件选择器与现有命令菜单；显示真实完成/失败，旧版本仍活跃时显示 ReloadRequired |
+| New Folder / Rename / Move | 复用命令菜单与标准输入/目录对话框；失败保留输入并显示原因 |
+| Trash / Restore | 复用命令菜单和标准确认对话框；引用检查不完整时不可执行 Trash，恢复前检查冲突 |
+| 资产到 Scene | 复用现有 Viewport 放置政策；drop 时重新验证项目、会话、资产与当前 Scene；一拖一次命令 |
+
+本合同确定入口与表达方式，持久身份、引用检查、事务和 Scene 命令仍受上述合同约束。
+Refresh、状态与诊断已接产品路径并通过相关自动测试；最终人工测试仍待维护者执行。
+
+2026-09-05 写入前置修复验证：`duct_editor`、`duct_asset_importer`、
+`duct_test_asset_database`、`duct_test_import_manifest_build` 构建通过；asset database 36/36，
+import manifest build 7/7 通过。新增四项回归覆盖已有 temp 文件保留、替换失败保留目标、
+新源身份预检失败不写 sidecar、已有源预检失败不扩写 subassets。此处是写入前置修复的历史验证；当前实现进展见下文。
 
 ### AB-2 真实导入、产物发布、reimport 状态
 
@@ -175,7 +223,11 @@ Refresh/导航/过滤/选择 → 移除正式路径的独立 Scan 事实源。vi
 修改面：共用 tool importer/database/manifest IO，Editor 任务与动作 dispatch，必要的 resource
 批量注册边界。不能修改 renderer 算法、RenderItem 或 RHI。
 
-先修 sidecar/索引安全替换和 writer ownership，再将现有 CLI 导入核心变成 Editor/CLI 共用操作。
+当前：共享 writer/read session、journal 恢复、内存身份准备、完整输入快照、metaVersion 2
+导入记录、不可覆盖的重导入产物与 CLI 共用操作已经实现。Editor Import 对话框、异步 worker、
+主线程批量注册、Reimport 右键入口和 ReloadRequired 已接入。2026-09-05 当前数据库/事务
+55 项、import/manifest 与文件移动 22 项通过；Editor 接线 28 项通过。
+恢复测试覆盖未提交回滚、已提交保留、备份损坏、目录恢复、锁冲突和取消；不声称断电测试通过。
 先闭合当前支持的 mesh/material/依赖贴图，不顺便添加 Prefab 或全类型 registry。
 
 验收：文件对话框取消不产生任务；导入成功可定位 AssetId 与完整依赖；失败保留旧集合；外部纹理
@@ -187,6 +239,10 @@ Refresh/导航/过滤/选择 → 移除正式路径的独立 Scan 事实源。vi
 
 ### AB-3 身份保持的文件操作
 
+New Folder 已接 Add 菜单；Rename/Move、Trash/Restore 已接右键菜单 / 标准对话框；空目录使用 journal schema 2，
+读 schema 1 恢复记录，case-only rename 记录原始拼写。引用检查覆盖活动及保存 Scene、glTF、
+manifest 与 material；未知格式阻止 Trash，恢复冲突保留归档。相关自动化已通过。
+
 前置：AB-2 的事务、锁与恢复已通过故障注入。
 
 按 NewFolder → Rename/Move → 引用检查 → Trash/Restore 顺序启用。每个动作仅在真实消费链
@@ -196,6 +252,11 @@ Refresh/导航/过滤/选择 → 移除正式路径的独立 Scan 事实源。vi
 证明安全时不删；trash restore 后身份与 Browser 选择正确；处理中任务不会覆写已移动/删除资产。
 
 ### AB-4 资产到 Scene 的 authoring 闭环
+
+产品接线完成：DGUI native payload → Viewport drop intent → domain 预检 → SceneEdit 命令。
+真实源导入、CPU 资源加载、创建、Undo/Redo、保存/启动重开和过期 session 拒绝测试已通过；
+Browser 原生拖放测试验证仅在 release 交付一次。多子网格与缺失 artifact 拒绝测试已通过。
+首次资产目录在首帧前接纳；SceneEdit 在帧开始绑定当前文档。人工交互验收待维护者执行。
 
 前置：AB-2；与 AB-3 可分开推进，但同一项目只允许一个资产 writer。
 
@@ -263,3 +324,72 @@ source/schema 改变必须有迁移说明；仅 UI 展示或 Look 参数改变�
 停止条件：第二数据库、路径充当资产身份、Draw 内 IO、按钮假成功、CLI/Editor 两套 importer、
 worker 改 live registry、覆盖已加载产物、先删旧 sidecar、未知依赖当无引用、Prefab 占位冒充完成、
 为缩略图重写 renderer、未经批准改变 Dock/UI 合同。
+
+
+## 9. 本次自动化与人工交接（2026-09-05）
+
+AB-1～4 已完成产品接线。首轮人工测试发现 UV、工具栏与拖放表现问题，修复后待人工复验。
+首轮 MSVC + Ninja 的 Editor 与 CLI 构建通过；相关自动测试 305 个 CTest 条目通过：数据库/事务 55、import/manifest 22、Editor utility
+28、surfaces 142、Scene editing closure 4、Scene ownership 7、viewport picker 31、CLI 13、
+importer manifest / textured material / manifest E2E 各 1（集成条目内包含多个断言场景）。
+原生拖放测试、真实项目创建/Undo/Redo/保存重开与 missing-source 旧产物注册均有当前证据。
+
+Vulkan 真实 DamagedHelmet import/render/present 1/1 通过（46,356 indices、3 frames）；资源
+使用仓库清单 SHA-256 校验过的本地缓存。24 个目标的 strict GPU gate 已通过：72 个 CTest case，strict-no-skips，Vulkan/D3D12 均包含真实模型路径。
+首轮门禁记录：`build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260905T075812Z-0cabe31f/`。
+依赖边界、archmap strict check / generate、ArchMap pytest 10/10 与 diff whitespace 检查通过。
+`archmap check --generated` 因三个生成文件未提交而返回失败，没有 stale 内容报告；本任务未提交。
+这不是独立审查，也不是人工视觉验收。进程中断恢复测试不代表断电持久性已验证。
+
+人工测试顺序：
+1. 启动 `build/debug-msvc-ninja/editor-app/duct_editor.exe` 并打开测试项目，检查空目录、Refresh、
+   搜索、网格/列表、状态与选择保持。
+2. Import 一个 glTF/GLB，检查源包完整复制及反馈；Reimport 后应显示 ReloadRequired，重开接纳。
+3. New Folder、Rename、Move 后核对同一资产选择及身份；尝试重名目标，应保留输入和原文件。
+4. 将单子网格 Mesh 拖到 Scene，检查落点、选择、移动、Undo/Redo、保存和重开。
+5. 已被 Scene 引用的源应禁止 Trash；无引用源 Trash 后可 Restore，目标冲突时保持归档。
+6. 检查跨项目过期拖放、源/产物缺失、多子网格和关闭期间操作反馈；这些失败不应创建半实体。
+
+后续边界：真实缩略图/3D Preview 为 AB-5；多子网格实例化、Prefab、新材料及独立贴图导入不在
+本次合同中。Import 原生对话框归属 Editor 主窗口；浮动窗口下的焦点及标准 modal 外观需人工观察。
+
+### 人工反馈修复
+
+- glTF 导入保持原始 top-left UV；生成缺失切线时转换 Assimp 副切线方向，保留 authored tangent
+  handedness。非对称 UV 回归先复现 V=0.2 被写为 0.8，修复后序列化往返与生成切线断言通过。
+- 导入配方增加 `+gltf-texcoords-v1` 身份后缀，Reimport 生成新产物，AssetId 保持不变；项目重开
+  后接纳新版本。旧项目仅 Refresh 不会修正已经发布的网格字节。
+- Import / Refresh 使用同族安静按钮并居中；拖拽使用 Body 字体、限宽省略和主题 Accent 目标框。
+- 右键资产提供 Reimport/Rename/Move/Delete/Restore，底部显示反馈与路径；Delete 确认执行引用
+  检查及可 Restore 的归档。
+- 本轮 307 项相关 CTest 通过：import/manifest 22、mesh import 13、surfaces 143、widgets 101、
+  Editor utility 28。UI 原生命中、样式栈恢复、Delete 意图及真实项目操作链均有自动化证据。
+  Editor / CLI 已重新构建；依赖边界与 diff whitespace 检查通过。上述不代替人工视觉复验。
+- 修复后的 strict GPU gate 24 个目标、72 个 CTest case 全部通过，strict-no-skips；包含 Vulkan /
+  D3D12 真实头盔导入渲染。记录为
+  `build/debug-msvc-ninja-gpu/gpu-rendering-artifacts/invocations/20260905T090816Z-99664fca/`。
+
+### 目录主区与项目产物复验
+
+主区从同一目录模型投影当前目录的直接子文件夹，网格/列表均先列文件夹，再列资产；点击目录
+提交现有导航意图。搜索匹配目录名，类型过滤保留目录导航。标题分别统计目录和资产；底部仅
+显示反馈与路径，资产命令由右键菜单提供。
+
+本轮 Editor 构建及 173 项相关 CTest 通过（surfaces 145、Editor utility 28），含两种视图的
+空资产目录导航、折叠目录下的子目录投影、原生拖放与右键 Delete。依赖边界和 diff whitespace
+检查通过；视觉待人工复验。渲染器和导入器代码本轮未修改，GPU 记录仍为上一轮记录。
+
+DuctTest 项目旧头盔产物的 14,556 个顶点全部满足 artifact V = 1 - source V，索引配方仍为
+`gltf-default-v1+source-package-v1`。Editor 退出后使用当前共享 CLI 导入器 Reimport，保留源、
+mesh、material 和 texture AssetId；新产物全部顶点 U/V 与源一致（最大误差 0），配方包含
+`+gltf-texcoords-v1`。已有场景引用通过原 AssetId 在项目重开时解析新产物。
+
+### 变换读数与目录外观
+
+人工确认头盔 UV 正确。后续视觉修正将 gizmo 实时读数接入 DGUI Body 字体和 TextSecondary
+颜色，并恢复调用前的原生字体与样式；网格目录显示文件夹图标与居中名称，长名称中间省略，
+常态背景融入主区、悬停高亮。资产预览维持原有表现。
+
+本轮 DGUI 127、surfaces 145，共 272 项 CTest 通过。真实拖动回归在外层 48 px 字体下验证
+读数仍使用 Body 字号和主题文字颜色，且调用后恢复外层字号。视觉仍待人工复验。
+Editor gizmo 交互与 Undo/取消路径另有 21 项 CTest 通过，本轮合计 293 项。

@@ -1,4 +1,5 @@
 #pragma once
+#include "editor_asset_drag_payload.h"
 #include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
@@ -85,9 +86,16 @@ struct EditorRequestSceneViewportTransportIntent {
     EditorSceneViewportTransportAction action = EditorSceneViewportTransportAction::Play;
 };
 
+struct EditorDropAssetIntoSceneIntent {
+    EditorAssetDragPayload payload;
+    dgui::DguiVec2 pointerPosition;
+    dgui::DguiRect imageRect;
+    float dpiScale = 1.0F;
+};
+
 using EditorSceneViewportIntent =
     std::variant<EditorSetSceneViewportLayoutIntent, EditorSelectSceneViewportCellIntent,
-                 EditorRequestSceneViewportTransportIntent>;
+                 EditorRequestSceneViewportTransportIntent, EditorDropAssetIntoSceneIntent>;
 
 struct EditorSceneViewportDesc {
     EditorSceneViewportLayout layout{};

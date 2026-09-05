@@ -209,6 +209,23 @@ auto DrawEditorSceneViewportPane(dgui::DguiCanvas& canvas, const EditorSceneView
                                              .style = style,
                                              .uiScale = desc.uiScale,
                                              .interactionEnabled = desc.interactionEnabled}));
+    if (desc.mode == EditorSceneViewportPaneMode::Product && desc.interactionEnabled &&
+        ScenePreviewAvailable(desc) && !ChromePointerClaimed(layout, desc) &&
+        !overlayClaim.pointerHovered && !overlayClaim.pointerActive) {
+        DUCT_TRY_ASSIGN(auto dropped,
+                        canvas.AcceptDragDrop({.value = "editor.scene_viewport.asset_drop"},
+                                              geometry.imageRect, kEditorAssetDragPayloadType));
+        if (dropped) {
+            if (dropped->bytes.size() != sizeof(EditorAssetDragPayload))
+                return Result<EditorSceneViewportPaneResult>::Err(
+                    ErrorCode::InvalidData, "Asset drag payload size is invalid",
+                    ErrorSubsystem::Editor);
+            EditorAssetDragPayload payload;
+            std::memcpy(&payload, dropped->bytes.data(), sizeof(payload));
+            drawn.intents.emplace_back(EditorDropAssetIntoSceneIntent{
+                payload, dropped->pointerPosition, geometry.imageRect, geometry.dpiScale});
+        }
+    }
     return Result<EditorSceneViewportPaneResult>::Ok(
         {.geometry = geometry,
          .intents = std::move(drawn.intents),

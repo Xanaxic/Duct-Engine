@@ -1,6 +1,12 @@
 add_library(duct_asset_database STATIC
     asset_database.h
     asset_database.cpp
+    project_asset_catalog.h
+    project_asset_catalog.cpp
+    project_asset_trash.h
+    project_asset_trash.cpp
+    project_asset_write_session.h
+    project_asset_write_session.cpp
 )
 
 target_include_directories(duct_asset_database PUBLIC
@@ -10,6 +16,7 @@ target_include_directories(duct_asset_database PUBLIC
 find_package(nlohmann_json CONFIG REQUIRED)
 
 target_link_libraries(duct_asset_database PUBLIC
+    duct_core
     duct_resource
 )
 
@@ -36,4 +43,10 @@ duct_set_target_warnings(duct_asset_database)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     asset_database.h
     asset_database.cpp
+    project_asset_catalog.h
+    project_asset_catalog.cpp
+    project_asset_trash.h
+    project_asset_trash.cpp
+    project_asset_write_session.h
+    project_asset_write_session.cpp
 )

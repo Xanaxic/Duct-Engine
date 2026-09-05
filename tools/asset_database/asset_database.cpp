@@ -2,7 +2,10 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/hash/crc32.h"
+#include "engine/core/io/atomic_file.h"
+#include "engine/core/io/path_codec.h"
 
 #include <algorithm>
 #include <array>
@@ -149,51 +152,6 @@ constexpr std::array kTextureKindDescriptors{
             duct::ErrorSubsystem::Tooling);
     }
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
-}
-
-[[nodiscard]] auto WriteFileBytes(const std::filesystem::path& path,
-                                  std::span<const std::byte> bytes) -> Result<void> {
-    const auto parent = path.parent_path();
-    std::error_code ec;
-    if (!parent.empty()) {
-        std::filesystem::create_directories(parent, ec);
-        if (ec) {
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Failed to create sidecar directory: " + ec.message(),
-                                     duct::ErrorSubsystem::Tooling);
-        }
-    }
-
-    auto tempPath = path;
-    tempPath += ".tmp";
-    {
-        std::ofstream file(tempPath, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Failed to open sidecar temp file: " + tempPath.string(),
-                                     duct::ErrorSubsystem::Tooling);
-        }
-        file.write(reinterpret_cast<const char*>(bytes.data()),
-                   static_cast<std::streamsize>(bytes.size()));
-        if (!file.good()) {
-            return Result<void>::Err(ErrorCode::PlatformFailure,
-                                     "Failed to write sidecar temp file: " + tempPath.string(),
-                                     duct::ErrorSubsystem::Tooling);
-        }
-    }
-
-    std::filesystem::rename(tempPath, path, ec);
-    if (ec) {
-        std::filesystem::remove(path, ec);
-        ec.clear();
-        std::filesystem::rename(tempPath, path, ec);
-        if (ec) {
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Failed to finalize sidecar file: " + ec.message(),
-                                     duct::ErrorSubsystem::Tooling);
-        }
-    }
-    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto ParseAssetDatabaseKind(std::string_view kind)
@@ -373,9 +331,11 @@ constexpr std::array kTextureKindDescriptors{
     return bytes;
 }
 
-[[nodiscard]] auto BuildSourceMetaPayload(const SourceMeta& meta) -> nlohmann::ordered_json {
+[[nodiscard]] auto BuildSourceMetaPayload(const SourceMeta& meta,
+                                          std::uint32_t version = kSourceMetaVersion)
+    -> nlohmann::ordered_json {
     nlohmann::ordered_json payload;
-    payload["metaVersion"] = kSourceMetaVersion;
+    payload["metaVersion"] = version;
     payload["assetId"] = duct::core::FormatGuid(meta.assetId);
     nlohmann::ordered_json subassets = nlohmann::ordered_json::object();
 
@@ -384,11 +344,20 @@ constexpr std::array kTextureKindDescriptors{
         subassets[key] = duct::core::FormatGuid(id);
     }
     payload["subassets"] = std::move(subassets);
+    if (version >= 2) {
+        payload["imported"] = nullptr;
+        if (meta.imported) {
+            payload["imported"] = {{"importerProfile", meta.imported->importerProfile},
+                                   {"inputFingerprints", meta.imported->inputFingerprints},
+                                   {"materialSlots", meta.imported->materialSlots}};
+        }
+    }
     return payload;
 }
 
-[[nodiscard]] auto SourceMetaChecksum(const SourceMeta& meta) -> std::string {
-    const auto payloadText = BuildSourceMetaPayload(meta).dump();
+[[nodiscard]] auto SourceMetaChecksum(const SourceMeta& meta,
+                                      std::uint32_t version = kSourceMetaVersion) -> std::string {
+    const auto payloadText = BuildSourceMetaPayload(meta, version).dump();
     const auto payloadBytes = std::as_bytes(std::span{payloadText.data(), payloadText.size()});
     return HexCrc32(duct::core::Crc32(payloadBytes));
 }
@@ -414,7 +383,8 @@ constexpr std::array kTextureKindDescriptors{
         return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Unsupported source metaVersion",
                                        duct::ErrorSubsystem::Tooling);
     }
-    if (json["metaVersion"].get<std::uint64_t>() != kSourceMetaVersion) {
+    const auto version = json["metaVersion"].get<std::uint64_t>();
+    if (version != 1 && version != kSourceMetaVersion) {
         return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Unsupported source metaVersion",
                                        duct::ErrorSubsystem::Tooling);
     }
@@ -457,65 +427,108 @@ constexpr std::array kTextureKindDescriptors{
         meta.subassets.emplace(it.key(), subassetId);
     }
 
-    if (json["checksum"].get<std::string>() != SourceMetaChecksum(meta)) {
+    if (version >= 2) {
+        try {
+            const auto& imported = json.at("imported");
+            if (!imported.is_null()) {
+                SourceImportRecord record;
+                record.importerProfile = imported.at("importerProfile").get<std::string>();
+                record.inputFingerprints =
+                    imported.at("inputFingerprints").get<std::map<std::string, std::string>>();
+                record.materialSlots = imported.at("materialSlots").get<std::vector<std::string>>();
+                if (record.importerProfile.empty() || record.inputFingerprints.empty() ||
+                    record.inputFingerprints.size() > 4096 || record.materialSlots.size() > 4096)
+                    return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                                   "Invalid source import record",
+                                                   ErrorSubsystem::Tooling);
+                for (const auto& [path, hash] : record.inputFingerprints) {
+                    auto decoded = io::PathFromUtf8(path);
+                    if (decoded.IsErr())
+                        return Result<SourceMeta>::Err(std::move(decoded).TakeError());
+                    const auto relative = std::move(decoded).Unwrap();
+                    if (relative.empty() || relative.is_absolute() || relative.has_root_name() ||
+                        std::ranges::any_of(relative,
+                                            [](const auto& part) { return part == ".."; }) ||
+                        hash.size() != 64 || !std::ranges::all_of(hash, [](unsigned char c) {
+                            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+                        }))
+                        return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                                       "Invalid source input fingerprint",
+                                                       ErrorSubsystem::Tooling);
+                }
+                meta.imported = std::move(record);
+            }
+        } catch (const nlohmann::json::exception& error) {
+            return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                           "Invalid source import record: " +
+                                               std::string(error.what()),
+                                           ErrorSubsystem::Tooling);
+        }
+    }
+    if (json["checksum"].get<std::string>() !=
+        SourceMetaChecksum(meta, static_cast<std::uint32_t>(version))) {
         return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta checksum mismatch",
                                        duct::ErrorSubsystem::Tooling);
     }
     return Result<SourceMeta>::Ok(std::move(meta));
 }
 
-[[nodiscard]] auto ValidateNoDuplicateSidecarId(const std::filesystem::path& projectRoot,
-                                                const std::filesystem::path& sourcePath,
-                                                duct::core::AssetId assetId) -> Result<void> {
+} // namespace
+
+auto ValidateProjectAssetIdentity(const std::filesystem::path& projectRoot,
+                                  const std::filesystem::path& sourcePath, core::AssetId assetId)
+    -> Result<void> {
     std::error_code ec;
     const auto sourceMetaPath =
         std::filesystem::weakly_canonical(SourceMetaPathFor(sourcePath), ec);
-    ec.clear();
-
-    for (std::filesystem::recursive_directory_iterator it(projectRoot, ec), end; it != end;
-         it.increment(ec)) {
-        if (ec) {
+    if (ec)
+        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+    std::filesystem::recursive_directory_iterator it(projectRoot, ec), end;
+    if (ec)
+        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+    std::size_t visited = 0;
+    while (it != end) {
+        if (++visited > 100000)
+            return Result<void>::Err(ErrorCode::PoolExhausted, "Identity scan exceeds entry limit",
+                                     ErrorSubsystem::Tooling);
+        const auto status = it->symlink_status(ec);
+        if (ec || std::filesystem::is_symlink(status))
             return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Failed to scan source meta sidecars: " + ec.message(),
-                                     duct::ErrorSubsystem::Tooling);
-        }
-        if (!it->is_regular_file(ec) || it->path().extension() != ".ductmeta") {
-            continue;
-        }
-        const auto currentMetaPath = std::filesystem::weakly_canonical(it->path(), ec);
-        if (!ec && currentMetaPath == sourceMetaPath) {
-            continue;
-        }
-        ec.clear();
-
-        auto metaSourcePath = it->path();
-        metaSourcePath.replace_extension();
-        auto metaResult = LoadSourceMeta(metaSourcePath);
-        if (metaResult.IsErr()) {
-            return Result<void>::Err(std::move(metaResult).TakeError());
-        }
-        const auto& meta = metaResult.Unwrap();
-        if (meta.assetId == assetId) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Duplicate source meta assetId detected: " +
-                                         SourceMetaPathFor(sourcePath).string() + " and " +
-                                         it->path().string(),
-                                     duct::ErrorSubsystem::Tooling);
-        }
-        for (const auto& [key, subassetId] : meta.subassets) {
-            if (subassetId == assetId) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Duplicate source meta subasset assetId detected: " +
-                                             SourceMetaPathFor(sourcePath).string() + " and " +
-                                             it->path().string() + " key " + key,
-                                         duct::ErrorSubsystem::Tooling);
+                                     "Identity scan cannot inspect a path or symbolic link",
+                                     ErrorSubsystem::Tooling);
+        if (std::filesystem::is_directory(status)) {
+            if (it->path() == projectRoot / ".git" ||
+                it->path() == projectRoot / ".duct/transactions")
+                it.disable_recursion_pending();
+        } else if (std::filesystem::is_regular_file(status) &&
+                   it->path().extension() == ".ductmeta") {
+            const auto currentMetaPath = std::filesystem::weakly_canonical(it->path(), ec);
+            if (ec)
+                return Result<void>::Err(ErrorCode::InvalidPath, ec.message(),
+                                         ErrorSubsystem::Tooling);
+            if (currentMetaPath != sourceMetaPath) {
+                const auto size = it->file_size(ec);
+                if (ec || size > 1024 * 1024)
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Identity sidecar exceeds scan byte limit",
+                                             ErrorSubsystem::Tooling);
+                auto metaSource = it->path();
+                metaSource.replace_extension();
+                DUCT_TRY_ASSIGN(auto meta, LoadSourceMeta(metaSource));
+                if (meta.assetId == assetId ||
+                    std::ranges::any_of(meta.subassets,
+                                        [&](const auto& item) { return item.second == assetId; }))
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Duplicate asset identity in " + it->path().string(),
+                                             ErrorSubsystem::Tooling);
             }
         }
+        it.increment(ec);
+        if (ec)
+            return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
     }
     return Result<void>::Ok();
 }
-
-} // namespace
 
 auto SourceMetaPathFor(const std::filesystem::path& sourcePath) -> std::filesystem::path {
     auto metaPath = sourcePath;
@@ -531,38 +544,48 @@ auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMet
     return ParseSourceMetaFromJson(std::move(bytesResult).Unwrap());
 }
 
-auto WriteSourceMeta(const std::filesystem::path& sourcePath, const SourceMeta& meta)
-    -> Result<void> {
+auto SerializeSourceMeta(const SourceMeta& meta) -> Result<std::vector<std::byte>> {
     if (meta.assetId.IsNull()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Source meta assetId must not be null",
-                                 duct::ErrorSubsystem::Tooling);
+        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
+                                                   "Source meta assetId must not be null",
+                                                   duct::ErrorSubsystem::Tooling);
     }
     nlohmann::ordered_json json = BuildSourceMetaPayload(meta);
     json["checksum"] = SourceMetaChecksum(meta);
-    const auto text = json.dump(2);
-    const auto bytes = JsonBytes(text);
-    return WriteFileBytes(SourceMetaPathFor(sourcePath), bytes);
+    return Result<std::vector<std::byte>>::Ok(JsonBytes(json.dump(2)));
 }
 
-auto LoadOrCreateSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta> {
-    std::error_code ec;
-    const bool exists = std::filesystem::exists(SourceMetaPathFor(sourcePath), ec);
-    if (ec) {
-        return Result<SourceMeta>::Err(ErrorCode::InvalidPath,
-                                       "Failed to inspect source meta path: " + ec.message(),
-                                       duct::ErrorSubsystem::Tooling);
-    }
-    if (exists) {
-        return LoadSourceMeta(sourcePath);
-    }
+auto WriteSourceMeta(const std::filesystem::path& sourcePath, const SourceMeta& meta)
+    -> Result<void> {
+    auto serialized = SerializeSourceMeta(meta);
+    if (serialized.IsErr())
+        return Result<void>::Err(std::move(serialized).TakeError());
+    return io::WriteBinaryFileAtomic(SourceMetaPathFor(sourcePath), serialized.Unwrap(),
+                                     "WriteSourceMeta");
+}
 
-    SourceMeta meta;
-    meta.assetId = duct::core::GenerateAssetIdV4();
-    auto writeResult = WriteSourceMeta(sourcePath, meta);
-    if (writeResult.IsErr()) {
-        return Result<SourceMeta>::Err(std::move(writeResult).TakeError());
+auto AssetDatabase::RecordSourceImport(const std::filesystem::path& sourcePath,
+                                       SourceImportRecord record) -> Result<void> {
+    const auto absolute = sourcePath.is_absolute() ? sourcePath : projectRoot_ / sourcePath;
+    auto prepared =
+        std::ranges::find(sourceMetadataUpdates_, absolute, &PreparedSourceMetadata::sourcePath);
+    if (prepared == sourceMetadataUpdates_.end()) {
+        auto loaded = LoadSourceMeta(absolute);
+        if (loaded.IsErr())
+            return Result<void>::Err(std::move(loaded).TakeError());
+        sourceMetadataUpdates_.push_back({absolute, std::move(loaded).Unwrap()});
+        prepared = std::prev(sourceMetadataUpdates_.end());
     }
-    return Result<SourceMeta>::Ok(std::move(meta));
+    auto metadata = prepared->metadata;
+    metadata.imported = std::move(record);
+    auto serialized = SerializeSourceMeta(metadata);
+    if (serialized.IsErr())
+        return Result<void>::Err(std::move(serialized).TakeError());
+    auto validated = ParseSourceMetaFromJson(serialized.Unwrap());
+    if (validated.IsErr())
+        return Result<void>::Err(std::move(validated).TakeError());
+    prepared->metadata = std::move(metadata);
+    return Result<void>::Ok();
 }
 
 auto AssetDatabase::SetProjectRoot(std::filesystem::path projectRoot) -> Result<void> {
@@ -584,11 +607,11 @@ auto CreateAssetDatabase(std::filesystem::path projectRoot) -> Result<AssetDatab
     return Result<AssetDatabase>::Ok(std::move(database));
 }
 
-auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
-                                      duct::resource::ManifestAssetKind kind, std::uint32_t slot,
-                                      std::string typeName,
-                                      const std::filesystem::path& latestOutputPath)
-    -> Result<duct::core::AssetId> {
+auto AssetDatabase::PrepareAsset(const std::filesystem::path& sourcePath,
+                                 duct::resource::ManifestAssetKind kind, std::uint32_t slot,
+                                 std::string typeName,
+                                 const std::filesystem::path& latestOutputPath,
+                                 const SourceMeta* sourceMetadata) -> Result<duct::core::AssetId> {
     if (projectRoot_.empty()) {
         return Result<duct::core::AssetId>::Err(ErrorCode::InvalidPath,
                                                 "Asset database project root is required",
@@ -619,15 +642,33 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
     }
 
     const auto absoluteSource = sourcePath.is_absolute() ? sourcePath : (projectRoot_ / sourcePath);
-    auto metaResult = LoadOrCreateSourceMeta(absoluteSource);
-    if (metaResult.IsErr()) {
-        return Result<duct::core::AssetId>::Err(std::move(metaResult).TakeError());
+    std::error_code metaError;
+    const bool metaExists = std::filesystem::exists(SourceMetaPathFor(absoluteSource), metaError);
+    if (metaError) {
+        return Result<duct::core::AssetId>::Err(
+            ErrorCode::InvalidPath, "Cannot inspect source metadata: " + metaError.message(),
+            duct::ErrorSubsystem::Tooling);
     }
-    auto meta = std::move(metaResult).Unwrap();
+    SourceMeta meta;
+    const auto prepared = std::ranges::find(sourceMetadataUpdates_, absoluteSource,
+                                            &PreparedSourceMetadata::sourcePath);
+    if (prepared != sourceMetadataUpdates_.end()) {
+        meta = prepared->metadata;
+    } else if (metaExists) {
+        auto loaded = LoadSourceMeta(absoluteSource);
+        if (loaded.IsErr()) {
+            return Result<duct::core::AssetId>::Err(std::move(loaded).TakeError());
+        }
+        meta = std::move(loaded).Unwrap();
+    } else if (sourceMetadata != nullptr) {
+        meta = *sourceMetadata;
+    } else {
+        meta.assetId = duct::core::GenerateAssetIdV4();
+    }
 
     const std::string subassetKey = SemanticSubassetKey(kind, slot);
     duct::core::AssetId assetId = meta.assetId;
-    bool metaChanged = false;
+    bool metaChanged = !metaExists;
     if (!subassetKey.empty()) {
         auto [it, inserted] = meta.subassets.emplace(subassetKey, duct::core::AssetId{});
         if (inserted || it->second.IsNull()) {
@@ -637,14 +678,17 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
         assetId = it->second;
     }
 
-    if (metaChanged) {
-        auto writeMetaResult = WriteSourceMeta(absoluteSource, meta);
-        if (writeMetaResult.IsErr()) {
-            return Result<duct::core::AssetId>::Err(std::move(writeMetaResult).TakeError());
+    const auto prepareMeta = [&]() {
+        if (!metaChanged)
+            return;
+        if (prepared != sourceMetadataUpdates_.end()) {
+            prepared->metadata = std::move(meta);
+        } else {
+            sourceMetadataUpdates_.push_back({absoluteSource, std::move(meta)});
         }
-    }
+    };
 
-    auto duplicateResult = ValidateNoDuplicateSidecarId(projectRoot_, absoluteSource, assetId);
+    auto duplicateResult = ValidateProjectAssetIdentity(projectRoot_, absoluteSource, assetId);
     if (duplicateResult.IsErr()) {
         return Result<duct::core::AssetId>::Err(std::move(duplicateResult).TakeError());
     }
@@ -661,12 +705,14 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
                     "Asset database entry does not match source meta identity record",
                     duct::ErrorSubsystem::Tooling);
             }
+            prepareMeta();
             entry.sourcePath = std::move(normalizedSource);
             entry.latestOutputPath = std::move(normalizedOutput);
             return Result<duct::core::AssetId>::Ok(assetId);
         }
     }
 
+    prepareMeta();
     AssetDatabaseEntry entry;
     entry.assetId = assetId;
     entry.sourcePath = std::move(normalizedSource);

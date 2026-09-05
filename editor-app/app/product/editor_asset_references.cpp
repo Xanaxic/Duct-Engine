@@ -1,0 +1,253 @@
+#include "editor_asset_references.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/core/hash/sha256.h"
+#include "engine/core/io/path_codec.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/ecs/world.h"
+#include "engine/resource/resource_types/material_resource.h"
+#include "engine/scene/components/environment.h"
+#include "engine/scene/components/light.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_world.h"
+#include "tools/asset_database/asset_database.h"
+#include "tools/asset_importer/material_asset_output.h"
+#include "tools/asset_manifest_io/asset_manifest_json.h"
+#include "tools/asset_manifest_io/gltf_source_description.h"
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <map>
+#include <set>
+
+namespace duct::editor {
+namespace {
+auto ReferenceError(std::string message) -> Error {
+    return Error(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
+}
+auto ReadReferenceFile(const std::filesystem::path& path) -> Result<std::vector<std::byte>> {
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    const auto count = input.tellg();
+    if (!input || count < 0 || count > 512LL * 1024 * 1024)
+        return Result<std::vector<std::byte>>::Err(
+            ReferenceError("Reference file is unreadable or exceeds byte limit: " + path.string()));
+    std::vector<std::byte> bytes(static_cast<std::size_t>(count));
+    input.seekg(0);
+    input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (!input || input.peek() != std::char_traits<char>::eof())
+        return Result<std::vector<std::byte>>::Err(
+            ReferenceError("Reference file changed while reading"));
+    return Result<std::vector<std::byte>>::Ok(std::move(bytes));
+}
+template <class T>
+auto CollectComponentReferences(const ecs::World& world, const core::TypeRegistry& registry,
+                                std::vector<core::AssetId>& ids) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto type, registry.GetComponentType(T::StaticTypeHash()));
+    Result<void> result = Result<void>::Ok();
+    world.ForEachEntityWith<const T>([&](ecs::EntityHandle, const T& component) {
+        if (result.IsErr())
+            return;
+        for (const auto& property : type.get().properties) {
+            if (property.type != core::PropertyType::AssetId)
+                continue;
+            auto value = property.template GetValue<core::AssetId>(&component);
+            if (value.IsErr()) {
+                result = Result<void>::Err(std::move(value).TakeError());
+                return;
+            }
+            if (!value.Unwrap().IsNull())
+                ids.push_back(value.Unwrap());
+        }
+    });
+    return result;
+}
+auto ReferenceFiles(const std::filesystem::path& root, const std::atomic_bool& cancelled)
+    -> Result<std::set<std::filesystem::path>> {
+    std::set<std::filesystem::path> files;
+    std::error_code ec;
+    std::filesystem::recursive_directory_iterator it(root, ec), end;
+    if (ec)
+        return Result<std::set<std::filesystem::path>>::Err(ReferenceError(ec.message()));
+    std::size_t count = 0;
+    while (it != end) {
+        if (cancelled.load())
+            return Result<std::set<std::filesystem::path>>::Err(
+                ErrorCode::OperationCancelled, "Reference scan cancelled", ErrorSubsystem::Editor);
+        if (++count > 100000)
+            return Result<std::set<std::filesystem::path>>::Err(
+                ReferenceError("Reference scan exceeds entry limit"));
+        const auto status = it->symlink_status(ec);
+        if (ec || std::filesystem::is_symlink(status))
+            return Result<std::set<std::filesystem::path>>::Err(ReferenceError(
+                "Reference scan cannot traverse unreadable paths or symbolic links"));
+        const auto path = it->path();
+        if (std::filesystem::is_directory(status)) {
+            if (path == root / ".git" || path == root / ".duct/trash" ||
+                path == root / ".duct/transactions")
+                it.disable_recursion_pending();
+        } else if (std::filesystem::is_regular_file(status)) {
+            if (path != root / ".duct/assets.lock" && path != root / ".duct/asset-transaction.json")
+                files.insert(path);
+        } else
+            return Result<std::set<std::filesystem::path>>::Err(
+                ReferenceError("Reference scan found an unsupported filesystem entry"));
+        it.increment(ec);
+        if (ec)
+            return Result<std::set<std::filesystem::path>>::Err(ReferenceError(ec.message()));
+    }
+    return Result<std::set<std::filesystem::path>>::Ok(std::move(files));
+}
+} // namespace
+
+auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
+    -> Result<std::vector<core::AssetId>> {
+    if (bytes.size() > 64U * 1024U * 1024U)
+        return Result<std::vector<core::AssetId>>::Err(
+            ReferenceError("Scene exceeds reference scan byte limit"));
+    core::TypeRegistry registry;
+    scene::SceneSerializer serializer(registry);
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    DUCT_TRY_ASSIGN(auto loaded, serializer.Load(sceneWorld, bytes));
+    if (loaded.HasUnknownComponents())
+        return Result<std::vector<core::AssetId>>::Err(ReferenceError(
+            "Scene contains unknown components; asset references cannot be proven complete"));
+    const std::array supported{
+        scene::Transform::StaticTypeHash(), scene::MeshRenderer::StaticTypeHash(),
+        scene::DirectionalLight::StaticTypeHash(), scene::EnvironmentComponent::StaticTypeHash()};
+    bool complete = true;
+    registry.ForEachComponent([&](const auto& type) {
+        if (std::ranges::find(supported, type.typeHash) == supported.end())
+            complete = false;
+    });
+    if (!complete)
+        return Result<std::vector<core::AssetId>>::Err(
+            ReferenceError("Scene component reference inspection is incomplete"));
+    std::vector<core::AssetId> ids;
+    DUCT_TRY(CollectComponentReferences<scene::Transform>(world, registry, ids));
+    DUCT_TRY(CollectComponentReferences<scene::MeshRenderer>(world, registry, ids));
+    DUCT_TRY(CollectComponentReferences<scene::DirectionalLight>(world, registry, ids));
+    DUCT_TRY(CollectComponentReferences<scene::EnvironmentComponent>(world, registry, ids));
+    return Result<std::vector<core::AssetId>>::Ok(std::move(ids));
+}
+
+auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
+                                 const std::filesystem::path& content,
+                                 const std::filesystem::path& source,
+                                 std::span<const core::AssetId> identities,
+                                 std::span<const std::byte> activeScene,
+                                 const std::atomic_bool& cancelled) -> Result<void> {
+    auto referenced = [&](core::AssetId id) {
+        return std::ranges::find(identities, id) != identities.end();
+    };
+    DUCT_TRY_ASSIGN(auto activeIds, InspectSceneAssetReferences(activeScene));
+    if (std::ranges::any_of(activeIds, referenced))
+        return Result<void>::Err(ReferenceError("The open Scene references this asset"));
+    DUCT_TRY_ASSIGN(auto database, asset_database::LoadOrCreateProjectAssetDatabase(root));
+    std::set<std::filesystem::path> ownedArtifacts;
+    for (const auto& entry : database.GetEntries()) {
+        if (referenced(entry.assetId)) {
+            DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(entry.latestOutputPath));
+            ownedArtifacts.insert(root / relative);
+        }
+    }
+    DUCT_TRY_ASSIGN(auto files, ReferenceFiles(root, cancelled));
+    std::map<std::filesystem::path, core::Sha256Digest> inspected;
+    std::size_t total = 0;
+    for (const auto& path : files) {
+        if (path.extension() != ".ductmanifest")
+            continue;
+        DUCT_TRY_ASSIGN(auto bytes, ReadReferenceFile(path));
+        total += bytes.size();
+        if (total > 1024ULL * 1024 * 1024)
+            return Result<void>::Err(ReferenceError("Reference scan exceeds byte limit"));
+        inspected.emplace(path, core::Sha256(bytes));
+        DUCT_TRY_ASSIGN(auto manifest, asset_manifest_io::ParseManifestFromJson(bytes));
+        for (const auto& entry : manifest.assets) {
+            if (!referenced(entry.assetId))
+                continue;
+            DUCT_TRY_ASSIGN(auto relativePath, io::PathFromUtf8(entry.path));
+            ownedArtifacts.insert((path.parent_path() / relativePath).lexically_normal());
+        }
+    }
+    for (const auto& path : files) {
+        if (path == source || path == asset_database::SourceMetaPathFor(source))
+            continue;
+        auto extension = path.extension().string();
+        std::ranges::transform(extension, extension.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const bool sceneFile = extension == ".ductscene";
+        const bool gltf = extension == ".gltf" || extension == ".glb";
+        const bool metadata = extension == ".ductmeta";
+        const bool manifest = extension == ".ductmanifest";
+        const bool material = extension == ".ductmat";
+        const auto relative = path.lexically_relative(content);
+        const bool inContent =
+            !relative.empty() && !relative.is_absolute() &&
+            std::ranges::none_of(relative, [](const auto& part) { return part == ".."; });
+        if (!sceneFile && !gltf && !metadata && !manifest && !material) {
+            constexpr std::array leaves{".bin", ".png", ".jpg",      ".jpeg",    ".tga",    ".bmp",
+                                        ".hdr", ".exr", ".ductmesh", ".ducttex", ".ductenv"};
+            if (inContent && std::ranges::find(leaves, extension) == leaves.end())
+                return Result<void>::Err(
+                    ReferenceError("Unsupported reference-bearing Content file: " + path.string()));
+            continue;
+        }
+        DUCT_TRY_ASSIGN(auto bytes, ReadReferenceFile(path));
+        total += bytes.size();
+        if (total > 1024ULL * 1024 * 1024)
+            return Result<void>::Err(ReferenceError("Reference scan exceeds byte limit"));
+        inspected.emplace(path, core::Sha256(bytes));
+        if (sceneFile) {
+            DUCT_TRY_ASSIGN(auto ids, InspectSceneAssetReferences(bytes));
+            if (std::ranges::any_of(ids, referenced))
+                return Result<void>::Err(
+                    ReferenceError("A saved Scene references this asset: " + path.string()));
+        } else if (gltf) {
+            DUCT_TRY_ASSIGN(auto description, asset_manifest_io::ParseGltfSourceDescription(bytes));
+            for (const auto& uri : description.externalInputUris) {
+                DUCT_TRY_ASSIGN(auto input, asset_importer::ResolveTextureUriToFile(path, uri));
+                std::error_code ec;
+                const bool same = std::filesystem::equivalent(input, source, ec);
+                if (ec || same)
+                    return Result<void>::Err(
+                        ReferenceError("A source package references the selected source or has an "
+                                       "unreadable dependency"));
+            }
+        } else if (metadata) {
+            auto sourcePath = path;
+            sourcePath.replace_extension();
+            DUCT_TRY_ASSIGN(auto meta, asset_database::LoadSourceMeta(sourcePath));
+            if (referenced(meta.assetId) ||
+                std::ranges::any_of(meta.subassets,
+                                    [&](const auto& item) { return referenced(item.second); }))
+                return Result<void>::Err(
+                    ReferenceError("Another source declares this asset identity"));
+        } else if (manifest) {
+            DUCT_TRY_ASSIGN(auto parsed, asset_manifest_io::ParseManifestFromJson(bytes));
+            for (const auto& dependency : parsed.dependencies)
+                if (!referenced(dependency.fromAssetId) && referenced(dependency.toAssetId))
+                    return Result<void>::Err(
+                        ReferenceError("Another asset manifest references this asset"));
+        } else if (material && !ownedArtifacts.contains(path)) {
+            DUCT_TRY_ASSIGN(auto parsed, resource::MigrateMaterialBytesToCurrent(bytes));
+            for (const auto id :
+                 {parsed.first.GetAlbedoMap().assetId, parsed.first.GetNormalMap().assetId,
+                  parsed.first.GetMetallicRoughnessMap().assetId,
+                  parsed.first.GetEmissiveMap().assetId})
+                if (referenced(id))
+                    return Result<void>::Err(
+                        ReferenceError("Another material references this asset"));
+        }
+    }
+    DUCT_TRY_ASSIGN(auto currentFiles, ReferenceFiles(root, cancelled));
+    if (files != currentFiles)
+        return Result<void>::Err(ReferenceError("Project files changed during reference scan"));
+    for (const auto& [path, expected] : inspected) {
+        DUCT_TRY_ASSIGN(auto current, ReadReferenceFile(path));
+        if (core::Sha256(current) != expected)
+            return Result<void>::Err(ReferenceError("Reference file changed during inspection"));
+    }
+    return Result<void>::Ok();
+}
+} // namespace duct::editor

@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace duct::editor_framework {
 struct EditContext;
@@ -33,6 +34,13 @@ struct EditorBoxPlacementRequest {
     math::float3 worldPosition{};
 };
 
+struct EditorMeshPlacementRequest {
+    math::float3 worldPosition{};
+    core::AssetId meshId;
+    core::AssetId materialId;
+    std::string name;
+};
+
 class EditorSceneEditCoordinator final {
   public:
     EditorSceneEditCoordinator(editor_framework::EditContext& editContext,
@@ -52,6 +60,7 @@ class EditorSceneEditCoordinator final {
 
     [[nodiscard]] auto RequestSelection(const EditorSelectionRequest& request) -> Result<void>;
     [[nodiscard]] auto RequestTool(EditorToolId tool) -> Result<void>;
+    [[nodiscard]] auto PlaceMesh(const EditorMeshPlacementRequest& request) -> Result<void>;
     [[nodiscard]] auto PlaceBox(const EditorBoxPlacementRequest& request) -> Result<void>;
     [[nodiscard]] auto ReconcileSelection() -> Result<void>;
     [[nodiscard]] auto NotifyDocumentChanging() -> Result<void>;
@@ -59,11 +68,11 @@ class EditorSceneEditCoordinator final {
     [[nodiscard]] auto ObserveGizmo(const EditorGizmoObservation& observation,
                                     EditorGizmoOwnerFacts ownerFacts = {}) -> Result<void>;
     [[nodiscard]] auto ActiveInspectorKey() const noexcept -> const EditorUiKey*;
-    [[nodiscard]] auto DispatchInspector(
-        std::span<const EditorInspectorIntent> intents,
-        const EditorInspectorOwnerObservation& observation,
-        const EditorInspectorProjection& projection,
-        const editor_framework::EditorReflectionContext& reflection) -> Result<void>;
+    [[nodiscard]] auto
+    DispatchInspector(std::span<const EditorInspectorIntent> intents,
+                      const EditorInspectorOwnerObservation& observation,
+                      const EditorInspectorProjection& projection,
+                      const editor_framework::EditorReflectionContext& reflection) -> Result<void>;
     [[nodiscard]] auto CancelActive(EditorInteractionCancelReason reason) -> Result<void>;
 
   private:

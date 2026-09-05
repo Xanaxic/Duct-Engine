@@ -54,6 +54,11 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_ui_runtime_assets.cpp
     render/editor_render_path.h
     render/editor_render_path.cpp
+    product/editor_project_assets.h
+    product/editor_project_assets.cpp
+    product/editor_asset_references.h
+    product/editor_asset_references.cpp
+    product/editor_asset_placement.cpp
     product/editor_domain_session.h
     product/editor_domain_session.cpp
     product/interaction/editor_scene_interaction_session.h
@@ -208,6 +213,8 @@ target_link_libraries(duct_editor_app
             duct_ui_runtime
             duct_shader_system
             duct_startup_presentation
+            duct_asset_database
+            duct_asset_importer_core
             duct_resource
             duct_scene
 )

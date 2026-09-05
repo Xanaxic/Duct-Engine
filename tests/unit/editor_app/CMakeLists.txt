@@ -410,12 +410,16 @@ duct_add_gtest(duct_test_editor_output_log_store
 )
 
 duct_add_gtest(duct_test_editor_utility_pane_integration
-    SOURCES test_editor_utility_pane_integration.cpp
+    SOURCES test_editor_utility_pane_integration.cpp test_editor_project_assets.cpp
     LIBS
         duct_editor_app
         duct_core
         duct_test_shared
     LABELS "unit;editor_app"
+)
+
+target_compile_definitions(duct_test_editor_utility_pane_integration PRIVATE
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_editor_pane_registry

@@ -1,4 +1,6 @@
 #include "editor_domain_session.h"
+#include "editor_project_assets.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
@@ -160,6 +162,7 @@ struct EditorDomainSession::Impl {
     EditorSceneBinding binding{};
 
     EditorProjectSession projectSession{};
+    EditorProjectAssets projectAssets{};
     editor_framework::EditorDocumentRegistry documentRegistry{};
     EditorDocumentController documentController{};
     std::uint64_t nextTransientDocumentHandle = 1;
@@ -254,6 +257,19 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
     DUCT_TRY(BeginStartupGate(startupGates, EditorInitializeWorkspaceModelGate()));
     if (engine.project != nullptr) {
         next->projectSession.project = *engine.project;
+        if (engine.jobSystem == nullptr) {
+            return Result<void>::Err(ErrorCode::NotInitialized,
+                                     "Project asset queries require the application JobSystem",
+                                     ErrorSubsystem::Editor);
+        }
+        auto opened = next->projectAssets.Open(*engine.project, *engine.jobSystem,
+                                               engine.assetRegistry, engine.vfs);
+        if (opened.IsOk()) {
+            opened = next->projectAssets.CompleteInitialQuery();
+        }
+        if (opened.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, opened.GetError());
+        }
         auto userProjectConfig = ResolveEditorUserProjectConfigDir(engine.project->id);
         if (userProjectConfig.IsOk()) {
             next->projectSession.userProjectConfigDir = std::move(userProjectConfig).Unwrap();
@@ -391,6 +407,7 @@ void EditorDomainSession::Shutdown() noexcept {
                            std::string(cancelled.GetError().Message()).c_str());
         }
     }
+    impl_->projectAssets.Close();
     impl_->editContext.sceneWorld = nullptr;
     impl_->frameActive = false;
     impl_->inputSystem.reset();
@@ -410,11 +427,16 @@ auto EditorDomainSession::BeginFrame(scene::SceneWorld& sceneWorld) -> Result<st
             "EditorDomainSession cannot begin this frame or exhausted frame serials",
             ErrorSubsystem::Editor);
     }
+    auto assets = impl_->projectAssets.Poll();
+    if (assets.IsErr()) {
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, assets.GetError());
+    }
     ++impl_->frameSerial;
     impl_->frameActive = true;
     impl_->editContext.sceneWorld = &sceneWorld;
     impl_->documentController.SetFrameSerial(impl_->frameSerial);
     impl_->frameActionStates.clear();
+    impl_->sceneEdit->SetActiveDocument(impl_->documentRegistry.GetActiveDocument());
     DUCT_TRY(impl_->sceneEdit->BeginFrame());
     return Result<std::uint64_t>::Ok(impl_->frameSerial);
 }
@@ -636,6 +658,51 @@ auto EditorDomainSession::ApplyViewportPointerSelection(
     });
 }
 
+auto EditorDomainSession::PlaceAsset(const EditorAssetDragPayload& payload,
+                                     math::float3 worldPosition) -> Result<void> {
+    if (!impl_ || !impl_->frameActive || !impl_->resources || impl_->navigationCaptured ||
+        impl_->sceneEdit->HasActiveInteraction() || !math::IsFinite(worldPosition))
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Asset placement requires an active, idle Scene frame and finite position",
+            ErrorSubsystem::Editor);
+    DUCT_TRY_ASSIGN(auto assets,
+                    impl_->projectAssets.PrepareMeshPlacement(payload, *impl_->resources));
+    return impl_->sceneEdit->PlaceMesh(
+        {worldPosition, assets.meshId, assets.materialId, std::move(assets.name)});
+}
+
+auto EditorDomainSession::PlaceAssetAtViewport(const EditorDropAssetIntoSceneIntent& drop)
+    -> Result<void> {
+    if (!impl_ || !impl_->frameActive || !dgui::IsFiniteNonEmptyRect(drop.imageRect) ||
+        !std::isfinite(drop.pointerPosition.x) || !std::isfinite(drop.pointerPosition.y) ||
+        drop.pointerPosition.x < drop.imageRect.min.x ||
+        drop.pointerPosition.x >= drop.imageRect.max.x ||
+        drop.pointerPosition.y < drop.imageRect.min.y ||
+        drop.pointerPosition.y >= drop.imageRect.max.y)
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Asset drop is outside the active viewport",
+                                 ErrorSubsystem::Editor);
+    DUCT_TRY_ASSIGN(auto size, EditorViewportController::MakeRenderSize(
+                                   drop.imageRect.Width(), drop.imageRect.Height(), drop.dpiScale));
+    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(size));
+    DUCT_TRY_ASSIGN(auto inverse, view.viewProjectionMatrix.TryInverse());
+    DUCT_TRY_ASSIGN(auto ray,
+                    math::TryBuildPickingRay(
+                        (drop.pointerPosition.x - drop.imageRect.min.x) *
+                            static_cast<float>(size.width) / drop.imageRect.Width(),
+                        (drop.pointerPosition.y - drop.imageRect.min.y) *
+                            static_cast<float>(size.height) / drop.imageRect.Height(),
+                        inverse, static_cast<float>(size.width), static_cast<float>(size.height)));
+    constexpr math::Plane constructionPlane{.normal = {0.0F, 1.0F, 0.0F}, .distance = 0.0F};
+    float distance = 0.0F;
+    if (!math::IntersectRayPlane(ray, constructionPlane, distance) || !std::isfinite(distance))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Asset drop ray does not intersect the construction plane",
+                                 ErrorSubsystem::Editor);
+    return PlaceAsset(drop.payload, ray.origin + ray.direction * distance);
+}
+
 auto EditorDomainSession::Reflection() noexcept -> editor_framework::EditorReflectionContext* {
     return impl_ && impl_->reflection ? &*impl_->reflection : nullptr;
 }
@@ -662,6 +729,13 @@ auto EditorDomainSession::DocumentController() noexcept -> EditorDocumentControl
 auto EditorDomainSession::DocumentController() const noexcept -> const EditorDocumentController& {
     return impl_->documentController;
 }
+auto EditorDomainSession::ProjectAssets() noexcept -> EditorProjectAssets& {
+    return impl_->projectAssets;
+}
+auto EditorDomainSession::ProjectAssets() const noexcept -> const EditorProjectAssets& {
+    return impl_->projectAssets;
+}
+
 auto EditorDomainSession::ProjectSession() noexcept -> EditorProjectSession& {
     return impl_->projectSession;
 }

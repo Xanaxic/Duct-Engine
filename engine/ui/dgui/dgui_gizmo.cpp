@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/internal/dgui_canvas_native.h"
+#include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_window.h"
 
 #include <imgui.h>
@@ -178,7 +179,14 @@ auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiGizmo
                                             duct::ErrorSubsystem::Editor);
     }
 
+    DUCT_TRY_ASSIGN(auto fontBinding, ctx.ResolveFont(ui_theme::UiFontRole::Body));
+    DUCT_TRY_ASSIGN(auto nativeFont,
+                    detail::ResolveNativeFont(fontBinding.handle, "DGUI gizmo readout"));
+    DUCT_TRY_ASSIGN(auto textColor, ctx.ResolveColor(ui_theme::UiColorRole::TextSecondary));
+    const auto savedStyle = ImGuizmo::GetStyle();
     ApplyThemeGizmoColors(ctx.Style());
+    ImGuizmo::GetStyle().Colors[ImGuizmo::TEXT] = ImGui::ColorConvertU32ToFloat4(textColor);
+    ImGuizmo::GetStyle().Colors[ImGuizmo::TEXT_SHADOW] = ImVec4(0.0F, 0.0F, 0.0F, 0.0F);
     ImGuizmo::SetDrawlist(drawList);
     ImGuizmo::SetRect(desc.viewportRect.min.x, desc.viewportRect.min.y, desc.viewportRect.Width(),
                       desc.viewportRect.Height());
@@ -191,9 +199,12 @@ auto DrawGizmo(DguiCanvas& targetCanvas, const DguiContext& ctx, const DguiGizmo
     ToNativeMatrix(desc.objectMatrix, object);
 
     const float snap[3] = {desc.snapValue.x, desc.snapValue.y, desc.snapValue.z};
+    ImGui::PushFont(nativeFont, fontBinding.sizePx);
     const bool changed = ImGuizmo::Manipulate(view, projection, operation.Unwrap(), mode.Unwrap(),
                                               object, desc.activationAllowed, nullptr,
                                               desc.snapEnabled ? snap : nullptr, nullptr, nullptr);
+    ImGui::PopFont();
+    ImGuizmo::GetStyle() = savedStyle;
 
     return Result<DguiGizmoResult>::Ok(DguiGizmoResult{
         .objectMatrix = changed ? FromNativeMatrix(object) : desc.objectMatrix,

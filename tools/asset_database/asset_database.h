@@ -9,6 +9,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,13 +21,21 @@
 namespace duct::asset_database {
 
 inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 3;
-inline constexpr std::uint32_t kSourceMetaVersion = 1;
+inline constexpr std::uint32_t kSourceMetaVersion = 2;
 inline constexpr std::string_view kAssetDatabaseDirectoryName = ".duct";
 inline constexpr std::string_view kAssetDatabaseFileName = "assets.json";
+
+struct SourceImportRecord {
+    std::string importerProfile;
+    std::map<std::string, std::string> inputFingerprints;
+    std::vector<std::string> materialSlots;
+    bool operator==(const SourceImportRecord&) const = default;
+};
 
 struct SourceMeta {
     duct::core::AssetId assetId{};
     std::unordered_map<std::string, duct::core::AssetId> subassets;
+    std::optional<SourceImportRecord> imported;
 };
 
 struct AssetDatabaseEntry {
@@ -43,16 +53,22 @@ struct AssetDatabaseEntry {
     std::string format{};
 };
 
+struct PreparedSourceMetadata {
+    std::filesystem::path sourcePath;
+    SourceMeta metadata;
+};
+
 class AssetDatabase {
   public:
     AssetDatabase() = default;
 
-    /// Resolve a project-stable AssetId from <source>.ductmeta and record this DB as a rebuildable
-    /// index. latestOutputPath is mutable metadata and never participates in identity.
-    [[nodiscard]] auto FindOrCreateAsset(const std::filesystem::path& sourcePath,
-                                         duct::resource::ManifestAssetKind kind, std::uint32_t slot,
-                                         std::string typeName,
-                                         const std::filesystem::path& latestOutputPath)
+    /// Prepare identity and index changes in memory. A project write session publishes the
+    /// metadata together with the artifact set. Output paths never participate in AssetId.
+    [[nodiscard]] auto PrepareAsset(const std::filesystem::path& sourcePath,
+                                    duct::resource::ManifestAssetKind kind, std::uint32_t slot,
+                                    std::string typeName,
+                                    const std::filesystem::path& latestOutputPath,
+                                    const SourceMeta* sourceMetadata = nullptr)
         -> Result<duct::core::AssetId>;
 
     [[nodiscard]] auto
@@ -64,12 +80,21 @@ class AssetDatabase {
         return entries_;
     }
 
+    [[nodiscard]] auto SourceMetadataUpdates() const noexcept
+        -> const std::vector<PreparedSourceMetadata>& {
+        return sourceMetadataUpdates_;
+    }
+    void ClearSourceMetadataUpdates() { sourceMetadataUpdates_.clear(); }
+    [[nodiscard]] auto RecordSourceImport(const std::filesystem::path& sourcePath,
+                                          SourceImportRecord record) -> Result<void>;
+
     void SetEntries(std::vector<AssetDatabaseEntry> entries) { entries_ = std::move(entries); }
     [[nodiscard]] auto SetProjectRoot(std::filesystem::path projectRoot) -> Result<void>;
 
   private:
     std::filesystem::path projectRoot_;
     std::vector<AssetDatabaseEntry> entries_;
+    std::vector<PreparedSourceMetadata> sourceMetadataUpdates_;
 };
 
 [[nodiscard]] auto CreateAssetDatabase(std::filesystem::path projectRoot) -> Result<AssetDatabase>;
@@ -82,11 +107,13 @@ class AssetDatabase {
 [[nodiscard]] auto WriteAssetDatabaseToJson(const AssetDatabase& database)
     -> Result<std::vector<std::byte>>;
 
+[[nodiscard]] auto ValidateProjectAssetIdentity(const std::filesystem::path& projectRoot,
+                                                const std::filesystem::path& sourcePath,
+                                                core::AssetId assetId) -> Result<void>;
 [[nodiscard]] auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta>;
+[[nodiscard]] auto SerializeSourceMeta(const SourceMeta& meta) -> Result<std::vector<std::byte>>;
 [[nodiscard]] auto WriteSourceMeta(const std::filesystem::path& sourcePath, const SourceMeta& meta)
     -> Result<void>;
-[[nodiscard]] auto LoadOrCreateSourceMeta(const std::filesystem::path& sourcePath)
-    -> Result<SourceMeta>;
 [[nodiscard]] auto SourceMetaPathFor(const std::filesystem::path& sourcePath)
     -> std::filesystem::path;
 

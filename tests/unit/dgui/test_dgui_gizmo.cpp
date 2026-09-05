@@ -331,7 +331,25 @@ TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
     io.MousePos = ImVec2{origin.x + 48.0F, origin.y};
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     const int firstGizmoVertex = drawList->VtxBuffer.Size;
+    auto body = frame.Context().ResolveFont(duct::ui_theme::UiFontRole::Body);
+    auto textColor = frame.Context().ResolveColor(duct::ui_theme::UiColorRole::TextSecondary);
+    ASSERT_TRUE(body.IsOk());
+    ASSERT_TRUE(textColor.IsOk());
+    ImGui::PushFont(ImGui::GetFont(), 48.0F);
     auto dragged = duct::dgui::DrawGizmo(canvas, frame.Context(), desc);
+    EXPECT_FLOAT_EQ(ImGui::GetFontSize(), 48.0F);
+    ImGui::PopFont();
+    float textTop = std::numeric_limits<float>::max();
+    float textBottom = std::numeric_limits<float>::lowest();
+    for (int index = firstGizmoVertex; index < drawList->VtxBuffer.Size; ++index) {
+        const auto& vertex = drawList->VtxBuffer[index];
+        if (vertex.col == textColor.Unwrap()) {
+            textTop = std::min(textTop, vertex.pos.y);
+            textBottom = std::max(textBottom, vertex.pos.y);
+        }
+    }
+    EXPECT_GT(textBottom, textTop);
+    EXPECT_LE(textBottom - textTop, body.Unwrap().sizePx + 1.0F);
 
     ImGui::End();
     auto ended = frame.End();

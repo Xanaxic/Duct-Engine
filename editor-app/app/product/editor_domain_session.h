@@ -3,6 +3,7 @@
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
 #include "engine/core/error/result.h"
+#include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
 
 #include <cstdint>
 #include <memory>
@@ -40,6 +41,7 @@ class SceneWorld;
 namespace duct::editor {
 
 struct EditorInputOwnershipFacts;
+class EditorProjectAssets;
 class EditorCommandRouter;
 class EditorDocumentController;
 struct EditorProjectSession;
@@ -87,6 +89,11 @@ class EditorDomainSession final {
     ApplyViewportPointerSelection(const EditorViewportPointerSelectionRequest& request)
         -> Result<void>;
 
+    [[nodiscard]] auto PlaceAsset(const EditorAssetDragPayload& payload, math::float3 worldPosition)
+        -> Result<void>;
+    [[nodiscard]] auto PlaceAssetAtViewport(const EditorDropAssetIntoSceneIntent& drop)
+        -> Result<void>;
+
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::EditorReflectionContext*;
     [[nodiscard]] auto Reflection() const noexcept
         -> const editor_framework::EditorReflectionContext*;
@@ -97,6 +104,8 @@ class EditorDomainSession final {
         -> const editor_framework::EditorDocumentRegistry&;
     [[nodiscard]] auto DocumentController() noexcept -> EditorDocumentController&;
     [[nodiscard]] auto DocumentController() const noexcept -> const EditorDocumentController&;
+    [[nodiscard]] auto ProjectAssets() noexcept -> EditorProjectAssets&;
+    [[nodiscard]] auto ProjectAssets() const noexcept -> const EditorProjectAssets&;
     [[nodiscard]] auto ProjectSession() noexcept -> EditorProjectSession&;
     [[nodiscard]] auto ProjectSession() const noexcept -> const EditorProjectSession&;
     [[nodiscard]] auto SceneBinding() noexcept -> EditorSceneBinding&;

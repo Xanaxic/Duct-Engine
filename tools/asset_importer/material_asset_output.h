@@ -29,7 +29,6 @@ struct ProducedAssetInfo {
 };
 
 struct SidecarWritePlan {
-    std::filesystem::path tempPath;
     std::filesystem::path finalPath;
     std::vector<std::byte> bytes;
 };
@@ -42,15 +41,13 @@ struct SidecarOutputResult {
 
 /// Build texture and material sidecar bytes from MeshImportResult.
 /// Performs URI/source resolution, stb_image decoding, and format serialization.
-/// Returns write plans (temp path + final path + bytes) and produced AssetId info.
-/// Does NOT write files; the caller handles preflight/temp-write/finalize.
-[[nodiscard]] auto BuildSidecarOutputs(const MeshImportResult& importResult,
-                                       const std::filesystem::path& inputPath,
-                                       const std::filesystem::path& outputMeshPath,
-                                       const duct::core::Sha256Digest& sourceContentHash,
-                                       std::string_view importerProfile,
-                                       duct::asset_database::AssetDatabase& assetDatabase)
-    -> Result<SidecarOutputResult>;
+/// Returns artifact paths and bytes together with prepared identity/index changes.
+/// The project write session publishes these files and the prepared source metadata.
+[[nodiscard]] auto BuildSidecarOutputs(
+    const MeshImportResult& importResult, const std::filesystem::path& inputPath,
+    const std::filesystem::path& outputMeshPath, const duct::core::Sha256Digest& sourceContentHash,
+    std::string_view importerProfile, duct::asset_database::AssetDatabase& assetDatabase,
+    const std::filesystem::path& sourceIdentityPath = {}) -> Result<SidecarOutputResult>;
 
 /// Resolve a glTF external texture URI to an absolute file path.
 /// Embedded textures are resolved from MeshImportResult payloads, not through filesystem paths.
@@ -61,7 +58,7 @@ struct SidecarOutputResult {
 
 /// Generate a sidecar output path from the mesh output path.
 /// Texture kinds use ManifestAssetKindName values, e.g. "albedo_texture" ->
-/// "model_0_albedo.ducttex". Material keeps the historical "model_0.ductmat" form.
+/// "model_0_albedo.ducttex". Material uses the "model_0.ductmat" form.
 [[nodiscard]] auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath,
                                          std::uint32_t slot, std::string_view kind)
     -> Result<std::filesystem::path>;

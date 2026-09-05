@@ -463,7 +463,9 @@
       "layer": 4,
       "title": "Asset Identity Database",
       "status": "v0",
-      "cmake_targets": [],
+      "cmake_targets": [
+        "duct_asset_database"
+      ],
       "doc": "02-systems/06a-asset-identity-database.md",
       "depends_on": [
         "core",
@@ -1528,7 +1530,9 @@
         "startup-presentation",
         "camera",
         "resource",
-        "scene"
+        "scene",
+        "asset-identity-database",
+        "tools-cli"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1734,7 +1738,6 @@
       "title": "Tools CLI",
       "status": "v0",
       "cmake_targets": [
-        "duct_asset_database",
         "duct_asset_manifest_io",
         "duct_asset_importer_core",
         "duct_asset_importer"
@@ -1742,10 +1745,10 @@
       "doc": "05-infrastructure/29-tools-cli.md",
       "depends_on": [
         "core",
-        "resource"
+        "resource",
+        "asset-identity-database"
       ],
       "depends_on_planned": [
-        "asset-identity-database",
         "import-graph",
         "runtime-resource-resolution",
         "serialization",
@@ -3059,6 +3062,16 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-app",
+      "to": "asset-identity-database",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "tools-cli",
+      "kind": "depends_on"
+    },
+    {
       "from": "editor-project",
       "to": "core",
       "kind": "depends_on"
@@ -3211,7 +3224,7 @@
     {
       "from": "tools-cli",
       "to": "asset-identity-database",
-      "kind": "depends_on_planned"
+      "kind": "depends_on"
     },
     {
       "from": "tools-cli",

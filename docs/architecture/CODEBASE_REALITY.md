@@ -249,7 +249,7 @@ L0 平台
 | 层 | planned / 未实现 feature |
 |----|--------------------------|
 | L12 | localization、debugging、真实网络 session/server/socket |
-| L11 | sequencer、AssetDatabase 支撑的真实资产库（当前 Asset Browser pane 只是 `EditorProjectContentCatalog` 的 content root 文件系统扫描投影，无导入/缩略图/依赖/重命名服务）、Material Graph / Animation / Profiler / Console 的真实 owner、完整 editor world、多场景 tab、Play Mode、viewport box selection、keymap.json IO；Linux 上的 Viewport 相机导航因相对指针模式 fail-closed 而降级为光标可见且在屏幕边缘停住 |
+| L11 | sequencer、Asset Browser 的真实缩略图及最终人工验收（项目资产目录、Refresh、Import/Reimport、Rename/Move、Trash/Restore 与单子网格 Scene 创建/Undo/Redo/保存重开已接通并有自动化证据）、Material Graph / Animation / Profiler / Console 的真实 owner、完整 editor world、多场景 tab、Play Mode、viewport box selection、keymap.json IO；Linux 上的 Viewport 相机导航因相对指针模式 fail-closed 而降级为光标可见且在屏幕边缘停住 |
 | L10 | blueprint、material-editor |
 | L9 | runtime-ui |
 | L8 | scripting |

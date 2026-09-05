@@ -307,7 +307,8 @@ auto AppendString(std::vector<std::byte>& payload, std::string_view text) -> voi
 
     if (uri.starts_with("data:")) {
         return Result<ResolvedTextureSource>::Err(
-            ErrorCode::InvalidData, "data: URIs are not supported in SP-A: " + std::string(uri),
+            ErrorCode::InvalidData,
+            "External texture resolution does not accept data URIs: " + std::string(uri),
             duct::ErrorSubsystem::Tooling);
     }
 
@@ -366,9 +367,9 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
     }
 
     if (uri.starts_with("data:")) {
-        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
-                                                  "data: URIs are not supported in v0: " + uri,
-                                                  duct::ErrorSubsystem::Tooling);
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidData, "External texture resolution does not accept data URIs: " + uri,
+            duct::ErrorSubsystem::Tooling);
     }
 
     if (uri.starts_with("*")) {
@@ -379,9 +380,9 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
     }
 
     if (HasUriScheme(uri)) {
-        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
-                                                  "URI schemes are not supported in v0: " + uri,
-                                                  duct::ErrorSubsystem::Tooling);
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidData, "External texture resolution requires a file URI: " + uri,
+            duct::ErrorSubsystem::Tooling);
     }
 
     if (std::filesystem::path(uri).is_absolute()) {
@@ -471,15 +472,14 @@ auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uin
                                               duct::ErrorSubsystem::Tooling);
 }
 
-auto BuildSidecarOutputs(const MeshImportResult& importResult,
-                         const std::filesystem::path& inputPath,
-                         const std::filesystem::path& outputMeshPath,
-                         const duct::core::Sha256Digest& sourceContentHash,
-                         std::string_view importerProfile,
-                         duct::asset_database::AssetDatabase& assetDatabase)
-    -> Result<SidecarOutputResult> {
+auto BuildSidecarOutputs(
+    const MeshImportResult& importResult, const std::filesystem::path& inputPath,
+    const std::filesystem::path& outputMeshPath, const duct::core::Sha256Digest& sourceContentHash,
+    std::string_view importerProfile, duct::asset_database::AssetDatabase& assetDatabase,
+    const std::filesystem::path& sourceIdentityPath) -> Result<SidecarOutputResult> {
 
     SidecarOutputResult result;
+    const auto& identityPath = sourceIdentityPath.empty() ? inputPath : sourceIdentityPath;
 
     for (const auto& matSlot : importResult.materialSlots) {
         const std::uint32_t slot = matSlot.materialSlot;
@@ -497,7 +497,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
             result.warnings.push_back(
                 "Material slot " + std::to_string(slot) +
                 ": occlusion texture is present but not imported because MaterialResource has "
-                "no occlusion slot in SP-A");
+                "no occlusion slot");
         }
 
         for (const auto& role : kTextureRoles) {
@@ -527,8 +527,8 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
             }
             auto texOutputPath = std::move(texOutputPathResult).Unwrap();
 
-            auto textureIdResult = assetDatabase.FindOrCreateAsset(
-                inputPath, role.manifestKind, slot,
+            auto textureIdResult = assetDatabase.PrepareAsset(
+                identityPath, role.manifestKind, slot,
                 std::string(
                     duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName()),
                 texOutputPath);
@@ -556,8 +556,6 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
             SidecarWritePlan texPlan;
             texPlan.finalPath = texOutputPath;
-            texPlan.tempPath = texOutputPath;
-            texPlan.tempPath += ".tmp";
             texPlan.bytes = std::move(texBytes);
             result.plans.push_back(std::move(texPlan));
 
@@ -582,8 +580,8 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
             return Result<SidecarOutputResult>::Err(std::move(matOutputPathResult).TakeError());
         }
         auto matOutputPath = std::move(matOutputPathResult).Unwrap();
-        auto materialIdResult = assetDatabase.FindOrCreateAsset(
-            inputPath, duct::resource::ManifestAssetKind::Material, slot,
+        auto materialIdResult = assetDatabase.PrepareAsset(
+            identityPath, duct::resource::ManifestAssetKind::Material, slot,
             std::string(
                 duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName()),
             matOutputPath);
@@ -606,8 +604,6 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
         SidecarWritePlan matPlan;
         matPlan.finalPath = matOutputPath;
-        matPlan.tempPath = matOutputPath;
-        matPlan.tempPath += ".tmp";
         matPlan.bytes = std::move(matBytes);
         result.plans.push_back(std::move(matPlan));
 

@@ -748,9 +748,9 @@ static void TestI7_ExistingSidecarRejectedWithoutForce() {
     RemoveTempDir(tempDir);
 }
 
-// I8: --force overwrites pre-existing junk outputs with valid data.
+// A fresh artifact generation preserves pre-existing outputs.
 
-static void TestI8_ForceOverwritesAllOutputs() {
+static void TestForcePublishesAnotherGeneration() {
     auto tempDir = CreateTempDir();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
@@ -783,7 +783,18 @@ static void TestI8_ForceOverwritesAllOutputs() {
         projectPath.string(), "--force"});
     EXPECT_TRUE(exitCode == 0);
 
-    // All files should now be valid (LoadFromBytes succeeds for each).
+    const auto retained = ReadBinaryFile(meshPath);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(retained.data()), retained.size()), "junk_mesh");
+    auto database = duct::asset_database::LoadOrCreateProjectAssetDatabase(tempDir);
+    ASSERT_TRUE(database.IsOk());
+    const auto previousPath = meshPath;
+    for (const auto& entry : database.Unwrap().GetEntries())
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh)
+            meshPath = tempDir / entry.latestOutputPath;
+    ASSERT_NE(meshPath, previousPath);
+    texPath = RequireSidecarOutputPath(meshPath, 0, "albedo_texture");
+    matPath = RequireSidecarOutputPath(meshPath, 0, "material");
+    // Every resource in the published generation can be decoded.
     {
         auto bytes = ReadBinaryFile(meshPath);
         auto result =
@@ -1225,8 +1236,8 @@ TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
         TestI7_ExistingSidecarRejectedWithoutForce();
     }
     {
-        SCOPED_TRACE("I8 ForceOverwritesAllOutputs");
-        TestI8_ForceOverwritesAllOutputs();
+        SCOPED_TRACE("ForcePublishesAnotherGeneration");
+        TestForcePublishesAnotherGeneration();
     }
     {
         SCOPED_TRACE("I9 UriResolutionSafety");

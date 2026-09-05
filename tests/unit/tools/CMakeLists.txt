@@ -5,13 +5,13 @@ duct_add_gtest(duct_test_asset_manifest_json
 )
 
 duct_add_gtest(duct_test_asset_database
-    SOURCES test_asset_database.cpp
+    SOURCES test_asset_database.cpp test_project_asset_catalog.cpp test_project_asset_write_session.cpp
     LIBS duct_asset_database
     LABELS "unit;tools;persistence;asset-identity"
 )
 
 duct_add_gtest(duct_test_import_manifest_build
-    SOURCES test_import_manifest_build.cpp
+    SOURCES test_import_manifest_build.cpp test_project_asset_import.cpp
     LIBS duct_asset_importer_core
     LABELS "unit;tools;persistence;asset-identity"
 )

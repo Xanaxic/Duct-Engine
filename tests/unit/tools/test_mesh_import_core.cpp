@@ -1,6 +1,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tools/asset_importer/mesh_import.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -92,7 +93,8 @@ TEST(MeshImportCore, ImportMeshMinimalGlb) {
 
     auto result = duct::asset_importer::ImportMesh(glbPath);
     if (result.IsErr()) {
-        std::fprintf(stderr, "Import error: %s\n", std::string(result.GetError().Message()).c_str());
+        std::fprintf(stderr, "Import error: %s\n",
+                     std::string(result.GetError().Message()).c_str());
     }
     ASSERT_TRUE(result.IsOk());
 
@@ -349,4 +351,70 @@ TEST(MeshImportCore, ImportMalformedGlbRejected) {
     RemoveTempDir(tempDir);
 }
 
+} // namespace
+
+namespace {
+TEST(MeshImportCore,
+     PreservesAuthoredGltfTextureCoordinatesAndTangentHandednessThroughSerialization) {
+    const auto directory = CreateTempDir();
+    const auto source = directory / "textured.gltf";
+    const std::string json = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+      "nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1,"NORMAL":2,"TANGENT":3},"indices":4}]}],
+      "buffers":[{"uri":"textured.bin","byteLength":156}],
+      "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},
+                     {"buffer":0,"byteOffset":60,"byteLength":36},{"buffer":0,"byteOffset":96,"byteLength":48},
+                     {"buffer":0,"byteOffset":144,"byteLength":12}],
+      "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                   {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},
+                   {"bufferView":2,"componentType":5126,"count":3,"type":"VEC3"},
+                   {"bufferView":3,"componentType":5126,"count":3,"type":"VEC4"},
+                   {"bufferView":4,"componentType":5125,"count":3,"type":"SCALAR"}]})";
+    const std::array<float, 36> data{0,    0,    0,    1,  0, 0, 0, 1,  0, 0.125F, 0.2F, 0.8F,
+                                     0.3F, 0.4F, 0.9F, 0,  0, 1, 0, 0,  1, 0,      0,    1,
+                                     1,    0,    0,    -1, 1, 0, 0, -1, 1, 0,      0,    -1};
+    const std::array<std::uint32_t, 3> indices{0, 1, 2};
+    {
+        std::ofstream file(source);
+        file << json;
+    }
+    {
+        std::ofstream file(directory / "textured.bin", std::ios::binary);
+        file.write(reinterpret_cast<const char*>(data.data()), sizeof(data));
+        file.write(reinterpret_cast<const char*>(indices.data()), sizeof(indices));
+    }
+    auto imported = duct::asset_importer::ImportMesh(source);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    auto serialized = duct::resource::WriteMeshToBytes(imported.Unwrap().mesh);
+    ASSERT_TRUE(serialized.IsOk());
+    auto loaded = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
+        serialized.Unwrap());
+    ASSERT_TRUE(loaded.IsOk());
+    const auto vertices = loaded.Unwrap().GetVertices();
+    ASSERT_EQ(vertices.size(), 3U);
+    for (std::size_t i = 0; i < 3; ++i) {
+        EXPECT_NEAR(vertices[i].texCoord0.x, data[9 + i * 2], 1.0e-6F);
+        EXPECT_NEAR(vertices[i].texCoord0.y, data[10 + i * 2], 1.0e-6F);
+        EXPECT_FLOAT_EQ(vertices[i].tangent.w, -1.0F);
+    }
+    auto generatedJson = json;
+    const std::string tangentAttribute = ",\"TANGENT\":3";
+    const auto tangentOffset = generatedJson.find(tangentAttribute);
+    ASSERT_NE(tangentOffset, std::string::npos);
+    generatedJson.erase(tangentOffset, tangentAttribute.size());
+    {
+        std::ofstream file(source);
+        file << generatedJson;
+    }
+    auto generated = duct::asset_importer::ImportMesh(source);
+    ASSERT_TRUE(generated.IsOk()) << generated.GetError().Message();
+    const auto generatedVertices = generated.Unwrap().mesh.GetVertices();
+    ASSERT_EQ(generatedVertices.size(), 3U);
+    for (const auto& vertex : generatedVertices) {
+        EXPECT_NEAR(vertex.tangent.x, 0.98994949F, 1.0e-5F);
+        EXPECT_NEAR(vertex.tangent.y, -0.14142136F, 1.0e-5F);
+        EXPECT_NEAR(vertex.tangent.z, 0.0F, 1.0e-6F);
+        EXPECT_FLOAT_EQ(vertex.tangent.w, 1.0F);
+    }
+    RemoveTempDir(directory);
+}
 } // namespace
