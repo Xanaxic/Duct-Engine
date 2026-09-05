@@ -51,6 +51,15 @@ auto AppendPaneCommands(const std::vector<EditorProductMainMenuPaneItem>& source
     return nullptr;
 }
 
+auto EmitPaneToggle(const EditorProductMainMenuPaneItem& pane, EditorProductMainMenuResult& result)
+    -> void {
+    if (pane.open) {
+        result.intents.emplace_back(EditorHideWorkspacePaneMenuIntent{.pane = pane.pane});
+    } else {
+        result.intents.emplace_back(EditorShowWorkspacePaneMenuIntent{.pane = pane.pane});
+    }
+}
+
 } // namespace
 
 auto ProjectEditorProductMainMenu(const FrozenEditorPaneRegistry& paneRegistry,
@@ -156,20 +165,12 @@ auto DrawEditorProductMainMenu(const dgui::DguiContext& context, dgui::DguiCanva
         return Result<EditorProductMainMenuResult>::Ok(std::move(result));
     }
     if (const auto* pane = FindPane(model.workspace->panels, *menu.activatedId); pane != nullptr) {
-        if (pane->open) {
-            result.intents.emplace_back(EditorHideWorkspacePaneMenuIntent{.pane = pane->pane});
-        } else {
-            result.intents.emplace_back(EditorShowWorkspacePaneMenuIntent{.pane = pane->pane});
-        }
+        EmitPaneToggle(*pane, result);
         return Result<EditorProductMainMenuResult>::Ok(std::move(result));
     }
     if (const auto* pane = FindPane(model.workspace->utilities, *menu.activatedId);
         pane != nullptr) {
-        if (pane->open) {
-            result.intents.emplace_back(EditorHideWorkspacePaneMenuIntent{.pane = pane->pane});
-        } else {
-            result.intents.emplace_back(EditorShowWorkspacePaneMenuIntent{.pane = pane->pane});
-        }
+        EmitPaneToggle(*pane, result);
     }
     return Result<EditorProductMainMenuResult>::Ok(std::move(result));
 }

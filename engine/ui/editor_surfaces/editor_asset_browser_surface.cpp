@@ -21,10 +21,13 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace duct::editor {
@@ -44,6 +47,7 @@ struct DrawContext {
     const EditorAssetBrowserDesc& desc;
     EditorAssetBrowserResult result;
     ui_runtime::UiLayoutScale scale;
+    bool openAssetContextMenu = false;
 };
 
 constexpr float kToolbarHeight = 29.0F;
@@ -52,6 +56,65 @@ constexpr float kFontAnnotation = 10.0F;
 constexpr float kScrollbarWidth = 11.0F;
 constexpr std::string_view kAddMenuPopupId = "editor.asset_browser.add.popup";
 constexpr std::string_view kAssetContextPopupId = "editor.asset_browser.asset_context_menu";
+
+struct AssetBrowserMenuCommand {
+    std::string_view id{};
+    std::string_view label{};
+    bool disabled = false;
+    EditorAssetBrowserAction action{};
+};
+
+[[nodiscard]] auto CommandMenuItems(std::span<const AssetBrowserMenuCommand> commands)
+    -> std::vector<editor_widgets::DuctCommandMenuItem> {
+    std::vector<editor_widgets::DuctCommandMenuItem> items;
+    items.reserve(commands.size());
+    for (const auto& command : commands) {
+        items.push_back({
+            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+            .id = command.id,
+            .label = command.label,
+            .disabled = command.disabled,
+        });
+    }
+    return items;
+}
+
+auto ApplyActivatedAssetCommand(DrawContext& context,
+                                std::span<const AssetBrowserMenuCommand> commands,
+                                std::optional<std::string_view> activatedId) -> void {
+    if (!activatedId.has_value()) {
+        return;
+    }
+    for (const auto& command : commands) {
+        if (command.id == *activatedId) {
+            context.result.intents.emplace_back(
+                EditorRequestAssetBrowserActionIntent{.action = command.action});
+            return;
+        }
+    }
+}
+
+[[nodiscard]] auto ContextMenuAsset(const DrawContext& context)
+    -> const EditorAssetBrowserAssetModel* {
+    const auto& assets = context.desc.model.assets;
+    const auto selected = std::ranges::find(assets, context.desc.model.selectedAssetId,
+                                            &EditorAssetBrowserAssetModel::stableId);
+    if (selected != assets.end()) {
+        return &*selected;
+    }
+    for (const auto& intent : context.result.intents) {
+        const auto* selection = std::get_if<EditorSelectAssetBrowserAssetIntent>(&intent);
+        if (selection == nullptr) {
+            continue;
+        }
+        const auto found =
+            std::ranges::find(assets, selection->stableId, &EditorAssetBrowserAssetModel::stableId);
+        if (found != assets.end()) {
+            return &*found;
+        }
+    }
+    return nullptr;
+}
 
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::DguiVec2 {
     return {.x = rect.x, .y = rect.y};
@@ -310,26 +373,27 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
 [[nodiscard]] auto DrawAddMenu(DrawContext& context, const Rect& trigger, bool openRequested)
     -> Result<void> {
     const bool interactionEnabled = context.desc.interactionEnabled;
-    const std::array items{
-        editor_widgets::DuctCommandMenuItem{
-            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+    const std::array commands{
+        AssetBrowserMenuCommand{
             .id = "new_folder",
             .label = "New Folder",
             .disabled = !context.desc.capabilities.createFolder || !interactionEnabled,
+            .action = EditorAssetBrowserAction::NewFolder,
         },
-        editor_widgets::DuctCommandMenuItem{
-            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+        AssetBrowserMenuCommand{
             .id = "new_material",
             .label = "New Material",
             .disabled = !context.desc.capabilities.createMaterial || !interactionEnabled,
+            .action = EditorAssetBrowserAction::NewMaterial,
         },
-        editor_widgets::DuctCommandMenuItem{
-            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+        AssetBrowserMenuCommand{
             .id = "new_prefab",
             .label = "New Prefab",
             .disabled = !context.desc.capabilities.createPrefab || !interactionEnabled,
+            .action = EditorAssetBrowserAction::NewPrefab,
         },
     };
+    const auto items = CommandMenuItems(commands);
     DUCT_TRY_ASSIGN(auto menu, editor_widgets::DuctCommandMenu(
                                    context.dguiContext, context.canvas,
                                    {.popupId = kAddMenuPopupId,
@@ -337,19 +401,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                     .items = items,
                                     .openRequested = openRequested,
                                     .interactionEnabled = interactionEnabled}));
-    if (!menu.activatedId.has_value()) {
-        return Result<void>::Ok();
-    }
-    if (*menu.activatedId == "new_folder") {
-        context.result.intents.emplace_back(
-            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::NewFolder});
-    } else if (*menu.activatedId == "new_material") {
-        context.result.intents.emplace_back(
-            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::NewMaterial});
-    } else if (*menu.activatedId == "new_prefab") {
-        context.result.intents.emplace_back(
-            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::NewPrefab});
-    }
+    ApplyActivatedAssetCommand(context, commands, menu.activatedId);
     return Result<void>::Ok();
 }
 
@@ -816,78 +868,58 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
 }
 
 [[nodiscard]] auto DrawAssetContextMenu(DrawContext& context) -> Result<void> {
-    const auto& desc = context.desc;
-    const auto selected = std::ranges::find(desc.model.assets, desc.model.selectedAssetId,
-                                            &EditorAssetBrowserAssetModel::stableId);
-    if (selected == desc.model.assets.end()) {
+    const auto* selected = ContextMenuAsset(context);
+    if (selected == nullptr) {
         return Result<void>::Ok();
     }
-    constexpr std::string_view popupId = kAssetContextPopupId;
-    const bool interactionEnabled = desc.interactionEnabled;
-    const std::array items{
-        editor_widgets::DuctCommandMenuItem{
-            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+    const bool interactionEnabled = context.desc.interactionEnabled;
+    const std::array commands{
+        AssetBrowserMenuCommand{
             .id = "reimport",
             .label = "Reimport",
-            .disabled =
-                !desc.capabilities.reimport || !selected->sourceAvailable || !interactionEnabled,
+            .disabled = !context.desc.capabilities.reimport || !selected->sourceAvailable ||
+                        !interactionEnabled,
+            .action = EditorAssetBrowserAction::Reimport,
         },
-        editor_widgets::DuctCommandMenuItem{
-            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+        AssetBrowserMenuCommand{
             .id = "rename",
             .label = "Rename",
-            .disabled = !desc.capabilities.renameAssets || !selected->sourceAvailable ||
+            .disabled = !context.desc.capabilities.renameAssets || !selected->sourceAvailable ||
                         !interactionEnabled,
+            .action = EditorAssetBrowserAction::Rename,
         },
-        editor_widgets::DuctCommandMenuItem{
-            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+        AssetBrowserMenuCommand{
             .id = "move",
             .label = "Move",
-            .disabled =
-                !desc.capabilities.moveAssets || !selected->sourceAvailable || !interactionEnabled,
+            .disabled = !context.desc.capabilities.moveAssets || !selected->sourceAvailable ||
+                        !interactionEnabled,
+            .action = EditorAssetBrowserAction::Move,
         },
-        editor_widgets::DuctCommandMenuItem{
-            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+        AssetBrowserMenuCommand{
             .id = "trash",
             .label = "Delete",
-            .disabled =
-                !desc.capabilities.trashAssets || !selected->sourceAvailable || !interactionEnabled,
+            .disabled = !context.desc.capabilities.trashAssets || !selected->sourceAvailable ||
+                        !interactionEnabled,
+            .action = EditorAssetBrowserAction::Trash,
         },
-        editor_widgets::DuctCommandMenuItem{
-            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+        AssetBrowserMenuCommand{
             .id = "restore",
             .label = "Restore",
-            .disabled =
-                !desc.capabilities.restoreAssets || !selected->trashed || !interactionEnabled,
+            .disabled = !context.desc.capabilities.restoreAssets || !selected->trashed ||
+                        !interactionEnabled,
+            .action = EditorAssetBrowserAction::Restore,
         },
     };
+    const auto items = CommandMenuItems(commands);
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
-    DUCT_TRY_ASSIGN(auto menu,
-                    editor_widgets::DuctCommandMenu(context.dguiContext, context.canvas,
-                                                    {.popupId = popupId,
-                                                     .origin = input.pointerPosition,
-                                                     .items = items,
-                                                     .openRequested = false,
-                                                     .interactionEnabled = interactionEnabled}));
-    if (!menu.activatedId.has_value()) {
-        return Result<void>::Ok();
-    }
-    if (*menu.activatedId == "reimport") {
-        context.result.intents.emplace_back(
-            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Reimport});
-    } else if (*menu.activatedId == "rename") {
-        context.result.intents.emplace_back(
-            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Rename});
-    } else if (*menu.activatedId == "move") {
-        context.result.intents.emplace_back(
-            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Move});
-    } else if (*menu.activatedId == "trash") {
-        context.result.intents.emplace_back(
-            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Trash});
-    } else if (*menu.activatedId == "restore") {
-        context.result.intents.emplace_back(
-            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Restore});
-    }
+    DUCT_TRY_ASSIGN(auto menu, editor_widgets::DuctCommandMenu(
+                                   context.dguiContext, context.canvas,
+                                   {.popupId = kAssetContextPopupId,
+                                    .origin = input.pointerPosition,
+                                    .items = items,
+                                    .openRequested = context.openAssetContextMenu,
+                                    .interactionEnabled = interactionEnabled}));
+    ApplyActivatedAssetCommand(context, commands, menu.activatedId);
     return Result<void>::Ok();
 }
 
@@ -1027,8 +1059,9 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                 context.result.intents.emplace_back(
                     EditorSelectAssetBrowserAssetIntent{.stableId = std::string(asset.stableId)});
             }
-            if (interaction.contextPressed)
-                DUCT_TRY(dgui::OpenPopup(context.dguiContext, kAssetContextPopupId));
+            if (interaction.contextPressed) {
+                context.openAssetContextMenu = true;
+            }
             const bool selected = asset.stableId == context.desc.model.selectedAssetId;
             DUCT_TRY(Fill(context, card,
                           selected ? context.desc.style.surfaceSelected
@@ -1094,8 +1127,9 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                 context.result.intents.emplace_back(
                     EditorSelectAssetBrowserAssetIntent{.stableId = std::string(asset.stableId)});
             }
-            if (interaction.contextPressed)
-                DUCT_TRY(dgui::OpenPopup(context.dguiContext, kAssetContextPopupId));
+            if (interaction.contextPressed) {
+                context.openAssetContextMenu = true;
+            }
             const bool selected = asset.stableId == context.desc.model.selectedAssetId;
             if (selected) {
                 DUCT_TRY(Fill(context, row, context.desc.style.surfaceSelected));
@@ -1288,7 +1322,6 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
                  details, desc.style.textMuted, kFontAnnotation));
         DUCT_TRY(footerClip.End());
     }
-    DUCT_TRY(DrawAssetContextMenu(context));
     DUCT_TRY(DrawToolbar(context, toolbar));
     DUCT_TRY_ASSIGN(auto split,
                     ComputeEditorAssetBrowserSplitLayout(
@@ -1301,6 +1334,7 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
     DUCT_TRY(DrawContent(context,
                          {body.x + split.sourcesWidth, body.y, split.contentWidth, body.height},
                          visibleAssets));
+    DUCT_TRY(DrawAssetContextMenu(context));
     if (desc.uiState.sourcesOpen) {
         const float dividerX = body.x + split.sourcesWidth;
         const Rect splitter{dividerX - Scaled(context, 3.0F), body.y, Scaled(context, 6.0F),

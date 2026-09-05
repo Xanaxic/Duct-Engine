@@ -658,6 +658,8 @@ TEST(EditorAssetBrowserSurfaceInteraction,
     ASSERT_TRUE(draw().IsOk());
     const ImGuiWindow* popup = FindOpenPopup();
     ASSERT_NE(popup, nullptr);
+    EXPECT_NEAR(popup->Pos.x, 300.0F, 4.0F);
+    EXPECT_NEAR(popup->Pos.y, 150.0F, 4.0F);
     // Five equal menu rows; Delete is the fourth action and remains a Trash intent.
     const float rowHeight = (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) / 5.0F;
     const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;

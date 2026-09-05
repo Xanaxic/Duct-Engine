@@ -134,7 +134,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   DGUI host primitive，不是 Editor 命令菜单 recipe。正式命令菜单由 `editor_widgets::DuctCommandMenu`
   拥有：`DguiPopupScope` 只做 overlay 宿主，行、勾选槽、chevron 和分隔线在 popup canvas 上绘制，
   底板使用 `SurfaceChrome` / `SurfacePopupBorder`。产品 composition 不得直接 Push/Pop native style、
-  调用 `MenuItem` / `BeginMenu`，或依赖当前 native font。
+  调用 `MenuItem` / `BeginMenu`，或依赖当前 native font。`OpenPopup` / `ClosePopup` / `IsPopupOpen`
+  是 popup overlay 的 host seam；`ClosePopup(id)` 按当前 window 的 native id 关闭该层及其上叠层，
+  未打开时成功返回。
 - `dgui::Button` / `IconButton` 是仍有正式 ImGui-layout recipe 消费的 semantic primitives；
   返回 `Result` 和本帧交互结果。零消费者的 `StatusBadge` / `DenseRow` / `Card` /
   `SidebarItem` / `SearchBox` 已在 UL-13 删除，不保留“将来用”的 cursor API。

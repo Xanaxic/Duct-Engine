@@ -1298,6 +1298,39 @@ TEST(DguiDrawContracts, NonModalPopupHonorsWindowBehaviorDescriptor) {
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, ClosePopupIsIdleWhenClosedAndClosesMatchingOpenOverlay) {
+    ImGuiContextGuard guard;
+    duct::dgui::DguiRuntime runtime;
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    auto draw = MakeDrawContext(theme, icons, texturePolicy);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+
+    BeginTestWindow();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw.Unwrap());
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    constexpr std::string_view kPopupId = "duct.test.popup.close";
+
+    auto idle = duct::dgui::ClosePopup(frame.Context(), kPopupId);
+    EXPECT_TRUE(idle.IsOk()) << idle.GetError().Message();
+
+    ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), kPopupId).IsOk());
+    auto opened = duct::dgui::IsPopupOpen(frame.Context(), kPopupId);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    EXPECT_TRUE(opened.Unwrap());
+
+    auto closed = duct::dgui::ClosePopup(frame.Context(), kPopupId);
+    ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
+    auto remaining = duct::dgui::IsPopupOpen(frame.Context(), kPopupId);
+    ASSERT_TRUE(remaining.IsOk()) << remaining.GetError().Message();
+    EXPECT_FALSE(remaining.Unwrap());
+
+    EXPECT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, ControlScopesRejectMissingStableId) {
     ImGuiContextGuard guard;
     duct::dgui::DguiRuntime runtime;
@@ -1317,12 +1350,14 @@ TEST(DguiDrawContracts, ControlScopesRejectMissingStableId) {
     auto child = duct::dgui::DguiChildScope::Begin(
         frame.Context(), duct::dgui::DguiChildDesc{.size = duct::dgui::DguiVec2{40.0F, 40.0F}});
     auto open = duct::dgui::OpenPopup(frame.Context(), {});
+    auto close = duct::dgui::ClosePopup(frame.Context(), {});
     auto query = duct::dgui::IsPopupOpen(frame.Context(), {});
 
     EXPECT_TRUE(popup.IsErr());
     EXPECT_TRUE(modal.IsErr());
     EXPECT_TRUE(child.IsErr());
     EXPECT_TRUE(open.IsErr());
+    EXPECT_TRUE(close.IsErr());
     EXPECT_TRUE(query.IsErr());
 
     auto ended = frame.End();

@@ -390,6 +390,7 @@ class DguiMenuScope final {
     -> Result<DguiKeyPressResult>;
 [[nodiscard]] auto QueryInputState(const DguiContext& context) -> Result<DguiInputState>;
 [[nodiscard]] auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void>;
+[[nodiscard]] auto ClosePopup(const DguiContext& context, std::string_view id) -> Result<void>;
 [[nodiscard]] auto CloseCurrentPopup(const DguiContext& context) -> Result<void>;
 [[nodiscard]] auto IsPopupOpen(const DguiContext& context, std::string_view id) -> Result<bool>;
 [[nodiscard]] auto BoolEdit(const DguiContext& context, const DguiBoolEditDesc& desc)

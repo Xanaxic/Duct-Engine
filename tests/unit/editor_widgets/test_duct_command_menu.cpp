@@ -450,3 +450,63 @@ TEST(DuctCommandMenu, OpenGroupRowUsesRaisedHoverNotActive) {
     EXPECT_FALSE(
         PopupBandContainsOpaquePackedColor(parentPopup, highlightMin, highlightMax, active));
 }
+
+TEST(DuctCommandMenu, SwitchingRootGroupClosesPreviousChildOverlay) {
+    duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
+    CommandMenuFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    static constexpr std::array panelChildren{
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "hierarchy", .label = "Hierarchy", .checked = true},
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "inspector", .label = "Inspector", .checked = false},
+    };
+    static constexpr std::array utilityChildren{
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "console", .label = "Console", .checked = false},
+    };
+    const std::array items{
+        duct::editor_widgets::DuctCommandMenuItem{
+            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Group,
+            .id = "panels",
+            .label = "Panels",
+            .children = panelChildren,
+        },
+        duct::editor_widgets::DuctCommandMenuItem{
+            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Group,
+            .id = "utilities",
+            .label = "Utilities",
+            .children = utilityChildren,
+        },
+    };
+    const duct::editor_widgets::DuctCommandMenuDesc desc{
+        .popupId = "test.command_menu.switch_group",
+        .origin = {.x = 20.0F, .y = 30.0F},
+        .items = items,
+        .openRequested = true,
+    };
+
+    auto opened = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    const ImGuiWindow* root = FindOpenPopup();
+    ASSERT_NE(root, nullptr);
+    const float x = (root->WorkRect.Min.x + root->WorkRect.Max.x) * 0.5F;
+    const float firstRowY = root->WorkRect.Min.y + 12.0F;
+    const float secondRowY = root->WorkRect.Min.y + 24.0F + 12.0F;
+
+    duct::dgui::test::QueueMousePosition(x, firstRowY);
+    auto hoveredFirst = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(hoveredFirst.IsOk()) << hoveredFirst.GetError().Message();
+    duct::dgui::test::QueueMousePosition(x, firstRowY);
+    auto firstChild = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(firstChild.IsOk()) << firstChild.GetError().Message();
+    ASSERT_EQ(CollectOpenPopups().size(), 2U);
+
+    duct::dgui::test::QueueMousePosition(x, secondRowY);
+    auto hoveredSecond = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(hoveredSecond.IsOk()) << hoveredSecond.GetError().Message();
+    duct::dgui::test::QueueMousePosition(x, secondRowY);
+    auto secondChild = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(secondChild.IsOk()) << secondChild.GetError().Message();
+    EXPECT_EQ(CollectOpenPopups().size(), 2U);
+}

@@ -1546,6 +1546,27 @@ auto OpenPopup(const DguiContext& context, std::string_view id) -> Result<void> 
     return Result<void>::Ok();
 }
 
+auto ClosePopup(const DguiContext& context, std::string_view id) -> Result<void> {
+    auto validId = ValidateStableId(id, "DGUI popup");
+    if (validId.IsErr()) {
+        return validId;
+    }
+    auto valid = ValidateContext(context, true);
+    if (valid.IsErr()) {
+        return valid;
+    }
+    const std::string nativeId(id);
+    const ImGuiID popupId = ImGui::GetID(nativeId.c_str());
+    ImGuiContext& native = *GImGui;
+    for (int index = native.OpenPopupStack.Size - 1; index >= 0; --index) {
+        if (native.OpenPopupStack[index].PopupId == popupId) {
+            ImGui::ClosePopupToLevel(index, true);
+            break;
+        }
+    }
+    return Result<void>::Ok();
+}
+
 auto CloseCurrentPopup(const DguiContext& context) -> Result<void> {
     auto valid = ValidateContext(context, true);
     if (valid.IsErr()) {

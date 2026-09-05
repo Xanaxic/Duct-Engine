@@ -126,6 +126,23 @@ namespace {
     return std::string(desc.id.value) + ".context";
 }
 
+[[nodiscard]] auto ContextActionId(DuctWorkspaceTabContextAction action) noexcept
+    -> std::string_view {
+    switch (action) {
+    case DuctWorkspaceTabContextAction::ReturnToMainWindow:
+        return "return_to_main_window";
+    case DuctWorkspaceTabContextAction::MoveToWindow:
+        return "move_to_window";
+    case DuctWorkspaceTabContextAction::MoveToNewWindow:
+        return "move_to_new_window";
+    case DuctWorkspaceTabContextAction::ResetWorkspaceLayout:
+        return "reset_workspace_layout";
+    case DuctWorkspaceTabContextAction::CloseWorkspace:
+        return "close_workspace";
+    }
+    return {};
+}
+
 } // namespace
 
 auto BuildDuctWorkspaceTabStripLayout(const DuctWorkspaceTabStripDesc& desc)
@@ -403,7 +420,7 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
         for (const auto& action : actions) {
             items.push_back({
                 .kind = DuctCommandMenuItemKind::Command,
-                .id = action.label,
+                .id = ContextActionId(action.action),
                 .label = action.label,
                 .disabled = !action.enabled || !desc.interactionEnabled,
             });
@@ -423,7 +440,7 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
         }
         if (drawn.activatedId.has_value()) {
             for (const auto& action : actions) {
-                if (action.label == *drawn.activatedId) {
+                if (ContextActionId(action.action) == *drawn.activatedId) {
                     result.contextActionWorkspace = menuTarget;
                     result.contextAction = action.action;
                     break;
