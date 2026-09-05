@@ -70,7 +70,10 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `--project`，Release 与 Project Manager preview 明确拒绝。Asset Browser fixture 在正式 Workspace
   composition 中提供足量目录、资产与独立 UI state，使 source/content 两处真实 overflow；其 typed
   intents 只提交给 fixture owner，Import/Create 等 IO capabilities 保持 fail-closed。未启用 fixture 时
-  Asset Browser 消费 `EditorDomainSession` 所属 `EditorProjectAssets` 发布的只读资产快照与正式 dispatcher。
+  Asset Browser 消费 `EditorDomainSession` 所属 `EditorProjectAssets` 发布的只读资产快照。
+  导航 / 过滤 / 选择 / Refresh / Import / Reimport 走正式 dispatcher；New Folder / Rename /
+  Move / Trash / Restore 由 product composition 拥有跨帧 form，再交给同一 `EditorProjectAssets`
+  writer。现行 owner 见 `docs/reference/rendering/duct-asset-browser-architecture.svg`。
 - `EditorProjectAssets` 在项目初始化时提交 JobSystem 查询，首次目录由主线程等待并接纳，保证
   首帧 Scene extraction 前完成可用资产注册。后续操作在 domain BeginFrame 发布
   `{ProjectId, sessionEpoch, revision, catalog}` owned immutable snapshot；失败保留上一份快照。
@@ -78,7 +81,8 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   Browser 按 AssetId 保持选择，提供 Refresh、状态、Import/Reimport 和文件管理 Actions。
   Import 使用异步原生文件选择器、共享 `ImportProjectAsset` worker 与主线程资源注册；重导入
   保留旧绑定并显示 ReloadRequired，重开项目接纳最新产物。New Folder、Rename/Move、Trash/
-  Restore 使用同一项目 writer 和恢复日志。Trash 检查活动 Scene 的 owned 序列化快照及项目持久
+  Restore 使用同一项目 writer 和恢复日志；对话框生命周期留在 composition，不进入 dispatcher。
+  ReloadRequired 是 snapshot 运行时状态，不写入 schema 3。Trash 检查活动 Scene 的 owned 序列化快照及项目持久
   引用，检查期间阻止 Scene 修改；未知引用格式或恢复目标冲突明确失败。
   Browser 拖放仅传 ProjectId/sessionEpoch/AssetId；drop 在提交阶段复核源、manifest、资源绑定
   和材质槽，经现有 `EditorSceneEditCoordinator` / `CreateMeshEntityCommand` 创建实体。

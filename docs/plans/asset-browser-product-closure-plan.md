@@ -1,11 +1,13 @@
 # Asset Browser 产品闭环执行计划
 
-> Status: active execution plan；维护者要求完成 SVG 的 NOW（AB-1～4）后统一人工测试；维护者已授权沿用现有 UI 风格自主落实细节。
-> Baseline: `main @ 80faeb6845f6cf4deee0902aab6baedbc3890140`。
-> 本文件定义目标合同与分批验收，不表示这些能力已经完成。
+> Status: AB-1～4 产品接线已落地；人工视觉/交互验收仍开放。
+> Baseline: `main @ 80faeb6845f6cf4deee0902aab6baedbc3890140`；产品接线提交谱系含 `51726003`。
+> 本文件保留 AB-1～4 历史合同与验收记录。现行 owner 以架构图为准，不要把图再读成“尚未实现的目标草图”。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 > 配套：[Rendering 执行入口](render-stack-architecture-convergence-plan.md)；
-> [架构图](../reference/rendering/duct-asset-browser-architecture.svg)。
+> [现行架构图](../reference/rendering/duct-asset-browser-architecture.svg)；
+> [架构修正计划](asset-browser-architecture-correction-plan.md)（capability 粒度与命令交接）；
+> [工作区 PRD](asset-browser-workspace-prd.md)（展示名、文件夹就地编辑、Add 占位；批准前不覆盖本文 AB 接线史）。
 
 ## 1. 交付边界
 
@@ -204,7 +206,7 @@ Editor 链接成功，runtime dependency 扫描仍报告 `HvsiFileTrust.dll` / `
 | Refresh | Import 旁的安静工具动作；扫描中禁用重复提交，保留当前快照 |
 | 状态与诊断 | 中性文字；列表增加 Status，网格名称下方显示；源、任务、产物、绑定状态分别来源于正式 owner |
 | Import / Reimport | 复用 owner-window 文件选择器与现有命令菜单；显示真实完成/失败，旧版本仍活跃时显示 ReloadRequired |
-| New Folder / Rename / Move | 复用命令菜单与标准输入/目录对话框；失败保留输入并显示原因 |
+| New Folder / Rename / Move | 资产 Rename/Move 仍用命令菜单与标准对话框。文件夹 New Folder / Rename 的现行产品合同见 [工作区 PRD](asset-browser-workspace-prd.md)；批准前实现仍是本文的对话框路径 |
 | Trash / Restore | 复用命令菜单和标准确认对话框；引用检查不完整时不可执行 Trash，恢复前检查冲突 |
 | 资产到 Scene | 复用现有 Viewport 放置政策；drop 时重新验证项目、会话、资产与当前 Scene；一拖一次命令 |
 

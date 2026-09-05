@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1500" viewBox="0 0 1680 1500" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1620" viewBox="0 0 1680 1620" role="img" aria-labelledby="title desc">
 <title id="title">DUCT  /  ASSET BROWSER EXECUTION ARCHITECTURE</title>
-<desc id="desc">Browser consumes project assets. Import publication and live rendering version adoption are separate transactions.</desc>
+<desc id="desc">Current owners after AB-1 to AB-4 product wiring. Import publication and live rendering version adoption remain separate transactions. Capability granularity and explicit command handoff are residual.</desc>
 <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#f7931a"/></marker></defs>
-<rect width="1680" height="1500" fill="#101316"/>
+<rect width="1680" height="1620" fill="#101316"/>
 <g font-family="DejaVu Sans, Arial, sans-serif">
 <text x="50" y="61" font-size="32" fill="#ffffff" font-weight="bold">DUCT  /  ASSET BROWSER EXECUTION ARCHITECTURE</text>
 <text x="50" y="96" font-size="17" fill="#c4ccd5">Browser consumes project assets. Import publication and live rendering version adoption are separate transactions.</text>
-<text x="50" y="123" font-size="14" fill="#f7931a">TARGET RESPONSIBILITIES  /  not implemented modules  /  baseline 80faeb68</text>
+<text x="50" y="123" font-size="14" fill="#f7931a">CURRENT OWNERS  /  AB-1–4 product path landed  /  residual → architecture-correction plan</text>
 <rect x="50" y="155" width="770" height="145" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="70" y="188" font-size="21" fill="#ffffff" font-weight="bold">BROWSER SURFACE + PROJECTION</text>
 <text x="70" y="220" font-size="17" fill="#cbd4de">Existing DGUI and layout; typed user intents</text>
-<text x="70" y="246" font-size="17" fill="#cbd4de">Display source / task / artifact / binding state</text>
+<text x="70" y="246" font-size="17" fill="#cbd4de">Projects source / identity / artifact / input state</text>
 <text x="70" y="272" font-size="17" fill="#cbd4de">No filesystem IO, importer or RHI work in Draw</text>
 <rect x="860" y="155" width="770" height="145" rx="8" fill="#241e16" stroke="#f7931a" stroke-width="2"/>
 <text x="880" y="188" font-size="21" fill="#ffffff" font-weight="bold">EDITOR PROJECT SESSION</text>
-<text x="880" y="220" font-size="17" fill="#cbd4de">Coordinator owns session epoch and task cancellation</text>
-<text x="880" y="246" font-size="17" fill="#cbd4de">One writer policy shared with CLI; explicit Busy</text>
-<text x="880" y="272" font-size="17" fill="#cbd4de">Commands return real outcomes before enabling capabilities</text>
+<text x="880" y="220" font-size="17" fill="#cbd4de">EditorDomainSession owns EditorProjectAssets</text>
+<text x="880" y="246" font-size="17" fill="#cbd4de">Epoch, JobSystem cancel, Poll on owner thread</text>
+<text x="880" y="272" font-size="17" fill="#cbd4de">One writer with CLI; Busy; dialogs in composition</text>
 <path d="M820 225H853" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
 <path d="M1245 300V345" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
 <rect x="50" y="348" width="1580" height="100" rx="8" fill="#241e16" stroke="#f7931a" stroke-width="2"/>
@@ -51,22 +51,22 @@
 <path d="M840 675V704H1245V719" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
 <rect x="50" y="722" width="770" height="165" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="70" y="755" font-size="21" fill="#ffffff" font-weight="bold">CATALOG PUBLICATION</text>
-<text x="70" y="787" font-size="17" fill="#cbd4de">Owned immutable snapshot + catalog revision + session epoch</text>
-<text x="70" y="813" font-size="17" fill="#cbd4de">Browser selection survives by AssetId</text>
+<text x="70" y="787" font-size="17" fill="#cbd4de">Owned snapshot: ProjectId + revision + session epoch</text>
+<text x="70" y="813" font-size="17" fill="#cbd4de">Registered selection survives as asset:&lt;guid&gt;</text>
 <text x="70" y="839" font-size="17" fill="#cbd4de">UI borrows strings only while snapshot is alive</text>
-<text x="70" y="865" font-size="17" fill="#cbd4de">Explicit Refresh first; watchers are not business writers</text>
+<text x="70" y="865" font-size="17" fill="#cbd4de">Explicit Refresh; watchers are not business writers</text>
 <rect x="860" y="722" width="770" height="165" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="880" y="755" font-size="21" fill="#ffffff" font-weight="bold">ARTIFACT PUBLICATION</text>
 <text x="880" y="787" font-size="17" fill="#cbd4de">Publish a complete validated dependency set</text>
 <text x="880" y="813" font-size="17" fill="#cbd4de">Immutable artifact locations; preserve last-known-good</text>
-<text x="880" y="839" font-size="17" fill="#cbd4de">Resource mappings update at owner-thread safe boundary</text>
-<text x="880" y="865" font-size="17" fill="#cbd4de">Reimport success does not imply live GPU replacement</text>
+<text x="880" y="839" font-size="17" fill="#cbd4de">Resource mappings update at owner-thread Poll</text>
+<text x="880" y="865" font-size="17" fill="#cbd4de">ReloadRequired lives on the snapshot, not schema 3</text>
 <path d="M435 887V934" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
 <path d="M1245 887V934" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
 <rect x="50" y="937" width="770" height="165" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="70" y="970" font-size="21" fill="#ffffff" font-weight="bold">ASSET → SCENE AUTHORING</text>
 <text x="70" y="1002" font-size="17" fill="#cbd4de">Drag: project/session + source/subasset AssetId</text>
-<text x="70" y="1028" font-size="17" fill="#cbd4de">Drop revalidates asset, material and current Scene</text>
+<text x="70" y="1028" font-size="17" fill="#cbd4de">Drop revalidates on owner thread (fresh catalog query)</text>
 <text x="70" y="1054" font-size="17" fill="#cbd4de">Existing Scene edit coordinator + CreateMeshEntityCommand</text>
 <text x="70" y="1080" font-size="17" fill="#cbd4de">One undo step; no half entity; no GPU handle in payload</text>
 <rect x="860" y="937" width="770" height="165" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
@@ -77,17 +77,22 @@
 <text x="880" y="1080" font-size="17" fill="#cbd4de">Live rebind is a separate version + GPU retirement contract</text>
 <path d="M820 1015H853" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
 <rect x="50" y="1140" width="770" height="142" rx="8" fill="#241e16" stroke="#f7931a" stroke-width="2"/>
-<text x="70" y="1173" font-size="21" fill="#ffffff" font-weight="bold">NOW  /  INDEPENDENT OF RENDERING REFACTOR</text>
-<text x="70" y="1205" font-size="17" fill="#cbd4de">AB-1: read-only catalog and truthful states</text>
-<text x="70" y="1231" font-size="17" fill="#cbd4de">AB-2: import publication; then AB-3 file ops / AB-4 placement</text>
-<text x="70" y="1257" font-size="17" fill="#cbd4de">RF-12 reuses this service for shipping cook and pack</text>
+<text x="70" y="1173" font-size="21" fill="#ffffff" font-weight="bold">NOW  /  CLOSED ON THE PRODUCT PATH</text>
+<text x="70" y="1205" font-size="17" fill="#cbd4de">AB-1 catalog + AB-2 import + ReloadRequired</text>
+<text x="70" y="1231" font-size="17" fill="#cbd4de">AB-3 file ops via composition form + writer</text>
+<text x="70" y="1257" font-size="17" fill="#cbd4de">AB-4 single-mesh place / undo / save-reopen</text>
 <rect x="860" y="1140" width="770" height="142" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="880" y="1173" font-size="21" fill="#ffffff" font-weight="bold">LATER  /  ISOLATED ASSET PREVIEW</text>
 <text x="880" y="1205" font-size="17" fill="#cbd4de">Preview request + scene/view + recipe/version cache</text>
 <text x="880" y="1231" font-size="17" fill="#cbd4de">2D thumbnail and GPU preview have separate real gates</text>
-<text x="880" y="1257" font-size="17" fill="#cbd4de">No private Forward dependency or device per thumbnail</text>
-<text x="50" y="1330" font-size="22" fill="#ffffff" font-weight="bold">SHARED BOUNDARY: AssetId → versioned artifacts → safe runtime adoption</text>
-<text x="50" y="1370" font-size="18" fill="#cbd4de">Asset Browser owns no render algorithm. Rendering owns no project file rename or source identity.</text>
-<text x="50" y="1410" font-size="18" fill="#cbd4de">State is not one Ready bit: source presence + task result + last-good artifact + active binding version.</text>
-<text x="50" y="1465" font-size="16" fill="#f7931a">Authority: ADR-0004   |   Read: docs/plans/asset-browser-product-closure-plan.md</text>
-</g></svg>
+<text x="880" y="1257" font-size="17" fill="#cbd4de">Prefab / NewMaterial / Texture importer stay closed</text>
+<rect x="50" y="1300" width="1580" height="118" rx="8" fill="#241e16" stroke="#f7931a" stroke-width="2"/>
+<text x="70" y="1333" font-size="21" fill="#ffffff" font-weight="bold">RESIDUAL  /  KEEP THESE OWNERS  /  FIX GRANULARITY LATER</text>
+<text x="70" y="1365" font-size="17" fill="#cbd4de">Capability: join catalog cheap facts with session idle. Do not bind every file op to !IsScanning. Reference proof stays on the writer.</text>
+<text x="70" y="1391" font-size="17" fill="#cbd4de">Command path: dispatcher returns explicit action requests; composition owns forms. Do not persist Loaded in the project index.</text>
+<text x="50" y="1465" font-size="22" fill="#ffffff" font-weight="bold">SHARED BOUNDARY: AssetId → versioned artifacts → safe runtime adoption</text>
+<text x="50" y="1505" font-size="18" fill="#cbd4de">Asset Browser owns no render algorithm. Rendering owns no project file rename or source identity.</text>
+<text x="50" y="1541" font-size="18" fill="#cbd4de">Durable catalog is not one Ready bit. Live binding version stays on the session snapshot.</text>
+<text x="50" y="1588" font-size="16" fill="#f7931a">Authority: ADR-0004   |   Current: this SVG   |   Residual: docs/plans/asset-browser-architecture-correction-plan.md</text>
+</g>
+</svg>
