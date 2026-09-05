@@ -7,7 +7,8 @@
 > 配套：[Rendering 执行入口](render-stack-architecture-convergence-plan.md)；
 > [现行架构图](../reference/rendering/duct-asset-browser-architecture.svg)；
 > [架构修正计划](asset-browser-architecture-correction-plan.md)（capability 粒度与命令交接）；
-> [工作区 PRD](asset-browser-workspace-prd.md)（展示名、文件夹就地编辑、Add 占位；批准前不覆盖本文 AB 接线史）。
+> [工作区 PRD](asset-browser-workspace-prd.md)（一源一父卡、文件夹对象与就地编辑、Trash 视图；批准前不覆盖本文 AB 接线史）；
+> [工作区实施计划](asset-browser-workspace-plan.md)（PRD 的 A / B / C 切片与 writer / 身份前置）。
 
 ## 1. 交付边界
 
