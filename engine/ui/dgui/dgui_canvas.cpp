@@ -352,6 +352,15 @@ auto DguiCanvas::Create(DguiFrame& frame, DguiCanvasLayer layer) -> Result<DguiC
     return Result<DguiCanvas>::Ok(std::move(canvas));
 }
 
+auto DguiCanvas::CreateForActiveWindow() const -> Result<DguiCanvas> {
+    if (frame_ == nullptr) {
+        return Result<DguiCanvas>::Err(ErrorCode::InvalidData,
+                                       "DguiCanvas::CreateForActiveWindow requires a host frame",
+                                       duct::ErrorSubsystem::Editor);
+    }
+    return Create(*frame_, layer_);
+}
+
 auto DguiCanvas::ValidateActiveCanvas(std::string_view operation) const -> Result<void> {
     if (frame_ == nullptr || !frame_->IsActive() || ImGui::GetCurrentContext() == nullptr ||
         !detail::HasActiveNativeWindow()) {

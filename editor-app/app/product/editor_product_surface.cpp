@@ -139,6 +139,7 @@ struct ProductChromeInteractions {
     dgui::DguiHitTargetResult project{};
     dgui::DguiHitTargetResult windowMenu{};
     dgui::DguiRect windowMenuRect{};
+    dgui::DguiVec2 windowMenuPopupOrigin{};
 };
 
 struct ProductUiState {
@@ -904,31 +905,64 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
         {.x = rect.min.x + inset, .y = rect.min.y + (rect.Height() - size.y) * 0.5F}, color, text);
 }
 
+[[nodiscard]] auto LayoutChromeMenuLabels(dgui::DguiCanvas& canvas,
+                                          const ProductChromeGeometry& geometry,
+                                          const EditorProductTypography& typography,
+                                          ui_runtime::UiLayoutScale layoutScale)
+    -> Result<std::vector<std::pair<std::string_view, dgui::DguiRect>>> {
+    constexpr std::array kLabels{"File",  "Edit",  "Create", "Scene", "Build",
+                                 "Debug", "Tools", "Window", "Help"};
+    const float uiScale = layoutScale.Value();
+    const float gap = 8.0F * uiScale;
+    const float chipHeight = 24.0F * uiScale;
+    const float chipPadX = 6.0F * uiScale;
+    const float chipY = geometry.menus.min.y + (geometry.menus.Height() - chipHeight) * 0.5F;
+    std::vector<std::pair<std::string_view, dgui::DguiRect>> labels;
+    labels.reserve(kLabels.size());
+    float x = geometry.primaryContentX;
+    for (const auto label : kLabels) {
+        DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(typography.panelTitle,
+                                                      typography.panelTitle.sizePx, label));
+        dgui::DguiRect rect;
+        if (label == std::string_view{"Window"}) {
+            rect = {
+                .min = {.x = x, .y = chipY},
+                .max = {.x = x + size.x + chipPadX * 2.0F, .y = chipY + chipHeight},
+            };
+        } else {
+            rect = {
+                .min = {.x = x, .y = geometry.menus.min.y},
+                .max = {.x = x + size.x, .y = geometry.menus.max.y},
+            };
+        }
+        labels.emplace_back(label, rect);
+        x = rect.max.x + gap;
+    }
+    return Result<std::vector<std::pair<std::string_view, dgui::DguiRect>>>::Ok(std::move(labels));
+}
+
 [[nodiscard]] auto
 ResolveChromeInteractions(dgui::DguiCanvas& canvas, const ProductChromeGeometry& geometry,
-                          const EditorProductTypography& typography, bool interactionEnabled)
+                          const EditorProductTypography& typography,
+                          ui_runtime::UiLayoutScale layoutScale, bool interactionEnabled)
     -> Result<ProductChromeInteractions> {
     ProductChromeInteractions result{};
     DUCT_TRY_ASSIGN(result.project, canvas.HitTarget({.id = {.value = "editor.chrome.project"},
                                                       .rect = geometry.project,
                                                       .disabled = !interactionEnabled}));
-
-    constexpr std::string_view kMenuPrefix =
-        "File   Edit   Create   Scene   Build   Debug   Tools   ";
-    constexpr std::string_view kWindowLabel = "Window";
-    DUCT_TRY_ASSIGN(auto prefixSize, canvas.MeasureText(typography.panelTitle,
-                                                        typography.panelTitle.sizePx, kMenuPrefix));
-    DUCT_TRY_ASSIGN(auto labelSize, canvas.MeasureText(typography.panelTitle,
-                                                       typography.panelTitle.sizePx, kWindowLabel));
-    const float menuStart = geometry.primaryContentX;
-    result.windowMenuRect = {
-        .min = {.x = menuStart + prefixSize.x, .y = geometry.menus.min.y},
-        .max = {.x = menuStart + prefixSize.x + labelSize.x, .y = geometry.menus.max.y},
-    };
-    DUCT_TRY_ASSIGN(result.windowMenu,
-                    canvas.HitTarget({.id = {.value = "editor.chrome.menu.window"},
-                                      .rect = result.windowMenuRect,
-                                      .disabled = !interactionEnabled}));
+    DUCT_TRY_ASSIGN(auto labels, LayoutChromeMenuLabels(canvas, geometry, typography, layoutScale));
+    for (const auto& [label, rect] : labels) {
+        if (label != "Window") {
+            continue;
+        }
+        result.windowMenuRect = rect;
+        result.windowMenuPopupOrigin = {.x = rect.min.x, .y = rect.max.y};
+        DUCT_TRY_ASSIGN(result.windowMenu,
+                        canvas.HitTarget({.id = {.value = "editor.chrome.menu.window"},
+                                          .rect = rect,
+                                          .disabled = !interactionEnabled}));
+        break;
+    }
     return Result<ProductChromeInteractions>::Ok(result);
 }
 
@@ -966,9 +1000,29 @@ ResolveChromeInteractions(dgui::DguiCanvas& canvas, const ProductChromeGeometry&
                  .start = geometry.origin.y,
                  .end = geometry.close.max.y,
                  .baseColor = palette.chrome}));
-    DUCT_TRY(DrawLeftText(canvas, typography.panelTitle, geometry.menus,
-                          "File   Edit   Create   Scene   Build   Debug   Tools   Window   Help",
-                          palette.textSecondary, geometry.primaryContentX - geometry.menus.min.x));
+    DUCT_TRY_ASSIGN(const bool windowMenuOpen,
+                    dgui::IsPopupOpen(context, kEditorProductWindowMenuPopupId));
+    DUCT_TRY_ASSIGN(auto menuLabels,
+                    LayoutChromeMenuLabels(canvas, geometry, typography, layoutScale));
+    const float chipRadius = 3.0F * uiScale;
+    for (const auto& [label, rect] : menuLabels) {
+        if (label == "Window") {
+            const bool open =
+                windowMenuOpen || interaction.windowMenu.pressed || interaction.windowMenu.active;
+            if (open) {
+                DUCT_TRY(
+                    canvas.AddRectFilled(rect.min, rect.max, palette.surfaceActive, chipRadius));
+            } else if (interaction.windowMenu.hovered) {
+                DUCT_TRY(
+                    canvas.AddRectFilled(rect.min, rect.max, palette.controlHover, chipRadius));
+            }
+            DUCT_TRY(DrawCenteredText(canvas, typography.panelTitle, rect, label,
+                                      palette.textSecondary));
+        } else {
+            DUCT_TRY(DrawLeftText(canvas, typography.panelTitle, rect, label, palette.textSecondary,
+                                  0.0F));
+        }
+    }
     DUCT_TRY(DrawCenteredText(canvas, typography.chromeTitle, geometry.document, documentLabel,
                               palette.textSecondary));
     DUCT_TRY(canvas.AddIcon(
@@ -1596,7 +1650,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
             : std::string_view{"No Project"};
     DUCT_TRY_ASSIGN(auto chromeInteractions,
                     ResolveChromeInteractions(canvas, chromeGeometry, desc.style->typography,
-                                              productInteractionEnabled));
+                                              layoutScale, productInteractionEnabled));
     DUCT_TRY_ASSIGN(next.windowAction,
                     DrawProductChrome(desc.dguiFrame->Context(), canvas, chromeGeometry,
                                       chromeInteractions, palette, desc.style->typography,
@@ -1609,8 +1663,9 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                                      impl_->workspaceSession->AcceptedState()));
     }
     DUCT_TRY_ASSIGN(auto mainMenu, DrawEditorProductMainMenu(
-                                       desc.dguiFrame->Context(), mainMenuModel,
+                                       desc.dguiFrame->Context(), canvas, mainMenuModel,
                                        {.triggerRect = chromeInteractions.windowMenuRect,
+                                        .popupOrigin = chromeInteractions.windowMenuPopupOrigin,
                                         .uiScale = layoutScale,
                                         .openRequested = chromeInteractions.windowMenu.pressed,
                                         .interactionEnabled = productInteractionEnabled}));

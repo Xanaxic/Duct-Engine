@@ -6,6 +6,7 @@ duct_add_gtest(duct_test_editor_widgets
     test_duct_dialog_button_row.cpp
     test_duct_structured_modal.cpp
         test_duct_select.cpp
+        test_duct_command_menu.cpp
         test_duct_search_field.cpp
         test_duct_scrollbar.cpp
         test_duct_row.cpp

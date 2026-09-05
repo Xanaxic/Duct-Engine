@@ -111,6 +111,8 @@ class DguiCanvas final {
     [[nodiscard]] static auto Create(DguiFrame& frame,
                                      DguiCanvasLayer layer = DguiCanvasLayer::Window)
         -> Result<DguiCanvas>;
+    /// Binds drawing to the current native window while keeping this canvas frame and layer.
+    [[nodiscard]] auto CreateForActiveWindow() const -> Result<DguiCanvas>;
 
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;

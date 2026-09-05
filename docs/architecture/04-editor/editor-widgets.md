@@ -20,7 +20,7 @@ standards:
 ## 职责
 
 `duct_editor_widgets` 是 editor-specific semantic widget layer。它把 DGUI primitives 组合成
-panel header、button、row/card、toolbar/scrollbar、feedback/modal、window chrome
+panel header、button、row/card、toolbar/scrollbar、feedback/modal、window chrome、command menu
 等有正式消费者的控件，并返回本帧 interaction result。它不拥有页面状态、command execution、Project
 Manager IO、document dirty state 或 native context。
 
@@ -48,9 +48,9 @@ Manager IO、document dirty state 或 native context。
 | `DuctToolbar` | editor toolbar composition |
 | `DuctWindowChromeButtonStrip` / `DuctWindowChromeButton` | window chrome geometry 与本帧交互；按 ProjectManager / MainWindow / ToolWindow 分区复用 canvas recipe，并显式接收产品级 interaction enabled 状态 |
 | `DuctWindowChrome` / `DuctToolWindowChrome` | 以显式 canvas rect 组合标题条和窗口控制；Tool Window 使用 `28` 高紧凑 Chrome，只返回 Maximize/Restore/Close；不拥有 topology、产品标题来源或平台窗口行为 |
-| `DuctSelect` / `DuctTab` / `DuctSearchField` / `DuctPanelHeader` / `DuctButton` / `DuctCheckbox` | 标准 Select / 普通 Tab / 普通 SearchField / 普通 PanelHeader / 动作按钮 / Checkbox 的 canvas-rect recipe |
+| `DuctSelect` / `DuctTab` / `DuctSearchField` / `DuctPanelHeader` / `DuctButton` / `DuctCheckbox` / `DuctCommandMenu` | 标准 Select / 普通 Tab / 普通 SearchField / 普通 PanelHeader / 动作按钮 / Checkbox / 命令菜单 的 canvas-rect recipe |
 | `DuctToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
-| `DuctWorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow、context menu；tab chrome 走 `DuctTab` |
+| `DuctWorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow；tab chrome 走 `DuctTab`；context menu 走 `DuctCommandMenu` |
 | `DuctScrollbar` | canvas-rect 非 overlay scrollbar；只拥有已登记区域的 chrome、thumb hit 与本帧 drag offset |
 | `DuctCompactDivider` | 仅用于短小工具组的 recessed 色带分隔，不承担 panel 边界 |
 | `EditorGizmo` / `EditorViewGizmo` | Duct-owned transform/result adapter；绘制必须传入 Viewport pane 的 `DguiCanvas`；native gizmo 实现由 DGUI private seam 承担 |

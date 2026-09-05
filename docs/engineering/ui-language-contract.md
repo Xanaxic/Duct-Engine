@@ -3,7 +3,7 @@
 > Status: **approved**
 > Owner: user
 > Date: 2026-08-13
-> Amended: 2026-08-14（Select 展示字段裁定；SearchField / PanelHeader / Button 结案）；2026-08-15（Command Menu：Asset Add 迁入目录文法）
+> Amended: 2026-08-14（Select 展示字段裁定；SearchField / PanelHeader / Button 结案）；2026-08-15（Command Menu：Asset Add 迁入目录文法）；2026-09-05（Command Menu：canvas recipe `DuctCommandMenu`；家族最低外宽；shell `SurfaceChrome`；Window 贴芯片下沿）
 > Baseline: `codex/editor-ui-preview@cdbd655b`
 > Visual rulings: [`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md)
 >
@@ -82,6 +82,7 @@ Phase 0 **确认**下列类型，不发明替代品。实现批次只强化、�
 | 标准面板头 | 产品 recipe `DuctPanelHeader`（§2.1；`duct_panel_shell.h`）。Inspector / Workspace kind 保持现有像素 | `duct_panel_shell.h` | Surface 手搓普通 PanelHeader；把 Hierarchy Tab / Asset Toolbar 收进 Header |
 | 标准密集行 | 产品 recipe `DuctRow`（§2.1，canvas-rect）当前承载 Tree / Property / Log / Project Manager Project | `duct_row.h`；零消费者 cursor `DenseRow` 已删除 | 再做一个 UniversalRow；无产品消费者时先造 `Dense` kind |
 | 标准卡片 | 产品 recipe `DuctCard`（§2.1，canvas-rect）当前承载 Project Manager Template | `duct_card.h`；零消费者 cursor `dgui::Card` 与旧 `DuctProjectCard` 已删除 | 万能 Card；让 Card 拥有缩略图、标签或产品选择状态 |
+| 标准命令菜单 | 产品 recipe `DuctCommandMenu`；`DguiPopupScope` 只做 overlay 宿主 | `duct_command_menu.h` | Surface 手搓命令菜单；`MenuItem` / `BeginMenu` 当产品 recipe；做成 Select |
 
 事实链只有这一条：
 
@@ -359,7 +360,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | Tab 视觉核心 | `editor_widgets::DuctTab`；`DuctPaneTabStrip` 拥有 Pane strip；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、Pane tab strip、`DuctWorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除 |
 | 普通 Row chrome | `editor_widgets::DuctRow` canvas foundation | Hierarchy / Inspector / Console / Output Log / PM Projects 已迁；零消费者 cursor `dgui::DenseRow` 已删除 |
 | 标准 Card chrome | `editor_widgets::DuctCard` canvas recipe | Project Manager Template 已迁；内容仍由 PM surface 持有 |
-| Command Menu | 目录已裁定的命令菜单 recipe | Editor `Window` 菜单与 Asset Add 均已走目录文法（2026-08-15） |
+| Command Menu | `DuctCommandMenu` canvas recipe | Editor `Window`、Asset Add、资产右键与 Workspace Tab 右键走目录文法 |
 | Scrollbar | `editor_widgets::DuctScrollbar` canvas recipe | Console / Output Log / Inspector / Hierarchy / Asset Browser 已迁；区域 public kind 保持独立 |
 | Raised / Inset relief | 批准的少量 recipe | workspace inset 已收口；Inspector header 与 pane relief 仍是有意特化 |
 | Chrome 基础 | 共享 button / title / inset，不是万能 Chrome | 4 个 chrome 文件 + `editor_product_surface` 手绘标题栏 |
@@ -392,8 +393,10 @@ Tab 禁止 Mega Tab。共享视觉核心，拖拽 / close / overflow / dirty 分
 | Debug Configuration | `editor_global_toolbar_surface.cpp` | 目录 **Select 特例** | 普通 Select |
 | Settings 齿轮 / UI Scale popup | 同上 | 目录临时入口 | 普通 Select |
 | Asset Filter | `editor_asset_browser_surface.cpp` | 目录 **命令型 Filter** | Select |
-| Editor `Window` 菜单 | 产品 chrome | **Command Menu** | Select |
-| Asset Add 菜单 | Asset Browser | **Command Menu** | Select / Filter |
+| Editor `Window` 菜单 | 产品 chrome | **Command Menu**（`DuctCommandMenu`） | Select |
+| Asset Add 菜单 | Asset Browser | **Command Menu**（`DuctCommandMenu`） | Select / Filter |
+| 资产右键菜单 | Asset Browser | **Command Menu**（`DuctCommandMenu`） | Select / Filter |
+| Workspace Tab 右键 | Workspace tab strip | **Command Menu**（`DuctCommandMenu`） | Select |
 | `DuctScrollbar` | Console / Output Log / Inspector | **Scrollbar** | native DGUI child scrollbar；Asset / Hierarchy 尚未批准的区域皮 |
 | 多份 `DrawInsetSurface` | Deck / Material / Animation / Profiler / Console 命令行 | **Inset relief** | Inspector section-header relief（禁止扩散）；SearchField chrome 已进 `DuctSearchField` |
 
@@ -415,7 +418,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 | Tab | `DuctTab`（单 Tab chrome）+ `DuctPaneTabStrip`（Pane strip） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip；Pane strip 另拥有排列、省略、间距和命中 | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者；Pane 使用正式 strip owner | Mega Tab；让 Tab 控件拥有产品布局状态 | Pane Tab 与 Tab Group Drag 已裁定 |
 | Row | `DuctRow`（`duct_row.h`） | §2.1 | row rect、primary action rect、hover/selected、交替底色、indent/action 边界 | Tree / Property / Log / ProjectManagerProject 已有默认产品消费者；Dense 仅在出现真实 canvas consumer 后准入 | UniversalRow；Inspector 业务行控件；把 `dgui::DenseRow` 当 canvas drop-in | PM Project 已裁定；其余默认像素不变 |
 | Card | `DuctCard`（`duct_card.h`） | §2.1 | card rect、整块 interaction、hover/selected chrome | ProjectManagerTemplate 保持目录登记的 PM 像素 | 万能 Card；业务内容、layout、选择状态；重新引入 cursor `dgui::Card` | 已裁定 PM Template 区域 recipe |
-| Command Menu | 目录已裁定的命令菜单 recipe | 已有 Editor `Window` 与 Asset Add 消费者 | popup shell、行高、hover、勾选槽、分隔线 | Asset Add 已迁入同一文法；Filter 仍是独立目录条目 | 不得做成 Select | 已裁定 Editor 命令菜单 |
+| Command Menu | `DuctCommandMenu` canvas recipe | Editor `Window`、Asset Add、资产右键、Workspace Tab 右键 | popup shell（`SurfaceChrome`）、行高、内缩 hover、勾选槽、分隔线、group 子菜单；家族最低外宽；行高亮以行矩形 vs 指针为准，不把被 child popup 挡住的 native `hovered` 当 chrome 事实 | Filter 仍是独立目录条目 | 不得做成 Select；不得再走 ImGui `MenuItem` | 已裁定 Editor 命令菜单 |
 | Scrollbar | `DuctScrollbar`（`duct_scrollbar.h`） | §2.1 | gutter/track、thumb、hover、drag 后物理 offset | WorkTray / Inspector 保持既有非 overlay 像素；Asset / Hierarchy 延后 | 不得拥有 overflow/wheel/typed intent；不得做通用 overlay scrollbar 框架 | 已裁定两种区域 recipe |
 | Relief | `duct_raised_surface` + 批准的 inset | recipe 内部常量 | 少量 inset/raised | Inspector section relief 专用 | Elevation 0–24、effect graph | 部分已在 CODEBASE_REALITY 写死 |
 
@@ -448,6 +451,7 @@ DguiControls
 DuctButton
 DuctCheckbox
 DuctSelect
+DuctCommandMenu
 DuctTab
 DuctPanelHeader
 DuctSearchField

@@ -1,0 +1,452 @@
+#include "tests/unit/dgui/dgui_test_frame.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/ui/editor_widgets/duct_command_menu.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_texture_policy.h"
+#include "engine/ui/ui_theme/ui_theme.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+namespace {
+
+constexpr auto MakeGeneratedTestAtlases() {
+    std::array<duct::ui_runtime::UiIconAtlasDesc,
+               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
+        atlases{};
+    for (std::size_t index = 0; index < atlases.size(); ++index) {
+        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
+        atlases[index] = duct::ui_runtime::UiIconAtlasDesc{
+            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
+            .width = layout.width,
+            .height = layout.height,
+        };
+    }
+    return atlases;
+}
+
+inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
+
+class TestFontResolver final : public duct::ui_theme::IUiFontResolver {
+  public:
+    auto ResolveFont(const duct::ui_theme::UiFontSpec& spec)
+        -> duct::Result<duct::ui_theme::UiFontBinding> override {
+        return duct::Result<duct::ui_theme::UiFontBinding>::Ok({
+            .handle = {.slot = 1, .generation = 1},
+            .sizePx = spec.sizePx,
+        });
+    }
+};
+
+struct CommandMenuFixture {
+    duct::ui_theme::UiThemeRuntimeStore theme;
+    duct::ui_runtime::UiIconRegistry icons;
+    duct::ui_runtime::UiTexturePolicy texturePolicy;
+    duct::ui_runtime::UiDrawContext ui;
+
+    CommandMenuFixture() {
+        TestFontResolver resolver;
+        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::UiThemeId::EditorGraphite);
+        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
+        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
+        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
+        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
+        EXPECT_TRUE(icons
+                        .ApplyAtlases(kGeneratedTestAtlases,
+                                      duct::ui_runtime::GeneratedEditorIconManifest())
+                        .IsOk());
+        const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .availableSlots = 1,
+        };
+        duct::ui_runtime::UiTexturePolicyDesc policy{};
+        policy.availability = &availability;
+        policy.availabilityCount = 1;
+        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
+        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
+    }
+};
+
+[[nodiscard]] auto DrawMenu(duct::dgui::DguiRuntime& runtime, CommandMenuFixture& fixture,
+                            const duct::editor_widgets::DuctCommandMenuDesc& desc)
+    -> duct::Result<duct::editor_widgets::DuctCommandMenuResult> {
+    duct::dgui::test::ImGuiWindowScope window{"command menu host", 320.0F, 240.0F};
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    if (frameResult.IsErr()) {
+        return duct::Result<duct::editor_widgets::DuctCommandMenuResult>::Err(
+            std::move(frameResult).TakeError());
+    }
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+    if (canvasResult.IsErr()) {
+        return duct::Result<duct::editor_widgets::DuctCommandMenuResult>::Err(
+            std::move(canvasResult).TakeError());
+    }
+    auto canvas = std::move(canvasResult).Unwrap();
+    auto result = duct::editor_widgets::DuctCommandMenu(frame.Context(), canvas, desc);
+    auto ended = frame.End();
+    if (result.IsErr()) {
+        return result;
+    }
+    if (ended.IsErr()) {
+        return duct::Result<duct::editor_widgets::DuctCommandMenuResult>::Err(
+            std::move(ended).TakeError());
+    }
+    return result;
+}
+
+[[nodiscard]] auto FindOpenPopup() noexcept -> const ImGuiWindow* {
+    if (GImGui == nullptr) {
+        return nullptr;
+    }
+    for (const ImGuiWindow* window : GImGui->Windows) {
+        if ((window->Flags & ImGuiWindowFlags_Popup) != 0 && window->Active) {
+            return window;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto CollectOpenPopups() -> std::vector<const ImGuiWindow*> {
+    std::vector<const ImGuiWindow*> popups;
+    if (GImGui == nullptr) {
+        return popups;
+    }
+    for (const ImGuiWindow* window : GImGui->Windows) {
+        if ((window->Flags & ImGuiWindowFlags_Popup) != 0 && window->Active) {
+            popups.push_back(window);
+        }
+    }
+    return popups;
+}
+
+[[nodiscard]] auto PackedThemeColor(const duct::ui_theme::UiThemeRuntimeStore& theme,
+                                    duct::ui_theme::UiColorRole role) -> ImU32 {
+    const auto color = duct::ui_theme::TryColor(theme, role);
+    EXPECT_TRUE(color.IsOk()) << color.GetError().Message();
+    const auto value = color.Unwrap();
+    return ImGui::ColorConvertFloat4ToU32(ImVec4{value.x, value.y, value.z, value.w});
+}
+
+[[nodiscard]] auto PopupContainsPackedColor(const ImGuiWindow* popup, ImU32 expected) -> bool {
+    if (popup == nullptr || popup->DrawList == nullptr) {
+        return false;
+    }
+    for (int index = 0; index < popup->DrawList->VtxBuffer.Size; ++index) {
+        if ((popup->DrawList->VtxBuffer[index].col & 0x00FFFFFFU) == (expected & 0x00FFFFFFU)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto PopupBandContainsOpaquePackedColor(const ImGuiWindow* popup, ImVec2 min,
+                                                     ImVec2 max, ImU32 expected) -> bool {
+    if (popup == nullptr || popup->DrawList == nullptr) {
+        return false;
+    }
+    for (int index = 0; index < popup->DrawList->VtxBuffer.Size; ++index) {
+        const ImDrawVert& vertex = popup->DrawList->VtxBuffer[index];
+        if (vertex.pos.x < min.x || vertex.pos.x > max.x || vertex.pos.y < min.y ||
+            vertex.pos.y > max.y) {
+            continue;
+        }
+        if ((vertex.col & 0x00FFFFFFU) == (expected & 0x00FFFFFFU) && (vertex.col >> 24) >= 0xC0U) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+TEST(DuctCommandMenu, RejectsInvalidStaticContractsBeforeDrawing) {
+    duct::dgui::DguiCanvas inactiveCanvas;
+    const duct::dgui::DguiFrame inactiveFrame;
+    const auto& inactiveContext = inactiveFrame.Context();
+    constexpr std::array<duct::editor_widgets::DuctCommandMenuItem, 1> items{{
+        {.id = "save", .label = "Save"},
+    }};
+
+    auto missingId = duct::editor_widgets::DuctCommandMenu(
+        inactiveContext, inactiveCanvas,
+        {.popupId = {}, .origin = {.x = 8.0F, .y = 8.0F}, .items = items});
+    ASSERT_TRUE(missingId.IsErr());
+    EXPECT_EQ(missingId.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto empty = duct::editor_widgets::DuctCommandMenu(
+        inactiveContext, inactiveCanvas,
+        {.popupId = "test.command_menu", .origin = {.x = 8.0F, .y = 8.0F}, .items = {}});
+    ASSERT_TRUE(empty.IsErr());
+    EXPECT_EQ(empty.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DuctCommandMenu, PopupShellUsesSurfaceChromeAndPrimaryText) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
+    CommandMenuFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    constexpr std::array items{
+        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Save"},
+        duct::editor_widgets::DuctCommandMenuItem{.id = "open", .label = "Open"},
+    };
+    const duct::editor_widgets::DuctCommandMenuDesc desc{
+        .popupId = "test.command_menu.popup",
+        .origin = {.x = 24.0F, .y = 36.0F},
+        .items = items,
+        .openRequested = true,
+    };
+
+    auto opened = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    EXPECT_TRUE(opened.Unwrap().visible);
+
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    EXPECT_FALSE(popup->ScrollbarY);
+    EXPECT_FALSE(popup->ScrollbarX);
+    EXPECT_FLOAT_EQ(popup->Size.y, 24.0F * 2.0F + 8.0F + 2.0F);
+
+    const auto chrome = PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::SurfaceChrome);
+    const auto popupGray =
+        PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::SurfacePopup);
+    const auto primary = PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::TextPrimary);
+    const auto secondary =
+        PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::TextSecondary);
+    EXPECT_NE(chrome & 0x00FFFFFFU, popupGray & 0x00FFFFFFU);
+    EXPECT_TRUE(PopupContainsPackedColor(popup, chrome));
+    EXPECT_FALSE(PopupContainsPackedColor(popup, popupGray));
+    EXPECT_TRUE(PopupContainsPackedColor(popup, primary));
+    EXPECT_NE(primary & 0x00FFFFFFU, secondary & 0x00FFFFFFU);
+    EXPECT_FALSE(PopupContainsPackedColor(popup, secondary));
+}
+
+TEST(DuctCommandMenu, WidthOmitsCheckSlotWhenNoItemProjectsChecked) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
+    CommandMenuFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    constexpr std::array plain{
+        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Reset Workspace Layout"},
+    };
+    constexpr std::array checked{
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "save", .label = "Reset Workspace Layout", .checked = true},
+    };
+
+    auto plainOpened = DrawMenu(runtime, fixture,
+                                {.popupId = "test.command_menu.plain",
+                                 .origin = {.x = 20.0F, .y = 30.0F},
+                                 .items = plain,
+                                 .openRequested = true});
+    ASSERT_TRUE(plainOpened.IsOk()) << plainOpened.GetError().Message();
+    const ImGuiWindow* plainPopup = FindOpenPopup();
+    ASSERT_NE(plainPopup, nullptr);
+    const float plainWidth = plainPopup->Size.x;
+
+    auto checkedOpened = DrawMenu(runtime, fixture,
+                                  {.popupId = "test.command_menu.checked",
+                                   .origin = {.x = 20.0F, .y = 80.0F},
+                                   .items = checked,
+                                   .openRequested = true});
+    ASSERT_TRUE(checkedOpened.IsOk()) << checkedOpened.GetError().Message();
+    const ImGuiWindow* checkedPopup = FindOpenPopup();
+    ASSERT_NE(checkedPopup, nullptr);
+    EXPECT_GT(checkedPopup->Size.x, plainWidth);
+}
+
+TEST(DuctCommandMenu, ShortLabelsUseFamilyMinimumOuterWidth) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
+    CommandMenuFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    constexpr std::array items{
+        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Save"},
+        duct::editor_widgets::DuctCommandMenuItem{.id = "open", .label = "Open"},
+    };
+    auto opened = DrawMenu(runtime, fixture,
+                           {.popupId = "test.command_menu.min_width",
+                            .origin = {.x = 20.0F, .y = 30.0F},
+                            .items = items,
+                            .openRequested = true});
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    EXPECT_GE(popup->Size.x, 160.0F);
+    EXPECT_FALSE(popup->ScrollbarX);
+}
+
+TEST(DuctCommandMenu, SeparatorAddsCompactStripWithoutActivating) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
+    CommandMenuFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    constexpr std::array items{
+        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Save"},
+        duct::editor_widgets::DuctCommandMenuItem{
+            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Separator},
+        duct::editor_widgets::DuctCommandMenuItem{.id = "quit", .label = "Quit"},
+    };
+    auto opened = DrawMenu(runtime, fixture,
+                           {.popupId = "test.command_menu.separator",
+                            .origin = {.x = 20.0F, .y = 30.0F},
+                            .items = items,
+                            .openRequested = true});
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    EXPECT_FALSE(opened.Unwrap().activatedId.has_value());
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    EXPECT_FLOAT_EQ(popup->Size.y, 24.0F * 2.0F + 8.0F + 8.0F + 2.0F);
+}
+
+TEST(DuctCommandMenu, DisabledCommandDoesNotActivate) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
+    CommandMenuFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    constexpr std::array items{
+        duct::editor_widgets::DuctCommandMenuItem{.id = "save", .label = "Save"},
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "locked", .label = "Locked", .disabled = true},
+    };
+    const duct::editor_widgets::DuctCommandMenuDesc desc{
+        .popupId = "test.command_menu.disabled",
+        .origin = {.x = 24.0F, .y = 36.0F},
+        .items = items,
+        .openRequested = true,
+    };
+
+    auto opened = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    ASSERT_TRUE(opened.Unwrap().visible);
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float y = popup->WorkRect.Min.y + 24.0F + 12.0F;
+
+    duct::dgui::test::QueueMousePosition(x, y);
+    auto hovered = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(hovered.IsOk()) << hovered.GetError().Message();
+    duct::dgui::test::QueueMousePosition(x, y);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    auto pressed = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+    duct::dgui::test::QueueMousePosition(x, y);
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto released = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+    EXPECT_FALSE(released.Unwrap().activatedId.has_value());
+}
+
+TEST(DuctCommandMenu, ChildPopupIsAtLeastAsWideAsParent) {
+    duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
+    CommandMenuFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    static constexpr std::array children{
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "hierarchy", .label = "Hierarchy", .checked = true},
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "inspector", .label = "Inspector", .checked = false},
+    };
+    const std::array items{
+        duct::editor_widgets::DuctCommandMenuItem{
+            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Group,
+            .id = "panels",
+            .label = "Panels",
+            .children = children,
+        },
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "reset", .label = "Reset Workspace Layout"},
+    };
+    const duct::editor_widgets::DuctCommandMenuDesc desc{
+        .popupId = "test.command_menu.tree",
+        .origin = {.x = 20.0F, .y = 30.0F},
+        .items = items,
+        .openRequested = true,
+    };
+
+    auto opened = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    const ImGuiWindow* root = FindOpenPopup();
+    ASSERT_NE(root, nullptr);
+    const float x = (root->WorkRect.Min.x + root->WorkRect.Max.x) * 0.5F;
+    const float y = root->WorkRect.Min.y + 12.0F;
+
+    duct::dgui::test::QueueMousePosition(x, y);
+    auto hovered = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(hovered.IsOk()) << hovered.GetError().Message();
+    duct::dgui::test::QueueMousePosition(x, y);
+    auto childOpened = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(childOpened.IsOk()) << childOpened.GetError().Message();
+
+    const auto popups = CollectOpenPopups();
+    ASSERT_EQ(popups.size(), 2U);
+    const ImGuiWindow* parentPopup =
+        popups[0]->Pos.x <= popups[1]->Pos.x ? popups[0] : popups[1];
+    const ImGuiWindow* childPopup = parentPopup == popups[0] ? popups[1] : popups[0];
+    EXPECT_GE(childPopup->Size.x, parentPopup->Size.x);
+    EXPECT_FALSE(parentPopup->ScrollbarY);
+    EXPECT_FALSE(childPopup->ScrollbarY);
+}
+
+TEST(DuctCommandMenu, OpenGroupRowUsesRaisedHoverNotActive) {
+    duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
+    CommandMenuFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    static constexpr std::array children{
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "hierarchy", .label = "Hierarchy", .checked = true},
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "inspector", .label = "Inspector", .checked = false},
+    };
+    const std::array items{
+        duct::editor_widgets::DuctCommandMenuItem{
+            .kind = duct::editor_widgets::DuctCommandMenuItemKind::Group,
+            .id = "panels",
+            .label = "Panels",
+            .children = children,
+        },
+        duct::editor_widgets::DuctCommandMenuItem{
+            .id = "reset", .label = "Reset Workspace Layout"},
+    };
+    const duct::editor_widgets::DuctCommandMenuDesc desc{
+        .popupId = "test.command_menu.open_hover",
+        .origin = {.x = 20.0F, .y = 30.0F},
+        .items = items,
+        .openRequested = true,
+    };
+
+    auto opened = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    const ImGuiWindow* root = FindOpenPopup();
+    ASSERT_NE(root, nullptr);
+    const float x = (root->WorkRect.Min.x + root->WorkRect.Max.x) * 0.5F;
+    const float y = root->WorkRect.Min.y + 12.0F;
+
+    duct::dgui::test::QueueMousePosition(x, y);
+    auto hovered = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(hovered.IsOk()) << hovered.GetError().Message();
+    duct::dgui::test::QueueMousePosition(x, y);
+    auto childOpened = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(childOpened.IsOk()) << childOpened.GetError().Message();
+
+    const auto popups = CollectOpenPopups();
+    ASSERT_EQ(popups.size(), 2U);
+    const ImGuiWindow* parentPopup =
+        popups[0]->Pos.x <= popups[1]->Pos.x ? popups[0] : popups[1];
+    const ImGuiWindow* childPopup = parentPopup == popups[0] ? popups[1] : popups[0];
+    ASSERT_NE(childPopup, nullptr);
+
+    const auto raisedHover =
+        PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::SurfaceRaisedHover);
+    const auto active = PackedThemeColor(fixture.theme, duct::ui_theme::UiColorRole::SurfaceActive);
+    EXPECT_NE(raisedHover & 0x00FFFFFFU, active & 0x00FFFFFFU);
+    const ImVec2 highlightMin{parentPopup->WorkRect.Min.x, parentPopup->WorkRect.Min.y + 1.0F};
+    const ImVec2 highlightMax{parentPopup->WorkRect.Max.x, parentPopup->WorkRect.Min.y + 23.0F};
+    EXPECT_TRUE(PopupBandContainsOpaquePackedColor(parentPopup, highlightMin, highlightMax,
+                                                   raisedHover));
+    EXPECT_FALSE(
+        PopupBandContainsOpaquePackedColor(parentPopup, highlightMin, highlightMax, active));
+}

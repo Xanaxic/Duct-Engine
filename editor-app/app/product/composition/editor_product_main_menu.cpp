@@ -3,51 +3,52 @@
 #include "editor-app/app/workspace/editor_pane_registry.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/editor_widgets/duct_command_menu.h"
 
-#include <algorithm>
 #include <cmath>
-#include <ranges>
 #include <string>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace duct::editor {
 
 namespace {
 
-constexpr std::string_view kWindowPopupId = "editor.product.main_menu.window.popup";
+constexpr std::string_view kResetWorkspaceLayoutId = "reset_workspace_layout";
 constexpr std::string_view kResetWorkspaceLayoutLabel = "Reset Workspace Layout";
+constexpr std::string_view kWorkspaceUnavailableId = "workspace_unavailable";
 constexpr std::string_view kWorkspaceUnavailableLabel = "Workspace Unavailable";
-constexpr float kRootMenuHorizontalBudget = 32.0F;
+constexpr std::string_view kPanelsGroupId = "panels";
+constexpr std::string_view kUtilitiesGroupId = "utilities";
 
 template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto DrawPaneGroup(const dgui::DguiContext& context, std::string_view label,
-                                 const std::vector<EditorProductMainMenuPaneItem>& items,
-                                 bool interactionEnabled, EditorProductMainMenuResult& result)
-    -> Result<void> {
-    DUCT_TRY_ASSIGN(auto menu,
-                    dgui::DguiMenuScope::Begin(context, label, ui_theme::UiFontRole::PanelTitle));
-    if (!menu.IsVisible()) {
-        return Result<void>::Ok();
+auto AppendPaneCommands(const std::vector<EditorProductMainMenuPaneItem>& source,
+                        bool interactionEnabled,
+                        std::vector<editor_widgets::DuctCommandMenuItem>& items) -> void {
+    items.reserve(items.size() + source.size());
+    for (const auto& item : source) {
+        items.push_back({
+            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+            .id = item.pane.value,
+            .label = item.title,
+            .disabled = !interactionEnabled,
+            .checked = item.open,
+        });
     }
+}
+
+[[nodiscard]] auto FindPane(const std::vector<EditorProductMainMenuPaneItem>& items,
+                            std::string_view id) -> const EditorProductMainMenuPaneItem* {
     for (const auto& item : items) {
-        DUCT_TRY_ASSIGN(auto activated,
-                        dgui::MenuItem(context, {.label = item.title,
-                                                 .fontRole = ui_theme::UiFontRole::PanelTitle,
-                                                 .selected = item.open,
-                                                 .disabled = !interactionEnabled}));
-        if (activated.activated) {
-            if (item.open) {
-                result.intents.emplace_back(EditorHideWorkspacePaneMenuIntent{.pane = item.pane});
-            } else {
-                result.intents.emplace_back(EditorShowWorkspacePaneMenuIntent{.pane = item.pane});
-            }
+        if (item.pane.value == id) {
+            return &item;
         }
     }
-    return menu.End();
+    return nullptr;
 }
 
 } // namespace
@@ -90,7 +91,7 @@ auto ProjectEditorProductMainMenu(const FrozenEditorPaneRegistry& paneRegistry,
     return Result<EditorProductMainMenuModel>::Ok(std::move(model));
 }
 
-auto DrawEditorProductMainMenu(const dgui::DguiContext& context,
+auto DrawEditorProductMainMenu(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
                                const EditorProductMainMenuModel& model,
                                const EditorProductMainMenuDrawDesc& desc)
     -> Result<EditorProductMainMenuResult> {
@@ -99,48 +100,77 @@ auto DrawEditorProductMainMenu(const dgui::DguiContext& context,
         return InvalidState<EditorProductMainMenuResult>(
             "Product main menu requires a positive finite UI scale");
     }
-    if (desc.openRequested && desc.interactionEnabled) {
-        DUCT_TRY(dgui::OpenPopup(context, kWindowPopupId));
+
+    std::vector<editor_widgets::DuctCommandMenuItem> panelItems;
+    std::vector<editor_widgets::DuctCommandMenuItem> utilityItems;
+    std::vector<editor_widgets::DuctCommandMenuItem> rootItems;
+    if (model.workspace.has_value()) {
+        AppendPaneCommands(model.workspace->panels, desc.interactionEnabled, panelItems);
+        AppendPaneCommands(model.workspace->utilities, desc.interactionEnabled, utilityItems);
+        rootItems.push_back({
+            .kind = editor_widgets::DuctCommandMenuItemKind::Group,
+            .id = kPanelsGroupId,
+            .label = "Panels",
+            .disabled = !desc.interactionEnabled,
+            .children = panelItems,
+        });
+        rootItems.push_back({
+            .kind = editor_widgets::DuctCommandMenuItemKind::Group,
+            .id = kUtilitiesGroupId,
+            .label = "Utilities",
+            .disabled = !desc.interactionEnabled,
+            .children = utilityItems,
+        });
+        rootItems.push_back({.kind = editor_widgets::DuctCommandMenuItemKind::Separator});
+        rootItems.push_back({
+            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+            .id = kResetWorkspaceLayoutId,
+            .label = kResetWorkspaceLayoutLabel,
+            .disabled = !desc.interactionEnabled,
+        });
+    } else {
+        rootItems.push_back({
+            .kind = editor_widgets::DuctCommandMenuItemKind::Command,
+            .id = kWorkspaceUnavailableId,
+            .label = kWorkspaceUnavailableLabel,
+            .disabled = true,
+        });
     }
-    const auto rootLabel =
-        model.workspace.has_value() ? kResetWorkspaceLayoutLabel : kWorkspaceUnavailableLabel;
-    DUCT_TRY_ASSIGN(auto rootLabelSize,
-                    dgui::MeasureText(context, rootLabel.data(), ui_theme::UiFontRole::PanelTitle));
-    const float rootMenuWidth =
-        std::ceil(rootLabelSize.x + kRootMenuHorizontalBudget * desc.uiScale.Value());
-    DUCT_TRY(dgui::SetNextWindowPosition(
-        context, {.x = desc.triggerRect.min.x, .y = desc.triggerRect.max.y}));
-    DUCT_TRY(dgui::SetNextWindowSize(context, {.x = rootMenuWidth, .y = 0.0F}));
-    DUCT_TRY_ASSIGN(
-        auto popupStyle,
-        dgui::DguiStyleScope::Begin(context, {.preset = dgui::DguiStylePreset::CommandMenuPopup}));
-    DUCT_TRY_ASSIGN(auto popup,
-                    dgui::DguiPopupScope::Begin(
-                        context, {.stableId = kWindowPopupId, .noMove = true, .autoResize = true}));
-    if (popup.IsVisible()) {
-        if (model.workspace.has_value()) {
-            DUCT_TRY(DrawPaneGroup(context, "Panels", model.workspace->panels,
-                                   desc.interactionEnabled, result));
-            DUCT_TRY(DrawPaneGroup(context, "Utilities", model.workspace->utilities,
-                                   desc.interactionEnabled, result));
-            DUCT_TRY(dgui::Separator(context));
-            DUCT_TRY_ASSIGN(auto reset,
-                            dgui::MenuItem(context, {.label = kResetWorkspaceLayoutLabel,
-                                                     .fontRole = ui_theme::UiFontRole::PanelTitle,
-                                                     .disabled = !desc.interactionEnabled}));
-            if (reset.activated) {
-                result.intents.emplace_back(EditorResetWorkspaceMenuIntent{});
-            }
+
+    const auto origin =
+        std::isfinite(desc.popupOrigin.x) && std::isfinite(desc.popupOrigin.y)
+            ? desc.popupOrigin
+            : dgui::DguiVec2{.x = desc.triggerRect.min.x, .y = desc.triggerRect.max.y};
+    DUCT_TRY_ASSIGN(auto menu, editor_widgets::DuctCommandMenu(
+                                   context, canvas,
+                                   {.popupId = kEditorProductWindowMenuPopupId,
+                                    .origin = origin,
+                                    .items = rootItems,
+                                    .openRequested = desc.openRequested,
+                                    .interactionEnabled = desc.interactionEnabled}));
+    if (!menu.activatedId.has_value() || !model.workspace.has_value()) {
+        return Result<EditorProductMainMenuResult>::Ok(std::move(result));
+    }
+    if (*menu.activatedId == kResetWorkspaceLayoutId) {
+        result.intents.emplace_back(EditorResetWorkspaceMenuIntent{});
+        return Result<EditorProductMainMenuResult>::Ok(std::move(result));
+    }
+    if (const auto* pane = FindPane(model.workspace->panels, *menu.activatedId); pane != nullptr) {
+        if (pane->open) {
+            result.intents.emplace_back(EditorHideWorkspacePaneMenuIntent{.pane = pane->pane});
         } else {
-            DUCT_TRY_ASSIGN(auto unavailable,
-                            dgui::MenuItem(context, {.label = kWorkspaceUnavailableLabel,
-                                                     .fontRole = ui_theme::UiFontRole::PanelTitle,
-                                                     .disabled = true}));
-            static_cast<void>(unavailable);
+            result.intents.emplace_back(EditorShowWorkspacePaneMenuIntent{.pane = pane->pane});
         }
-        DUCT_TRY(popup.End());
+        return Result<EditorProductMainMenuResult>::Ok(std::move(result));
     }
-    DUCT_TRY(popupStyle.End());
+    if (const auto* pane = FindPane(model.workspace->utilities, *menu.activatedId);
+        pane != nullptr) {
+        if (pane->open) {
+            result.intents.emplace_back(EditorHideWorkspacePaneMenuIntent{.pane = pane->pane});
+        } else {
+            result.intents.emplace_back(EditorShowWorkspacePaneMenuIntent{.pane = pane->pane});
+        }
+    }
     return Result<EditorProductMainMenuResult>::Ok(std::move(result));
 }
 

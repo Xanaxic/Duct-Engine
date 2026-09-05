@@ -8,6 +8,8 @@ add_library(duct_editor_widgets STATIC
     duct_card.cpp
     duct_checkbox.h
     duct_checkbox.cpp
+    duct_command_menu.h
+    duct_command_menu.cpp
     duct_dialog_button_row.h
     duct_dialog_button_row.cpp
     duct_structured_modal.h
@@ -84,6 +86,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_card.cpp
     duct_checkbox.h
     duct_checkbox.cpp
+    duct_command_menu.h
+    duct_command_menu.cpp
     duct_dialog_button_row.h
     duct_dialog_button_row.cpp
     duct_structured_modal.h

@@ -139,7 +139,6 @@ struct DguiInputState {
 enum class DguiStylePreset : std::uint8_t {
     TransparentInput,
     Popup,
-    CommandMenuPopup,
     ModalPopup,
     ChildList,
 };

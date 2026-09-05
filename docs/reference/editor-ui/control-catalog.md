@@ -105,24 +105,26 @@ Checkbox 投影产品 owner 持有的布尔状态；需要表达聚合状态时�
 
 命令菜单用于从 Chrome、toolbar 或上下文入口组织命令与带状态动作。它不是下拉选择框：菜单项可以执行命令、打开子菜单，或显式改变一个布尔产品状态；菜单本身不拥有该状态。
 
-当前批准的正式消费者是 Editor 主 Chrome 的 `Window` 菜单。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。
+Owner 是 `editor_widgets::DuctCommandMenu`。当前正式消费者是 Editor 主 Chrome 的 `Window` 菜单、Asset Browser Add、资产右键，以及 Workspace Tab 右键。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
 
 ### 视觉合同
 
-命令菜单采用紧凑的 Chrome 延续浮层，密度参考专业桌面编辑器，但只使用 Duct 主题角色：
+命令菜单是抬起的浮层，不是 Chrome 的延续，也不是下拉选择框。密度参考专业桌面编辑器，只使用 Duct 主题角色：
 
-- 顶层 `Window` popup 按最长根命令及其状态槽、行内 padding 紧凑求宽，不使用任意固定宽度；当前最长根命令是 `Reset Workspace Layout`；子菜单按内容紧凑展开，不继承顶层宽度；
+- 各层 popup 按本层最长标签、行内 padding，以及本层实际需要的勾选槽 / chevron 槽求宽。同一家族最低外宽 `160` logical px（随 UI Scale）；短标签菜单不得按单词收成细带。同一菜单树里，子 popup 外宽不得小于父层外宽；本层内容更长时可以更宽；
 - 所有分组行和命令行统一使用 `PanelTitle` regular 字体，基准字号 `12` logical px，行高 `24` logical px；不得把 `Ui` 19px 字体或 heading 字体用于命令菜单；
-- popup shell 使用 `4` logical px 内边距、`1` logical px `Border` 边框和 `2` logical px 圆角；不使用卡片阴影、胶囊轮廓或大圆角；
-- 行内水平 padding 为 `8` logical px；分组行使用右侧紧凑 chevron，不加粗、不放大，不绘制独立标题底板；
-- 背景与 Chrome 严格使用同一个 `SurfaceChrome`，普通文字沿用 Chrome 的 `TextSecondary`，disabled 使用 `TextDisabled`；hover 使用 Chrome control 的 `SurfaceControlHover`，pressed/open 使用 `SurfaceActive`；
-- 勾选使用 `Accent`，但整行文字和背景不得变成橙色；未勾选行保留同宽状态槽，避免文字水平跳动；
+- popup shell 使用 `SurfaceChrome` 底板、`SurfacePopupBorder` 边、`4` logical px 内边距、`1` logical px 边框和 `2` logical px 圆角；不使用卡片阴影、胶囊轮廓、大圆角或原生滚动条；外框一次算死，禁止 `autoResize` 把溢出变成滚动条；
+- 行内水平 padding 为 `8` logical px；分组行使用右侧紧凑 `EditorChevronRight`，不加粗、不放大，不绘制独立标题底板；子菜单贴父层窗口外沿右侧并对齐该行，不得重叠父层文字或 chevron；
+- 普通文字使用 `TextPrimary`，disabled 使用 `TextDisabled`；
+- 行选中高亮画在 4px shell 内边距之内，上下再各缩 `1` logical px，圆角 `2`；hover 与 group open 使用 `SurfaceRaisedHover`，只有 pressed 使用 `SurfaceActive`；高亮以行矩形 vs 指针为准，不得贴弹层边框，也不得铺进滚动条槽；
+- 勾选使用 `Accent` 绘制 `EditorCheck`，但整行文字和背景不得变成橙色；只有本层存在勾选投影的命令时才留左侧同宽状态槽；无勾选投影的菜单不得留空槽；
 - 分隔线使用 `Divider` 的 `1` logical px 中性线，不附加额外标题或大段垂直留白；
+- Chrome 顶栏 `Window` 是字上的芯片，不是通栏选区：高 `24` logical px，在 `44` px 标题栏内垂直居中，宽 = 文字 + 左右各 `6` logical px，圆角 `3`；rest 无底板；hover 铺 `SurfaceControlHover`；open 铺 `SurfaceActive`；菜单上沿贴 `Window` 芯片下沿打开。`File` / `Edit` / `Create` / `Scene` / `Build` / `Debug` / `Tools` / `Help` 是非交互标签，不是 disabled 命令；
 - 所有尺寸随用户 UI Scale 等比缩放，字体继续使用主题 runtime 提供的 generation-bound binding。
 
 ### 交互合同
 
-- 点击 Chrome trigger 打开菜单；点击外部或按 Escape 关闭；
+- 点击 Chrome `Window` trigger 打开菜单；点击外部或按 Escape 关闭；
 - hover 或点击分组行打开相邻子菜单，子菜单沿用同一视觉合同；
 - 点击普通命令或状态行只提交一次 typed intent，并关闭当前菜单链；draw 阶段不得直接修改产品 owner；
 - 勾选状态只投影当前 finalized 产品状态，不作为 native toggle 真值；

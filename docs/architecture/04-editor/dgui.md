@@ -128,12 +128,13 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   vcpkg 的 Dear ImGui 必须启用 `wchar32`，避免编辑非 BMP Unicode code point 时损坏 UTF-8 数据；
   字体图集是否包含对应显示字形是独立的 presentation 能力。上层不得通过预分配超大 C buffer 或
   直接调用 native input API 模拟动态输入。
-- `DguiMenuScope` / `MenuItem` 接受显式 semantic font role；默认 `Ui` 只保留兼容语义，正式
-  Editor 命令菜单必须使用 `PanelTitle`。`CommandMenuPopup` style preset 把控件目录批准的紧凑
-  行高（recipe，1x = 24）、Chrome surface、hover/pressed、checkmark 和 separator 主题角色投影到
-  private native style stack；window/frame padding、popup rounding 与 border 走 `DguiMetrics`
-  （`padXs` / `padSm` / `radiusXs` / `border`）。产品 composition 不得直接 Push/Pop native style
-  或依赖当前 native font。
+- `DguiCanvas::CreateForActiveWindow()` 把已有 canvas 的 frame/layer 绑到当前 native 窗口（例如刚
+  `Begin` 的 popup）。这不是新控件。产品命令菜单在 popup 内绘制时走这条路径。
+- `DguiMenuScope` / `MenuItem` 接受显式 semantic font role；默认 `Ui` 只保留兼容语义。它们是
+  DGUI host primitive，不是 Editor 命令菜单 recipe。正式命令菜单由 `editor_widgets::DuctCommandMenu`
+  拥有：`DguiPopupScope` 只做 overlay 宿主，行、勾选槽、chevron 和分隔线在 popup canvas 上绘制，
+  底板使用 `SurfaceChrome` / `SurfacePopupBorder`。产品 composition 不得直接 Push/Pop native style、
+  调用 `MenuItem` / `BeginMenu`，或依赖当前 native font。
 - `dgui::Button` / `IconButton` 是仍有正式 ImGui-layout recipe 消费的 semantic primitives；
   返回 `Result` 和本帧交互结果。零消费者的 `StatusBadge` / `DenseRow` / `Card` /
   `SidebarItem` / `SearchBox` 已在 UL-13 删除，不保留“将来用”的 cursor API。

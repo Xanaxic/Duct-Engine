@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_command_menu.h"
 #include "engine/ui/editor_widgets/duct_tab.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -16,6 +17,7 @@
 #include <string>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace duct::editor_widgets {
 
@@ -390,39 +392,42 @@ auto DuctWorkspaceTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& c
 
     const std::string popupId = ContextPopupId(desc);
     if (contextRequest.has_value()) {
-        auto opened = dgui::OpenPopup(context, popupId);
-        if (opened.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(opened).TakeError());
-        }
         result.openContextMenuFor = contextRequest;
     }
     const auto menuTarget = contextRequest.has_value() ? contextRequest : desc.contextMenuTab;
     if (menuTarget.has_value()) {
-        auto popup = dgui::DguiPopupScope::Begin(
-            context, dgui::DguiPopupDesc{.stableId = popupId, .autoResize = true});
-        if (popup.IsErr()) {
-            return Result<DuctWorkspaceTabStripResult>::Err(std::move(popup).TakeError());
+        const auto actions =
+            BuildDuctWorkspaceTabContextActions(desc.primaryHost, desc.otherHostCount);
+        std::vector<DuctCommandMenuItem> items;
+        items.reserve(actions.size());
+        for (const auto& action : actions) {
+            items.push_back({
+                .kind = DuctCommandMenuItemKind::Command,
+                .id = action.label,
+                .label = action.label,
+                .disabled = !action.enabled || !desc.interactionEnabled,
+            });
         }
-        auto popupScope = std::move(popup).Unwrap();
-        if (popupScope.IsVisible()) {
+        auto menu = DuctCommandMenu(context, canvas,
+                                    {.popupId = popupId,
+                                     .origin = desc.input.pointerPosition,
+                                     .items = items,
+                                     .openRequested = contextRequest.has_value(),
+                                     .interactionEnabled = desc.interactionEnabled});
+        if (menu.IsErr()) {
+            return Result<DuctWorkspaceTabStripResult>::Err(std::move(menu).TakeError());
+        }
+        auto drawn = std::move(menu).Unwrap();
+        if (drawn.visible) {
             result.openContextMenuFor = menuTarget;
-            for (const auto& action :
-                 BuildDuctWorkspaceTabContextActions(desc.primaryHost, desc.otherHostCount)) {
-                auto menuItem =
-                    dgui::MenuItem(context, dgui::DguiMenuItemDesc{.label = action.label,
-                                                                   .disabled = !action.enabled});
-                if (menuItem.IsErr()) {
-                    return Result<DuctWorkspaceTabStripResult>::Err(
-                        std::move(menuItem).TakeError());
-                }
-                if (menuItem.Unwrap().activated) {
+        }
+        if (drawn.activatedId.has_value()) {
+            for (const auto& action : actions) {
+                if (action.label == *drawn.activatedId) {
                     result.contextActionWorkspace = menuTarget;
                     result.contextAction = action.action;
+                    break;
                 }
-            }
-            auto ended = popupScope.End();
-            if (ended.IsErr()) {
-                return Result<DuctWorkspaceTabStripResult>::Err(std::move(ended).TakeError());
             }
         }
     }
