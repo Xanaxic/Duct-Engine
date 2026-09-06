@@ -1,5 +1,7 @@
+#include "engine/core/hash/sha256.h"
 #include "engine/core/io/atomic_file.h"
 #include "tests/shared/temp_dir.h"
+#include "tools/asset_database/project_asset_write_session.h"
 #include "tools/asset_importer/project_asset_files.h"
 #include "tools/asset_importer/project_asset_import.h"
 #include "tools/asset_importer/source_package.h"
@@ -8,6 +10,9 @@
 #include <cstring>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <span>
+#include <string>
+#include <vector>
 
 namespace {
 using namespace duct;
@@ -288,5 +293,166 @@ TEST_F(ProjectAssetImportTest, CaseOnlyRenamePreservesSourceAndSubassetIdentitie
     EXPECT_TRUE(requestedSpelling);
 }
 #endif
+
+TEST_F(ProjectAssetImportTest, RenameFolderPreservesIdentityAndUpdatesLocators) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Meshes")));
+    std::filesystem::rename(directory->Subpath("Content/mesh.gltf"),
+                            directory->Subpath("Content/Meshes/mesh.gltf"));
+    std::filesystem::rename(directory->Subpath("Content/mesh.bin"),
+                            directory->Subpath("Content/Meshes/mesh.bin"));
+    auto request = Request();
+    request.inputPath = "Content/Meshes/mesh.gltf";
+    auto imported = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    auto before = asset_database::LoadSourceMeta(directory->Subpath("Content/Meshes/mesh.gltf"));
+    ASSERT_TRUE(before.IsOk());
+    auto renamed =
+        RenameProjectFolder({directory->Path(), "Content", "Content/Meshes", "Models"}, cancelled);
+    ASSERT_TRUE(renamed.IsOk()) << renamed.GetError().Message();
+    EXPECT_TRUE(renamed.Unwrap().cleanupDiagnostic.empty());
+    EXPECT_EQ(renamed.Unwrap().unregisteredFileCount, 1U);
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Meshes")));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Models/mesh.gltf")));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Models/mesh.bin")));
+    auto after = asset_database::LoadSourceMeta(directory->Subpath("Content/Models/mesh.gltf"));
+    ASSERT_TRUE(after.IsOk());
+    EXPECT_EQ(after.Unwrap().assetId, before.Unwrap().assetId);
+    EXPECT_EQ(after.Unwrap().subassets, before.Unwrap().subassets);
+    auto database = asset_database::LoadOrCreateProjectAssetDatabase(directory->Path());
+    ASSERT_TRUE(database.IsOk());
+    for (const auto& entry : database.Unwrap().GetEntries())
+        EXPECT_EQ(entry.sourcePath, "Content/Models/mesh.gltf");
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderCollisionPreservesSourceAndIndex) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Meshes")));
+    std::filesystem::rename(directory->Subpath("Content/mesh.gltf"),
+                            directory->Subpath("Content/Meshes/mesh.gltf"));
+    std::filesystem::rename(directory->Subpath("Content/mesh.bin"),
+                            directory->Subpath("Content/Meshes/mesh.bin"));
+    auto request = Request();
+    request.inputPath = "Content/Meshes/mesh.gltf";
+    auto imported = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto before = ReadBytes(directory->Subpath(".duct/assets.json"));
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Models")));
+    auto renamed =
+        RenameProjectFolder({directory->Path(), "Content", "Content/Meshes", "Models"}, cancelled);
+    ASSERT_TRUE(renamed.IsErr());
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Meshes/mesh.gltf")));
+    EXPECT_EQ(ReadBytes(directory->Subpath(".duct/assets.json")), before);
+    EXPECT_TRUE(std::filesystem::is_empty(directory->Subpath("Content/Models")));
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderRejectsContentRootIllegalNameAndEmptyName) {
+    EXPECT_TRUE(RenameProjectFolder({directory->Path(), "Content", "Content", "Models"}, cancelled)
+                    .IsErr());
+    EXPECT_TRUE(
+        RenameProjectFolder({directory->Path(), "Content", "Content/Meshes", ".."}, cancelled)
+            .IsErr());
+    EXPECT_TRUE(
+        RenameProjectFolder({directory->Path(), "Content", "Content/Meshes", "a/b"}, cancelled)
+            .IsErr());
+    EXPECT_TRUE(
+        RenameProjectFolder({directory->Path(), "Content", "", "Models"}, cancelled).IsErr());
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderPublishesEmptyDirectoryRelocation) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Empty")));
+    auto renamed =
+        RenameProjectFolder({directory->Path(), "Content", "Content/Empty", "Renamed"}, cancelled);
+    ASSERT_TRUE(renamed.IsOk()) << renamed.GetError().Message();
+    EXPECT_EQ(renamed.Unwrap().unregisteredFileCount, 0U);
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Empty")));
+    EXPECT_TRUE(std::filesystem::is_directory(directory->Subpath("Content/Renamed")));
+    EXPECT_TRUE(std::filesystem::is_empty(directory->Subpath("Content/Renamed")));
+}
+
+TEST_F(ProjectAssetImportTest, TrashFolderPublishesRegisteredSourcesAndRemovesEmptyDirectory) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Meshes")));
+    std::filesystem::rename(directory->Subpath("Content/mesh.gltf"),
+                            directory->Subpath("Content/Meshes/mesh.gltf"));
+    std::filesystem::rename(directory->Subpath("Content/mesh.bin"),
+                            directory->Subpath("Content/Meshes/mesh.bin"));
+    auto request = Request();
+    request.inputPath = "Content/Meshes/mesh.gltf";
+    auto imported = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    auto meta = asset_database::LoadSourceMeta(directory->Subpath("Content/Meshes/mesh.gltf"));
+    ASSERT_TRUE(meta.IsOk());
+    const auto id = meta.Unwrap().assetId;
+    auto allow = [](std::span<const core::AssetId>, std::span<const std::filesystem::path>) {
+        return Result<void>::Ok();
+    };
+    auto trashed =
+        TrashProjectFolder({directory->Path(), "Content", "Content/Meshes"}, allow, cancelled);
+    ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Meshes")));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath(".duct/trash") / core::FormatGuid(id) /
+                                        "record.json"));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath(".duct/trash") / core::FormatGuid(id) /
+                                        "package" / "mesh.gltf"));
+}
+
+TEST_F(ProjectAssetImportTest, TrashFolderUnregisteredFileLeavesDiskUnchanged) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Meshes")));
+    std::filesystem::rename(directory->Subpath("Content/mesh.gltf"),
+                            directory->Subpath("Content/Meshes/mesh.gltf"));
+    std::filesystem::rename(directory->Subpath("Content/mesh.bin"),
+                            directory->Subpath("Content/Meshes/mesh.bin"));
+    auto request = Request();
+    request.inputPath = "Content/Meshes/mesh.gltf";
+    auto imported = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Meshes/loose.glb"), "{}").IsOk());
+    auto allow = [](std::span<const core::AssetId>, std::span<const std::filesystem::path>) {
+        return Result<void>::Ok();
+    };
+    auto trashed =
+        TrashProjectFolder({directory->Path(), "Content", "Content/Meshes"}, allow, cancelled);
+    ASSERT_TRUE(trashed.IsErr());
+    EXPECT_NE(std::string(trashed.GetError().Message()).find("loose.glb"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Meshes/mesh.gltf")));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Meshes/loose.glb")));
+}
+
+TEST_F(ProjectAssetImportTest, TrashFolderRejectsContentRootAndDeletesEmptyDirectory) {
+    auto allow = [](std::span<const core::AssetId>, std::span<const std::filesystem::path>) {
+        return Result<void>::Ok();
+    };
+    EXPECT_TRUE(
+        TrashProjectFolder({directory->Path(), "Content", "Content"}, allow, cancelled).IsErr());
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Empty")));
+    auto trashed =
+        TrashProjectFolder({directory->Path(), "Content", "Content/Empty"}, allow, cancelled);
+    ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Empty")));
+}
+
+TEST_F(ProjectAssetImportTest, TrashFolderInterruptedJournalRecoversOnBegin) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Meshes")));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Meshes/keep.txt"), "keep").IsOk());
+    auto acquired = asset_database::ProjectAssetWriteSession::Begin(directory->Path());
+    ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
+    auto writer = std::move(acquired).Unwrap();
+    const auto staging = writer->StagingRoot();
+    std::vector<std::byte> keep{std::byte{'k'}, std::byte{'e'}, std::byte{'e'}, std::byte{'p'}};
+    const auto hash = core::FormatSha256Hex(core::Sha256(keep));
+    ASSERT_TRUE(io::WriteTextFileAtomic(staging / "before/0", "keep").IsOk());
+    ASSERT_TRUE(std::filesystem::remove(directory->Subpath("Content/Meshes/keep.txt")));
+    const auto journal =
+        std::string(R"({"schemaVersion":2,"operation":")") + staging.filename().string() +
+        R"(","committed":false,"files":[{"path":"Content/Meshes/keep.txt","beforeHash":")" + hash +
+        R"(","afterHash":""}],"newDirectories":[],"directories":[]})";
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath(".duct/asset-transaction.json"), journal)
+                    .IsOk());
+    writer.reset();
+    auto recovered = asset_database::ProjectAssetWriteSession::Begin(directory->Path());
+    ASSERT_TRUE(recovered.IsOk()) << recovered.GetError().Message();
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/Meshes/keep.txt")), "keep");
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath(".duct/asset-transaction.json")));
+}
 
 } // namespace

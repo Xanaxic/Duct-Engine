@@ -1,8 +1,9 @@
 # Asset Browser 工作区实施计划
 
-> Status: draft；执行前置于 [工作区 PRD](asset-browser-workspace-prd.md) 的书面批准（PRD §10 的决定变更须逐条确认）。
+> Status: executing；维护者已批准 [工作区 PRD](asset-browser-workspace-prd.md) 第 2 稿（含 §10）。**D-1 = 选项 1（保存即登记）**。
 > 现行 owner：[duct-asset-browser-architecture.svg](../reference/rendering/duct-asset-browser-architecture.svg)；owner 修正：[架构修正计划](asset-browser-architecture-correction-plan.md)（C-1/C-2，与本计划并行、互不缠绕）。
 > 身份合同：[06a 身份库](../architecture/02-systems/06a-asset-identity-database.md)；[ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
+> 人工门交互修正：[交互修正计划](asset-browser-interaction-correction-plan.md)（I-1～I-4，不重开 writer / C-1 C-2）。
 > 本任务未授权提交 Git commit。
 
 ## 1. 目标与切片
@@ -80,14 +81,9 @@
 
 **合同：** `.ductscene` 是原生作者源。身份 = `SourceMeta{assetId, subassets = {}, imported = nullopt}` 写在 `Main.ductscene.ductmeta`；catalog 记录 `identity = Valid`，artifact 状态对原生源**不适用**（catalog / projector 增加「原生源」分类，不再对它计算 Unrecorded / Not imported）。Trash / Restore / `ValidateProjectAssetRemoval` 对它与 glTF 源同一套路径。
 
-**登记时机（维护者决定 D-1，未决前本批次不开工）：**
+**登记时机（D-1，维护者已定为选项 1）：** 保存即登记。scene 文档保存到 Content 时，保存路径通过 `EditorProjectAssets::RegisterAuthoredSource(path)` 在同一事务写 sidecar；已存在但无 sidecar 的 `.ductscene` 在下一次保存时登记，Browser 期间显示为 Scene（status 空）但 Trash 禁用并给原因。禁止扫描时在 `QueryProjectAssets` 分配 AssetId。禁止在 Draw / projector 里分配 ID。
 
-- 选项 1：**保存即登记**。scene 文档保存到 Content 时，保存路径通过 `EditorProjectAssets::RegisterAuthoredSource(path)` 在同一事务写 sidecar；已存在但无 sidecar 的 `.ductscene` 在下一次保存时登记，Browser 期间显示为 Scene（status 空）但 Trash 禁用并给原因。
-- 选项 2：**扫描时登记**（Unity `.meta` / Godot UID 模型）。Refresh 发现无 sidecar 的原生源类型 → 通过 writer 事务分配 AssetId。这会改变 `QueryProjectAssets` 只读、不分配 ID 的合同，需要同步改 06a。
-
-推荐选项 1（不动查询只读合同，写入仍有单一 owner）；选项 2 更接近成熟引擎但改动身份库合同。两者都不允许在 Draw / projector 里分配 ID。
-
-**要做（选项 1 下）：** `EditorProjectAssets::RegisterAuthoredSource`；scene 文档保存路径调用；catalog 原生源分类；projector 状态规则（W-A 已把 Scene 状态置空，这里让它建立在身份而不是类型例外上）；06a 文档更新。
+**要做：** `EditorProjectAssets::RegisterAuthoredSource`；scene 文档保存路径调用；catalog 原生源分类；projector 状态规则（W-A 已把 Scene 状态置空，这里让它建立在身份而不是类型例外上）；06a 文档更新。
 
 **退出标准：** `test_asset_database.cpp` / `test_editor_project_assets.cpp`：保存后 sidecar 存在、AssetId 稳定跨重开；Trash / Restore `.ductscene` 走 `.duct/trash/<AssetId>/`；`ValidateProjectAssetRemoval` 把已登记 Scene 当已登记条目。
 
@@ -145,7 +141,6 @@ W-0a / W-0b / W-0c 另加 `tools/asset_database`、`tools/asset_importer` 对应
 
 PRD §9.3 全部；另外：
 
-- W-0b 的 D-1 未决就开始写 sidecar 分配逻辑。
 - 在 projector / Draw / `QueryProjectAssets` 内分配 AssetId。
 - 用 `erase_if` 之外的第二种方式剥离 intent（C-2 落地前接入现有点，落地后接入显式交接）。
 - 为让 Filter Material 有结果而在闲置态恢复平级子卡。

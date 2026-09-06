@@ -105,7 +105,7 @@ Checkbox 投影产品 owner 持有的布尔状态；需要表达聚合状态时�
 
 命令菜单用于从 Chrome、toolbar 或上下文入口组织命令与带状态动作。它不是下拉选择框：菜单项可以执行命令、打开子菜单，或显式改变一个布尔产品状态；菜单本身不拥有该状态。
 
-Owner 是 `editor_widgets::DuctCommandMenu`。当前正式消费者是 Editor 主 Chrome 的 `Window` 菜单、Asset Browser Add、资产右键，以及 Workspace Tab 右键。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
+Owner 是 `editor_widgets::DuctCommandMenu`。当前正式消费者是 Editor 主 Chrome 的 `Window` 菜单、Asset Browser Add、资产右键、文件夹右键（树 / 网格或列表文件夹 / 内容区空白）以及 Workspace Tab 右键。Asset Browser Add 菜单为 **New Folder** 与 **Import…** 两项，均为可用命令。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
 
 ### 视觉合同
 
@@ -422,23 +422,54 @@ Settings 齿轮图标作为临时入口：
 
 维护者于 2026-09-05 授权本任务按现有 UI 风格自行落实交互细节，AB-1～4 完成后统一人工验收。
 
-- Import / Refresh 使用 Asset Browser toolbar 的 Utility + Normal 安静文字按钮，文字在命中框内
-  水平和垂直居中；扫描中禁用重复提交。紧凑布局的 Import 使用同族安静图标按钮。
+- Import 使用 Asset Browser toolbar 的 raised 命令按钮（与 Add→Import 同一动作）；Refresh 使用
+  搜索框左侧的扫描图标。扫描中禁用 Add / Import / Refresh 的重复提交。紧凑布局的 Import 使用
+  同族安静图标按钮。
 - 状态用中性文字，列表增加 Status 列，网格在名称下方显示类型与状态；产物登记不表达 Loaded。
+  成功导入与 Scene 的 status 留空；`Untracked` 只用于可导入但未登记的外来源。
 - 底部以中性文字显示任务反馈、选中源的项目相对路径和具体诊断；长文字按所属区域裁切。
 - 空目录与搜索/过滤无结果使用不同文字；首次扫描失败保留可重试入口。
-- Content 主区的网格和列表均先显示当前目录的直接子文件夹，再显示资产；点击文件夹进入，
-  消费与左侧树相同的目录数据和导航 owner。搜索匹配文件夹名称，资产类型过滤仍保留目录导航。
-  标题分别统计文件夹和资产，空目录提示依据两者共同判定。
-- 网格中的文件夹使用独立的文件夹图标与居中名称，长名称中间省略；常态背景融入主区，悬停
-  时显示高亮。资产条目继续使用已有预览卡片。
-- Import/Reimport、New Folder/Rename/Move、Trash/Restore 复用命令菜单、owner-window 文件选择器
-  与标准对话框。动作角色和危险操作后果继续服从本目录的 Action Semantics。
-- 右键资产先选择该资产，再打开资产命令菜单；底部只显示反馈与路径。删除入口显示 Delete，确认按钮
-  使用 DestructiveCommit。业务操作仍执行引用检查和可 Restore 的 Trash 归档。
+- Content 主区闲置（无搜索、Filter=All）先显示当前目录的直接子文件夹，再显示该目录的父卡：
+  一份导入源一张父卡（根 Mesh），材质/贴图嵌在该卡下，不作为文件夹平级卡。搜索或类型过滤
+  范围是当前目录及子孙；命中子资产时摊平到内容区，并显示相对当前目录的路径。网格/列表单击
+  选中文件夹，双击或 Enter 进入；树单击仍选中并进入。Backspace 回到上一级。消费与左侧树相同
+  的目录数据和导航 owner。搜索匹配文件夹名称，子文件夹不受资产类型过滤影响。
+  标题分别统计文件夹和资产，空目录提示依据两者共同判定。内容头只统计当前目录，不绘制分组说明。
+-   网格中的文件夹使用 `EditorAssetFolderPreview`（内容区尺寸）与居中名称，长名称中间省略；树与
+  列表使用 20px `EditorAssetFolder` 角色（约 16–20 logical px），不得把 20px 拉到卡片预览尺寸。
+  源树 Trash 节点使用 20px `EditorAssetTrash`，不得画成文件夹。贴图行使用 `EditorTexture`，
+  不得复用 Asset Browser 窗口图标。
+  常态背景融入主区，悬停时显示高亮。选中文件夹使用 `surfaceSelected` 与 Accent 描边/条。资产条目继续使用已有预览卡片。
+- Import/Reimport、资产 Rename/Move、Trash/Restore 复用命令菜单、owner-window 文件选择器
+  与标准对话框。文件夹 New Folder / Rename 走就地命名 recipe，不进入资产对话框。动作角色和危险操作后果继续服从本目录的 Action Semantics。
+- 右键资产先选择该资产，再打开该对象的命令菜单：活源为 Reimport / Rename / Move / Delete；Trash
+  视图条目只有 Restore。右键文件夹先选择该文件夹，再打开文件夹菜单（New Folder / Rename / Delete）。
+  Content 根菜单只有 New Folder，省略 Rename / Delete。内容区空白右键打开针对**当前目录**的菜单
+  （New Folder / Import…）。菜单 label 只有命令名；该对象没有的命令省略，不把诊断写进字。扫描中
+  仍显示同一组命令并禁用，原因走底部反馈。底部只显示反馈与路径。删除入口显示 Delete，确认按钮
+  使用 DestructiveCommit。文件夹 Delete 先 `PreviewTrashFolder`，确认框列出文件夹名、按类型分组
+  的条目和挡删除的外部引用者路径，确认后才 `TrashFolder`。活的 Content 目录不显示
+  `presence == Trashed` 行；源树在 Content 旁有虚拟 **Trash** 节点（不是 Content 文件夹，也不把
+  `.duct/trash` 画进 Content），树行使用 `EditorAssetTrash`，从该视图按条目 Restore。
+  业务操作仍执行引用检查和可 Restore 的 Trash 归档。网格展开三角画在预览左上角的底板上，
+  类型说明不是热区。展开后的材质/贴图子行贴在父卡下面，是这张源卡的延续（同填充、缩进、
+  类型标注），不是独立 popup / 下拉。
 - 资产拖放使用现有 Viewport 放置政策；表面只提交意图，合法性和 Scene 命令由业务 owner 处理。
 - 原生拖拽提示使用 Body 字体、中性色背景和边框，长名称在 240 logical px 内中间省略；原生
   放置目标框消费主题 Accent 橙色，字体、间距和边框随统一 UI Scale 缩放。
+
+## Asset Browser 文件夹命名
+
+Asset Browser 文件夹创建与重命名使用现有 `dgui_controls` 文本输入（`dgui::TextInput` /
+`DguiDynamicTextInputDesc`），登记为就地命名 recipe，不是第二套模态，也不走 `assetPathForm`。
+
+- 入口：Add 菜单、树 / 文件夹 / 空白右键、**Ctrl+Shift+N** 创建；**F2** 重命名已选中的非根文件夹。
+- New Folder 立即在当前目录创建 `New Folder`（冲突则为 `New Folder (2)` …）；catalog 接纳后按
+  stableId 选中该文件夹并进入同一输入框。pending 编辑跨 catalog revision 存活。
+- Enter 或失焦提交到 `EditorProjectAssets::RenameFolder`（含非空目录，一次事务更新 locator）。
+  Esc 取消编辑：首次创建编辑保留磁盘上的 `New Folder`；已有文件夹还原为提交前名称。
+- 空名 / `.` / `..` / 分隔符 / 冲突：留在编辑、底部诊断说明原因、磁盘保持提交前名称。
+- 扫描中不提交；提交进行中禁用文件夹命令。资产 Rename / Move 仍走现有对话框。
 
 ## Viewport 变换读数
 
@@ -451,7 +482,7 @@ Settings 齿轮图标作为临时入口：
 Asset Browser Filter 是带状态的过滤命令入口，不是普通下拉选择框：
 
 - trigger 使用现有 Asset Filter 图标；过滤生效时由同一图标入口表达 active 状态；
-- 点击图标展开过滤菜单，候选项为 All assets、Static Mesh、Prefab、Material、Texture；
+- 点击图标展开过滤菜单，候选项为 All assets、Static Mesh、Scene、Material、Texture；
 - 选择 `All assets` 是清除过滤的唯一菜单动作；不得再增加独立文本 `x` 清除按钮；
 - Asset Browser Sort 仍使用普通下拉选择框，Filter 的图标入口不得扩散到 Sort。
 
@@ -569,7 +600,8 @@ Output Log 的 Error/Warning/Info 是内容筛选状态，红/黄/信息色用�
 - **标准 dialog button row**：使用 editor_widgets 的标准 dialog 视觉；按角色和后果映射到产品
   style sheet，但不得把这套视觉反向覆盖上述区域专属视觉族。
 - **Asset Browser toolbar**：保留迁移前的工具条视觉。Add 常驻中性 raised surface 并保留橙色
-  Add 图标；Import 与导航为安静工具动作；Filter/Grid/List 的 selected 使用原底部橙色标记。
+  Add 图标；Import 为同权重的 raised 命令按钮；Refresh 为搜索旁图标；导航为安静工具动作；
+  Filter/Grid/List 的 selected 使用原底部橙色标记。
 - **Console/Output toolbar**：保留迁移前的文字工具条视觉。静止无常驻按钮块，hover 轻微提亮，
   selected 使用 raised surface 与 2px 底部标记；Output severity 的标记使用对应状态色。Console
   Execute 保留紧凑的中性 command 按钮，不套 Project Manager 橙色大按钮。

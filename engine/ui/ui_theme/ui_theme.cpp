@@ -167,7 +167,7 @@ auto MakeEditorGraphiteSource() -> UiThemeSourceTokens {
     SourceColor(tokens, C::SurfaceActive, 0x22, 0x22, 0x22);
     SourceColor(tokens, C::SurfaceSelected, 0x33, 0x38, 0x3F);
     SourceColor(tokens, C::SurfacePopup, 0x24, 0x24, 0x24);
-    SourceColor(tokens, C::SurfacePopupBorder, 0x50, 0x50, 0x50);
+    SourceColor(tokens, C::SurfacePopupBorder, 0x38, 0x38, 0x38);
     SourceColor(tokens, C::SurfaceSearch, 0x18, 0x18, 0x18);
     SourceColor(tokens, C::SurfacePathField, 0x18, 0x18, 0x18);
     SourceColor(tokens, C::SurfaceMetadata, 0x18, 0x18, 0x18);

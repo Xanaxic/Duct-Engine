@@ -6,9 +6,13 @@
 #include "engine/core/io/path_codec.h"
 
 #include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
+#include <string_view>
 
 namespace duct::asset_database {
 namespace {
@@ -17,6 +21,45 @@ bool IsContained(const std::filesystem::path& root, const std::filesystem::path&
     const auto relative = path.lexically_relative(root);
     return !relative.empty() && !relative.is_absolute() &&
            std::ranges::none_of(relative, [](const auto& part) { return part == ".."; });
+}
+
+[[nodiscard]] auto MaterialNameFromFingerprint(std::string_view fingerprint) -> std::string {
+    const auto first = fingerprint.find(':');
+    if (first == std::string_view::npos) {
+        return {};
+    }
+    const auto second = fingerprint.find(':', first + 1);
+    if (second == std::string_view::npos || second <= first + 1) {
+        return {};
+    }
+    std::size_t nameLen = 0;
+    const auto lengthText = fingerprint.substr(first + 1, second - first - 1);
+    const auto* const begin = lengthText.data();
+    const auto* const end = begin + lengthText.size();
+    const auto parsed = std::from_chars(begin, end, nameLen);
+    if (parsed.ec != std::errc{} || parsed.ptr != end ||
+        second + 1 + nameLen > fingerprint.size()) {
+        return {};
+    }
+    return std::string(fingerprint.substr(second + 1, nameLen));
+}
+
+[[nodiscard]] auto ChildObjectName(std::string_view subassetKey,
+                                   const std::optional<SourceImportRecord>& imported)
+    -> std::string {
+    constexpr std::string_view kMaterialPrefix = "material:";
+    if (!subassetKey.starts_with(kMaterialPrefix) || !imported) {
+        return {};
+    }
+    std::size_t slot = 0;
+    const auto slotText = subassetKey.substr(kMaterialPrefix.size());
+    const auto* const begin = slotText.data();
+    const auto* const end = begin + slotText.size();
+    const auto parsed = std::from_chars(begin, end, slot);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || slot >= imported->materialSlots.size()) {
+        return {};
+    }
+    return MaterialNameFromFingerprint(imported->materialSlots[slot]);
 }
 
 auto CheckCancelled(const std::atomic_bool& cancelled) -> Result<void> {
@@ -84,6 +127,14 @@ auto ReadIndex(const std::filesystem::path& root) -> Result<AssetDatabase> {
                                           ErrorSubsystem::Tooling);
     }
     return ParseAssetDatabaseFromJson(bytes);
+}
+
+[[nodiscard]] auto IsNativeAuthoredSource(const std::filesystem::path& path) -> bool {
+    auto extension = path.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
+        return static_cast<char>(std::tolower(value));
+    });
+    return extension == ".ductscene";
 }
 
 void InspectSource(ProjectAssetRecord& record, const std::filesystem::path& path) {
@@ -226,13 +277,6 @@ auto QueryProjectAssets(const ProjectAssetQuery& query, const std::atomic_bool& 
                                                             "Duplicate Trash source locator",
                                                             ErrorSubsystem::Tooling);
                 sources.insert(original);
-                auto parent = original.parent_path().lexically_relative(catalog.contentRoot);
-                while (!parent.empty() && parent != ".") {
-                    DUCT_TRY_ASSIGN(auto folder, io::PathToGenericUtf8(parent));
-                    if (std::ranges::find(catalog.folders, folder) == catalog.folders.end())
-                        catalog.folders.push_back(folder);
-                    parent = parent.parent_path();
-                }
             }
             trashIt.increment(ec);
             if (ec)
@@ -282,7 +326,10 @@ auto QueryProjectAssets(const ProjectAssetQuery& query, const std::atomic_bool& 
                                                     ErrorSubsystem::Tooling);
         }
         ProjectAssetRecord record;
-        if (!catalog.indexDiagnostic.empty()) {
+        record.nativeAuthoredSource = IsNativeAuthoredSource(source);
+        if (record.nativeAuthoredSource) {
+            record.artifactState = AssetArtifactState::NotApplicable;
+        } else if (!catalog.indexDiagnostic.empty()) {
             record.artifactState = AssetArtifactState::Unknown;
         }
         DUCT_TRY_ASSIGN(record.sourcePath,
@@ -393,6 +440,7 @@ auto QueryProjectAssets(const ProjectAssetQuery& query, const std::atomic_bool& 
                     auto child = record;
                     child.assetId = id;
                     child.subassetKey = key;
+                    child.objectName = ChildObjectName(key, meta.Unwrap().imported);
                     identities[id].push_back(catalog.assets.size());
                     catalog.assets.push_back(std::move(child));
                 }
@@ -422,6 +470,10 @@ auto QueryProjectAssets(const ProjectAssetQuery& query, const std::atomic_bool& 
     }
     for (auto& record : catalog.assets) {
         DUCT_TRY(CheckCancelled(cancelled));
+        if (record.nativeAuthoredSource) {
+            record.artifactState = AssetArtifactState::NotApplicable;
+            continue;
+        }
         if (!record.assetId || record.identity != AssetIdentityState::Valid) {
             continue;
         }

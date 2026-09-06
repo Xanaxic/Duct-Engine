@@ -25,6 +25,22 @@ namespace {
 auto ReferenceError(std::string message) -> Error {
     return Error(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
+auto IsContained(const std::filesystem::path& root, const std::filesystem::path& path) -> bool {
+    const auto relative = path.lexically_relative(root);
+    return !relative.empty() && !relative.is_absolute() &&
+           std::ranges::none_of(relative,
+                                [](const auto& part) { return part == ".." || part == "."; });
+}
+auto InDeletionSet(const std::filesystem::path& path, const std::filesystem::path& source,
+                   std::span<const std::filesystem::path> deletionSet) -> bool {
+    if (path == source || path == asset_database::SourceMetaPathFor(source) ||
+        IsContained(source, path))
+        return true;
+    return std::ranges::any_of(deletionSet, [&](const auto& root) {
+        return path == root || path == asset_database::SourceMetaPathFor(root) ||
+               IsContained(root, path);
+    });
+}
 auto ReadReferenceFile(const std::filesystem::path& path) -> Result<std::vector<std::byte>> {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     const auto count = input.tellg();
@@ -136,13 +152,22 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
                                  const std::filesystem::path& source,
                                  std::span<const core::AssetId> identities,
                                  std::span<const std::byte> activeScene,
-                                 const std::atomic_bool& cancelled) -> Result<void> {
+                                 const std::atomic_bool& cancelled,
+                                 std::span<const std::filesystem::path> deletionSet,
+                                 const std::filesystem::path& activeSceneSource) -> Result<void> {
     auto referenced = [&](core::AssetId id) {
         return std::ranges::find(identities, id) != identities.end();
     };
-    DUCT_TRY_ASSIGN(auto activeIds, InspectSceneAssetReferences(activeScene));
-    if (std::ranges::any_of(activeIds, referenced))
-        return Result<void>::Err(ReferenceError("The open Scene references this asset"));
+    auto removed = [&](const std::filesystem::path& path) {
+        return InDeletionSet(path, source, deletionSet);
+    };
+    std::set<std::string> referrers;
+    const bool activeSceneInternal = !activeSceneSource.empty() && removed(activeSceneSource);
+    if (!activeSceneInternal) {
+        DUCT_TRY_ASSIGN(auto activeIds, InspectSceneAssetReferences(activeScene));
+        if (std::ranges::any_of(activeIds, referenced))
+            referrers.insert("The open Scene");
+    }
     DUCT_TRY_ASSIGN(auto database, asset_database::LoadOrCreateProjectAssetDatabase(root));
     std::set<std::filesystem::path> ownedArtifacts;
     for (const auto& entry : database.GetEntries()) {
@@ -171,7 +196,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         }
     }
     for (const auto& path : files) {
-        if (path == source || path == asset_database::SourceMetaPathFor(source))
+        if (removed(path))
             continue;
         auto extension = path.extension().string();
         std::ranges::transform(extension, extension.begin(),
@@ -201,18 +226,15 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         if (sceneFile) {
             DUCT_TRY_ASSIGN(auto ids, InspectSceneAssetReferences(bytes));
             if (std::ranges::any_of(ids, referenced))
-                return Result<void>::Err(
-                    ReferenceError("A saved Scene references this asset: " + path.string()));
+                referrers.insert(path.string());
         } else if (gltf) {
             DUCT_TRY_ASSIGN(auto description, asset_manifest_io::ParseGltfSourceDescription(bytes));
             for (const auto& uri : description.externalInputUris) {
                 DUCT_TRY_ASSIGN(auto input, asset_importer::ResolveTextureUriToFile(path, uri));
                 std::error_code ec;
                 const bool same = std::filesystem::equivalent(input, source, ec);
-                if (ec || same)
-                    return Result<void>::Err(
-                        ReferenceError("A source package references the selected source or has an "
-                                       "unreadable dependency"));
+                if (ec || same || removed(input))
+                    referrers.insert(path.string());
             }
         } else if (metadata) {
             auto sourcePath = path;
@@ -221,14 +243,12 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
             if (referenced(meta.assetId) ||
                 std::ranges::any_of(meta.subassets,
                                     [&](const auto& item) { return referenced(item.second); }))
-                return Result<void>::Err(
-                    ReferenceError("Another source declares this asset identity"));
+                referrers.insert(path.string());
         } else if (manifest) {
             DUCT_TRY_ASSIGN(auto parsed, asset_manifest_io::ParseManifestFromJson(bytes));
             for (const auto& dependency : parsed.dependencies)
                 if (!referenced(dependency.fromAssetId) && referenced(dependency.toAssetId))
-                    return Result<void>::Err(
-                        ReferenceError("Another asset manifest references this asset"));
+                    referrers.insert(path.string());
         } else if (material && !ownedArtifacts.contains(path)) {
             DUCT_TRY_ASSIGN(auto parsed, resource::MigrateMaterialBytesToCurrent(bytes));
             for (const auto id :
@@ -236,8 +256,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
                   parsed.first.GetMetallicRoughnessMap().assetId,
                   parsed.first.GetEmissiveMap().assetId})
                 if (referenced(id))
-                    return Result<void>::Err(
-                        ReferenceError("Another material references this asset"));
+                    referrers.insert(path.string());
         }
     }
     DUCT_TRY_ASSIGN(auto currentFiles, ReferenceFiles(root, cancelled));
@@ -247,6 +266,12 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         DUCT_TRY_ASSIGN(auto current, ReadReferenceFile(path));
         if (core::Sha256(current) != expected)
             return Result<void>::Err(ReferenceError("Reference file changed during inspection"));
+    }
+    if (!referrers.empty()) {
+        std::string message = "External references prevent removal:";
+        for (const auto& referrer : referrers)
+            message += " " + referrer;
+        return Result<void>::Err(ReferenceError(std::move(message)));
     }
     return Result<void>::Ok();
 }

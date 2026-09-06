@@ -65,8 +65,8 @@ IsValidThumbnailSize(EditorAssetBrowserThumbnailSize thumbnailSize) noexcept -> 
         return true;
     case EditorAssetBrowserFilter::StaticMesh:
         return asset.preview == EditorAssetBrowserPreviewKind::Mesh;
-    case EditorAssetBrowserFilter::Prefab:
-        return asset.preview == EditorAssetBrowserPreviewKind::Prefab;
+    case EditorAssetBrowserFilter::Scene:
+        return asset.preview == EditorAssetBrowserPreviewKind::Scene;
     case EditorAssetBrowserFilter::Material:
         return asset.preview == EditorAssetBrowserPreviewKind::Material;
     case EditorAssetBrowserFilter::Texture:
@@ -161,6 +161,16 @@ auto ValidateEditorAssetBrowserModel(const EditorAssetBrowserModel& model) -> Re
                                  "Asset browser current folder id is not present in the model",
                                  ErrorSubsystem::Editor);
     }
+    if (!model.selectedFolderId.empty() && !folderIds.contains(model.selectedFolderId)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Asset browser selected folder id is not present in the model",
+                                 ErrorSubsystem::Editor);
+    }
+    if (!model.editingFolderId.empty() && !folderIds.contains(model.editingFolderId)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Asset browser folder rename target is not present in the model",
+                                 ErrorSubsystem::Editor);
+    }
 
     std::unordered_set<std::string_view> assetIds;
     assetIds.reserve(model.assets.size());
@@ -221,8 +231,16 @@ auto ProjectEditorAssetBrowserAssets(const EditorAssetBrowserModel& model)
 
     std::vector<std::size_t> projected;
     projected.reserve(model.assets.size());
+    const bool idle = model.filter == EditorAssetBrowserFilter::All && model.search.empty();
     for (std::size_t index = 0; index < model.assets.size(); ++index) {
         const auto& asset = model.assets[index];
+        const bool child = !asset.parentStableId.empty();
+        if (idle) {
+            if (!child && asset.folderRelativePath.empty()) {
+                projected.push_back(index);
+            }
+            continue;
+        }
         if (MatchesFilter(asset, model.filter) &&
             (ContainsCaseInsensitive(asset.label, model.search) ||
              ContainsCaseInsensitive(asset.type, model.search))) {

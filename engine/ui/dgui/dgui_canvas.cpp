@@ -546,6 +546,9 @@ auto DguiCanvas::HitTarget(const DguiHitTargetDesc& desc) -> Result<DguiHitTarge
         return Result<DguiHitTargetResult>::Err(std::move(idScope).TakeError());
     }
     auto activeIdScope = std::move(idScope).Unwrap();
+    if (desc.allowOverlap) {
+        ImGui::SetNextItemAllowOverlap();
+    }
     const DguiInteractionResult interaction = detail::SubmitNativeInvisibleButton(
         "##dgui.hit_target", desc.rect.Width(), desc.rect.Height(), desc.disabled);
     auto closedId = activeIdScope.End();

@@ -135,7 +135,36 @@ struct EditorSetAssetBrowserFolderExpandedIntent {
     bool expanded = false;
 };
 
+struct EditorSetAssetBrowserAssetExpandedIntent {
+    std::string stableId;
+    bool expanded = false;
+};
+
 struct EditorSelectAssetBrowserAssetIntent {
+    std::string stableId;
+};
+
+struct EditorSelectAssetBrowserFolderIntent {
+    std::string stableId;
+};
+
+struct EditorNewAssetBrowserFolderIntent {
+    std::string parentFolderId;
+};
+
+struct EditorBeginAssetBrowserFolderRenameIntent {
+    std::string stableId;
+};
+
+struct EditorSetAssetBrowserFolderRenameDraftIntent {
+    std::string name;
+};
+
+struct EditorCommitAssetBrowserFolderRenameIntent {};
+
+struct EditorCancelAssetBrowserFolderRenameIntent {};
+
+struct EditorTrashAssetBrowserFolderIntent {
     std::string stableId;
 };
 
@@ -165,7 +194,13 @@ using EditorAssetBrowserIntent =
                  EditorSetAssetBrowserFilterIntent, EditorSetAssetBrowserSortIntent,
                  EditorSetAssetBrowserViewModeIntent, EditorSetAssetBrowserThumbnailSizeIntent,
                  EditorSetAssetBrowserSourcesOpenIntent, EditorSetAssetBrowserFolderExpandedIntent,
-                 EditorSelectAssetBrowserAssetIntent, EditorSetAssetBrowserSourceScrollIntent,
+                 EditorSetAssetBrowserAssetExpandedIntent, EditorSelectAssetBrowserAssetIntent,
+                 EditorSelectAssetBrowserFolderIntent, EditorNewAssetBrowserFolderIntent,
+                 EditorBeginAssetBrowserFolderRenameIntent,
+                 EditorSetAssetBrowserFolderRenameDraftIntent,
+                 EditorCommitAssetBrowserFolderRenameIntent,
+                 EditorCancelAssetBrowserFolderRenameIntent, EditorTrashAssetBrowserFolderIntent,
+                 EditorSetAssetBrowserSourceScrollIntent,
                  EditorSetAssetBrowserContentScrollIntent, EditorSetAssetBrowserSourcesWidthIntent,
                  EditorSetAssetBrowserOpenMenuIntent, EditorRequestAssetBrowserActionIntent>;
 

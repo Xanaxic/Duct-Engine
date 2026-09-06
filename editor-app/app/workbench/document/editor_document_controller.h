@@ -35,6 +35,7 @@ namespace duct::editor {
 
 struct EditorProjectSession;
 struct EditorSceneBinding;
+class EditorProjectAssets;
 class EditorSceneDocument;
 class EditorSceneEditCoordinator;
 
@@ -45,6 +46,7 @@ struct EditorDocumentControllerDesc {
     EditorSceneBinding* binding = nullptr;
     const EditorProjectSession* projectSession = nullptr;
     EditorSceneEditCoordinator* sceneEdit = nullptr;
+    EditorProjectAssets* projectAssets = nullptr;
 };
 
 class EditorDocumentController {

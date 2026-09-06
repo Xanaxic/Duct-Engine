@@ -325,4 +325,34 @@ TEST_F(ProjectAssetWriteSessionTest, CommittedRecoveryKeepsPublishedFilesAndReti
     EXPECT_FALSE(std::filesystem::exists(staging));
 }
 
+TEST_F(ProjectAssetWriteSessionTest, ReopenRestoresInterruptedFolderRelocation) {
+    ASSERT_TRUE(std::filesystem::create_directories(directory->Subpath("Content/Meshes")));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Meshes/keep.txt"), "keep").IsOk());
+    auto acquired = ProjectAssetWriteSession::Begin(directory->Path());
+    ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
+    auto writer = std::move(acquired).Unwrap();
+    const auto staging = writer->StagingRoot();
+    const auto hash = core::FormatSha256Hex(core::Sha256(Bytes("keep")));
+    ASSERT_TRUE(io::WriteTextFileAtomic(staging / "before/1", "keep").IsOk());
+    ASSERT_TRUE(std::filesystem::create_directories(directory->Subpath("Content/Models")));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Models/keep.txt"), "keep").IsOk());
+    ASSERT_TRUE(std::filesystem::remove(directory->Subpath("Content/Meshes/keep.txt")));
+    const auto journal =
+        std::string(R"({"schemaVersion":2,"operation":")") + staging.filename().string() +
+        R"(","committed":false,"files":[{"path":"Content/Models/keep.txt","beforeHash":"","afterHash":")" +
+        hash +
+        R"("},{"path":"Content/Meshes/keep.txt","beforeHash":")" + hash +
+        R"(","afterHash":""}],"newDirectories":["Content/Models"],"directories":["Content/Models"]})";
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath(".duct/asset-transaction.json"), journal)
+                    .IsOk());
+    writer.reset();
+    auto recovered = ProjectAssetWriteSession::Begin(directory->Path());
+    ASSERT_TRUE(recovered.IsOk()) << recovered.GetError().Message();
+    EXPECT_EQ(ReadText(directory->Subpath("Content/Meshes/keep.txt")), "keep");
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Models")));
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath(".duct/asset-transaction.json")));
+}
+
 } // namespace

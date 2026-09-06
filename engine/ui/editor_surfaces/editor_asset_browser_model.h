@@ -26,7 +26,7 @@ enum class EditorAssetBrowserViewMode : std::uint8_t {
 enum class EditorAssetBrowserFilter : std::uint8_t {
     All,
     StaticMesh,
-    Prefab,
+    Scene,
     Material,
     Texture,
 };
@@ -47,6 +47,7 @@ enum class EditorAssetBrowserPreviewKind : std::uint8_t {
     Prefab,
     Material,
     Texture,
+    Scene,
     Generic,
 };
 
@@ -57,10 +58,13 @@ struct EditorAssetBrowserFolderModel {
     std::size_t depth = 0;
     bool expandable = false;
     bool expanded = false;
+    bool contentFolder = true;
 };
 
 struct EditorAssetBrowserAssetModel {
     std::string_view stableId{};
+    std::string_view parentStableId{};
+    std::string_view folderRelativePath{};
     std::string_view label{};
     std::string_view type{};
     std::string_view extension{};
@@ -69,6 +73,8 @@ struct EditorAssetBrowserAssetModel {
     std::string_view status{};
     std::string_view sourcePath{};
     std::string_view diagnostic{};
+    std::size_t childCount = 0;
+    bool expanded = false;
     bool sourceAvailable = false;
     bool trashed = false;
     std::optional<EditorAssetDragPayload> dragPayload;
@@ -83,6 +89,10 @@ struct EditorAssetBrowserModel {
     std::span<const EditorAssetBrowserAssetModel> assets{};
     std::string_view currentFolderId{};
     std::string_view selectedAssetId{};
+    std::string_view selectedFolderId{};
+    std::string_view editingFolderId{};
+    std::string_view editingFolderName{};
+    bool editingFolderFocus = false;
     std::string_view search{};
     EditorAssetBrowserViewMode viewMode = EditorAssetBrowserViewMode::Grid;
     EditorAssetBrowserFilter filter = EditorAssetBrowserFilter::All;

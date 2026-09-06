@@ -1094,6 +1094,54 @@
       ]
     },
     {
+      "role": "EditorAssetFolderPreview",
+      "displayName": "Editor Asset Folder Preview",
+      "class": "icon",
+      "source": "icons/48/icon-editor-asset-folder-48-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAssetTrash",
+      "displayName": "Editor Asset Trash",
+      "class": "icon",
+      "source": "icons/20/icon-trash-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorTexture",
+      "displayName": "Editor Texture",
+      "class": "icon",
+      "source": "icons/20/icon-editor-texture-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
       "role": "EditorPrefab",
       "displayName": "Editor Prefab",
       "class": "icon",

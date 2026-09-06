@@ -11,7 +11,9 @@
 #include <cmath>
 #include <ctime>
 #include <iomanip>
+#include <optional>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -77,13 +79,85 @@ struct ClassifiedAsset {
         extension == duct::resource::kEnvironmentFileExtension || extension == ".png" ||
         extension == ".jpg" || extension == ".jpeg" || extension == ".tga" || extension == ".hdr") {
         return {.type = "Texture",
-                .icon = ui_theme::EditorIconRole::EditorAssetBrowser,
+                .icon = ui_theme::EditorIconRole::EditorTexture,
                 .preview = EditorAssetBrowserPreviewKind::Texture};
+    }
+    if (extension == ".glb" || extension == ".gltf") {
+        return {.type = "Static Mesh",
+                .icon = ui_theme::EditorIconRole::EditorMesh,
+                .preview = EditorAssetBrowserPreviewKind::Mesh};
     }
     if (extension == ".ductscene") {
         return {.type = "Scene",
                 .icon = ui_theme::EditorIconRole::EditorScene,
-                .preview = EditorAssetBrowserPreviewKind::Generic};
+                .preview = EditorAssetBrowserPreviewKind::Scene};
+    }
+    return {};
+}
+
+[[nodiscard]] auto HumanizeSubassetKey(std::string_view key) -> std::string {
+    const auto colon = key.find(':');
+    const auto prefix = colon == std::string_view::npos ? key : key.substr(0, colon);
+    const auto slot = colon == std::string_view::npos ? std::string_view{} : key.substr(colon + 1);
+    std::string title;
+    title.reserve(prefix.size() + slot.size() + 1);
+    bool capitalize = true;
+    for (const unsigned char value : prefix) {
+        if (value == '_') {
+            title.push_back(' ');
+            capitalize = true;
+            continue;
+        }
+        title.push_back(static_cast<char>(capitalize ? std::toupper(value) : value));
+        capitalize = false;
+    }
+    if (!slot.empty() && slot != "0") {
+        title.push_back(' ');
+        title.append(slot);
+    }
+    return title;
+}
+
+[[nodiscard]] auto TitleWithoutExtension(std::string_view filename) -> std::string {
+    const auto dot = filename.find_last_of('.');
+    if (dot == std::string_view::npos || dot == 0) {
+        return std::string(filename);
+    }
+    return std::string(filename.substr(0, dot));
+}
+
+[[nodiscard]] auto ChildTitle(const asset_database::ProjectAssetRecord& asset) -> std::string {
+    if (!asset.objectName.empty()) {
+        return asset.objectName;
+    }
+    return HumanizeSubassetKey(asset.subassetKey);
+}
+
+[[nodiscard]] auto IsImportableForeignSource(std::string_view extension) -> bool {
+    return extension == ".glb" || extension == ".gltf";
+}
+
+[[nodiscard]] auto FolderIsCurrentOrDescendant(std::string_view folderId,
+                                               std::string_view currentFolderId) -> bool {
+    if (folderId == currentFolderId) {
+        return true;
+    }
+    const auto prefix = currentFolderId.ends_with('/') ? std::string(currentFolderId)
+                                                       : std::string(currentFolderId) + "/";
+    return folderId.starts_with(prefix);
+}
+
+[[nodiscard]] auto FolderRelativePath(std::string_view folderRelative,
+                                      std::string_view currentRelative) -> std::string {
+    if (folderRelative == currentRelative) {
+        return {};
+    }
+    if (currentRelative.empty()) {
+        return std::string(folderRelative);
+    }
+    const auto prefix = std::string(currentRelative) + "/";
+    if (folderRelative.starts_with(prefix)) {
+        return std::string(folderRelative.substr(prefix.size()));
     }
     return {};
 }
@@ -122,7 +196,8 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
              .label = path.empty() ? "Content" : std::move(label),
              .relativePath = path,
              .parentIndex = parentIndex,
-             .depth = path.empty() ? 0 : catalog.folders_[parentIndex].depth + 1});
+             .depth = path.empty() ? 0 : catalog.folders_[parentIndex].depth + 1,
+             .contentFolder = true});
         folderIndices.emplace(path, index);
         if (parentIndex != kEditorAssetBrowserNoFolder) {
             catalog.folders_[parentIndex].expandable = true;
@@ -133,6 +208,11 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
                                                       "Asset catalog requires its Content root",
                                                       ErrorSubsystem::Editor);
     }
+    catalog.folders_.push_back({.stableId = std::string(kEditorProjectTrashRootId),
+                                .label = "Trash",
+                                .parentIndex = kEditorAssetBrowserNoFolder,
+                                .depth = 0,
+                                .contentFolder = false});
     for (const auto& asset : source.assets) {
         DUCT_TRY_ASSIGN(auto nativePath, io::PathFromUtf8(asset.sourcePath));
         const auto relative =
@@ -147,8 +227,11 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
             parent = parent.parent_path();
             DUCT_TRY_ASSIGN(folder, io::PathToGenericUtf8(parent));
         }
-        DUCT_TRY_ASSIGN(auto label, io::PathToUtf8(relative.filename()));
+        DUCT_TRY_ASSIGN(auto filename, io::PathToUtf8(relative.filename()));
         DUCT_TRY_ASSIGN(auto extension, io::PathToUtf8(relative.extension()));
+        std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
+            return static_cast<char>(std::tolower(value));
+        });
         auto classified = Classify(extension);
         if (asset.artifact) {
             switch (asset.artifact->kind) {
@@ -165,9 +248,12 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
                 break;
             }
         }
-        if (!asset.subassetKey.empty()) {
-            label += " / " + asset.subassetKey;
+        if (!asset.subassetKey.empty() &&
+            classified.preview == EditorAssetBrowserPreviewKind::Mesh) {
+            continue;
         }
+        const auto label =
+            asset.subassetKey.empty() ? TitleWithoutExtension(filename) : ChildTitle(asset);
         // Untracked/conflicting rows use scoped locators only for presentation selection.
         const auto key =
             asset.identity == asset_database::AssetIdentityState::Valid && asset.assetId
@@ -184,7 +270,9 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
         using namespace asset_database;
         switch (asset.identity) {
         case AssetIdentityState::Untracked:
-            appendState("Untracked");
+            if (IsImportableForeignSource(extension) && !asset.nativeAuthoredSource) {
+                appendState("Untracked");
+            }
             break;
         case AssetIdentityState::Corrupt:
             appendState("Corrupt identity");
@@ -195,9 +283,9 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
         case AssetIdentityState::Valid:
             break;
         }
+        const bool trashed = asset.presence == AssetSourcePresence::Trashed;
         switch (asset.presence) {
         case AssetSourcePresence::Trashed:
-            appendState("Trashed");
             break;
         case AssetSourcePresence::Present:
             break;
@@ -210,14 +298,17 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
         }
         switch (asset.artifactState) {
         case AssetArtifactState::Unknown:
-            appendState("Artifact unknown");
+            if (!asset.nativeAuthoredSource) {
+                appendState("Artifact unknown");
+            }
             break;
         case AssetArtifactState::Unrecorded:
-            if (asset.identity == AssetIdentityState::Valid)
+            if (asset.identity == AssetIdentityState::Valid && !asset.nativeAuthoredSource) {
                 appendState("Not imported");
+            }
             break;
         case AssetArtifactState::Recorded:
-            appendState("Artifact recorded");
+        case AssetArtifactState::NotApplicable:
             break;
         case AssetArtifactState::Missing:
             appendState("Artifact missing");
@@ -241,12 +332,17 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
             break;
         }
         if (asset.assetId &&
-            std::ranges::find(reloadRequired, *asset.assetId) != reloadRequired.end())
+            std::ranges::find(reloadRequired, *asset.assetId) != reloadRequired.end()) {
             appendState("ReloadRequired");
+        }
+        if (trashed) {
+            status = asset.sourcePath;
+        }
         catalog.assets_.push_back(
             {.stableId = key,
-             .parentFolderId = FolderId(folder),
-             .label = std::move(label),
+             .parentFolderId =
+                 trashed ? std::string(kEditorProjectTrashRootId) : FolderId(folder),
+             .label = label,
              .type = classified.type,
              .extension = extension.empty() ? "(none)" : extension,
              .size = asset.sizeBytes ? FormatSize(*asset.sizeBytes) : "",
@@ -256,13 +352,14 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
              .diagnostic = asset.diagnostic,
              .sourceAvailable = asset.identity == AssetIdentityState::Valid &&
                                 asset.presence == AssetSourcePresence::Present,
-             .trashed = asset.presence == AssetSourcePresence::Trashed,
+             .trashed = trashed,
              .dragPayload =
                  !projectId.IsNull() && sessionEpoch != 0 && asset.assetId &&
                          asset.identity == AssetIdentityState::Valid &&
                          asset.presence == AssetSourcePresence::Present &&
                          asset.artifactState == AssetArtifactState::Recorded && asset.artifact &&
                          asset.artifact->kind == resource::ManifestAssetKind::Mesh &&
+                         asset.subassetKey.empty() &&
                          (asset.inputState == AssetInputState::Current ||
                           asset.inputState == AssetInputState::Unknown) &&
                          std::ranges::find(reloadRequired, *asset.assetId) == reloadRequired.end()
@@ -271,6 +368,31 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
                      : std::nullopt,
              .icon = classified.icon,
              .preview = classified.preview});
+    }
+    std::unordered_map<std::string, std::vector<std::size_t>> sourceGroups;
+    for (std::size_t index = 0; index < catalog.assets_.size(); ++index) {
+        sourceGroups[catalog.assets_[index].sourcePath].push_back(index);
+    }
+    for (auto& [sourcePath, indices] : sourceGroups) {
+        std::optional<std::size_t> parentIndex;
+        std::vector<std::size_t> children;
+        for (const auto index : indices) {
+            const auto preview = catalog.assets_[index].preview;
+            if (preview == EditorAssetBrowserPreviewKind::Material ||
+                preview == EditorAssetBrowserPreviewKind::Texture) {
+                children.push_back(index);
+            } else if (!parentIndex) {
+                parentIndex = index;
+            }
+        }
+        if (!parentIndex) {
+            continue;
+        }
+        auto& parent = catalog.assets_[*parentIndex];
+        parent.childCount = children.size();
+        for (const auto childIndex : children) {
+            catalog.assets_[childIndex].parentStableId = parent.stableId;
+        }
     }
     return Result<EditorAssetBrowserCatalog>::Ok(std::move(catalog));
 }
@@ -293,8 +415,16 @@ void ReconcileEditorAssetBrowserState(const EditorAssetBrowserCatalog& catalog,
                                             &EditorProjectContentAsset::stableId);
     if (selected == catalog.Assets().end()) {
         state.selectedAssetId.clear();
-    } else {
-        state.currentFolderId = selected->parentFolderId;
+    } else if (selected->trashed && state.currentFolderId != kEditorProjectTrashRootId) {
+        state.selectedAssetId.clear();
+    } else if (selected->parentFolderId != state.currentFolderId) {
+        const bool idle = state.filter == EditorAssetBrowserFilter::All && state.search.empty();
+        if (idle || !FolderIsCurrentOrDescendant(selected->parentFolderId, state.currentFolderId)) {
+            state.currentFolderId = selected->parentFolderId;
+        }
+    }
+    if (!state.selectedFolderId.empty() && !hasFolder(state.selectedFolderId)) {
+        state.selectedFolderId.clear();
     }
     std::vector<std::string> history;
     std::optional<std::size_t> currentIndex;
@@ -317,6 +447,11 @@ void ReconcileEditorAssetBrowserState(const EditorAssetBrowserCatalog& catalog,
     std::erase_if(state.collapsedFolderIds, [&](const auto& id) {
         return !std::ranges::any_of(catalog.Folders(), [&](const auto& folder) {
             return folder.stableId == id && folder.expandable;
+        });
+    });
+    std::erase_if(state.expandedAssetIds, [&](const auto& id) {
+        return !std::ranges::any_of(catalog.Assets(), [&](const auto& asset) {
+            return asset.stableId == id && asset.childCount > 0;
         });
     });
     state.surface.contentScroll = 0.0F;
@@ -366,10 +501,15 @@ auto ValidateEditorAssetBrowserProductState(const EditorAssetBrowserCatalog& cat
     if (!state.selectedAssetId.empty() &&
         !std::ranges::any_of(catalog.Assets(), [&](const auto& asset) {
             return asset.stableId == state.selectedAssetId &&
-                   asset.parentFolderId == state.currentFolderId;
+                   FolderIsCurrentOrDescendant(asset.parentFolderId, state.currentFolderId);
         })) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset Browser selection is outside the current folder",
+                                 ErrorSubsystem::Editor);
+    }
+    if (!state.selectedFolderId.empty() && !hasFolder(state.selectedFolderId)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Asset Browser folder selection is missing from the catalog",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -382,6 +522,7 @@ auto EditorAssetBrowserProjection::Project(const EditorAssetBrowserCatalog& cata
     EditorAssetBrowserProjection projection;
     projection.currentFolderId_ = state.currentFolderId;
     projection.selectedAssetId_ = state.selectedAssetId;
+    projection.selectedFolderId_ = state.selectedFolderId;
     projection.search_ = state.search;
     projection.viewMode_ = state.viewMode;
     projection.filter_ = state.filter;
@@ -394,11 +535,25 @@ auto EditorAssetBrowserProjection::Project(const EditorAssetBrowserCatalog& cata
         folder.expanded = folder.expandable && !state.collapsedFolderIds.contains(folder.stableId);
     }
     projection.assetStorage_.reserve(catalog.Assets().size());
+    const auto currentFolder = std::ranges::find(projection.folderStorage_, state.currentFolderId,
+                                                 &EditorProjectContentFolder::stableId);
+    const std::string_view currentRelative = currentFolder == projection.folderStorage_.end()
+                                                 ? std::string_view{}
+                                                 : currentFolder->relativePath;
     for (const auto& asset : catalog.Assets()) {
-        if (asset.parentFolderId != state.currentFolderId) {
+        if (!FolderIsCurrentOrDescendant(asset.parentFolderId, state.currentFolderId)) {
             continue;
         }
-        projection.assetStorage_.push_back(asset);
+        auto projected = asset;
+        const auto folder = std::ranges::find(projection.folderStorage_, asset.parentFolderId,
+                                              &EditorProjectContentFolder::stableId);
+        projected.folderRelativePath =
+            folder == projection.folderStorage_.end()
+                ? std::string{}
+                : FolderRelativePath(folder->relativePath, currentRelative);
+        projected.expanded =
+            asset.childCount > 0 && state.expandedAssetIds.contains(asset.stableId);
+        projection.assetStorage_.push_back(std::move(projected));
     }
     projection.RebuildModel();
     DUCT_TRY(ValidateEditorAssetBrowserModel(projection.model_));
@@ -410,7 +565,8 @@ EditorAssetBrowserProjection::EditorAssetBrowserProjection(
     : folderStorage_(std::move(other.folderStorage_)),
       assetStorage_(std::move(other.assetStorage_)),
       currentFolderId_(std::move(other.currentFolderId_)),
-      selectedAssetId_(std::move(other.selectedAssetId_)), search_(std::move(other.search_)),
+      selectedAssetId_(std::move(other.selectedAssetId_)),
+      selectedFolderId_(std::move(other.selectedFolderId_)), search_(std::move(other.search_)),
       viewMode_(other.viewMode_), filter_(other.filter_), sort_(other.sort_),
       thumbnailSize_(other.thumbnailSize_), canNavigateBack_(other.canNavigateBack_),
       canNavigateForward_(other.canNavigateForward_) {
@@ -423,6 +579,7 @@ auto EditorAssetBrowserProjection::operator=(EditorAssetBrowserProjection&& othe
         assetStorage_ = std::move(other.assetStorage_);
         currentFolderId_ = std::move(other.currentFolderId_);
         selectedAssetId_ = std::move(other.selectedAssetId_);
+        selectedFolderId_ = std::move(other.selectedFolderId_);
         search_ = std::move(other.search_);
         viewMode_ = other.viewMode_;
         filter_ = other.filter_;
@@ -444,12 +601,15 @@ void EditorAssetBrowserProjection::RebuildModel() {
                             .parentIndex = folder.parentIndex,
                             .depth = folder.depth,
                             .expandable = folder.expandable,
-                            .expanded = folder.expanded});
+                            .expanded = folder.expanded,
+                            .contentFolder = folder.contentFolder});
     }
     assets_.clear();
     assets_.reserve(assetStorage_.size());
     for (const auto& asset : assetStorage_) {
         assets_.push_back({.stableId = asset.stableId,
+                           .parentStableId = asset.parentStableId,
+                           .folderRelativePath = asset.folderRelativePath,
                            .label = asset.label,
                            .type = asset.type,
                            .extension = asset.extension,
@@ -458,6 +618,8 @@ void EditorAssetBrowserProjection::RebuildModel() {
                            .status = asset.status,
                            .sourcePath = asset.sourcePath,
                            .diagnostic = asset.diagnostic,
+                           .childCount = asset.childCount,
+                           .expanded = asset.expanded,
                            .sourceAvailable = asset.sourceAvailable,
                            .trashed = asset.trashed,
                            .dragPayload = asset.dragPayload,
@@ -468,6 +630,7 @@ void EditorAssetBrowserProjection::RebuildModel() {
               .assets = assets_,
               .currentFolderId = currentFolderId_,
               .selectedAssetId = selectedAssetId_,
+              .selectedFolderId = selectedFolderId_,
               .search = search_,
               .viewMode = viewMode_,
               .filter = filter_,

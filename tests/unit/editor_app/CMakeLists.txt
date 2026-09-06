@@ -411,6 +411,8 @@ duct_add_gtest(duct_test_editor_output_log_store
 
 duct_add_gtest(duct_test_editor_utility_pane_integration
     SOURCES test_editor_utility_pane_integration.cpp test_editor_project_assets.cpp
+            test_editor_asset_browser_projector.cpp
+            test_editor_asset_browser_folder_edit.cpp
     LIBS
         duct_editor_app
         duct_core

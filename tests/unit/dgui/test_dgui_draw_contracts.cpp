@@ -2344,12 +2344,17 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     ImGuiIO& io = ImGui::GetIO();
     io.AddKeyEvent(ImGuiKey_Q, true);
     io.AddKeyEvent(ImGuiKey_A, true);
+    io.AddKeyEvent(ImGuiKey_N, true);
     io.AddKeyEvent(ImGuiKey_Insert, true);
     io.AddKeyEvent(ImGuiKey_Enter, true);
     io.AddKeyEvent(ImGuiKey_Tab, true);
+    io.AddKeyEvent(ImGuiKey_Backspace, true);
+    io.AddKeyEvent(ImGuiKey_Delete, true);
+    io.AddKeyEvent(ImGuiKey_F2, true);
     io.AddKeyEvent(ImGuiKey_UpArrow, true);
     io.AddKeyEvent(ImGuiKey_DownArrow, true);
     io.AddKeyEvent(ImGuiMod_Shift, true);
+    io.AddKeyEvent(ImGuiMod_Ctrl, true);
     io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
     BeginTestWindow();
     io.WantTextInput = true;
@@ -2365,9 +2370,10 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     io.DisplayFramebufferScale = ImVec2{2.0F, 2.0F};
 
     for (const auto key :
-         {duct::dgui::DguiKey::Q, duct::dgui::DguiKey::A, duct::dgui::DguiKey::Insert,
-          duct::dgui::DguiKey::Enter, duct::dgui::DguiKey::Tab, duct::dgui::DguiKey::UpArrow,
-          duct::dgui::DguiKey::DownArrow}) {
+         {duct::dgui::DguiKey::Q, duct::dgui::DguiKey::A, duct::dgui::DguiKey::N,
+          duct::dgui::DguiKey::Insert, duct::dgui::DguiKey::Enter, duct::dgui::DguiKey::Tab,
+          duct::dgui::DguiKey::Backspace, duct::dgui::DguiKey::Delete, duct::dgui::DguiKey::F2,
+          duct::dgui::DguiKey::UpArrow, duct::dgui::DguiKey::DownArrow}) {
         auto pressed = duct::dgui::KeyPressed(frame.Context(), key, false);
         ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
         EXPECT_TRUE(pressed.Unwrap().pressed);
@@ -2383,6 +2389,7 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
     EXPECT_TRUE(input.Unwrap().textInputActive);
     EXPECT_TRUE(input.Unwrap().shiftDown);
+    EXPECT_TRUE(input.Unwrap().ctrlDown);
     EXPECT_TRUE(input.Unwrap().primaryPointerDown);
     EXPECT_TRUE(input.Unwrap().primaryPointerPressed);
     EXPECT_FALSE(input.Unwrap().primaryPointerReleased);

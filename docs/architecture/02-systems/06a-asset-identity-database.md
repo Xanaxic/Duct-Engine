@@ -31,6 +31,11 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 - 源身份保存在 `<source>.ductmeta`：`metaVersion: 2`、source `assetId`、可持久引用
   subasset `AssetId` 表和 CRC32 checksum。源文件与 `.ductmeta` 一起移动/改名时，
   `AssetId` 不变。
+- `.ductscene` 是原生作者源。保存进 Content 时登记 `SourceMeta{assetId, subassets = {},
+  imported = nullopt}` sidecar（例如 `Main.ductscene.ductmeta`），不写入 cook 产物、不新增
+  `assets.json` 字段。`imported` 为空表示有身份、无导入。查询按扩展名把原生源分类出来，
+  产物状态对其不适用；查询本身仍不分配 AssetId。未登记的 `.ductscene` 仍可显示，下一次保存
+  才写入 sidecar。Trash / Restore 与导入源共用 `.duct/trash/<AssetId>/`。
 - 数据库固定保存为 `<project>/.duct/assets.json`。JSON schemaVersion 为 `3`，资产路径
   相对项目根保存，不写机器绝对路径。
   schema 3 记录 `assetId/sourcePath/kind/slot/subassetKey/typeName/latestOutputPath` 以及
@@ -49,6 +54,8 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 源存在性、身份状态、产物记录/文件状态分别表达。损坏索引保留源目录并报告 diagnostic，产物
 状态为 Unknown；无索引为 Unrecorded；Recorded 只表示已记录产物文件存在，不证明 Loaded、
 输入未变化、依赖完整或 import 成功历史。schema 3 没有最近失败任务或 live binding 信息。
+原生作者源（当前为 `.ductscene`）的产物状态为 NotApplicable：有 sidecar 时 identity 为
+Valid，无 sidecar 时为 Untracked，查询都不把它们算成 Unrecorded / 未导入。
 
 查询支持 cooperative cancellation，默认最多检查 100000 个文件系统条目及 100000 条资产记录；
 索引读取限制 64 MiB，单个 sidecar 限制 1 MiB。超限、目录枚举失败与路径越界显式失败，不返回
@@ -65,7 +72,8 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 已提交事务仅回收日志与操作目录。当前自动测试证明进程中断恢复，不代表已验证断电持久性。
 
 Trash 归档位于 `.duct/trash/<SourceAssetId>/`，`record.json` schema 1 保存原始项目相对路径、
-源包输入 SHA-256 与 metadata SHA-256；package 保存完整输入和 sidecar。Trash 保留索引与产物，
+源包输入 SHA-256 与 metadata SHA-256；package 保存完整输入和 sidecar。文件夹删除把子树内每个
+已登记源写入同一套 per-AssetId 归档，一次 write session 提交后再去掉空的 Content 目录。Trash 保留索引与产物，
 Restore 校验归档、身份和目标冲突后原子恢复。源及 sidecar 的移动更新索引 locator，保留所有
 source/subasset AssetId；跨目录移动保留原始依赖供其他消费者使用，在目标位置复制完整依赖。
 未知引用不能视为无引用；引用检查覆盖打开的 Scene 快照、保存的 Scene、glTF URI、manifest

@@ -148,6 +148,7 @@ auto EditorDocumentController::MakeSceneDocumentController(scene::SceneWorld* sc
         .sceneEdit = desc_.sceneEdit,
         .binding = desc_.binding,
         .projectSession = desc_.projectSession,
+        .projectAssets = desc_.projectAssets,
     });
 }
 

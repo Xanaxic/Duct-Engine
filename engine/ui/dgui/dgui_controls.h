@@ -87,6 +87,8 @@ struct DguiDynamicTextInputDesc {
     std::string* value = nullptr;
     DguiTextInputFontSource font = ui_theme::UiFontRole::Ui;
     float width = 0.0F;
+    bool focus = false;
+    bool selectAll = false;
 };
 
 using DguiTextInputResult = DguiInteractionResult;
@@ -107,6 +109,7 @@ enum class DguiKey : std::uint8_t {
     Escape,
     A,
     E,
+    N,
     Q,
     R,
     T,
@@ -114,6 +117,9 @@ enum class DguiKey : std::uint8_t {
     Insert,
     Enter,
     Tab,
+    Backspace,
+    Delete,
+    F2,
     UpArrow,
     DownArrow,
 };
@@ -125,6 +131,7 @@ struct DguiKeyPressResult {
 struct DguiInputState {
     bool textInputActive = false;
     bool shiftDown = false;
+    bool ctrlDown = false;
     bool primaryPointerDown = false;
     bool primaryPointerPressed = false;
     bool primaryPointerReleased = false;

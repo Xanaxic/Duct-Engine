@@ -182,7 +182,12 @@ auto EditorAssetBrowserVisualReview::FolderExpandable(std::string_view stableId)
 auto EditorAssetBrowserVisualReview::HasCurrentFolderAsset(std::string_view stableId) const noexcept
     -> bool {
     return std::ranges::any_of(assetStorage_, [&](const auto& asset) {
-        return asset.stableId == stableId && asset.parentFolderId == state_.currentFolderId;
+        return asset.stableId == stableId &&
+               (asset.parentFolderId == state_.currentFolderId ||
+                asset.parentFolderId.starts_with(state_.currentFolderId ==
+                                                         kEditorProjectContentRootId
+                                                     ? std::string(kEditorProjectContentRootId)
+                                                     : state_.currentFolderId + "/"));
     });
 }
 
@@ -213,6 +218,7 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                 --state_.historyIndex;
                 state_.currentFolderId = state_.history[state_.historyIndex];
                 state_.selectedAssetId.clear();
+                state_.selectedFolderId = state_.currentFolderId;
                 state_.surface.contentScroll = 0.0F;
             } else if constexpr (std::is_same_v<Intent, EditorNavigateAssetBrowserForwardIntent>) {
                 if (state_.historyIndex + 1 >= state_.history.size()) {
@@ -223,6 +229,7 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                 ++state_.historyIndex;
                 state_.currentFolderId = state_.history[state_.historyIndex];
                 state_.selectedAssetId.clear();
+                state_.selectedFolderId = state_.currentFolderId;
                 state_.surface.contentScroll = 0.0F;
             } else if constexpr (std::is_same_v<Intent, EditorNavigateAssetBrowserFolderIntent>) {
                 if (!HasFolder(value.stableId)) {
@@ -235,10 +242,11 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                     state_.history.push_back(value.stableId);
                     ++state_.historyIndex;
                     state_.currentFolderId = value.stableId;
-                    state_.selectedAssetId.clear();
                     state_.surface.contentScroll = 0.0F;
                     state_.surface.openMenu = EditorAssetBrowserMenu::None;
                 }
+                state_.selectedAssetId.clear();
+                state_.selectedFolderId = state_.currentFolderId;
             } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserSearchIntent>) {
                 if (value.search.size() > kMaximumSearchLength) {
                     return InvalidIntent("Asset Browser visual review search is too long");
@@ -282,6 +290,18 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                 } else {
                     state_.collapsedFolderIds.insert(value.stableId);
                 }
+            } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserAssetExpandedIntent>) {
+                if (!value.stableId.empty() && !HasCurrentFolderAsset(value.stableId)) {
+                    return Result<void>::Err(
+                        ErrorCode::AssetNotFound,
+                        "Asset Browser visual review expand target is outside the current folder",
+                        ErrorSubsystem::Editor);
+                }
+                if (value.expanded) {
+                    state_.expandedAssetIds.insert(value.stableId);
+                } else {
+                    state_.expandedAssetIds.erase(value.stableId);
+                }
             } else if constexpr (std::is_same_v<Intent, EditorSelectAssetBrowserAssetIntent>) {
                 if (!value.stableId.empty() && !HasCurrentFolderAsset(value.stableId)) {
                     return Result<void>::Err(
@@ -290,6 +310,24 @@ auto EditorAssetBrowserVisualReview::ApplyOne(const EditorAssetBrowserIntent& in
                         ErrorSubsystem::Editor);
                 }
                 state_.selectedAssetId = value.stableId;
+                state_.selectedFolderId.clear();
+            } else if constexpr (std::is_same_v<Intent, EditorSelectAssetBrowserFolderIntent>) {
+                if (!HasFolder(value.stableId)) {
+                    return Result<void>::Err(
+                        ErrorCode::FileNotFound,
+                        "Asset Browser visual review folder selection is unknown",
+                        ErrorSubsystem::Editor);
+                }
+                state_.selectedFolderId = value.stableId;
+                state_.selectedAssetId.clear();
+            } else if constexpr (std::is_same_v<Intent, EditorNewAssetBrowserFolderIntent> ||
+                                 std::is_same_v<Intent, EditorBeginAssetBrowserFolderRenameIntent> ||
+                                 std::is_same_v<Intent,
+                                                EditorSetAssetBrowserFolderRenameDraftIntent> ||
+                                 std::is_same_v<Intent, EditorCommitAssetBrowserFolderRenameIntent> ||
+                                 std::is_same_v<Intent, EditorCancelAssetBrowserFolderRenameIntent> ||
+                                 std::is_same_v<Intent, EditorTrashAssetBrowserFolderIntent>) {
+                outcome = InvalidIntent("Asset Browser visual review rejects folder edit actions");
             } else if constexpr (std::is_same_v<Intent, EditorSetAssetBrowserSourceScrollIntent>) {
                 if (!std::isfinite(value.offset) || value.offset < 0.0F) {
                     return InvalidIntent("Asset Browser visual review source scroll is invalid");
@@ -332,16 +370,39 @@ void EditorAssetBrowserVisualReview::RebuildModel() {
     }
 
     assets_.clear();
-    for (const auto& asset : assetStorage_) {
-        if (asset.parentFolderId != state_.currentFolderId) {
+    const auto currentRelative =
+        state_.currentFolderId == kEditorProjectContentRootId
+            ? std::string{}
+            : std::string(state_.currentFolderId.substr(kEditorProjectContentRootId.size()));
+    const std::string descendantPrefix = state_.currentFolderId == kEditorProjectContentRootId
+                                             ? std::string(kEditorProjectContentRootId)
+                                             : state_.currentFolderId + "/";
+    for (auto& asset : assetStorage_) {
+        const bool underCurrent = asset.parentFolderId == state_.currentFolderId ||
+                                  asset.parentFolderId.starts_with(descendantPrefix);
+        if (!underCurrent) {
             continue;
         }
+        if (asset.parentFolderId == state_.currentFolderId) {
+            asset.folderRelativePath.clear();
+        } else {
+            auto relative = asset.parentFolderId.substr(kEditorProjectContentRootId.size());
+            if (!currentRelative.empty() && relative.starts_with(currentRelative + "/")) {
+                relative = relative.substr(currentRelative.size() + 1);
+            }
+            asset.folderRelativePath = std::move(relative);
+        }
+        asset.expanded = asset.childCount > 0 && state_.expandedAssetIds.contains(asset.stableId);
         assets_.push_back({.stableId = asset.stableId,
+                           .parentStableId = asset.parentStableId,
+                           .folderRelativePath = asset.folderRelativePath,
                            .label = asset.label,
                            .type = asset.type,
                            .extension = asset.extension,
                            .size = asset.size,
                            .modified = asset.modified,
+                           .childCount = asset.childCount,
+                           .expanded = asset.expanded,
                            .icon = asset.icon,
                            .preview = asset.preview});
     }
@@ -350,6 +411,7 @@ void EditorAssetBrowserVisualReview::RebuildModel() {
               .assets = assets_,
               .currentFolderId = state_.currentFolderId,
               .selectedAssetId = state_.selectedAssetId,
+              .selectedFolderId = state_.selectedFolderId,
               .search = state_.search,
               .viewMode = state_.viewMode,
               .filter = state_.filter,

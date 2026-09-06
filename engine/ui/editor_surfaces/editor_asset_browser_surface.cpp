@@ -48,6 +48,9 @@ struct DrawContext {
     EditorAssetBrowserResult result;
     ui_runtime::UiLayoutScale scale;
     bool openAssetContextMenu = false;
+    bool openFolderContextMenu = false;
+    bool openContentContextMenu = false;
+    std::string folderMenuTargetId{};
 };
 
 constexpr float kToolbarHeight = 29.0F;
@@ -56,6 +59,9 @@ constexpr float kFontAnnotation = 10.0F;
 constexpr float kScrollbarWidth = 11.0F;
 constexpr std::string_view kAddMenuPopupId = "editor.asset_browser.add.popup";
 constexpr std::string_view kAssetContextPopupId = "editor.asset_browser.asset_context_menu";
+constexpr std::string_view kFolderContextPopupId = "editor.asset_browser.folder_context_menu";
+constexpr std::string_view kContentContextPopupId = "editor.asset_browser.content_context_menu";
+constexpr std::string_view kFolderNameFieldId = "editor.asset_browser.folder_name";
 
 struct AssetBrowserMenuCommand {
     std::string_view id{};
@@ -202,12 +208,14 @@ auto ApplyActivatedAssetCommand(DrawContext& context,
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
-                       bool disabled = false) -> Result<dgui::DguiInteractionResult> {
+                       bool disabled = false, bool allowOverlap = false)
+    -> Result<dgui::DguiInteractionResult> {
     if (!context.desc.interactionEnabled || disabled) {
         return Result<dgui::DguiInteractionResult>::Ok({});
     }
-    DUCT_TRY_ASSIGN(auto hit,
-                    context.canvas.HitTarget({.id = {.value = id}, .rect = ToDguiRect(rect)}));
+    DUCT_TRY_ASSIGN(auto hit, context.canvas.HitTarget({.id = {.value = id},
+                                                        .rect = ToDguiRect(rect),
+                                                        .allowOverlap = allowOverlap}));
     return Result<dgui::DguiInteractionResult>::Ok(hit);
 }
 
@@ -222,6 +230,28 @@ auto ApplyActivatedAssetCommand(DrawContext& context,
 
 [[nodiscard]] auto IsFinitePoint(dgui::DguiVec2 point) noexcept -> bool {
     return std::isfinite(point.x) && std::isfinite(point.y);
+}
+
+[[nodiscard]] auto DrawFolderRenameField(DrawContext& context, const Rect& rect,
+                                         std::string_view folderId) -> Result<void>;
+
+[[nodiscard]] auto IsRootFolder(const EditorAssetBrowserModel& model, std::string_view stableId)
+    noexcept -> bool {
+    const auto found = std::find_if(model.folders.begin(), model.folders.end(),
+                                    [&](const auto& folder) { return folder.stableId == stableId; });
+    return found != model.folders.end() && found->parentIndex == kEditorAssetBrowserNoFolder;
+}
+
+[[nodiscard]] auto FolderAllowsContentCommands(const EditorAssetBrowserModel& model,
+                                               std::string_view stableId) noexcept -> bool {
+    const auto found = std::find_if(model.folders.begin(), model.folders.end(),
+                                    [&](const auto& folder) { return folder.stableId == stableId; });
+    return found != model.folders.end() && found->contentFolder;
+}
+
+[[nodiscard]] auto CurrentFolderAllowsContentCommands(const EditorAssetBrowserModel& model) noexcept
+    -> bool {
+    return FolderAllowsContentCommands(model, model.currentFolderId);
 }
 
 [[nodiscard]] auto CurrentFolderIndex(const EditorAssetBrowserModel& model) -> Result<std::size_t> {
@@ -373,24 +403,21 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
 [[nodiscard]] auto DrawAddMenu(DrawContext& context, const Rect& trigger, bool openRequested)
     -> Result<void> {
     const bool interactionEnabled = context.desc.interactionEnabled;
+    const bool contentCommands = CurrentFolderAllowsContentCommands(context.desc.model);
     const std::array commands{
         AssetBrowserMenuCommand{
             .id = "new_folder",
             .label = "New Folder",
-            .disabled = !context.desc.capabilities.createFolder || !interactionEnabled,
+            .disabled = !context.desc.capabilities.createFolder || !interactionEnabled ||
+                        !contentCommands,
             .action = EditorAssetBrowserAction::NewFolder,
         },
         AssetBrowserMenuCommand{
-            .id = "new_material",
-            .label = "New Material",
-            .disabled = !context.desc.capabilities.createMaterial || !interactionEnabled,
-            .action = EditorAssetBrowserAction::NewMaterial,
-        },
-        AssetBrowserMenuCommand{
-            .id = "new_prefab",
-            .label = "New Prefab",
-            .disabled = !context.desc.capabilities.createPrefab || !interactionEnabled,
-            .action = EditorAssetBrowserAction::NewPrefab,
+            .id = "import",
+            .label = "Import…",
+            .disabled = !context.desc.capabilities.importAssets || !interactionEnabled ||
+                        !contentCommands,
+            .action = EditorAssetBrowserAction::Import,
         },
     };
     const auto items = CommandMenuItems(commands);
@@ -401,6 +428,11 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                     .items = items,
                                     .openRequested = openRequested,
                                     .interactionEnabled = interactionEnabled}));
+    if (menu.activatedId == "new_folder") {
+        context.result.intents.emplace_back(EditorNewAssetBrowserFolderIntent{
+            .parentFolderId = std::string(context.desc.model.currentFolderId)});
+        return Result<void>::Ok();
+    }
     ApplyActivatedAssetCommand(context, commands, menu.activatedId);
     return Result<void>::Ok();
 }
@@ -422,9 +454,12 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     const float buttonHeight = Scaled(context, 24.0F);
     const float y = toolbar.y + Scaled(context, 3.0F);
     float x = toolbar.x + Scaled(context, 6.0F);
-    const bool addEnabled = context.desc.capabilities.createFolder ||
-                            context.desc.capabilities.createMaterial ||
-                            context.desc.capabilities.createPrefab;
+    const bool contentCommands = CurrentFolderAllowsContentCommands(context.desc.model);
+    const bool addEnabled =
+        context.desc.interactionEnabled && contentCommands &&
+        (context.desc.capabilities.createFolder || context.desc.capabilities.importAssets);
+    const bool importEnabled = context.desc.interactionEnabled && contentCommands &&
+                               context.desc.capabilities.importAssets;
     DUCT_TRY_ASSIGN(const bool addOpen, dgui::IsPopupOpen(context.dguiContext, kAddMenuPopupId));
     const Rect addTrigger{x, y, Scaled(context, controls.compact ? 28.0F : 57.0F), buttonHeight};
     Result<bool> add = controls.compact
@@ -450,12 +485,11 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
             ? DrawNavigationButton(context, "editor.asset_browser.import",
                                    {x, y, Scaled(context, 28.0F), buttonHeight},
                                    ui_theme::EditorIconRole::EditorAssetImport, kUtilityAction,
-                                   context.desc.capabilities.importAssets)
+                                   importEnabled)
             : DrawCommandButton(context, "editor.asset_browser.import",
                                 {x, y, Scaled(context, 68.0F), buttonHeight},
-                                ui_theme::EditorIconRole::EditorAssetImport, "Import", false,
-                                kUtilityAction, context.desc.capabilities.importAssets,
-                                editor_widgets::DuctButtonPresentation::Text);
+                                ui_theme::EditorIconRole::EditorAssetImport, "Import", true,
+                                kUtilityAction, importEnabled);
     if (import.IsErr()) {
         return Result<void>::Err(std::move(import).TakeError());
     }
@@ -466,17 +500,6 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
             EditorSetAssetBrowserOpenMenuIntent{.menu = EditorAssetBrowserMenu::None});
     }
     x += Scaled(context, controls.compact ? 36.0F : 77.0F);
-    DUCT_TRY_ASSIGN(auto refresh,
-                    DrawCommandButton(context, "editor.asset_browser.refresh",
-                                      {x, y, Scaled(context, 62.0F), buttonHeight},
-                                      ui_theme::EditorIconRole::DuctLogo, "Refresh", false,
-                                      kUtilityAction, context.desc.capabilities.refresh,
-                                      editor_widgets::DuctButtonPresentation::Text));
-    if (refresh) {
-        context.result.intents.emplace_back(
-            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Refresh});
-    }
-    x += Scaled(context, 66.0F);
 
     DUCT_TRY(editor_widgets::DrawDuctCompactDivider(
         context.canvas, {.orientation = editor_widgets::DuctCompactDividerOrientation::Vertical,
@@ -549,6 +572,17 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                 x += Scaled(context, 12.0F);
             }
         }
+    }
+
+    const Rect refreshRect{controls.search.min.x - Scaled(context, 32.0F), y,
+                           Scaled(context, 24.0F), buttonHeight};
+    DUCT_TRY_ASSIGN(auto refresh,
+                    DrawNavigationButton(context, "editor.asset_browser.refresh", refreshRect,
+                                         ui_theme::EditorIconRole::ProjectManagerScanFolder,
+                                         kUtilityAction, context.desc.capabilities.refresh));
+    if (refresh) {
+        context.result.intents.emplace_back(
+            EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Refresh});
     }
 
     DUCT_TRY(DrawSearch(context, ToRect(controls.search)));
@@ -698,18 +732,36 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                           : ui_theme::EditorIconRole::EditorChevronRight,
                           chevron, context.desc.style.textMuted));
         }
-        if (interaction.pressed && !chevronClicked) {
+        if (interaction.contextPressed && !chevronClicked) {
+            context.result.intents.emplace_back(EditorSelectAssetBrowserFolderIntent{
+                .stableId = std::string(folder.stableId)});
+            if (folder.contentFolder) {
+                context.openFolderContextMenu = true;
+                context.folderMenuTargetId = std::string(folder.stableId);
+            }
+        } else if (interaction.pressed && !chevronClicked) {
             context.result.intents.emplace_back(
                 EditorNavigateAssetBrowserFolderIntent{.stableId = std::string(folder.stableId)});
         }
-        DUCT_TRY(Icon(context, ui_theme::EditorIconRole::EditorAssetFolder,
-                      {row.x + indent + Scaled(context, 16.0F), row.y + Scaled(context, 2.0F),
-                       Scaled(context, 24.0F), Scaled(context, 24.0F)},
-                      context.desc.style.folder));
-        DUCT_TRY(TextVerticalCenter(
-            context, context.desc.fonts.body, row, folder.label,
-            selected ? context.desc.style.text : context.desc.style.textSecondary,
-            7.0F + static_cast<float>(folder.depth) * 15.0F + 45.0F, kFontBody));
+        DUCT_TRY(Icon(context,
+                      folder.contentFolder ? ui_theme::EditorIconRole::EditorAssetFolder
+                                           : ui_theme::EditorIconRole::EditorAssetTrash,
+                      {row.x + indent + Scaled(context, 16.0F), row.y + Scaled(context, 4.0F),
+                       Scaled(context, 20.0F), Scaled(context, 20.0F)},
+                      folder.contentFolder ? context.desc.style.folder
+                                           : context.desc.style.textSecondary));
+        const float labelInset = 7.0F + static_cast<float>(folder.depth) * 15.0F + 41.0F;
+        if (folder.stableId == context.desc.model.editingFolderId) {
+            const Rect nameRect{row.x + Scaled(context, labelInset), row.y + Scaled(context, 2.0F),
+                                std::max(0.0F, row.width - Scaled(context, labelInset + 6.0F)),
+                                row.height - Scaled(context, 4.0F)};
+            DUCT_TRY(DrawFolderRenameField(context, nameRect, folder.stableId));
+        } else {
+            DUCT_TRY(TextVerticalCenter(
+                context, context.desc.fonts.body, row, folder.label,
+                selected ? context.desc.style.text : context.desc.style.textSecondary, labelInset,
+                kFontBody));
+        }
     }
     DUCT_TRY(clip.End());
     if (layout.scrollbarVisible) {
@@ -783,6 +835,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                      Scaled(context, 32.0F), Scaled(context, 32.0F)},
                     0xFFFFFFFFU);
     }
+    case EditorAssetBrowserPreviewKind::Scene:
     case EditorAssetBrowserPreviewKind::Generic:
         return Icon(context, asset.icon,
                     {center.x - Scaled(context, 16.0F), center.y - Scaled(context, 18.0F),
@@ -830,16 +883,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                    std::to_string(assetCount) + " assets";
     DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, titleRow, countLabel,
                                 context.desc.style.textSecondary, countLabelOffset, kFontBody));
-    if (!list) {
-        const std::string_view rightLabel = context.desc.model.sort == EditorAssetBrowserSort::Name
-                                                ? "Sort: Name · Group: None"
-                                                : "Sort: Type · Group: None";
-        DUCT_TRY_ASSIGN(auto measured,
-                        Measure(context, context.desc.fonts.body, rightLabel, kFontBody));
-        DUCT_TRY(TextVerticalCenter(
-            context, context.desc.fonts.body, titleRow, rightLabel, context.desc.style.textMuted,
-            (titleRow.width - measured.x) / context.scale.Value() - 9.0F, kFontBody));
-    } else {
+    if (list) {
         const Rect columns{titleRow.x, titleRow.y + titleRow.height, titleRow.width,
                            Scaled(context, 25.0F)};
         DUCT_TRY(HorizontalLine(context, columns.x, columns.x + columns.width, columns.y,
@@ -867,101 +911,368 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     return Result<float>::Ok(headerHeight);
 }
 
-[[nodiscard]] auto DrawAssetContextMenu(DrawContext& context) -> Result<void> {
-    const auto* selected = ContextMenuAsset(context);
-    if (selected == nullptr) {
+[[nodiscard]] auto DrawFolderRenameField(DrawContext& context, const Rect& rect,
+                                         std::string_view folderId) -> Result<void> {
+    std::string draft{context.desc.model.editingFolderName};
+    DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(rect)));
+    const std::string fieldId = std::string(kFolderNameFieldId) + "." + std::string(folderId);
+    DUCT_TRY_ASSIGN(auto field,
+                    dgui::TextInput(context.dguiContext,
+                                    dgui::DguiDynamicTextInputDesc{
+                                        .id = {.value = fieldId},
+                                        .value = &draft,
+                                        .font = context.desc.fonts.body,
+                                        .width = std::max(0.0F, rect.width),
+                                        .focus = context.desc.model.editingFolderFocus,
+                                        .selectAll = context.desc.model.editingFolderFocus,
+                                    }));
+    if (field.edited && draft != context.desc.model.editingFolderName) {
+        context.result.intents.emplace_back(
+            EditorSetAssetBrowserFolderRenameDraftIntent{.name = draft});
+    }
+    DUCT_TRY_ASSIGN(auto escape, dgui::KeyPressed(context.dguiContext, dgui::DguiKey::Escape, false));
+    if (escape.pressed) {
+        context.result.intents.emplace_back(EditorCancelAssetBrowserFolderRenameIntent{});
+    } else if (field.deactivated) {
+        context.result.intents.emplace_back(EditorCommitAssetBrowserFolderRenameIntent{});
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawFolderContextMenu(DrawContext& context) -> Result<void> {
+    std::string target = context.folderMenuTargetId;
+    if (target.empty()) {
+        target = std::string(context.desc.model.selectedFolderId);
+    }
+    if (target.empty()) {
+        target = std::string(context.desc.model.currentFolderId);
+    }
+    if (target.empty()) {
+        return Result<void>::Ok();
+    }
+    if (!FolderAllowsContentCommands(context.desc.model, target)) {
         return Result<void>::Ok();
     }
     const bool interactionEnabled = context.desc.interactionEnabled;
-    const std::array commands{
-        AssetBrowserMenuCommand{
-            .id = "reimport",
-            .label = "Reimport",
-            .disabled = !context.desc.capabilities.reimport || !selected->sourceAvailable ||
-                        !interactionEnabled,
-            .action = EditorAssetBrowserAction::Reimport,
-        },
-        AssetBrowserMenuCommand{
+    const bool root = IsRootFolder(context.desc.model, target);
+    const bool canCreate = context.desc.capabilities.createFolder && interactionEnabled;
+    std::vector<AssetBrowserMenuCommand> commands;
+    commands.push_back({
+        .id = "new_folder",
+        .label = "New Folder",
+        .disabled = !canCreate,
+        .action = EditorAssetBrowserAction::NewFolder,
+    });
+    if (!root) {
+        commands.push_back({
             .id = "rename",
             .label = "Rename",
-            .disabled = !context.desc.capabilities.renameAssets || !selected->sourceAvailable ||
-                        !interactionEnabled,
+            .disabled = !canCreate,
             .action = EditorAssetBrowserAction::Rename,
-        },
-        AssetBrowserMenuCommand{
-            .id = "move",
-            .label = "Move",
-            .disabled = !context.desc.capabilities.moveAssets || !selected->sourceAvailable ||
-                        !interactionEnabled,
-            .action = EditorAssetBrowserAction::Move,
-        },
-        AssetBrowserMenuCommand{
-            .id = "trash",
+        });
+        commands.push_back({
+            .id = "delete",
             .label = "Delete",
-            .disabled = !context.desc.capabilities.trashAssets || !selected->sourceAvailable ||
-                        !interactionEnabled,
+            .disabled = !context.desc.capabilities.trashAssets || !interactionEnabled,
             .action = EditorAssetBrowserAction::Trash,
+        });
+    }
+    const auto items = CommandMenuItems(commands);
+    DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
+    DUCT_TRY_ASSIGN(auto menu, editor_widgets::DuctCommandMenu(
+                                   context.dguiContext, context.canvas,
+                                   {.popupId = kFolderContextPopupId,
+                                    .origin = input.pointerPosition,
+                                    .items = items,
+                                    .openRequested = context.openFolderContextMenu,
+                                    .interactionEnabled = interactionEnabled}));
+    if (menu.activatedId == "new_folder") {
+        context.result.intents.emplace_back(
+            EditorNewAssetBrowserFolderIntent{.parentFolderId = std::move(target)});
+    } else if (menu.activatedId == "rename") {
+        context.result.intents.emplace_back(
+            EditorBeginAssetBrowserFolderRenameIntent{.stableId = std::move(target)});
+    } else if (menu.activatedId == "delete") {
+        context.result.intents.emplace_back(
+            EditorTrashAssetBrowserFolderIntent{.stableId = std::move(target)});
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawContentContextMenu(DrawContext& context) -> Result<void> {
+    const bool interactionEnabled = context.desc.interactionEnabled;
+    const bool contentCommands = CurrentFolderAllowsContentCommands(context.desc.model);
+    const std::array commands{
+        AssetBrowserMenuCommand{
+            .id = "new_folder",
+            .label = "New Folder",
+            .disabled = !context.desc.capabilities.createFolder || !interactionEnabled ||
+                        !contentCommands,
+            .action = EditorAssetBrowserAction::NewFolder,
         },
         AssetBrowserMenuCommand{
-            .id = "restore",
-            .label = "Restore",
-            .disabled = !context.desc.capabilities.restoreAssets || !selected->trashed ||
-                        !interactionEnabled,
-            .action = EditorAssetBrowserAction::Restore,
+            .id = "import",
+            .label = "Import…",
+            .disabled = !context.desc.capabilities.importAssets || !interactionEnabled ||
+                        !contentCommands,
+            .action = EditorAssetBrowserAction::Import,
         },
     };
     const auto items = CommandMenuItems(commands);
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
     DUCT_TRY_ASSIGN(auto menu, editor_widgets::DuctCommandMenu(
                                    context.dguiContext, context.canvas,
-                                   {.popupId = kAssetContextPopupId,
+                                   {.popupId = kContentContextPopupId,
                                     .origin = input.pointerPosition,
                                     .items = items,
-                                    .openRequested = context.openAssetContextMenu,
+                                    .openRequested = context.openContentContextMenu,
                                     .interactionEnabled = interactionEnabled}));
+    if (menu.activatedId == "new_folder") {
+        context.result.intents.emplace_back(EditorNewAssetBrowserFolderIntent{
+            .parentFolderId = std::string(context.desc.model.currentFolderId)});
+        return Result<void>::Ok();
+    }
     ApplyActivatedAssetCommand(context, commands, menu.activatedId);
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawAssetContextMenu(DrawContext& context) -> Result<void> {
+    const auto* selected = ContextMenuAsset(context);
+    if (selected == nullptr) {
+        return Result<void>::Ok();
+    }
+    const bool interactionEnabled = context.desc.interactionEnabled;
+    std::vector<AssetBrowserMenuCommand> commands;
+    if (selected->trashed) {
+        commands.push_back({
+            .id = "restore",
+            .label = "Restore",
+            .disabled = !context.desc.capabilities.restoreAssets || !interactionEnabled,
+            .action = EditorAssetBrowserAction::Restore,
+        });
+    } else {
+        commands.push_back({
+            .id = "reimport",
+            .label = "Reimport",
+            .disabled = !context.desc.capabilities.reimport || !selected->sourceAvailable ||
+                        !interactionEnabled,
+            .action = EditorAssetBrowserAction::Reimport,
+        });
+        commands.push_back({
+            .id = "rename",
+            .label = "Rename",
+            .disabled = !context.desc.capabilities.renameAssets || !selected->sourceAvailable ||
+                        !interactionEnabled,
+            .action = EditorAssetBrowserAction::Rename,
+        });
+        commands.push_back({
+            .id = "move",
+            .label = "Move",
+            .disabled = !context.desc.capabilities.moveAssets || !selected->sourceAvailable ||
+                        !interactionEnabled,
+            .action = EditorAssetBrowserAction::Move,
+        });
+        commands.push_back({
+            .id = "trash",
+            .label = "Delete",
+            .disabled = !context.desc.capabilities.trashAssets || !selected->sourceAvailable ||
+                        !interactionEnabled,
+            .action = EditorAssetBrowserAction::Trash,
+        });
+    }
+    const auto items = CommandMenuItems(commands);
+    DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
+    DUCT_TRY_ASSIGN(auto menu,
+                    editor_widgets::DuctCommandMenu(context.dguiContext, context.canvas,
+                                                    {.popupId = kAssetContextPopupId,
+                                                     .origin = input.pointerPosition,
+                                                     .items = items,
+                                                     .openRequested = context.openAssetContextMenu,
+                                                     .interactionEnabled = interactionEnabled}));
+    ApplyActivatedAssetCommand(context, commands, menu.activatedId);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto IdleAll(const EditorAssetBrowserModel& model) noexcept -> bool {
+    return model.filter == EditorAssetBrowserFilter::All && model.search.empty();
+}
+
+[[nodiscard]] auto LocationCaption(std::string_view folderRelativePath) -> std::string {
+    if (folderRelativePath.empty()) {
+        return {};
+    }
+    return std::string(folderRelativePath) + "/";
+}
+
+[[nodiscard]] auto ChildAssetIndices(const EditorAssetBrowserModel& model,
+                                     std::string_view parentStableId) -> std::vector<std::size_t> {
+    std::vector<std::size_t> children;
+    for (std::size_t index = 0; index < model.assets.size(); ++index) {
+        if (model.assets[index].parentStableId == parentStableId) {
+            children.push_back(index);
+        }
+    }
+    std::sort(children.begin(), children.end(), [&](std::size_t left, std::size_t right) {
+        const auto& a = model.assets[left];
+        const auto& b = model.assets[right];
+        return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
+    });
+    return children;
+}
+
+[[nodiscard]] auto GridChildPanelHeight(const DrawContext& context, std::size_t childCount)
+    -> float {
+    if (childCount == 0) {
+        return 0.0F;
+    }
+    return Scaled(context, 20.0F) * static_cast<float>(childCount) + Scaled(context, 6.0F);
+}
+
+[[nodiscard]] auto DrawAssetExpandControl(DrawContext& context, const Rect& rect,
+                                          const EditorAssetBrowserAssetModel& asset, bool popupOpen)
+    -> Result<bool> {
+    if (asset.childCount == 0 || !IdleAll(context.desc.model)) {
+        return Result<bool>::Ok(false);
+    }
+    const std::string id = "editor.asset_browser.asset.expand." + std::string(asset.stableId);
+    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, popupOpen));
+    if (interaction.pressed) {
+        context.result.intents.emplace_back(EditorSetAssetBrowserAssetExpandedIntent{
+            .stableId = std::string(asset.stableId), .expanded = !asset.expanded});
+    }
+    return Result<bool>::Ok(interaction.pressed);
+}
+
+[[nodiscard]] auto PaintAssetExpandIcon(DrawContext& context, const Rect& rect,
+                                        const EditorAssetBrowserAssetModel& asset,
+                                        dgui::DguiColor color) -> Result<void> {
+    if (asset.childCount == 0 || !IdleAll(context.desc.model)) {
+        return Result<void>::Ok();
+    }
+    return Icon(context,
+                asset.expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                               : ui_theme::EditorIconRole::EditorChevronRight,
+                rect, color);
+}
+
+struct ContentItem {
+    bool folder = false;
+    std::size_t index = 0;
+    bool childRow = false;
+};
+
+[[nodiscard]] auto BuildContentItems(const EditorAssetBrowserModel& model,
+                                     std::span<const std::size_t> folders,
+                                     std::span<const std::size_t> assets, bool list)
+    -> std::vector<ContentItem> {
+    std::vector<ContentItem> items;
+    items.reserve(folders.size() + assets.size());
+    for (const auto folder : folders) {
+        items.push_back({.folder = true, .index = folder});
+    }
+    const bool attachChildren = list && IdleAll(model);
+    for (const auto assetIndex : assets) {
+        items.push_back({.index = assetIndex});
+        if (!attachChildren) {
+            continue;
+        }
+        const auto& parent = model.assets[assetIndex];
+        if (!parent.expanded || parent.childCount == 0) {
+            continue;
+        }
+        for (const auto child : ChildAssetIndices(model, parent.stableId)) {
+            items.push_back({.index = child, .childRow = true});
+        }
+    }
+    return items;
 }
 
 [[nodiscard]] auto DrawFolderEntry(DrawContext& context, const Rect& rect,
                                    const EditorAssetBrowserFolderModel& folder, bool grid,
                                    bool disabled) -> Result<void> {
     const auto id = "editor.asset_browser.folder.entry." + std::string(folder.stableId);
-    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, disabled));
-    if (interaction.pressed) {
-        context.result.intents.emplace_back(
-            EditorNavigateAssetBrowserFolderIntent{.stableId = std::string(folder.stableId)});
+    const bool editing = folder.stableId == context.desc.model.editingFolderId;
+    DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, disabled || editing));
+    if (!editing) {
+        if (interaction.contextPressed) {
+            context.result.intents.emplace_back(EditorSelectAssetBrowserFolderIntent{
+                .stableId = std::string(folder.stableId)});
+            if (folder.contentFolder) {
+                context.openFolderContextMenu = true;
+                context.folderMenuTargetId = std::string(folder.stableId);
+            }
+        } else if (interaction.doublePressed) {
+            context.result.intents.emplace_back(EditorNavigateAssetBrowserFolderIntent{
+                .stableId = std::string(folder.stableId)});
+        } else if (interaction.pressed) {
+            context.result.intents.emplace_back(EditorSelectAssetBrowserFolderIntent{
+                .stableId = std::string(folder.stableId)});
+        }
     }
-    if (interaction.hovered) {
-        DUCT_TRY(Fill(context, rect, context.desc.style.raisedHover, Scaled(context, 4.0F)));
+    const bool selected = folder.stableId == context.desc.model.selectedFolderId;
+    if (grid) {
+        DUCT_TRY(Fill(context, rect,
+                      selected ? context.desc.style.surfaceSelected
+                               : (interaction.hovered ? context.desc.style.raisedHover
+                                                      : context.desc.style.canvas),
+                      Scaled(context, 4.0F)));
+        if (selected) {
+            DUCT_TRY(Stroke(context, rect, context.desc.style.accent, Scaled(context, 4.0F),
+                            Scaled(context, 1.5F)));
+        }
+    } else if (selected) {
+        DUCT_TRY(Fill(context, rect, context.desc.style.surfaceSelected));
+        DUCT_TRY(Fill(context,
+                      {rect.x, rect.y + Scaled(context, 2.0F), Scaled(context, 2.0F),
+                       rect.height - Scaled(context, 4.0F)},
+                      context.desc.style.accent));
+    } else if (interaction.hovered) {
+        DUCT_TRY(Fill(context, rect, context.desc.style.raisedHover));
     }
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
     if (grid) {
         const float previewHeight =
             std::max(Scaled(context, 38.0F), rect.height - Scaled(context, 38.0F));
-        const float iconSize =
-            std::min(Scaled(context, 48.0F), rect.width - Scaled(context, 16.0F));
-        DUCT_TRY(Icon(context, ui_theme::EditorIconRole::EditorAssetFolder,
+        const float iconSize = Scaled(context, 48.0F);
+        DUCT_TRY(Icon(context, ui_theme::EditorIconRole::EditorAssetFolderPreview,
                       {rect.x + (rect.width - iconSize) * 0.5F,
                        rect.y + (previewHeight - iconSize) * 0.5F, iconSize, iconSize},
                       context.desc.style.folder));
-        DUCT_TRY_ASSIGN(auto label, context.canvas.ElideText(context.desc.fonts.body, folder.label,
-                                                             rect.width - Scaled(context, 10.0F),
-                                                             dgui::DguiTextElideMode::Middle));
-        DUCT_TRY_ASSIGN(auto measured,
-                        Measure(context, context.desc.fonts.body, label.text, kFontBody));
-        DUCT_TRY(Text(context, context.desc.fonts.body,
-                      {rect.x + (rect.width - measured.x) * 0.5F,
-                       rect.y + previewHeight + Scaled(context, 7.0F)},
-                      label.text, context.desc.style.textSecondary, kFontBody));
+        const Rect nameRect{rect.x + Scaled(context, 4.0F),
+                            rect.y + previewHeight + Scaled(context, 4.0F),
+                            rect.width - Scaled(context, 8.0F), Scaled(context, 28.0F)};
+        if (editing) {
+            DUCT_TRY(DrawFolderRenameField(context, nameRect, folder.stableId));
+        } else {
+            DUCT_TRY_ASSIGN(auto label,
+                            context.canvas.ElideText(context.desc.fonts.body, folder.label,
+                                                     rect.width - Scaled(context, 10.0F),
+                                                     dgui::DguiTextElideMode::Middle));
+            DUCT_TRY_ASSIGN(auto measured,
+                            Measure(context, context.desc.fonts.body, label.text, kFontBody));
+            DUCT_TRY(Text(context, context.desc.fonts.body,
+                          {rect.x + (rect.width - measured.x) * 0.5F,
+                           rect.y + previewHeight + Scaled(context, 7.0F)},
+                          label.text,
+                          selected ? context.desc.style.text : context.desc.style.textSecondary,
+                          kFontBody));
+        }
     } else {
         DUCT_TRY(Icon(context, ui_theme::EditorIconRole::EditorAssetFolder,
                       {rect.x + Scaled(context, 8.0F), rect.y + Scaled(context, 4.0F),
                        Scaled(context, 16.0F), Scaled(context, 16.0F)},
                       context.desc.style.folder));
-        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body,
-                                    {rect.x, rect.y, rect.width * 0.32F, rect.height}, folder.label,
-                                    context.desc.style.textSecondary, 31.0F, kFontBody));
+        const Rect nameRect{rect.x + Scaled(context, 28.0F), rect.y + Scaled(context, 2.0F),
+                            rect.width * 0.32F - Scaled(context, 28.0F),
+                            rect.height - Scaled(context, 4.0F)};
+        if (editing) {
+            DUCT_TRY(DrawFolderRenameField(context, nameRect, folder.stableId));
+        } else {
+            DUCT_TRY(TextVerticalCenter(
+                context, context.desc.fonts.body, {rect.x, rect.y, rect.width * 0.32F, rect.height},
+                folder.label, selected ? context.desc.style.text : context.desc.style.textSecondary,
+                31.0F, kFontBody));
+        }
         DUCT_TRY(TextVerticalCenter(
             context, context.desc.fonts.body,
             {rect.x + rect.width * 0.32F, rect.y, rect.width * 0.16F, rect.height}, "Folder",
@@ -975,7 +1286,9 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                std::span<const std::size_t> assets) -> Result<void> {
     DUCT_TRY(Fill(context, content, context.desc.style.canvas));
     DUCT_TRY_ASSIGN(auto folders, ProjectEditorAssetBrowserChildFolders(context.desc.model));
-    const auto entryCount = folders.size() + assets.size();
+    const bool list = context.desc.model.viewMode == EditorAssetBrowserViewMode::List;
+    const auto items = BuildContentItems(context.desc.model, folders, assets, list);
+    const auto entryCount = items.size();
     DUCT_TRY_ASSIGN(auto headerHeight,
                     DrawContentHeader(context, content, assets.size(), folders.size()));
     const Rect viewport{content.x, content.y + headerHeight, content.width,
@@ -987,6 +1300,36 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                     ComputeEditorAssetBrowserContentLayout(
                         viewport.width, viewport.height, entryCount, context.desc.model.viewMode,
                         context.desc.model.thumbnailSize, context.scale));
+    std::vector<float> gridRowTop;
+    if (!list && entryCount > 0) {
+        const float gap = Scaled(context, 10.0F);
+        const std::size_t rows = (entryCount + layout.columns - 1) / layout.columns;
+        std::vector<float> rowExtra(rows, 0.0F);
+        for (std::size_t index = 0; index < entryCount; ++index) {
+            const auto& item = items[index];
+            if (item.folder) {
+                continue;
+            }
+            const auto& asset = context.desc.model.assets[item.index];
+            if (!asset.expanded || asset.childCount == 0 || !IdleAll(context.desc.model)) {
+                continue;
+            }
+            const auto childCount = ChildAssetIndices(context.desc.model, asset.stableId).size();
+            const float extra =
+                std::max(0.0F, GridChildPanelHeight(context, childCount) - Scaled(context, 2.0F));
+            const std::size_t row = index / layout.columns;
+            rowExtra[row] = std::max(rowExtra[row], extra);
+        }
+        gridRowTop.resize(rows);
+        float y = Scaled(context, 10.0F);
+        for (std::size_t row = 0; row < rows; ++row) {
+            gridRowTop[row] = y;
+            y += layout.itemHeight + gap + rowExtra[row];
+        }
+        layout.contentHeight = y + Scaled(context, 10.0F);
+        layout.scrollbarVisible = layout.contentHeight > viewport.height;
+        layout.maxScroll = std::max(0.0F, layout.contentHeight - viewport.height);
+    }
     const float requestedScroll = context.desc.uiState.contentScroll * context.scale.Value();
     float scroll = std::clamp(requestedScroll, 0.0F, layout.maxScroll);
     if (context.desc.interactionEnabled && scroll != requestedScroll) {
@@ -1021,32 +1364,68 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope(
                                    {.min = Min(itemViewport), .max = Max(itemViewport)}));
     const bool popupOpen = context.desc.uiState.openMenu != EditorAssetBrowserMenu::None;
+    DUCT_TRY_ASSIGN(auto background,
+                    Hit(context, "editor.asset_browser.content.background", itemViewport, popupOpen,
+                        true));
+    if (background.contextPressed) {
+        context.openContentContextMenu = true;
+    }
+    struct GridOverlay {
+        Rect card{};
+        std::size_t assetIndex = 0;
+        bool selected = false;
+    };
+    std::vector<GridOverlay> overlays;
     if (context.desc.model.viewMode == EditorAssetBrowserViewMode::Grid) {
         const float gap = Scaled(context, 10.0F);
         for (std::size_t visibleIndex = 0; visibleIndex < entryCount; ++visibleIndex) {
             const std::size_t column = visibleIndex % layout.columns;
             const std::size_t rowIndex = visibleIndex / layout.columns;
+            const float cardY =
+                itemViewport.y + (rowIndex < gridRowTop.size()
+                                      ? gridRowTop[rowIndex]
+                                      : Scaled(context, 10.0F) +
+                                            static_cast<float>(rowIndex) *
+                                                (layout.itemHeight + gap)) -
+                scroll;
             const Rect card{
                 itemViewport.x + Scaled(context, 10.0F) +
                     static_cast<float>(column) * (layout.itemWidth + gap),
-                itemViewport.y + Scaled(context, 10.0F) +
-                    static_cast<float>(rowIndex) * (layout.itemHeight + gap) - scroll,
+                cardY,
                 layout.itemWidth,
                 layout.itemHeight,
             };
-            if (card.y + card.height < itemViewport.y ||
+            float attachedHeight = 0.0F;
+            if (!items[visibleIndex].folder) {
+                const auto& pending = context.desc.model.assets[items[visibleIndex].index];
+                if (pending.expanded && pending.childCount > 0 && IdleAll(context.desc.model)) {
+                    attachedHeight =
+                        std::max(0.0F, GridChildPanelHeight(context, pending.childCount) -
+                                           Scaled(context, 2.0F));
+                }
+            }
+            if (card.y + card.height + attachedHeight < itemViewport.y ||
                 card.y > itemViewport.y + itemViewport.height) {
                 continue;
             }
-            if (visibleIndex < folders.size()) {
-                DUCT_TRY(DrawFolderEntry(context, card,
-                                         context.desc.model.folders[folders[visibleIndex]], true,
-                                         popupOpen));
+            const auto& item = items[visibleIndex];
+            if (item.folder) {
+                DUCT_TRY(DrawFolderEntry(context, card, context.desc.model.folders[item.index],
+                                         true, popupOpen));
                 continue;
             }
-            const auto& asset = context.desc.model.assets[assets[visibleIndex - folders.size()]];
+            const auto& asset = context.desc.model.assets[item.index];
             const std::string cardId =
                 "editor.asset_browser.asset.card." + std::string(asset.stableId);
+            const float previewHeight =
+                std::max(Scaled(context, 38.0F), card.height - Scaled(context, 38.0F));
+            const Rect preview{card.x + Scaled(context, 4.0F), card.y + Scaled(context, 4.0F),
+                               card.width - Scaled(context, 8.0F), previewHeight};
+            const Rect expand{preview.x + Scaled(context, 3.0F),
+                              preview.y + Scaled(context, 3.0F), Scaled(context, 16.0F),
+                              Scaled(context, 16.0F)};
+            DUCT_TRY_ASSIGN(const bool expandClicked,
+                            DrawAssetExpandControl(context, expand, asset, popupOpen));
             DUCT_TRY_ASSIGN(auto interaction, Hit(context, cardId, card, popupOpen));
             if (asset.dragPayload && context.desc.interactionEnabled && !popupOpen) {
                 DUCT_TRY_ASSIGN(auto dragging,
@@ -1055,7 +1434,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                     std::as_bytes(std::span(&*asset.dragPayload, 1)), asset.label));
                 (void)dragging;
             }
-            if (interaction.pressed || interaction.contextPressed) {
+            if (!expandClicked && (interaction.pressed || interaction.contextPressed)) {
                 context.result.intents.emplace_back(
                     EditorSelectAssetBrowserAssetIntent{.stableId = std::string(asset.stableId)});
             }
@@ -1072,13 +1451,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                 DUCT_TRY(Stroke(context, card, context.desc.style.accent, Scaled(context, 4.0F),
                                 Scaled(context, 1.5F)));
             }
-            const float previewHeight =
-                std::max(Scaled(context, 38.0F), card.height - Scaled(context, 38.0F));
-            DUCT_TRY(
-                DrawAssetPreview(context,
-                                 {card.x + Scaled(context, 4.0F), card.y + Scaled(context, 4.0F),
-                                  card.width - Scaled(context, 8.0F), previewHeight},
-                                 asset));
+            DUCT_TRY(DrawAssetPreview(context, preview, asset));
             DUCT_TRY_ASSIGN(auto cardClip,
                             context.canvas.BeginClipScope({.min = Min(card), .max = Max(card)}));
             DUCT_TRY(Text(context, context.desc.fonts.body,
@@ -1087,14 +1460,79 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                           asset.label,
                           selected ? context.desc.style.text : context.desc.style.textSecondary,
                           kFontBody));
+            std::string caption = LocationCaption(asset.folderRelativePath);
+            if (!caption.empty()) {
+                caption += " ";
+            }
+            caption += asset.status.empty()
+                           ? std::string(asset.type)
+                           : std::string(asset.type) + " · " + std::string(asset.status);
             DUCT_TRY(Text(context, context.desc.fonts.annotation,
                           {.x = card.x + Scaled(context, 5.0F),
                            .y = card.y + previewHeight + Scaled(context, 22.0F)},
-                          asset.status.empty()
-                              ? std::string(asset.type)
-                              : std::string(asset.type) + " · " + std::string(asset.status),
-                          context.desc.style.textMuted, kFontAnnotation));
+                          caption, context.desc.style.textMuted, kFontAnnotation));
             DUCT_TRY(cardClip.End());
+            if (asset.childCount > 0 && IdleAll(context.desc.model)) {
+                DUCT_TRY(Fill(context, expand, context.desc.style.raised, Scaled(context, 3.0F)));
+                DUCT_TRY(PaintAssetExpandIcon(
+                    context,
+                    {expand.x + Scaled(context, 2.0F), expand.y + Scaled(context, 2.0F),
+                     Scaled(context, 12.0F), Scaled(context, 12.0F)},
+                    asset, context.desc.style.textSecondary));
+            }
+            if (asset.expanded && asset.childCount > 0 && IdleAll(context.desc.model)) {
+                overlays.push_back(
+                    {.card = card, .assetIndex = item.index, .selected = selected});
+            }
+        }
+        for (const auto& overlay : overlays) {
+            const auto& parent = context.desc.model.assets[overlay.assetIndex];
+            const auto children = ChildAssetIndices(context.desc.model, parent.stableId);
+            const float rowHeight = Scaled(context, 20.0F);
+            const Rect panel{
+                overlay.card.x, overlay.card.y + overlay.card.height - Scaled(context, 2.0F),
+                overlay.card.width, GridChildPanelHeight(context, children.size())};
+            DUCT_TRY(Fill(context, panel,
+                          overlay.selected ? context.desc.style.surfaceSelected
+                                           : context.desc.style.raised));
+            for (std::size_t childIndex = 0; childIndex < children.size(); ++childIndex) {
+                const auto& child = context.desc.model.assets[children[childIndex]];
+                const Rect row{panel.x + Scaled(context, 8.0F),
+                               panel.y + Scaled(context, 3.0F) +
+                                   rowHeight * static_cast<float>(childIndex),
+                               panel.width - Scaled(context, 12.0F), rowHeight};
+                const std::string rowId =
+                    "editor.asset_browser.asset.child." + std::string(child.stableId);
+                DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen));
+                if (interaction.pressed || interaction.contextPressed) {
+                    context.result.intents.emplace_back(EditorSelectAssetBrowserAssetIntent{
+                        .stableId = std::string(child.stableId)});
+                }
+                if (interaction.contextPressed) {
+                    context.openAssetContextMenu = true;
+                }
+                const bool selected = child.stableId == context.desc.model.selectedAssetId;
+                if (selected || interaction.hovered) {
+                    DUCT_TRY(Fill(context, row,
+                                  selected ? context.desc.style.surfaceSelected
+                                           : context.desc.style.raisedHover,
+                                  Scaled(context, 2.0F)));
+                }
+                DUCT_TRY(Icon(context, child.icon,
+                              {row.x, row.y + Scaled(context, 4.0F), Scaled(context, 12.0F),
+                               Scaled(context, 12.0F)},
+                              selected ? context.desc.style.text : 0xFFFFFFFFU));
+                const Rect label{row.x, row.y, row.width - Scaled(context, 58.0F), row.height};
+                DUCT_TRY(TextVerticalCenter(
+                    context, context.desc.fonts.annotation, label, child.label,
+                    selected ? context.desc.style.text : context.desc.style.textSecondary, 16.0F,
+                    kFontAnnotation));
+                DUCT_TRY(TextVerticalCenter(
+                    context, context.desc.fonts.annotation,
+                    {row.x + row.width - Scaled(context, 56.0F), row.y, Scaled(context, 56.0F),
+                     row.height},
+                    child.type, context.desc.style.textMuted, 0.0F, kFontAnnotation));
+            }
         }
     } else {
         for (std::size_t visibleIndex = 0; visibleIndex < entryCount; ++visibleIndex) {
@@ -1106,15 +1544,20 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                 row.y > itemViewport.y + itemViewport.height) {
                 continue;
             }
-            if (visibleIndex < folders.size()) {
-                DUCT_TRY(DrawFolderEntry(context, row,
-                                         context.desc.model.folders[folders[visibleIndex]], false,
-                                         popupOpen));
+            const auto& item = items[visibleIndex];
+            if (item.folder) {
+                DUCT_TRY(DrawFolderEntry(context, row, context.desc.model.folders[item.index],
+                                         false, popupOpen));
                 continue;
             }
-            const auto& asset = context.desc.model.assets[assets[visibleIndex - folders.size()]];
+            const auto& asset = context.desc.model.assets[item.index];
             const std::string rowId =
                 "editor.asset_browser.asset.row." + std::string(asset.stableId);
+            const float indent = item.childRow ? 16.0F : 0.0F;
+            const Rect expand{row.x + Scaled(context, 4.0F + indent), row.y + Scaled(context, 6.0F),
+                              Scaled(context, 12.0F), Scaled(context, 12.0F)};
+            DUCT_TRY_ASSIGN(const bool expandClicked,
+                            DrawAssetExpandControl(context, expand, asset, popupOpen));
             DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen));
             if (asset.dragPayload && context.desc.interactionEnabled && !popupOpen) {
                 DUCT_TRY_ASSIGN(auto dragging,
@@ -1123,7 +1566,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                     std::as_bytes(std::span(&*asset.dragPayload, 1)), asset.label));
                 (void)dragging;
             }
-            if (interaction.pressed || interaction.contextPressed) {
+            if (!expandClicked && (interaction.pressed || interaction.contextPressed)) {
                 context.result.intents.emplace_back(
                     EditorSelectAssetBrowserAssetIntent{.stableId = std::string(asset.stableId)});
             }
@@ -1140,17 +1583,25 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
             } else if (interaction.hovered) {
                 DUCT_TRY(Fill(context, row, context.desc.style.raisedHover));
             }
+            DUCT_TRY(PaintAssetExpandIcon(context, expand, asset, context.desc.style.textMuted));
+            const float iconX =
+                8.0F + indent +
+                (asset.childCount > 0 && IdleAll(context.desc.model) ? 12.0F : 0.0F);
             DUCT_TRY(Icon(context, asset.icon,
-                          {row.x + Scaled(context, 8.0F), row.y + Scaled(context, 4.0F),
+                          {row.x + Scaled(context, iconX), row.y + Scaled(context, 4.0F),
                            Scaled(context, 16.0F), Scaled(context, 16.0F)},
                           selected ? context.desc.style.text : 0xFFFFFFFFU));
+            std::string name = std::string(asset.label);
+            const auto location = LocationCaption(asset.folderRelativePath);
             DUCT_TRY(TextVerticalCenter(
                 context, context.desc.fonts.body, {row.x, row.y, row.width * 0.32F, row.height},
-                asset.label, selected ? context.desc.style.text : context.desc.style.textSecondary,
-                31.0F, kFontBody));
+                name, selected ? context.desc.style.text : context.desc.style.textSecondary,
+                15.0F + iconX, kFontBody));
+            std::string typeCaption =
+                location.empty() ? std::string(asset.type) : location + std::string(asset.type);
             DUCT_TRY(TextVerticalCenter(
                 context, context.desc.fonts.body,
-                {row.x + row.width * 0.32F, row.y, row.width * 0.16F, row.height}, asset.type,
+                {row.x + row.width * 0.32F, row.y, row.width * 0.16F, row.height}, typeCaption,
                 context.desc.style.textSecondary, 0.0F, kFontBody));
             DUCT_TRY(TextVerticalCenter(
                 context, context.desc.fonts.body,
@@ -1197,7 +1648,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
 [[nodiscard]] auto DrawFilterMenu(DrawContext& context, const Rect& toolbar) -> Result<void> {
     DUCT_TRY_ASSIGN(auto controls,
                     ComputeEditorAssetBrowserToolbarLayout(ToDguiRect(toolbar), context.scale));
-    constexpr std::array<std::string_view, 5> kLabels{"All assets", "Static Mesh", "Prefab",
+    constexpr std::array<std::string_view, 5> kLabels{"All assets", "Static Mesh", "Scene",
                                                       "Material", "Texture"};
     const float itemHeight = Scaled(context, 23.0F);
     const Rect filterControl = ToRect(controls.filter);
@@ -1243,6 +1694,51 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     }
     return Result<void>::Err(ErrorCode::InvalidData, "Asset browser menu state is invalid",
                              ErrorSubsystem::Editor);
+}
+
+[[nodiscard]] auto EmitFolderKeyboard(DrawContext& context) -> Result<void> {
+    if (!context.desc.interactionEnabled || !context.desc.model.editingFolderId.empty()) {
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto newFolder, dgui::KeyPressed(context.dguiContext, dgui::DguiKey::N, false));
+    if (newFolder.pressed && context.desc.input.ctrlDown && context.desc.input.shiftDown &&
+        context.desc.capabilities.createFolder &&
+        CurrentFolderAllowsContentCommands(context.desc.model)) {
+        context.result.intents.emplace_back(EditorNewAssetBrowserFolderIntent{
+            .parentFolderId = std::string(context.desc.model.currentFolderId)});
+    }
+    DUCT_TRY_ASSIGN(auto rename, dgui::KeyPressed(context.dguiContext, dgui::DguiKey::F2, false));
+    if (rename.pressed && !context.desc.model.selectedFolderId.empty() &&
+        !IsRootFolder(context.desc.model, context.desc.model.selectedFolderId) &&
+        FolderAllowsContentCommands(context.desc.model, context.desc.model.selectedFolderId) &&
+        context.desc.capabilities.createFolder) {
+        context.result.intents.emplace_back(EditorBeginAssetBrowserFolderRenameIntent{
+            .stableId = std::string(context.desc.model.selectedFolderId)});
+    }
+    DUCT_TRY_ASSIGN(auto enter, dgui::KeyPressed(context.dguiContext, dgui::DguiKey::Enter, false));
+    if (enter.pressed && !context.desc.model.selectedFolderId.empty()) {
+        context.result.intents.emplace_back(EditorNavigateAssetBrowserFolderIntent{
+            .stableId = std::string(context.desc.model.selectedFolderId)});
+    }
+    DUCT_TRY_ASSIGN(auto del, dgui::KeyPressed(context.dguiContext, dgui::DguiKey::Delete, false));
+    if (del.pressed && !context.desc.model.selectedFolderId.empty() &&
+        !IsRootFolder(context.desc.model, context.desc.model.selectedFolderId) &&
+        FolderAllowsContentCommands(context.desc.model, context.desc.model.selectedFolderId) &&
+        context.desc.capabilities.trashAssets) {
+        context.result.intents.emplace_back(EditorTrashAssetBrowserFolderIntent{
+            .stableId = std::string(context.desc.model.selectedFolderId)});
+    }
+    DUCT_TRY_ASSIGN(auto backspace,
+                    dgui::KeyPressed(context.dguiContext, dgui::DguiKey::Backspace, false));
+    if (backspace.pressed) {
+        DUCT_TRY_ASSIGN(auto current, CurrentFolderIndex(context.desc.model));
+        const auto parent = context.desc.model.folders[current].parentIndex;
+        if (parent != kEditorAssetBrowserNoFolder) {
+            context.result.intents.emplace_back(EditorNavigateAssetBrowserFolderIntent{
+                .stableId = std::string(context.desc.model.folders[parent].stableId)});
+        }
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -1334,7 +1830,13 @@ auto DrawEditorAssetBrowser(dgui::DguiCanvas& canvas, const dgui::DguiContext& d
     DUCT_TRY(DrawContent(context,
                          {body.x + split.sourcesWidth, body.y, split.contentWidth, body.height},
                          visibleAssets));
+    if (context.openFolderContextMenu || context.openAssetContextMenu) {
+        context.openContentContextMenu = false;
+    }
+    DUCT_TRY(DrawFolderContextMenu(context));
     DUCT_TRY(DrawAssetContextMenu(context));
+    DUCT_TRY(DrawContentContextMenu(context));
+    DUCT_TRY(EmitFolderKeyboard(context));
     if (desc.uiState.sourcesOpen) {
         const float dividerX = body.x + split.sourcesWidth;
         const Rect splitter{dividerX - Scaled(context, 3.0F), body.y, Scaled(context, 6.0F),

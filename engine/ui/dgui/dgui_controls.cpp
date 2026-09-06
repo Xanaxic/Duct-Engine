@@ -1395,15 +1395,21 @@ auto TextInput(const DguiContext& context, const DguiDynamicTextInputDesc& desc)
     const auto resolvedFont = font.Unwrap();
     ScopedControlFont scopedFont(resolvedFont.nativeFont, resolvedFont.binding.sizePx);
     DynamicTextInputCallbackData callbackData{.value = desc.value};
-    constexpr ImGuiInputTextFlags kFlags = ImGuiInputTextFlags_CallbackResize;
+    ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
+    if (desc.selectAll) {
+        flags |= ImGuiInputTextFlags_AutoSelectAll;
+    }
+    if (desc.focus) {
+        ImGui::SetKeyboardFocusHere();
+    }
     const bool changed =
         desc.placeholder.empty()
             ? ImGui::InputText("##dgui.dynamic_text_input", desc.value->data(),
-                               desc.value->capacity() + 1U, kFlags, ResizeDynamicTextInput,
+                               desc.value->capacity() + 1U, flags, ResizeDynamicTextInput,
                                &callbackData)
             : ImGui::InputTextWithHint("##dgui.dynamic_text_input",
                                        std::string(desc.placeholder).c_str(), desc.value->data(),
-                                       desc.value->capacity() + 1U, kFlags, ResizeDynamicTextInput,
+                                       desc.value->capacity() + 1U, flags, ResizeDynamicTextInput,
                                        &callbackData);
     const DguiInteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
     auto closed = activeIdScope.End();
@@ -1474,6 +1480,9 @@ auto KeyPressed(const DguiContext& context, DguiKey key, bool repeat)
     case DguiKey::E:
         nativeKey = ImGuiKey_E;
         break;
+    case DguiKey::N:
+        nativeKey = ImGuiKey_N;
+        break;
     case DguiKey::Q:
         nativeKey = ImGuiKey_Q;
         break;
@@ -1495,6 +1504,15 @@ auto KeyPressed(const DguiContext& context, DguiKey key, bool repeat)
                                           ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, repeat)});
     case DguiKey::Tab:
         nativeKey = ImGuiKey_Tab;
+        break;
+    case DguiKey::Backspace:
+        nativeKey = ImGuiKey_Backspace;
+        break;
+    case DguiKey::Delete:
+        nativeKey = ImGuiKey_Delete;
+        break;
+    case DguiKey::F2:
+        nativeKey = ImGuiKey_F2;
         break;
     case DguiKey::UpArrow:
         nativeKey = ImGuiKey_UpArrow;
@@ -1520,6 +1538,7 @@ auto QueryInputState(const DguiContext& context) -> Result<DguiInputState> {
     return Result<DguiInputState>::Ok(DguiInputState{
         .textInputActive = io.WantTextInput,
         .shiftDown = io.KeyShift,
+        .ctrlDown = io.KeyCtrl,
         .primaryPointerDown = ImGui::IsMouseDown(ImGuiMouseButton_Left),
         .primaryPointerPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left),
         .primaryPointerReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Left),

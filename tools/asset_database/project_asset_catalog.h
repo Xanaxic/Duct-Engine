@@ -9,15 +9,24 @@ namespace duct::asset_database {
 
 enum class AssetSourcePresence : std::uint8_t { Present, Missing, Unreadable, Trashed };
 enum class AssetIdentityState : std::uint8_t { Untracked, Valid, Corrupt, Conflict };
-enum class AssetArtifactState : std::uint8_t { Unknown, Unrecorded, Recorded, Missing, Unreadable };
+enum class AssetArtifactState : std::uint8_t {
+    Unknown,
+    Unrecorded,
+    Recorded,
+    Missing,
+    Unreadable,
+    NotApplicable
+};
 enum class AssetInputState : std::uint8_t { Unknown, Current, Changed, Missing, Unreadable };
 
 struct ProjectAssetRecord {
     std::string sourcePath{}; // Project-relative source locator; never a persistent identity.
     std::string subassetKey{};
+    std::string objectName{}; // Material/texture object name on child rows; empty on parents.
     std::optional<core::AssetId> assetId{};
     AssetSourcePresence presence = AssetSourcePresence::Present;
     AssetIdentityState identity = AssetIdentityState::Untracked;
+    bool nativeAuthoredSource = false;
     AssetArtifactState artifactState = AssetArtifactState::Unrecorded;
     AssetInputState inputState = AssetInputState::Unknown;
     std::optional<AssetDatabaseEntry> artifact{};

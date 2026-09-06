@@ -8,10 +8,10 @@
 namespace duct::editor {
 [[nodiscard]] auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     -> Result<std::vector<core::AssetId>>;
-[[nodiscard]] auto ValidateProjectAssetRemoval(const std::filesystem::path& projectRoot,
-                                               const std::filesystem::path& contentRoot,
-                                               const std::filesystem::path& sourcePath,
-                                               std::span<const core::AssetId> identities,
-                                               std::span<const std::byte> activeScene,
-                                               const std::atomic_bool& cancelled) -> Result<void>;
+[[nodiscard]] auto ValidateProjectAssetRemoval(
+    const std::filesystem::path& projectRoot, const std::filesystem::path& contentRoot,
+    const std::filesystem::path& sourcePath, std::span<const core::AssetId> identities,
+    std::span<const std::byte> activeScene, const std::atomic_bool& cancelled,
+    std::span<const std::filesystem::path> deletionSet = {},
+    const std::filesystem::path& activeSceneSource = {}) -> Result<void>;
 } // namespace duct::editor

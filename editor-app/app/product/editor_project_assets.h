@@ -9,6 +9,8 @@
 
 #include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace duct::core {
 class TypeRegistry;
@@ -41,6 +43,17 @@ struct EditorProjectAssetSnapshot {
     std::vector<core::AssetId> reloadRequired;
 };
 
+struct EditorFolderTrashPreviewEntry {
+    core::AssetId sourceId{};
+    std::string sourcePath;
+    std::string typeName;
+};
+
+struct EditorFolderTrashPreview {
+    std::string folderName;
+    std::vector<EditorFolderTrashPreviewEntry> entries;
+};
+
 // Owner-thread API. Workers retain only an owned request and a cancellable result mailbox.
 class EditorProjectAssets final {
   public:
@@ -65,11 +78,22 @@ class EditorProjectAssets final {
         -> Result<void>;
     [[nodiscard]] auto CreateFolder(const std::filesystem::path& contentRelativePath)
         -> Result<void>;
+    [[nodiscard]] auto RenameFolder(const std::filesystem::path& contentRelativeFolder,
+                                    std::string_view newName) -> Result<void>;
+    [[nodiscard]] auto RegisterAuthoredSource(const std::filesystem::path& source) -> Result<void>;
     [[nodiscard]] auto PrepareMeshPlacement(const EditorAssetDragPayload& payload,
                                             resource::ResourceRegistry& resources)
         -> Result<EditorMeshPlacementAssets>;
     [[nodiscard]] auto Trash(std::string_view stableId, const scene::SceneWorld& scene,
                              core::TypeRegistry& types) -> Result<void>;
+    [[nodiscard]] auto PreviewTrashFolder(const std::filesystem::path& contentRelativeFolder,
+                                          const scene::SceneWorld& scene, core::TypeRegistry& types,
+                                          const std::filesystem::path& activeSceneSource = {})
+        -> Result<EditorFolderTrashPreview>;
+    [[nodiscard]] auto TrashFolder(const std::filesystem::path& contentRelativeFolder,
+                                   const scene::SceneWorld& scene, core::TypeRegistry& types,
+                                   const std::filesystem::path& activeSceneSource = {})
+        -> Result<void>;
     [[nodiscard]] auto Restore(std::string_view stableId) -> Result<void>;
     [[nodiscard]] auto IsSceneMutationBlocked() const noexcept -> bool {
         return sceneMutationBlocked_;

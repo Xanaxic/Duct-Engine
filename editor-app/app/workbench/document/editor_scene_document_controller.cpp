@@ -3,6 +3,7 @@
 #include "editor_scene_document.h"
 #include "editor_scene_file_io.h"
 
+#include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -119,6 +120,15 @@ auto EditorSceneDocumentController::EnsureDocumentIdAvailableForActive(
     return Result<void>::Ok();
 }
 
+auto EditorSceneDocumentController::RegisterSavedProjectScene(
+    const EditorSceneDocumentSource& source) -> Result<void> {
+    if (source.kind != EditorSceneDocumentSourceKind::ProjectSceneFile ||
+        desc_.projectAssets == nullptr) {
+        return Result<void>::Ok();
+    }
+    return desc_.projectAssets->RegisterAuthoredSource(source.absolutePath);
+}
+
 void EditorSceneDocumentController::UpdateBindingFromSource(const EditorSceneDocumentSource& source,
                                                             bool loadedFromDisk,
                                                             bool requiresInitialSave) const {
@@ -148,6 +158,9 @@ auto EditorSceneDocumentController::SaveActiveScene() -> Result<SaveSceneDocumen
     auto saved = document->Save();
     if (saved.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(std::move(saved).TakeError());
+    }
+    if (auto registered = RegisterSavedProjectScene(document->Source()); registered.IsErr()) {
+        return Result<SaveSceneDocumentStatus>::Err(std::move(registered).TakeError());
     }
 
     UpdateBindingFromSource(document->Source(), true, false);
@@ -197,6 +210,10 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
     auto refreshed = desc_.documents->RefreshDocumentIdentity(activeValue.handle, previousId);
     if (refreshed.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(std::move(refreshed).TakeError());
+    }
+    if (auto registered = RegisterSavedProjectScene(activeValue.document->Source());
+        registered.IsErr()) {
+        return Result<SaveSceneDocumentStatus>::Err(std::move(registered).TakeError());
     }
 
     UpdateBindingFromSource(activeValue.document->Source(), true, false);

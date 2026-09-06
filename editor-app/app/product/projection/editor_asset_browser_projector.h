@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_set>
@@ -14,6 +15,7 @@
 namespace duct::editor {
 
 inline constexpr std::string_view kEditorProjectContentRootId = "content:/";
+inline constexpr std::string_view kEditorProjectTrashRootId = "trash:/";
 
 struct EditorProjectContentFolder {
     std::string stableId{};
@@ -23,11 +25,14 @@ struct EditorProjectContentFolder {
     std::size_t depth = 0;
     bool expandable = false;
     bool expanded = false;
+    bool contentFolder = true;
 };
 
 struct EditorProjectContentAsset {
     std::string stableId{};
     std::string parentFolderId{};
+    std::string parentStableId{};
+    std::string folderRelativePath{};
     std::string label{};
     std::string type{};
     std::string extension{};
@@ -36,6 +41,8 @@ struct EditorProjectContentAsset {
     std::string status{};
     std::string sourcePath{};
     std::string diagnostic{};
+    std::size_t childCount = 0;
+    bool expanded = false;
     bool sourceAvailable = false;
     bool trashed = false;
     std::optional<EditorAssetDragPayload> dragPayload;
@@ -62,12 +69,14 @@ class EditorAssetBrowserCatalog final {
 struct EditorAssetBrowserProductState {
     std::string currentFolderId{std::string(kEditorProjectContentRootId)};
     std::string selectedAssetId{};
+    std::string selectedFolderId{};
     std::string search{};
     EditorAssetBrowserViewMode viewMode = EditorAssetBrowserViewMode::Grid;
     EditorAssetBrowserFilter filter = EditorAssetBrowserFilter::All;
     EditorAssetBrowserSort sort = EditorAssetBrowserSort::Name;
     EditorAssetBrowserThumbnailSize thumbnailSize = EditorAssetBrowserThumbnailSize::Medium;
     std::unordered_set<std::string> collapsedFolderIds{};
+    std::unordered_set<std::string> expandedAssetIds{};
     std::vector<std::string> history{std::string(kEditorProjectContentRootId)};
     std::size_t historyIndex = 0;
     EditorAssetBrowserUiState surface{};
@@ -100,6 +109,7 @@ class EditorAssetBrowserProjection final {
     std::vector<EditorAssetBrowserAssetModel> assets_{};
     std::string currentFolderId_{};
     std::string selectedAssetId_{};
+    std::string selectedFolderId_{};
     std::string search_{};
     EditorAssetBrowserViewMode viewMode_ = EditorAssetBrowserViewMode::Grid;
     EditorAssetBrowserFilter filter_ = EditorAssetBrowserFilter::All;

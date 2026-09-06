@@ -71,19 +71,28 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   composition 中提供足量目录、资产与独立 UI state，使 source/content 两处真实 overflow；其 typed
   intents 只提交给 fixture owner，Import/Create 等 IO capabilities 保持 fail-closed。未启用 fixture 时
   Asset Browser 消费 `EditorDomainSession` 所属 `EditorProjectAssets` 发布的只读资产快照。
-  导航 / 过滤 / 选择 / Refresh / Import / Reimport 走正式 dispatcher；New Folder / Rename /
-  Move / Trash / Restore 由 product composition 拥有跨帧 form，再交给同一 `EditorProjectAssets`
-  writer。现行 owner 见 `docs/reference/rendering/duct-asset-browser-architecture.svg`。
+  导航 / 过滤 / 选择 / 父卡展开 / Refresh / Import / Reimport 走正式 dispatcher；文件夹
+  New Folder / Rename 由 product composition 拥有 pending-rename 状态与就地文本输入，提交
+  `EditorProjectAssets::CreateFolder` / `RenameFolder`；文件夹 Delete 由同一 `erase_if` 交接先
+  `PreviewTrashFolder` 再打开确认 form，确认后 `TrashFolder`；资产 Rename / Move / Trash / Restore
+  由 composition 拥有跨帧 form，再交给同一 `EditorProjectAssets` writer。现行 owner 见
+  `docs/reference/rendering/duct-asset-browser-architecture.svg`。
+  Browser 将同一导入源投影为一张父卡（根 Mesh），材质/贴图为该卡子行；Filter 为 All assets /
+  Static Mesh / Scene / Material / Texture。projector 只消费只读 catalog 快照；`presence == Trashed`
+  的行不进入活目录，而是投影到源树 Content 旁的虚拟 Trash 视图。
 - `EditorProjectAssets` 在项目初始化时提交 JobSystem 查询，首次目录由主线程等待并接纳，保证
   首帧 Scene extraction 前完成可用资产注册。后续操作在 domain BeginFrame 发布
   `{ProjectId, sessionEpoch, revision, catalog}` owned immutable snapshot；失败保留上一份快照。
   查询复用 `tools/asset_database/project_asset_catalog`，只读源、sidecar、Trash 与 schema 3 索引。
   Browser 按 AssetId 保持选择，提供 Refresh、状态、Import/Reimport 和文件管理 Actions。
   Import 使用异步原生文件选择器、共享 `ImportProjectAsset` worker 与主线程资源注册；重导入
-  保留旧绑定并显示 ReloadRequired，重开项目接纳最新产物。New Folder、Rename/Move、Trash/
-  Restore 使用同一项目 writer 和恢复日志；对话框生命周期留在 composition，不进入 dispatcher。
+  保留旧绑定并显示 ReloadRequired，重开项目接纳最新产物。  文件夹 New Folder / Rename 使用就地
+  编辑与同一项目 writer；文件夹 Trash 通过 `TrashFolder` / `PreviewTrashFolder` 在一次 write
+  session 里按源 AssetId 归档到 `.duct/trash/<AssetId>/` 并去掉空目录。资产 Rename/Move、
+  Trash/Restore 使用同一 writer 和恢复日志，对话框
+  生命周期留在 composition，不进入 dispatcher。
   ReloadRequired 是 snapshot 运行时状态，不写入 schema 3。Trash 检查活动 Scene 的 owned 序列化快照及项目持久
-  引用，检查期间阻止 Scene 修改；未知引用格式或恢复目标冲突明确失败。
+  引用，检查期间阻止 Scene 修改；文件夹删除把同一子树内的引用视为内部，外部引用或未知引用格式明确失败。
   Browser 拖放仅传 ProjectId/sessionEpoch/AssetId；drop 在提交阶段复核源、manifest、资源绑定
   和材质槽，经现有 `EditorSceneEditCoordinator` / `CreateMeshEntityCommand` 创建实体。
   放置支持单子网格及明确材料关系，多子网格明确拒绝；Undo/Redo 和保存重开使用持久身份。

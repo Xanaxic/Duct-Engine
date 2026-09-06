@@ -6,6 +6,7 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -275,6 +276,71 @@ TEST(EditorAssetBrowserSurfaceContract, DrawsThroughDguiWithoutOwningSessionStat
     EXPECT_TRUE(drawn.Unwrap().intents.empty());
 }
 
+TEST(EditorAssetBrowserSurfaceContract, GridDrawsEveryPreviewKind) {
+    constexpr std::array kKinds{
+        std::pair{EditorAssetBrowserPreviewKind::Mesh, duct::ui_theme::EditorIconRole::EditorMesh},
+        std::pair{EditorAssetBrowserPreviewKind::Prefab,
+                  duct::ui_theme::EditorIconRole::EditorObject},
+        std::pair{EditorAssetBrowserPreviewKind::Material,
+                  duct::ui_theme::EditorIconRole::EditorMaterialTool},
+        std::pair{EditorAssetBrowserPreviewKind::Texture,
+                  duct::ui_theme::EditorIconRole::EditorTexture},
+        std::pair{EditorAssetBrowserPreviewKind::Scene, duct::ui_theme::EditorIconRole::EditorScene},
+        std::pair{EditorAssetBrowserPreviewKind::Generic,
+                  duct::ui_theme::EditorIconRole::EditorObject},
+    };
+    for (const auto& [preview, icon] : kKinds) {
+        dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+        AssetBrowserFixture fixture;
+        dgui::DguiRuntime runtime;
+        const std::array assets{
+            EditorAssetBrowserAssetModel{
+                .stableId = "asset.preview",
+                .label = "Preview",
+                .type = "File",
+                .extension = ".bin",
+                .icon = icon,
+                .preview = preview,
+            },
+        };
+        EditorAssetBrowserModel model{
+            .folders = kFolders, .assets = assets, .currentFolderId = "content"};
+        auto drawn = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1.0F, {}, {},
+                                      &model);
+        ASSERT_TRUE(drawn.IsOk()) << "preview=" << static_cast<int>(preview) << " "
+                                  << drawn.GetError().Message();
+    }
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, TreeRightClickSucceedsWhenSceneCardIsVisible) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    const std::array assets{
+        EditorAssetBrowserAssetModel{
+            .stableId = "asset:main",
+            .label = "Main",
+            .type = "Scene",
+            .extension = ".ductscene",
+            .icon = duct::ui_theme::EditorIconRole::EditorScene,
+            .preview = EditorAssetBrowserPreviewKind::Scene,
+        },
+    };
+    EditorAssetBrowserModel model{
+        .folders = kFolders, .assets = assets, .currentFolderId = "content"};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1.0F, {}, {}, &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(80.0F, 82.0F);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    auto clicked = draw();
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    auto released = draw();
+    ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+}
+
 TEST(EditorAssetBrowserSurfaceContract, SkipsTransientEmptyContentViewportAtHighScale) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture(1.5F);
@@ -309,6 +375,70 @@ TEST(EditorAssetBrowserSurfaceInteraction, ReturnsStableFolderNavigationIntent) 
     EXPECT_EQ(folder->stableId, "content");
 }
 
+TEST(EditorAssetBrowserSurfaceInteraction, TreeRightClickSelectsFolderWithoutNavigating) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    EditorAssetBrowserCapabilities capabilities{.createFolder = true};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(80.0F, 82.0F);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    auto clicked = draw();
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    bool selected = false;
+    bool navigated = false;
+    for (const auto& intent : clicked.Unwrap().intents) {
+        if (const auto* folder = std::get_if<EditorSelectAssetBrowserFolderIntent>(&intent)) {
+            EXPECT_EQ(folder->stableId, "content");
+            selected = true;
+        }
+        navigated |= std::holds_alternative<EditorNavigateAssetBrowserFolderIntent>(intent);
+    }
+    EXPECT_TRUE(selected);
+    EXPECT_FALSE(navigated);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    EXPECT_NEAR((popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) / 24.0F, 1.0F, 0.75F);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuOmitsContentRootRenameAndDelete) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    EditorAssetBrowserCapabilities capabilities{.trashAssets = true, .createFolder = true};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(80.0F, 82.0F);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    auto clicked = draw();
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const float menuHeight = popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y;
+    EXPECT_NEAR(menuHeight / 24.0F, 1.0F, 0.75F);
+    const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float y = popup->DC.CursorStartPos.y + menuHeight + 18.0F;
+    dgui::test::QueueMousePosition(x, y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto deleted = draw();
+    ASSERT_TRUE(deleted.IsOk());
+    for (const auto& intent : deleted.Unwrap().intents)
+        EXPECT_FALSE(std::holds_alternative<EditorTrashAssetBrowserFolderIntent>(intent));
+}
+
 TEST(EditorAssetBrowserSurfaceInteraction, RefreshEmitsOneActionAndHonorsAvailability) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
@@ -317,7 +447,12 @@ TEST(EditorAssetBrowserSurfaceInteraction, RefreshEmitsOneActionAndHonorsAvailab
                                     .max = {.x = 1000.0F, .y = 400.0F}};
     duct::editor::EditorAssetBrowserCapabilities capabilities{.refresh = true};
     ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, capabilities).IsOk());
-    dgui::test::QueueMousePosition(180.0F, 25.0F);
+    const auto toolbar = ComputeEditorAssetBrowserToolbarLayout(
+        {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 39.0F}},
+        duct::test::MakeUiLayoutScale());
+    ASSERT_TRUE(toolbar.IsOk()) << toolbar.GetError().Message();
+    const float refreshX = toolbar.Unwrap().search.min.x - 20.0F;
+    dgui::test::QueueMousePosition(refreshX, 25.0F);
     dgui::test::QueuePrimaryMouseButton(true);
     ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, capabilities).IsOk());
     dgui::test::QueuePrimaryMouseButton(false);
@@ -463,7 +598,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, AddMenuCommandCommitsTypedActionInten
     ASSERT_NE(popup, nullptr) << "command menu popup must stay open after the opening frame";
     const float firstRowX = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
     const float firstRowY =
-        popup->DC.CursorStartPos.y + (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) / 6.0F;
+        popup->DC.CursorStartPos.y + (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) / 4.0F;
 
     dgui::test::QueueMousePosition(firstRowX, firstRowY);
     dgui::test::QueuePrimaryMouseButton(true);
@@ -480,14 +615,105 @@ TEST(EditorAssetBrowserSurfaceInteraction, AddMenuCommandCommitsTypedActionInten
         << ", " << popup->WorkRect.Min.y << "]-[" << popup->WorkRect.Max.x << ", "
         << popup->WorkRect.Max.y << "], cursor y=[" << popup->DC.CursorStartPos.y << ", "
         << popup->DC.CursorMaxPos.y << "]";
-    const auto* action =
-        std::get_if<EditorRequestAssetBrowserActionIntent>(&committed.Unwrap().intents.front());
-    ASSERT_NE(action, nullptr) << "Add menu must commit a typed action intent";
-    EXPECT_EQ(action->action, EditorAssetBrowserAction::NewFolder);
+    const auto* created =
+        std::get_if<EditorNewAssetBrowserFolderIntent>(&committed.Unwrap().intents.front());
+    ASSERT_NE(created, nullptr) << "Add menu must commit a New Folder intent";
+    EXPECT_EQ(created->parentFolderId, "content");
 
     auto following = DrawAssetBrowser(runtime, fixture);
     ASSERT_TRUE(following.IsOk()) << following.GetError().Message();
     EXPECT_TRUE(following.Unwrap().intents.empty()) << "commit must fire exactly once";
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, AddMenuExposesTwoLiveCommandsAndImport) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+
+    ASSERT_TRUE(OpenAddCommandMenu(runtime, fixture));
+    auto stabilized = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(stabilized.IsOk()) << stabilized.GetError().Message();
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const float span = popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y;
+    EXPECT_NEAR(span / 24.0F, 2.0F, 0.75F) << "Add menu must expose New Folder and Import only";
+
+    const float secondRowX = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float secondRowY = popup->DC.CursorStartPos.y + span * 0.75F;
+    dgui::test::QueueMousePosition(secondRowX, secondRowY);
+    dgui::test::QueuePrimaryMouseButton(true);
+    auto pressed = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+    EXPECT_TRUE(pressed.Unwrap().intents.empty()) << "press alone must not commit";
+    dgui::test::QueueMousePosition(secondRowX, secondRowY);
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto committed = DrawAssetBrowser(runtime, fixture);
+    ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+    ASSERT_EQ(committed.Unwrap().intents.size(), 1U)
+        << "click=(" << secondRowX << ", " << secondRowY << "), popup work=["
+        << popup->WorkRect.Min.x << ", " << popup->WorkRect.Min.y << "]-[" << popup->WorkRect.Max.x
+        << ", " << popup->WorkRect.Max.y << "], cursor y=[" << popup->DC.CursorStartPos.y << ", "
+        << popup->DC.CursorMaxPos.y << "]";
+    const auto* action =
+        std::get_if<EditorRequestAssetBrowserActionIntent>(&committed.Unwrap().intents.front());
+    ASSERT_NE(action, nullptr);
+    EXPECT_EQ(action->action, EditorAssetBrowserAction::Import);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, FilterMenuSelectsScene) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    EditorAssetBrowserUiState filterOpen;
+    filterOpen.openMenu = EditorAssetBrowserMenu::Filter;
+    const duct::dgui::DguiRect rect{.min = {.x = 10.0F, .y = 10.0F},
+                                    .max = {.x = 1000.0F, .y = 400.0F}};
+    EditorAssetBrowserModel model{
+        .folders = kFolders,
+        .currentFolderId = "meshes",
+    };
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, rect, 1.0F, filterOpen, {}, &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    const auto toolbar = ComputeEditorAssetBrowserToolbarLayout(
+        {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 39.0F}},
+        duct::test::MakeUiLayoutScale());
+    ASSERT_TRUE(toolbar.IsOk()) << toolbar.GetError().Message();
+    const auto& filter = toolbar.Unwrap().filter;
+    const float itemX = filter.min.x + 60.0F;
+    const float itemY = 39.0F + 2.0F + 3.0F + 23.0F * 2.0F + 11.5F;
+    dgui::test::QueueMousePosition(itemX, itemY);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    auto pressed = draw();
+    ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+    EXPECT_TRUE(pressed.Unwrap().intents.empty()) << "press alone must not commit";
+    dgui::test::QueueMousePosition(itemX, itemY);
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto committed = draw();
+    ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+    bool selectedScene = false;
+    for (const auto& intent : committed.Unwrap().intents) {
+        if (const auto* filterIntent = std::get_if<EditorSetAssetBrowserFilterIntent>(&intent)) {
+            selectedScene = filterIntent->filter == EditorAssetBrowserFilter::Scene;
+        }
+    }
+    EXPECT_TRUE(selectedScene) << "intents=" << committed.Unwrap().intents.size() << " click=("
+                               << itemX << ", " << itemY << ") filter=[" << filter.min.x << ", "
+                               << filter.min.y << "]";
+}
+
+TEST(EditorAssetBrowserSurfaceContract, ContentHeaderOmitsGroupCaption) {
+    dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    ASSERT_TRUE(DrawAssetBrowser(runtime, fixture).IsOk());
+    for (const auto* window : GImGui->Windows) {
+        const std::string_view name = window->Name;
+        EXPECT_EQ(name.find("Group"), std::string_view::npos) << name;
+        EXPECT_EQ(name.find("group"), std::string_view::npos) << name;
+    }
 }
 
 TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerClosesFilterMenuBeforeOpeningPopup) {
@@ -591,7 +817,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, NativeDragDeliversOwnedAssetIdentityE
 
 namespace duct::editor::test {
 TEST(EditorAssetBrowserSurfaceInteraction,
-     EmptyAssetDirectoryDisplaysNavigableChildFolderInBothViews) {
+     EmptyAssetDirectorySelectsChildFolderOnClickAndEntersOnDoubleClick) {
     for (const auto viewMode :
          {EditorAssetBrowserViewMode::Grid, EditorAssetBrowserViewMode::List}) {
         dgui::test::ImGuiContextGuard guard(1024, 420);
@@ -609,18 +835,36 @@ TEST(EditorAssetBrowserSurfaceInteraction,
         dgui::test::QueuePrimaryMouseButton(true);
         ASSERT_TRUE(draw().IsOk());
         dgui::test::QueuePrimaryMouseButton(false);
-        auto result = draw();
-        ASSERT_TRUE(result.IsOk());
+        auto clicked = draw();
+        ASSERT_TRUE(clicked.IsOk());
+        bool selected = false;
         bool navigated = false;
-        for (const auto& intent : result.Unwrap().intents) {
+        for (const auto& intent : clicked.Unwrap().intents) {
+            if (const auto* folder = std::get_if<EditorSelectAssetBrowserFolderIntent>(&intent)) {
+                EXPECT_EQ(folder->stableId, "meshes");
+                selected = true;
+            }
+            navigated |= std::holds_alternative<EditorNavigateAssetBrowserFolderIntent>(intent);
+            EXPECT_FALSE(std::holds_alternative<EditorSelectAssetBrowserAssetIntent>(intent));
+        }
+        EXPECT_TRUE(selected);
+        EXPECT_FALSE(navigated);
+
+        dgui::test::QueueMousePosition(300, y);
+        dgui::test::QueuePrimaryMouseButton(true);
+        auto doubled = draw();
+        ASSERT_TRUE(doubled.IsOk()) << doubled.GetError().Message();
+        navigated = false;
+        for (const auto& intent : doubled.Unwrap().intents) {
             if (const auto* navigation =
                     std::get_if<EditorNavigateAssetBrowserFolderIntent>(&intent)) {
                 EXPECT_EQ(navigation->stableId, "meshes");
                 navigated = true;
             }
-            EXPECT_FALSE(std::holds_alternative<EditorSelectAssetBrowserAssetIntent>(intent));
         }
         EXPECT_TRUE(navigated);
+        dgui::test::QueuePrimaryMouseButton(false);
+        ASSERT_TRUE(draw().IsOk());
     }
 }
 
@@ -634,7 +878,7 @@ TEST(EditorAssetBrowserSurfaceInteraction,
     rows[0].sourcePath = "Content/context-mesh.gltf";
     rows[0].sourceAvailable = true;
     EditorAssetBrowserModel model{.folders = kFolders, .assets = rows, .currentFolderId = "meshes"};
-    EditorAssetBrowserCapabilities capabilities{.trashAssets = true};
+    EditorAssetBrowserCapabilities capabilities{.trashAssets = true, .restoreAssets = true};
     auto draw = [&] {
         return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
                                 &model);
@@ -660,8 +904,9 @@ TEST(EditorAssetBrowserSurfaceInteraction,
     ASSERT_NE(popup, nullptr);
     EXPECT_NEAR(popup->Pos.x, 300.0F, 4.0F);
     EXPECT_NEAR(popup->Pos.y, 150.0F, 4.0F);
-    // Five equal menu rows; Delete is the fourth action and remains a Trash intent.
-    const float rowHeight = (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) / 5.0F;
+    // Four equal menu rows; Delete is the fourth action and remains a Trash intent.
+    const float rowHeight = (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) / 4.0F;
+    EXPECT_NEAR(rowHeight * 4.0F / 24.0F, 4.0F, 0.75F);
     const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
     const float y = popup->DC.CursorStartPos.y + rowHeight * 3.5F;
     dgui::test::QueueMousePosition(x, y);
@@ -675,5 +920,341 @@ TEST(EditorAssetBrowserSurfaceInteraction,
         if (const auto* action = std::get_if<EditorRequestAssetBrowserActionIntent>(&intent))
             requested |= action->action == EditorAssetBrowserAction::Trash;
     EXPECT_TRUE(requested);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuSelectsAndExposesDisabledDelete) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    EditorAssetBrowserModel model{.folders = kFolders, .currentFolderId = "content"};
+    EditorAssetBrowserCapabilities capabilities{.createFolder = true};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
+                                &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(300, 150);
+    ASSERT_TRUE(draw().IsOk());
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    auto clicked = draw();
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    bool selected = false;
+    for (const auto& intent : clicked.Unwrap().intents)
+        if (const auto* folder = std::get_if<EditorSelectAssetBrowserFolderIntent>(&intent)) {
+            EXPECT_EQ(folder->stableId, "meshes");
+            selected = true;
+            model.selectedFolderId = folder->stableId;
+        }
+    ASSERT_TRUE(selected);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const float rowHeight = (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) / 3.0F;
+    EXPECT_NEAR(rowHeight * 3.0F / 24.0F, 3.0F, 0.75F);
+    const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float y = popup->DC.CursorStartPos.y + rowHeight * 2.5F;
+    dgui::test::QueueMousePosition(x, y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto deleted = draw();
+    ASSERT_TRUE(deleted.IsOk());
+    for (const auto& intent : deleted.Unwrap().intents) {
+        EXPECT_FALSE(std::holds_alternative<EditorRequestAssetBrowserActionIntent>(intent));
+        EXPECT_FALSE(std::holds_alternative<EditorNewAssetBrowserFolderIntent>(intent));
+        EXPECT_FALSE(std::holds_alternative<EditorTrashAssetBrowserFolderIntent>(intent));
+    }
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuEmitsDeleteWhenCapable) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    EditorAssetBrowserModel model{.folders = kFolders, .currentFolderId = "content"};
+    EditorAssetBrowserCapabilities capabilities{.trashAssets = true, .createFolder = true};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
+                                &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(300, 150);
+    ASSERT_TRUE(draw().IsOk());
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    auto clicked = draw();
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    for (const auto& intent : clicked.Unwrap().intents)
+        if (const auto* folder = std::get_if<EditorSelectAssetBrowserFolderIntent>(&intent))
+            model.selectedFolderId = folder->stableId;
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const float rowHeight = (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) / 3.0F;
+    const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float y = popup->DC.CursorStartPos.y + rowHeight * 2.5F;
+    dgui::test::QueueMousePosition(x, y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto deleted = draw();
+    ASSERT_TRUE(deleted.IsOk());
+    bool requested = false;
+    for (const auto& intent : deleted.Unwrap().intents)
+        if (const auto* trash = std::get_if<EditorTrashAssetBrowserFolderIntent>(&intent)) {
+            EXPECT_EQ(trash->stableId, "meshes");
+            requested = true;
+        }
+    EXPECT_TRUE(requested);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, TrashViewRestoreIntentAndScanningDisable) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    constexpr std::array folders{
+        EditorAssetBrowserFolderModel{
+            .stableId = "content",
+            .label = "Content",
+            .expandable = true,
+            .expanded = true,
+        },
+        EditorAssetBrowserFolderModel{
+            .stableId = "trash",
+            .label = "Trash",
+            .contentFolder = false,
+        },
+    };
+    constexpr std::array assets{
+        EditorAssetBrowserAssetModel{
+            .stableId = "asset:trashed-mesh",
+            .label = "OldHelmet",
+            .type = "Static Mesh",
+            .extension = ".glb",
+            .status = "Content/Scenes/OldHelmet.glb",
+            .sourcePath = "Content/Scenes/OldHelmet.glb",
+            .trashed = true,
+            .icon = duct::ui_theme::EditorIconRole::EditorMesh,
+            .preview = EditorAssetBrowserPreviewKind::Mesh,
+        },
+    };
+    EditorAssetBrowserModel model{
+        .folders = folders, .assets = assets, .currentFolderId = "trash"};
+    EditorAssetBrowserCapabilities capabilities{.restoreAssets = true};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
+                                &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(300, 150);
+    ASSERT_TRUE(draw().IsOk());
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    auto clicked = draw();
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    for (const auto& intent : clicked.Unwrap().intents)
+        if (const auto* selection = std::get_if<EditorSelectAssetBrowserAssetIntent>(&intent))
+            model.selectedAssetId = selection->stableId;
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const float rowHeight = popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y;
+    EXPECT_NEAR(rowHeight / 24.0F, 1.0F, 0.75F);
+    const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float y = popup->DC.CursorStartPos.y + rowHeight * 0.5F;
+    dgui::test::QueueMousePosition(x, y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto restored = draw();
+    ASSERT_TRUE(restored.IsOk());
+    bool requested = false;
+    for (const auto& intent : restored.Unwrap().intents)
+        if (const auto* action = std::get_if<EditorRequestAssetBrowserActionIntent>(&intent))
+            requested |= action->action == EditorAssetBrowserAction::Restore;
+    EXPECT_TRUE(requested);
+
+    capabilities.restoreAssets = false;
+    model.selectedAssetId = "asset:trashed-mesh";
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(300, 150);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    ASSERT_TRUE(draw().IsOk());
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    const ImGuiWindow* scanning = FindOpenPopup();
+    ASSERT_NE(scanning, nullptr);
+    const float scanningHeight = scanning->DC.CursorMaxPos.y - scanning->DC.CursorStartPos.y;
+    EXPECT_NEAR(scanningHeight / 24.0F, 1.0F, 0.75F);
+    dgui::test::QueueMousePosition((scanning->WorkRect.Min.x + scanning->WorkRect.Max.x) * 0.5F,
+                                   scanning->DC.CursorStartPos.y + scanningHeight * 0.5F);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto blocked = draw();
+    ASSERT_TRUE(blocked.IsOk());
+    for (const auto& intent : blocked.Unwrap().intents)
+        if (const auto* action = std::get_if<EditorRequestAssetBrowserActionIntent>(&intent))
+            EXPECT_NE(action->action, EditorAssetBrowserAction::Restore);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, EmptyContentPaneOpensCurrentFolderMenu) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    EditorAssetBrowserModel model{.folders = kFolders, .currentFolderId = "meshes"};
+    EditorAssetBrowserCapabilities capabilities{.importAssets = true, .createFolder = true};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
+                                &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(400, 180);
+    ASSERT_TRUE(draw().IsOk());
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    auto clicked = draw();
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    const ImGuiWindow* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const float span = popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y;
+    EXPECT_NEAR(span / 24.0F, 2.0F, 0.75F);
+    const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float y = popup->DC.CursorStartPos.y + span * 0.25F;
+    dgui::test::QueueMousePosition(x, y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto created = draw();
+    ASSERT_TRUE(created.IsOk());
+    bool requested = false;
+    for (const auto& intent : created.Unwrap().intents)
+        if (const auto* folder = std::get_if<EditorNewAssetBrowserFolderIntent>(&intent)) {
+            EXPECT_EQ(folder->parentFolderId, "meshes");
+            requested = true;
+        }
+    EXPECT_TRUE(requested);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, KeyboardCreatesRenamesEntersAndCancelsFolderEdit) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    EditorAssetBrowserModel model{.folders = kFolders, .currentFolderId = "content",
+                                  .selectedFolderId = "meshes"};
+    EditorAssetBrowserCapabilities capabilities{.trashAssets = true, .createFolder = true};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
+                                &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_N, true);
+    auto created = draw();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    bool newFolder = false;
+    for (const auto& intent : created.Unwrap().intents)
+        if (const auto* folder = std::get_if<EditorNewAssetBrowserFolderIntent>(&intent)) {
+            EXPECT_EQ(folder->parentFolderId, "content");
+            newFolder = true;
+        }
+    EXPECT_TRUE(newFolder);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_N, false);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, false);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_F2, true);
+    auto rename = draw();
+    ASSERT_TRUE(rename.IsOk()) << rename.GetError().Message();
+    bool began = false;
+    for (const auto& intent : rename.Unwrap().intents)
+        if (const auto* begin = std::get_if<EditorBeginAssetBrowserFolderRenameIntent>(&intent)) {
+            EXPECT_EQ(begin->stableId, "meshes");
+            began = true;
+        }
+    EXPECT_TRUE(began);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_F2, false);
+
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+    auto entered = draw();
+    ASSERT_TRUE(entered.IsOk()) << entered.GetError().Message();
+    bool navigated = false;
+    for (const auto& intent : entered.Unwrap().intents)
+        if (const auto* navigation = std::get_if<EditorNavigateAssetBrowserFolderIntent>(&intent)) {
+            EXPECT_EQ(navigation->stableId, "meshes");
+            navigated = true;
+        }
+    EXPECT_TRUE(navigated);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Delete, true);
+    auto deleted = draw();
+    ASSERT_TRUE(deleted.IsOk()) << deleted.GetError().Message();
+    bool trashed = false;
+    for (const auto& intent : deleted.Unwrap().intents)
+        if (const auto* trash = std::get_if<EditorTrashAssetBrowserFolderIntent>(&intent)) {
+            EXPECT_EQ(trash->stableId, "meshes");
+            trashed = true;
+        }
+    EXPECT_TRUE(trashed);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Delete, false);
+
+    model.editingFolderId = "meshes";
+    model.editingFolderName = "meshes";
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    auto cancelled = draw();
+    ASSERT_TRUE(cancelled.IsOk()) << cancelled.GetError().Message();
+    bool escaped = false;
+    for (const auto& intent : cancelled.Unwrap().intents)
+        escaped |= std::holds_alternative<EditorCancelAssetBrowserFolderRenameIntent>(intent);
+    EXPECT_TRUE(escaped);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    dgui::DguiRuntime runtime;
+    constexpr std::array assets{
+        EditorAssetBrowserAssetModel{
+            .stableId = "mesh.helmet",
+            .label = "DamagedHelmet",
+            .type = "Static Mesh",
+            .extension = ".glb",
+            .childCount = 2,
+            .expanded = true,
+            .icon = duct::ui_theme::EditorIconRole::EditorMesh,
+            .preview = EditorAssetBrowserPreviewKind::Mesh,
+        },
+        EditorAssetBrowserAssetModel{
+            .stableId = "material.helmet",
+            .parentStableId = "mesh.helmet",
+            .label = "DefaultMaterial",
+            .type = "Material",
+            .extension = ".ductmat",
+            .icon = duct::ui_theme::EditorIconRole::EditorMaterialTool,
+            .preview = EditorAssetBrowserPreviewKind::Material,
+        },
+        EditorAssetBrowserAssetModel{
+            .stableId = "texture.helmet",
+            .parentStableId = "mesh.helmet",
+            .label = "Albedo",
+            .type = "Texture",
+            .extension = ".png",
+            .icon = duct::ui_theme::EditorIconRole::EditorTexture,
+            .preview = EditorAssetBrowserPreviewKind::Texture,
+        },
+    };
+    EditorAssetBrowserModel model{
+        .folders = kFolders, .assets = assets, .currentFolderId = "meshes"};
+    ASSERT_TRUE(
+        DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1.0F, {}, {}, &model).IsOk());
 }
 } // namespace duct::editor::test

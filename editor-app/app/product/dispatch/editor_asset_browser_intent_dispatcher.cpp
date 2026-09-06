@@ -32,16 +32,16 @@ namespace {
 }
 
 void Navigate(EditorAssetBrowserProductState& state, std::string stableId) {
-    if (stableId == state.currentFolderId) {
-        return;
+    if (stableId != state.currentFolderId) {
+        state.history.resize(state.historyIndex + 1);
+        state.history.push_back(stableId);
+        ++state.historyIndex;
+        state.currentFolderId = stableId;
+        state.surface.contentScroll = 0.0F;
+        state.surface.openMenu = EditorAssetBrowserMenu::None;
     }
-    state.history.resize(state.historyIndex + 1);
-    state.history.push_back(stableId);
-    ++state.historyIndex;
-    state.currentFolderId = std::move(stableId);
     state.selectedAssetId.clear();
-    state.surface.contentScroll = 0.0F;
-    state.surface.openMenu = EditorAssetBrowserMenu::None;
+    state.selectedFolderId = state.currentFolderId;
 }
 
 [[nodiscard]] auto ActionEnabled(EditorAssetBrowserAction action,
@@ -87,6 +87,16 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
         auto applied = std::visit(
             [&](const auto& typed) -> Result<void> {
                 using T = std::decay_t<decltype(typed)>;
+                if constexpr (std::is_same_v<T, EditorNewAssetBrowserFolderIntent> ||
+                              std::is_same_v<T, EditorBeginAssetBrowserFolderRenameIntent> ||
+                              std::is_same_v<T, EditorSetAssetBrowserFolderRenameDraftIntent> ||
+                              std::is_same_v<T, EditorCommitAssetBrowserFolderRenameIntent> ||
+                              std::is_same_v<T, EditorCancelAssetBrowserFolderRenameIntent> ||
+                              std::is_same_v<T, EditorTrashAssetBrowserFolderIntent>) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Asset Browser folder edit has no operation owner",
+                                             ErrorSubsystem::Editor);
+                } else {
                 if constexpr (std::is_same_v<T, EditorNavigateAssetBrowserBackIntent>) {
                     if (next.historyIndex == 0) {
                         return Result<void>::Err(ErrorCode::InvalidState,
@@ -96,6 +106,7 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                     --next.historyIndex;
                     next.currentFolderId = next.history[next.historyIndex];
                     next.selectedAssetId.clear();
+                    next.selectedFolderId = next.currentFolderId;
                     next.surface.contentScroll = 0.0F;
                 } else if constexpr (std::is_same_v<T, EditorNavigateAssetBrowserForwardIntent>) {
                     if (next.historyIndex + 1 >= next.history.size()) {
@@ -106,6 +117,7 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                     ++next.historyIndex;
                     next.currentFolderId = next.history[next.historyIndex];
                     next.selectedAssetId.clear();
+                    next.selectedFolderId = next.currentFolderId;
                     next.surface.contentScroll = 0.0F;
                 } else if constexpr (std::is_same_v<T, EditorNavigateAssetBrowserFolderIntent>) {
                     if (!projection.HasFolder(typed.stableId)) {
@@ -162,6 +174,19 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                     } else {
                         next.collapsedFolderIds.insert(typed.stableId);
                     }
+                } else if constexpr (std::is_same_v<T, EditorSetAssetBrowserAssetExpandedIntent>) {
+                    if (!typed.stableId.empty() &&
+                        !projection.HasCurrentFolderAsset(typed.stableId)) {
+                        return Result<void>::Err(
+                            ErrorCode::AssetNotFound,
+                            "Asset Browser expand target is not in this folder",
+                            ErrorSubsystem::Editor);
+                    }
+                    if (typed.expanded) {
+                        next.expandedAssetIds.insert(typed.stableId);
+                    } else {
+                        next.expandedAssetIds.erase(typed.stableId);
+                    }
                 } else if constexpr (std::is_same_v<T, EditorSelectAssetBrowserAssetIntent>) {
                     if (!typed.stableId.empty() &&
                         !projection.HasCurrentFolderAsset(typed.stableId)) {
@@ -170,6 +195,15 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                                                  ErrorSubsystem::Editor);
                     }
                     next.selectedAssetId = typed.stableId;
+                    next.selectedFolderId.clear();
+                } else if constexpr (std::is_same_v<T, EditorSelectAssetBrowserFolderIntent>) {
+                    if (!projection.HasFolder(typed.stableId)) {
+                        return Result<void>::Err(ErrorCode::FileNotFound,
+                                                 "Asset Browser folder selection does not exist",
+                                                 ErrorSubsystem::Editor);
+                    }
+                    next.selectedFolderId = typed.stableId;
+                    next.selectedAssetId.clear();
                 } else if constexpr (std::is_same_v<T, EditorSetAssetBrowserSourceScrollIntent>) {
                     if (!std::isfinite(typed.offset) || typed.offset < 0.0F) {
                         return Result<void>::Err(ErrorCode::InvalidData,
@@ -221,6 +255,7 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                     }
                 }
                 return Result<void>::Ok();
+                }
             },
             intent);
         if (applied.IsErr()) {

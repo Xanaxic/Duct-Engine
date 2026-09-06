@@ -7,6 +7,7 @@
 
 #include "tools/asset_manifest_io/gltf_source_description.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <fstream>
 #include <map>
@@ -53,31 +54,39 @@ auto CaptureSourcePackage(const std::filesystem::path& source, const std::filesy
     if (ec)
         return Result<SourcePackage>::Err(PackageError("Source is unavailable: " + ec.message()));
     DUCT_TRY_ASSIGN(auto rootBytes, ReadInput(absolute));
-    DUCT_TRY_ASSIGN(auto description, asset_manifest_io::ParseGltfSourceDescription(rootBytes));
-    std::map<std::string, std::filesystem::path> dependencies;
-    for (const auto& uri : description.externalInputUris) {
-        DUCT_TRY_ASSIGN(auto path, ResolveTextureUriToFile(absolute, uri));
-        DUCT_TRY_ASSIGN(auto key,
-                        io::PathToGenericUtf8(path.lexically_relative(absolute.parent_path())));
-        dependencies.emplace(std::move(key), std::move(path));
-    }
-    if (dependencies.size() >= kMaxPackageFiles)
-        return Result<SourcePackage>::Err(PackageError("Asset package has too many inputs"));
     SourcePackage package;
-    package.materialNames = std::move(description.materialNames);
     package.stagedInput = staging / absolute.filename();
     package.files.push_back({absolute, absolute.filename(), std::move(rootBytes)});
-    std::size_t total = package.files.front().bytes.size();
-    for (const auto& [key, path] : dependencies) {
-        DUCT_TRY(CheckCancellation(cancelled));
-        if (path == absolute)
-            return Result<SourcePackage>::Err(PackageError("Asset source cannot depend on itself"));
-        DUCT_TRY_ASSIGN(auto bytes, ReadInput(path));
-        total += bytes.size();
-        if (total > 2ULL * kMaxInputBytes)
-            return Result<SourcePackage>::Err(PackageError("Asset package exceeds byte limit"));
-        DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(key));
-        package.files.push_back({path, std::move(relative), std::move(bytes)});
+    auto extension = absolute.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
+        return static_cast<char>(std::tolower(value));
+    });
+    if (extension != ".ductscene") {
+        DUCT_TRY_ASSIGN(auto description,
+                        asset_manifest_io::ParseGltfSourceDescription(package.files.front().bytes));
+        std::map<std::string, std::filesystem::path> dependencies;
+        for (const auto& uri : description.externalInputUris) {
+            DUCT_TRY_ASSIGN(auto path, ResolveTextureUriToFile(absolute, uri));
+            DUCT_TRY_ASSIGN(auto key,
+                            io::PathToGenericUtf8(path.lexically_relative(absolute.parent_path())));
+            dependencies.emplace(std::move(key), std::move(path));
+        }
+        if (dependencies.size() >= kMaxPackageFiles)
+            return Result<SourcePackage>::Err(PackageError("Asset package has too many inputs"));
+        package.materialNames = std::move(description.materialNames);
+        std::size_t total = package.files.front().bytes.size();
+        for (const auto& [key, path] : dependencies) {
+            DUCT_TRY(CheckCancellation(cancelled));
+            if (path == absolute)
+                return Result<SourcePackage>::Err(
+                    PackageError("Asset source cannot depend on itself"));
+            DUCT_TRY_ASSIGN(auto bytes, ReadInput(path));
+            total += bytes.size();
+            if (total > 2ULL * kMaxInputBytes)
+                return Result<SourcePackage>::Err(PackageError("Asset package exceeds byte limit"));
+            DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(key));
+            package.files.push_back({path, std::move(relative), std::move(bytes)});
+        }
     }
     // Length-delimited locators and content digests define the complete input package.
     std::string fingerprint = "duct.gltf-source-package.v1\n";

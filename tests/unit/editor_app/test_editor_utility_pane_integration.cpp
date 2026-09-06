@@ -67,15 +67,21 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     auto scanned = EditorAssetBrowserCatalog::FromCatalog(queried.Unwrap());
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     auto catalog = std::move(scanned).Unwrap();
-    ASSERT_EQ(catalog.Folders().size(), 3U);
+    ASSERT_EQ(catalog.Folders().size(), 4U);
     ASSERT_EQ(catalog.Assets().size(), 3U);
+    EXPECT_TRUE(std::ranges::any_of(catalog.Folders(), [](const auto& folder) {
+        return folder.stableId == kEditorProjectTrashRootId && !folder.contentFolder;
+    }));
 
     EditorAssetBrowserProductState state;
     auto root = EditorAssetBrowserProjection::Project(catalog, state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
     auto projection = std::move(root).Unwrap();
-    ASSERT_EQ(projection.Model().assets.size(), 1U);
-    EXPECT_EQ(projection.Model().assets.front().type, "Scene");
+    auto idle = ProjectEditorAssetBrowserAssets(projection.Model());
+    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
+    ASSERT_EQ(idle.Unwrap().size(), 1U);
+    EXPECT_EQ(projection.Model().assets[idle.Unwrap().front()].type, "Scene");
+    EXPECT_TRUE(projection.Model().assets[idle.Unwrap().front()].status.empty());
     EXPECT_FALSE(projection.Capabilities().importAssets);
 
     const std::array<EditorAssetBrowserIntent, 1> navigate{

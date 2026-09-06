@@ -3,6 +3,7 @@
 #include "engine/scene/scene_serializer.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
@@ -12,11 +13,36 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <limits>
 #include <map>
 #include <mutex>
+#include <span>
+#include <string>
 
 namespace duct::editor {
+namespace {
+auto FolderTrashTypeName(const std::filesystem::path& sourcePath) -> std::string {
+    auto extension = sourcePath.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
+        return static_cast<char>(std::tolower(value));
+    });
+    if (extension == ".ductscene")
+        return "Scene";
+    return "Static Mesh";
+}
+auto ResolveActiveSceneSource(const config::Project& project, const std::filesystem::path& source)
+    -> std::filesystem::path {
+    if (source.empty())
+        return {};
+    return source.is_absolute() ? source : project.contentRoot / source;
+}
+auto FolderBelongsToContent(const std::filesystem::path& contentRelativeFolder) -> bool {
+    return !contentRelativeFolder.is_absolute() && !contentRelativeFolder.has_root_name() &&
+           std::ranges::none_of(contentRelativeFolder,
+                                [](const auto& part) { return part == ".." || part == "."; });
+}
+} // namespace
 
 struct EditorProjectAssets::Operation {
     std::atomic_bool cancelled = false;
@@ -149,6 +175,120 @@ auto EditorProjectAssets::CreateFolder(const std::filesystem::path& contentRelat
     });
 }
 
+auto EditorProjectAssets::RenameFolder(const std::filesystem::path& contentRelativeFolder,
+                                       std::string_view newName) -> Result<void> {
+    if (!project_ || IsScanning())
+        return Result<void>::Err(ErrorCode::InvalidState, "Folder rename requires an idle project",
+                                 ErrorSubsystem::Editor);
+    if (contentRelativeFolder.empty())
+        return Result<void>::Err(ErrorCode::InvalidPath, "Content root cannot be renamed",
+                                 ErrorSubsystem::Editor);
+    if (contentRelativeFolder.is_absolute() || contentRelativeFolder.has_root_name() ||
+        std::ranges::any_of(contentRelativeFolder,
+                            [](const auto& part) { return part == ".." || part == "."; }))
+        return Result<void>::Err(ErrorCode::InvalidPath, "Folder must belong to project Content",
+                                 ErrorSubsystem::Editor);
+    if (newName.empty() || newName == "." || newName == ".." ||
+        newName.find_first_of("/\\") != std::string_view::npos)
+        return Result<void>::Err(ErrorCode::InvalidPath, "Folder name is not a legal folder name",
+                                 ErrorSubsystem::Editor);
+    asset_importer::ProjectAssetFolderRenameRequest request{
+        project_->projectRoot, project_->contentRoot,
+        (project_->contentRoot / contentRelativeFolder).lexically_relative(project_->projectRoot),
+        std::string(newName)};
+    return SubmitWrite([request](const std::atomic_bool& cancelled) -> Result<std::string> {
+        DUCT_TRY_ASSIGN(auto renamed, asset_importer::RenameProjectFolder(request, cancelled));
+        std::string feedback = "Folder renamed.";
+        if (renamed.unregisteredFileCount > 0)
+            feedback +=
+                " " + std::to_string(renamed.unregisteredFileCount) + " unregistered files moved.";
+        if (!renamed.cleanupDiagnostic.empty())
+            feedback += " " + renamed.cleanupDiagnostic;
+        return Result<std::string>::Ok(std::move(feedback));
+    });
+}
+
+auto EditorProjectAssets::RegisterAuthoredSource(const std::filesystem::path& source)
+    -> Result<void> {
+    if (!project_)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Authored source registration requires an open project",
+                                 ErrorSubsystem::Editor);
+    std::error_code ec;
+    const auto requested = source.is_absolute() ? source : project_->contentRoot / source;
+    const auto absolute = std::filesystem::weakly_canonical(requested, ec);
+    if (ec)
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "Authored source path is unavailable: " + ec.message(),
+                                 ErrorSubsystem::Editor);
+    const auto contentRelative = absolute.lexically_relative(project_->contentRoot);
+    if (contentRelative.empty() || contentRelative.is_absolute() || contentRelative == "." ||
+        std::ranges::any_of(contentRelative, [](const auto& part) { return part == ".."; }))
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "Authored source must belong to project Content",
+                                 ErrorSubsystem::Editor);
+    auto extension = absolute.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
+        return static_cast<char>(std::tolower(value));
+    });
+    if (extension != ".ductscene")
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Authored source registration requires a .ductscene file",
+                                 ErrorSubsystem::Editor);
+    const bool exists = std::filesystem::is_regular_file(absolute, ec);
+    if (ec || !exists)
+        return Result<void>::Err(ErrorCode::FileNotFound, "Authored source file is missing",
+                                 ErrorSubsystem::Editor);
+    const bool hasMeta = std::filesystem::exists(asset_database::SourceMetaPathFor(absolute), ec);
+    if (ec)
+        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Editor);
+    if (hasMeta) {
+        DUCT_TRY_ASSIGN(auto meta, asset_database::LoadSourceMeta(absolute));
+        if (meta.assetId.IsNull())
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Authored source sidecar has a null AssetId",
+                                     ErrorSubsystem::Editor);
+        return Result<void>::Ok();
+    }
+    if (IsScanning())
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Authored source registration requires an idle project",
+                                 ErrorSubsystem::Editor);
+    const auto root = project_->projectRoot;
+    const auto relative = absolute.lexically_relative(root);
+    return SubmitWrite([root, absolute,
+                        relative](const std::atomic_bool& cancelled) -> Result<std::string> {
+        std::error_code writeEc;
+        const bool stillPresent = std::filesystem::is_regular_file(absolute, writeEc);
+        if (writeEc || !stillPresent)
+            return Result<std::string>::Err(
+                ErrorCode::FileNotFound, "Authored source file is missing", ErrorSubsystem::Editor);
+        const bool sidecarExists =
+            std::filesystem::exists(asset_database::SourceMetaPathFor(absolute), writeEc);
+        if (writeEc)
+            return Result<std::string>::Err(ErrorCode::InvalidPath, writeEc.message(),
+                                            ErrorSubsystem::Editor);
+        if (sidecarExists) {
+            DUCT_TRY_ASSIGN(auto existing, asset_database::LoadSourceMeta(absolute));
+            if (existing.assetId.IsNull())
+                return Result<std::string>::Err(ErrorCode::InvalidData,
+                                                "Authored source sidecar has a null AssetId",
+                                                ErrorSubsystem::Editor);
+            return Result<std::string>::Ok("Authored source already registered.");
+        }
+        DUCT_TRY_ASSIGN(auto writer, asset_database::ProjectAssetWriteSession::Begin(root));
+        asset_database::SourceMeta meta;
+        meta.assetId = core::GenerateAssetIdV4();
+        DUCT_TRY_ASSIGN(auto sidecar, asset_database::SerializeSourceMeta(meta));
+        const std::array updates{asset_database::ProjectAssetFileUpdate{
+            asset_database::SourceMetaPathFor(relative), std::move(sidecar)}};
+        DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
+        return Result<std::string>::Ok(committed.cleanupDiagnostic.empty()
+                                           ? "Authored source registered."
+                                           : committed.cleanupDiagnostic);
+    });
+}
+
 auto EditorProjectAssets::SubmitWrite(
     std::function<Result<std::string>(const std::atomic_bool&)> write) -> Result<void> {
     if (!project_ || IsScanning())
@@ -253,6 +393,96 @@ auto EditorProjectAssets::Trash(std::string_view stableId, const scene::SceneWor
                         asset_importer::TrashProjectAsset(request, validate, cancelled));
         return Result<std::string>::Ok(trashed.cleanupDiagnostic.empty()
                                            ? "Asset moved to Trash."
+                                           : trashed.cleanupDiagnostic);
+    });
+    if (submitted.IsErr())
+        sceneMutationBlocked_ = false;
+    return submitted;
+}
+
+auto EditorProjectAssets::PreviewTrashFolder(const std::filesystem::path& contentRelativeFolder,
+                                             const scene::SceneWorld& sceneWorld,
+                                             core::TypeRegistry& types,
+                                             const std::filesystem::path& activeSceneSource)
+    -> Result<EditorFolderTrashPreview> {
+    if (!project_ || IsScanning())
+        return Result<EditorFolderTrashPreview>::Err(
+            ErrorCode::InvalidState, "Folder trash preview requires an idle project",
+            ErrorSubsystem::Editor);
+    if (contentRelativeFolder.empty())
+        return Result<EditorFolderTrashPreview>::Err(
+            ErrorCode::InvalidPath, "Content root cannot be deleted", ErrorSubsystem::Editor);
+    if (!FolderBelongsToContent(contentRelativeFolder))
+        return Result<EditorFolderTrashPreview>::Err(ErrorCode::InvalidPath,
+                                                     "Folder must belong to project Content",
+                                                     ErrorSubsystem::Editor);
+    scene::SceneSerializer serializer(types);
+    DUCT_TRY_ASSIGN(auto activeScene, serializer.Save(sceneWorld));
+    const asset_importer::ProjectAssetFolderTrashRequest request{
+        project_->projectRoot, project_->contentRoot,
+        (project_->contentRoot / contentRelativeFolder).lexically_relative(project_->projectRoot)};
+    const auto activeSource = ResolveActiveSceneSource(*project_, activeSceneSource);
+    const std::atomic_bool cancelled = false;
+    DUCT_TRY_ASSIGN(auto writer,
+                    asset_database::ProjectAssetWriteSession::Begin(project_->projectRoot));
+    DUCT_TRY_ASSIGN(auto plan, asset_importer::CollectProjectFolderTrash(request, cancelled));
+    std::vector<core::AssetId> identities;
+    for (const auto& source : plan.sources)
+        identities.insert(identities.end(), source.identities.begin(), source.identities.end());
+    const std::array deletion{plan.folder};
+    DUCT_TRY(ValidateProjectAssetRemoval(request.projectRoot, request.contentRoot, plan.folder,
+                                         identities, activeScene, cancelled, deletion,
+                                         activeSource));
+    (void)writer;
+    EditorFolderTrashPreview preview;
+    preview.folderName = contentRelativeFolder.filename().string();
+    if (preview.folderName.empty())
+        preview.folderName = contentRelativeFolder.generic_string();
+    for (const auto& source : plan.sources) {
+        EditorFolderTrashPreviewEntry entry;
+        entry.sourceId = source.sourceId;
+        DUCT_TRY_ASSIGN(entry.sourcePath, io::PathToGenericUtf8(source.sourcePath));
+        entry.typeName = FolderTrashTypeName(source.sourcePath);
+        preview.entries.push_back(std::move(entry));
+    }
+    return Result<EditorFolderTrashPreview>::Ok(std::move(preview));
+}
+
+auto EditorProjectAssets::TrashFolder(const std::filesystem::path& contentRelativeFolder,
+                                      const scene::SceneWorld& sceneWorld,
+                                      core::TypeRegistry& types,
+                                      const std::filesystem::path& activeSceneSource)
+    -> Result<void> {
+    if (!project_ || IsScanning())
+        return Result<void>::Err(ErrorCode::InvalidState, "Folder trash requires an idle project",
+                                 ErrorSubsystem::Editor);
+    if (contentRelativeFolder.empty())
+        return Result<void>::Err(ErrorCode::InvalidPath, "Content root cannot be deleted",
+                                 ErrorSubsystem::Editor);
+    if (!FolderBelongsToContent(contentRelativeFolder))
+        return Result<void>::Err(ErrorCode::InvalidPath, "Folder must belong to project Content",
+                                 ErrorSubsystem::Editor);
+    scene::SceneSerializer serializer(types);
+    DUCT_TRY_ASSIGN(auto activeScene, serializer.Save(sceneWorld));
+    const asset_importer::ProjectAssetFolderTrashRequest request{
+        project_->projectRoot, project_->contentRoot,
+        (project_->contentRoot / contentRelativeFolder).lexically_relative(project_->projectRoot)};
+    const auto activeSource = ResolveActiveSceneSource(*project_, activeSceneSource);
+    sceneMutationBlocked_ = true;
+    auto submitted = SubmitWrite([request, activeScene = std::move(activeScene), activeSource](
+                                     const std::atomic_bool& cancelled) -> Result<std::string> {
+        auto validate = [&](std::span<const core::AssetId> ids,
+                            std::span<const std::filesystem::path> deletionSet) {
+            return ValidateProjectAssetRemoval(
+                request.projectRoot, request.contentRoot,
+                deletionSet.empty() ? request.projectRoot / request.folderPath
+                                    : deletionSet.front(),
+                ids, activeScene, cancelled, deletionSet, activeSource);
+        };
+        DUCT_TRY_ASSIGN(auto trashed,
+                        asset_importer::TrashProjectFolder(request, validate, cancelled));
+        return Result<std::string>::Ok(trashed.cleanupDiagnostic.empty()
+                                           ? "Folder moved to Trash."
                                            : trashed.cleanupDiagnostic);
     });
     if (submitted.IsErr())

@@ -37,10 +37,39 @@ TEST_F(ProjectAssetQueryTest, UntrackedReadDoesNotCreateMetadataOrIndex) {
     ASSERT_EQ(read.Unwrap().assets.size(), 1U);
     const auto& asset = read.Unwrap().assets.front();
     EXPECT_EQ(asset.identity, AssetIdentityState::Untracked);
+    EXPECT_FALSE(asset.nativeAuthoredSource);
     EXPECT_FALSE(asset.assetId.has_value());
     EXPECT_EQ(asset.artifactState, AssetArtifactState::Unrecorded);
     EXPECT_FALSE(std::filesystem::exists(directory->Subpath(".duct")));
     EXPECT_FALSE(std::filesystem::exists(query.contentRoot / "box.gltf.ductmeta"));
+}
+
+TEST_F(ProjectAssetQueryTest, UnregisteredSceneIsNativeWithoutAllocatingIdentity) {
+    Write("Main.ductscene");
+    auto read = Read();
+    ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
+    ASSERT_EQ(read.Unwrap().assets.size(), 1U);
+    const auto& asset = read.Unwrap().assets.front();
+    EXPECT_EQ(asset.identity, AssetIdentityState::Untracked);
+    EXPECT_TRUE(asset.nativeAuthoredSource);
+    EXPECT_FALSE(asset.assetId.has_value());
+    EXPECT_EQ(asset.artifactState, AssetArtifactState::NotApplicable);
+    EXPECT_FALSE(std::filesystem::exists(query.contentRoot / "Main.ductscene.ductmeta"));
+}
+
+TEST_F(ProjectAssetQueryTest, RegisteredSceneSidecarIsValidNativeSource) {
+    Write("Main.ductscene");
+    const SourceMeta meta{core::GenerateAssetIdV4(), {}};
+    ASSERT_TRUE(WriteSourceMeta(query.contentRoot / "Main.ductscene", meta).IsOk());
+    auto read = Read();
+    ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
+    ASSERT_EQ(read.Unwrap().assets.size(), 1U);
+    const auto& asset = read.Unwrap().assets.front();
+    EXPECT_EQ(asset.identity, AssetIdentityState::Valid);
+    EXPECT_TRUE(asset.nativeAuthoredSource);
+    EXPECT_EQ(asset.assetId, meta.assetId);
+    EXPECT_EQ(asset.artifactState, AssetArtifactState::NotApplicable);
+    EXPECT_FALSE(asset.artifact.has_value());
 }
 
 TEST_F(ProjectAssetQueryTest, SidecarIdentifiesSourceAndSubassetsWithoutArtifacts) {

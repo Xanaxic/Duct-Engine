@@ -43,6 +43,7 @@ struct DguiHitTargetDesc {
     DguiId id{};
     DguiRect rect{};
     bool disabled = false;
+    bool allowOverlap = false;
 };
 
 using DguiHitTargetResult = DguiInteractionResult;

@@ -318,6 +318,7 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
         .binding = &next->binding,
         .projectSession = &next->projectSession,
         .sceneEdit = &*next->sceneEdit,
+        .projectAssets = &next->projectAssets,
     }));
 
     next->bindingRegistry.emplace(next->actionRegistry);

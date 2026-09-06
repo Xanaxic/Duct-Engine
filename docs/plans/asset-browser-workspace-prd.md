@@ -1,7 +1,7 @@
 # Asset Browser 工作区产品需求
 
-> Status: **draft**（待维护者书面批准后才可按本文改控件目录与实现）
-> Date: 2026-09-06（第 2 稿：按代码现状与成熟引擎调研审计后修订，差异见 §10）
+> Status: **approved**（维护者 2026-09-06 同意第 2 稿方案，含 §10 决定变更）
+> Date: 2026-09-06
 > Surface: Editor Workspace · Asset Browser
 > Authority after approval: 本文覆盖 Asset Browser 的**一源一父卡结构、标题/类型/状态、Scene 作为原生类型、Filter/Search 递归与摊开子资产、文件夹对象模型（选中/进入/右键/就地命名/重命名）、文件夹删除、Trash 视图、工具条权重、文件夹图标**。
 > 不覆盖：源/产物身份分层本身、Import cook、Scene 放置、C-1/C-2 owner 修正、把 glb 从 Content 拿掉。
@@ -9,6 +9,7 @@
 > 配套：[产品闭环计划](asset-browser-product-closure-plan.md)（AB-1～4 历史接线）；
 > [架构修正计划](asset-browser-architecture-correction-plan.md)（capability / 命令交接）；
 > [工作区实施计划](asset-browser-workspace-plan.md)（本文的执行切片与前置）；
+> [交互修正计划](asset-browser-interaction-correction-plan.md)（人工门后的对象菜单 / Trash 图标 / 网格子行 / popup 边）；
 > [控件目录](../reference/editor-ui/control-catalog.md)（批准后由实现批次同步修订，不得长期双合同）；
 > [身份库](../architecture/02-systems/06a-asset-identity-database.md)；
 > [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
@@ -62,7 +63,7 @@ Duct 一份导入源对应 **一个根 Mesh AssetId**（importer 把源内全部
 
 **闲置主区**（无搜索、Filter = All）：只显示父卡；子资产必须挂在该父卡下，不能变成目录里新的一排卡。
 
-**Filter 或搜索命中时**：匹配的子资产**摊进当前内容区**（对齐 Unity `t:Material` 会找到 FBX 里的材质）。这不是闲置态的平级卡。列表/树用三角；网格父卡右下角有展开控制（Unity 图标视图的三角 / Alt+→），行为与列表同一套父子模型。
+**Filter 或搜索命中时**：匹配的子资产**摊进当前内容区**（对齐 Unity `t:Material` 会找到 FBX 里的材质）。这不是闲置态的平级卡。列表/树用三角；网格展开三角在预览左上角的底板上（类型行只是说明、不是热区）；行为与列表同一套父子模型。
 
 不改成 Unreal：导入后把 glb 从浏览器拿掉、在 Content 生成独立原生资产。那是另一套身份分层。
 
@@ -163,7 +164,7 @@ Duct 一份导入源对应 **一个根 Mesh AssetId**（importer 把源内全部
 
 按 §1.1。
 
-- **闲置（无搜索、Filter = All）：** 只显示当前目录的父卡与直接子文件夹。子行不得进入平级卡片流。列表用三角展开；网格父卡上要有可发现的展开控制。
+- **闲置（无搜索、Filter = All）：** 只显示当前目录的父卡与直接子文件夹。子行不得进入平级卡片流。列表用三角展开；网格展开三角在预览左上角的底板上，类型行不是热区。
 - **Filter 或搜索激活：** 见 §6.7。
 
 ### 6.2 文件夹对象
@@ -174,7 +175,7 @@ Duct 一份导入源对应 **一个根 Mesh AssetId**（importer 把源内全部
 - **树：** 单击选中并导航到该目录（与现在一致）；右键打开同一套文件夹菜单，不额外触发进入。
 - **空白内容区：** 右键打开针对**当前目录**的菜单：**New Folder**、**Import…**（能力允许时）。
 
-文件夹菜单（能力允许时）：**New Folder**、**Rename**、**Delete**。不可用项禁用并给出原因，不得假成功。不能重命名或删除 Content 根。
+文件夹菜单（能力允许时）：**New Folder**、**Rename**、**Delete**，label 只有命令名。Content 根菜单**省略** Rename / Delete，只留 New Folder。扫描中命令仍在，禁用，字不变；原因走底部反馈。不得把诊断句写进菜单字，不得假成功。
 
 ### 6.3 就地命名
 
@@ -274,7 +275,7 @@ Filter 菜单只列现有种类：All assets、Static Mesh、Scene、Material、
 | P-11 | A | 搜索命中子名并覆盖子文件夹；子目录命中显示所在目录 | 在 Content 根搜 `DefaultMaterial` 能出现该子行；搜 `Helmet` 能找到 `Scenes` 下的父卡且显示 `Scenes/` |
 | P-12 | B | 右键 / Add / Ctrl+Shift+N New Folder 立即落地并就地改名 | 无 New Folder 模态；三处右键、Add 菜单、快捷键都能建；Enter 改名成功；失焦提交 |
 | P-13 | B | 文件夹可被选中；网格双击进入 | 单击不导航；双击 / Enter 导航；树单击仍导航；Backspace 上一级 |
-| P-14 | B | 树、网格文件夹、空白处有文件夹菜单 | 三处都能 New Folder；文件夹能 Rename / Delete；Content 根不能 Rename / Delete |
+| P-14 | B | 树、网格文件夹、空白处有文件夹菜单 | 三处都能 New Folder；文件夹能 Rename / Delete；Content 根菜单只有 New Folder，没有 Rename / Delete |
 | P-15 | B | 非空文件夹就地重命名，内部资产身份不变 | 含 `DamagedHelmet` 的目录改名后，父卡仍可拖放（AssetId 不变），底部路径显示新目录；失败时目录与 locator 都不变 |
 | P-16 | B | 就地改名非法输入不丢目录 | 空名 / `..` / 冲突：留在编辑、底部有原因、磁盘不变；Esc 首次编辑保留 `New Folder` |
 | P-17 | C | 删非空文件夹递归处理里面的文件 | 含已登记源、无外部引用：条目进 `.duct/trash/<AssetId>/`，该目录从 Content 消失。子树外 Scene 仍引用其中 Mesh：整次失败且文件还在。子树内 Scene 引用其中 Mesh：不挡删除 |

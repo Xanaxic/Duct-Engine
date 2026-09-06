@@ -25,6 +25,7 @@ namespace duct::editor {
 
 struct EditorProjectSession;
 
+class EditorProjectAssets;
 class EditorSceneEditCoordinator;
 
 enum class OpenSceneDocumentStatus : std::uint8_t {
@@ -53,6 +54,7 @@ struct EditorSceneDocumentControllerDesc {
     EditorSceneEditCoordinator* sceneEdit = nullptr;
     EditorSceneBinding* binding = nullptr;
     const EditorProjectSession* projectSession = nullptr;
+    EditorProjectAssets* projectAssets = nullptr;
 };
 
 class EditorSceneDocumentController {
@@ -77,6 +79,8 @@ class EditorSceneDocumentController {
     [[nodiscard]] auto GetActiveSceneDocument() const -> Result<ActiveSceneDocument>;
     [[nodiscard]] auto
     EnsureDocumentIdAvailableForActive(const editor_framework::EditorDocumentId& id) const
+        -> Result<void>;
+    [[nodiscard]] auto RegisterSavedProjectScene(const EditorSceneDocumentSource& source)
         -> Result<void>;
     void UpdateBindingFromSource(const EditorSceneDocumentSource& source, bool loadedFromDisk,
                                  bool requiresInitialSave) const;

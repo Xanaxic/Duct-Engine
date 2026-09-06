@@ -42,11 +42,15 @@ class EditorAssetBrowserVisualReview final {
     struct AssetRecord {
         std::string stableId;
         std::string parentFolderId;
+        std::string parentStableId;
+        std::string folderRelativePath;
         std::string label;
         std::string type;
         std::string extension;
         std::string size;
         std::string modified;
+        std::size_t childCount = 0;
+        bool expanded = false;
         ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
         EditorAssetBrowserPreviewKind preview = EditorAssetBrowserPreviewKind::Mesh;
     };

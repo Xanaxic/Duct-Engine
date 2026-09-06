@@ -15,6 +15,8 @@ auto CaptureNativeInteraction(bool pressed, bool edited, bool disabled) noexcept
         .active = !disabled && ImGui::IsItemActive(),
         .focused = !disabled && ImGui::IsItemFocused(),
         .edited = !disabled && (edited || ImGui::IsItemEdited()),
+        .deactivated = !disabled && ImGui::IsItemDeactivated(),
+        .deactivatedAfterEdit = !disabled && ImGui::IsItemDeactivatedAfterEdit(),
     };
 }
 

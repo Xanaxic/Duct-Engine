@@ -22,6 +22,8 @@ struct DguiInteractionResult {
     bool active = false;
     bool focused = false;
     bool edited = false;
+    bool deactivated = false;
+    bool deactivatedAfterEdit = false;
 };
 
 class DguiIdScope final {

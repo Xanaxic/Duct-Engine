@@ -4,7 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
-#include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace duct::editor::test {
@@ -115,6 +115,65 @@ TEST(EditorAssetBrowserModelContract, CollapsedFolderHidesItsDescendants) {
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{0, 1, 3};
     EXPECT_EQ(projected.Unwrap(), expected);
+}
+
+TEST(EditorAssetBrowserModelContract, IdleAllHidesChildRowsAndMaterialFilterFlattensThem) {
+    constexpr std::array folders{
+        EditorAssetBrowserFolderModel{
+            .stableId = "content", .label = "Content", .expandable = true, .expanded = true},
+        EditorAssetBrowserFolderModel{
+            .stableId = "scenes", .label = "Scenes", .parentIndex = 0, .depth = 1},
+    };
+    constexpr std::array assets{
+        EditorAssetBrowserAssetModel{
+            .stableId = "mesh.helmet",
+            .label = "DamagedHelmet",
+            .type = "Static Mesh",
+            .extension = ".glb",
+            .childCount = 1,
+            .preview = EditorAssetBrowserPreviewKind::Mesh,
+        },
+        EditorAssetBrowserAssetModel{
+            .stableId = "material.helmet",
+            .parentStableId = "mesh.helmet",
+            .label = "DefaultMaterial",
+            .type = "Material",
+            .extension = ".ductmat",
+            .preview = EditorAssetBrowserPreviewKind::Material,
+        },
+        EditorAssetBrowserAssetModel{
+            .stableId = "mesh.nested",
+            .folderRelativePath = "Scenes",
+            .label = "Column",
+            .type = "Static Mesh",
+            .extension = ".glb",
+            .preview = EditorAssetBrowserPreviewKind::Mesh,
+        },
+    };
+    EditorAssetBrowserModel model{
+        .folders = folders,
+        .assets = assets,
+        .currentFolderId = "content",
+    };
+    auto idle = ProjectEditorAssetBrowserAssets(model);
+    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
+    EXPECT_EQ(idle.Unwrap(), (std::vector<std::size_t>{0}));
+
+    model.filter = EditorAssetBrowserFilter::Material;
+    auto materials = ProjectEditorAssetBrowserAssets(model);
+    ASSERT_TRUE(materials.IsOk()) << materials.GetError().Message();
+    EXPECT_EQ(materials.Unwrap(), (std::vector<std::size_t>{1}));
+
+    model.filter = EditorAssetBrowserFilter::All;
+    model.search = "Column";
+    auto nested = ProjectEditorAssetBrowserAssets(model);
+    ASSERT_TRUE(nested.IsOk()) << nested.GetError().Message();
+    EXPECT_EQ(nested.Unwrap(), (std::vector<std::size_t>{2}));
+}
+
+TEST(EditorAssetBrowserModelContract, FilterDomainIsAllStaticMeshSceneMaterialTexture) {
+    EXPECT_EQ(static_cast<std::uint8_t>(EditorAssetBrowserFilter::Scene), 2);
+    EXPECT_EQ(static_cast<std::uint8_t>(EditorAssetBrowserFilter::Texture), 4);
 }
 
 TEST(EditorAssetBrowserModelContract, SearchAndFilterProjectCurrentFolderCandidates) {
