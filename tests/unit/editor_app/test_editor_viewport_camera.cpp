@@ -2,7 +2,9 @@
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/math/angle.h"
 #include "engine/core/math/epsilon.h"
+#include "engine/core/math/mat4.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 
 #include <gtest/gtest.h>
@@ -34,6 +36,46 @@ TEST(EditorViewportCamera, BuildsActiveViewFromObservedViewportSize) {
     EXPECT_TRUE(duct::math::NearlyEqual(view.cameraPosition, camera.position));
     EXPECT_FALSE(duct::math::NearlyEqual(view.viewMatrix, duct::math::float4x4::Identity()));
     EXPECT_FALSE(duct::math::NearlyEqual(view.projectionMatrix, duct::math::float4x4::Identity()));
+}
+
+TEST(EditorViewportCamera, Horizontal90FovMatchesPerspectiveOn16By9) {
+    duct::editor::EditorViewportCameraState camera;
+    camera.horizontalFovRadians = duct::math::DegreesToRadians(90.0F);
+
+    auto result = duct::editor::BuildEditorSceneCameraView(camera, 1920, 1080);
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+
+    const float aspect = 1920.0F / 1080.0F;
+    const float verticalFov =
+        duct::editor::VerticalFovFromHorizontal(camera.horizontalFovRadians, aspect);
+    EXPECT_NEAR(duct::math::RadiansToDegrees(verticalFov), 58.7155075F, 1e-3F);
+
+    auto expected = duct::math::float4x4::TryPerspective(verticalFov, aspect, camera.nearPlane,
+                                                         camera.farPlane);
+    ASSERT_TRUE(expected.IsOk()) << expected.GetError().Message();
+    EXPECT_TRUE(duct::math::NearlyEqual(result.Unwrap().projectionMatrix, expected.Unwrap()));
+    EXPECT_NEAR(result.Unwrap().projectionMatrix.m[0][0], 1.0F, 1e-5F);
+    EXPECT_NEAR(result.Unwrap().projectionMatrix.m[1][1], -aspect, 1e-5F);
+}
+
+TEST(EditorViewportCamera, UltrawideKeepsHorizontalFovAndShrinksVertical) {
+    duct::editor::EditorViewportCameraState camera;
+    camera.horizontalFovRadians = duct::math::DegreesToRadians(90.0F);
+
+    auto wide = duct::editor::BuildEditorSceneCameraView(camera, 2400, 1000);
+    auto standard = duct::editor::BuildEditorSceneCameraView(camera, 1600, 900);
+    ASSERT_TRUE(wide.IsOk()) << wide.GetError().Message();
+    ASSERT_TRUE(standard.IsOk()) << standard.GetError().Message();
+
+    const float wideAspect = 2.4F;
+    const float standardAspect = 1600.0F / 900.0F;
+    const float wideVertical =
+        duct::editor::VerticalFovFromHorizontal(camera.horizontalFovRadians, wideAspect);
+    const float standardVertical =
+        duct::editor::VerticalFovFromHorizontal(camera.horizontalFovRadians, standardAspect);
+    EXPECT_LT(wideVertical, standardVertical);
+    EXPECT_NEAR(wide.Unwrap().projectionMatrix.m[0][0], 1.0F, 1e-5F);
+    EXPECT_NEAR(standard.Unwrap().projectionMatrix.m[0][0], 1.0F, 1e-5F);
 }
 
 TEST(EditorViewportCamera, PropagatesInvalidProjectionAsErr) {

@@ -29,10 +29,11 @@ struct alignas(16) AnalyticGridPushConstants {
     math::float4 originExtent{};
     math::float4 spacingFadeLine{};
     std::uint32_t packedColors[4]{};
+    math::float4 cameraPosition{};
 };
 
 static_assert(alignof(AnalyticGridPushConstants) == 16);
-static_assert(sizeof(AnalyticGridPushConstants) == 112);
+static_assert(sizeof(AnalyticGridPushConstants) == 128);
 
 [[nodiscard]] auto IsDefinedColorFormat(rhi::Format format) noexcept -> bool {
     return format != rhi::Format::Undefined && !rhi::IsDepthFormat(format);
@@ -224,6 +225,8 @@ static_assert(sizeof(AnalyticGridPushConstants) == 112);
     constants.packedColors[1] = PackUnorm8(config.majorColor);
     constants.packedColors[2] = PackUnorm8(config.axisXColor);
     constants.packedColors[3] = PackUnorm8(config.axisZColor);
+    constants.cameraPosition = math::float4{context.cameraPosition.x, context.cameraPosition.y,
+                                            context.cameraPosition.z, 0.0F};
     return constants;
 }
 

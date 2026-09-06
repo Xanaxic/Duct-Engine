@@ -41,12 +41,12 @@ struct AnalyticGridOverlayConfig {
     std::uint32_t majorLineEvery = 10;
     float lineWidthPixels = 1.0F;
     float planeY = 0.0F;
-    float halfExtent = 500.0F;
+    float halfExtent = 1000.0F;
     float fadeStart = 350.0F;
-    AnalyticGridOverlayColor minorColor{0.23F, 0.25F, 0.28F, 0.32F};
-    AnalyticGridOverlayColor majorColor{0.33F, 0.36F, 0.40F, 0.45F};
-    AnalyticGridOverlayColor axisXColor{0.85F, 0.16F, 0.16F, 0.75F};
-    AnalyticGridOverlayColor axisZColor{0.16F, 0.37F, 0.90F, 0.75F};
+    AnalyticGridOverlayColor minorColor{0.12F, 0.13F, 0.135F, 0.40F};
+    AnalyticGridOverlayColor majorColor{0.16F, 0.17F, 0.175F, 0.55F};
+    AnalyticGridOverlayColor axisXColor{0.65F, 0.12F, 0.10F, 0.90F};
+    AnalyticGridOverlayColor axisZColor{0.12F, 0.30F, 0.65F, 0.90F};
 };
 
 struct AnalyticGridOverlayPassCreateDesc {

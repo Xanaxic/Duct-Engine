@@ -13,6 +13,7 @@
 // both types and adds BuildEditorSceneCameraView (which needs duct_scene).
 
 #include "engine/core/math/angle.h"
+#include "engine/core/math/elementary.h"
 #include "engine/core/math/vec3.h"
 
 namespace duct::editor {
@@ -23,13 +24,19 @@ struct EditorViewportCameraState {
     duct::math::float3 position{0.0F, 2.0F, -6.0F};
     float yawRadians = 0.0F;
     float pitchRadians = 0.0F;
-    float verticalFovRadians = duct::math::DegreesToRadians(60.0F);
+    float horizontalFovRadians = duct::math::DegreesToRadians(90.0F);
     float nearPlane = 0.1F;
     float farPlane = 1000.0F;
 };
 
+/// Vertical FOV for `TryPerspective` from a horizontal FOV and viewport aspect (width/height).
+[[nodiscard]] inline float VerticalFovFromHorizontal(float horizontalFovRadians,
+                                                     float aspectRatio) {
+    return 2.0F * duct::math::Atan(duct::math::Tan(horizontalFovRadians * 0.5F) / aspectRatio);
+}
+
 /// Clamp camera state fields to their legal domains (in-place).
-/// Pitch → [-89°, +89°]; FOV → [20°, 90°]; nearPlane > 0; farPlane > nearPlane.
+/// Pitch → [-89°, +89°]; horizontal FOV → [20°, 120°]; nearPlane > 0; farPlane > nearPlane.
 /// Non-finite fields are reset to their default values.
 void ClampCameraState(EditorViewportCameraState& camera) noexcept;
 

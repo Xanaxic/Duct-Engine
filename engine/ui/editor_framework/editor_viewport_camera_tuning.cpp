@@ -10,7 +10,7 @@ void ClampCameraState(EditorViewportCameraState& camera) noexcept {
     constexpr float kPitchMax = duct::math::DegreesToRadians(89.0F);
     constexpr float kPitchMin = -kPitchMax;
     constexpr float kFovMin = duct::math::DegreesToRadians(20.0F);
-    constexpr float kFovMax = duct::math::DegreesToRadians(90.0F);
+    constexpr float kFovMax = duct::math::DegreesToRadians(120.0F);
     constexpr float kNearMin = 1e-4F;
 
     if (!duct::math::IsFinite(camera.position.x)) {
@@ -31,10 +31,11 @@ void ClampCameraState(EditorViewportCameraState& camera) noexcept {
     }
     camera.pitchRadians = duct::math::Clamp(camera.pitchRadians, kPitchMin, kPitchMax);
 
-    if (!duct::math::IsFinite(camera.verticalFovRadians)) {
-        camera.verticalFovRadians = duct::math::DegreesToRadians(60.0F);
+    if (!duct::math::IsFinite(camera.horizontalFovRadians)) {
+        camera.horizontalFovRadians = duct::math::DegreesToRadians(90.0F);
     }
-    camera.verticalFovRadians = duct::math::Clamp(camera.verticalFovRadians, kFovMin, kFovMax);
+    camera.horizontalFovRadians =
+        duct::math::Clamp(camera.horizontalFovRadians, kFovMin, kFovMax);
 
     if (!duct::math::IsFinite(camera.nearPlane) || camera.nearPlane <= 0.0F) {
         camera.nearPlane = kNearMin;

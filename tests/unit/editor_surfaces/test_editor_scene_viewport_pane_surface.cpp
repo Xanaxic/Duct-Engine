@@ -23,7 +23,7 @@ constexpr std::array kCells{
     EditorSceneViewportCellModel{"front", "Front"},
     EditorSceneViewportCellModel{"side", "Side"},
 };
-constexpr std::array<std::string_view, 3> kStats{"1920 × 1080", "Camera 0, 2, -6", "FOV 60.0°"};
+constexpr std::array<std::string_view, 3> kStats{"1920 × 1080", "Camera 0, 2, -6", "FOV 90.0°"};
 
 auto ValidDesc() -> EditorSceneViewportPaneDesc {
     return {

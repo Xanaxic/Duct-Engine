@@ -29,16 +29,16 @@ TEST(EditorViewportCameraClamp, PitchClampedToMinus89To89Degrees) {
     EXPECT_GE(cam.pitchRadians, duct::math::DegreesToRadians(-89.0F) - 1e-5F);
 }
 
-TEST(EditorViewportCameraClamp, FovClampedTo20To90Degrees) {
+TEST(EditorViewportCameraClamp, FovClampedTo20To120Degrees) {
     duct::editor::EditorViewportCameraState cam;
 
-    cam.verticalFovRadians = duct::math::DegreesToRadians(5.0F);
+    cam.horizontalFovRadians = duct::math::DegreesToRadians(5.0F);
     duct::editor::ClampCameraState(cam);
-    EXPECT_GE(cam.verticalFovRadians, duct::math::DegreesToRadians(20.0F) - 1e-5F);
+    EXPECT_GE(cam.horizontalFovRadians, duct::math::DegreesToRadians(20.0F) - 1e-5F);
 
-    cam.verticalFovRadians = duct::math::DegreesToRadians(180.0F);
+    cam.horizontalFovRadians = duct::math::DegreesToRadians(180.0F);
     duct::editor::ClampCameraState(cam);
-    EXPECT_LE(cam.verticalFovRadians, duct::math::DegreesToRadians(90.0F) + 1e-5F);
+    EXPECT_LE(cam.horizontalFovRadians, duct::math::DegreesToRadians(120.0F) + 1e-5F);
 }
 
 TEST(EditorViewportCameraClamp, NearPlaneClampedToPositive) {
@@ -70,11 +70,10 @@ TEST(EditorViewportCameraClamp, NonFinitePitchResetToZero) {
 
 TEST(EditorViewportCameraClamp, NonFiniteFovResetToDefault) {
     duct::editor::EditorViewportCameraState cam;
-    cam.verticalFovRadians = std::numeric_limits<float>::infinity();
+    cam.horizontalFovRadians = std::numeric_limits<float>::infinity();
     duct::editor::ClampCameraState(cam);
-    EXPECT_TRUE(duct::math::IsFinite(cam.verticalFovRadians));
-    EXPECT_GE(cam.verticalFovRadians, duct::math::DegreesToRadians(20.0F));
-    EXPECT_LE(cam.verticalFovRadians, duct::math::DegreesToRadians(90.0F));
+    EXPECT_TRUE(duct::math::IsFinite(cam.horizontalFovRadians));
+    EXPECT_NEAR(cam.horizontalFovRadians, duct::math::DegreesToRadians(90.0F), 1e-5F);
 }
 
 // ---------------------------------------------------------------------------

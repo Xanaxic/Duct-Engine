@@ -14,7 +14,7 @@ namespace {
 [[nodiscard]] auto ValidateCameraState(const EditorViewportCameraState& camera) -> Result<void> {
     if (!duct::math::IsFinite(camera.position) || !duct::math::IsFinite(camera.yawRadians) ||
         !duct::math::IsFinite(camera.pitchRadians) ||
-        !duct::math::IsFinite(camera.verticalFovRadians) ||
+        !duct::math::IsFinite(camera.horizontalFovRadians) ||
         !duct::math::IsFinite(camera.nearPlane) || !duct::math::IsFinite(camera.farPlane)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor viewport camera contains non-finite values",
@@ -49,8 +49,10 @@ auto BuildEditorSceneCameraView(const EditorViewportCameraState& camera,
 
     const float aspectRatio =
         static_cast<float>(viewportWidth) / static_cast<float>(viewportHeight);
+    const float verticalFovRadians =
+        VerticalFovFromHorizontal(camera.horizontalFovRadians, aspectRatio);
     auto projectionResult = duct::math::float4x4::TryPerspective(
-        camera.verticalFovRadians, aspectRatio, camera.nearPlane, camera.farPlane);
+        verticalFovRadians, aspectRatio, camera.nearPlane, camera.farPlane);
     if (projectionResult.IsErr()) {
         return Result<scene::SceneCameraView>::Err(std::move(projectionResult).TakeError());
     }

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/math/angle.h"
 #include "engine/core/math/epsilon.h"
 
 #include <cmath>
@@ -42,16 +43,15 @@ constexpr std::array kCells{
 }
 
 [[nodiscard]] auto CameraFovText(const EditorViewportCameraState& camera) -> std::string {
-    constexpr float kRadiansToDegrees = 57.29577951308232F;
     std::ostringstream stream;
     stream << std::fixed << std::setprecision(1) << "FOV "
-           << camera.verticalFovRadians * kRadiansToDegrees << "°";
+           << math::RadiansToDegrees(camera.horizontalFovRadians) << "°";
     return stream.str();
 }
 
 [[nodiscard]] auto IsFiniteCamera(const EditorViewportCameraState& camera) noexcept -> bool {
-    return math::IsFinite(camera.position) && std::isfinite(camera.verticalFovRadians) &&
-           camera.verticalFovRadians > 0.0F;
+    return math::IsFinite(camera.position) && std::isfinite(camera.horizontalFovRadians) &&
+           camera.horizontalFovRadians > 0.0F;
 }
 
 } // namespace

@@ -42,9 +42,9 @@ namespace {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     };
     return finite3(camera.position) && std::isfinite(camera.yawRadians) &&
-           std::isfinite(camera.pitchRadians) && std::isfinite(camera.verticalFovRadians) &&
+           std::isfinite(camera.pitchRadians) && std::isfinite(camera.horizontalFovRadians) &&
            std::isfinite(camera.nearPlane) && std::isfinite(camera.farPlane) &&
-           camera.verticalFovRadians > 0.0F && camera.nearPlane > 0.0F &&
+           camera.horizontalFovRadians > 0.0F && camera.nearPlane > 0.0F &&
            camera.farPlane > camera.nearPlane;
 }
 

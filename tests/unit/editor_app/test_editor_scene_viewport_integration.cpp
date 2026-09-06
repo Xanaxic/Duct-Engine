@@ -50,6 +50,7 @@ TEST(EditorSceneViewportIntegration, ProjectsOnlyRealFrameAndTextureFacts) {
     const auto view = projection.Unwrap().View();
     EXPECT_EQ(view.viewport.toolLabel, "Select");
     EXPECT_EQ(view.viewport.stats[0], "1920 × 1080");
+    EXPECT_EQ(view.viewport.stats[2], "FOV 90.0°");
     EXPECT_FALSE(view.viewport.layoutControlEnabled);
     EXPECT_FALSE(view.viewport.transportControlsEnabled);
     EXPECT_EQ(view.texture.state, EditorSceneViewportTextureState::Valid);
