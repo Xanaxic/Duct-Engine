@@ -21,7 +21,60 @@
 
 #include <nlohmann/json.hpp>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace duct::asset_database {
+
+auto ValidateContentName(std::string_view name) -> Result<void> {
+    const auto invalid = [](std::string message) {
+        return Result<void>::Err(ErrorCode::InvalidPath, std::move(message),
+                                 ErrorSubsystem::Tooling);
+    };
+    DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(name));
+    (void)path;
+    if (name.empty() || name == "." || name == ".." || name.back() == '.' || name.back() == ' ')
+        return invalid("Content names cannot be empty or end with a dot or space");
+    if (name.find_first_of("/\\<>:\"|?*") != std::string_view::npos ||
+        std::ranges::any_of(name, [](unsigned char value) { return value < 32; }))
+        return invalid("Content name contains a reserved character");
+    auto stem = std::string(name.substr(0, name.find('.')));
+    std::ranges::transform(stem, stem.begin(), [](unsigned char value) {
+        return static_cast<char>(value >= 'a' && value <= 'z' ? value - 'a' + 'A' : value);
+    });
+    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
+        stem == "CONIN$" || stem == "CONOUT$" ||
+        (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
+         stem[3] >= '1' && stem[3] <= '9') ||
+        ((stem.starts_with("COM") || stem.starts_with("LPT")) &&
+         (stem.substr(3) == "\xC2\xB9" || stem.substr(3) == "\xC2\xB2" ||
+          stem.substr(3) == "\xC2\xB3")))
+        return invalid("Content name is reserved by the filesystem");
+    return Result<void>::Ok();
+}
+
+auto ContentNamesCollide(std::string_view left, std::string_view right) -> bool {
+    auto leftPath = io::PathFromUtf8(left);
+    auto rightPath = io::PathFromUtf8(right);
+    if (leftPath.IsErr() || rightPath.IsErr())
+        return left == right;
+#if defined(_WIN32)
+    const auto leftText = leftPath.Unwrap().native();
+    const auto rightText = rightPath.Unwrap().native();
+    return CompareStringOrdinal(leftText.c_str(), static_cast<int>(leftText.size()),
+                                rightText.c_str(), static_cast<int>(rightText.size()),
+                                TRUE) == CSTR_EQUAL;
+#else
+    return leftPath.Unwrap() == rightPath.Unwrap();
+#endif
+}
 
 namespace {
 
@@ -475,27 +528,29 @@ constexpr std::array kTextureKindDescriptors{
 
 } // namespace
 
-auto ValidateProjectAssetIdentity(const std::filesystem::path& projectRoot,
-                                  const std::filesystem::path& sourcePath, core::AssetId assetId)
-    -> Result<void> {
+auto ProjectAssetIdentityIndex::Build(const std::filesystem::path& projectRoot)
+    -> Result<ProjectAssetIdentityIndex> {
+    ProjectAssetIdentityIndex index;
     std::error_code ec;
-    const auto sourceMetaPath =
-        std::filesystem::weakly_canonical(SourceMetaPathFor(sourcePath), ec);
-    if (ec)
-        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
     std::filesystem::recursive_directory_iterator it(projectRoot, ec), end;
     if (ec)
-        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
-    std::size_t visited = 0;
+        return Result<ProjectAssetIdentityIndex>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                      ErrorSubsystem::Tooling);
+    const auto record = [&](core::AssetId id, const std::filesystem::path& sidecar) {
+        auto [owner, inserted] = index.owners_.emplace(id, Owner{sidecar, {}});
+        if (!inserted && owner->second.sidecar != sidecar && owner->second.duplicate.empty())
+            owner->second.duplicate = sidecar;
+    };
     while (it != end) {
-        if (++visited > 100000)
-            return Result<void>::Err(ErrorCode::PoolExhausted, "Identity scan exceeds entry limit",
-                                     ErrorSubsystem::Tooling);
+        if (++index.visitedEntryCount_ > 100000)
+            return Result<ProjectAssetIdentityIndex>::Err(
+                ErrorCode::PoolExhausted, "Identity scan exceeds entry limit",
+                ErrorSubsystem::Tooling);
         const auto status = it->symlink_status(ec);
         if (ec || std::filesystem::is_symlink(status))
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "Identity scan cannot inspect a path or symbolic link",
-                                     ErrorSubsystem::Tooling);
+            return Result<ProjectAssetIdentityIndex>::Err(
+                ErrorCode::InvalidPath, "Identity scan cannot inspect a path or symbolic link",
+                ErrorSubsystem::Tooling);
         if (std::filesystem::is_directory(status)) {
             if (it->path() == projectRoot / ".git" ||
                 it->path() == projectRoot / ".duct/transactions")
@@ -504,30 +559,64 @@ auto ValidateProjectAssetIdentity(const std::filesystem::path& projectRoot,
                    it->path().extension() == ".ductmeta") {
             const auto currentMetaPath = std::filesystem::weakly_canonical(it->path(), ec);
             if (ec)
-                return Result<void>::Err(ErrorCode::InvalidPath, ec.message(),
-                                         ErrorSubsystem::Tooling);
-            if (currentMetaPath != sourceMetaPath) {
-                const auto size = it->file_size(ec);
-                if (ec || size > 1024 * 1024)
-                    return Result<void>::Err(ErrorCode::InvalidData,
-                                             "Identity sidecar exceeds scan byte limit",
-                                             ErrorSubsystem::Tooling);
-                auto metaSource = it->path();
-                metaSource.replace_extension();
-                DUCT_TRY_ASSIGN(auto meta, LoadSourceMeta(metaSource));
-                if (meta.assetId == assetId ||
-                    std::ranges::any_of(meta.subassets,
-                                        [&](const auto& item) { return item.second == assetId; }))
-                    return Result<void>::Err(ErrorCode::InvalidData,
-                                             "Duplicate asset identity in " + it->path().string(),
-                                             ErrorSubsystem::Tooling);
+                return Result<ProjectAssetIdentityIndex>::Err(
+                    ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+            const auto size = it->file_size(ec);
+            if (ec || size > 1024 * 1024)
+                return Result<ProjectAssetIdentityIndex>::Err(
+                    ErrorCode::InvalidData, "Identity sidecar exceeds scan byte limit",
+                    ErrorSubsystem::Tooling);
+            auto metaSource = it->path();
+            metaSource.replace_extension();
+            DUCT_TRY_ASSIGN(auto meta, LoadSourceMeta(metaSource));
+            record(meta.assetId, currentMetaPath);
+            for (const auto& [key, id] : meta.subassets) {
+                (void)key;
+                record(id, currentMetaPath);
             }
         }
         it.increment(ec);
         if (ec)
-            return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+            return Result<ProjectAssetIdentityIndex>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                          ErrorSubsystem::Tooling);
     }
+    return Result<ProjectAssetIdentityIndex>::Ok(std::move(index));
+}
+
+auto ProjectAssetIdentityIndex::Validate(const std::filesystem::path& sourcePath,
+                                         core::AssetId assetId) const -> Result<void> {
+    std::error_code ec;
+    const auto sourceMetaPath =
+        std::filesystem::weakly_canonical(SourceMetaPathFor(sourcePath), ec);
+    if (ec)
+        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+    const auto found = owners_.find(assetId);
+    if (found == owners_.end())
+        return Result<void>::Ok();
+    const auto& owner = found->second;
+    const auto conflicting = owner.sidecar != sourceMetaPath ? owner.sidecar : owner.duplicate;
+    if (conflicting.empty())
+        return Result<void>::Ok();
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "Duplicate asset identity in " + conflicting.string(),
+                             ErrorSubsystem::Tooling);
+}
+
+auto ValidateProjectAssetIdentities(const std::filesystem::path& projectRoot,
+                                    std::span<const ProjectAssetIdentityClaim> claims)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(auto index, ProjectAssetIdentityIndex::Build(projectRoot));
+    for (const auto& claim : claims)
+        DUCT_TRY(index.Validate(claim.sourcePath, claim.assetId));
     return Result<void>::Ok();
+}
+
+auto ValidateProjectAssetIdentity(const std::filesystem::path& projectRoot,
+                                  const std::filesystem::path& sourcePath, core::AssetId assetId)
+    -> Result<void> {
+    const ProjectAssetIdentityClaim claim{sourcePath, assetId};
+    return ValidateProjectAssetIdentities(projectRoot,
+                                          std::span<const ProjectAssetIdentityClaim>(&claim, 1));
 }
 
 auto SourceMetaPathFor(const std::filesystem::path& sourcePath) -> std::filesystem::path {
@@ -589,6 +678,7 @@ auto AssetDatabase::RecordSourceImport(const std::filesystem::path& sourcePath,
 }
 
 auto AssetDatabase::SetProjectRoot(std::filesystem::path projectRoot) -> Result<void> {
+    identityIndex_.reset();
     auto normalizedRootResult = NormalizeProjectRoot(projectRoot);
     if (normalizedRootResult.IsErr()) {
         projectRoot_.clear();
@@ -688,7 +778,14 @@ auto AssetDatabase::PrepareAsset(const std::filesystem::path& sourcePath,
         }
     };
 
-    auto duplicateResult = ValidateProjectAssetIdentity(projectRoot_, absoluteSource, assetId);
+    if (!identityIndex_.has_value()) {
+        auto built = ProjectAssetIdentityIndex::Build(projectRoot_);
+        if (built.IsErr()) {
+            return Result<duct::core::AssetId>::Err(std::move(built).TakeError());
+        }
+        identityIndex_ = std::move(built).Unwrap();
+    }
+    auto duplicateResult = identityIndex_->Validate(absoluteSource, assetId);
     if (duplicateResult.IsErr()) {
         return Result<duct::core::AssetId>::Err(std::move(duplicateResult).TakeError());
     }

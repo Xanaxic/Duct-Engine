@@ -13,6 +13,7 @@
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -81,6 +82,50 @@ void LogSceneLoadReport(const scene::SceneLoadReport& report) {
     return "Untitled.ductscene";
 }
 
+enum class PendingSaveFollowUp : std::uint8_t {
+    Completed,
+    Wait,
+    SaveAsRequired,
+    Cancelled,
+    Failed,
+};
+
+[[nodiscard]] auto ClassifyPendingSaveStatus(SaveSceneDocumentStatus status)
+    -> PendingSaveFollowUp {
+    switch (status) {
+    case SaveSceneDocumentStatus::Saved:
+        return PendingSaveFollowUp::Completed;
+    case SaveSceneDocumentStatus::Accepted:
+    case SaveSceneDocumentStatus::Saving:
+    case SaveSceneDocumentStatus::PendingNativeDialog:
+        return PendingSaveFollowUp::Wait;
+    case SaveSceneDocumentStatus::SaveAsRequired:
+        return PendingSaveFollowUp::SaveAsRequired;
+    case SaveSceneDocumentStatus::Cancelled:
+        return PendingSaveFollowUp::Cancelled;
+    case SaveSceneDocumentStatus::Failed:
+        return PendingSaveFollowUp::Failed;
+    }
+    return PendingSaveFollowUp::Failed;
+}
+
+[[nodiscard]] auto IncompleteSaveMessage(SaveSceneDocumentStatus status) -> std::string {
+    switch (status) {
+    case SaveSceneDocumentStatus::Accepted:
+        return "Scene save was accepted and is not committed";
+    case SaveSceneDocumentStatus::Saving:
+        return "Scene save is still committing";
+    case SaveSceneDocumentStatus::Failed:
+        return "Scene save failed";
+    case SaveSceneDocumentStatus::Saved:
+    case SaveSceneDocumentStatus::SaveAsRequired:
+    case SaveSceneDocumentStatus::PendingNativeDialog:
+    case SaveSceneDocumentStatus::Cancelled:
+        return "Scene save did not complete";
+    }
+    return "Scene save did not complete";
+}
+
 } // namespace
 
 auto EditorDocumentController::Initialize(EditorDocumentControllerDesc desc) -> Result<void> {
@@ -135,6 +180,18 @@ auto EditorDocumentController::ResolveSceneWorld(scene::SceneWorld* sceneWorldOv
         return nullptr;
     }
     return desc_.editContext->sceneWorld;
+}
+
+auto EditorDocumentController::SyncBindingFromActiveDocument(scene::SceneWorld* sceneWorldOverride)
+    -> Result<void> {
+    if (auto valid = Validate(); valid.IsErr()) {
+        return valid;
+    }
+    auto* active = desc_.documents->GetActiveDocument();
+    if (active == nullptr || dynamic_cast<EditorSceneDocument*>(active) == nullptr) {
+        return Result<void>::Ok();
+    }
+    return MakeSceneDocumentController(sceneWorldOverride).SyncBindingFromActiveDocument();
 }
 
 auto EditorDocumentController::MakeSceneDocumentController(scene::SceneWorld* sceneWorldOverride)
@@ -427,11 +484,11 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
             return Result<void>::Err(std::move(saved).TakeError().Code(), message,
                                      duct::ErrorSubsystem::Editor);
         }
-        if (saved.Unwrap() == SaveSceneDocumentStatus::Cancelled) {
+        switch (ClassifyPendingSaveStatus(saved.Unwrap())) {
+        case PendingSaveFollowUp::Cancelled:
             RecordPendingCloseError({});
             return Result<void>::Ok();
-        }
-        if (saved.Unwrap() == SaveSceneDocumentStatus::SaveAsRequired) {
+        case PendingSaveFollowUp::SaveAsRequired: {
             auto begun = BeginSaveSceneAsDialog(engine.window,
                                                 PendingNativeDialogContinuation::CloseAfterSave);
             if (begun.IsErr()) {
@@ -442,6 +499,17 @@ auto EditorDocumentController::CompletePendingClose(app::EngineContext& engine,
                                          duct::ErrorSubsystem::Editor);
             }
             return Result<void>::Ok();
+        }
+        case PendingSaveFollowUp::Wait:
+            return Result<void>::Ok();
+        case PendingSaveFollowUp::Failed: {
+            const std::string message =
+                "Save before close failed: " + IncompleteSaveMessage(saved.Unwrap());
+            RecordPendingCloseError(message);
+            return Result<void>::Err(ErrorCode::InvalidState, message, duct::ErrorSubsystem::Editor);
+        }
+        case PendingSaveFollowUp::Completed:
+            break;
         }
         auto quit = RequestApplicationQuit(engine, "SaveAndClose close");
         if (quit.IsErr()) {
@@ -488,11 +556,11 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
             return Result<void>::Err(std::move(saved).TakeError().Code(), message,
                                      duct::ErrorSubsystem::Editor);
         }
-        if (saved.Unwrap() == SaveSceneDocumentStatus::Cancelled) {
+        switch (ClassifyPendingSaveStatus(saved.Unwrap())) {
+        case PendingSaveFollowUp::Cancelled:
             RecordPendingDocumentActionError({});
             return Result<void>::Ok();
-        }
-        if (saved.Unwrap() == SaveSceneDocumentStatus::SaveAsRequired) {
+        case PendingSaveFollowUp::SaveAsRequired: {
             auto begun = BeginSaveSceneAsDialog(
                 ownerWindow, PendingNativeDialogContinuation::OpenSceneAfterSave);
             if (begun.IsErr()) {
@@ -503,6 +571,17 @@ auto EditorDocumentController::CompletePendingDocumentAction(platform::Window* o
                                          duct::ErrorSubsystem::Editor);
             }
             return Result<void>::Ok();
+        }
+        case PendingSaveFollowUp::Wait:
+            return Result<void>::Ok();
+        case PendingSaveFollowUp::Failed: {
+            const std::string message =
+                "Save before opening scene failed: " + IncompleteSaveMessage(saved.Unwrap());
+            RecordPendingDocumentActionError(message);
+            return Result<void>::Err(ErrorCode::InvalidState, message, duct::ErrorSubsystem::Editor);
+        }
+        case PendingSaveFollowUp::Completed:
+            break;
         }
 
         auto begun = BeginOpenSceneDialog(ownerWindow, OpenSceneDirtyPolicy::RequireClean);
@@ -607,6 +686,23 @@ auto EditorDocumentController::AdvancePendingNativeDialog(app::EngineContext& en
                 RecordPendingDocumentActionError({});
             }
             return processDeferredClose();
+        }
+
+        const auto followUp = ClassifyPendingSaveStatus(saved.Unwrap());
+        if (followUp == PendingSaveFollowUp::Wait) {
+            return Result<void>::Ok();
+        }
+        if (followUp != PendingSaveFollowUp::Completed) {
+            const std::string message = IncompleteSaveMessage(saved.Unwrap());
+            if (pendingClose_.has_value()) {
+                RecordPendingCloseError(message);
+            } else if (pendingDocumentAction_.has_value()) {
+                RecordPendingDocumentActionError(message);
+            } else {
+                return Result<void>::Err(ErrorCode::InvalidState, message,
+                                         duct::ErrorSubsystem::Editor);
+            }
+            return Result<void>::Ok();
         }
 
         if (state.continuation == PendingNativeDialogContinuation::CloseAfterSave) {

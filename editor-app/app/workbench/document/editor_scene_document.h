@@ -20,13 +20,17 @@ class SceneWorld;
 
 namespace duct::editor {
 
+class EditorProjectAssets;
+
 class EditorSceneDocument final : public editor_framework::IEditorDocument {
   public:
     [[nodiscard]] static auto Create(EditorSceneDocumentSource source, scene::SceneWorld& world,
                                      const scene::SceneSerializer& serializer,
                                      editor_framework::EditorCommandStack& commandStack,
                                      std::optional<std::filesystem::path> projectContentRoot,
-                                     std::uint64_t transientHandle, bool requiresInitialSave)
+                                     std::uint64_t transientHandle, bool requiresInitialSave,
+                                     std::optional<std::filesystem::path> projectRoot = {},
+                                     EditorProjectAssets* projectAssets = nullptr)
         -> Result<std::unique_ptr<EditorSceneDocument>>;
 
     [[nodiscard]] static auto BuildDocumentIdForSource(const EditorSceneDocumentSource& source,
@@ -55,8 +59,21 @@ class EditorSceneDocument final : public editor_framework::IEditorDocument {
 
     [[nodiscard]] auto Save() -> Result<void> override;
 
+    [[nodiscard]] auto SaveScene() -> Result<SaveSceneDocumentResult>;
+
     [[nodiscard]] auto SaveAs(const std::optional<std::filesystem::path>& selectedPath)
         -> Result<SaveSceneDocumentResult>;
+
+    [[nodiscard]] auto CaptureSaveRequest() -> Result<SceneDocumentSaveRequest>;
+
+    [[nodiscard]] auto CompleteSaveRequest(SceneDocumentSaveRequest request)
+        -> Result<SaveSceneDocumentResult>;
+
+    [[nodiscard]] auto RelocateProjectSource(std::filesystem::path absolutePath,
+                                             std::filesystem::path projectRelativePath)
+        -> Result<void>;
+
+    [[nodiscard]] auto SourceRevision() const -> Result<std::string>;
 
     [[nodiscard]] auto IsDirty() const noexcept -> bool override;
 
@@ -82,7 +99,10 @@ class EditorSceneDocument final : public editor_framework::IEditorDocument {
                         bool requiresInitialSave);
 
     [[nodiscard]] auto BuildSaveContext() const -> EditorSceneDocumentSaveContext;
+    [[nodiscard]] auto AdmitWrite() const -> Result<void>;
+    [[nodiscard]] auto CurrentSaveRevision() const -> Result<std::string>;
     void MarkSaved();
+    void ApplyCommittedSource(const EditorSceneDocumentSource& source);
 
     editor_framework::EditorDocumentId id_;
     EditorSceneDocumentSource source_;
@@ -91,6 +111,8 @@ class EditorSceneDocument final : public editor_framework::IEditorDocument {
     const scene::SceneSerializer* serializer_ = nullptr;
     editor_framework::EditorCommandStack* commandStack_ = nullptr;
     std::optional<std::filesystem::path> projectContentRoot_;
+    std::optional<std::filesystem::path> projectRoot_;
+    EditorProjectAssets* projectAssets_ = nullptr;
     editor_documents::SceneCommandContext commandContext_;
     bool requiresInitialSave_ = false;
 };

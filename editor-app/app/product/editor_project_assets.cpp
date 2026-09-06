@@ -1,5 +1,6 @@
 #include "editor_project_assets.h"
 #include "editor_asset_references.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "engine/scene/scene_serializer.h"
 
 #include "engine/core/error/result_macros.h"
@@ -8,11 +9,13 @@
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/ui/editor_framework/editor_document_registry.h"
 #include "tools/asset_database/project_asset_write_session.h"
 #include "tools/asset_importer/project_asset_files.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <limits>
 #include <map>
@@ -42,6 +45,19 @@ auto FolderBelongsToContent(const std::filesystem::path& contentRelativeFolder) 
            std::ranges::none_of(contentRelativeFolder,
                                 [](const auto& part) { return part == ".." || part == "."; });
 }
+auto FolderContainsPath(const std::filesystem::path& folder, const std::filesystem::path& path)
+    -> bool {
+    const auto relative = path.lexically_normal().lexically_relative(folder.lexically_normal());
+    return !relative.empty() && !relative.is_absolute() && *relative.begin() != "..";
+}
+void AssignReceiptWriteError(EditorAssetOperationReceipt& receipt, const Error& error) {
+    receipt.writeError = error;
+    receipt.writeDiagnostic = std::string(error.Message());
+}
+void AssignReceiptCatalogError(EditorAssetOperationReceipt& receipt, const Error& error) {
+    receipt.catalogError = error;
+    receipt.catalogDiagnostic = std::string(error.Message());
+}
 } // namespace
 
 struct EditorProjectAssets::Operation {
@@ -50,6 +66,9 @@ struct EditorProjectAssets::Operation {
     std::mutex mutex{};
     std::optional<Result<asset_database::ProjectAssetCatalog>> result{};
     std::string feedback;
+    EditorAssetOperationReceipt receipt;
+    std::uint64_t previewRequestId = 0;
+    std::optional<Result<EditorFolderTrashPreview>> previewResult;
 };
 
 EditorProjectAssets::~EditorProjectAssets() {
@@ -57,7 +76,8 @@ EditorProjectAssets::~EditorProjectAssets() {
 }
 
 auto EditorProjectAssets::Open(const config::Project& project, jobs::JobSystem& jobs,
-                               resource::AssetRegistry* registry, io::VFS* vfs) -> Result<void> {
+                               resource::AssetRegistry* registry, io::VFS* vfs,
+                               editor_framework::EditorDocumentRegistry* documents) -> Result<void> {
     Close();
     if ((registry == nullptr) != (vfs == nullptr))
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -77,6 +97,7 @@ auto EditorProjectAssets::Open(const config::Project& project, jobs::JobSystem& 
     } while (!nextEpoch.compare_exchange_weak(epoch, epoch + 1));
     epoch_ = epoch;
     project_ = project;
+    documents_ = documents;
     revision_ = 0;
     jobs_ = &jobs;
     if (registry) {
@@ -166,6 +187,10 @@ auto EditorProjectAssets::CreateFolder(const std::filesystem::path& contentRelat
                                  ErrorSubsystem::Editor);
     const auto root = project_->projectRoot;
     const auto relative = (project_->contentRoot / contentRelativePath).lexically_relative(root);
+    for (const auto& component : contentRelativePath) {
+        DUCT_TRY_ASSIGN(auto name, io::PathToUtf8(component));
+        DUCT_TRY(asset_database::ValidateContentName(name));
+    }
     return SubmitWrite([root, relative](const std::atomic_bool& cancelled) -> Result<std::string> {
         DUCT_TRY_ASSIGN(auto writer, asset_database::ProjectAssetWriteSession::Begin(root));
         const std::array folders{relative};
@@ -173,6 +198,100 @@ auto EditorProjectAssets::CreateFolder(const std::filesystem::path& contentRelat
         return Result<std::string>::Ok(
             committed.cleanupDiagnostic.empty() ? "Folder created." : committed.cleanupDiagnostic);
     });
+}
+
+auto EditorProjectAssets::ValidateFolderTrashDocuments(const std::filesystem::path& folder) const
+    -> Result<void> {
+    const auto absolute = (project_->contentRoot / folder).lexically_normal();
+    if (!project_->defaultScene.empty() &&
+        FolderContainsPath(absolute, project_->contentRoot / project_->defaultScene))
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Folder contains the configured default scene",
+                                 ErrorSubsystem::Editor);
+    if (documents_) {
+        for (const auto handle : documents_->DocumentHandles()) {
+            DUCT_TRY_ASSIGN(auto document, documents_->Get(handle));
+            const auto source = document->SourcePath();
+            if (source && FolderContainsPath(absolute, source->is_absolute()
+                                                           ? *source
+                                                           : project_->contentRoot / *source))
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Close documents in this folder before deleting it",
+                    ErrorSubsystem::Editor);
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto EditorProjectAssets::CollectFolderRenameDocuments(const std::filesystem::path& folder,
+                                                       const std::filesystem::path& destinationFolder)
+    -> Result<void> {
+    pendingDocumentRelocations_.clear();
+    pendingDefaultScene_.clear();
+    pendingFolderRelocation_ = false;
+    const auto absolute = (project_->contentRoot / folder).lexically_normal();
+    const auto destination = (project_->contentRoot / destinationFolder).lexically_normal();
+    if (documents_) {
+        for (const auto handle : documents_->DocumentHandles()) {
+            DUCT_TRY_ASSIGN(auto document, documents_->Get(handle));
+            const auto source = document->SourcePath();
+            if (!source)
+                continue;
+            const auto current =
+                source->is_absolute() ? *source : project_->contentRoot / *source;
+            if (!FolderContainsPath(absolute, current))
+                continue;
+            auto* scene = dynamic_cast<EditorSceneDocument*>(document);
+            if (scene == nullptr)
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Folder rename found an open document it cannot relocate",
+                                         ErrorSubsystem::Editor);
+            DUCT_TRY_ASSIGN(auto revision, scene->SourceRevision());
+            const auto nextAbsolute = destination / current.lexically_relative(absolute);
+            const auto nextRelative = nextAbsolute.lexically_relative(project_->contentRoot);
+            pendingDocumentRelocations_.push_back(
+                {.handle = handle,
+                 .previousId = document->Id(),
+                 .nextAbsolute = nextAbsolute,
+                 .nextProjectRelative = nextRelative,
+                 .revision = std::move(revision)});
+        }
+    }
+    if (!project_->defaultScene.empty() &&
+        FolderContainsPath(absolute, project_->contentRoot / project_->defaultScene))
+        pendingDefaultScene_ =
+            (destination / (project_->contentRoot / project_->defaultScene).lexically_relative(absolute))
+                .lexically_relative(project_->contentRoot);
+    pendingFolderRelocation_ = true;
+    return Result<void>::Ok();
+}
+
+auto EditorProjectAssets::ApplyPendingFolderRelocation() -> Result<void> {
+    if (!pendingFolderRelocation_)
+        return Result<void>::Ok();
+    pendingFolderRelocation_ = false;
+    if (!pendingDefaultScene_.empty() && project_)
+        project_->defaultScene = pendingDefaultScene_;
+    pendingDefaultScene_.clear();
+    if (!documents_) {
+        pendingDocumentRelocations_.clear();
+        return Result<void>::Ok();
+    }
+    for (const auto& item : pendingDocumentRelocations_) {
+        auto document = documents_->Get(item.handle);
+        if (document.IsErr())
+            continue;
+        auto* scene = dynamic_cast<EditorSceneDocument*>(document.Unwrap());
+        if (scene == nullptr)
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Folder rename cannot relocate a non-scene document",
+                                     ErrorSubsystem::Editor);
+        DUCT_TRY(scene->RelocateProjectSource(item.nextAbsolute, item.nextProjectRelative));
+        DUCT_TRY(documents_->RefreshDocumentIdentity(item.handle, item.previousId));
+    }
+    pendingDocumentRelocations_.clear();
+    return Result<void>::Ok();
 }
 
 auto EditorProjectAssets::RenameFolder(const std::filesystem::path& contentRelativeFolder,
@@ -188,15 +307,41 @@ auto EditorProjectAssets::RenameFolder(const std::filesystem::path& contentRelat
                             [](const auto& part) { return part == ".." || part == "."; }))
         return Result<void>::Err(ErrorCode::InvalidPath, "Folder must belong to project Content",
                                  ErrorSubsystem::Editor);
-    if (newName.empty() || newName == "." || newName == ".." ||
-        newName.find_first_of("/\\") != std::string_view::npos)
-        return Result<void>::Err(ErrorCode::InvalidPath, "Folder name is not a legal folder name",
-                                 ErrorSubsystem::Editor);
+    DUCT_TRY(asset_database::ValidateContentName(newName));
+    DUCT_TRY_ASSIGN(auto namePath, io::PathFromUtf8(std::string(newName)));
+    const auto destinationFolder = (contentRelativeFolder.parent_path() / namePath).lexically_normal();
+    pendingFolderRelocation_ = false;
+    pendingDocumentRelocations_.clear();
+    pendingDefaultScene_.clear();
+    DUCT_TRY(CollectFolderRenameDocuments(contentRelativeFolder, destinationFolder));
     asset_importer::ProjectAssetFolderRenameRequest request{
         project_->projectRoot, project_->contentRoot,
         (project_->contentRoot / contentRelativeFolder).lexically_relative(project_->projectRoot),
         std::string(newName)};
-    return SubmitWrite([request](const std::atomic_bool& cancelled) -> Result<std::string> {
+    if (!pendingDefaultScene_.empty()) {
+        if (project_->projectPath.empty()) {
+            pendingFolderRelocation_ = false;
+            pendingDocumentRelocations_.clear();
+            pendingDefaultScene_.clear();
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Folder rename cannot rewrite defaultScene without a project manifest",
+                ErrorSubsystem::Editor);
+        }
+        auto updated = *project_;
+        updated.defaultScene = pendingDefaultScene_;
+        auto manifest = config::BuildProjectManifestBytes(updated);
+        if (manifest.IsErr()) {
+            pendingFolderRelocation_ = false;
+            pendingDocumentRelocations_.clear();
+            pendingDefaultScene_.clear();
+            return Result<void>::Err(std::move(manifest).TakeError());
+        }
+        request.projectManifestRelativePath =
+            project_->projectPath.lexically_relative(project_->projectRoot);
+        request.rewrittenProjectManifest = std::move(manifest).Unwrap();
+    }
+    auto submitted = SubmitWrite([request](const std::atomic_bool& cancelled) -> Result<std::string> {
         DUCT_TRY_ASSIGN(auto renamed, asset_importer::RenameProjectFolder(request, cancelled));
         std::string feedback = "Folder renamed.";
         if (renamed.unregisteredFileCount > 0)
@@ -206,6 +351,12 @@ auto EditorProjectAssets::RenameFolder(const std::filesystem::path& contentRelat
             feedback += " " + renamed.cleanupDiagnostic;
         return Result<std::string>::Ok(std::move(feedback));
     });
+    if (submitted.IsErr()) {
+        pendingFolderRelocation_ = false;
+        pendingDocumentRelocations_.clear();
+        pendingDefaultScene_.clear();
+    }
+    return submitted;
 }
 
 auto EditorProjectAssets::RegisterAuthoredSource(const std::filesystem::path& source)
@@ -250,61 +401,98 @@ auto EditorProjectAssets::RegisterAuthoredSource(const std::filesystem::path& so
                                      ErrorSubsystem::Editor);
         return Result<void>::Ok();
     }
-    if (IsScanning())
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Authored source registration requires an idle project",
+    DUCT_TRY(ValidateWriteAdmission());
+    std::error_code writeEc;
+    const bool stillPresent = std::filesystem::is_regular_file(absolute, writeEc);
+    if (writeEc || !stillPresent)
+        return Result<void>::Err(ErrorCode::FileNotFound, "Authored source file is missing",
                                  ErrorSubsystem::Editor);
-    const auto root = project_->projectRoot;
-    const auto relative = absolute.lexically_relative(root);
-    return SubmitWrite([root, absolute,
-                        relative](const std::atomic_bool& cancelled) -> Result<std::string> {
-        std::error_code writeEc;
-        const bool stillPresent = std::filesystem::is_regular_file(absolute, writeEc);
-        if (writeEc || !stillPresent)
-            return Result<std::string>::Err(
-                ErrorCode::FileNotFound, "Authored source file is missing", ErrorSubsystem::Editor);
-        const bool sidecarExists =
-            std::filesystem::exists(asset_database::SourceMetaPathFor(absolute), writeEc);
-        if (writeEc)
-            return Result<std::string>::Err(ErrorCode::InvalidPath, writeEc.message(),
-                                            ErrorSubsystem::Editor);
-        if (sidecarExists) {
-            DUCT_TRY_ASSIGN(auto existing, asset_database::LoadSourceMeta(absolute));
-            if (existing.assetId.IsNull())
-                return Result<std::string>::Err(ErrorCode::InvalidData,
-                                                "Authored source sidecar has a null AssetId",
-                                                ErrorSubsystem::Editor);
-            return Result<std::string>::Ok("Authored source already registered.");
-        }
-        DUCT_TRY_ASSIGN(auto writer, asset_database::ProjectAssetWriteSession::Begin(root));
-        asset_database::SourceMeta meta;
-        meta.assetId = core::GenerateAssetIdV4();
-        DUCT_TRY_ASSIGN(auto sidecar, asset_database::SerializeSourceMeta(meta));
-        const std::array updates{asset_database::ProjectAssetFileUpdate{
-            asset_database::SourceMetaPathFor(relative), std::move(sidecar)}};
-        DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
-        return Result<std::string>::Ok(committed.cleanupDiagnostic.empty()
-                                           ? "Authored source registered."
-                                           : committed.cleanupDiagnostic);
-    });
+    DUCT_TRY_ASSIGN(auto writer,
+                    asset_database::ProjectAssetWriteSession::Begin(project_->projectRoot));
+    const auto sidecarRelative =
+        asset_database::SourceMetaPathFor(absolute.lexically_relative(project_->projectRoot));
+    DUCT_TRY_ASSIGN(auto sidecarHash, writer->CaptureBeforeHash(sidecarRelative));
+    if (!sidecarHash.empty()) {
+        DUCT_TRY_ASSIGN(auto existing, asset_database::LoadSourceMeta(absolute));
+        if (existing.assetId.IsNull())
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Authored source sidecar has a null AssetId",
+                                     ErrorSubsystem::Editor);
+        if (existing.imported || !existing.subassets.empty())
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Native scene identity cannot own imported subassets",
+                                     ErrorSubsystem::Editor);
+        return Result<void>::Ok();
+    }
+    asset_database::SourceMeta meta;
+    meta.assetId = core::GenerateAssetIdV4();
+    DUCT_TRY_ASSIGN(auto sidecar, asset_database::SerializeSourceMeta(meta));
+    const std::array updates{
+        asset_database::ProjectAssetFileUpdate{sidecarRelative, std::move(sidecar), {}, {}}};
+    std::atomic_bool cancelled = false;
+    DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
+    if (!committed.cleanupDiagnostic.empty())
+        diagnostic_ = std::move(committed.cleanupDiagnostic);
+    writer.reset();
+    return Refresh();
+}
+
+auto EditorProjectAssets::ValidateWriteAdmission() const -> Result<void> {
+    if (!project_ || IsScanning() || receipt_.commitState == EditorAssetCommitState::RecoveryRequired)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Asset write requires an idle, recovered project",
+                                 ErrorSubsystem::Editor);
+    return Result<void>::Ok();
+}
+
+void EditorProjectAssets::NotifyAuthoredSourceCommitted(std::string cleanupDiagnostic) {
+    receipt_ = {.operationId = nextOperationId_++, .sessionEpoch = epoch_,
+                .commitState = EditorAssetCommitState::Committed,
+                .writeDiagnostic = std::move(cleanupDiagnostic)};
+    auto refreshed = Refresh();
+    if (refreshed.IsErr()) {
+        receipt_.terminal = true;
+        receipt_.catalogState = EditorAssetCatalogState::Failed;
+        AssignReceiptCatalogError(receipt_, refreshed.GetError());
+        diagnostic_ = "Scene saved. Catalog refresh failed: " + receipt_.catalogDiagnostic;
+    } else if (operation_) {
+        operation_->receipt = receipt_;
+    }
 }
 
 auto EditorProjectAssets::SubmitWrite(
     std::function<Result<std::string>(const std::atomic_bool&)> write) -> Result<void> {
+    DUCT_TRY(ValidateWriteAdmission());
     if (!project_ || IsScanning())
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Asset operation requires an idle project",
                                  ErrorSubsystem::Editor);
     auto operation = std::make_shared<Operation>();
     operation->epoch = epoch_;
+    operation->receipt.operationId = nextOperationId_++;
+    operation->receipt.sessionEpoch = epoch_;
+    const auto submittedReceipt = operation->receipt;
     const asset_database::ProjectAssetQuery query{project_->projectRoot, project_->contentRoot};
     DUCT_TRY_ASSIGN(auto submitted,
                     jobs_->Submit(jobs::JobDesc{
                         .body =
                             [operation, write = std::move(write), query](jobs::JobContext&) {
                                 auto result = [&]() -> Result<asset_database::ProjectAssetCatalog> {
-                                    DUCT_TRY_ASSIGN(auto feedback, write(operation->cancelled));
-                                    operation->feedback = std::move(feedback);
+                                    auto written = write(operation->cancelled);
+                                    if (written.IsErr()) {
+                                        AssignReceiptWriteError(operation->receipt,
+                                                                written.GetError());
+                                        std::error_code ec;
+                                        const bool journal = std::filesystem::exists(
+                                            query.projectRoot / ".duct/asset-transaction.json", ec);
+                                        if (journal || ec)
+                                            operation->receipt.commitState =
+                                                EditorAssetCommitState::RecoveryRequired;
+                                        return Result<asset_database::ProjectAssetCatalog>::Err(
+                                            std::move(written).TakeError());
+                                    }
+                                    operation->receipt.commitState = EditorAssetCommitState::Committed;
+                                    operation->feedback = std::move(written).Unwrap();
                                     return asset_database::QueryProjectAssets(query,
                                                                               operation->cancelled);
                                 }();
@@ -314,7 +502,9 @@ auto EditorProjectAssets::SubmitWrite(
                         .debugName = "Editor.ProjectAssetWrite",
                     }));
     counter_ = submitted;
+    receipt_ = submittedReceipt;
     operation_ = std::move(operation);
+    sceneMutationBlocked_ = true;
     diagnostic_ = "Processing asset operation...";
     return Result<void>::Ok();
 }
@@ -334,7 +524,7 @@ auto EditorProjectAssets::ResolveSource(std::string_view stableId, bool allowTra
             ErrorCode::AssetNotFound, "Asset operation asset is no longer present",
             ErrorSubsystem::Editor);
     const auto source = std::ranges::find_if(records, [&](const auto& record) {
-        return record.sourcePath == selected->sourcePath && record.subassetKey.empty();
+        return record.assetId == selected->sourceAssetId && record.subassetKey.empty();
     });
     if (source == records.end() || !source->assetId ||
         source->identity != asset_database::AssetIdentityState::Valid ||
@@ -404,48 +594,72 @@ auto EditorProjectAssets::PreviewTrashFolder(const std::filesystem::path& conten
                                              const scene::SceneWorld& sceneWorld,
                                              core::TypeRegistry& types,
                                              const std::filesystem::path& activeSceneSource)
-    -> Result<EditorFolderTrashPreview> {
+    -> Result<std::uint64_t> {
     if (!project_ || IsScanning())
-        return Result<EditorFolderTrashPreview>::Err(
+        return Result<std::uint64_t>::Err(
             ErrorCode::InvalidState, "Folder trash preview requires an idle project",
             ErrorSubsystem::Editor);
     if (contentRelativeFolder.empty())
-        return Result<EditorFolderTrashPreview>::Err(
+        return Result<std::uint64_t>::Err(
             ErrorCode::InvalidPath, "Content root cannot be deleted", ErrorSubsystem::Editor);
     if (!FolderBelongsToContent(contentRelativeFolder))
-        return Result<EditorFolderTrashPreview>::Err(ErrorCode::InvalidPath,
+        return Result<std::uint64_t>::Err(ErrorCode::InvalidPath,
                                                      "Folder must belong to project Content",
                                                      ErrorSubsystem::Editor);
+    DUCT_TRY(ValidateFolderTrashDocuments(contentRelativeFolder));
     scene::SceneSerializer serializer(types);
     DUCT_TRY_ASSIGN(auto activeScene, serializer.Save(sceneWorld));
     const asset_importer::ProjectAssetFolderTrashRequest request{
         project_->projectRoot, project_->contentRoot,
         (project_->contentRoot / contentRelativeFolder).lexically_relative(project_->projectRoot)};
     const auto activeSource = ResolveActiveSceneSource(*project_, activeSceneSource);
-    const std::atomic_bool cancelled = false;
-    DUCT_TRY_ASSIGN(auto writer,
-                    asset_database::ProjectAssetWriteSession::Begin(project_->projectRoot));
-    DUCT_TRY_ASSIGN(auto plan, asset_importer::CollectProjectFolderTrash(request, cancelled));
-    std::vector<core::AssetId> identities;
-    for (const auto& source : plan.sources)
-        identities.insert(identities.end(), source.identities.begin(), source.identities.end());
-    const std::array deletion{plan.folder};
-    DUCT_TRY(ValidateProjectAssetRemoval(request.projectRoot, request.contentRoot, plan.folder,
-                                         identities, activeScene, cancelled, deletion,
-                                         activeSource));
-    (void)writer;
-    EditorFolderTrashPreview preview;
-    preview.folderName = contentRelativeFolder.filename().string();
-    if (preview.folderName.empty())
-        preview.folderName = contentRelativeFolder.generic_string();
-    for (const auto& source : plan.sources) {
-        EditorFolderTrashPreviewEntry entry;
-        entry.sourceId = source.sourceId;
-        DUCT_TRY_ASSIGN(entry.sourcePath, io::PathToGenericUtf8(source.sourcePath));
-        entry.typeName = FolderTrashTypeName(source.sourcePath);
-        preview.entries.push_back(std::move(entry));
-    }
-    return Result<EditorFolderTrashPreview>::Ok(std::move(preview));
+    auto operation = std::make_shared<Operation>();
+    operation->epoch = epoch_;
+    const auto requestId = nextOperationId_++;
+    operation->previewRequestId = requestId;
+    DUCT_TRY_ASSIGN(auto submitted, jobs_->Submit(jobs::JobDesc{
+        .body = [operation, request, activeScene = std::move(activeScene), activeSource](jobs::JobContext&) {
+            auto result = [&]() -> Result<EditorFolderTrashPreview> {
+                const auto& cancelled = operation->cancelled;
+                DUCT_TRY_ASSIGN(auto reader,
+                                asset_database::ProjectAssetReadSession::Begin(request.projectRoot));
+                DUCT_TRY_ASSIGN(auto plan, asset_importer::CollectProjectFolderTrash(request, cancelled));
+                std::vector<core::AssetId> identities;
+                for (const auto& source : plan.sources)
+                    identities.insert(identities.end(), source.identities.begin(), source.identities.end());
+                const std::array deletion{plan.folder};
+                DUCT_TRY(ValidateProjectAssetRemoval(request.projectRoot, request.contentRoot,
+                                                     plan.folder, identities, activeScene, cancelled,
+                                                     deletion, activeSource));
+                EditorFolderTrashPreview preview;
+                DUCT_TRY_ASSIGN(preview.folderName, io::PathToUtf8(request.folderPath.filename()));
+                for (const auto& source : plan.sources) {
+                    EditorFolderTrashPreviewEntry entry;
+                    entry.sourceId = source.sourceId;
+                    DUCT_TRY_ASSIGN(entry.sourcePath, io::PathToGenericUtf8(source.sourcePath));
+                    entry.typeName = FolderTrashTypeName(source.sourcePath);
+                    preview.entries.push_back(std::move(entry));
+                }
+                DUCT_TRY(reader->ValidatePublication());
+                return Result<EditorFolderTrashPreview>::Ok(std::move(preview));
+            }();
+            std::scoped_lock lock(operation->mutex);
+            operation->previewResult.emplace(std::move(result));
+        },
+        .debugName = "Editor.ProjectFolderTrashPreview",
+    }));
+    counter_ = submitted;
+    operation_ = std::move(operation);
+    trashPreview_.reset();
+    diagnostic_ = "Preparing folder deletion...";
+    return Result<std::uint64_t>::Ok(requestId);
+}
+
+void EditorProjectAssets::CancelTrashPreview(std::uint64_t requestId) noexcept {
+    if (operation_ && operation_->previewRequestId == requestId)
+        operation_->cancelled.store(true, std::memory_order_release);
+    if (trashPreview_ && trashPreview_->requestId == requestId)
+        trashPreview_.reset();
 }
 
 auto EditorProjectAssets::TrashFolder(const std::filesystem::path& contentRelativeFolder,
@@ -462,6 +676,7 @@ auto EditorProjectAssets::TrashFolder(const std::filesystem::path& contentRelati
     if (!FolderBelongsToContent(contentRelativeFolder))
         return Result<void>::Err(ErrorCode::InvalidPath, "Folder must belong to project Content",
                                  ErrorSubsystem::Editor);
+    DUCT_TRY(ValidateFolderTrashDocuments(contentRelativeFolder));
     scene::SceneSerializer serializer(types);
     DUCT_TRY_ASSIGN(auto activeScene, serializer.Save(sceneWorld));
     const asset_importer::ProjectAssetFolderTrashRequest request{
@@ -511,8 +726,10 @@ auto EditorProjectAssets::AdoptCatalog(EditorProjectAssetSnapshot& snapshot) -> 
     if (!registry_)
         return Result<void>::Ok();
     std::map<std::string, std::vector<asset_database::ProjectAssetRecord*>> groups;
-    for (auto& asset : snapshot.catalog.assets)
-        groups[asset.sourcePath].push_back(&asset);
+    for (auto& asset : snapshot.catalog.assets) {
+        if (asset.sourceAssetId && asset.presence != asset_database::AssetSourcePresence::Trashed)
+            groups[core::FormatGuid(*asset.sourceAssetId)].push_back(&asset);
+    }
     for (auto& [source, records] : groups) {
         (void)source;
         resource::AssetManifest manifest;
@@ -652,12 +869,54 @@ auto EditorProjectAssets::Poll() -> Result<void> {
         return Result<void>::Err(std::move(waited).TakeError());
     }
     std::scoped_lock lock(operation->mutex);
+    if (operation->previewRequestId != 0) {
+        EditorFolderTrashPreviewResult preview;
+        preview.requestId = operation->previewRequestId;
+        preview.sessionEpoch = operation->epoch;
+        if (!operation->previewResult)
+            preview.error = "Folder preview completed without a result";
+        else if (operation->previewResult->IsErr())
+            preview.error = std::string(operation->previewResult->GetError().Message());
+        else
+            preview.preview = std::move(*operation->previewResult).Unwrap();
+        diagnostic_ = preview.error;
+        trashPreview_ = std::move(preview);
+        return Result<void>::Ok();
+    }
+    if (operation->receipt.operationId != 0) {
+        receipt_ = operation->receipt;
+        receipt_.terminal = true;
+    }
+    if (pendingFolderRelocation_) {
+        if (receipt_.commitState == EditorAssetCommitState::Committed) {
+            auto relocated = ApplyPendingFolderRelocation();
+            if (relocated.IsErr()) {
+                pendingFolderRelocation_ = false;
+                pendingDocumentRelocations_.clear();
+                pendingDefaultScene_.clear();
+                diagnostic_ = std::string(relocated.GetError().Message());
+                return relocated;
+            }
+        } else {
+            pendingFolderRelocation_ = false;
+            pendingDocumentRelocations_.clear();
+            pendingDefaultScene_.clear();
+        }
+    }
     if (!operation->result) {
         diagnostic_ = "Asset query completed without a result.";
         return Result<void>::Err(ErrorCode::InvalidState, diagnostic_, ErrorSubsystem::Editor);
     }
     if (operation->result->IsErr()) {
         diagnostic_ = std::string(operation->result->GetError().Message());
+        if (operation->receipt.operationId != 0) {
+            receipt_.catalogState = EditorAssetCatalogState::Failed;
+            if (receipt_.commitState == EditorAssetCommitState::Committed) {
+                AssignReceiptCatalogError(receipt_, operation->result->GetError());
+                diagnostic_ = "Asset operation committed. Catalog refresh failed: " + diagnostic_;
+            }
+            sceneMutationBlocked_ = receipt_.commitState == EditorAssetCommitState::RecoveryRequired;
+        }
         return Result<void>::Err(std::move(*operation->result).TakeError());
     }
     auto next = std::make_shared<EditorProjectAssetSnapshot>();
@@ -665,7 +924,18 @@ auto EditorProjectAssets::Poll() -> Result<void> {
     next->sessionEpoch = epoch_;
     next->revision = ++revision_;
     next->catalog = std::move(*operation->result).Unwrap();
-    DUCT_TRY(AdoptCatalog(*next));
+    auto adopted = AdoptCatalog(*next);
+    if (adopted.IsErr()) {
+        diagnostic_ = std::string(adopted.GetError().Message());
+        if (operation->receipt.operationId != 0) {
+            receipt_.catalogState = EditorAssetCatalogState::Failed;
+            AssignReceiptCatalogError(receipt_, adopted.GetError());
+            diagnostic_ = "Asset operation committed. Catalog publication failed: " + diagnostic_;
+        }
+        return adopted;
+    }
+    if (operation->receipt.operationId != 0)
+        receipt_.catalogState = EditorAssetCatalogState::Published;
     diagnostic_ = next->catalog.indexDiagnostic;
     if (diagnostic_.empty())
         diagnostic_ = operation->feedback;
@@ -677,6 +947,9 @@ auto EditorProjectAssets::Poll() -> Result<void> {
 }
 
 void EditorProjectAssets::Close() noexcept {
+    trashPreview_.reset();
+    receipt_ = {};
+    documents_ = nullptr;
     sceneMutationBlocked_ = false;
     dialog_.reset();
     dialogFolder_.clear();
@@ -711,6 +984,9 @@ void EditorProjectAssets::Close() noexcept {
     project_.reset();
     snapshot_.reset();
     diagnostic_.clear();
+    pendingFolderRelocation_ = false;
+    pendingDocumentRelocations_.clear();
+    pendingDefaultScene_.clear();
 }
 
 } // namespace duct::editor

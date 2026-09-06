@@ -4,6 +4,7 @@
 #include "tools/asset_importer/material_asset_output.h"
 
 #include <atomic>
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -12,14 +13,27 @@
 namespace duct::asset_importer {
 
 struct ProjectAssetImportRequest {
-    std::filesystem::path projectRoot;
-    std::filesystem::path inputPath;
-    std::filesystem::path outputPath;
+    std::filesystem::path projectRoot{};
+    std::filesystem::path inputPath{};
+    std::filesystem::path outputPath{};
     std::string importerProfile{kDefaultImporterProfile};
     bool useArtifactCache = false;
     /// When set, copy the captured package into this project-relative source location.
-    std::filesystem::path destinationSourcePath;
-    std::optional<core::AssetId> expectedSourceId;
+    std::filesystem::path destinationSourcePath{};
+    std::optional<core::AssetId> expectedSourceId{};
+
+    ProjectAssetImportRequest() = default;
+    ProjectAssetImportRequest(std::filesystem::path projectRoot, std::filesystem::path inputPath,
+                              std::filesystem::path outputPath,
+                              std::string importerProfile = std::string(kDefaultImporterProfile),
+                              bool useArtifactCache = false,
+                              std::filesystem::path destinationSourcePath = {},
+                              std::optional<core::AssetId> expectedSourceId = {})
+        : projectRoot(std::move(projectRoot)), inputPath(std::move(inputPath)),
+          outputPath(std::move(outputPath)), importerProfile(std::move(importerProfile)),
+          useArtifactCache(useArtifactCache),
+          destinationSourcePath(std::move(destinationSourcePath)),
+          expectedSourceId(std::move(expectedSourceId)) {}
 };
 
 struct ProjectAssetImportOutcome {
@@ -36,5 +50,22 @@ struct ProjectAssetImportOutcome {
 [[nodiscard]] auto ImportProjectAsset(const ProjectAssetImportRequest& request,
                                       const std::atomic_bool& cancelled)
     -> Result<ProjectAssetImportOutcome>;
+
+/// Optional live bindings. Last-good index locators are always protected, even when this is empty.
+struct PurgeProjectCacheRequest {
+    std::vector<core::ArtifactId> inUseArtifactIds{};
+    std::vector<std::filesystem::path> inUsePaths{};
+};
+
+struct PurgeProjectCacheOutcome {
+    std::size_t removedDirectoryCount = 0;
+};
+
+/// Removes unreferenced directories under rebuildable artifact and thumbnail cache regions.
+/// Keeps last-good index locators, recovery-journal paths, Trash, transactions, sources, and
+/// `.ductmeta`. Does not rewrite or delete `assets.json`.
+[[nodiscard]] auto PurgeRebuildableProjectCache(const std::filesystem::path& projectRoot,
+                                                const PurgeProjectCacheRequest& request = {})
+    -> Result<PurgeProjectCacheOutcome>;
 
 } // namespace duct::asset_importer

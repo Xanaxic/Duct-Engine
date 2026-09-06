@@ -4,8 +4,13 @@
 #include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
+#include "editor-app/app/workbench/document/editor_document_controller.h"
+#include "editor-app/app/workbench/document/editor_scene_binding.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
+#include "engine/application/engine_context.h"
+#include "engine/core/config/project_config.h"
+#include "engine/core/error/error.h"
 #include "engine/core/hash/sha256.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/reflection/type_registry.h"
@@ -14,6 +19,7 @@
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "tests/shared/temp_dir.h"
@@ -27,6 +33,7 @@
 #include <cstring>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,8 +70,9 @@ class EditorProjectAssetsTest : public testing::Test {
     }
     void WriteMeshSource(const std::filesystem::path& contentFolder = {}) {
         const auto sourceDirectory = project.contentRoot / contentFolder;
-        if (!contentFolder.empty())
+        if (!contentFolder.empty()) {
             ASSERT_TRUE(std::filesystem::create_directories(sourceDirectory));
+        }
         const auto source = sourceDirectory / "mesh.gltf";
         ASSERT_TRUE(
             io::WriteTextFileAtomic(
@@ -93,6 +101,53 @@ class EditorProjectAssetsTest : public testing::Test {
     EditorProjectAssets assets;
 };
 
+TEST_F(EditorProjectAssetsTest, CommittedFolderSurvivesFailedCatalogPublication) {
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    Complete();
+    const auto catalogRevision = assets.Snapshot()->revision;
+    const auto trashRecord = project.projectRoot / ".duct/trash" /
+                             core::FormatGuid(core::GenerateAssetIdV4()) / "record.json";
+    ASSERT_TRUE(io::WriteTextFileAtomic(trashRecord, "invalid trash record").IsOk());
+    ASSERT_TRUE(assets.CreateFolder("Published").IsOk());
+    const auto operationId = assets.OperationReceipt().operationId;
+    Complete(true);
+    EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Published"));
+    const auto& receipt = assets.OperationReceipt();
+    EXPECT_EQ(receipt.operationId, operationId);
+    EXPECT_TRUE(receipt.terminal);
+    EXPECT_EQ(receipt.commitState, EditorAssetCommitState::Committed);
+    EXPECT_EQ(receipt.catalogState, EditorAssetCatalogState::Failed);
+    EXPECT_FALSE(receipt.catalogDiagnostic.empty());
+    ASSERT_TRUE(receipt.catalogError.has_value());
+    EXPECT_EQ(receipt.catalogError->Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(receipt.catalogError->Subsystem(), ErrorSubsystem::Tooling);
+    EXPECT_EQ(assets.Snapshot()->revision, catalogRevision);
+}
+
+TEST_F(EditorProjectAssetsTest, CancelledFolderPreviewCannotPublishAndCreatesNoJournal) {
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    Complete();
+    ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot / "Empty"));
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    core::TypeRegistry types;
+    auto preview = assets.PreviewTrashFolder("Empty", sceneWorld, types);
+    ASSERT_TRUE(preview.IsOk());
+    EXPECT_TRUE(assets.IsScanning());
+    EXPECT_FALSE(assets.TrashPreview());
+    assets.CancelTrashPreview(preview.Unwrap());
+    Complete();
+    EXPECT_FALSE(assets.TrashPreview());
+    EXPECT_FALSE(std::filesystem::exists(project.projectRoot / ".duct/asset-transaction.json"));
+    auto next = assets.PreviewTrashFolder("Empty", sceneWorld, types);
+    ASSERT_TRUE(next.IsOk());
+    EXPECT_NE(preview.Unwrap(), next.Unwrap());
+    Complete();
+    ASSERT_TRUE(assets.TrashPreview());
+    EXPECT_EQ(assets.TrashPreview()->requestId, next.Unwrap());
+    EXPECT_TRUE(assets.TrashPreview()->preview);
+}
+
 TEST_F(EditorProjectAssetsTest, OpenPublishesOwnedSnapshotAtPoll) {
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     EXPECT_FALSE(assets.Snapshot());
@@ -102,7 +157,7 @@ TEST_F(EditorProjectAssetsTest, OpenPublishesOwnedSnapshotAtPoll) {
     EXPECT_FALSE(std::filesystem::exists(directory->Subpath(".duct")));
 }
 
-TEST_F(EditorProjectAssetsTest, ImportRegistersAtPollAndReimportRetainsBindingsUntilReopen) {
+TEST_F(EditorProjectAssetsTest, UnchangedReimportRetainsBindingsAcrossReopen) {
     WriteMeshSource();
     ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
     Complete();
@@ -118,12 +173,12 @@ TEST_F(EditorProjectAssetsTest, ImportRegistersAtPollAndReimportRetainsBindingsU
     ASSERT_TRUE(assets.Reimport("asset:" + core::FormatGuid(id)).IsOk());
     Complete();
     EXPECT_EQ(oldPath, registry.GetPath(id).Unwrap());
-    EXPECT_NE(std::ranges::find(assets.Snapshot()->reloadRequired, id),
+    EXPECT_EQ(std::ranges::find(assets.Snapshot()->reloadRequired, id),
               assets.Snapshot()->reloadRequired.end());
     auto projection = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog,
                                                              assets.Snapshot()->reloadRequired);
     ASSERT_TRUE(projection.IsOk());
-    EXPECT_TRUE(std::ranges::any_of(projection.Unwrap().Assets(), [](const auto& asset) {
+    EXPECT_FALSE(std::ranges::any_of(projection.Unwrap().Assets(), [](const auto& asset) {
         return asset.status.find("ReloadRequired") != std::string::npos;
     }));
     assets.Close();
@@ -131,7 +186,7 @@ TEST_F(EditorProjectAssetsTest, ImportRegistersAtPollAndReimportRetainsBindingsU
     ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
     Complete();
     ASSERT_TRUE(registry.IsRegistered(id));
-    EXPECT_NE(oldPath, registry.GetPath(id).Unwrap());
+    EXPECT_EQ(oldPath, registry.GetPath(id).Unwrap());
     EXPECT_TRUE(assets.Snapshot()->reloadRequired.empty());
 }
 
@@ -564,6 +619,19 @@ TEST_F(EditorProjectAssetsTest, MeshPlacementValidatesSessionSourceAndRuntimeGen
     stale = payload;
     stale.projectId = core::GenerateProjectIdV4();
     EXPECT_TRUE(assets.PrepareMeshPlacement(stale, resources).IsErr());
+    const auto boundPath = std::string(registry.GetPath(id).Unwrap());
+    ASSERT_TRUE(assets.Reimport("asset:" + core::FormatGuid(id)).IsOk());
+    Complete();
+    EXPECT_TRUE(assets.Snapshot()->reloadRequired.empty());
+    auto retained = assets.PrepareMeshPlacement(payload, resources);
+    ASSERT_TRUE(retained.IsOk()) << retained.GetError().Message();
+    EXPECT_EQ(retained.Unwrap().meshId, id);
+    EXPECT_EQ(boundPath, registry.GetPath(id).Unwrap());
+    {
+        std::ofstream changed(project.contentRoot / "mesh.gltf", std::ios::app);
+        changed << '\n';
+        ASSERT_TRUE(changed.good());
+    }
     ASSERT_TRUE(assets.Reimport("asset:" + core::FormatGuid(id)).IsOk());
     Complete();
     EXPECT_TRUE(assets.PrepareMeshPlacement(payload, resources).IsErr());
@@ -738,9 +806,9 @@ TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceWritesSidecarAndKeepsAsset
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     Complete();
     ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk()) << assets.Diagnostic();
-    Complete();
     const auto sidecar = asset_database::SourceMetaPathFor(scenePath);
     EXPECT_TRUE(std::filesystem::exists(sidecar));
+    Complete();
     EXPECT_FALSE(
         std::filesystem::exists(asset_database::AssetDatabasePathForProject(project.projectRoot)));
     auto meta = asset_database::LoadSourceMeta(scenePath);
@@ -774,6 +842,46 @@ TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceWritesSidecarAndKeepsAsset
     EXPECT_FALSE(reopened.Unwrap().imported.has_value());
 }
 
+TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceScanningDoesNotCreateSidecar) {
+    core::TypeRegistry types;
+    scene::SceneSerializer serializer(types);
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+    const auto scenePath = project.contentRoot / "Main.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, bytes.Unwrap()).IsOk());
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.CreateFolder("Busy").IsOk());
+    EXPECT_TRUE(assets.IsScanning());
+    ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsErr());
+    EXPECT_FALSE(std::filesystem::exists(asset_database::SourceMetaPathFor(scenePath)));
+    Complete();
+}
+
+TEST_F(EditorProjectAssetsTest, ScanningProjectRejectsSceneSaveWithoutClearingDirty) {
+    core::TypeRegistry types;
+    scene::SceneSerializer serializer(types);
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    editor_framework::EditorCommandStack commandStack;
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.CreateFolder("Busy").IsOk());
+    EXPECT_TRUE(assets.IsScanning());
+    const auto scenePath = project.contentRoot / "Main.ductscene";
+    auto document = EditorSceneDocument::Create(
+        EditorSceneDocumentSource::ProjectSceneFile(scenePath, "Main.ductscene"), sceneWorld,
+        serializer, commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
+    ASSERT_TRUE(document.IsOk());
+    auto saved = document.Unwrap()->Save();
+    EXPECT_TRUE(saved.IsErr());
+    EXPECT_TRUE(document.Unwrap()->IsDirty());
+    EXPECT_FALSE(std::filesystem::exists(scenePath));
+    Complete();
+}
+
 TEST_F(EditorProjectAssetsTest, SaveActiveSceneRegistersNativeSource) {
     core::TypeRegistry types;
     scene::SceneSerializer serializer(types);
@@ -792,11 +900,15 @@ TEST_F(EditorProjectAssetsTest, SaveActiveSceneRegistersNativeSource) {
     const auto scenePath = project.contentRoot / "Scenes" / "Main.ductscene";
     auto document = EditorSceneDocument::Create(
         EditorSceneDocumentSource::ProjectSceneFile(scenePath, "Scenes/Main.ductscene"), sceneWorld,
-        serializer, editContext.commandStack, project.contentRoot, 0, true);
+        serializer, editContext.commandStack, project.contentRoot, 0, true, project.projectRoot,
+        &assets);
     ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
     auto handle = documents.Register(std::move(document).Unwrap());
     ASSERT_TRUE(handle.IsOk()) << handle.GetError().Message();
     documents.SetActiveDocument(handle.Unwrap());
+    auto* sceneDocument =
+        dynamic_cast<EditorSceneDocument*>(documents.GetActiveDocument());
+    ASSERT_NE(sceneDocument, nullptr);
     EditorSceneDocumentController controller(EditorSceneDocumentControllerDesc{
         .documents = &documents,
         .sceneWorld = &sceneWorld,
@@ -810,11 +922,14 @@ TEST_F(EditorProjectAssetsTest, SaveActiveSceneRegistersNativeSource) {
     auto saved = controller.SaveActiveScene();
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap(), SaveSceneDocumentStatus::Saved);
-    Complete();
+    EXPECT_TRUE(std::filesystem::exists(scenePath));
     auto meta = asset_database::LoadSourceMeta(scenePath);
     ASSERT_TRUE(meta.IsOk()) << meta.GetError().Message();
     EXPECT_FALSE(meta.Unwrap().assetId.IsNull());
     EXPECT_FALSE(meta.Unwrap().imported.has_value());
+    EXPECT_EQ(sceneDocument->Source().sourceAssetId, meta.Unwrap().assetId);
+    EXPECT_FALSE(sceneDocument->IsDirty());
+    Complete();
 }
 
 TEST_F(EditorProjectAssetsTest, RegisteredSceneTrashRestoreAndRemovalValidation) {
@@ -881,8 +996,12 @@ TEST_F(EditorProjectAssetsTest, TrashFolderInternalSceneReferencesDoNotBlock) {
     scene::SceneWorld emptyScene(empty);
     auto preview = assets.PreviewTrashFolder("Meshes", emptyScene, types);
     ASSERT_TRUE(preview.IsOk()) << preview.GetError().Message();
-    EXPECT_EQ(preview.Unwrap().folderName, "Meshes");
-    EXPECT_EQ(preview.Unwrap().entries.size(), 2U);
+    EXPECT_TRUE(assets.IsScanning());
+    Complete();
+    ASSERT_TRUE(assets.TrashPreview()->preview);
+    EXPECT_EQ(assets.TrashPreview()->requestId, preview.Unwrap());
+    EXPECT_EQ(assets.TrashPreview()->preview->folderName, "Meshes");
+    EXPECT_EQ(assets.TrashPreview()->preview->entries.size(), 2U);
     ASSERT_TRUE(assets.TrashFolder("Meshes", emptyScene, types).IsOk());
     Complete();
     EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Meshes"));
@@ -916,9 +1035,10 @@ TEST_F(EditorProjectAssetsTest, TrashFolderExternalSceneReferenceLeavesDiskUncha
     ecs::World empty;
     scene::SceneWorld emptyScene(empty);
     auto preview = assets.PreviewTrashFolder("Meshes", emptyScene, types);
-    ASSERT_TRUE(preview.IsErr());
-    EXPECT_NE(std::string(preview.GetError().Message()).find("Outside.ductscene"),
-              std::string::npos);
+    ASSERT_TRUE(preview.IsOk());
+    Complete();
+    EXPECT_FALSE(assets.TrashPreview()->preview);
+    EXPECT_NE(assets.TrashPreview()->error.find("Outside.ductscene"), std::string::npos);
     ASSERT_TRUE(assets.TrashFolder("Meshes", emptyScene, types).IsOk());
     Complete(true);
     EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Meshes/mesh.gltf"));
@@ -938,8 +1058,10 @@ TEST_F(EditorProjectAssetsTest, TrashFolderUnregisteredLooseFileRefusesWholeFold
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
     auto preview = assets.PreviewTrashFolder("Meshes", sceneWorld, types);
-    ASSERT_TRUE(preview.IsErr());
-    EXPECT_NE(std::string(preview.GetError().Message()).find("loose.glb"), std::string::npos);
+    ASSERT_TRUE(preview.IsOk());
+    Complete();
+    EXPECT_FALSE(assets.TrashPreview()->preview);
+    EXPECT_NE(assets.TrashPreview()->error.find("loose.glb"), std::string::npos);
     ASSERT_TRUE(assets.TrashFolder("Meshes", sceneWorld, types).IsOk());
     Complete(true);
     EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Meshes/mesh.gltf"));
@@ -957,38 +1079,310 @@ TEST_F(EditorProjectAssetsTest, TrashFolderDeletesEmptyDirectoryAndRejectsConten
     Complete();
     auto preview = assets.PreviewTrashFolder("Empty", sceneWorld, types);
     ASSERT_TRUE(preview.IsOk()) << preview.GetError().Message();
-    EXPECT_TRUE(preview.Unwrap().entries.empty());
+    Complete();
+    ASSERT_TRUE(assets.TrashPreview()->preview);
+    EXPECT_TRUE(assets.TrashPreview()->preview->entries.empty());
     ASSERT_TRUE(assets.TrashFolder("Empty", sceneWorld, types).IsOk());
     Complete();
     EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Empty"));
 }
 
-TEST_F(EditorProjectAssetsTest, TrashFolderOpenSceneInSubtreeDoesNotBlock) {
-    WriteMeshSource("Meshes");
-    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
-    Complete();
-    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "Meshes/mesh.gltf", {}).IsOk());
-    Complete();
-    const auto id =
-        asset_database::LoadSourceMeta(project.contentRoot / "Meshes/mesh.gltf").Unwrap().assetId;
+TEST_F(EditorProjectAssetsTest, TrashFolderOpenSceneDocumentRefusesAndKeepsBinding) {
+    ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Meshes"));
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     core::TypeRegistry types;
-    auto entity = sceneWorld.CreateEntity();
-    ASSERT_TRUE(entity.IsOk());
-    auto mesh = world.AddComponent<scene::MeshRenderer>(entity.Unwrap());
-    ASSERT_TRUE(mesh.IsOk());
-    mesh.Unwrap().get().meshRef.assetId = id;
     scene::SceneSerializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
     const auto scenePath = project.contentRoot / "Meshes/Main.ductscene";
     ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, bytes.Unwrap()).IsOk());
+    editor_framework::EditorDocumentRegistry documents;
+    editor_framework::EditorCommandStack commandStack;
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs, &documents).IsOk());
+    Complete();
     ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
     Complete();
-    ASSERT_TRUE(assets.TrashFolder("Meshes", sceneWorld, types, "Meshes/Main.ductscene").IsOk());
+    auto document = EditorSceneDocument::Create(
+        EditorSceneDocumentSource::ProjectSceneFile(scenePath, "Meshes/Main.ductscene"), sceneWorld,
+        serializer, commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
+    ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
+    auto handle = documents.Register(std::move(document).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    documents.SetActiveDocument(handle.Unwrap());
+    auto trashed = assets.TrashFolder("Meshes", sceneWorld, types, "Meshes/Main.ductscene");
+    ASSERT_TRUE(trashed.IsErr());
+    EXPECT_NE(std::string(trashed.GetError().Message()).find("Close documents"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(scenePath));
+    ASSERT_TRUE(documents.GetActiveDocument()->SourcePath().has_value());
+    EXPECT_EQ(*documents.GetActiveDocument()->SourcePath(), scenePath);
+    EXPECT_TRUE(documents.GetActiveDocument()->IsDirty());
+}
+
+TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneCancelLeavesDiskUnchanged) {
+    ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    core::TypeRegistry types;
+    scene::SceneSerializer serializer(types);
+    auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk());
+    const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, bytes.Unwrap()).IsOk());
+    editor_framework::EditorDocumentRegistry documents;
+    editor_framework::EditorCommandStack commandStack;
+    ASSERT_TRUE(assets.Open(project, jobs, nullptr, nullptr, &documents).IsOk());
     Complete();
-    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Meshes"));
+    ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
+    Complete();
+    const auto beforeMeta = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
+    auto document = EditorSceneDocument::Create(
+        EditorSceneDocumentSource::ProjectSceneFile(scenePath, "Scenes/Main.ductscene"), sceneWorld,
+        serializer, commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
+    ASSERT_TRUE(document.IsOk());
+    auto handle = documents.Register(std::move(document).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    documents.SetActiveDocument(handle.Unwrap());
+    ASSERT_TRUE(assets.TrashFolder("Scenes", sceneWorld, types).IsErr());
+    EXPECT_TRUE(std::filesystem::exists(scenePath));
+    EXPECT_TRUE(std::filesystem::exists(asset_database::SourceMetaPathFor(scenePath)));
+    EXPECT_EQ(asset_database::LoadSourceMeta(scenePath).Unwrap().assetId, beforeMeta);
+    EXPECT_EQ(documents.GetActiveDocument()->Id().projectRelativeSourcePath,
+              "Scenes/Main.ductscene");
+}
+
+TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneSaveThenCloseDeletesFolder) {
+    ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    core::TypeRegistry types;
+    scene::SceneSerializer serializer(types);
+    auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk());
+    const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, bytes.Unwrap()).IsOk());
+    editor_framework::EditorDocumentRegistry documents;
+    editor_framework::EditorCommandStack commandStack;
+    ASSERT_TRUE(assets.Open(project, jobs, nullptr, nullptr, &documents).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
+    Complete();
+    auto document = EditorSceneDocument::Create(
+        EditorSceneDocumentSource::ProjectSceneFile(scenePath, "Scenes/Main.ductscene"), sceneWorld,
+        serializer, commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
+    ASSERT_TRUE(document.IsOk());
+    auto handle = documents.Register(std::move(document).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    documents.SetActiveDocument(handle.Unwrap());
+    ASSERT_TRUE(documents.GetActiveDocument()->Save().IsOk());
+    Complete();
+    ASSERT_TRUE(documents.Unregister(handle.Unwrap()).IsOk());
+    ASSERT_TRUE(assets.TrashFolder("Scenes", sceneWorld, types).IsOk());
+    Complete();
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Scenes"));
+}
+
+TEST_F(EditorProjectAssetsTest, TrashFolderDirtyOpenSceneDiscardThenCloseDeletesFolder) {
+    ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    core::TypeRegistry types;
+    scene::SceneSerializer serializer(types);
+    auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk());
+    const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, bytes.Unwrap()).IsOk());
+    editor_framework::EditorDocumentRegistry documents;
+    editor_framework::EditorCommandStack commandStack;
+    ASSERT_TRUE(assets.Open(project, jobs, nullptr, nullptr, &documents).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
+    Complete();
+    auto document = EditorSceneDocument::Create(
+        EditorSceneDocumentSource::ProjectSceneFile(scenePath, "Scenes/Main.ductscene"), sceneWorld,
+        serializer, commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
+    ASSERT_TRUE(document.IsOk());
+    auto handle = documents.Register(std::move(document).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    documents.SetActiveDocument(handle.Unwrap());
+    ASSERT_TRUE(documents.GetActiveDocument()->IsDirty());
+    ASSERT_TRUE(documents.Unregister(handle.Unwrap()).IsOk());
+    ASSERT_TRUE(assets.TrashFolder("Scenes", sceneWorld, types).IsOk());
+    Complete();
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Scenes"));
+}
+
+TEST_F(EditorProjectAssetsTest, RenameFolderRelocatesDirtyOpenSceneThenSaveCloseReopen) {
+    ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    core::TypeRegistry types;
+    scene::SceneSerializer serializer(types);
+    auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk());
+    const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, bytes.Unwrap()).IsOk());
+    editor_framework::EditorDocumentRegistry documents;
+    editor_framework::EditorCommandStack commandStack;
+    ASSERT_TRUE(assets.Open(project, jobs, nullptr, nullptr, &documents).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
+    Complete();
+    const auto assetId = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
+    auto document = EditorSceneDocument::Create(
+        EditorSceneDocumentSource::ProjectSceneFile(scenePath, "Scenes/Main.ductscene"), sceneWorld,
+        serializer, commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
+    ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
+    auto handle = documents.Register(std::move(document).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    documents.SetActiveDocument(handle.Unwrap());
+    ASSERT_TRUE(assets.RenameFolder("Scenes", "Levels").IsOk());
+    Complete();
+    const auto relocated = project.contentRoot / "Levels/Main.ductscene";
+    auto* sceneDocument = dynamic_cast<EditorSceneDocument*>(documents.GetActiveDocument());
+    ASSERT_NE(sceneDocument, nullptr);
+    EXPECT_EQ(sceneDocument->SourcePath(), std::optional<std::filesystem::path>(relocated));
+    EXPECT_EQ(sceneDocument->Id().projectRelativeSourcePath, "Levels/Main.ductscene");
+    EXPECT_EQ(sceneDocument->Source().sourceAssetId, assetId);
+    EXPECT_TRUE(sceneDocument->IsDirty());
+    ASSERT_TRUE(sceneDocument->Save().IsOk());
+    EXPECT_FALSE(sceneDocument->IsDirty());
+    EXPECT_EQ(asset_database::LoadSourceMeta(relocated).Unwrap().assetId, assetId);
+    ASSERT_TRUE(documents.Unregister(handle.Unwrap()).IsOk());
+    auto reopened = EditorSceneDocument::Create(
+        EditorSceneDocumentSource::ProjectSceneFile(relocated, "Levels/Main.ductscene"), sceneWorld,
+        serializer, commandStack, project.contentRoot, 0, false, project.projectRoot, &assets);
+    ASSERT_TRUE(reopened.IsOk()) << reopened.GetError().Message();
+    EXPECT_EQ(reopened.Unwrap()->Source().sourceAssetId, assetId);
+    EXPECT_EQ(reopened.Unwrap()->Id().projectRelativeSourcePath, "Levels/Main.ductscene");
+    EXPECT_FALSE(std::filesystem::exists(scenePath));
+}
+
+TEST_F(EditorProjectAssetsTest, FolderRenameSyncsSceneBindingFromActiveDocument) {
+    ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    core::TypeRegistry types;
+    scene::SceneSerializer serializer(types);
+    auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk());
+    const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, bytes.Unwrap()).IsOk());
+    editor_framework::EditorDocumentRegistry documents;
+    editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
+    EditorSceneInteractionSession interaction;
+    EditorSelectionController selectionController;
+    EditorSceneEditCoordinator sceneEdit(editContext, interaction, selectionController);
+    EditorSceneBinding binding{.scenePath = scenePath, .loadedFromDisk = true};
+    EditorProjectSession projectSession;
+    projectSession.project = project;
+    ASSERT_TRUE(assets.Open(project, jobs, nullptr, nullptr, &documents).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
+    Complete();
+    auto document = EditorSceneDocument::Create(
+        EditorSceneDocumentSource::ProjectSceneFile(scenePath, "Scenes/Main.ductscene"), sceneWorld,
+        serializer, editContext.commandStack, project.contentRoot, 0, true, project.projectRoot,
+        &assets);
+    ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
+    auto handle = documents.Register(std::move(document).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    documents.SetActiveDocument(handle.Unwrap());
+    EditorDocumentController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(EditorDocumentControllerDesc{
+                        .documents = &documents,
+                        .editContext = &editContext,
+                        .serializer = &serializer,
+                        .binding = &binding,
+                        .projectSession = &projectSession,
+                        .sceneEdit = &sceneEdit,
+                        .projectAssets = &assets,
+                    })
+                    .IsOk());
+    ASSERT_TRUE(assets.RenameFolder("Scenes", "Levels").IsOk());
+    Complete();
+    const auto relocated = project.contentRoot / "Levels/Main.ductscene";
+    auto* sceneDocument = dynamic_cast<EditorSceneDocument*>(documents.GetActiveDocument());
+    ASSERT_NE(sceneDocument, nullptr);
+    EXPECT_EQ(sceneDocument->SourcePath(), std::optional<std::filesystem::path>(relocated));
+    EXPECT_EQ(binding.scenePath, scenePath);
+    ASSERT_TRUE(controller.SyncBindingFromActiveDocument(&sceneWorld).IsOk());
+    EXPECT_EQ(binding.scenePath, relocated);
+}
+
+TEST_F(EditorProjectAssetsTest, BeginFrameSyncsSceneBindingAfterFolderRename) {
+    project.name = "Assets";
+    project.projectPath = directory->Path() / "Assets.ductproj";
+    project.engineConfigPath = directory->Path() / "engine.toml";
+    project.defaultScene = "Scenes/Main.ductscene";
+    ASSERT_TRUE(io::WriteTextFileAtomic(project.engineConfigPath, "[rendering]\nmode = \"clear\"\n")
+                    .IsOk());
+    ASSERT_TRUE(config::WriteProjectManifestAtomic(project, project.projectPath).IsOk());
+    ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    core::TypeRegistry types;
+    scene::SceneSerializer serializer(types);
+    auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk());
+    const auto scenePath = project.contentRoot / "Scenes/Main.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, bytes.Unwrap()).IsOk());
+    test_support::EditorBoxResourceHarness resources;
+    auto mounted = resources.Initialize();
+    ASSERT_TRUE(mounted.IsOk()) << mounted.GetError().Message();
+    ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());
+    app::EngineContext engine{};
+    engine.project = &project;
+    engine.jobSystem = &jobs;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+    resources.Bind(engine);
+    EditorDomainSession domain;
+    auto initialized = domain.Initialize(engine);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    EXPECT_EQ(domain.SceneBinding().scenePath.lexically_normal(), scenePath.lexically_normal());
+    auto renamed = domain.ProjectAssets().RenameFolder("Scenes", "Levels");
+    ASSERT_TRUE(renamed.IsOk()) << (renamed.IsErr() ? renamed.GetError().Message()
+                                                    : domain.ProjectAssets().Diagnostic());
+    ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+    EXPECT_EQ(domain.SceneBinding().scenePath.lexically_normal(), scenePath.lexically_normal());
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk()) << domain.ProjectAssets().Diagnostic();
+    const auto relocated = project.contentRoot / "Levels/Main.ductscene";
+    EXPECT_EQ(domain.SceneBinding().scenePath.lexically_normal(), relocated.lexically_normal());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    domain.Shutdown();
+}
+
+TEST_F(EditorProjectAssetsTest, RenameFolderRewritesDefaultSceneThenReload) {
+    project.name = "Assets";
+    project.projectPath = directory->Path() / "Assets.ductproj";
+    project.engineConfigPath = directory->Path() / "engine.toml";
+    project.defaultScene = "Scenes/Main.ductscene";
+    ASSERT_TRUE(io::WriteTextFileAtomic(project.engineConfigPath, "[rendering]\nmode = \"clear\"\n")
+                    .IsOk());
+    ASSERT_TRUE(config::WriteProjectManifestAtomic(project, project.projectPath).IsOk());
+    ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Scenes"));
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    core::TypeRegistry types;
+    scene::SceneSerializer serializer(types);
+    auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk());
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "Scenes/Main.ductscene",
+                                          bytes.Unwrap())
+                    .IsOk());
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.RegisterAuthoredSource(project.contentRoot / "Scenes/Main.ductscene").IsOk());
+    Complete();
+    ASSERT_TRUE(assets.RenameFolder("Scenes", "Levels").IsOk());
+    Complete();
+    auto loaded = config::LoadProject(project.projectPath);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(loaded.Unwrap().defaultScene.generic_string(), "Levels/Main.ductscene");
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Levels/Main.ductscene"));
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Scenes/Main.ductscene"));
 }
 
 TEST_F(EditorProjectAssetsTest, TrashFolderInterruptedJournalRecoversOnOpen) {

@@ -31,6 +31,7 @@
 #include "editor-app/app/workspace/editor_workspace_session.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
@@ -1171,13 +1172,9 @@ struct AssetPathForm {
     std::string assetId;
     std::string value;
     std::string parentFolderId;
-    std::string error;
-    std::uint64_t sessionEpoch = 0;
+    EditorAssetPathDialogStatus dialog{};
     std::uint64_t revision = 0;
-    bool waiting = false;
-    bool completed = false;
     bool folderTrash = false;
-    bool canCommit = true;
 };
 
 struct AssetPathFormResult {
@@ -1206,12 +1203,12 @@ struct AssetPathFormResult {
                                                       .initialSize = {480.0F * scale.Value(),
                                                                       modalHeight * scale.Value()},
                                                       .noResize = true,
-                                                      .noScrollbar = !form.folderTrash,
+                                                      .noScrollbar = true,
                                                       .closeOnEscape = true}));
     AssetPathFormResult result;
     if (!popup.IsVisible())
         return Result<AssetPathFormResult>::Ok(result);
-    if (form.completed) {
+    if (form.dialog.phase == EditorAssetPathDialogPhase::Completed) {
         DUCT_TRY(dgui::CloseCurrentPopup(frame.Context()));
         DUCT_TRY(popup.End());
         result.cancelled = true;
@@ -1231,27 +1228,31 @@ struct AssetPathFormResult {
                                                          .headerRect = regions.headerRect,
                                                          .bodyRect = regions.bodyRect,
                                                          .footerRect = regions.footerRect}));
+    const auto& dialog = form.dialog;
+    const bool busy = AssetPathDialogBusy(dialog);
+    const std::string_view listing =
+        form.folderTrash ? std::string_view{dialog.listing} : std::string_view{form.value};
+    const std::string_view status =
+        dialog.status.empty() && dialog.phase == EditorAssetPathDialogPhase::Executing
+            ? kEditorAssetBrowserApplyingAssetOperation
+            : std::string_view{dialog.status};
     if (form.folderTrash) {
-        DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope(
-                                       {.min = regions.bodyRect.min, .max = regions.bodyRect.max}));
-        float lineY = origin.y + 68.0F * unit;
-        std::string_view remaining = form.value;
-        while (!remaining.empty()) {
-            const auto breakAt = remaining.find('\n');
-            const auto line = remaining.substr(0, breakAt);
-            DUCT_TRY(canvas.AddText(typography.body, {origin.x + 20.0F * unit, lineY}, palette.text,
-                                    line));
-            lineY += 18.0F * unit;
-            if (breakAt == std::string_view::npos) {
-                break;
-            }
-            remaining = remaining.substr(breakAt + 1);
-        }
-        if (form.waiting)
-            DUCT_TRY(canvas.AddText(typography.annotation,
-                                    {origin.x + 20.0F * unit, origin.y + 142.0F * unit},
-                                    palette.textSecondary, "Applying asset operation..."));
-        DUCT_TRY(clip.End());
+        DUCT_TRY(dgui::SetCursorScreenPosition(frame.Context(),
+                                               {regions.bodyRect.min.x + 16.0F * unit,
+                                                regions.bodyRect.min.y + 8.0F * unit}));
+        DUCT_TRY_ASSIGN(auto body, dgui::DguiChildScope::Begin(frame.Context(), {
+            .stableId = "editor.asset_browser.trash_listing",
+            .size = {regions.bodyRect.max.x - regions.bodyRect.min.x - 32.0F * unit,
+                     regions.bodyRect.max.y - regions.bodyRect.min.y - 16.0F * unit},
+            .verticalScrollbarSemanticTarget = "editor.asset_browser.trash_listing.scrollbar",
+        }));
+        if (!status.empty())
+            DUCT_TRY(dgui::TextWrapped(frame.Context(), status, ui_theme::UiFontRole::Body));
+        if (!dialog.error.empty())
+            DUCT_TRY(dgui::TextWrapped(frame.Context(), dialog.error, ui_theme::UiFontRole::Body));
+        if (!listing.empty())
+            DUCT_TRY(dgui::TextWrapped(frame.Context(), listing, ui_theme::UiFontRole::Body));
+        DUCT_TRY(body.End());
     } else {
         DUCT_TRY(canvas.AddText(
             typography.body, {origin.x + 20.0F * unit, origin.y + 68.0F * unit}, palette.text,
@@ -1260,7 +1261,7 @@ struct AssetPathFormResult {
                                                           : std::string_view{"Name"}));
         DUCT_TRY(dgui::SetCursorScreenPosition(frame.Context(),
                                                {origin.x + 20.0F * unit, origin.y + 96.0F * unit}));
-        if (!form.waiting && !confirmation) {
+        if (!busy && !confirmation) {
             DUCT_TRY_ASSIGN(auto input,
                             dgui::TextInput(frame.Context(),
                                             dgui::DguiDynamicTextInputDesc{
@@ -1279,12 +1280,15 @@ struct AssetPathFormResult {
                                         : "Restore this source to its original location?"));
         DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope(
                                        {.min = regions.bodyRect.min, .max = regions.bodyRect.max}));
-        if (form.waiting || !form.error.empty())
+        if (!status.empty())
             DUCT_TRY(canvas.AddText(typography.annotation,
                                     {origin.x + 20.0F * unit, origin.y + 142.0F * unit},
-                                    palette.textSecondary,
-                                    form.waiting ? std::string_view{"Applying asset operation..."}
-                                                 : std::string_view{form.error}));
+                                    palette.textSecondary, status));
+        if (!dialog.error.empty())
+            DUCT_TRY(canvas.AddText(typography.annotation,
+                                    {origin.x + 20.0F * unit,
+                                     origin.y + (status.empty() ? 142.0F : 166.0F) * unit},
+                                    palette.textSecondary, dialog.error));
         DUCT_TRY(clip.End());
     }
     const float buttonTop = modalHeight - 46.0F;
@@ -1300,25 +1304,26 @@ struct AssetPathFormResult {
              .kind = editor_widgets::DuctButtonKind::Dialog,
              .semantics = {.role = role,
                            .effect = form.action == EditorAssetBrowserAction::Trash &&
-                                             role == editor_widgets::DuctActionRole::Primary
+                                             role == editor_widgets::DuctActionRole::Primary &&
+                                             !dialog.refreshOnly
                                          ? editor_widgets::DuctActionEffect::DestructiveCommit
                                          : editor_widgets::DuctActionEffect::Normal},
              .label = label,
              .fontRole = ui_theme::UiFontRole::Body,
-             .disabled = form.waiting || (role == editor_widgets::DuctActionRole::Primary &&
-                                          form.folderTrash && !form.canCommit),
+             .disabled = (role == editor_widgets::DuctActionRole::Primary &&
+                          (busy || !dialog.canCommit)) ||
+                         (role == editor_widgets::DuctActionRole::Secondary &&
+                          dialog.phase == EditorAssetPathDialogPhase::Executing),
              .scale = scale});
     };
     DUCT_TRY_ASSIGN(auto cancel, button("editor.asset_browser.folder_cancel", "Cancel", 276.0F,
                                         editor_widgets::DuctActionRole::Secondary));
     DUCT_TRY_ASSIGN(auto create,
                     button("editor.asset_browser.path_apply",
-                           form.action == EditorAssetBrowserAction::Trash     ? "Delete"
-                           : form.action == EditorAssetBrowserAction::Restore ? "Restore"
-                                                                              : "Apply",
-                           372.0F, editor_widgets::DuctActionRole::Primary));
+                           AssetPathDialogPrimaryLabel(form.action, dialog), 372.0F,
+                           editor_widgets::DuctActionRole::Primary));
     result.submitted = create.clicked;
-    result.cancelled = !form.waiting &&
+    result.cancelled = dialog.phase != EditorAssetPathDialogPhase::Executing &&
                        (cancel.clicked || shell.closeClicked || popup.Interaction().escapePressed);
     if (result.cancelled)
         DUCT_TRY(dgui::CloseCurrentPopup(frame.Context()));
@@ -1614,15 +1619,33 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                  ErrorSubsystem::Editor);
     }
     const float uiScale = layoutScale.Value();
-    if (impl_->assetPathForm && impl_->assetPathForm->waiting &&
+    if (impl_->assetPathForm &&
+        impl_->assetPathForm->dialog.phase == EditorAssetPathDialogPhase::Preparing) {
+        if (PublishFolderTrashPreview(impl_->assetPathForm->dialog,
+                                      desc.domain->ProjectAssets().TrashPreview()) &&
+            impl_->assetPathForm->folderTrash)
+            impl_->assetPathForm->value = impl_->assetPathForm->dialog.listing;
+    }
+    if (impl_->assetPathForm &&
+        impl_->assetPathForm->dialog.phase == EditorAssetPathDialogPhase::Executing &&
         !desc.domain->ProjectAssets().IsScanning()) {
-        const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
-        if (snapshot && snapshot->sessionEpoch == impl_->assetPathForm->sessionEpoch &&
-            snapshot->revision > impl_->assetPathForm->revision) {
-            impl_->assetPathForm->completed = true;
+        auto& form = *impl_->assetPathForm;
+        const auto& receipt = desc.domain->ProjectAssets().OperationReceipt();
+        if (form.dialog.refreshOnly) {
+            const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
+            if (snapshot && snapshot->sessionEpoch == form.dialog.sessionEpoch &&
+                snapshot->revision > form.revision) {
+                form.dialog.phase = EditorAssetPathDialogPhase::Completed;
+                form.dialog.status.clear();
+            } else {
+                form.dialog.phase = EditorAssetPathDialogPhase::CatalogRefreshFailed;
+                form.dialog.status.clear();
+                form.dialog.error = FormatCatalogRefreshFailed(receipt);
+                form.dialog.canCommit = true;
+            }
         } else {
-            impl_->assetPathForm->waiting = false;
-            impl_->assetPathForm->error = std::string(desc.domain->ProjectAssets().Diagnostic());
+            ApplyAssetOperationReceipt(form.dialog, receipt,
+                                       desc.domain->ProjectAssets().Diagnostic());
         }
     }
     if (impl_->folderEdit && impl_->folderEdit->awaitingCatalog &&
@@ -1632,7 +1655,13 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
         if (!snapshot || snapshot->sessionEpoch != edit.sessionEpoch) {
             impl_->assetPlacementFeedback = "Asset project session changed";
             impl_->folderEdit.reset();
-        } else if (snapshot->revision > edit.submittedRevision) {
+        } else if (const auto& receipt = desc.domain->ProjectAssets().OperationReceipt();
+                   receipt.terminal && receipt.operationId == edit.operationId &&
+                   receipt.commitState == EditorAssetCommitState::Committed) {
+            if (receipt.catalogState == EditorAssetCatalogState::Failed) {
+                impl_->assetPlacementFeedback = FormatCatalogRefreshFailed(receipt);
+                impl_->folderEdit.reset();
+            } else {
             DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(edit.folderId));
             DUCT_TRY_ASSIGN(auto path, io::PathToGenericUtf8(relative));
             const bool found =
@@ -1656,6 +1685,7 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                     impl_->state.assetBrowser.selectedAssetId.clear();
                 }
                 impl_->folderEdit.reset();
+            }
             }
         } else if (edit.kind == EditorAssetBrowserFolderEditKind::Created) {
             impl_->assetPlacementFeedback = std::string(desc.domain->ProjectAssets().Diagnostic());
@@ -1892,21 +1922,11 @@ auto EditorProductSurface::Draw(const EditorProductSurfaceDrawDesc& desc) -> Res
                                             ? std::string_view{impl_->assetUnavailableReason}
                                             : std::string_view{impl_->assetPlacementFeedback},
                             .capabilities =
-                                [&] {
-                                    auto capabilities = next.assetBrowser->Capabilities();
-                                    capabilities.refresh =
-                                        !desc.domain->ProjectAssets().IsScanning();
-                                    capabilities.importAssets =
-                                        desc.domain->ProjectAssets().CanImport();
-                                    capabilities.reimport = capabilities.importAssets;
-                                    capabilities.createFolder =
-                                        capabilities.refresh && !impl_->folderEdit;
-                                    capabilities.renameAssets = capabilities.refresh;
-                                    capabilities.moveAssets = capabilities.refresh;
-                                    capabilities.trashAssets = capabilities.refresh;
-                                    capabilities.restoreAssets = capabilities.refresh;
-                                    return capabilities;
-                                }(),
+                                OverlayEditorAssetBrowserSessionCapabilities(
+                                    next.assetBrowser->Capabilities(),
+                                    !desc.domain->ProjectAssets().IsScanning(),
+                                    desc.domain->ProjectAssets().CanImport(),
+                                    impl_->folderEdit.has_value()),
                             .input = input}};
         } else {
             const std::string_view reason = impl_->assetUnavailableReason.empty()
@@ -2088,17 +2108,22 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
     auto& pending = *impl_->pending;
     if (impl_->folderEdit)
         impl_->folderEdit->focusRequested = false;
-    if (impl_->assetPathForm && pending.assetPathCancelled)
+    if (impl_->assetPathForm && pending.assetPathCancelled) {
+        desc.domain->ProjectAssets().CancelTrashPreview(
+            impl_->assetPathForm->dialog.previewRequestId);
         impl_->assetPathForm.reset();
+    }
     if (impl_->assetPathForm && pending.assetPathSubmitted) {
         auto& form = *impl_->assetPathForm;
         const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
         auto created = [&]() -> Result<void> {
-            if (!snapshot || snapshot->sessionEpoch != form.sessionEpoch)
+            if (!snapshot || snapshot->sessionEpoch != form.dialog.sessionEpoch)
                 return InvalidState<void>("Asset project session changed");
+            if (form.dialog.refreshOnly)
+                return desc.domain->ProjectAssets().Refresh();
             if (form.action == EditorAssetBrowserAction::Trash) {
                 if (form.folderTrash) {
-                    if (!form.canCommit)
+                    if (!form.dialog.canCommit)
                         return InvalidState<void>("Folder cannot be moved to Trash");
                     DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(form.parentFolderId));
                     std::filesystem::path activeSceneSource;
@@ -2132,10 +2157,13 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                 form.action == EditorAssetBrowserAction::Rename ? parent / name : name);
         }();
         if (created.IsErr())
-            form.error = std::string(created.GetError().Message());
+            ApplyAssetOperationFailure(form.dialog, created.GetError());
         else {
-            form.waiting = true;
+            form.dialog.phase = EditorAssetPathDialogPhase::Executing;
+            form.dialog.status = std::string(kEditorAssetBrowserApplyingAssetOperation);
+            form.dialog.error.clear();
             form.revision = snapshot->revision;
+            form.dialog.operationId = desc.domain->ProjectAssets().OperationReceipt().operationId;
         }
     }
 
@@ -2225,63 +2253,49 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                 if (!pending.assetBrowser.has_value()) {
                     return InvalidState<void>("Asset Browser intents lost their projection");
                 }
-                auto assetCapabilities = pending.assetBrowser->Capabilities();
-                assetCapabilities.refresh = !desc.domain->ProjectAssets().IsScanning();
-                assetCapabilities.importAssets = desc.domain->ProjectAssets().CanImport();
-                assetCapabilities.reimport = assetCapabilities.importAssets;
-                auto browserIntents = pending.paneIntents.assetBrowser;
+                auto assetCapabilities = OverlayEditorAssetBrowserSessionCapabilities(
+                    pending.assetBrowser->Capabilities(),
+                    !desc.domain->ProjectAssets().IsScanning(),
+                    desc.domain->ProjectAssets().CanImport(), impl_->folderEdit.has_value());
+                EditorAssetBrowserDispatchResult dispatchedBrowser;
+                DUCT_TRY(DispatchEditorAssetBrowserIntents(
+                    next.assetBrowser, *pending.assetBrowser, pending.paneIntents.assetBrowser,
+                    assetCapabilities, &desc.domain->ProjectAssets(), desc.engine->window,
+                    &dispatchedBrowser));
                 std::optional<EditorAssetBrowserAction> pathAction;
-                std::optional<EditorNewAssetBrowserFolderIntent> newFolder;
-                std::optional<EditorBeginAssetBrowserFolderRenameIntent> beginRename;
-                std::optional<EditorTrashAssetBrowserFolderIntent> trashFolder;
+                std::optional<std::string> newFolderParent;
+                std::optional<std::string> beginRenameId;
+                std::optional<std::string> trashFolderId;
                 std::optional<std::string> renameDraft;
                 bool commitRename = false;
                 bool cancelRename = false;
-                std::erase_if(browserIntents, [&](const auto& intent) {
-                    if (const auto* created =
-                            std::get_if<EditorNewAssetBrowserFolderIntent>(&intent)) {
-                        newFolder = *created;
-                        return true;
-                    }
-                    if (const auto* begin =
-                            std::get_if<EditorBeginAssetBrowserFolderRenameIntent>(&intent)) {
-                        beginRename = *begin;
-                        return true;
-                    }
-                    if (const auto* draft =
-                            std::get_if<EditorSetAssetBrowserFolderRenameDraftIntent>(&intent)) {
-                        renameDraft = draft->name;
-                        return true;
-                    }
-                    if (std::holds_alternative<EditorCommitAssetBrowserFolderRenameIntent>(intent)) {
+                for (const auto& command : dispatchedBrowser.composition) {
+                    switch (command.kind) {
+                    case EditorAssetBrowserCompositionKind::CreateFolder:
+                        newFolderParent = command.folderId;
+                        break;
+                    case EditorAssetBrowserCompositionKind::BeginFolderRename:
+                        beginRenameId = command.folderId;
+                        break;
+                    case EditorAssetBrowserCompositionKind::SetFolderRenameDraft:
+                        renameDraft = command.name;
+                        break;
+                    case EditorAssetBrowserCompositionKind::CommitFolderRename:
                         commitRename = true;
-                        return true;
-                    }
-                    if (std::holds_alternative<EditorCancelAssetBrowserFolderRenameIntent>(intent)) {
+                        break;
+                    case EditorAssetBrowserCompositionKind::CancelFolderRename:
                         cancelRename = true;
-                        return true;
+                        break;
+                    case EditorAssetBrowserCompositionKind::TrashFolder:
+                        trashFolderId = command.folderId;
+                        break;
+                    case EditorAssetBrowserCompositionKind::OpenAssetPathForm:
+                        pathAction = command.action;
+                        break;
                     }
-                    if (const auto* trash =
-                            std::get_if<EditorTrashAssetBrowserFolderIntent>(&intent)) {
-                        trashFolder = *trash;
-                        return true;
-                    }
-                    const auto* action =
-                        std::get_if<EditorRequestAssetBrowserActionIntent>(&intent);
-                    if (action && (action->action == EditorAssetBrowserAction::Rename ||
-                                   action->action == EditorAssetBrowserAction::Move ||
-                                   action->action == EditorAssetBrowserAction::Trash ||
-                                   action->action == EditorAssetBrowserAction::Restore)) {
-                        pathAction = action->action;
-                        return true;
-                    }
-                    return false;
-                });
+                }
                 if (pathAction && desc.domain->ProjectAssets().IsScanning())
                     return InvalidState<void>("Asset operation requires an idle project");
-                DUCT_TRY(DispatchEditorAssetBrowserIntents(
-                    next.assetBrowser, *pending.assetBrowser, browserIntents, assetCapabilities,
-                    &desc.domain->ProjectAssets(), desc.engine->window));
                 if (renameDraft && impl_->folderEdit && !impl_->folderEdit->awaitingCatalog)
                     impl_->folderEdit->draft = std::move(*renameDraft);
                 if (cancelRename)
@@ -2290,15 +2304,15 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                     impl_->assetPlacementFeedback = std::move(message);
                     return Result<void>::Ok();
                 };
-                if (newFolder) {
+                if (newFolderParent) {
                     if (desc.domain->ProjectAssets().IsScanning() || impl_->folderEdit)
                         DUCT_TRY(rejectFolderCommand("Folder creation requires an idle project"));
                     else if (!impl_->assetCatalog)
                         DUCT_TRY(rejectFolderCommand("Folder creation requires a catalog"));
                     else {
-                        auto parentId = newFolder->parentFolderId.empty()
+                        auto parentId = newFolderParent->empty()
                                             ? next.assetBrowser.currentFolderId
-                                            : newFolder->parentFolderId;
+                                            : *newFolderParent;
                         if (!impl_->assetCatalog->Folders().empty() &&
                             !CatalogHasFolder(*impl_->assetCatalog, parentId))
                             DUCT_TRY(rejectFolderCommand("Folder creation target does not exist"));
@@ -2324,7 +2338,7 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                                 auto created = desc.domain->ProjectAssets().CreateFolder(relative);
                                 if (created.IsErr())
                                     impl_->assetPlacementFeedback =
-                                        std::string(created.GetError().Message());
+                                        FormatError(created.GetError());
                                 else {
                                     impl_->folderEdit = EditorAssetBrowserFolderEdit{
                                         .folderId = folderId,
@@ -2334,30 +2348,32 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                                         .kind = EditorAssetBrowserFolderEditKind::Created,
                                         .awaitingCatalog = true,
                                         .sessionEpoch = snapshot->sessionEpoch,
-                                        .submittedRevision = snapshot->revision,
+                                        .operationId = desc.domain->ProjectAssets()
+                                                           .OperationReceipt()
+                                                           .operationId,
                                     };
                                 }
                             }
                         }
                     }
                 }
-                if (beginRename) {
+                if (beginRenameId) {
                     if (desc.domain->ProjectAssets().IsScanning() ||
                         (impl_->folderEdit && impl_->folderEdit->awaitingCatalog))
                         DUCT_TRY(rejectFolderCommand("Folder rename requires an idle project"));
                     else if (!impl_->assetCatalog)
                         DUCT_TRY(rejectFolderCommand("Folder rename requires a catalog"));
-                    else if (!CatalogHasFolder(*impl_->assetCatalog, beginRename->stableId))
+                    else if (!CatalogHasFolder(*impl_->assetCatalog, *beginRenameId))
                         DUCT_TRY(rejectFolderCommand("Folder rename target does not exist"));
                     else {
                         const auto folder = std::ranges::find(impl_->assetCatalog->Folders(),
-                                                              beginRename->stableId,
+                                                              *beginRenameId,
                                                               &EditorProjectContentFolder::stableId);
                         if (folder->parentIndex == kEditorAssetBrowserNoFolder)
                             DUCT_TRY(rejectFolderCommand("Content root cannot be renamed"));
                         else {
                             impl_->folderEdit = EditorAssetBrowserFolderEdit{
-                                .folderId = beginRename->stableId,
+                                .folderId = *beginRenameId,
                                 .parentFolderId =
                                     impl_->assetCatalog->Folders()[folder->parentIndex].stableId,
                                 .previousName = std::string(folder->label),
@@ -2365,7 +2381,7 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                                 .kind = EditorAssetBrowserFolderEditKind::Existing,
                                 .focusRequested = true,
                             };
-                            next.assetBrowser.selectedFolderId = beginRename->stableId;
+                            next.assetBrowser.selectedFolderId = *beginRenameId;
                             next.assetBrowser.selectedAssetId.clear();
                         }
                     }
@@ -2374,8 +2390,9 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                     auto& edit = *impl_->folderEdit;
                     if (edit.draft == edit.previousName)
                         impl_->folderEdit.reset();
-                    else if (!FolderNameIsLegal(edit.draft)) {
-                        impl_->assetPlacementFeedback = "Folder name is not a legal folder name";
+                    else if (auto name = asset_database::ValidateContentName(edit.draft);
+                             name.IsErr()) {
+                        impl_->assetPlacementFeedback = FormatError(name.GetError());
                         edit.focusRequested = true;
                     } else if (desc.domain->ProjectAssets().IsScanning()) {
                         impl_->assetPlacementFeedback = "Folder rename requires an idle project";
@@ -2391,27 +2408,27 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                                 desc.domain->ProjectAssets().RenameFolder(relative, edit.draft);
                             if (renamed.IsErr()) {
                                 impl_->assetPlacementFeedback =
-                                    std::string(renamed.GetError().Message());
+                                    FormatError(renamed.GetError());
                                 edit.focusRequested = true;
                             } else {
                                 edit.kind = EditorAssetBrowserFolderEditKind::Existing;
                                 edit.awaitingCatalog = true;
                                 edit.sessionEpoch = snapshot->sessionEpoch;
-                                edit.submittedRevision = snapshot->revision;
+                                edit.operationId = desc.domain->ProjectAssets().OperationReceipt().operationId;
                             }
                         }
                     }
                 }
-                if (trashFolder) {
+                if (trashFolderId) {
                     if (desc.domain->ProjectAssets().IsScanning() || impl_->folderEdit)
                         DUCT_TRY(rejectFolderCommand("Folder deletion requires an idle project"));
                     else if (!impl_->assetCatalog)
                         DUCT_TRY(rejectFolderCommand("Folder deletion requires a catalog"));
-                    else if (!CatalogHasFolder(*impl_->assetCatalog, trashFolder->stableId))
+                    else if (!CatalogHasFolder(*impl_->assetCatalog, *trashFolderId))
                         DUCT_TRY(rejectFolderCommand("Folder deletion target does not exist"));
                     else {
                         const auto folder = std::ranges::find(impl_->assetCatalog->Folders(),
-                                                              trashFolder->stableId,
+                                                              *trashFolderId,
                                                               &EditorProjectContentFolder::stableId);
                         if (!folder->contentFolder ||
                             folder->parentIndex == kEditorAssetBrowserNoFolder)
@@ -2424,29 +2441,28 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                                 activeSceneSource = *document->SourcePath();
                             }
                             auto prepared = PrepareFolderTrashConfirmation(
-                                desc.domain->ProjectAssets(), trashFolder->stableId,
+                                desc.domain->ProjectAssets(), *trashFolderId,
                                 *desc.engine->sceneWorld, desc.domain->Reflection()->Types(),
                                 activeSceneSource);
                             if (prepared.IsErr())
                                 impl_->assetPlacementFeedback =
-                                    std::string(prepared.GetError().Message());
+                                    FormatError(prepared.GetError());
                             else {
                                 const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
                                 if (!snapshot)
                                     DUCT_TRY(rejectFolderCommand(
                                         "Folder deletion requires a catalog"));
                                 else {
-                                    const auto& confirmation = prepared.Unwrap();
+                                    auto confirmation = std::move(prepared).Unwrap();
+                                    confirmation.dialog.sessionEpoch = snapshot->sessionEpoch;
                                     impl_->assetPathForm = AssetPathForm{
                                         .action = EditorAssetBrowserAction::Trash,
-                                        .parentFolderId = confirmation.folderId,
-                                        .error = confirmation.error,
-                                        .sessionEpoch = snapshot->sessionEpoch,
+                                        .value = confirmation.dialog.listing,
+                                        .parentFolderId = std::move(confirmation.folderId),
+                                        .dialog = std::move(confirmation.dialog),
                                         .revision = snapshot->revision,
                                         .folderTrash = true,
-                                        .canCommit = confirmation.canCommit,
                                     };
-                                    impl_->assetPathForm->value = confirmation.listing;
                                     DUCT_TRY(desc.domain->SceneEdit().NotifyModalOpening());
                                 }
                             }
@@ -2461,7 +2477,7 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                         AssetPathForm{.action = *pathAction,
                                       .assetId = next.assetBrowser.selectedAssetId,
                                       .parentFolderId = next.assetBrowser.currentFolderId,
-                                      .sessionEpoch = snapshot->sessionEpoch,
+                                      .dialog = {.sessionEpoch = snapshot->sessionEpoch},
                                       .revision = snapshot->revision};
                     if (*pathAction != EditorAssetBrowserAction::NewFolder) {
                         const auto selected =

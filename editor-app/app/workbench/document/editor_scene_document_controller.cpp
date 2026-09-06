@@ -120,15 +120,6 @@ auto EditorSceneDocumentController::EnsureDocumentIdAvailableForActive(
     return Result<void>::Ok();
 }
 
-auto EditorSceneDocumentController::RegisterSavedProjectScene(
-    const EditorSceneDocumentSource& source) -> Result<void> {
-    if (source.kind != EditorSceneDocumentSourceKind::ProjectSceneFile ||
-        desc_.projectAssets == nullptr) {
-        return Result<void>::Ok();
-    }
-    return desc_.projectAssets->RegisterAuthoredSource(source.absolutePath);
-}
-
 void EditorSceneDocumentController::UpdateBindingFromSource(const EditorSceneDocumentSource& source,
                                                             bool loadedFromDisk,
                                                             bool requiresInitialSave) const {
@@ -151,20 +142,15 @@ auto EditorSceneDocumentController::SaveActiveScene() -> Result<SaveSceneDocumen
     }
 
     auto* document = active.Unwrap().document;
-    if (document->Source().kind == EditorSceneDocumentSourceKind::Unsaved) {
-        return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::SaveAsRequired);
-    }
-
-    auto saved = document->Save();
+    auto saved = document->SaveScene();
     if (saved.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(std::move(saved).TakeError());
     }
-    if (auto registered = RegisterSavedProjectScene(document->Source()); registered.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(std::move(registered).TakeError());
+    const auto result = std::move(saved).Unwrap();
+    if (result.status == SaveSceneDocumentStatus::Saved) {
+        UpdateBindingFromSource(document->Source(), true, false);
     }
-
-    UpdateBindingFromSource(document->Source(), true, false);
-    return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::Saved);
+    return Result<SaveSceneDocumentStatus>::Ok(result.status);
 }
 
 auto EditorSceneDocumentController::SaveActiveSceneAs(
@@ -200,6 +186,10 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
     if (result.status == SaveSceneDocumentStatus::Cancelled) {
         return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::Cancelled);
     }
+    if (result.status == SaveSceneDocumentStatus::Accepted ||
+        result.status == SaveSceneDocumentStatus::Saving) {
+        return Result<SaveSceneDocumentStatus>::Ok(result.status);
+    }
     if (result.status != SaveSceneDocumentStatus::Saved) {
         return Result<SaveSceneDocumentStatus>::Err(
             ErrorCode::InvalidData,
@@ -211,11 +201,6 @@ auto EditorSceneDocumentController::SaveActiveSceneAs(
     if (refreshed.IsErr()) {
         return Result<SaveSceneDocumentStatus>::Err(std::move(refreshed).TakeError());
     }
-    if (auto registered = RegisterSavedProjectScene(activeValue.document->Source());
-        registered.IsErr()) {
-        return Result<SaveSceneDocumentStatus>::Err(std::move(registered).TakeError());
-    }
-
     UpdateBindingFromSource(activeValue.document->Source(), true, false);
     return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::Saved);
 }
@@ -264,7 +249,10 @@ auto EditorSceneDocumentController::OpenScene(
     auto sourceValue = std::move(source).Unwrap();
     auto document =
         EditorSceneDocument::Create(sourceValue, *desc_.sceneWorld, *desc_.serializer,
-                                    *desc_.commandStack, ProjectContentRoot(), 0, false);
+                                    *desc_.commandStack, ProjectContentRoot(), 0, false,
+                                    desc_.projectSession->HasProject()
+                                        ? std::optional{desc_.projectSession->project->projectRoot}
+                                        : std::nullopt, desc_.projectAssets);
     if (document.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(std::move(document).TakeError());
     }
@@ -306,6 +294,19 @@ auto EditorSceneDocumentController::OpenScene(
         .source = std::move(sourceValue),
         .report = std::move(loadReport),
     });
+}
+
+auto EditorSceneDocumentController::SyncBindingFromActiveDocument() -> Result<void> {
+    auto active = GetActiveSceneDocument();
+    if (active.IsErr()) {
+        return Result<void>::Err(std::move(active).TakeError());
+    }
+    UpdateBindingFromSource(active.Unwrap().document->Source(),
+                            active.Unwrap().document->SourcePath().has_value(),
+                            active.Unwrap().document->IsDirty() &&
+                                active.Unwrap().document->Source().kind ==
+                                    EditorSceneDocumentSourceKind::Unsaved);
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor

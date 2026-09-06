@@ -3,9 +3,15 @@
 #include "editor_scene_file_io.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/core/hash/sha256.h"
+#include "tools/asset_database/asset_database.h"
+#include "tools/asset_database/project_asset_write_session.h"
+#include <array>
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 
+#include <atomic>
 #include <cstddef>
 #include <span>
 #include <string>
@@ -43,27 +49,67 @@ namespace {
     return false;
 }
 
-[[nodiscard]] auto WriteSceneDocumentToPath(const std::filesystem::path& path,
-                                            const EditorSceneDocumentSaveContext& context)
-    -> Result<void> {
-    if (context.sceneWorld == nullptr || context.serializer == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene document save requires sceneWorld and serializer",
-                                 duct::ErrorSubsystem::Editor);
-    }
+[[nodiscard]] auto NextSceneSaveRequestId() -> std::uint64_t {
+    static std::atomic_uint64_t next = 1;
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+[[nodiscard]] auto CommitCapturedSceneDocument(SceneDocumentSaveRequest& request,
+                                               const EditorSceneDocumentSaveContext& context,
+                                               std::string& cleanupDiagnostic) -> Result<void> {
+    auto& source = request.source;
+    const auto& path = source.absolutePath;
     if (path.empty()) {
         return Result<void>::Err(ErrorCode::InvalidPath,
                                  "Scene document save requires a non-empty path",
                                  duct::ErrorSubsystem::Editor);
     }
 
-    auto bytes = context.serializer->Save(*context.sceneWorld);
-    if (bytes.IsErr()) {
-        return duct::PropagateError(std::move(bytes).TakeError(), "Scene document save serialize");
+    if (source.kind != EditorSceneDocumentSourceKind::ProjectSceneFile) {
+        return WriteBinaryFileAtomic(path, request.sceneBytes);
     }
-
-    const auto& data = bytes.Unwrap();
-    return WriteBinaryFileAtomic(path, std::span<const std::byte>{data});
+    if (!context.projectRoot) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Project scene save requires its project writer root",
+                                 ErrorSubsystem::Editor);
+    }
+    using namespace asset_database;
+    DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(*context.projectRoot));
+    const auto relative = path.lexically_relative(*context.projectRoot);
+    const auto sidecar = SourceMetaPathFor(relative);
+    DUCT_TRY_ASSIGN(auto sceneBefore, writer->CaptureBeforeHash(relative));
+    DUCT_TRY_ASSIGN(auto metadataBefore, writer->CaptureBeforeHash(sidecar));
+    SourceMeta metadata;
+    if (metadataBefore.empty()) {
+        if (source.sourceAssetId) {
+            return Result<void>::Err(ErrorCode::InvalidState, "Scene source identity was removed",
+                                     ErrorSubsystem::Editor);
+        }
+        metadata.assetId = core::GenerateAssetIdV4();
+    } else {
+        DUCT_TRY_ASSIGN(metadata, LoadSourceMeta(path));
+        if (source.sourceAssetId && metadata.assetId != *source.sourceAssetId) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Scene source identity changed since the document was opened",
+                                     ErrorSubsystem::Editor);
+        }
+        if (metadata.imported || !metadata.subassets.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Native scene identity cannot own imported subassets",
+                                     ErrorSubsystem::Editor);
+        }
+        DUCT_TRY(ValidateProjectAssetIdentity(*context.projectRoot, path, metadata.assetId));
+    }
+    DUCT_TRY_ASSIGN(auto metadataBytes, SerializeSourceMeta(metadata));
+    const std::string sidecarExpected = metadataBefore.empty() ? std::string{} : metadataBefore;
+    const std::array updates{
+        ProjectAssetFileUpdate{relative, std::move(request.sceneBytes), {}, sceneBefore},
+        ProjectAssetFileUpdate{sidecar, std::move(metadataBytes), {}, sidecarExpected}};
+    const std::atomic_bool cancelled = false;
+    DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
+    source.sourceAssetId = metadata.assetId;
+    cleanupDiagnostic = std::move(committed.cleanupDiagnostic);
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -132,6 +178,45 @@ auto ClassifySceneDocumentPath(const std::filesystem::path& absolutePath,
         EditorSceneDocumentSource::ExternalSceneFile(std::move(pathValue)));
 }
 
+auto CaptureSceneDocumentSaveRequest(const EditorSceneDocumentSource& source,
+                                     const EditorSceneDocumentSaveContext& context)
+    -> Result<SceneDocumentSaveRequest> {
+    if (context.sceneWorld == nullptr || context.serializer == nullptr) {
+        return Result<SceneDocumentSaveRequest>::Err(
+            ErrorCode::InvalidData, "Scene document save requires sceneWorld and serializer",
+            duct::ErrorSubsystem::Editor);
+    }
+    if (source.kind == EditorSceneDocumentSourceKind::Unsaved) {
+        return Result<SceneDocumentSaveRequest>::Err(
+            ErrorCode::InvalidData, "Unsaved scene documents require Save As before capture",
+            duct::ErrorSubsystem::Editor);
+    }
+    DUCT_TRY_ASSIGN(auto bytes, context.serializer->Save(*context.sceneWorld));
+    SceneDocumentSaveRequest request;
+    request.requestId = NextSceneSaveRequestId();
+    request.capturedRevision = core::FormatSha256Hex(core::Sha256(bytes));
+    request.source = source;
+    request.sceneBytes = std::move(bytes);
+    return Result<SceneDocumentSaveRequest>::Ok(std::move(request));
+}
+
+auto CommitSceneDocumentSaveRequest(SceneDocumentSaveRequest& request,
+                                    const EditorSceneDocumentSaveContext& context)
+    -> Result<SaveSceneDocumentResult> {
+    std::string cleanupDiagnostic;
+    auto wrote = CommitCapturedSceneDocument(request, context, cleanupDiagnostic);
+    if (wrote.IsErr()) {
+        return Result<SaveSceneDocumentResult>::Err(std::move(wrote).TakeError());
+    }
+    return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{
+        .status = SaveSceneDocumentStatus::Saved,
+        .source = request.source,
+        .cleanupDiagnostic = std::move(cleanupDiagnostic),
+        .requestId = request.requestId,
+        .capturedRevision = request.capturedRevision,
+    });
+}
+
 auto SaveSceneDocument(const EditorSceneDocumentSource& source,
                        const EditorSceneDocumentSaveContext& context)
     -> Result<SaveSceneDocumentResult> {
@@ -142,14 +227,8 @@ auto SaveSceneDocument(const EditorSceneDocumentSource& source,
         });
     }
 
-    auto wrote = WriteSceneDocumentToPath(source.absolutePath, context);
-    if (wrote.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(std::move(wrote).TakeError());
-    }
-    return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{
-        .status = SaveSceneDocumentStatus::Saved,
-        .source = source,
-    });
+    DUCT_TRY_ASSIGN(auto request, CaptureSceneDocumentSaveRequest(source, context));
+    return CommitSceneDocumentSaveRequest(request, context);
 }
 
 auto SaveSceneDocumentAs(const EditorSceneDocumentSource& source,
@@ -163,20 +242,13 @@ auto SaveSceneDocumentAs(const EditorSceneDocumentSource& source,
         });
     }
 
-    auto wrote = WriteSceneDocumentToPath(*selectedPath, context);
-    if (wrote.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(std::move(wrote).TakeError());
+    DUCT_TRY_ASSIGN(auto classified,
+                    ClassifySceneDocumentPath(*selectedPath, context.projectContentRoot));
+    if (classified.absolutePath == source.absolutePath) {
+        classified.sourceAssetId = source.sourceAssetId;
     }
-
-    auto classified = ClassifySceneDocumentPath(*selectedPath, context.projectContentRoot);
-    if (classified.IsErr()) {
-        return Result<SaveSceneDocumentResult>::Err(std::move(classified).TakeError());
-    }
-
-    return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{
-        .status = SaveSceneDocumentStatus::Saved,
-        .source = std::move(classified).Unwrap(),
-    });
+    DUCT_TRY_ASSIGN(auto request, CaptureSceneDocumentSaveRequest(classified, context));
+    return CommitSceneDocumentSaveRequest(request, context);
 }
 
 } // namespace duct::editor

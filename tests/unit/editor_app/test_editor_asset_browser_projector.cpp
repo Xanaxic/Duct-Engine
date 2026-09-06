@@ -26,6 +26,7 @@ namespace {
     source.assets.push_back({
         .sourcePath = "Content/Scenes/DamagedHelmet.glb",
         .assetId = meshId,
+        .sourceAssetId = meshId,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
         .artifact =
@@ -38,6 +39,7 @@ namespace {
         .subassetKey = "material:0",
         .objectName = "DefaultMaterial",
         .assetId = materialId,
+        .sourceAssetId = meshId,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
         .artifact =
@@ -50,6 +52,7 @@ namespace {
         .sourcePath = "Content/Scenes/DamagedHelmet.glb",
         .subassetKey = "albedo:0",
         .assetId = textureId,
+        .sourceAssetId = meshId,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
         .artifact =
@@ -283,6 +286,222 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
     ReconcileEditorAssetBrowserState(catalog.Unwrap(), scenes);
     EXPECT_EQ(scenes.currentFolderId, "content:/Scenes");
     EXPECT_TRUE(scenes.selectedAssetId.empty());
+}
+
+TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentChildren) {
+    asset_database::ProjectAssetCatalog source;
+    source.projectRoot = "C:/duct/project";
+    source.contentRoot = "C:/duct/project/Content";
+    source.folders = {""};
+    const auto liveId = core::GenerateAssetIdV4();
+    const auto liveMaterial = core::GenerateAssetIdV4();
+    const auto trashedId = core::GenerateAssetIdV4();
+    const auto trashedMaterial = core::GenerateAssetIdV4();
+    source.assets.push_back({
+        .sourcePath = "Content/box.glb",
+        .assetId = liveId,
+        .sourceAssetId = liveId,
+        .identity = asset_database::AssetIdentityState::Valid,
+        .artifactState = asset_database::AssetArtifactState::Recorded,
+        .artifact = asset_database::AssetDatabaseEntry{.assetId = liveId,
+                                                       .sourcePath = "Content/box.glb",
+                                                       .kind = resource::ManifestAssetKind::Mesh},
+    });
+    source.assets.push_back({
+        .sourcePath = "Content/box.glb",
+        .subassetKey = "material:0",
+        .objectName = "LiveMaterial",
+        .assetId = liveMaterial,
+        .sourceAssetId = liveId,
+        .identity = asset_database::AssetIdentityState::Valid,
+        .artifactState = asset_database::AssetArtifactState::Recorded,
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = liveMaterial,
+                                               .sourcePath = "Content/box.glb",
+                                               .kind = resource::ManifestAssetKind::Material,
+                                               .subassetKey = "material:0"},
+    });
+    source.assets.push_back({
+        .sourcePath = "Content/box.glb",
+        .assetId = trashedId,
+        .sourceAssetId = trashedId,
+        .presence = asset_database::AssetSourcePresence::Trashed,
+        .identity = asset_database::AssetIdentityState::Valid,
+        .artifactState = asset_database::AssetArtifactState::Recorded,
+        .artifact = asset_database::AssetDatabaseEntry{.assetId = trashedId,
+                                                       .sourcePath = "Content/box.glb",
+                                                       .kind = resource::ManifestAssetKind::Mesh},
+        .diagnostic = "Asset is in Trash; its original path has a restore conflict.",
+    });
+    source.assets.push_back({
+        .sourcePath = "Content/box.glb",
+        .subassetKey = "material:0",
+        .objectName = "ArchivedMaterial",
+        .assetId = trashedMaterial,
+        .sourceAssetId = trashedId,
+        .presence = asset_database::AssetSourcePresence::Trashed,
+        .identity = asset_database::AssetIdentityState::Valid,
+        .artifactState = asset_database::AssetArtifactState::Recorded,
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = trashedMaterial,
+                                               .sourcePath = "Content/box.glb",
+                                               .kind = resource::ManifestAssetKind::Material,
+                                               .subassetKey = "material:0"},
+        .diagnostic = "Asset is in Trash; its original path has a restore conflict.",
+    });
+    auto catalog = EditorAssetBrowserCatalog::FromCatalog(source);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    const auto liveKey = "asset:" + core::FormatGuid(liveId);
+    const auto trashedKey = "asset:" + core::FormatGuid(trashedId);
+    const EditorProjectContentAsset* liveParent = nullptr;
+    const EditorProjectContentAsset* liveChild = nullptr;
+    const EditorProjectContentAsset* trashedParent = nullptr;
+    const EditorProjectContentAsset* trashedChild = nullptr;
+    for (const auto& asset : catalog.Unwrap().Assets()) {
+        if (asset.stableId == liveKey) {
+            liveParent = &asset;
+        } else if (asset.stableId == trashedKey) {
+            trashedParent = &asset;
+        } else if (asset.label == "LiveMaterial") {
+            liveChild = &asset;
+        } else if (asset.label == "ArchivedMaterial") {
+            trashedChild = &asset;
+        }
+    }
+    ASSERT_NE(liveParent, nullptr);
+    ASSERT_NE(liveChild, nullptr);
+    ASSERT_NE(trashedParent, nullptr);
+    ASSERT_NE(trashedChild, nullptr);
+    EXPECT_FALSE(liveParent->trashed);
+    EXPECT_EQ(liveParent->parentFolderId, kEditorProjectContentRootId);
+    EXPECT_EQ(liveParent->childCount, 1U);
+    EXPECT_EQ(liveChild->parentStableId, liveKey);
+    EXPECT_FALSE(liveChild->trashed);
+    EXPECT_TRUE(trashedParent->trashed);
+    EXPECT_EQ(trashedParent->parentFolderId, kEditorProjectTrashRootId);
+    EXPECT_EQ(trashedParent->childCount, 1U);
+    EXPECT_EQ(trashedChild->parentStableId, trashedKey);
+    EXPECT_TRUE(trashedChild->trashed);
+    EXPECT_NE(liveChild->parentStableId, trashedKey);
+    EXPECT_NE(trashedChild->parentStableId, liveKey);
+
+    EditorAssetBrowserProductState content;
+    auto live = EditorAssetBrowserProjection::Project(catalog.Unwrap(), content);
+    ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
+    EXPECT_TRUE(std::ranges::any_of(live.Unwrap().Model().assets, [](const auto& asset) {
+        return asset.label == "box" && !asset.trashed;
+    }));
+    EXPECT_FALSE(std::ranges::any_of(live.Unwrap().Model().assets,
+                                     [](const auto& asset) { return asset.trashed; }));
+}
+
+[[nodiscard]] auto OverlayIdle(const EditorAssetBrowserProjection& projection, bool canImport = true)
+    -> EditorAssetBrowserCapabilities {
+    return OverlayEditorAssetBrowserSessionCapabilities(projection.Capabilities(), true, canImport,
+                                                        false);
+}
+
+TEST(EditorAssetBrowserProjector, IdleUntrackedCannotReimportOrTrash) {
+    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    EditorAssetBrowserProductState state;
+    auto root = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    const auto loose =
+        std::ranges::find(root.Unwrap().Model().assets, "loose", &EditorAssetBrowserAssetModel::label);
+    ASSERT_NE(loose, root.Unwrap().Model().assets.end());
+    state.selectedAssetId = std::string(loose->stableId);
+    auto selected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+    const auto capabilities = OverlayIdle(selected.Unwrap());
+    EXPECT_TRUE(capabilities.refresh);
+    EXPECT_TRUE(capabilities.importAssets);
+    EXPECT_TRUE(capabilities.createFolder);
+    EXPECT_FALSE(capabilities.reimport);
+    EXPECT_FALSE(capabilities.renameAssets);
+    EXPECT_FALSE(capabilities.moveAssets);
+    EXPECT_FALSE(capabilities.trashAssets);
+    EXPECT_FALSE(capabilities.restoreAssets);
+    EXPECT_FALSE(capabilities.createMaterial);
+    EXPECT_FALSE(capabilities.createPrefab);
+}
+
+TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
+    auto source = MakeHelmetCatalog();
+    const auto trashedId = core::GenerateAssetIdV4();
+    source.assets.push_back({
+        .sourcePath = "Content/Scenes/OldHelmet.glb",
+        .assetId = trashedId,
+        .presence = asset_database::AssetSourcePresence::Trashed,
+        .identity = asset_database::AssetIdentityState::Valid,
+        .artifactState = asset_database::AssetArtifactState::Recorded,
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = trashedId,
+                                               .sourcePath = "Content/Scenes/OldHelmet.glb",
+                                               .kind = resource::ManifestAssetKind::Mesh},
+    });
+    auto catalog = EditorAssetBrowserCatalog::FromCatalog(source);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    EditorAssetBrowserProductState trash;
+    trash.currentFolderId = std::string(kEditorProjectTrashRootId);
+    trash.history = {std::string(kEditorProjectContentRootId), std::string(kEditorProjectTrashRootId)};
+    trash.historyIndex = 1;
+    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto oldHelmet = std::ranges::find(projected.Unwrap().Model().assets, "OldHelmet",
+                                             &EditorAssetBrowserAssetModel::label);
+    ASSERT_NE(oldHelmet, projected.Unwrap().Model().assets.end());
+    trash.selectedAssetId = std::string(oldHelmet->stableId);
+    auto selected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+    const auto capabilities = OverlayIdle(selected.Unwrap());
+    EXPECT_TRUE(capabilities.refresh);
+    EXPECT_FALSE(capabilities.importAssets);
+    EXPECT_FALSE(capabilities.createFolder);
+    EXPECT_FALSE(capabilities.reimport);
+    EXPECT_FALSE(capabilities.renameAssets);
+    EXPECT_FALSE(capabilities.moveAssets);
+    EXPECT_FALSE(capabilities.trashAssets);
+    EXPECT_TRUE(capabilities.restoreAssets);
+    EXPECT_FALSE(capabilities.createMaterial);
+    EXPECT_FALSE(capabilities.createPrefab);
+}
+
+TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
+    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    EditorAssetBrowserProductState scenes;
+    scenes.currentFolderId = "content:/Scenes";
+    scenes.history = {std::string(kEditorProjectContentRootId), "content:/Scenes"};
+    scenes.historyIndex = 1;
+    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto helmet = std::ranges::find(projected.Unwrap().Model().assets, "DamagedHelmet",
+                                          &EditorAssetBrowserAssetModel::label);
+    ASSERT_NE(helmet, projected.Unwrap().Model().assets.end());
+    scenes.selectedAssetId = std::string(helmet->stableId);
+    auto selected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+    const auto idle = OverlayIdle(selected.Unwrap());
+    EXPECT_TRUE(idle.reimport);
+    EXPECT_TRUE(idle.renameAssets);
+    EXPECT_TRUE(idle.moveAssets);
+    EXPECT_TRUE(idle.trashAssets);
+    EXPECT_TRUE(idle.importAssets);
+    EXPECT_TRUE(idle.createFolder);
+    EXPECT_FALSE(idle.restoreAssets);
+    const auto scanning = OverlayEditorAssetBrowserSessionCapabilities(
+        selected.Unwrap().Capabilities(), false, false, false);
+    EXPECT_FALSE(scanning.refresh);
+    EXPECT_FALSE(scanning.importAssets);
+    EXPECT_FALSE(scanning.createFolder);
+    EXPECT_FALSE(scanning.reimport);
+    EXPECT_FALSE(scanning.renameAssets);
+    EXPECT_FALSE(scanning.moveAssets);
+    EXPECT_FALSE(scanning.trashAssets);
+    EXPECT_FALSE(scanning.restoreAssets);
+    EXPECT_FALSE(scanning.createMaterial);
+    EXPECT_FALSE(scanning.createPrefab);
 }
 
 } // namespace

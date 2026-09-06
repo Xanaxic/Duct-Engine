@@ -20,6 +20,12 @@
 
 namespace duct::asset_database {
 
+/// Content names are portable UTF-8 components; filesystem collision checks are separate.
+[[nodiscard]] auto ValidateContentName(std::string_view name) -> Result<void>;
+
+/// True when two UTF-8 content names collide under the host filesystem's case rules.
+[[nodiscard]] auto ContentNamesCollide(std::string_view left, std::string_view right) -> bool;
+
 inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 3;
 inline constexpr std::uint32_t kSourceMetaVersion = 2;
 inline constexpr std::string_view kAssetDatabaseDirectoryName = ".duct";
@@ -34,8 +40,8 @@ struct SourceImportRecord {
 
 struct SourceMeta {
     duct::core::AssetId assetId{};
-    std::unordered_map<std::string, duct::core::AssetId> subassets;
-    std::optional<SourceImportRecord> imported;
+    std::unordered_map<std::string, duct::core::AssetId> subassets{};
+    std::optional<SourceImportRecord> imported{};
 };
 
 struct AssetDatabaseEntry {
@@ -56,6 +62,31 @@ struct AssetDatabaseEntry {
 struct PreparedSourceMetadata {
     std::filesystem::path sourcePath;
     SourceMeta metadata;
+};
+
+/// One project-wide sidecar identity map. Build scans once; Validate is a lookup.
+class ProjectAssetIdentityIndex {
+  public:
+    [[nodiscard]] static auto Build(const std::filesystem::path& projectRoot)
+        -> Result<ProjectAssetIdentityIndex>;
+    [[nodiscard]] auto Validate(const std::filesystem::path& sourcePath, core::AssetId assetId) const
+        -> Result<void>;
+    [[nodiscard]] auto VisitedEntryCount() const noexcept -> std::size_t {
+        return visitedEntryCount_;
+    }
+
+  private:
+    struct Owner {
+        std::filesystem::path sidecar{};
+        std::filesystem::path duplicate{};
+    };
+    std::unordered_map<core::AssetId, Owner, core::AssetIdHash> owners_{};
+    std::size_t visitedEntryCount_ = 0;
+};
+
+struct ProjectAssetIdentityClaim {
+    std::filesystem::path sourcePath{};
+    core::AssetId assetId{};
 };
 
 class AssetDatabase {
@@ -95,6 +126,7 @@ class AssetDatabase {
     std::filesystem::path projectRoot_;
     std::vector<AssetDatabaseEntry> entries_;
     std::vector<PreparedSourceMetadata> sourceMetadataUpdates_;
+    std::optional<ProjectAssetIdentityIndex> identityIndex_;
 };
 
 [[nodiscard]] auto CreateAssetDatabase(std::filesystem::path projectRoot) -> Result<AssetDatabase>;
@@ -107,6 +139,11 @@ class AssetDatabase {
 [[nodiscard]] auto WriteAssetDatabaseToJson(const AssetDatabase& database)
     -> Result<std::vector<std::byte>>;
 
+/// Builds one identity index and validates every claim against it.
+[[nodiscard]] auto ValidateProjectAssetIdentities(const std::filesystem::path& projectRoot,
+                                                  std::span<const ProjectAssetIdentityClaim> claims)
+    -> Result<void>;
+/// Builds a project identity index and validates one source or subasset identity.
 [[nodiscard]] auto ValidateProjectAssetIdentity(const std::filesystem::path& projectRoot,
                                                 const std::filesystem::path& sourcePath,
                                                 core::AssetId assetId) -> Result<void>;

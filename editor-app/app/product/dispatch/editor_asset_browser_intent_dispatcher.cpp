@@ -71,6 +71,12 @@ void Navigate(EditorAssetBrowserProductState& state, std::string stableId) {
     return false;
 }
 
+[[nodiscard]] auto CompositionOwnerMissing() -> Result<void> {
+    return Result<void>::Err(ErrorCode::InvalidState,
+                             "Asset Browser action has no operation owner",
+                             ErrorSubsystem::Editor);
+}
+
 } // namespace
 
 auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
@@ -78,24 +84,77 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                                        std::span<const EditorAssetBrowserIntent> intents,
                                        EditorAssetBrowserCapabilities capabilities,
                                        EditorProjectAssets* projectAssets,
-                                       platform::Window* dialogOwner) -> Result<void> {
+                                       platform::Window* dialogOwner,
+                                       EditorAssetBrowserDispatchResult* dispatched)
+    -> Result<void> {
     EditorAssetBrowserProductState next = state;
     bool refreshRequested = false;
     bool importRequested = false;
     bool reimportRequested = false;
+    EditorAssetBrowserDispatchResult composition;
+    const auto takeComposition = [&](EditorAssetBrowserCompositionAction action) -> Result<void> {
+        if (dispatched == nullptr)
+            return CompositionOwnerMissing();
+        composition.composition.push_back(std::move(action));
+        return Result<void>::Ok();
+    };
     for (const auto& intent : intents) {
         auto applied = std::visit(
             [&](const auto& typed) -> Result<void> {
                 using T = std::decay_t<decltype(typed)>;
-                if constexpr (std::is_same_v<T, EditorNewAssetBrowserFolderIntent> ||
-                              std::is_same_v<T, EditorBeginAssetBrowserFolderRenameIntent> ||
-                              std::is_same_v<T, EditorSetAssetBrowserFolderRenameDraftIntent> ||
-                              std::is_same_v<T, EditorCommitAssetBrowserFolderRenameIntent> ||
-                              std::is_same_v<T, EditorCancelAssetBrowserFolderRenameIntent> ||
-                              std::is_same_v<T, EditorTrashAssetBrowserFolderIntent>) {
-                    return Result<void>::Err(ErrorCode::InvalidState,
-                                             "Asset Browser folder edit has no operation owner",
-                                             ErrorSubsystem::Editor);
+                if constexpr (std::is_same_v<T, EditorNewAssetBrowserFolderIntent>) {
+                    if (!ActionEnabled(EditorAssetBrowserAction::NewFolder, capabilities)) {
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Requested Asset Browser action is unavailable",
+                                                 ErrorSubsystem::Editor);
+                    }
+                    return takeComposition({
+                        .kind = EditorAssetBrowserCompositionKind::CreateFolder,
+                        .action = EditorAssetBrowserAction::NewFolder,
+                        .folderId = typed.parentFolderId,
+                    });
+                } else if constexpr (std::is_same_v<T, EditorBeginAssetBrowserFolderRenameIntent>) {
+                    if (!ActionEnabled(EditorAssetBrowserAction::NewFolder, capabilities)) {
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Requested Asset Browser action is unavailable",
+                                                 ErrorSubsystem::Editor);
+                    }
+                    return takeComposition({
+                        .kind = EditorAssetBrowserCompositionKind::BeginFolderRename,
+                        .action = EditorAssetBrowserAction::Rename,
+                        .folderId = typed.stableId,
+                    });
+                } else if constexpr (std::is_same_v<T,
+                                                    EditorSetAssetBrowserFolderRenameDraftIntent>) {
+                    return takeComposition({
+                        .kind = EditorAssetBrowserCompositionKind::SetFolderRenameDraft,
+                        .name = typed.name,
+                    });
+                } else if constexpr (std::is_same_v<T, EditorCommitAssetBrowserFolderRenameIntent>) {
+                    if (!ActionEnabled(EditorAssetBrowserAction::NewFolder, capabilities)) {
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Requested Asset Browser action is unavailable",
+                                                 ErrorSubsystem::Editor);
+                    }
+                    return takeComposition({
+                        .kind = EditorAssetBrowserCompositionKind::CommitFolderRename,
+                        .action = EditorAssetBrowserAction::Rename,
+                    });
+                } else if constexpr (std::is_same_v<T, EditorCancelAssetBrowserFolderRenameIntent>) {
+                    return takeComposition({
+                        .kind = EditorAssetBrowserCompositionKind::CancelFolderRename,
+                    });
+                } else if constexpr (std::is_same_v<T, EditorTrashAssetBrowserFolderIntent>) {
+                    if (!ActionEnabled(EditorAssetBrowserAction::Trash, capabilities)) {
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Requested Asset Browser action is unavailable",
+                                                 ErrorSubsystem::Editor);
+                    }
+                    return takeComposition({
+                        .kind = EditorAssetBrowserCompositionKind::TrashFolder,
+                        .action = EditorAssetBrowserAction::Trash,
+                        .folderId = typed.stableId,
+                    });
                 } else {
                 if constexpr (std::is_same_v<T, EditorNavigateAssetBrowserBackIntent>) {
                     if (next.historyIndex == 0) {
@@ -234,6 +293,11 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                     }
                     next.surface.openMenu = typed.menu;
                 } else if constexpr (std::is_same_v<T, EditorRequestAssetBrowserActionIntent>) {
+                    if (!ActionEnabled(typed.action, capabilities)) {
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Requested Asset Browser action is unavailable",
+                                                 ErrorSubsystem::Editor);
+                    }
                     if (typed.action == EditorAssetBrowserAction::Refresh &&
                         projectAssets != nullptr) {
                         refreshRequested = true;
@@ -243,15 +307,21 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                     } else if (typed.action == EditorAssetBrowserAction::Import &&
                                projectAssets != nullptr && dialogOwner != nullptr) {
                         importRequested = true;
+                    } else if (typed.action == EditorAssetBrowserAction::NewFolder) {
+                        return takeComposition({
+                            .kind = EditorAssetBrowserCompositionKind::CreateFolder,
+                            .action = EditorAssetBrowserAction::NewFolder,
+                        });
+                    } else if (typed.action == EditorAssetBrowserAction::Rename ||
+                               typed.action == EditorAssetBrowserAction::Move ||
+                               typed.action == EditorAssetBrowserAction::Trash ||
+                               typed.action == EditorAssetBrowserAction::Restore) {
+                        return takeComposition({
+                            .kind = EditorAssetBrowserCompositionKind::OpenAssetPathForm,
+                            .action = typed.action,
+                        });
                     } else {
-                        return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Asset Browser action has no operation owner",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    if (!ActionEnabled(typed.action, capabilities)) {
-                        return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Requested Asset Browser action is unavailable",
-                                                 ErrorSubsystem::Editor);
+                        return CompositionOwnerMissing();
                     }
                 }
                 return Result<void>::Ok();
@@ -283,6 +353,8 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
     } else if (refreshRequested) {
         DUCT_TRY(projectAssets->Refresh());
     }
+    if (dispatched != nullptr)
+        *dispatched = std::move(composition);
     state = std::move(next);
     return Result<void>::Ok();
 }

@@ -89,6 +89,8 @@ class EditorDocumentController {
     [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool;
     [[nodiscard]] auto HasUnsavedDocument() const noexcept -> bool;
     [[nodiscard]] auto CanSaveSceneNow() const noexcept -> bool;
+    [[nodiscard]] auto
+    SyncBindingFromActiveDocument(scene::SceneWorld* sceneWorldOverride = nullptr) -> Result<void>;
 
   private:
     enum class PendingNativeDialogKind : std::uint8_t {

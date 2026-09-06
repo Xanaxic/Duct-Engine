@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -82,7 +83,14 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     ASSERT_EQ(idle.Unwrap().size(), 1U);
     EXPECT_EQ(projection.Model().assets[idle.Unwrap().front()].type, "Scene");
     EXPECT_TRUE(projection.Model().assets[idle.Unwrap().front()].status.empty());
-    EXPECT_FALSE(projection.Capabilities().importAssets);
+    EXPECT_TRUE(projection.Capabilities().importAssets);
+    EXPECT_TRUE(projection.Capabilities().createFolder);
+    EXPECT_FALSE(projection.Capabilities().createMaterial);
+    EXPECT_FALSE(projection.Capabilities().createPrefab);
+    const auto idleCaps = OverlayEditorAssetBrowserSessionCapabilities(
+        projection.Capabilities(), true, false, false);
+    EXPECT_FALSE(idleCaps.importAssets);
+    EXPECT_TRUE(idleCaps.createFolder);
 
     const std::array<EditorAssetBrowserIntent, 1> navigate{
         EditorNavigateAssetBrowserFolderIntent{.stableId = "content:/Meshes"}};
@@ -95,7 +103,7 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     ASSERT_EQ(meshProjection.Model().assets.size(), 1U);
     EXPECT_EQ(meshProjection.Model().assets.front().type, "Static Mesh");
     EXPECT_EQ(meshProjection.Model().assets.front().stableId,
-              "source:28:Content/Meshes/wall.ductmesh:");
+              "source:28:Content/Meshes/wall.ductmesh::content:");
 
     const auto before = state.currentFolderId;
     const std::array<EditorAssetBrowserIntent, 1> unavailable{
@@ -104,6 +112,127 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
                                                   meshProjection.Capabilities())
                     .IsErr());
     EXPECT_EQ(state.currentFolderId, before);
+}
+
+TEST(EditorUtilityPaneIntegration, DispatcherRejectsIllegalWriterActions) {
+    auto temp = tests::TempDir::Create("editor_asset_browser_illegal_actions");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto content = directory.Subpath("Content");
+    ASSERT_TRUE(std::filesystem::create_directories(content));
+    WriteFile(content / "loose.glb", "glb");
+    config::Project project{.name = "Test",
+                            .projectPath = {},
+                            .projectRoot = directory.Path(),
+                            .contentRoot = content,
+                            .defaultScene = {},
+                            .engineConfigPath = {}};
+    const std::atomic_bool cancelled = false;
+    auto queried =
+        asset_database::QueryProjectAssets({project.projectRoot, project.contentRoot}, cancelled);
+    ASSERT_TRUE(queried.IsOk()) << queried.GetError().Message();
+    auto scanned = EditorAssetBrowserCatalog::FromCatalog(queried.Unwrap());
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    auto catalog = std::move(scanned).Unwrap();
+    EditorAssetBrowserProductState state;
+    auto root = EditorAssetBrowserProjection::Project(catalog, state);
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    const auto loose = std::ranges::find(root.Unwrap().Model().assets, "loose",
+                                         &EditorAssetBrowserAssetModel::label);
+    ASSERT_NE(loose, root.Unwrap().Model().assets.end());
+    state.selectedAssetId = std::string(loose->stableId);
+    auto selected = EditorAssetBrowserProjection::Project(catalog, state);
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+    auto projection = std::move(selected).Unwrap();
+    const auto capabilities =
+        OverlayEditorAssetBrowserSessionCapabilities(projection.Capabilities(), true, true, false);
+    EXPECT_FALSE(capabilities.reimport);
+    EXPECT_FALSE(capabilities.trashAssets);
+
+    EditorAssetBrowserDispatchResult dispatched;
+    const std::array<EditorAssetBrowserIntent, 1> reimport{
+        EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Reimport}};
+    EXPECT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, reimport, capabilities, nullptr,
+                                                  nullptr, &dispatched)
+                    .IsErr());
+    EXPECT_TRUE(dispatched.composition.empty());
+    const std::array<EditorAssetBrowserIntent, 1> trash{
+        EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Trash}};
+    EXPECT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, trash, capabilities, nullptr,
+                                                  nullptr, &dispatched)
+                    .IsErr());
+    const auto scanning = OverlayEditorAssetBrowserSessionCapabilities(projection.Capabilities(),
+                                                                       false, false, false);
+    const std::array<EditorAssetBrowserIntent, 1> create{
+        EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::NewFolder}};
+    EXPECT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, create, scanning, nullptr,
+                                                  nullptr, &dispatched)
+                    .IsErr());
+}
+
+TEST(EditorUtilityPaneIntegration, DispatcherReturnsFolderAndFileCompositionWithoutExecuting) {
+    auto temp = tests::TempDir::Create("editor_asset_browser_dispatch_composition");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto content = directory.Subpath("Content");
+    ASSERT_TRUE(std::filesystem::create_directories(content / "Meshes"));
+    config::Project project{.name = "Test",
+                            .projectPath = {},
+                            .projectRoot = directory.Path(),
+                            .contentRoot = content,
+                            .defaultScene = {},
+                            .engineConfigPath = {}};
+    const std::atomic_bool cancelled = false;
+    auto queried =
+        asset_database::QueryProjectAssets({project.projectRoot, project.contentRoot}, cancelled);
+    ASSERT_TRUE(queried.IsOk()) << queried.GetError().Message();
+    auto scanned = EditorAssetBrowserCatalog::FromCatalog(queried.Unwrap());
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    auto catalog = std::move(scanned).Unwrap();
+    EditorAssetBrowserProductState state;
+    auto root = EditorAssetBrowserProjection::Project(catalog, state);
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    auto projection = std::move(root).Unwrap();
+    EditorAssetBrowserCapabilities capabilities = projection.Capabilities();
+    capabilities.createFolder = true;
+    capabilities.trashAssets = true;
+    capabilities.renameAssets = true;
+
+    const std::array<EditorAssetBrowserIntent, 1> missingOwner{
+        EditorNewAssetBrowserFolderIntent{.parentFolderId = "content:/Meshes"}};
+    EXPECT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, missingOwner, capabilities)
+                    .IsErr());
+
+    EditorAssetBrowserDispatchResult dispatched;
+    const std::array<EditorAssetBrowserIntent, 2> folderCommands{
+        EditorNavigateAssetBrowserFolderIntent{.stableId = "content:/Meshes"},
+        EditorTrashAssetBrowserFolderIntent{.stableId = "content:/Meshes"}};
+    ASSERT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, folderCommands, capabilities,
+                                                  nullptr, nullptr, &dispatched)
+                    .IsOk());
+    EXPECT_EQ(state.currentFolderId, "content:/Meshes");
+    ASSERT_EQ(dispatched.composition.size(), 1U);
+    EXPECT_EQ(dispatched.composition.front().kind,
+              EditorAssetBrowserCompositionKind::TrashFolder);
+    EXPECT_EQ(dispatched.composition.front().folderId, "content:/Meshes");
+
+    dispatched = {};
+    const std::array<EditorAssetBrowserIntent, 1> pathForm{
+        EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::Rename}};
+    ASSERT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, pathForm, capabilities,
+                                                  nullptr, nullptr, &dispatched)
+                    .IsOk());
+    ASSERT_EQ(dispatched.composition.size(), 1U);
+    EXPECT_EQ(dispatched.composition.front().kind,
+              EditorAssetBrowserCompositionKind::OpenAssetPathForm);
+    EXPECT_EQ(dispatched.composition.front().action, EditorAssetBrowserAction::Rename);
+
+    capabilities.createMaterial = true;
+    const std::array<EditorAssetBrowserIntent, 1> illegal{
+        EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::NewMaterial}};
+    EXPECT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, illegal, capabilities, nullptr,
+                                                  nullptr, &dispatched)
+                    .IsErr());
 }
 
 TEST(EditorUtilityPaneIntegration, AssetBrowserVisualReviewOwnsOverflowAndScrollState) {

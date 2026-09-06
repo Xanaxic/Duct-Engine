@@ -8,24 +8,28 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace duct::asset_importer {
 struct ProjectAssetMoveRequest {
-    std::filesystem::path projectRoot;
-    std::filesystem::path contentRoot;
-    std::filesystem::path sourcePath;
-    std::filesystem::path destinationPath;
-    core::AssetId expectedSourceId;
+    std::filesystem::path projectRoot{};
+    std::filesystem::path contentRoot{};
+    std::filesystem::path sourcePath{};
+    std::filesystem::path destinationPath{};
+    core::AssetId expectedSourceId{};
 };
 
 struct ProjectAssetFolderRenameRequest {
-    std::filesystem::path projectRoot;
-    std::filesystem::path contentRoot;
-    std::filesystem::path folderPath;
-    std::string newName;
+    std::filesystem::path projectRoot{};
+    std::filesystem::path contentRoot{};
+    std::filesystem::path folderPath{};
+    std::string newName{};
+    asset_database::ProjectAssetPrepareBudget prepareBudget{};
+    std::filesystem::path projectManifestRelativePath{};
+    std::optional<std::vector<std::byte>> rewrittenProjectManifest{};
 };
 
 struct ProjectAssetFolderRenameOutcome {
@@ -34,21 +38,22 @@ struct ProjectAssetFolderRenameOutcome {
 };
 
 struct ProjectAssetFolderTrashRequest {
-    std::filesystem::path projectRoot;
-    std::filesystem::path contentRoot;
-    std::filesystem::path folderPath;
+    std::filesystem::path projectRoot{};
+    std::filesystem::path contentRoot{};
+    std::filesystem::path folderPath{};
+    asset_database::ProjectAssetPrepareBudget prepareBudget{};
 };
 
 struct ProjectAssetFolderTrashSource {
     core::AssetId sourceId{};
-    std::filesystem::path sourcePath;
-    std::vector<core::AssetId> identities;
+    std::filesystem::path sourcePath{};
+    std::vector<core::AssetId> identities{};
 };
 
 struct ProjectAssetFolderTrashPlan {
-    std::filesystem::path folder;
-    std::vector<std::filesystem::path> directories;
-    std::vector<ProjectAssetFolderTrashSource> sources;
+    std::filesystem::path folder{};
+    std::vector<std::filesystem::path> directories{};
+    std::vector<ProjectAssetFolderTrashSource> sources{};
 };
 
 /// Relocates a source and identity, preserving artifacts and copying required relative inputs.
@@ -56,8 +61,10 @@ struct ProjectAssetFolderTrashPlan {
                                     const std::atomic_bool& cancelled)
     -> Result<asset_database::ProjectAssetCommitOutcome>;
 /// Relocates a Content folder and every source locator in its subtree as one write set.
-[[nodiscard]] auto RenameProjectFolder(const ProjectAssetFolderRenameRequest& request,
-                                       const std::atomic_bool& cancelled)
+[[nodiscard]] auto RenameProjectFolder(
+    const ProjectAssetFolderRenameRequest& request, const std::atomic_bool& cancelled,
+    const std::function<void()>& afterPrepared = {},
+    const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe = {})
     -> Result<ProjectAssetFolderRenameOutcome>;
 /// Recursively collects registered sources in a Content folder. Unregistered files fail the plan.
 [[nodiscard]] auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,

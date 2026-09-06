@@ -1,17 +1,23 @@
 #include "engine/core/hash/sha256.h"
 #include "engine/core/io/atomic_file.h"
 #include "tests/shared/temp_dir.h"
+#include "tools/asset_database/project_asset_catalog.h"
+#include "tools/asset_database/project_asset_trash.h"
 #include "tools/asset_database/project_asset_write_session.h"
 #include "tools/asset_importer/project_asset_files.h"
 #include "tools/asset_importer/project_asset_import.h"
 #include "tools/asset_importer/source_package.h"
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <span>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -21,6 +27,44 @@ using namespace duct::asset_importer;
 auto ReadBytes(const std::filesystem::path& path) -> std::string {
     std::ifstream stream(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+}
+
+auto CountArtifactGroups(const std::filesystem::path& projectRoot) -> std::size_t {
+    const auto root = projectRoot / ".duct" / "artifacts";
+    if (!std::filesystem::is_directory(root))
+        return 0;
+    std::size_t count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(root)) {
+        if (entry.is_directory())
+            ++count;
+    }
+    return count;
+}
+
+auto WriteSolidBmp(const std::filesystem::path& path, unsigned char red, unsigned char green,
+                   unsigned char blue) -> bool {
+    const int rowPadded = 4;
+    std::vector<std::byte> bmp(14 + 40 + rowPadded);
+    bmp[0] = std::byte{'B'};
+    bmp[1] = std::byte{'M'};
+    const auto put32 = [&](std::size_t offset, std::uint32_t value) {
+        bmp[offset] = std::byte{static_cast<unsigned char>(value & 0xFFU)};
+        bmp[offset + 1] = std::byte{static_cast<unsigned char>((value >> 8U) & 0xFFU)};
+        bmp[offset + 2] = std::byte{static_cast<unsigned char>((value >> 16U) & 0xFFU)};
+        bmp[offset + 3] = std::byte{static_cast<unsigned char>((value >> 24U) & 0xFFU)};
+    };
+    put32(2, static_cast<std::uint32_t>(bmp.size()));
+    put32(10, 54);
+    put32(14, 40);
+    put32(18, 1);
+    put32(22, 1);
+    bmp[26] = std::byte{1};
+    bmp[28] = std::byte{24};
+    put32(34, static_cast<std::uint32_t>(rowPadded));
+    bmp[54] = std::byte{blue};
+    bmp[55] = std::byte{green};
+    bmp[56] = std::byte{red};
+    return io::WriteBinaryFileAtomic(path, bmp).IsOk();
 }
 
 class ProjectAssetImportTest : public testing::Test {
@@ -55,6 +99,26 @@ class ProjectAssetImportTest : public testing::Test {
     auto Request() const -> ProjectAssetImportRequest {
         return {directory->Path(), "Content/mesh.gltf", "Generated/mesh.ductmesh",
                 std::string(kDefaultImporterProfile), false};
+    }
+    auto CachedRequest() const -> ProjectAssetImportRequest {
+        auto request = Request();
+        request.useArtifactCache = true;
+        return request;
+    }
+    void WriteTexturedSource(std::string_view material, unsigned char red, unsigned char green,
+                             unsigned char blue) {
+        const std::string json = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+            "nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+            "buffers":[{"uri":"mesh.bin","byteLength":48}],
+            "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,0,1]},
+                         {"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}],
+            "materials":[{"name":")" +
+                                 std::string(material) +
+                                 R"(","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+            "textures":[{"source":0}],"images":[{"uri":"albedo.bmp"}]})";
+        ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/mesh.gltf"), json).IsOk());
+        ASSERT_TRUE(WriteSolidBmp(directory->Subpath("Content/albedo.bmp"), red, green, blue));
     }
     const std::atomic_bool cancelled = false;
     std::optional<tests::TempDir> directory;
@@ -122,6 +186,95 @@ TEST_F(ProjectAssetImportTest, ReimportPreservesIdentityAndPreviouslyPublishedFi
         EXPECT_EQ(first.Unwrap().assets[index].artifactId,
                   second.Unwrap().assets[index].artifactId);
     }
+}
+
+TEST_F(ProjectAssetImportTest, CacheReusesVerifiedOutputsAndRepairsMissingOrCorruptFiles) {
+    auto request = CachedRequest();
+    auto first = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    const auto output = first.Unwrap().outputPath;
+    const auto original = ReadBytes(output);
+    const auto modified = std::filesystem::last_write_time(output);
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), 1U);
+    auto repeated = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(repeated.IsOk()) << repeated.GetError().Message();
+    EXPECT_EQ(output, repeated.Unwrap().outputPath);
+    EXPECT_EQ(modified, std::filesystem::last_write_time(output));
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), 1U);
+    ASSERT_TRUE(io::WriteTextFileAtomic(output, "corrupt cache").IsOk());
+    ASSERT_TRUE(std::filesystem::remove(first.Unwrap().manifestPath));
+    auto repaired = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(repaired.IsOk()) << repaired.GetError().Message();
+    EXPECT_EQ(output, repaired.Unwrap().outputPath);
+    EXPECT_EQ(original, ReadBytes(output));
+    EXPECT_TRUE(std::filesystem::exists(repaired.Unwrap().manifestPath));
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), 1U);
+    const auto source = directory->Subpath("Content/mesh.gltf");
+    ASSERT_TRUE(io::WriteTextFileAtomic(source, ReadBytes(source) + "\n").IsOk());
+    auto changed = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(changed.IsOk()) << changed.GetError().Message();
+    EXPECT_NE(output, changed.Unwrap().outputPath);
+    EXPECT_EQ(first.Unwrap().assets.front().assetId, changed.Unwrap().assets.front().assetId);
+    EXPECT_NE(first.Unwrap().assets.front().artifactId, changed.Unwrap().assets.front().artifactId);
+    EXPECT_EQ(original, ReadBytes(output));
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), 2U);
+}
+
+TEST_F(ProjectAssetImportTest, ExternalBufferChangeProducesNewArtifactGroup) {
+    auto request = CachedRequest();
+    auto first = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    const auto output = first.Unwrap().outputPath;
+    const auto original = ReadBytes(output);
+    const auto firstArtifact = first.Unwrap().assets.front().artifactId;
+    std::array<std::byte, 48> mutated{};
+    const float one = 1.0f;
+    const float half = 0.5f;
+    std::memcpy(mutated.data() + 12, &half, sizeof(half));
+    std::memcpy(mutated.data() + 32, &one, sizeof(one));
+    mutated[40] = std::byte{1};
+    mutated[44] = std::byte{2};
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(directory->Subpath("Content/mesh.bin"), mutated).IsOk());
+    auto changed = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(changed.IsOk()) << changed.GetError().Message();
+    EXPECT_NE(output, changed.Unwrap().outputPath);
+    EXPECT_NE(firstArtifact, changed.Unwrap().assets.front().artifactId);
+    EXPECT_EQ(first.Unwrap().assets.front().assetId, changed.Unwrap().assets.front().assetId);
+    EXPECT_EQ(original, ReadBytes(output));
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), 2U);
+}
+
+TEST_F(ProjectAssetImportTest, ExternalTextureChangeProducesNewArtifactGroup) {
+    WriteTexturedSource("Surface", 32, 64, 96);
+    auto request = CachedRequest();
+    auto first = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    const auto output = first.Unwrap().outputPath;
+    const auto original = ReadBytes(output);
+    const auto firstArtifact = first.Unwrap().assets.front().artifactId;
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), 1U);
+    ASSERT_TRUE(WriteSolidBmp(directory->Subpath("Content/albedo.bmp"), 200, 10, 10));
+    auto changed = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(changed.IsOk()) << changed.GetError().Message();
+    EXPECT_NE(output, changed.Unwrap().outputPath);
+    EXPECT_NE(firstArtifact, changed.Unwrap().assets.front().artifactId);
+    EXPECT_EQ(first.Unwrap().assets.front().assetId, changed.Unwrap().assets.front().assetId);
+    EXPECT_EQ(original, ReadBytes(output));
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), 2U);
+}
+
+TEST_F(ProjectAssetImportTest, ImporterProfileChangeProducesNewArtifactGroup) {
+    auto request = CachedRequest();
+    auto first = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    const auto output = first.Unwrap().outputPath;
+    request.importerProfile = "gltf-custom-v1";
+    auto changed = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(changed.IsOk()) << changed.GetError().Message();
+    EXPECT_NE(output, changed.Unwrap().outputPath);
+    EXPECT_NE(first.Unwrap().assets.front().artifactId, changed.Unwrap().assets.front().artifactId);
+    EXPECT_TRUE(std::filesystem::exists(output));
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), 2U);
 }
 
 TEST_F(ProjectAssetImportTest, ChangedMaterialIdentityRequiresRemapAndPreservesLastPublication) {
@@ -453,6 +606,631 @@ TEST_F(ProjectAssetImportTest, TrashFolderInterruptedJournalRecoversOnBegin) {
     ASSERT_TRUE(recovered.IsOk()) << recovered.GetError().Message();
     EXPECT_EQ(ReadBytes(directory->Subpath("Content/Meshes/keep.txt")), "keep");
     EXPECT_FALSE(std::filesystem::exists(directory->Subpath(".duct/asset-transaction.json")));
+}
+
+auto HasText(const std::filesystem::path& path, std::string_view text) -> bool {
+    return std::filesystem::is_regular_file(path) && ReadBytes(path) == text;
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderKeepsAConcurrentSourceEditAfterPrepare) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/note.txt"), "revision-one")
+            .IsOk());
+    const auto afterPrepared = [&] {
+        ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/note.txt"),
+                                            "revision-two")
+                        .IsOk());
+    };
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Scenes", "Worlds"}, cancelled, afterPrepared);
+    const auto source = directory->Subpath("Content/Scenes/note.txt");
+    const auto destination = directory->Subpath("Content/Worlds/note.txt");
+    EXPECT_TRUE(HasText(source, "revision-two") || HasText(destination, "revision-two"));
+    EXPECT_FALSE(HasText(source, "revision-one") && !HasText(destination, "revision-two"));
+    EXPECT_FALSE(HasText(destination, "revision-one") && !HasText(source, "revision-two"));
+    (void)renamed;
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderKeepsAConcurrentSourceEditAtJournalPrepared) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/note.txt"), "revision-one")
+            .IsOk());
+    const auto observe = [&](asset_database::ProjectAssetCommitStage stage, std::size_t) {
+        if (stage == asset_database::ProjectAssetCommitStage::JournalPrepared) {
+            ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/note.txt"),
+                                                "revision-two")
+                            .IsOk());
+        }
+    };
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Scenes", "Worlds"}, cancelled, {}, observe);
+    const auto source = directory->Subpath("Content/Scenes/note.txt");
+    const auto destination = directory->Subpath("Content/Worlds/note.txt");
+    EXPECT_TRUE(HasText(source, "revision-two") || HasText(destination, "revision-two"));
+    EXPECT_FALSE(HasText(source, "revision-one") && !HasText(destination, "revision-two"));
+    EXPECT_FALSE(HasText(destination, "revision-one") && !HasText(source, "revision-two"));
+    (void)renamed;
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderRecoveryPreservesAConcurrentSourceEdit) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/note.txt"), "revision-one")
+            .IsOk());
+    const auto observe = [&](asset_database::ProjectAssetCommitStage stage, std::size_t) {
+        if (stage == asset_database::ProjectAssetCommitStage::JournalPrepared) {
+            ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/note.txt"),
+                                                "revision-two")
+                            .IsOk());
+            throw std::runtime_error("publication interrupted");
+        }
+    };
+    EXPECT_THROW((void)RenameProjectFolder({directory->Path(), "Content", "Content/Scenes",
+                                            "Worlds"},
+                                           cancelled, {}, observe),
+                 std::runtime_error);
+    auto recovered = asset_database::ProjectAssetWriteSession::Begin(directory->Path());
+    if (recovered.IsErr()) {
+        EXPECT_TRUE(HasText(directory->Subpath("Content/Scenes/note.txt"), "revision-two") ||
+                    HasText(directory->Subpath("Content/Worlds/note.txt"), "revision-two"));
+        EXPECT_TRUE(std::filesystem::exists(directory->Subpath(".duct/asset-transaction.json")));
+        return;
+    }
+    EXPECT_TRUE(HasText(directory->Subpath("Content/Scenes/note.txt"), "revision-two") ||
+                HasText(directory->Subpath("Content/Worlds/note.txt"), "revision-two"));
+    EXPECT_FALSE(HasText(directory->Subpath("Content/Scenes/note.txt"), "revision-one") &&
+                 !HasText(directory->Subpath("Content/Worlds/note.txt"), "revision-two"));
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderRejectsADestinationCreatedAfterPrepare) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/note.txt"), "revision-one")
+            .IsOk());
+    const auto afterPrepared = [&] {
+        ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Worlds")));
+        ASSERT_TRUE(
+            io::WriteTextFileAtomic(directory->Subpath("Content/Worlds/marker.txt"), "external")
+                .IsOk());
+    };
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Scenes", "Worlds"}, cancelled, afterPrepared);
+    ASSERT_TRUE(renamed.IsErr());
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/Scenes/note.txt")), "revision-one");
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/Worlds/marker.txt")), "external");
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Worlds/note.txt")));
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderRejectsADestinationCreatedAtJournalPrepared) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/note.txt"), "revision-one")
+            .IsOk());
+    const auto observe = [&](asset_database::ProjectAssetCommitStage stage, std::size_t) {
+        if (stage == asset_database::ProjectAssetCommitStage::JournalPrepared) {
+            ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Worlds")));
+            ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Worlds/marker.txt"),
+                                                "external")
+                            .IsOk());
+        }
+    };
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Scenes", "Worlds"}, cancelled, {}, observe);
+    ASSERT_TRUE(renamed.IsErr());
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/Scenes/note.txt")), "revision-one");
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/Worlds/marker.txt")), "external");
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Worlds/note.txt")));
+    auto recovered = asset_database::ProjectAssetWriteSession::Begin(directory->Path());
+    ASSERT_TRUE(recovered.IsOk()) << recovered.GetError().Message();
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/Scenes/note.txt")), "revision-one");
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/Worlds/marker.txt")), "external");
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderRejectsAnInjectedPrepareBudgetBeforeWalkingTheTree) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/one.txt"), "one").IsOk());
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/two.txt"), "two").IsOk());
+    ProjectAssetFolderRenameRequest request{directory->Path(), "Content", "Content/Scenes",
+                                            "Worlds"};
+    request.prepareBudget.maxFileCount = 1;
+    auto renamed = RenameProjectFolder(request, cancelled);
+    ASSERT_TRUE(renamed.IsErr());
+    EXPECT_NE(std::string(renamed.GetError().Message()).find("budget"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Scenes/one.txt")));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Scenes/two.txt")));
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Worlds")));
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderRewritesExternalGltfUriAndKeepsIdentity) {
+    WriteTexturedSource("Surface", 32, 64, 96);
+    ASSERT_TRUE(std::filesystem::create_directories(directory->Subpath("Content/Textures")));
+    std::filesystem::rename(directory->Subpath("Content/albedo.bmp"),
+                            directory->Subpath("Content/Textures/albedo.bmp"));
+    auto json = ReadBytes(directory->Subpath("Content/mesh.gltf"));
+    ASSERT_NE(json.find("albedo.bmp"), std::string::npos);
+    json.replace(json.find("albedo.bmp"), std::string("albedo.bmp").size(), "Textures/albedo.bmp");
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/mesh.gltf"), json).IsOk());
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    auto before = asset_database::LoadSourceMeta(directory->Subpath("Content/mesh.gltf"));
+    ASSERT_TRUE(before.IsOk());
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Textures", "Maps"}, cancelled);
+    ASSERT_TRUE(renamed.IsOk()) << renamed.GetError().Message();
+    const auto rewritten = ReadBytes(directory->Subpath("Content/mesh.gltf"));
+    EXPECT_NE(rewritten.find("Maps/albedo.bmp"), std::string::npos);
+    EXPECT_EQ(rewritten.find("Textures/albedo.bmp"), std::string::npos);
+    auto after = asset_database::LoadSourceMeta(directory->Subpath("Content/mesh.gltf"));
+    ASSERT_TRUE(after.IsOk());
+    EXPECT_EQ(after.Unwrap().assetId, before.Unwrap().assetId);
+    ASSERT_TRUE(after.Unwrap().imported);
+    EXPECT_TRUE(after.Unwrap().imported->inputFingerprints.contains("Maps/albedo.bmp"));
+    EXPECT_FALSE(after.Unwrap().imported->inputFingerprints.contains("Textures/albedo.bmp"));
+    auto reimported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(reimported.IsOk()) << reimported.GetError().Message();
+    EXPECT_EQ(asset_database::LoadSourceMeta(directory->Subpath("Content/mesh.gltf")).Unwrap().assetId,
+              before.Unwrap().assetId);
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderRefusesUnsupportedReferrerAndLeavesDiskUnchanged) {
+    ASSERT_TRUE(std::filesystem::create_directories(directory->Subpath("Content/Textures")));
+    ASSERT_TRUE(WriteSolidBmp(directory->Subpath("Content/Textures/albedo.bmp"), 4, 5, 6));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/notes.fbx"), "path Textures/albedo.bmp")
+            .IsOk());
+    const auto beforeGltf = ReadBytes(directory->Subpath("Content/mesh.gltf"));
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Textures", "Maps"}, cancelled);
+    ASSERT_TRUE(renamed.IsErr());
+    EXPECT_NE(std::string(renamed.GetError().Message()).find("notes.fbx"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Textures/albedo.bmp")));
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Maps")));
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/mesh.gltf")), beforeGltf);
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderMovesContentArtifactsWithTheSourceTree) {
+    ASSERT_TRUE(std::filesystem::create_directories(directory->Subpath("Content/Meshes")));
+    std::filesystem::rename(directory->Subpath("Content/mesh.gltf"),
+                            directory->Subpath("Content/Meshes/mesh.gltf"));
+    std::filesystem::rename(directory->Subpath("Content/mesh.bin"),
+                            directory->Subpath("Content/Meshes/mesh.bin"));
+    auto contentOut = Request();
+    contentOut.inputPath = "Content/Meshes/mesh.gltf";
+    contentOut.outputPath = "Content/Meshes/mesh.ductmesh";
+    contentOut.useArtifactCache = false;
+    auto imported = ImportProjectAsset(contentOut, cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Meshes", "Models"}, cancelled);
+    ASSERT_TRUE(renamed.IsOk()) << renamed.GetError().Message();
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Models/mesh.gltf")));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Models/mesh.ductmesh")));
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Meshes")));
+    auto database = asset_database::LoadOrCreateProjectAssetDatabase(directory->Path());
+    ASSERT_TRUE(database.IsOk());
+    for (const auto& entry : database.Unwrap().GetEntries()) {
+        EXPECT_EQ(entry.sourcePath, "Content/Models/mesh.gltf");
+        EXPECT_TRUE(entry.latestOutputPath.starts_with("Content/Models/"));
+    }
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderLeavesImmutableCacheArtifactLocators) {
+    ASSERT_TRUE(std::filesystem::create_directories(directory->Subpath("Content/Meshes")));
+    std::filesystem::rename(directory->Subpath("Content/mesh.gltf"),
+                            directory->Subpath("Content/Meshes/mesh.gltf"));
+    std::filesystem::rename(directory->Subpath("Content/mesh.bin"),
+                            directory->Subpath("Content/Meshes/mesh.bin"));
+    auto cached = CachedRequest();
+    cached.inputPath = "Content/Meshes/mesh.gltf";
+    auto imported = ImportProjectAsset(cached, cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto cacheGroups = CountArtifactGroups(directory->Path());
+    EXPECT_GE(cacheGroups, 1U);
+    std::vector<std::string> cacheOutputs;
+    {
+        auto database = asset_database::LoadOrCreateProjectAssetDatabase(directory->Path());
+        ASSERT_TRUE(database.IsOk());
+        for (const auto& entry : database.Unwrap().GetEntries()) {
+            ASSERT_TRUE(entry.latestOutputPath.starts_with(".duct/artifacts/"));
+            cacheOutputs.push_back(entry.latestOutputPath);
+        }
+    }
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Meshes", "Models"}, cancelled);
+    ASSERT_TRUE(renamed.IsOk()) << renamed.GetError().Message();
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), cacheGroups);
+    auto database = asset_database::LoadOrCreateProjectAssetDatabase(directory->Path());
+    ASSERT_TRUE(database.IsOk());
+    std::size_t index = 0;
+    for (const auto& entry : database.Unwrap().GetEntries()) {
+        EXPECT_EQ(entry.sourcePath, "Content/Models/mesh.gltf");
+        EXPECT_EQ(entry.latestOutputPath, cacheOutputs[index++]);
+    }
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderRewritesOnlyMovedInTreeUris) {
+    WriteTexturedSource("Surface", 8, 16, 24);
+    ASSERT_TRUE(std::filesystem::create_directories(directory->Subpath("Content/Textures")));
+    std::filesystem::rename(directory->Subpath("Content/albedo.bmp"),
+                            directory->Subpath("Content/Textures/albedo.bmp"));
+    ASSERT_TRUE(WriteSolidBmp(directory->Subpath("Content/local.bmp"), 1, 2, 3));
+    auto json = ReadBytes(directory->Subpath("Content/mesh.gltf"));
+    const auto from = json.find("\"images\":[{\"uri\":\"albedo.bmp\"}]");
+    ASSERT_NE(from, std::string::npos);
+    json.replace(from, std::string("\"images\":[{\"uri\":\"albedo.bmp\"}]").size(),
+                 "\"images\":[{\"uri\":\"Textures/albedo.bmp\"},{\"uri\":\"local.bmp\"}]");
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/mesh.gltf"), json).IsOk());
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Textures", "Maps"}, cancelled);
+    ASSERT_TRUE(renamed.IsOk()) << renamed.GetError().Message();
+    const auto rewritten = ReadBytes(directory->Subpath("Content/mesh.gltf"));
+    EXPECT_NE(rewritten.find("Maps/albedo.bmp"), std::string::npos);
+    EXPECT_NE(rewritten.find("local.bmp"), std::string::npos);
+    EXPECT_EQ(rewritten.find("Textures/albedo.bmp"), std::string::npos);
+    auto reimported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(reimported.IsOk()) << reimported.GetError().Message();
+}
+
+TEST_F(ProjectAssetImportTest, CollectFolderTrashRejectsAnInjectedPrepareBudgetBeforeReadingFiles) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/one.txt"), "one").IsOk());
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/two.txt"), "two").IsOk());
+    ProjectAssetFolderTrashRequest request{directory->Path(), "Content", "Content/Scenes"};
+    request.prepareBudget.maxFileCount = 1;
+    auto collected = CollectProjectFolderTrash(request, cancelled);
+    ASSERT_TRUE(collected.IsErr());
+    EXPECT_NE(std::string(collected.GetError().Message()).find("budget"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Scenes/one.txt")));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Scenes/two.txt")));
+}
+
+TEST_F(ProjectAssetImportTest, TrashFolderRejectsAnInjectedPrepareBudgetBeforeCopyingPackageBytes) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Meshes")));
+    std::filesystem::rename(directory->Subpath("Content/mesh.gltf"),
+                            directory->Subpath("Content/Meshes/mesh.gltf"));
+    std::filesystem::rename(directory->Subpath("Content/mesh.bin"),
+                            directory->Subpath("Content/Meshes/mesh.bin"));
+    auto request = Request();
+    request.inputPath = "Content/Meshes/mesh.gltf";
+    auto imported = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    ProjectAssetFolderTrashRequest trash{directory->Path(), "Content", "Content/Meshes"};
+    trash.prepareBudget.maxStagingBytes = 1;
+    auto allow = [](std::span<const core::AssetId>, std::span<const std::filesystem::path>) {
+        return Result<void>::Ok();
+    };
+    auto trashed = TrashProjectFolder(trash, allow, cancelled);
+    ASSERT_TRUE(trashed.IsErr());
+    EXPECT_NE(std::string(trashed.GetError().Message()).find("budget"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Meshes/mesh.gltf")));
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Worlds")));
+}
+
+auto WriteOrphanDirectory(const std::filesystem::path& path) -> bool {
+    std::error_code ec;
+    std::filesystem::create_directories(path, ec);
+    return !ec && io::WriteTextFileAtomic(path / "stale.bin", "stale").IsOk();
+}
+
+TEST_F(ProjectAssetImportTest, PurgeRemovesUnreferencedArtifactDirectoryAndKeepsLastGood) {
+    auto request = CachedRequest();
+    auto first = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    const auto previousGroup = first.Unwrap().outputPath.parent_path();
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/mesh.gltf"),
+                                        ReadBytes(directory->Subpath("Content/mesh.gltf")) + "\n")
+                    .IsOk());
+    auto second = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    const auto lastGood = second.Unwrap().outputPath.parent_path();
+    EXPECT_NE(previousGroup, lastGood);
+    const auto orphan = directory->Subpath(".duct/artifacts/unreferenced-artifact-group");
+    ASSERT_TRUE(WriteOrphanDirectory(orphan));
+    const auto indexBefore = ReadBytes(directory->Subpath(".duct/assets.json"));
+    auto purged = PurgeRebuildableProjectCache(directory->Path());
+    ASSERT_TRUE(purged.IsOk()) << purged.GetError().Message();
+    EXPECT_GE(purged.Unwrap().removedDirectoryCount, 2U);
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    EXPECT_TRUE(std::filesystem::exists(second.Unwrap().outputPath));
+    EXPECT_FALSE(std::filesystem::exists(previousGroup));
+    EXPECT_FALSE(std::filesystem::exists(orphan));
+    EXPECT_EQ(ReadBytes(directory->Subpath(".duct/assets.json")), indexBefore);
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), 1U);
+}
+
+TEST_F(ProjectAssetImportTest, PurgeKeepsTrashPackageAndContentSources) {
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto lastGood = imported.Unwrap().outputPath.parent_path();
+    const auto trash = directory->Subpath(".duct/trash") /
+                       core::FormatGuid(imported.Unwrap().assets.front().assetId);
+    ASSERT_TRUE(WriteOrphanDirectory(trash / "package"));
+    ASSERT_TRUE(io::WriteTextFileAtomic(trash / "record.json", "{\"schemaVersion\":1}").IsOk());
+    const auto orphan = directory->Subpath(".duct/artifacts/unreferenced-artifact-group");
+    ASSERT_TRUE(WriteOrphanDirectory(orphan));
+    auto purged = PurgeRebuildableProjectCache(directory->Path());
+    ASSERT_TRUE(purged.IsOk()) << purged.GetError().Message();
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    EXPECT_TRUE(std::filesystem::exists(trash / "package/stale.bin"));
+    EXPECT_TRUE(std::filesystem::exists(trash / "record.json"));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/mesh.gltf")));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/mesh.bin")));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/mesh.gltf.ductmeta")));
+    EXPECT_FALSE(std::filesystem::exists(orphan));
+}
+
+TEST_F(ProjectAssetImportTest, PurgeKeepsUncommittedJournalAndTransactions) {
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto lastGood = imported.Unwrap().outputPath.parent_path();
+    auto acquired = asset_database::ProjectAssetWriteSession::Begin(directory->Path());
+    ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
+    auto writer = std::move(acquired).Unwrap();
+    const auto staging = writer->StagingRoot();
+    std::vector<std::byte> keep{std::byte{'k'}, std::byte{'e'}, std::byte{'e'}, std::byte{'p'}};
+    const auto hash = core::FormatSha256Hex(core::Sha256(keep));
+    const auto journal =
+        std::string(R"({"schemaVersion":2,"operation":")") + staging.filename().string() +
+        R"(","committed":false,"files":[{"path":"Content/mesh.gltf","beforeHash":")" + hash +
+        R"(","afterHash":")" + hash + R"("}],"newDirectories":[],"directories":[]})";
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath(".duct/asset-transaction.json"), journal)
+                    .IsOk());
+    writer.reset();
+    const auto orphan = directory->Subpath(".duct/artifacts/unreferenced-artifact-group");
+    ASSERT_TRUE(WriteOrphanDirectory(orphan));
+    auto purged = PurgeRebuildableProjectCache(directory->Path());
+    ASSERT_TRUE(purged.IsOk()) << purged.GetError().Message();
+    EXPECT_EQ(ReadBytes(directory->Subpath(".duct/asset-transaction.json")), journal);
+    EXPECT_TRUE(std::filesystem::exists(staging));
+    EXPECT_TRUE(std::filesystem::is_directory(directory->Subpath(".duct/transactions")));
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/mesh.gltf")));
+    EXPECT_FALSE(std::filesystem::exists(orphan));
+}
+
+TEST_F(ProjectAssetImportTest, PurgeKeepsIndexedDirectoryWhenRecordedOutputIsMissing) {
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto lastGood = imported.Unwrap().outputPath.parent_path();
+    ASSERT_TRUE(std::filesystem::remove(imported.Unwrap().outputPath));
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    const auto orphan = directory->Subpath(".duct/artifacts/unreferenced-artifact-group");
+    ASSERT_TRUE(WriteOrphanDirectory(orphan));
+    auto purged = PurgeRebuildableProjectCache(directory->Path());
+    ASSERT_TRUE(purged.IsOk()) << purged.GetError().Message();
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    EXPECT_FALSE(std::filesystem::exists(orphan));
+}
+
+TEST_F(ProjectAssetImportTest, PurgeKeepsJournalReferencedArtifactDirectory) {
+    auto request = CachedRequest();
+    auto first = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    const auto referenced = first.Unwrap().outputPath.parent_path();
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/mesh.gltf"),
+                                        ReadBytes(directory->Subpath("Content/mesh.gltf")) + "\n")
+                    .IsOk());
+    auto second = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    const auto lastGood = second.Unwrap().outputPath.parent_path();
+    EXPECT_NE(referenced, lastGood);
+    auto acquired = asset_database::ProjectAssetWriteSession::Begin(directory->Path());
+    ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
+    auto writer = std::move(acquired).Unwrap();
+    const auto staging = writer->StagingRoot();
+    const auto relative = std::string(".duct/artifacts/") + referenced.filename().string();
+    const auto journal = std::string(R"({"schemaVersion":2,"operation":")") +
+                         staging.filename().string() +
+                         R"(","committed":false,"files":[{"path":")" + relative +
+                         R"(","beforeHash":"","afterHash":""}],"newDirectories":[],"directories":[]})";
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath(".duct/asset-transaction.json"), journal)
+                    .IsOk());
+    writer.reset();
+    auto purged = PurgeRebuildableProjectCache(directory->Path());
+    ASSERT_TRUE(purged.IsOk()) << purged.GetError().Message();
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    EXPECT_TRUE(std::filesystem::exists(referenced));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath(".duct/asset-transaction.json")));
+}
+
+TEST_F(ProjectAssetImportTest, PurgeKeepsInUseArtifactDirectory) {
+    auto request = CachedRequest();
+    auto first = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    const auto inUseGroup = first.Unwrap().outputPath.parent_path();
+    PurgeProjectCacheRequest purgeRequest;
+    purgeRequest.inUseArtifactIds.push_back(first.Unwrap().assets.front().artifactId);
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/mesh.gltf"),
+                                        ReadBytes(directory->Subpath("Content/mesh.gltf")) + "\n")
+                    .IsOk());
+    auto second = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    const auto lastGood = second.Unwrap().outputPath.parent_path();
+    EXPECT_NE(inUseGroup, lastGood);
+    auto purged = PurgeRebuildableProjectCache(directory->Path(), purgeRequest);
+    ASSERT_TRUE(purged.IsOk()) << purged.GetError().Message();
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    EXPECT_TRUE(std::filesystem::exists(inUseGroup));
+}
+
+TEST_F(ProjectAssetImportTest, PurgeRemovesUnreferencedThumbnailDirectory) {
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto lastGood = imported.Unwrap().outputPath.parent_path();
+    const auto thumbnail = directory->Subpath(".duct/thumbnails/orphan-thumbnail");
+    ASSERT_TRUE(WriteOrphanDirectory(thumbnail));
+    auto purged = PurgeRebuildableProjectCache(directory->Path());
+    ASSERT_TRUE(purged.IsOk()) << purged.GetError().Message();
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    EXPECT_FALSE(std::filesystem::exists(thumbnail));
+}
+
+auto FindCatalogSource(const asset_database::ProjectAssetCatalog& catalog, core::AssetId id)
+    -> const asset_database::ProjectAssetRecord* {
+    const auto found = std::ranges::find_if(catalog.assets, [&](const auto& asset) {
+        return asset.assetId == id && asset.subassetKey.empty();
+    });
+    return found == catalog.assets.end() ? nullptr : &*found;
+}
+
+TEST_F(ProjectAssetImportTest, RestoreFailsWhenAnotherIdentityOccupiesThePath) {
+    const auto path = directory->Subpath("Content/Main.ductscene");
+    const auto bytes = std::string("scene-bytes");
+    const auto idA = core::GenerateAssetIdV4();
+    const auto idB = core::GenerateAssetIdV4();
+    ASSERT_TRUE(io::WriteTextFileAtomic(path, bytes).IsOk());
+    ASSERT_TRUE(asset_database::WriteSourceMeta(path, asset_database::SourceMeta{idA, {}}).IsOk());
+    const auto allow = [](std::span<const core::AssetId>) { return Result<void>::Ok(); };
+    auto trashed =
+        TrashProjectAsset({directory->Path(), "Content", "Content/Main.ductscene", {}, idA}, allow,
+                          cancelled);
+    ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
+    ASSERT_TRUE(io::WriteTextFileAtomic(path, bytes).IsOk());
+    ASSERT_TRUE(asset_database::WriteSourceMeta(path, asset_database::SourceMeta{idB, {}}).IsOk());
+    auto restored = RestoreProjectAsset(directory->Path(), "Content", idA, cancelled);
+    ASSERT_TRUE(restored.IsErr());
+    EXPECT_NE(std::string(restored.GetError().Message()).find("conflicts"), std::string::npos);
+    EXPECT_EQ(ReadBytes(path), bytes);
+    auto live = asset_database::LoadSourceMeta(path);
+    ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
+    EXPECT_EQ(live.Unwrap().assetId, idB);
+    EXPECT_TRUE(std::filesystem::exists(asset_database::AssetTrashRoot(directory->Path(), idA) /
+                                        "record.json"));
+    auto catalog = asset_database::QueryProjectAssets(
+        {directory->Path(), directory->Subpath("Content")}, cancelled);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    const auto* occupant = FindCatalogSource(catalog.Unwrap(), idB);
+    const auto* archived = FindCatalogSource(catalog.Unwrap(), idA);
+    ASSERT_NE(occupant, nullptr);
+    ASSERT_NE(archived, nullptr);
+    EXPECT_EQ(occupant->presence, asset_database::AssetSourcePresence::Present);
+    EXPECT_EQ(archived->presence, asset_database::AssetSourcePresence::Trashed);
+}
+
+TEST_F(ProjectAssetImportTest, RestoreFailsWhenASidecarOccupiesThePath) {
+    const auto path = directory->Subpath("Content/Main.ductscene");
+    const auto idA = core::GenerateAssetIdV4();
+    const auto occupantId = core::GenerateAssetIdV4();
+    ASSERT_TRUE(io::WriteTextFileAtomic(path, "scene-a").IsOk());
+    ASSERT_TRUE(asset_database::WriteSourceMeta(path, asset_database::SourceMeta{idA, {}}).IsOk());
+    const auto allow = [](std::span<const core::AssetId>) { return Result<void>::Ok(); };
+    auto trashed =
+        TrashProjectAsset({directory->Path(), "Content", "Content/Main.ductscene", {}, idA}, allow,
+                          cancelled);
+    ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
+    ASSERT_TRUE(
+        asset_database::WriteSourceMeta(path, asset_database::SourceMeta{occupantId, {}}).IsOk());
+    auto restored = RestoreProjectAsset(directory->Path(), "Content", idA, cancelled);
+    ASSERT_TRUE(restored.IsErr());
+    EXPECT_NE(std::string(restored.GetError().Message()).find("conflicts"), std::string::npos);
+    EXPECT_FALSE(std::filesystem::exists(path));
+    auto occupant = asset_database::LoadSourceMeta(path);
+    ASSERT_TRUE(occupant.IsOk()) << occupant.GetError().Message();
+    EXPECT_EQ(occupant.Unwrap().assetId, occupantId);
+    EXPECT_TRUE(std::filesystem::exists(asset_database::AssetTrashRoot(directory->Path(), idA) /
+                                        "record.json"));
+}
+
+TEST_F(ProjectAssetImportTest, RestoreSucceedsWhenTheOriginalPathIsVacant) {
+    const auto path = directory->Subpath("Content/Main.ductscene");
+    const auto bytes = std::string("scene-a");
+    const auto idA = core::GenerateAssetIdV4();
+    ASSERT_TRUE(io::WriteTextFileAtomic(path, bytes).IsOk());
+    ASSERT_TRUE(asset_database::WriteSourceMeta(path, asset_database::SourceMeta{idA, {}}).IsOk());
+    const auto allow = [](std::span<const core::AssetId>) { return Result<void>::Ok(); };
+    auto trashed =
+        TrashProjectAsset({directory->Path(), "Content", "Content/Main.ductscene", {}, idA}, allow,
+                          cancelled);
+    ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
+    EXPECT_FALSE(std::filesystem::exists(path));
+    auto restored = RestoreProjectAsset(directory->Path(), "Content", idA, cancelled);
+    ASSERT_TRUE(restored.IsOk()) << restored.GetError().Message();
+    EXPECT_EQ(ReadBytes(path), bytes);
+    auto live = asset_database::LoadSourceMeta(path);
+    ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
+    EXPECT_EQ(live.Unwrap().assetId, idA);
+    EXPECT_FALSE(std::filesystem::exists(asset_database::AssetTrashRoot(directory->Path(), idA) /
+                                         "record.json"));
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderMarksRewrittenGltfBuildStaleUntilReimport) {
+    WriteTexturedSource("Surface", 32, 64, 96);
+    ASSERT_TRUE(std::filesystem::create_directories(directory->Subpath("Content/Textures")));
+    std::filesystem::rename(directory->Subpath("Content/albedo.bmp"),
+                            directory->Subpath("Content/Textures/albedo.bmp"));
+    auto json = ReadBytes(directory->Subpath("Content/mesh.gltf"));
+    ASSERT_NE(json.find("albedo.bmp"), std::string::npos);
+    json.replace(json.find("albedo.bmp"), std::string("albedo.bmp").size(), "Textures/albedo.bmp");
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/mesh.gltf"), json).IsOk());
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto sourceId = imported.Unwrap().assets.front().assetId;
+    const auto lastGood = imported.Unwrap().outputPath;
+    const auto cacheGroups = CountArtifactGroups(directory->Path());
+    core::Sha256Digest recordedHash{};
+    core::ArtifactId recordedArtifact{};
+    {
+        auto database = asset_database::LoadOrCreateProjectAssetDatabase(directory->Path());
+        ASSERT_TRUE(database.IsOk()) << database.GetError().Message();
+        const auto found =
+            std::ranges::find_if(database.Unwrap().GetEntries(), [&](const auto& entry) {
+                return entry.assetId == sourceId && entry.subassetKey.empty();
+            });
+        ASSERT_NE(found, database.Unwrap().GetEntries().end());
+        recordedHash = found->sourceContentHash;
+        recordedArtifact = found->artifactId;
+        EXPECT_NE(recordedHash, core::Sha256Digest{});
+    }
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Textures", "Maps"}, cancelled);
+    ASSERT_TRUE(renamed.IsOk()) << renamed.GetError().Message();
+    const auto rewritten = ReadBytes(directory->Subpath("Content/mesh.gltf"));
+    EXPECT_NE(rewritten.find("Maps/albedo.bmp"), std::string::npos);
+    EXPECT_EQ(rewritten.find("Textures/albedo.bmp"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    EXPECT_EQ(CountArtifactGroups(directory->Path()), cacheGroups);
+    {
+        auto database = asset_database::LoadOrCreateProjectAssetDatabase(directory->Path());
+        ASSERT_TRUE(database.IsOk()) << database.GetError().Message();
+        const auto found =
+            std::ranges::find_if(database.Unwrap().GetEntries(), [&](const auto& entry) {
+                return entry.assetId == sourceId && entry.subassetKey.empty();
+            });
+        ASSERT_NE(found, database.Unwrap().GetEntries().end());
+        EXPECT_EQ(found->sourceContentHash, recordedHash);
+        EXPECT_EQ(found->artifactId, recordedArtifact);
+    }
+    auto beforeReimport = asset_database::QueryProjectAssets(
+        {directory->Path(), directory->Subpath("Content")}, cancelled);
+    ASSERT_TRUE(beforeReimport.IsOk()) << beforeReimport.GetError().Message();
+    const auto* stale = FindCatalogSource(beforeReimport.Unwrap(), sourceId);
+    ASSERT_NE(stale, nullptr);
+    EXPECT_EQ(stale->identity, asset_database::AssetIdentityState::Valid);
+    EXPECT_EQ(stale->artifactState, asset_database::AssetArtifactState::Recorded);
+    EXPECT_EQ(stale->inputState, asset_database::AssetInputState::Changed);
+    EXPECT_NE(stale->diagnostic.find("current source package"), std::string::npos);
+    ASSERT_TRUE(stale->artifact.has_value());
+    EXPECT_EQ(stale->artifact->sourceContentHash, recordedHash);
+    EXPECT_EQ(stale->artifact->artifactId, recordedArtifact);
+    auto afterMeta = asset_database::LoadSourceMeta(directory->Subpath("Content/mesh.gltf"));
+    ASSERT_TRUE(afterMeta.IsOk()) << afterMeta.GetError().Message();
+    EXPECT_EQ(afterMeta.Unwrap().assetId, sourceId);
+    auto reimported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(reimported.IsOk()) << reimported.GetError().Message();
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+    auto afterReimport = asset_database::QueryProjectAssets(
+        {directory->Path(), directory->Subpath("Content")}, cancelled);
+    ASSERT_TRUE(afterReimport.IsOk()) << afterReimport.GetError().Message();
+    const auto* current = FindCatalogSource(afterReimport.Unwrap(), sourceId);
+    ASSERT_NE(current, nullptr);
+    EXPECT_EQ(current->artifactState, asset_database::AssetArtifactState::Recorded);
+    EXPECT_EQ(current->inputState, asset_database::AssetInputState::Current);
+    ASSERT_TRUE(current->artifact.has_value());
+    EXPECT_NE(current->artifact->sourceContentHash, recordedHash);
 }
 
 } // namespace

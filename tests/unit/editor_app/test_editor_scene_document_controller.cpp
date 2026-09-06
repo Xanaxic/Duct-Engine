@@ -5,6 +5,7 @@
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
 
+#include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/hash/crc32.h"
 #include "engine/core/reflection/type_registry.h"
@@ -16,6 +17,8 @@
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "tests/shared/temp_dir.h"
+#include "tools/asset_database/asset_database.h"
+#include "tools/asset_database/project_asset_write_session.h"
 
 #include <gtest/gtest.h>
 
@@ -60,6 +63,7 @@ struct ControllerHarness {
     }
 
     void SetProject(std::filesystem::path projectRoot, std::filesystem::path contentRoot) {
+        std::filesystem::create_directories(contentRoot);
         projectSession.project = duct::config::Project{
             .name = "ControllerProject",
             .projectPath = projectRoot / "ControllerProject.ductproj",
@@ -74,7 +78,8 @@ struct ControllerHarness {
         -> duct::editor_framework::EditorDocumentInstanceId {
         auto doc = duct::editor::EditorSceneDocument::Create(
             duct::editor::EditorSceneDocumentSource::Unsaved("Untitled.ductscene"), sceneWorld,
-            serializer, commandStack, ProjectContentRoot(), 41, requiresInitialSave);
+            serializer, commandStack, ProjectContentRoot(), 41, requiresInitialSave,
+            projectSession.HasProject() ? std::optional{projectSession.project->projectRoot} : std::nullopt);
         EXPECT_TRUE(doc.IsOk()) << doc.GetError().Message();
         auto handle = documents.Register(std::move(doc).Unwrap());
         EXPECT_TRUE(handle.IsOk()) << handle.GetError().Message();
@@ -90,7 +95,8 @@ struct ControllerHarness {
         -> duct::editor_framework::EditorDocumentInstanceId {
         auto doc = duct::editor::EditorSceneDocument::Create(
             duct::editor::EditorSceneDocumentSource::ProjectSceneFile(absolutePath, relativePath),
-            sceneWorld, serializer, commandStack, ProjectContentRoot(), 0, false);
+            sceneWorld, serializer, commandStack, ProjectContentRoot(), 0, false,
+            projectSession.project->projectRoot);
         EXPECT_TRUE(doc.IsOk()) << doc.GetError().Message();
         auto handle = documents.Register(std::move(doc).Unwrap());
         EXPECT_TRUE(handle.IsOk()) << handle.GetError().Message();
@@ -410,6 +416,28 @@ TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
     EXPECT_FALSE(controller.CanSaveSceneNow());
 }
 
+TEST(EditorDocumentController, SyncBindingFromActiveDocumentNoopsWithoutScene) {
+    auto temp = duct::tests::TempDir::Create("editor_document_controller_sync_noop").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    const auto stale = contentRoot / "Scenes" / "Stale.ductscene";
+    harness.binding = duct::editor::EditorSceneBinding{.scenePath = stale};
+
+    duct::editor::EditorDocumentController controller;
+    auto initialized = controller.Initialize(duct::editor::EditorDocumentControllerDesc{
+        .documents = &harness.documents,
+        .editContext = &harness.editContext,
+        .serializer = &harness.serializer,
+        .binding = &harness.binding,
+        .projectSession = &harness.projectSession,
+        .sceneEdit = &*harness.sceneEdit,
+    });
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    ASSERT_TRUE(controller.SyncBindingFromActiveDocument(&harness.sceneWorld).IsOk());
+    EXPECT_EQ(harness.binding.scenePath, stale);
+}
+
 TEST(EditorSceneDocumentController, OpenSceneCarriesUnknownComponentLoadReport) {
     auto temp = duct::tests::TempDir::Create("editor_scene_doc_controller_unknown_open").Unwrap();
     const auto contentRoot = temp.Subpath("Project/Content");
@@ -505,4 +533,184 @@ TEST(EditorSceneDocumentController, OpenSceneSwitchDoesNotLeakPreviousUnknownSto
     // The old scene's opaque records do not leak into the new world.
     EXPECT_FALSE(harness.sceneWorld.HasUnknownComponents(entityId));
     EXPECT_TRUE(harness.sceneWorld.GetUnknownComponents(entityId).empty());
+}
+
+struct QuitControl final : duct::app::IApplicationControl {
+    void RequestQuit() override { quit = true; }
+    bool quit = false;
+};
+
+TEST(EditorSceneDocumentController, SaveAsFailureKeepsSourceIdentityAndBinding) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_doc_controller_save_as_fail").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto target = contentRoot / "Scenes" / "Saved.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    const auto handle = harness.RegisterUnsaved();
+    const auto originalId = harness.documents.GetActiveDocument()->Id();
+    auto writer = duct::asset_database::ProjectAssetWriteSession::Begin(temp.Subpath("Project"));
+    ASSERT_TRUE(writer.IsOk());
+    auto controller = harness.Controller();
+
+    auto saved = controller.SaveActiveSceneAs(target);
+
+    EXPECT_TRUE(saved.IsErr());
+    EXPECT_EQ(harness.documents.ActiveDocument(), handle);
+    EXPECT_EQ(harness.documents.GetActiveDocument()->Id(), originalId);
+    EXPECT_EQ(harness.documents.GetActiveDocument()->SourcePath(), std::nullopt);
+    EXPECT_TRUE(harness.documents.GetActiveDocument()->IsDirty());
+    EXPECT_TRUE(harness.binding.scenePath.empty());
+    EXPECT_TRUE(harness.binding.requiresInitialSave);
+    EXPECT_FALSE(std::filesystem::exists(target));
+    EXPECT_FALSE(std::filesystem::exists(duct::asset_database::SourceMetaPathFor(target)));
+}
+
+TEST(EditorSceneDocumentController, BusyWriterDoesNotReturnSaved) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_doc_controller_busy_save").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto path = contentRoot / "Scenes" / "Main.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto doc = duct::editor::EditorSceneDocument::Create(
+        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
+        temp.Subpath("Project"));
+    ASSERT_TRUE(doc.IsOk());
+    auto handle = harness.documents.Register(std::move(doc).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    harness.documents.SetActiveDocument(handle.Unwrap());
+    harness.binding.requiresInitialSave = true;
+    auto writer = duct::asset_database::ProjectAssetWriteSession::Begin(temp.Subpath("Project"));
+    ASSERT_TRUE(writer.IsOk());
+    auto controller = harness.Controller();
+
+    auto saved = controller.SaveActiveScene();
+    EXPECT_TRUE(saved.IsErr());
+    EXPECT_TRUE(harness.documents.GetActiveDocument()->IsDirty());
+    EXPECT_TRUE(harness.binding.requiresInitialSave);
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+TEST(EditorSceneDocumentController, DirectSaveAndSaveActiveSceneCommitIdentityTogether) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_doc_controller_save_contract").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto path = contentRoot / "Scenes" / "Main.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto doc = duct::editor::EditorSceneDocument::Create(
+        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
+        temp.Subpath("Project"));
+    ASSERT_TRUE(doc.IsOk());
+    auto handle = harness.documents.Register(std::move(doc).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    harness.documents.SetActiveDocument(handle.Unwrap());
+    auto* sceneDocument =
+        dynamic_cast<duct::editor::EditorSceneDocument*>(harness.documents.GetActiveDocument());
+    ASSERT_NE(sceneDocument, nullptr);
+    auto controller = harness.Controller();
+
+    auto saved = controller.SaveActiveScene();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    EXPECT_EQ(saved.Unwrap(), duct::editor::SaveSceneDocumentStatus::Saved);
+    auto metadata = duct::asset_database::LoadSourceMeta(path);
+    ASSERT_TRUE(metadata.IsOk()) << metadata.GetError().Message();
+    EXPECT_EQ(sceneDocument->Source().sourceAssetId, metadata.Unwrap().assetId);
+    EXPECT_FALSE(sceneDocument->IsDirty());
+    EXPECT_EQ(harness.binding.scenePath, std::filesystem::weakly_canonical(path));
+
+    auto again = sceneDocument->Save();
+    ASSERT_TRUE(again.IsOk()) << again.GetError().Message();
+    auto againMeta = duct::asset_database::LoadSourceMeta(path);
+    ASSERT_TRUE(againMeta.IsOk());
+    EXPECT_EQ(againMeta.Unwrap().assetId, metadata.Unwrap().assetId);
+    EXPECT_EQ(sceneDocument->Source().sourceAssetId, metadata.Unwrap().assetId);
+}
+
+TEST(EditorDocumentController, SaveAndCloseQuitsOnlyAfterCommittedSave) {
+    auto temp = duct::tests::TempDir::Create("editor_doc_controller_close_save").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto path = contentRoot / "Scenes" / "Main.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto doc = duct::editor::EditorSceneDocument::Create(
+        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
+        temp.Subpath("Project"));
+    ASSERT_TRUE(doc.IsOk());
+    auto handle = harness.documents.Register(std::move(doc).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    harness.documents.SetActiveDocument(handle.Unwrap());
+    harness.binding.requiresInitialSave = true;
+
+    duct::editor::EditorDocumentController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::EditorDocumentControllerDesc{
+                        .documents = &harness.documents,
+                        .editContext = &harness.editContext,
+                        .serializer = &harness.serializer,
+                        .binding = &harness.binding,
+                        .projectSession = &harness.projectSession,
+                        .sceneEdit = &*harness.sceneEdit,
+                    })
+                    .IsOk());
+    auto requested = controller.RequestClose(duct::editor::EditorCloseRequestSource::PlatformClose);
+    ASSERT_TRUE(requested.IsOk());
+    EXPECT_EQ(requested.Unwrap(), duct::app::CloseDecision::Defer);
+
+    QuitControl quit;
+    duct::app::EngineContext engine{.applicationControl = &quit, .sceneWorld = &harness.sceneWorld};
+    auto closed =
+        controller.CompletePendingClose(engine, duct::editor::EditorPendingCloseAction::SaveAndClose);
+    ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
+    EXPECT_TRUE(quit.quit);
+    EXPECT_FALSE(controller.PendingClose().has_value());
+    EXPECT_FALSE(harness.documents.GetActiveDocument()->IsDirty());
+    auto metadata = duct::asset_database::LoadSourceMeta(path);
+    ASSERT_TRUE(metadata.IsOk());
+    EXPECT_FALSE(metadata.Unwrap().assetId.IsNull());
+}
+
+TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
+    auto temp = duct::tests::TempDir::Create("editor_doc_controller_close_busy").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto path = contentRoot / "Scenes" / "Main.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto doc = duct::editor::EditorSceneDocument::Create(
+        duct::editor::EditorSceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
+        temp.Subpath("Project"));
+    ASSERT_TRUE(doc.IsOk());
+    auto handle = harness.documents.Register(std::move(doc).Unwrap());
+    ASSERT_TRUE(handle.IsOk());
+    harness.documents.SetActiveDocument(handle.Unwrap());
+    harness.binding.requiresInitialSave = true;
+    auto writer = duct::asset_database::ProjectAssetWriteSession::Begin(temp.Subpath("Project"));
+    ASSERT_TRUE(writer.IsOk());
+
+    duct::editor::EditorDocumentController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::EditorDocumentControllerDesc{
+                        .documents = &harness.documents,
+                        .editContext = &harness.editContext,
+                        .serializer = &harness.serializer,
+                        .binding = &harness.binding,
+                        .projectSession = &harness.projectSession,
+                        .sceneEdit = &*harness.sceneEdit,
+                    })
+                    .IsOk());
+    ASSERT_TRUE(
+        controller.RequestClose(duct::editor::EditorCloseRequestSource::PlatformClose).IsOk());
+
+    QuitControl quit;
+    duct::app::EngineContext engine{.applicationControl = &quit, .sceneWorld = &harness.sceneWorld};
+    auto closed =
+        controller.CompletePendingClose(engine, duct::editor::EditorPendingCloseAction::SaveAndClose);
+    EXPECT_TRUE(closed.IsErr());
+    EXPECT_FALSE(quit.quit);
+    ASSERT_TRUE(controller.PendingClose().has_value());
+    EXPECT_FALSE(controller.PendingClose()->errorMessage.empty());
+    EXPECT_TRUE(harness.documents.GetActiveDocument()->IsDirty());
+    EXPECT_FALSE(std::filesystem::exists(path));
 }

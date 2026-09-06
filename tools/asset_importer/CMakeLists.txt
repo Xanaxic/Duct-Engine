@@ -15,6 +15,7 @@ add_library(duct_asset_importer_core STATIC
     source_package.cpp
     project_asset_import.h
     project_asset_import.cpp
+    project_asset_cache.cpp
     project_asset_files.h
     project_asset_files.cpp
 )
@@ -53,6 +54,8 @@ duct_set_target_warnings(duct_asset_importer_core)
 find_package(assimp CONFIG REQUIRED)
 target_link_libraries(duct_asset_importer_core PRIVATE assimp::assimp)
 target_link_libraries(duct_asset_importer_core PRIVATE duct_asset_manifest_io)
+find_package(nlohmann_json CONFIG REQUIRED)
+target_link_libraries(duct_asset_importer_core PRIVATE nlohmann_json::nlohmann_json)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     mesh_import.h
@@ -69,6 +72,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     source_package.cpp
     project_asset_import.h
     project_asset_import.cpp
+    project_asset_cache.cpp
     project_asset_files.h
     project_asset_files.cpp
 )

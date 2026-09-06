@@ -1,26 +1,96 @@
 #include "gltf_source_description.h"
 
+#include "engine/core/error/result_macros.h"
+
 #include <cstdint>
+#include <cstring>
+#include <map>
 #include <nlohmann/json.hpp>
 
 namespace duct::asset_manifest_io {
+namespace {
+auto GltfFail(std::string message) -> Error {
+    return Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Tooling);
+}
+auto ReadGlbU32(std::span<const std::byte> bytes, std::size_t offset) -> std::uint32_t {
+    std::uint32_t value = 0;
+    for (unsigned index = 0; index < 4; ++index)
+        value |= std::to_integer<std::uint32_t>(bytes[offset + index]) << (index * 8U);
+    return value;
+}
+auto WriteGlbU32(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t value) -> void {
+    for (unsigned index = 0; index < 4; ++index)
+        bytes[offset + index] = std::byte{static_cast<std::uint8_t>((value >> (index * 8U)) & 0xffU)};
+}
+auto ExtractGltfJson(std::span<const std::byte> bytes)
+    -> Result<std::pair<std::span<const std::byte>, bool>> {
+    if (bytes.size() >= 4 && ReadGlbU32(bytes, 0) == 0x46546c67U) {
+        if (bytes.size() < 20 || ReadGlbU32(bytes, 4) != 2 || ReadGlbU32(bytes, 8) != bytes.size() ||
+            ReadGlbU32(bytes, 16) != 0x4e4f534aU || ReadGlbU32(bytes, 12) > bytes.size() - 20 ||
+            ReadGlbU32(bytes, 12) % 4 != 0)
+            return Result<std::pair<std::span<const std::byte>, bool>>::Err(
+                GltfFail("Invalid GLB source container"));
+        return Result<std::pair<std::span<const std::byte>, bool>>::Ok(
+            {bytes.subspan(20, ReadGlbU32(bytes, 12)), true});
+    }
+    return Result<std::pair<std::span<const std::byte>, bool>>::Ok({bytes, false});
+}
+auto ApplyGltfUriRewrites(nlohmann::json& document, std::span<const GltfUriRewrite> rewrites)
+    -> Result<void> {
+    std::map<std::string, std::string> replacements;
+    for (const auto& rewrite : rewrites) {
+        if (rewrite.from.empty() || rewrite.to.empty() || rewrite.from == rewrite.to)
+            return Result<void>::Err(GltfFail("glTF URI rewrite requires distinct locators"));
+        auto [it, inserted] = replacements.emplace(rewrite.from, rewrite.to);
+        if (!inserted && it->second != rewrite.to)
+            return Result<void>::Err(GltfFail("glTF URI rewrite collides on the same locator"));
+    }
+    if (replacements.empty())
+        return Result<void>::Err(GltfFail("glTF URI rewrite requires at least one locator"));
+    std::map<std::string, bool> applied;
+    for (const auto& [from, to] : replacements) {
+        (void)to;
+        applied.emplace(from, false);
+    }
+    constexpr std::size_t kMaxEntries = 4096;
+    for (const auto* collection : {"buffers", "images"}) {
+        if (!document.contains(collection))
+            continue;
+        if (!document[collection].is_array() || document[collection].size() > kMaxEntries)
+            return Result<void>::Err(GltfFail("Invalid or oversized glTF input collection"));
+        for (auto& entry : document[collection]) {
+            if (!entry.is_object() || !entry.contains("uri") || !entry.at("uri").is_string())
+                continue;
+            auto uri = entry.at("uri").get<std::string>();
+            auto found = replacements.find(uri);
+            if (found == replacements.end())
+                continue;
+            entry["uri"] = found->second;
+            applied[found->first] = true;
+        }
+    }
+    for (const auto& [from, used] : applied) {
+        if (!used)
+            return Result<void>::Err(
+                GltfFail("glTF URI rewrite did not match a buffers/images locator: " + from));
+    }
+    return Result<void>::Ok();
+}
+auto PadGltfJsonChunk(std::string json) -> std::vector<std::byte> {
+    while (json.size() % 4 != 0)
+        json.push_back(' ');
+    std::vector<std::byte> bytes(json.size());
+    std::memcpy(bytes.data(), json.data(), json.size());
+    return bytes;
+}
+} // namespace
+
 auto ParseGltfSourceDescription(std::span<const std::byte> bytes) -> Result<GltfSourceDescription> {
     const auto fail = [](std::string message) {
-        return Result<GltfSourceDescription>::Err(ErrorCode::InvalidData, std::move(message),
-                                                  ErrorSubsystem::Tooling);
+        return Result<GltfSourceDescription>::Err(GltfFail(std::move(message)));
     };
-    const auto integer = [&](std::size_t offset) {
-        std::uint32_t value = 0;
-        for (unsigned index = 0; index < 4; ++index)
-            value |= std::to_integer<std::uint32_t>(bytes[offset + index]) << (index * 8U);
-        return value;
-    };
-    if (bytes.size() >= 4 && integer(0) == 0x46546c67U) {
-        if (bytes.size() < 20 || integer(4) != 2 || integer(8) != bytes.size() ||
-            integer(16) != 0x4e4f534aU || integer(12) > bytes.size() - 20 || integer(12) % 4 != 0)
-            return fail("Invalid GLB source container");
-        bytes = bytes.subspan(20, integer(12));
-    }
+    DUCT_TRY_ASSIGN(auto extracted, ExtractGltfJson(bytes));
+    bytes = extracted.first;
     if (bytes.size() > 64U * 1024U * 1024U)
         return fail("glTF JSON exceeds the source description limit");
     try {
@@ -54,5 +124,61 @@ auto ParseGltfSourceDescription(std::span<const std::byte> bytes) -> Result<Gltf
     } catch (const nlohmann::json::exception& error) {
         return fail("Invalid glTF source description: " + std::string(error.what()));
     }
+}
+
+auto RewriteGltfSourceUris(std::span<const std::byte> bytes,
+                           std::span<const GltfUriRewrite> rewrites)
+    -> Result<std::vector<std::byte>> {
+    if (bytes.size() > 64U * 1024U * 1024U)
+        return Result<std::vector<std::byte>>::Err(
+            GltfFail("glTF JSON exceeds the source description limit"));
+    DUCT_TRY_ASSIGN(auto extracted, ExtractGltfJson(bytes));
+    if (extracted.first.size() > 64U * 1024U * 1024U)
+        return Result<std::vector<std::byte>>::Err(
+            GltfFail("glTF JSON exceeds the source description limit"));
+    nlohmann::json document;
+    try {
+        document = nlohmann::json::parse(extracted.first.begin(), extracted.first.end());
+    } catch (const nlohmann::json::exception& error) {
+        return Result<std::vector<std::byte>>::Err(
+            GltfFail("Invalid glTF source description: " + std::string(error.what())));
+    }
+    if (!document.is_object())
+        return Result<std::vector<std::byte>>::Err(GltfFail("glTF source must be an object"));
+    DUCT_TRY(ApplyGltfUriRewrites(document, rewrites));
+    std::string json;
+    try {
+        json = document.dump();
+    } catch (const nlohmann::json::exception& error) {
+        return Result<std::vector<std::byte>>::Err(
+            GltfFail("Cannot serialize rewritten glTF: " + std::string(error.what())));
+    }
+    if (!extracted.second) {
+        if (json.size() > 64U * 1024U * 1024U)
+            return Result<std::vector<std::byte>>::Err(
+                GltfFail("Rewritten glTF JSON exceeds the source description limit"));
+        std::vector<std::byte> rewritten(json.size());
+        std::memcpy(rewritten.data(), json.data(), json.size());
+        return Result<std::vector<std::byte>>::Ok(std::move(rewritten));
+    }
+    auto chunk = PadGltfJsonChunk(std::move(json));
+    const auto jsonChunkLength = ReadGlbU32(bytes, 12);
+    const auto restOffset = static_cast<std::size_t>(20) + jsonChunkLength;
+    if (restOffset > bytes.size())
+        return Result<std::vector<std::byte>>::Err(GltfFail("Invalid GLB source container"));
+    const auto rest = bytes.subspan(restOffset);
+    const auto total = static_cast<std::uint64_t>(20) + chunk.size() + rest.size();
+    if (total > 64U * 1024U * 1024U || total > 0xffffffffULL)
+        return Result<std::vector<std::byte>>::Err(
+            GltfFail("Rewritten GLB exceeds the source description limit"));
+    std::vector<std::byte> rebuilt(static_cast<std::size_t>(total));
+    std::memcpy(rebuilt.data(), bytes.data(), 12);
+    WriteGlbU32(rebuilt, 8, static_cast<std::uint32_t>(total));
+    WriteGlbU32(rebuilt, 12, static_cast<std::uint32_t>(chunk.size()));
+    WriteGlbU32(rebuilt, 16, 0x4e4f534aU);
+    std::memcpy(rebuilt.data() + 20, chunk.data(), chunk.size());
+    if (!rest.empty())
+        std::memcpy(rebuilt.data() + 20 + chunk.size(), rest.data(), rest.size());
+    return Result<std::vector<std::byte>>::Ok(std::move(rebuilt));
 }
 } // namespace duct::asset_manifest_io

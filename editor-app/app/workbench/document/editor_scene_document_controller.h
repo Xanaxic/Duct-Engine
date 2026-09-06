@@ -66,10 +66,11 @@ class EditorSceneDocumentController {
     [[nodiscard]] auto SaveActiveSceneAs(const std::optional<std::filesystem::path>& selectedPath)
         -> Result<SaveSceneDocumentStatus>;
 
-    [[nodiscard]] auto
-    OpenScene(const std::optional<std::filesystem::path>& selectedPath,
+    [[nodiscard]] auto OpenScene(const std::optional<std::filesystem::path>& selectedPath,
               OpenSceneDirtyPolicy dirtyPolicy = OpenSceneDirtyPolicy::RequireClean)
         -> Result<OpenSceneDocumentResult>;
+
+    [[nodiscard]] auto SyncBindingFromActiveDocument() -> Result<void>;
 
   private:
     struct ActiveSceneDocument;
@@ -80,8 +81,7 @@ class EditorSceneDocumentController {
     [[nodiscard]] auto
     EnsureDocumentIdAvailableForActive(const editor_framework::EditorDocumentId& id) const
         -> Result<void>;
-    [[nodiscard]] auto RegisterSavedProjectScene(const EditorSceneDocumentSource& source)
-        -> Result<void>;
+
     void UpdateBindingFromSource(const EditorSceneDocumentSource& source, bool loadedFromDisk,
                                  bool requiresInitialSave) const;
 

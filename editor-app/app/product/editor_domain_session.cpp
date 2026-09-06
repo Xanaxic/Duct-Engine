@@ -263,7 +263,8 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
                                      ErrorSubsystem::Editor);
         }
         auto opened = next->projectAssets.Open(*engine.project, *engine.jobSystem,
-                                               engine.assetRegistry, engine.vfs);
+                                               engine.assetRegistry, engine.vfs,
+                                               &next->documentRegistry);
         if (opened.IsOk()) {
             opened = next->projectAssets.CompleteInitialQuery();
         }
@@ -306,7 +307,9 @@ auto EditorDomainSession::Initialize(app::EngineContext& engine,
                     EditorSceneDocument::Create(
                         std::move(sceneSource), *engine.sceneWorld, *next->sceneSerializer,
                         next->editContext.commandStack, std::move(projectContentRoot),
-                        transientHandle, requiresInitialSave));
+                        transientHandle, requiresInitialSave,
+                        engine.project ? std::optional{engine.project->projectRoot} : std::nullopt,
+                        &next->projectAssets));
     DUCT_TRY_ASSIGN(auto documentId, next->documentRegistry.Register(std::move(document)));
     next->documentRegistry.SetActiveDocument(documentId);
 
@@ -431,6 +434,10 @@ auto EditorDomainSession::BeginFrame(scene::SceneWorld& sceneWorld) -> Result<st
     auto assets = impl_->projectAssets.Poll();
     if (assets.IsErr()) {
         DUCT_LOG_ERROR_OBJECT(kLogCategory, assets.GetError());
+    }
+    auto synced = impl_->documentController.SyncBindingFromActiveDocument(&sceneWorld);
+    if (synced.IsErr()) {
+        return Result<std::uint64_t>::Err(std::move(synced).TakeError());
     }
     ++impl_->frameSerial;
     impl_->frameActive = true;

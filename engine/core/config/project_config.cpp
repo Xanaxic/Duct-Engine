@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <optional>
 #include <sstream>
@@ -724,6 +725,21 @@ auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::p
     }
 
     return io::WriteTextFileAtomic(manifestPath, content.Unwrap(), "WriteProjectManifestAtomic");
+}
+
+auto BuildProjectManifestBytes(const Project& project) -> Result<std::vector<std::byte>> {
+    auto valid = ValidateProjectForSave(project);
+    if (valid.IsErr()) {
+        return Result<std::vector<std::byte>>::Err(std::move(valid).TakeError());
+    }
+    auto content = SerializeProjectManifest(project);
+    if (content.IsErr()) {
+        return Result<std::vector<std::byte>>::Err(std::move(content).TakeError());
+    }
+    const auto& text = content.Unwrap();
+    std::vector<std::byte> bytes(text.size());
+    std::memcpy(bytes.data(), text.data(), text.size());
+    return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 
 } // namespace duct::config

@@ -14,6 +14,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -110,6 +111,78 @@ RecordMeshArtifact(duct::asset_database::AssetDatabase& database, duct::core::As
 }
 
 } // namespace
+
+TEST(AssetDatabase, IdentityIndexScansTheProjectOncePerBuild) {
+    auto tempDir = MakeTempDir("identity_index_once");
+    ASSERT_TRUE(tempDir.has_value());
+    constexpr int kSources = 8;
+    std::vector<std::filesystem::path> sources;
+    std::vector<duct::core::AssetId> ids;
+    std::vector<duct::core::AssetId> childIds;
+    sources.reserve(kSources);
+    ids.reserve(kSources);
+    childIds.reserve(kSources);
+    for (int index = 0; index < kSources; ++index) {
+        const auto source = tempDir->Subpath("source_" + std::to_string(index) + ".glb");
+        WriteTextFile(source, "source");
+        const auto assetId = duct::core::GenerateAssetIdV4();
+        const auto childId = duct::core::GenerateAssetIdV4();
+        duct::asset_database::SourceMeta meta{.assetId = assetId,
+                                              .subassets = {{"material:0", childId}}};
+        ASSERT_TRUE(duct::asset_database::WriteSourceMeta(source, meta).IsOk());
+        sources.push_back(source);
+        ids.push_back(assetId);
+        childIds.push_back(childId);
+    }
+
+    auto built = duct::asset_database::ProjectAssetIdentityIndex::Build(tempDir->Path());
+    ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+    auto index = std::move(built).Unwrap();
+    const auto visits = index.VisitedEntryCount();
+    EXPECT_GT(visits, 0U);
+    EXPECT_LE(visits, static_cast<std::size_t>(kSources) * 3 + 8);
+
+    std::vector<duct::asset_database::ProjectAssetIdentityClaim> claims;
+    claims.reserve(static_cast<std::size_t>(kSources) * 2);
+    for (int n = 0; n < kSources; ++n) {
+        ASSERT_TRUE(index.Validate(sources[static_cast<std::size_t>(n)],
+                                   ids[static_cast<std::size_t>(n)])
+                        .IsOk());
+        ASSERT_TRUE(index.Validate(sources[static_cast<std::size_t>(n)],
+                                   childIds[static_cast<std::size_t>(n)])
+                        .IsOk());
+        claims.push_back({sources[static_cast<std::size_t>(n)], ids[static_cast<std::size_t>(n)]});
+        claims.push_back(
+            {sources[static_cast<std::size_t>(n)], childIds[static_cast<std::size_t>(n)]});
+    }
+    EXPECT_EQ(index.VisitedEntryCount(), visits);
+
+    auto batch =
+        duct::asset_database::ValidateProjectAssetIdentities(tempDir->Path(), claims);
+    ASSERT_TRUE(batch.IsOk()) << batch.GetError().Message();
+}
+
+TEST(AssetDatabase, IdentityIndexRejectsADuplicateOwner) {
+    auto tempDir = MakeTempDir("identity_index_duplicate");
+    ASSERT_TRUE(tempDir.has_value());
+    const auto first = tempDir->Subpath("first.glb");
+    const auto second = tempDir->Subpath("second.glb");
+    WriteTextFile(first, "first");
+    WriteTextFile(second, "second");
+    const auto shared = duct::core::GenerateAssetIdV4();
+    ASSERT_TRUE(duct::asset_database::WriteSourceMeta(first, {.assetId = shared}).IsOk());
+    ASSERT_TRUE(duct::asset_database::WriteSourceMeta(second, {.assetId = shared}).IsOk());
+
+    auto built = duct::asset_database::ProjectAssetIdentityIndex::Build(tempDir->Path());
+    ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+    auto index = std::move(built).Unwrap();
+    const auto firstResult = index.Validate(first, shared);
+    const auto secondResult = index.Validate(second, shared);
+    ASSERT_TRUE(firstResult.IsErr());
+    ASSERT_TRUE(secondResult.IsErr());
+    EXPECT_EQ(firstResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(secondResult.GetError().Code(), duct::ErrorCode::InvalidData);
+}
 
 TEST(AssetDatabase, AssetIdAndArtifactIdAreStrongTypes) {
     static_assert(sizeof(duct::core::AssetId) == 16);

@@ -120,6 +120,10 @@ class EditorAssetBrowserProjection final {
     EditorAssetBrowserModel model_{};
 };
 
+[[nodiscard]] auto OverlayEditorAssetBrowserSessionCapabilities(
+    EditorAssetBrowserCapabilities catalog, bool sessionIdle, bool canImport,
+    bool folderEditActive) noexcept -> EditorAssetBrowserCapabilities;
+
 void ReconcileEditorAssetBrowserState(const EditorAssetBrowserCatalog& catalog,
                                       EditorAssetBrowserProductState& state);
 

@@ -58,11 +58,16 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 Valid，无 sidecar 时为 Untracked，查询都不把它们算成 Unrecorded / 未导入。
 
 查询支持 cooperative cancellation，默认最多检查 100000 个文件系统条目及 100000 条资产记录；
-索引读取限制 64 MiB，单个 sidecar 限制 1 MiB。超限、目录枚举失败与路径越界显式失败，不返回
-冒充完整目录的截断结果。目录/metadata 链接被拒绝；源文件和 sidecar 的读取故障保留诊断。
-查询持有项目只读锁；首次 writer 出现会使未加锁的初始观察失效。待恢复的 journal 阻止查询。
-项目会话在后台请求恢复，再重新查询；查询本身始终不写。metadata 中有导入记录时，查询
-重新校验输入 SHA-256，分别报告 Current、Changed、Missing、Unreadable。
+索引读取限制 64 MiB，单个 sidecar 限制 1 MiB；导入输入指纹校验默认最多读取 1 GiB。超限、
+目录枚举失败与路径越界显式失败，不返回冒充完整目录的截断结果。目录/metadata 链接被拒绝；
+源文件和 sidecar 的读取故障保留诊断。查询持有项目只读锁；首次 writer 出现会使未加锁的初始
+观察失效。待恢复的 journal 阻止查询。项目会话在后台请求恢复，再重新查询；查询本身始终不写。
+metadata 中有导入记录时，查询在字节预算内重新校验输入 SHA-256，分别报告 Current、Changed、
+Missing、Unreadable；超出查询指纹预算的剩余输入保持 Unknown，并带
+“verification deferred / exceeds query byte budget”诊断，目录与身份行仍完整返回。
+
+Writer 与批量文件操作通过 `ProjectAssetIdentityIndex` 一次扫描项目 sidecar，再按 AssetId
+查找重复身份；`ValidateProjectAssetIdentity` 仍可供单次调用，每次会独立扫描。
 
 ## Project publication
 
@@ -78,6 +83,12 @@ Restore 校验归档、身份和目标冲突后原子恢复。源及 sidecar 的
 source/subasset AssetId；跨目录移动保留原始依赖供其他消费者使用，在目标位置复制完整依赖。
 未知引用不能视为无引用；引用检查覆盖打开的 Scene 快照、保存的 Scene、glTF URI、manifest
 与 material。Scene Undo 栈不承担文件事务回滚。
+
+Rebuildable import cache lives under `.duct/artifacts/` (and `.duct/thumbnails/` when that
+directory exists). `PurgeRebuildableProjectCache` removes unreferenced directories in those
+regions only. It keeps last-good `latestOutputPath` locators from `assets.json`, optional in-use
+`ArtifactId`s and paths, uncommitted recovery journals, `.duct/transactions/**`, Trash archives,
+source files, and `.ductmeta`. It does not rewrite or delete `assets.json`.
 
 ### Source metadata migration
 

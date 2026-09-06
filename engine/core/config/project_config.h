@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace duct::config {
 
@@ -40,6 +41,10 @@ struct Project {
 [[nodiscard]] auto WriteProjectManifestAtomic(const Project& project,
                                               const std::filesystem::path& manifestPath)
     -> Result<void>;
+
+/// Validated .ductproj v1 bytes for a recoverable project write session.
+[[nodiscard]] auto BuildProjectManifestBytes(const Project& project)
+    -> Result<std::vector<std::byte>>;
 
 [[nodiscard]] auto ResolveProjectContentPath(const Project& project, std::string_view relativePath)
     -> Result<std::filesystem::path>;

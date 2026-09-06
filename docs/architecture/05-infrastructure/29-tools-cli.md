@@ -89,6 +89,10 @@ Current behavior:
   `cross(normal, tangent) * sign` convention. The texture-coordinate recipe identity publishes fresh
   artifacts on reimport; stable asset identities remain unchanged. Existing imported projects need
   Reimport followed by project reopen to admit the new artifacts; Refresh only rescans the catalog.
+- `PurgeRebuildableProjectCache` removes unreferenced directories under `.duct/artifacts/` and
+  `.duct/thumbnails/` when present. It keeps last-good index locators, optional in-use artifact
+  bindings, recovery journals, `.duct/transactions/**`, Trash, source files, and `.ductmeta`. It
+  does not rewrite `assets.json` or recursively wipe `.duct`.
 - Output paths must use the `.ductmesh` extension.
 - Import reports include input/output/asset database/manifest paths, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, canonical UUID AssetIds, scene name when available, and structured warnings.
 - Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.

@@ -8,6 +8,7 @@
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include <algorithm>
+#include <assimp/version.h>
 #include <cctype>
 #include <set>
 
@@ -56,12 +57,13 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                                                       "Asset output must belong to the project",
                                                       ErrorSubsystem::Tooling);
     DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(root));
-    if (request.useArtifactCache)
-        output = root / ".duct/artifacts" / writer->StagingRoot().filename() / output.filename();
     DUCT_TRY_ASSIGN(auto package,
                     CaptureSourcePackage(input, writer->StagingRoot() / "inputs", cancelled));
     DUCT_TRY_ASSIGN(auto imported, ImportMesh(package.stagedInput));
-    const auto profile = request.importerProfile + "+source-package-v1+gltf-texcoords-v1";
+    const auto profile = request.importerProfile + "+source-package-v1+gltf-texcoords-v1+assimp-" +
+                         std::to_string(aiGetVersionMajor()) + "." +
+                         std::to_string(aiGetVersionMinor()) + "." +
+                         std::to_string(aiGetVersionPatch()) + "+ductmesh.v2+ductmat.v1+ducttex.v1";
     SourceImportRecord importRecord;
     importRecord.importerProfile = profile;
     for (const auto& file : package.files) {
@@ -89,6 +91,9 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
             key += uri->empty() ? ":absent" : ":present";
         importRecord.materialSlots.push_back(std::move(key));
     }
+    DUCT_TRY_ASSIGN(
+        auto identityBefore,
+        writer->CaptureBeforeHash(SourceMetaPathFor(identityPath).lexically_relative(root)));
     std::optional<std::vector<std::byte>> sourceMetadataBefore;
     std::optional<SourceMeta> sourceMetadata;
     const bool metadataExists = std::filesystem::exists(SourceMetaPathFor(input), ec);
@@ -119,6 +124,9 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
         return Result<ProjectAssetImportOutcome>::Err(
             ErrorCode::InvalidState, "Asset source identity changed before reimport",
             ErrorSubsystem::Tooling);
+    DUCT_TRY_ASSIGN(
+        auto databaseBefore,
+        writer->CaptureBeforeHash(AssetDatabasePathForProject(root).lexically_relative(root)));
     DUCT_TRY_ASSIGN(auto database, LoadOrCreateProjectAssetDatabase(root));
     DUCT_TRY_ASSIGN(
         auto meshId,
@@ -126,7 +134,21 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
             identityPath, resource::ManifestAssetKind::Mesh, 0,
             std::string(resource::ResourceTraits<resource::MeshResource>::GetTypeName()), output,
             sourceMetadata ? &*sourceMetadata : nullptr));
-    // Package hashing is an explicit importer profile revision, distinct from root-file hashing.
+    if (request.useArtifactCache) {
+        // The published directory is the mesh ArtifactId. That identity hashes the complete
+        // source-package digest (every captured buffer/image, not only the root glTF), the
+        // importer profile (settings, Assimp version, ductmesh/ductmat/ducttex formats),
+        // platform, and mesh format. Staging remains the write-session operation directory.
+        const auto cacheId = core::DeriveArtifactId({
+            .assetId = meshId,
+            .sourceContentHash = package.contentHash,
+            .importerProfile = profile,
+            .subassetKey = {},
+            .platform = kImporterPlatform,
+            .format = "ductmesh.v2",
+        });
+        output = root / ".duct/artifacts" / core::FormatGuid(cacheId) / output.filename();
+    }
     DUCT_TRY_ASSIGN(auto sidecars,
                     BuildSidecarOutputs(imported, package.stagedInput, output, package.contentHash,
                                         profile, database, identityPath));
@@ -156,11 +178,27 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
         if (inspectError)
             return Result<void>::Err(ErrorCode::InvalidPath, inspectError.message(),
                                      ErrorSubsystem::Tooling);
-        if (exists)
+        const auto cacheRelative = target.lexically_relative(root / ".duct/artifacts");
+        const bool cacheOutput = request.useArtifactCache && !cacheRelative.empty() &&
+                                 !cacheRelative.is_absolute() && *cacheRelative.begin() != "..";
+        if (exists && !cacheOutput)
             return Result<void>::Err(ErrorCode::AlreadyExists,
                                      "Asset output already exists: " + target.string(),
                                      ErrorSubsystem::Tooling);
-        updates.push_back({target.lexically_relative(root), std::move(bytes)});
+        DUCT_TRY_ASSIGN(auto before, writer->CaptureBeforeHash(target.lexically_relative(root)));
+        const auto rebuilt = core::FormatSha256Hex(core::Sha256(bytes));
+        // Cached outputs are reused only when the live digest matches the rebuilt artifact.
+        // A path that exists is not a cache hit: missing or corrupt bytes are rewritten in
+        // place. The manifest is included in this digest check with the mesh and sidecars.
+        if (before == rebuilt) {
+            if (cacheOutput && target == manifestPath) {
+                DUCT_TRY_ASSIGN(auto parsed, asset_manifest_io::ParseManifestFromJson(bytes));
+                (void)parsed;
+            }
+            return Result<void>::Ok();
+        }
+        updates.push_back(
+            {target.lexically_relative(root), std::move(bytes), {}, std::move(before)});
         return Result<void>::Ok();
     };
     if (copyPackage) {
@@ -177,11 +215,18 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     DUCT_TRY(appendArtifact(manifestPath, std::move(manifestBytes)));
     for (const auto& metadata : database.SourceMetadataUpdates()) {
         DUCT_TRY_ASSIGN(auto bytes, SerializeSourceMeta(metadata.metadata));
-        updates.push_back(
-            {SourceMetaPathFor(metadata.sourcePath).lexically_relative(root), std::move(bytes)});
+        if (identityBefore == core::FormatSha256Hex(core::Sha256(bytes)))
+            continue;
+        updates.push_back({SourceMetaPathFor(metadata.sourcePath).lexically_relative(root),
+                           std::move(bytes),
+                           {},
+                           identityBefore});
     }
-    updates.push_back(
-        {AssetDatabasePathForProject(root).lexically_relative(root), std::move(databaseBytes)});
+    if (databaseBefore != core::FormatSha256Hex(core::Sha256(databaseBytes)))
+        updates.push_back({AssetDatabasePathForProject(root).lexically_relative(root),
+                           std::move(databaseBytes),
+                           {},
+                           databaseBefore});
     DUCT_TRY(ValidateSourcePackage(package, cancelled));
     const bool metadataStillExists = std::filesystem::exists(SourceMetaPathFor(input), ec);
     if (ec || metadataStillExists != metadataExists)
@@ -196,7 +241,10 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                 ErrorCode::InvalidState, "Source identity changed before publication",
                 ErrorSubsystem::Tooling);
     }
-    DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
+    ProjectAssetCommitOutcome committed;
+    if (!updates.empty()) {
+        DUCT_TRY_ASSIGN(committed, writer->Commit(updates, cancelled));
+    }
     ProjectAssetImportOutcome outcome{std::move(imported), {}, {}, {}, {}, {}};
     outcome.outputPath = output;
     outcome.manifestPath = manifestPath;

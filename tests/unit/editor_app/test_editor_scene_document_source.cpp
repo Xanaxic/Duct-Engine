@@ -6,6 +6,7 @@
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "tests/shared/temp_dir.h"
+#include "tools/asset_database/asset_database.h"
 
 #include <gtest/gtest.h>
 
@@ -29,7 +30,8 @@ struct SceneSaveHarness {
         return duct::editor::EditorSceneDocumentSaveContext{
             .sceneWorld = &sceneWorld,
             .serializer = &serializer,
-            .projectContentRoot = std::move(projectContentRoot),
+            .projectContentRoot = projectContentRoot,
+            .projectRoot = projectContentRoot ? std::optional{projectContentRoot->parent_path()} : std::nullopt,
         };
     }
 };
@@ -132,6 +134,11 @@ TEST(EditorSceneDocumentSource, SaveProjectSceneFileWritesExistingTarget) {
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
     EXPECT_TRUE(std::filesystem::exists(target));
+    auto metadata = duct::asset_database::LoadSourceMeta(target);
+    ASSERT_TRUE(metadata.IsOk()) << metadata.GetError().Message();
+    EXPECT_EQ(saved.Unwrap().source.sourceAssetId, metadata.Unwrap().assetId);
+    EXPECT_FALSE(saved.Unwrap().capturedRevision.empty());
+    EXPECT_NE(saved.Unwrap().requestId, 0u);
 }
 
 TEST(EditorSceneDocumentSource, SaveExternalSceneFileWritesExistingTarget) {

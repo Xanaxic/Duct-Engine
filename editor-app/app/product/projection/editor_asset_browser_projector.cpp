@@ -213,6 +213,7 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
                                 .parentIndex = kEditorAssetBrowserNoFolder,
                                 .depth = 0,
                                 .contentFolder = false});
+    std::unordered_map<std::string, std::vector<std::size_t>> sourceGroups;
     for (const auto& asset : source.assets) {
         DUCT_TRY_ASSIGN(auto nativePath, io::PathFromUtf8(asset.sourcePath));
         const auto relative =
@@ -259,7 +260,9 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
             asset.identity == asset_database::AssetIdentityState::Valid && asset.assetId
                 ? "asset:" + core::FormatGuid(*asset.assetId)
                 : "source:" + std::to_string(asset.sourcePath.size()) + ":" + asset.sourcePath +
-                      ":" + asset.subassetKey;
+                      ":" + asset.subassetKey +
+                      (asset.presence == asset_database::AssetSourcePresence::Trashed ? ":trash:" : ":content:") +
+                      (asset.assetId ? core::FormatGuid(*asset.assetId) : std::string{});
         std::string status;
         const auto appendState = [&](std::string_view label) {
             if (!status.empty()) {
@@ -338,6 +341,11 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
         if (trashed) {
             status = asset.sourcePath;
         }
+        const auto sourceGroup = asset.sourceAssetId
+            ? core::FormatGuid(*asset.sourceAssetId) + ":" + asset.sourcePath +
+                (trashed ? ":trash" : ":content")
+            : key;
+        sourceGroups[sourceGroup].push_back(catalog.assets_.size());
         catalog.assets_.push_back(
             {.stableId = key,
              .parentFolderId =
@@ -351,7 +359,8 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
              .sourcePath = asset.sourcePath,
              .diagnostic = asset.diagnostic,
              .sourceAvailable = asset.identity == AssetIdentityState::Valid &&
-                                asset.presence == AssetSourcePresence::Present,
+                                asset.presence == AssetSourcePresence::Present &&
+                                asset.assetId.has_value(),
              .trashed = trashed,
              .dragPayload =
                  !projectId.IsNull() && sessionEpoch != 0 && asset.assetId &&
@@ -369,11 +378,8 @@ auto EditorAssetBrowserCatalog::FromCatalog(const asset_database::ProjectAssetCa
              .icon = classified.icon,
              .preview = classified.preview});
     }
-    std::unordered_map<std::string, std::vector<std::size_t>> sourceGroups;
-    for (std::size_t index = 0; index < catalog.assets_.size(); ++index) {
-        sourceGroups[catalog.assets_[index].sourcePath].push_back(index);
-    }
-    for (auto& [sourcePath, indices] : sourceGroups) {
+    for (auto& [groupKey, indices] : sourceGroups) {
+        (void)groupKey;
         std::optional<std::size_t> parentIndex;
         std::vector<std::size_t> children;
         for (const auto index : indices) {
@@ -644,11 +650,42 @@ auto EditorAssetBrowserProjection::Model() const noexcept -> const EditorAssetBr
     return model_;
 }
 auto EditorAssetBrowserProjection::Capabilities() const noexcept -> EditorAssetBrowserCapabilities {
+    const auto current =
+        std::ranges::find(folders_, currentFolderId_, &EditorAssetBrowserFolderModel::stableId);
+    const bool inContent = current != folders_.end() && current->contentFolder;
+    const auto selected =
+        std::ranges::find(assets_, selectedAssetId_, &EditorAssetBrowserAssetModel::stableId);
+    const bool hasSelection = !selectedAssetId_.empty() && selected != assets_.end();
+    const bool registeredPresent =
+        hasSelection && selected->sourceAvailable && !selected->trashed;
+    const bool selectedTrashed = hasSelection && selected->trashed;
     return {.refresh = true,
-            .importAssets = false,
-            .createFolder = false,
+            .reimport = registeredPresent,
+            .renameAssets = registeredPresent,
+            .moveAssets = registeredPresent,
+            .trashAssets = hasSelection ? registeredPresent : inContent,
+            .restoreAssets = selectedTrashed,
+            .importAssets = inContent,
+            .createFolder = inContent,
             .createMaterial = false,
             .createPrefab = false};
+}
+
+auto OverlayEditorAssetBrowserSessionCapabilities(EditorAssetBrowserCapabilities catalog,
+                                                  bool sessionIdle, bool canImport,
+                                                  bool folderEditActive) noexcept
+    -> EditorAssetBrowserCapabilities {
+    catalog.refresh = catalog.refresh && sessionIdle;
+    catalog.importAssets = catalog.importAssets && canImport;
+    catalog.createFolder = catalog.createFolder && sessionIdle && !folderEditActive;
+    catalog.reimport = catalog.reimport && sessionIdle;
+    catalog.renameAssets = catalog.renameAssets && sessionIdle;
+    catalog.moveAssets = catalog.moveAssets && sessionIdle;
+    catalog.trashAssets = catalog.trashAssets && sessionIdle;
+    catalog.restoreAssets = catalog.restoreAssets && sessionIdle;
+    catalog.createMaterial = false;
+    catalog.createPrefab = false;
+    return catalog;
 }
 auto EditorAssetBrowserProjection::HasFolder(std::string_view stableId) const noexcept -> bool {
     return std::ranges::any_of(
