@@ -1,12 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
-  <g stroke="#FFFFFF" stroke-width="2" stroke-linecap="round">
-    <path d="M10 12.4V7.6"/>
-    <path d="m10 12.4 4.59 2.65"/>
-    <path d="m10 12.4-4.59 2.65"/>
-  </g>
-  <g fill="#FFFFFF">
-    <path d="m10 4.8-2.2 3h4.4l-2.2-3Z"/>
-    <path d="m16.58 16.2-3.7.41 2.2-3.81 1.5 3.4Z"/>
-    <path d="m3.42 16.2 3.7.41-2.2-3.81-1.5 3.4Z"/>
+  <g transform="scale(0.8333333333)">
+    <circle cx="12" cy="12" r="8" fill="none" stroke="#FFFFFF" stroke-width="1.15"/>
+    <g fill="#FFFFFF">
+      <path d="m12 1.5 3 4.5H9Zm0 21-3-4.5h6ZM1.5 12 6 9v6Zm21 0L18 15V9Z"/>
+      <rect x="8.5" y="8.5" width="7" height="7"/>
+    </g>
   </g>
 </svg>
