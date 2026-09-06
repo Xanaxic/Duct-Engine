@@ -832,7 +832,8 @@ static void TestI9_UriResolutionSafety() {
         auto result =
             duct::asset_importer::ResolveTextureUriToFile(dummyFile, "data:image/png;base64,abc");
         EXPECT_TRUE(result.IsErr());
-        EXPECT_TRUE(std::string(result.GetError().Message()).find("data: URIs") != std::string::npos);
+        EXPECT_TRUE(std::string(result.GetError().Message()).find("does not accept data URIs") !=
+                    std::string::npos);
     }
 
     // Reject embedded texture references (e.g. "*0").

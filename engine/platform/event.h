@@ -187,6 +187,10 @@ struct Event {
 class EventQueue {
   public:
     static constexpr std::size_t kDefaultCapacity = 256;
+    // One retained fact per coalescible type per WindowId in a poll epoch. Keep in sync with
+    // PushCoalescing: WindowMoved, WindowResize, WindowFramebufferResize,
+    // WindowDisplayScaleChanged, and MouseMove.
+    static constexpr std::size_t kCoalescibleTypeCount = 5;
 
     explicit EventQueue(std::size_t capacity = kDefaultCapacity);
     ~EventQueue();

@@ -8,7 +8,7 @@
 namespace duct::editor {
 
 struct EditorPaneStableKey {
-    std::string value;
+    std::string value{};
 
     friend auto operator==(const EditorPaneStableKey&, const EditorPaneStableKey&)
         -> bool = default;

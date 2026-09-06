@@ -12,7 +12,7 @@ namespace duct::editor {
 struct EditorWorkspaceHostSurfaceDesc {
     dgui::DguiId id{};
     dgui::DguiRect rect{};
-    editor_widgets::DuctWorkspaceTabStripDesc tabStrip{};
+    editor_widgets::DuctWorkspaceTabStripDesc tabStrip;
     bool primaryHost = false;
     bool restoreSceneAvailable = true;
     bool restoreAllAvailable = true;

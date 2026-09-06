@@ -166,10 +166,10 @@ struct PendingWorkspaceGeometry {
 };
 
 struct FloatingToolWindowRuntime {
-    EditorFloatingWindowId window;
-    dgui::DguiPlatformViewportId viewport;
-    std::optional<platform::WindowId> platformWindow;
-    std::optional<EditorWorkspaceLogicalRect> contentRect;
+    EditorFloatingWindowId window{};
+    dgui::DguiPlatformViewportId viewport{};
+    std::optional<platform::WindowId> platformWindow{};
+    std::optional<EditorWorkspaceLogicalRect> contentRect{};
 };
 
 struct PendingProductFrame {
@@ -1169,9 +1169,9 @@ ResolveChromeInteractions(dgui::DguiCanvas& canvas, const ProductChromeGeometry&
 
 struct AssetPathForm {
     EditorAssetBrowserAction action = EditorAssetBrowserAction::Rename;
-    std::string assetId;
-    std::string value;
-    std::string parentFolderId;
+    std::string assetId{};
+    std::string value{};
+    std::string parentFolderId{};
     EditorAssetPathDialogStatus dialog{};
     std::uint64_t revision = 0;
     bool folderTrash = false;

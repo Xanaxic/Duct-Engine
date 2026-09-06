@@ -14,33 +14,33 @@ enum class EditorWorkspaceGestureState : std::uint8_t {
 
 struct EditorPaneTabGestureFeedback {
     EditorWorkspaceGestureState state = EditorWorkspaceGestureState::Pressed;
-    EditorPaneStableKey pane;
-    EditorWorkspaceNodeId sourcePaneGroup;
-    EditorWorkspaceLogicalPoint pointer;
-    std::optional<std::size_t> destinationIndex;
-    std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
-    std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
-    std::optional<SceneDockTarget> highlightedTarget;
-    std::optional<EditorWorkspaceDockPreviewGeometry> preview;
+    EditorPaneStableKey pane{};
+    EditorWorkspaceNodeId sourcePaneGroup{};
+    EditorWorkspaceLogicalPoint pointer{};
+    std::optional<std::size_t> destinationIndex{};
+    std::optional<EditorWorkspaceNodeId> destinationPaneGroup{};
+    std::vector<EditorWorkspaceDockTargetGeometry> dockTargets{};
+    std::optional<SceneDockTarget> highlightedTarget{};
+    std::optional<EditorWorkspaceDockPreviewGeometry> preview{};
 };
 
 struct EditorBottomStripSpanGestureFeedback {
     EditorWorkspaceGestureState state = EditorWorkspaceGestureState::Pressed;
-    EditorWorkspaceLogicalPoint pointer;
-    std::vector<EditorBottomStripCoverageTargetGeometry> targets;
-    std::optional<EditorBottomStripCoverage> highlightedCoverage;
-    std::optional<EditorWorkspaceDockPreviewGeometry> preview;
+    EditorWorkspaceLogicalPoint pointer{};
+    std::vector<EditorBottomStripCoverageTargetGeometry> targets{};
+    std::optional<EditorBottomStripCoverage> highlightedCoverage{};
+    std::optional<EditorWorkspaceDockPreviewGeometry> preview{};
 };
 
 struct EditorPaneGroupDragGestureFeedback {
     EditorWorkspaceGestureState state = EditorWorkspaceGestureState::Pressed;
-    EditorWorkspaceNodeId sourcePaneGroup;
-    EditorWorkspaceLogicalPoint pointer;
-    std::optional<std::size_t> destinationIndex;
-    std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
-    std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
-    std::optional<SceneDockTarget> highlightedTarget;
-    std::optional<EditorWorkspaceDockPreviewGeometry> preview;
+    EditorWorkspaceNodeId sourcePaneGroup{};
+    EditorWorkspaceLogicalPoint pointer{};
+    std::optional<std::size_t> destinationIndex{};
+    std::optional<EditorWorkspaceNodeId> destinationPaneGroup{};
+    std::vector<EditorWorkspaceDockTargetGeometry> dockTargets{};
+    std::optional<SceneDockTarget> highlightedTarget{};
+    std::optional<EditorWorkspaceDockPreviewGeometry> preview{};
 };
 
 struct EditorWorkspaceResizeFeedback {

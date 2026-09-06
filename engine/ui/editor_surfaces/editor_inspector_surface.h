@@ -227,7 +227,7 @@ struct EditorInspectorOwnerObservation {
 };
 
 struct EditorInspectorResult {
-    std::vector<EditorInspectorIntent> intents;
+    std::vector<EditorInspectorIntent> intents{};
     EditorInspectorOwnerObservation owner{};
 };
 

@@ -141,11 +141,11 @@ class EditorWorkspaceSession final {
     using DockGestureHit = std::variant<PaneLeafDockGestureHit, ViewportDockGestureHit>;
 
     struct PaneTabGesture {
-        EditorPaneTabGestureFeedback feedback;
-        EditorWorkspaceLogicalPoint pressPointer;
+        EditorPaneTabGestureFeedback feedback{};
+        EditorWorkspaceLogicalPoint pressPointer{};
         float dragThreshold = 0.0F;
         std::uint64_t baseRevision = 0;
-        std::optional<PreparedPaneAction> preparedAction;
+        std::optional<PreparedPaneAction> preparedAction{};
     };
 
     struct PreparedBottomStripCoverage {
@@ -155,20 +155,20 @@ class EditorWorkspaceSession final {
     };
 
     struct BottomStripSpanGesture {
-        EditorBottomStripSpanGestureFeedback feedback;
-        EditorWorkspaceLogicalPoint pressPointer;
+        EditorBottomStripSpanGestureFeedback feedback{};
+        EditorWorkspaceLogicalPoint pressPointer{};
         float dragThreshold = 0.0F;
         float holdDurationSeconds = 0.0F;
         std::uint64_t baseRevision = 0;
-        std::optional<PreparedBottomStripCoverage> preparedCoverage;
+        std::optional<PreparedBottomStripCoverage> preparedCoverage{};
     };
 
     struct PaneGroupDragGesture {
-        EditorPaneGroupDragGestureFeedback feedback;
-        EditorWorkspaceLogicalPoint pressPointer;
+        EditorPaneGroupDragGestureFeedback feedback{};
+        EditorWorkspaceLogicalPoint pressPointer{};
         float dragThreshold = 0.0F;
         std::uint64_t baseRevision = 0;
-        std::optional<PreparedPaneAction> preparedAction;
+        std::optional<PreparedPaneAction> preparedAction{};
     };
 
     struct ResizeGesture {
@@ -180,12 +180,12 @@ class EditorWorkspaceSession final {
     };
 
     struct PaneDragProposal {
-        std::optional<std::size_t> destinationIndex;
-        std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
-        std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
-        std::optional<SceneDockTarget> highlightedTarget;
-        std::optional<EditorWorkspaceDockPreviewGeometry> preview;
-        std::optional<PreparedPaneAction> preparedAction;
+        std::optional<std::size_t> destinationIndex{};
+        std::optional<EditorWorkspaceNodeId> destinationPaneGroup{};
+        std::vector<EditorWorkspaceDockTargetGeometry> dockTargets{};
+        std::optional<SceneDockTarget> highlightedTarget{};
+        std::optional<EditorWorkspaceDockPreviewGeometry> preview{};
+        std::optional<PreparedPaneAction> preparedAction{};
     };
 
     [[nodiscard]] auto ResolvePaneTabProposal(const EditorMovePaneTabIntent& intent,

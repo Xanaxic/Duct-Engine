@@ -194,15 +194,6 @@ auto MakeEntityBytes(const core::SceneEntityId& id) -> std::vector<std::byte> {
     return data;
 }
 
-auto SaveSingleEntityScene(scene::SceneSerializer& serializer) -> std::vector<std::byte> {
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    (void)sceneWorld.CreateEntity().Unwrap();
-    auto saveResult = serializer.Save(sceneWorld);
-    EXPECT_TRUE(saveResult.IsOk()) << saveResult.GetError().Message();
-    return saveResult.Unwrap();
-}
-
 auto StoreOf(ecs::World& world) -> scene::SceneUnknownComponentStore& {
     auto storeResult = world.GetSingleton<scene::SceneUnknownComponentStore>();
     EXPECT_TRUE(storeResult.IsOk());

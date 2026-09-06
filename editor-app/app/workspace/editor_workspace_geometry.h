@@ -18,18 +18,18 @@ namespace duct::editor {
 class FrozenEditorPaneRegistry;
 
 struct EditorWorkspaceNodeGeometry {
-    EditorWorkspaceNodeId nodeId;
-    EditorWorkspaceLogicalRect rect;
+    EditorWorkspaceNodeId nodeId{};
+    EditorWorkspaceLogicalRect rect{};
 };
 
 struct EditorWorkspaceSplitterGeometry {
-    EditorWorkspaceNodeId splitNodeId;
-    EditorWorkspaceLogicalRect rect;
+    EditorWorkspaceNodeId splitNodeId{};
+    EditorWorkspaceLogicalRect rect{};
 };
 
 struct EditorWorkspaceTreeGeometry {
-    std::vector<EditorWorkspaceNodeGeometry> nodes;
-    std::vector<EditorWorkspaceSplitterGeometry> splitters;
+    std::vector<EditorWorkspaceNodeGeometry> nodes{};
+    std::vector<EditorWorkspaceSplitterGeometry> splitters{};
 };
 
 enum class EditorWorkspaceShellSplitter : std::uint8_t {
@@ -61,21 +61,21 @@ enum class EditorWorkspaceSizeTier : std::uint8_t {
 }
 
 struct EditorWorkspaceNodeSizeContract {
-    EditorWorkspaceNodeId nodeId;
-    EditorWorkspaceSizeContract contract;
+    EditorWorkspaceNodeId nodeId{};
+    EditorWorkspaceSizeContract contract{};
 };
 
 struct EditorWorkspaceScopeGeometry {
-    EditorWorkspaceLogicalRect workspace;
-    EditorWorkspaceLogicalRect viewport;
-    EditorWorkspaceLogicalRect viewportDockHost;
-    EditorWorkspaceLogicalRect mainWorkArea;
-    std::optional<EditorWorkspaceLogicalRect> leftSide;
-    std::optional<EditorWorkspaceLogicalRect> rightSide;
-    std::optional<EditorWorkspaceLogicalRect> toolStation;
-    std::optional<EditorWorkspaceLogicalRect> bottomStrip;
-    std::optional<EditorWorkspaceLogicalRect> bottomStripSpanGrip;
-    std::optional<EditorWorkspaceLogicalRect> bottomStripCollapse;
+    EditorWorkspaceLogicalRect workspace{};
+    EditorWorkspaceLogicalRect viewport{};
+    EditorWorkspaceLogicalRect viewportDockHost{};
+    EditorWorkspaceLogicalRect mainWorkArea{};
+    std::optional<EditorWorkspaceLogicalRect> leftSide{};
+    std::optional<EditorWorkspaceLogicalRect> rightSide{};
+    std::optional<EditorWorkspaceLogicalRect> toolStation{};
+    std::optional<EditorWorkspaceLogicalRect> bottomStrip{};
+    std::optional<EditorWorkspaceLogicalRect> bottomStripSpanGrip{};
+    std::optional<EditorWorkspaceLogicalRect> bottomStripCollapse{};
 };
 
 struct EditorWorkspaceShellExtentRange {
@@ -84,9 +84,9 @@ struct EditorWorkspaceShellExtentRange {
 };
 
 struct EditorWorkspaceShellExtentRanges {
-    std::optional<EditorWorkspaceShellExtentRange> leftSideWidth;
-    std::optional<EditorWorkspaceShellExtentRange> rightSideWidth;
-    std::optional<EditorWorkspaceShellExtentRange> bottomStripHeight;
+    std::optional<EditorWorkspaceShellExtentRange> leftSideWidth{};
+    std::optional<EditorWorkspaceShellExtentRange> rightSideWidth{};
+    std::optional<EditorWorkspaceShellExtentRange> bottomStripHeight{};
 };
 
 struct EditorWorkspaceGeometryRequest {
@@ -103,12 +103,12 @@ struct EditorWorkspaceGeometryRequest {
 };
 
 struct EditorWorkspaceGeometry {
-    EditorWorkspaceTreeGeometry tree;
-    std::vector<EditorWorkspaceShellSplitterGeometry> shellSplitters;
-    std::vector<EditorWorkspaceNodeSizeContract> nodeSizeContracts;
-    EditorWorkspaceScopeGeometry scopes;
-    EditorWorkspaceShellExtentRanges shellExtentRanges;
-    EditorWorkspaceSizeContract viewportSizeContract;
+    EditorWorkspaceTreeGeometry tree{};
+    std::vector<EditorWorkspaceShellSplitterGeometry> shellSplitters{};
+    std::vector<EditorWorkspaceNodeSizeContract> nodeSizeContracts{};
+    EditorWorkspaceScopeGeometry scopes{};
+    EditorWorkspaceShellExtentRanges shellExtentRanges{};
+    EditorWorkspaceSizeContract viewportSizeContract{};
     float splitterThickness = 0.0F;
     float paneTabHeight = 0.0F;
     ui_runtime::UiLayoutScale uiScale;
@@ -169,12 +169,12 @@ struct EditorWorkspaceEqualPaneSplit {
 };
 
 struct EditorWorkspaceDockPreviewGeometry {
-    EditorWorkspaceLogicalRect affectedRect;
-    EditorWorkspaceLogicalRect incomingRect;
-    std::optional<EditorWorkspaceLogicalRect> bottomStripRect;
-    std::vector<EditorWorkspaceLogicalRect> neighborRects;
-    std::vector<EditorWorkspaceLogicalRect> splitterRects;
-    std::optional<EditorWorkspaceSplitAxis> splitterAxis;
+    EditorWorkspaceLogicalRect affectedRect{};
+    EditorWorkspaceLogicalRect incomingRect{};
+    std::optional<EditorWorkspaceLogicalRect> bottomStripRect{};
+    std::vector<EditorWorkspaceLogicalRect> neighborRects{};
+    std::vector<EditorWorkspaceLogicalRect> splitterRects{};
+    std::optional<EditorWorkspaceSplitAxis> splitterAxis{};
 };
 
 struct EditorWorkspaceCandidateUnavailable {};

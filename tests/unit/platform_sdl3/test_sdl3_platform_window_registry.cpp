@@ -28,6 +28,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string>
@@ -39,6 +40,7 @@
 namespace {
 
 using duct::platform::Event;
+using duct::platform::EventQueue;
 using duct::platform::EventType;
 using duct::platform::Platform;
 using duct::platform::PlatformEventWaitOutcome;
@@ -111,14 +113,23 @@ LRESULT CALLBACK ConstraintWindowSubclassProc(HWND hwnd, UINT message, WPARAM wP
     return count;
 }
 
+[[nodiscard]] auto FindEvent(const Platform& platform, EventType type, WindowId id)
+    -> std::vector<Event>::const_iterator {
+    return std::find_if(platform.GetEvents().begin(), platform.GetEvents().end(),
+                        [&](const Event& event) {
+                            return event.type == type && event.windowId == id;
+                        });
+}
+
 struct NativeCreationEventInjection {
     std::atomic<bool> allowInjection{true};
     std::atomic<bool> injected{false};
     std::atomic<bool> pushSucceeded{false};
 };
 
-constexpr std::int32_t kNativeCreationMovedX = -12'345;
-constexpr std::int32_t kNativeCreationMovedY = 23'456;
+// Non-coalescible marker. WindowMoved payload cannot identify a creation-time event because the
+// queue keeps only the last move fact for that WindowId.
+constexpr SDL_Keycode kNativeCreationMarkerKey = SDLK_F12;
 
 bool SDLCALL InjectWindowEventDuringNativeCreation(void* userdata, SDL_Event* event) {
     auto& injection = *static_cast<NativeCreationEventInjection*>(userdata);
@@ -133,13 +144,14 @@ bool SDLCALL InjectWindowEventDuringNativeCreation(void* userdata, SDL_Event* ev
         return true;
     }
 
-    SDL_Event moved{};
-    moved.window.type = SDL_EVENT_WINDOW_MOVED;
-    moved.window.timestamp = event->common.timestamp;
-    moved.window.windowID = event->window.windowID;
-    moved.window.data1 = kNativeCreationMovedX;
-    moved.window.data2 = kNativeCreationMovedY;
-    injection.pushSucceeded.store(SDL_PushEvent(&moved), std::memory_order_release);
+    SDL_Event marker{};
+    marker.key.type = SDL_EVENT_KEY_DOWN;
+    marker.key.timestamp = event->common.timestamp;
+    marker.key.windowID = event->window.windowID;
+    marker.key.scancode = SDL_SCANCODE_F12;
+    marker.key.key = kNativeCreationMarkerKey;
+    marker.key.down = true;
+    injection.pushSucceeded.store(SDL_PushEvent(&marker), std::memory_order_release);
     return true;
 }
 
@@ -177,13 +189,12 @@ TEST(SdlPlatformWindowRegistry, EventsQueuedDuringNativeCreationBelongToNewWindo
 
     auto poll = platform->PollEvents();
     ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
-    const auto moved = std::find_if(
+    const auto marker = std::find_if(
         platform->GetEvents().begin(), platform->GetEvents().end(), [&](const Event& event) {
-            return event.type == EventType::WindowMoved && event.windowId == window.Id() &&
-                   event.data.windowMoved.x == kNativeCreationMovedX &&
-                   event.data.windowMoved.y == kNativeCreationMovedY;
+            return event.type == EventType::KeyDown && event.windowId == window.Id() &&
+                   event.data.key.key == static_cast<std::int32_t>(kNativeCreationMarkerKey);
         });
-    EXPECT_NE(moved, platform->GetEvents().end());
+    EXPECT_NE(marker, platform->GetEvents().end());
 }
 
 TEST(SdlPlatformWindowRegistry, PlatformRejectsInvalidApplicationMetadata) {
@@ -1438,7 +1449,7 @@ TEST_P(SdlPlatformCoalescingStormTest, ResizeAndMouseMotionRemainOrderedWithinBu
     const std::size_t windowCount = GetParam();
     auto platformResult = Platform::Create(PlatformInitDesc{
         .appName = "M1 Event Coalescing Storm Test",
-        .eventQueueCapacity = windowCount * 2U,
+        .eventQueueCapacity = windowCount * EventQueue::kCoalescibleTypeCount,
     });
     if (platformResult.IsErr()) {
         GTEST_SKIP() << "No display server; cannot create SDL windows";
@@ -1489,25 +1500,28 @@ TEST_P(SdlPlatformCoalescingStormTest, ResizeAndMouseMotionRemainOrderedWithinBu
 
     auto poll = platform.PollEvents();
     ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
-    ASSERT_EQ(platform.GetEvents().size(), windowCount * 2U);
+    ASSERT_LE(platform.GetEvents().size(), windowCount * EventQueue::kCoalescibleTypeCount);
     for (std::size_t index = 0; index < windowCount; ++index) {
-        const Event& resize = platform.GetEvents()[index * 2U];
-        EXPECT_EQ(resize.type, EventType::WindowResize);
-        EXPECT_EQ(resize.windowId, windows[index].Id());
-        EXPECT_EQ(resize.data.windowResize.width,
+        EXPECT_EQ(CountEvents(platform, EventType::WindowResize, windows[index].Id()), 1U);
+        EXPECT_EQ(CountEvents(platform, EventType::MouseMove, windows[index].Id()), 1U);
+
+        const auto resize = FindEvent(platform, EventType::WindowResize, windows[index].Id());
+        ASSERT_NE(resize, platform.GetEvents().end());
+        EXPECT_EQ(resize->data.windowResize.width,
                   640U + static_cast<std::uint32_t>(kStormIterations - 1U + index));
-        EXPECT_EQ(resize.data.windowResize.height,
+        EXPECT_EQ(resize->data.windowResize.height,
                   480U + static_cast<std::uint32_t>(kStormIterations - 1U + index));
 
-        const Event& motion = platform.GetEvents()[index * 2U + 1U];
-        EXPECT_EQ(motion.type, EventType::MouseMove);
-        EXPECT_EQ(motion.windowId, windows[index].Id());
-        EXPECT_FLOAT_EQ(motion.data.mouseMove.position.local.x,
+        const auto motion = FindEvent(platform, EventType::MouseMove, windows[index].Id());
+        ASSERT_NE(motion, platform.GetEvents().end());
+        EXPECT_LT(std::distance(platform.GetEvents().begin(), resize),
+                  std::distance(platform.GetEvents().begin(), motion));
+        EXPECT_FLOAT_EQ(motion->data.mouseMove.position.local.x,
                         static_cast<float>(kStormIterations - 1U + index));
-        EXPECT_FLOAT_EQ(motion.data.mouseMove.position.local.y,
+        EXPECT_FLOAT_EQ(motion->data.mouseMove.position.local.y,
                         static_cast<float>((kStormIterations - 1U) * 2U + index));
-        EXPECT_FLOAT_EQ(motion.data.mouseMove.dx, static_cast<float>(kStormIterations));
-        EXPECT_FLOAT_EQ(motion.data.mouseMove.dy, static_cast<float>(kStormIterations) * -0.5F);
+        EXPECT_FLOAT_EQ(motion->data.mouseMove.dx, static_cast<float>(kStormIterations));
+        EXPECT_FLOAT_EQ(motion->data.mouseMove.dy, static_cast<float>(kStormIterations) * -0.5F);
     }
 }
 

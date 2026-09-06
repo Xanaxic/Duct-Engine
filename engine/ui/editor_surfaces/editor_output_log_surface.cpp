@@ -169,14 +169,6 @@ constexpr std::array kSeverityControls{
         {.x = rect.x + Scaled(context, leftInset), .y = rect.y + (rect.height - measured.y) * 0.5F},
         value, color, size);
 }
-[[nodiscard]] auto TextCentered(DrawContext& context, const Rect& rect, std::string_view value,
-                                dgui::DguiColor color) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto measured, Measure(context, context.desc.fonts.body, value, 11.0F));
-    return Text(context, context.desc.fonts.body,
-                {.x = rect.x + (rect.width - measured.x) * 0.5F,
-                 .y = rect.y + (rect.height - measured.y) * 0.5F},
-                value, color, 11.0F);
-}
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect)
     -> Result<dgui::DguiHitTargetResult> {
     if (!context.desc.interactionEnabled) {

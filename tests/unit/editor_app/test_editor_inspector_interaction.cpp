@@ -393,7 +393,8 @@ TEST_F(InspectorInteractionFixture, DiscreteBoolWritesOneUndoableCommand) {
 }
 
 TEST_F(InspectorInteractionFixture, DiscreteEnumWritesOneUndoableCommand) {
-    const auto& camera = world_->GetComponent<camera::CameraComponent>(entity_).Unwrap().get();
+    const auto cameraBinding = world_->GetComponent<camera::CameraComponent>(entity_).Unwrap();
+    const auto& camera = cameraBinding.get();
     const auto before = static_cast<std::uint64_t>(camera.projection);
     const std::uint64_t next = before == 0 ? 1 : 0;
     const std::array<EditorInspectorIntent, 3> intents{

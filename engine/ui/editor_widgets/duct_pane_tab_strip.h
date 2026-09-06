@@ -29,7 +29,7 @@ struct DuctPaneTabDragVisual {
 
 struct DuctPaneTabDropVisual {
     dgui::DguiVec2 pointer{};
-    std::optional<std::size_t> insertionIndex;
+    std::optional<std::size_t> insertionIndex{};
     std::vector<DuctPaneTabDesc> incomingTabs{};
 };
 

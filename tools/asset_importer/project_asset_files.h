@@ -33,7 +33,7 @@ struct ProjectAssetFolderRenameRequest {
 };
 
 struct ProjectAssetFolderRenameOutcome {
-    std::string cleanupDiagnostic;
+    std::string cleanupDiagnostic{};
     std::size_t unregisteredFileCount = 0;
 };
 

@@ -68,12 +68,6 @@ template <typename Value> [[nodiscard]] auto InvalidGeometry(std::string message
     return rect.y + rect.height;
 }
 
-[[nodiscard]] constexpr auto Contains(const EditorWorkspaceLogicalRect& rect,
-                                      EditorWorkspaceLogicalPoint point) noexcept -> bool {
-    return point.x >= rect.x && point.x <= RectRight(rect) && point.y >= rect.y &&
-           point.y <= RectBottom(rect);
-}
-
 [[nodiscard]] constexpr auto Contains(const EditorWorkspaceLogicalRect& outer,
                                       const EditorWorkspaceLogicalRect& inner) noexcept -> bool {
     return inner.x >= outer.x && inner.y >= outer.y && RectRight(inner) <= RectRight(outer) &&

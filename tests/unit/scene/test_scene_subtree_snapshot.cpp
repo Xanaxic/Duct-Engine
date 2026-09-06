@@ -597,7 +597,8 @@ TEST(SceneSubtreeSnapshot, DestroyRemovesSubtreeFromDirtyQueue) {
 
     ASSERT_TRUE(sceneWorld.DestroyEntity(root).IsOk());
 
-    const auto& queue = world.GetSingleton<duct::scene::TransformDirtyQueue>().Unwrap().get();
+    const auto dirtyQueue = world.GetSingleton<duct::scene::TransformDirtyQueue>().Unwrap();
+    const auto& queue = dirtyQueue.get();
     EXPECT_TRUE(queue.entities.empty());
     EXPECT_TRUE(queue.queued.empty());
 }

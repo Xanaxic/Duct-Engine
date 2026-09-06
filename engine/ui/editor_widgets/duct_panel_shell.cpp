@@ -66,11 +66,6 @@ struct ResolvedHeaderStyle {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
-    return context.ResolveColor(role);
-}
-
 [[nodiscard]] auto ResolveStyle(const dgui::DguiContext& context) -> Result<ResolvedHeaderStyle> {
     DUCT_TRY(detail::ValidateContext(context, "DuctPanelHeader"));
     DUCT_TRY(

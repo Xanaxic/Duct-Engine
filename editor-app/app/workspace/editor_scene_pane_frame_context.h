@@ -53,11 +53,11 @@ struct EditorScenePaneIntentCollector {
 
 struct EditorScenePaneFrame {
     std::uint64_t frameSerial = 0;
-    std::optional<EditorSceneHierarchyPaneFrame> hierarchy;
-    std::optional<EditorInspectorPaneFrame> inspector;
-    std::optional<EditorAssetBrowserPaneFrame> assetBrowser;
-    std::optional<EditorConsolePaneFrame> console;
-    std::optional<EditorOutputLogPaneFrame> outputLog;
+    std::optional<EditorSceneHierarchyPaneFrame> hierarchy{};
+    std::optional<EditorInspectorPaneFrame> inspector{};
+    std::optional<EditorAssetBrowserPaneFrame> assetBrowser{};
+    std::optional<EditorConsolePaneFrame> console{};
+    std::optional<EditorOutputLogPaneFrame> outputLog{};
     EditorScenePaneIntentCollector& intents;
 };
 

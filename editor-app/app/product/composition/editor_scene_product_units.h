@@ -48,8 +48,8 @@ struct EditorSceneProductUnitsDesc {
 };
 
 struct EditorSceneProductUnitsResult {
-    std::vector<EditorToolboxIntent> toolboxIntents;
-    std::vector<EditorSceneViewportIntent> viewportIntents;
+    std::vector<EditorToolboxIntent> toolboxIntents{};
+    std::vector<EditorSceneViewportIntent> viewportIntents{};
     float nextToolRailScrollOffset = 0.0F;
     // Deck owner drawn this frame; nullopt when the deck was closed or not materialized.
     std::optional<EditorSceneTool> contextDeckTool{std::nullopt};

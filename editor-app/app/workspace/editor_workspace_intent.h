@@ -19,7 +19,7 @@ enum class EditorWorkspaceHostKind : std::uint8_t {
 
 struct EditorWorkspaceHostId {
     EditorWorkspaceHostKind kind = EditorWorkspaceHostKind::Primary;
-    EditorFloatingWindowId floatingWindow;
+    EditorFloatingWindowId floatingWindow{};
 
     [[nodiscard]] static constexpr auto Primary() noexcept -> EditorWorkspaceHostId {
         return {.kind = EditorWorkspaceHostKind::Primary};
@@ -99,17 +99,17 @@ struct EditorPressPaneTabIntent {
 };
 
 struct EditorMovePaneTabIntent {
-    EditorWorkspaceLogicalPoint pointer;
-    EditorWorkspaceHostId pointerHost;
-    std::optional<std::size_t> destinationIndex;
-    std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
+    EditorWorkspaceLogicalPoint pointer{};
+    EditorWorkspaceHostId pointerHost{};
+    std::optional<std::size_t> destinationIndex{};
+    std::optional<EditorWorkspaceNodeId> destinationPaneGroup{};
     std::uint64_t acceptedRevision = 0;
 };
 
 struct EditorReleasePaneTabIntent {
     bool releasedOverSourceTab = false;
-    EditorWorkspaceLogicalPoint pointer;
-    EditorWorkspaceHostId pointerHost;
+    EditorWorkspaceLogicalPoint pointer{};
+    EditorWorkspaceHostId pointerHost{};
     std::uint64_t baseRevision = 0;
 };
 
@@ -137,16 +137,16 @@ struct EditorPressPaneGroupDragIntent {
 };
 
 struct EditorMovePaneGroupDragIntent {
-    EditorWorkspaceLogicalPoint pointer;
-    EditorWorkspaceHostId pointerHost;
-    std::optional<std::size_t> destinationIndex;
-    std::optional<EditorWorkspaceNodeId> destinationPaneGroup;
+    EditorWorkspaceLogicalPoint pointer{};
+    EditorWorkspaceHostId pointerHost{};
+    std::optional<std::size_t> destinationIndex{};
+    std::optional<EditorWorkspaceNodeId> destinationPaneGroup{};
     std::uint64_t acceptedRevision = 0;
 };
 
 struct EditorReleasePaneGroupDragIntent {
-    EditorWorkspaceLogicalPoint pointer;
-    EditorWorkspaceHostId pointerHost;
+    EditorWorkspaceLogicalPoint pointer{};
+    EditorWorkspaceHostId pointerHost{};
     std::uint64_t baseRevision = 0;
 };
 

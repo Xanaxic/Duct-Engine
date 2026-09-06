@@ -143,13 +143,6 @@ constexpr std::array<std::string_view, 3> kTabIds{
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
 }
 
-[[nodiscard]] auto HorizontalLine(DrawContext& context, float x0, float x1, float y,
-                                  dgui::DguiColor color, float thickness = 1.0F) -> Result<void> {
-    const float snappedY = std::floor(y / context.scale.Value()) * context.scale.Value();
-    return context.canvas.AddLine({.x = x0, .y = snappedY}, {.x = x1, .y = snappedY}, color,
-                                  thickness);
-}
-
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::UiFontBinding& font,
                            std::string_view text, float size) -> Result<dgui::DguiVec2> {
     return context.canvas.MeasureText(font, Scaled(context, size), text);

@@ -1097,9 +1097,11 @@ TEST(EditorAssetBrowserSurfaceInteraction, TrashViewRestoreIntentAndScanningDisa
     dgui::test::QueuePrimaryMouseButton(false);
     auto blocked = draw();
     ASSERT_TRUE(blocked.IsOk());
-    for (const auto& intent : blocked.Unwrap().intents)
-        if (const auto* action = std::get_if<EditorRequestAssetBrowserActionIntent>(&intent))
+    for (const auto& intent : blocked.Unwrap().intents) {
+        if (const auto* action = std::get_if<EditorRequestAssetBrowserActionIntent>(&intent)) {
             EXPECT_NE(action->action, EditorAssetBrowserAction::Restore);
+        }
+    }
 }
 
 TEST(EditorAssetBrowserSurfaceInteraction, EmptyContentPaneOpensCurrentFolderMenu) {

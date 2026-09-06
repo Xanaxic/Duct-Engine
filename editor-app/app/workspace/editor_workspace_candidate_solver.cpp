@@ -89,8 +89,8 @@ template <typename Value> [[nodiscard]] auto CandidateError(std::string message)
 
 struct SideColumn {
     SceneDockEdge edge = SceneDockEdge::Left;
-    EditorWorkspaceNodeId root;
-    std::optional<EditorWorkspaceNodeId> localSplit;
+    EditorWorkspaceNodeId root{};
+    std::optional<EditorWorkspaceNodeId> localSplit{};
 };
 
 [[nodiscard]] auto CollectLocalSideColumns(const EditorWorkspaceAcceptedState& state)

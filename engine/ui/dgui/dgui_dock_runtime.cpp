@@ -268,10 +268,10 @@ struct NativePaneObservation {
 };
 
 struct NativeDockDragIdentity {
-    DguiDockPaneId sourcePane;
-    DguiDockSemanticNodeId sourceNode;
-    std::optional<DguiDockPaneId> targetPane;
-    std::optional<DguiDockSemanticNodeId> targetNode;
+    DguiDockPaneId sourcePane{};
+    DguiDockSemanticNodeId sourceNode{};
+    std::optional<DguiDockPaneId> targetPane{};
+    std::optional<DguiDockSemanticNodeId> targetNode{};
 };
 
 struct NativeHostRecord {
@@ -433,6 +433,8 @@ void UpdateNativeDragIdentity(NativeHostRecord& host) noexcept {
         host.nativeDragIdentity = NativeDockDragIdentity{
             .sourcePane = source->pane,
             .sourceNode = *source->preferredNode,
+            .targetPane = {},
+            .targetNode = {},
         };
     }
 

@@ -30,7 +30,7 @@ enum class WorkspaceNodeAttachmentKind : std::uint8_t {
 
 struct WorkspaceNodeAttachment {
     WorkspaceNodeAttachmentKind kind = WorkspaceNodeAttachmentKind::FloatingRoot;
-    EditorWorkspaceNodeId parent;
+    EditorWorkspaceNodeId parent{};
     std::size_t floatingRootIndex = 0;
 };
 

@@ -43,8 +43,8 @@ struct EditorSceneDocumentSource {
 struct EditorSceneDocumentSaveContext {
     scene::SceneWorld* sceneWorld = nullptr;
     const scene::SceneSerializer* serializer = nullptr;
-    std::optional<std::filesystem::path> projectContentRoot;
-    std::optional<std::filesystem::path> projectRoot;
+    std::optional<std::filesystem::path> projectContentRoot{};
+    std::optional<std::filesystem::path> projectRoot{};
 };
 
 enum class SaveSceneDocumentStatus : std::uint8_t {
@@ -59,7 +59,7 @@ enum class SaveSceneDocumentStatus : std::uint8_t {
 
 struct SceneDocumentSaveRequest {
     std::uint64_t requestId = 0;
-    std::string capturedRevision;
+    std::string capturedRevision{};
     EditorSceneDocumentSource source{};
     std::vector<std::byte> sceneBytes{};
 };

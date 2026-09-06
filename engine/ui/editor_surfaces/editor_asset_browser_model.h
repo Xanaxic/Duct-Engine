@@ -77,7 +77,7 @@ struct EditorAssetBrowserAssetModel {
     bool expanded = false;
     bool sourceAvailable = false;
     bool trashed = false;
-    std::optional<EditorAssetDragPayload> dragPayload;
+    std::optional<EditorAssetDragPayload> dragPayload{};
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
     EditorAssetBrowserPreviewKind preview = EditorAssetBrowserPreviewKind::Mesh;
 };

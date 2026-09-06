@@ -108,15 +108,15 @@ struct EditorWorkspaceFloatingRecoveryGroup {
 };
 
 struct EditorWorkspaceHiddenState {
-    std::vector<EditorWorkspaceHiddenPaneState> panes;
-    std::vector<EditorWorkspaceFloatingRecoveryGroup> floatingGroups;
+    std::vector<EditorWorkspaceHiddenPaneState> panes{};
+    std::vector<EditorWorkspaceFloatingRecoveryGroup> floatingGroups{};
 };
 
 struct EditorWorkspaceAcceptedState {
-    EditorWorkspaceLayout layout;
-    SceneWorkspaceAnchors anchors;
-    EditorWorkspaceToolStationState toolStation;
-    EditorWorkspaceHiddenState hidden;
+    EditorWorkspaceLayout layout{};
+    SceneWorkspaceAnchors anchors{};
+    EditorWorkspaceToolStationState toolStation{};
+    EditorWorkspaceHiddenState hidden{};
 };
 
 [[nodiscard]] auto

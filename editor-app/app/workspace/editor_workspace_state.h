@@ -111,9 +111,9 @@ struct EditorWorkspacePaneTabRemoval;
 struct EditorWorkspacePaneSplit;
 
 struct EditorWorkspaceFloatingRoot {
-    EditorFloatingWindowId windowId;
-    EditorWorkspaceNodeId root;
-    EditorWorkspaceLogicalRect logicalRect;
+    EditorFloatingWindowId windowId{};
+    EditorWorkspaceNodeId root{};
+    EditorWorkspaceLogicalRect logicalRect{};
 
     friend auto operator==(const EditorWorkspaceFloatingRoot&, const EditorWorkspaceFloatingRoot&)
         -> bool = default;
@@ -191,8 +191,8 @@ class EditorWorkspaceNodeArena final {
 };
 
 struct EditorWorkspaceLayout {
-    std::vector<EditorWorkspaceFloatingRoot> floatingRoots;
-    EditorWorkspaceNodeArena nodes;
+    std::vector<EditorWorkspaceFloatingRoot> floatingRoots{};
+    EditorWorkspaceNodeArena nodes{};
 };
 
 [[nodiscard]] auto

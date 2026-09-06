@@ -96,11 +96,6 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
                                               nodeId);
 }
 
-[[nodiscard]] auto ResolveColor(const dgui::DguiContext& context, ui_theme::UiColorRole role)
-    -> Result<dgui::DguiColor> {
-    return context.ResolveColor(role);
-}
-
 struct CompositionContext {
     const EditorWorkspaceFrameDesc& desc;
     dgui::DguiCanvas& canvas;
@@ -109,12 +104,12 @@ struct CompositionContext {
     const dgui::DguiInputState& input;
     EditorWorkspaceFrameResult& result;
     dgui::DguiColor workspaceBackdrop = 0;
-    std::optional<EditorMovePaneTabIntent> paneTabMove;
-    std::optional<EditorReleasePaneTabIntent> paneTabRelease;
-    std::optional<EditorMovePaneGroupDragIntent> paneGroupDragMove;
-    std::optional<EditorReleasePaneGroupDragIntent> paneGroupDragRelease;
-    std::optional<EditorMoveBottomStripSpanGripIntent> bottomStripSpanMove;
-    std::optional<EditorReleaseBottomStripSpanGripIntent> bottomStripSpanRelease;
+    std::optional<EditorMovePaneTabIntent> paneTabMove{};
+    std::optional<EditorReleasePaneTabIntent> paneTabRelease{};
+    std::optional<EditorMovePaneGroupDragIntent> paneGroupDragMove{};
+    std::optional<EditorReleasePaneGroupDragIntent> paneGroupDragRelease{};
+    std::optional<EditorMoveBottomStripSpanGripIntent> bottomStripSpanMove{};
+    std::optional<EditorReleaseBottomStripSpanGripIntent> bottomStripSpanRelease{};
 };
 
 [[nodiscard]] auto NodeBelongsToHost(const CompositionContext& context, EditorWorkspaceNodeId node)

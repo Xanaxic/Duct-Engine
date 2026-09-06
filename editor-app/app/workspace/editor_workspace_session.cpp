@@ -208,11 +208,6 @@ struct WorkspaceSideColumn {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto AxisLength(const EditorWorkspaceLogicalRect& rect,
-                              EditorWorkspaceSplitAxis axis) noexcept -> float {
-    return axis == EditorWorkspaceSplitAxis::LeftRight ? rect.width : rect.height;
-}
-
 [[nodiscard]] auto AxisMinimum(const EditorWorkspaceSizeContract& contract,
                                EditorWorkspaceSplitAxis axis,
                                EditorWorkspaceSizeTier sizeTier) noexcept -> float {
@@ -220,27 +215,6 @@ struct WorkspaceSideColumn {
                               ? contract.usableMinimum
                               : contract.emergencyMinimum;
     return axis == EditorWorkspaceSplitAxis::LeftRight ? minimum.width : minimum.height;
-}
-
-[[nodiscard]] auto FindPaneGroupAtPoint(const EditorWorkspaceLayout& layout,
-                                        const EditorWorkspaceGeometry& geometry,
-                                        EditorWorkspaceLogicalPoint point)
-    -> std::optional<EditorWorkspaceNodeId> {
-    std::optional<EditorWorkspaceNodeId> found;
-    float foundArea = 0.0F;
-    for (const auto& nodeGeometry : geometry.tree.nodes) {
-        const auto* node = FindNode(layout, nodeGeometry.nodeId);
-        if (node == nullptr || !std::holds_alternative<EditorWorkspacePaneGroup>(node->content) ||
-            !PointInRect(nodeGeometry.rect, point)) {
-            continue;
-        }
-        const float area = nodeGeometry.rect.width * nodeGeometry.rect.height;
-        if (!found.has_value() || area < foundArea) {
-            found = nodeGeometry.nodeId;
-            foundArea = area;
-        }
-    }
-    return found;
 }
 
 void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, EditorWorkspaceNodeId oldRoot,
@@ -400,8 +374,8 @@ struct PreparedPaneDockSplit {
 }
 
 struct DockTargetSelection {
-    std::vector<EditorWorkspaceDockTargetGeometry> dockTargets;
-    std::optional<EditorWorkspaceDockTargetGeometry> hitTarget;
+    std::vector<EditorWorkspaceDockTargetGeometry> dockTargets{};
+    std::optional<EditorWorkspaceDockTargetGeometry> hitTarget{};
 };
 
 [[nodiscard]] auto ResolveDockTargetSelection(const EditorWorkspaceGeometry& geometry,

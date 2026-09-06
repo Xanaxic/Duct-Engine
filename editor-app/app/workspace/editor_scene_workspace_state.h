@@ -32,20 +32,20 @@ inline constexpr std::array kEditorBottomStripCoverages{
 }
 
 struct SceneWorkspaceBottomStrip {
-    std::optional<EditorWorkspaceNodeId> root;
+    std::optional<EditorWorkspaceNodeId> root{};
     EditorBottomStripCoverage coverage = EditorBottomStripCoverage::LeftAndMain;
     bool collapsed = false;
     float rememberedHeight = 0.0F;
 };
 
 struct SceneWorkspaceAnchors {
-    EditorWorkspaceNodeId viewportLeaf;
-    EditorWorkspaceNodeId mainWorkAreaRoot;
-    std::optional<EditorWorkspaceNodeId> leftSideRoot;
-    std::optional<EditorWorkspaceNodeId> rightSideRoot;
+    EditorWorkspaceNodeId viewportLeaf{};
+    EditorWorkspaceNodeId mainWorkAreaRoot{};
+    std::optional<EditorWorkspaceNodeId> leftSideRoot{};
+    std::optional<EditorWorkspaceNodeId> rightSideRoot{};
     float leftSideRememberedWidth = 0.0F;
     float rightSideRememberedWidth = 0.0F;
-    SceneWorkspaceBottomStrip bottomStrip;
+    SceneWorkspaceBottomStrip bottomStrip{};
 };
 
 [[nodiscard]] inline auto SceneWorkspaceProductRoots(const SceneWorkspaceAnchors& anchors)

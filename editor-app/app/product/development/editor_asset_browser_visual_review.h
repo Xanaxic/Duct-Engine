@@ -32,23 +32,23 @@ class EditorAssetBrowserVisualReview final {
 
   private:
     struct FolderRecord {
-        std::string stableId;
-        std::string label;
+        std::string stableId{};
+        std::string label{};
         std::size_t parentIndex = kEditorAssetBrowserNoFolder;
         std::size_t depth = 0;
         bool expandable = false;
     };
 
     struct AssetRecord {
-        std::string stableId;
-        std::string parentFolderId;
-        std::string parentStableId;
-        std::string folderRelativePath;
-        std::string label;
-        std::string type;
-        std::string extension;
-        std::string size;
-        std::string modified;
+        std::string stableId{};
+        std::string parentFolderId{};
+        std::string parentStableId{};
+        std::string folderRelativePath{};
+        std::string label{};
+        std::string type{};
+        std::string extension{};
+        std::string size{};
+        std::string modified{};
         std::size_t childCount = 0;
         bool expanded = false;
         ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;

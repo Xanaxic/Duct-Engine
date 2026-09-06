@@ -27,13 +27,13 @@ class EditorWorkspaceNodeRemap final {
 };
 
 struct EditorWorkspacePaneTabSplit {
-    EditorWorkspaceNodeId paneGroup;
-    EditorWorkspaceNodeId split;
+    EditorWorkspaceNodeId paneGroup{};
+    EditorWorkspaceNodeId split{};
 };
 
 struct EditorWorkspaceRootChange {
-    EditorWorkspaceNodeId previousRoot;
-    std::optional<EditorWorkspaceNodeId> replacementRoot;
+    EditorWorkspaceNodeId previousRoot{};
+    std::optional<EditorWorkspaceNodeId> replacementRoot{};
 };
 
 struct EditorWorkspacePaneTabParentSplit {
@@ -44,16 +44,16 @@ struct EditorWorkspacePaneTabParentSplit {
 };
 
 struct EditorWorkspacePaneTabRemoval {
-    EditorWorkspaceNodeId sourceGroup;
+    EditorWorkspaceNodeId sourceGroup{};
     std::size_t sourceIndex = 0;
-    std::optional<EditorWorkspacePaneTabParentSplit> parentSplit;
+    std::optional<EditorWorkspacePaneTabParentSplit> parentSplit{};
 };
 
 struct EditorWorkspacePaneSplit {
-    EditorWorkspaceNodeId paneGroup;
-    EditorWorkspaceNodeId split;
-    std::optional<EditorWorkspaceRootChange> vacatedRoot;
-    std::optional<EditorWorkspaceRootChange> occupiedRoot;
+    EditorWorkspaceNodeId paneGroup{};
+    EditorWorkspaceNodeId split{};
+    std::optional<EditorWorkspaceRootChange> vacatedRoot{};
+    std::optional<EditorWorkspaceRootChange> occupiedRoot{};
 };
 
 // Product roots remain disjoint container boundaries while empty nodes are removed and unrelated

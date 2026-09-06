@@ -319,7 +319,10 @@ focus 时为零；这类 unowned pointer event 没有合法 Duct target，Platfo
 SDL window event 一次转换进入同一 ordered event stream，不通过每帧 window-flag 猜测替代。
 
 每次 `Platform::PollEvents()` 开始时清空上一 epoch 的内部 queue；`PlatformInitDesc::eventQueueCapacity`
-提供正数 fixed budget，默认 256，创建时一次分配，帧内不增长。queue 只对有效且相同 `WindowId` 的
+提供正数 fixed budget，默认 256，创建时一次分配，帧内不增长。`EventQueue::kCoalescibleTypeCount` 是每个
+有效 `WindowId` 在同一 epoch 最多保留的可合并类型数（Moved / logical resize / framebuffer resize /
+display-scale / MouseMove）。紧 budget 必须按「窗口数 × 该常量 + 不可合并事件」预留，不能假设 queue 里
+只有测试注入的那一类事件。queue 只对有效且相同 `WindowId` 的
 `WindowMoved`、logical/framebuffer resize、display-scale 与 `MouseMove` 做合并：新 payload 保留最后
 absolute fact，mouse motion 仅在旧、新和相加后的 relative delta 都为 finite 时累加。合并项被移动到其
 最后一次出现的位置，因此交错窗口仍按最后 occurrence 保序。close、interactive-resize begin/end、focus、
