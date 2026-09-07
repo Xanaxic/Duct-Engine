@@ -6,7 +6,16 @@ param(
     [ValidateSet('none', 'asan-ubsan', 'tsan')]
     [string]$Sanitizer = 'none',
 
-    [string]$Distro = ''
+    [string]$Distro = '',
+
+    [ValidateRange(1, 64)]
+    [int]$Parallel = 2,
+
+    [ValidateRange(1, 16)]
+    [int]$LinkParallel = 1,
+
+    # Absolute Linux directory; each compiler keeps its own incremental build tree.
+    [string]$BuildRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,6 +51,16 @@ if ($repoWsl.Contains("'")) {
 }
 
 $repoWslQuoted = "'$repoWsl'"
+if (-not [string]::IsNullOrWhiteSpace($BuildRoot)) {
+    if (-not $BuildRoot.StartsWith('/') -or $BuildRoot.Contains("'") -or
+        $BuildRoot.Contains("`n") -or $BuildRoot.Contains("`r")) {
+        throw 'BuildRoot must be an absolute Linux path without single quotes or newlines.'
+    }
+    $BuildRoot = $BuildRoot.TrimEnd('/')
+    if ([string]::IsNullOrWhiteSpace($BuildRoot)) {
+        throw 'BuildRoot must name a build directory, not the filesystem root.'
+    }
+}
 
 if ($Sanitizer -ne 'none') {
     if ($Compiler -eq 'gcc') {
@@ -69,10 +88,7 @@ function New-LinuxVerificationScript {
         [string]$CompilerExe,
 
         [Parameter(Mandatory = $true)]
-        [string]$ConfigurePreset,
-
-        [Parameter(Mandatory = $true)]
-        [string]$TestPreset
+        [string]$ConfigurePreset
     )
 
     $template = @'
@@ -114,24 +130,25 @@ if [ ! -x "$VCPKG_ROOT/vcpkg" ]; then
 fi
 
 echo "[wsl-linux] compiler=__COMPILER_EXE__ preset=__CONFIGURE_PRESET__ VCPKG_ROOT=$VCPKG_ROOT"
-rm -f __BUILD_DIR__/CMakeCache.txt
-rm -rf __BUILD_DIR__/CMakeFiles
-cmake --preset __CONFIGURE_PRESET__ -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
-cmake --build --preset __CONFIGURE_PRESET__
+cmake --preset __CONFIGURE_PRESET__ -B __BUILD_DIR__ -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON \
+    '-DCMAKE_JOB_POOLS=compile=__PARALLEL__;link=__LINK_PARALLEL__' \
+    -DCMAKE_JOB_POOL_COMPILE=compile -DCMAKE_JOB_POOL_LINK=link
+cmake --build __BUILD_DIR__ --parallel __PARALLEL__
 # Explicitly build and run shader validation as a gate before any ctest.
 # If glslangValidator or spirv-val are missing the build step will fail here.
-cmake --build --preset __CONFIGURE_PRESET__ --target duct_validate_shaders
+cmake --build __BUILD_DIR__ --target duct_validate_shaders --parallel __PARALLEL__
 python3 tools/check_include_boundaries.py --root .
 python3 tools/build_test/audit_build_graph.py --root .
-ctest --preset __TEST_PRESET__ -L unit --output-on-failure
-ctest --preset __TEST_PRESET__ -L integration -LE 'gpu|window|vulkan' --output-on-failure
+ctest --test-dir __BUILD_DIR__ --build-config Debug -L unit --parallel __PARALLEL__ --output-on-failure --no-tests=error
+ctest --test-dir __BUILD_DIR__ --build-config Debug -L integration -LE 'gpu|window|vulkan' --parallel __PARALLEL__ --output-on-failure --no-tests=error
 '@
 
     return $template.Replace('__REPO__', $Repo).
         Replace('__BUILD_DIR__', $BuildDir).
         Replace('__COMPILER_EXE__', $CompilerExe).
         Replace('__CONFIGURE_PRESET__', $ConfigurePreset).
-        Replace('__TEST_PRESET__', $TestPreset)
+        Replace('__PARALLEL__', [string]$Parallel).
+        Replace('__LINK_PARALLEL__', [string]$LinkParallel)
 }
 
 $runs = @()
@@ -141,7 +158,6 @@ if ($Sanitizer -eq 'asan-ubsan') {
         BuildDir = 'build/linux-clang-asan'
         CompilerExe = 'clang++'
         ConfigurePreset = 'linux-clang-asan-ubsan'
-        TestPreset = 'linux-clang-asan'
     }
 } elseif ($Sanitizer -eq 'tsan') {
     $runs += [pscustomobject]@{
@@ -149,7 +165,6 @@ if ($Sanitizer -eq 'asan-ubsan') {
         BuildDir = 'build/linux-clang-tsan'
         CompilerExe = 'clang++'
         ConfigurePreset = 'linux-clang-tsan'
-        TestPreset = 'linux-clang-tsan'
     }
 } else {
     if ($Compiler -eq 'gcc' -or $Compiler -eq 'both') {
@@ -158,7 +173,6 @@ if ($Sanitizer -eq 'asan-ubsan') {
             BuildDir = 'build/linux-gcc'
             CompilerExe = 'g++'
             ConfigurePreset = 'linux-gcc-vcpkg-env'
-            TestPreset = 'linux-gcc'
         }
     }
     if ($Compiler -eq 'clang' -or $Compiler -eq 'both') {
@@ -167,17 +181,19 @@ if ($Sanitizer -eq 'asan-ubsan') {
             BuildDir = 'build/linux-clang'
             CompilerExe = 'clang++'
             ConfigurePreset = 'linux-clang-vcpkg-env'
-            TestPreset = 'linux-clang'
         }
     }
 }
 
 foreach ($run in $runs) {
+    $buildDirectory = $run.BuildDir
+    if (-not [string]::IsNullOrWhiteSpace($BuildRoot)) {
+        $buildDirectory = "$BuildRoot/$($run.Name)"
+    }
     $script = New-LinuxVerificationScript -Repo $repoWslQuoted `
-        -BuildDir $run.BuildDir `
+        -BuildDir "'$buildDirectory'" `
         -CompilerExe $run.CompilerExe `
-        -ConfigurePreset $run.ConfigurePreset `
-        -TestPreset $run.TestPreset
+        -ConfigurePreset $run.ConfigurePreset
 
     $scriptPath = Join-Path $scriptOutDir "$($run.Name)-verify.sh"
     $scriptLf = $script -replace "`r`n", "`n"

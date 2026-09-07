@@ -1,19 +1,20 @@
-#include "scene_frame_uniforms.h"
+#include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 
 #include <string>
 #include <utility>
 
-namespace duct::scene_renderer {
+namespace duct::render_pipeline_forward {
 
-auto BuildSceneFrameUniforms(const RenderViewData& view, const RenderLightingData& lighting,
-                             bool hasEnvironmentLighting) -> Result<SceneFrameUniforms> {
+auto BuildForwardFrameUniforms(const scene_renderer::RenderViewData& view,
+                               const scene_renderer::RenderLightingData& lighting,
+                               bool hasEnvironmentLighting) -> Result<ForwardFrameUniforms> {
     auto inverseResult = view.viewProjectionMatrix.TryInverse();
     if (inverseResult.IsErr()) {
         return duct::PropagateError(std::move(inverseResult).TakeError(),
-                                    "BuildSceneFrameUniforms");
+                                    "BuildForwardFrameUniforms");
     }
 
-    SceneFrameUniforms uniforms;
+    ForwardFrameUniforms uniforms;
     uniforms.viewProjection = view.viewProjectionMatrix;
     uniforms.inverseViewProjection = std::move(inverseResult).Unwrap();
     uniforms.cameraPosition = duct::math::float4{view.cameraPosition.x, view.cameraPosition.y,
@@ -26,7 +27,7 @@ auto BuildSceneFrameUniforms(const RenderViewData& view, const RenderLightingDat
     uniforms.lightColorAmbient = duct::math::float4{lighting.color.x, lighting.color.y,
                                                     lighting.color.z, lighting.ambientStrength};
     uniforms.environmentFlags[0] = hasEnvironmentLighting ? 1U : 0U;
-    return Result<SceneFrameUniforms>::Ok(uniforms);
+    return Result<ForwardFrameUniforms>::Ok(uniforms);
 }
 
-} // namespace duct::scene_renderer
+} // namespace duct::render_pipeline_forward

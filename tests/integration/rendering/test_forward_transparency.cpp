@@ -23,6 +23,7 @@
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
+#include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
@@ -426,19 +427,21 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 [[nodiscard]] auto ReadViewportColor(duct::rhi::RHIDevice& device,
                                      duct::render_runtime::RenderRuntimeInstance& runtime)
     -> duct::Result<ViewportReadback> {
-    const auto viewport = runtime.GetViewportColor();
-    const auto width = runtime.GetViewportColorWidth();
-    const auto height = runtime.GetViewportColorHeight();
-    if (!viewport.IsValid() || width == 0 || height == 0) {
+    const auto output = runtime.GetPersistentOutput();
+    if (!output.has_value() || !output->texture.IsValid() || output->extent.width == 0 ||
+        output->extent.height == 0) {
         return duct::Result<ViewportReadback>::Err(ErrorCode::InvalidData,
                                                    "ViewportColor output is invalid",
                                                    duct::ErrorSubsystem::Rendering);
     }
-    if (runtime.GetViewportColorFormat() != duct::rhi::Format::R8G8B8A8_UNorm) {
+    if (output->format != duct::rhi::Format::R8G8B8A8_UNorm) {
         return duct::Result<ViewportReadback>::Err(ErrorCode::InvalidData,
                                                    "ViewportColor format is not RGBA8",
                                                    duct::ErrorSubsystem::Rendering);
     }
+    const auto viewport = output->texture;
+    const auto width = output->extent.width;
+    const auto height = output->extent.height;
 
     duct::rhi::BufferDesc readbackDesc;
     readbackDesc.size = static_cast<std::uint64_t>(width) * height * kBytesPerPixel;
@@ -511,12 +514,6 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                                    duct::ErrorSubsystem::Rendering);
     };
 
-    auto cameraSet = runtime.SetExternalCameraView(cameraView);
-    if (cameraSet.IsErr()) {
-        return abortCpuFrame(cameraSet.GetError().Code(),
-                             "SetExternalCameraView: " +
-                                 std::string(cameraSet.GetError().Message()));
-    }
     auto runtimeBegin = runtime.BeginFrame(frame.snapshot, frame.token);
     if (runtimeBegin.IsErr()) {
         return abortCpuFrame(runtimeBegin.GetError().Code(),
@@ -524,7 +521,18 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                  std::string(runtimeBegin.GetError().Message()));
     }
     runtimeFrameBegun = true;
-    auto extract = runtime.Extract(frame.snapshot, frame.frameContext);
+    auto extract = runtime.Extract(
+        frame.snapshot, frame.frameContext,
+        duct::render_runtime::RenderViewRequest{
+            .outputId = duct::render::RenderOutputId{"forward_transparency.viewport"},
+            .frameKind = duct::render::RenderFrameKind::Scene,
+            .camera = duct::render_runtime::RenderViewExternalCamera{.view = cameraView},
+            .extent =
+                duct::render::RenderExtent2D{.width = kCaptureWidth, .height = kCaptureHeight},
+            .clearColor = duct::rhi::ClearColor{},
+            .environmentFallback = std::nullopt,
+            .objectMask = {},
+        });
     if (extract.IsErr()) {
         return abortCpuFrame(extract.GetError().Code(),
                              "RenderRuntimeInstance::Extract: " +
@@ -922,7 +930,6 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     ASSERT_TRUE(adapterEvidence.IsOk()) << adapterEvidence.GetError().Message();
 
     auto& platform = *setup.context.platform;
-    auto& window = *setup.context.window;
     auto& device = *setup.context.device;
     auto& gpuRuntime = *setup.context.gpuRuntime;
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
@@ -973,7 +980,6 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     ASSERT_TRUE(providerRegistration.IsOk()) << providerRegistration.GetError().Message();
 
     duct::render_runtime::RenderRuntimeContext runtimeContext{
-        .window = &window,
         .rhiDevice = &device,
         .primaryPresentationTarget = setup.context.primaryPresentationTarget,
         .gpuRuntime = &gpuRuntime,
@@ -988,7 +994,6 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     };
     duct::render_runtime::RenderRuntimeCreateOptions options;
     options.output = duct::render_runtime::RuntimeViewportOutput::ViewportTexture;
-    options.bootstrapSampleScene = false;
     options.cameraSource = duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
     options.environmentPolicy = duct::render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
 
@@ -1008,8 +1013,6 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
     auto runtime = std::move(runtimeResult).Unwrap();
     auto lifecycleBinding = runtime->BindFrameLifecycle(*frameLifecycle);
     ASSERT_TRUE(lifecycleBinding.IsOk()) << lifecycleBinding.GetError().Message();
-    auto viewportSize = runtime->SetViewportRenderSize(kCaptureWidth, kCaptureHeight);
-    ASSERT_TRUE(viewportSize.IsOk()) << viewportSize.GetError().Message();
 
     auto cameraView = MakeExternalCameraView();
     ASSERT_TRUE(cameraView.IsOk()) << cameraView.GetError().Message();
@@ -1026,6 +1029,11 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 
     const Rgba8 transparentOnly = ReadPixel(viewport, 32, 64);
     const Rgba8 depthBlocked = ReadPixel(viewport, 96, 64);
+    const Rgba8 background = ReadPixel(viewport, 0, 0);
+    EXPECT_EQ(background.r, 11) << "uncovered scene clear after tonemapping";
+    EXPECT_EQ(background.g, 23) << "uncovered scene clear after tonemapping";
+    EXPECT_EQ(background.b, 41) << "uncovered scene clear after tonemapping";
+    EXPECT_EQ(background.a, 255);
 
     auto actualEvidence = evidence.WriteRgba8Ppm("actual/viewport.ppm", viewport.width,
                                                  viewport.height, viewport.pixels);

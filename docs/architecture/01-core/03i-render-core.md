@@ -38,7 +38,8 @@ shader library、material/mesh schema、Forward pipeline、render runtime compos
 
 **禁止依赖**：`application`、`editor-app`、`scene`、`scene-renderer`、`post-processing`、
 `gpu-upload`、`gpu-runtime`、`vulkan`、`d3d12`、`platform`。这些边界由
-`tools/check_include_boundaries.py` 覆盖。
+`tools/check_include_boundaries.py` 覆盖。`render_runtime` 不得 include `engine/rendering/pipelines/`；
+`scene_renderer` 不得 include gpu_runtime、render_residency、postprocess、overlays 或 pipelines。
 
 ## 模块划分
 
@@ -48,6 +49,10 @@ shader library、material/mesh schema、Forward pipeline、render runtime compos
 | `render_setup.*` | `RenderSetupDesc` 验证、capability negotiation 汇总、output set 校验。 |
 | `render_capabilities.*` | required/optional capability negotiation 与 downgrade diagnostics。 |
 | `render_output_surface.*` | Swapchain/viewport/offscreen/capture/XRViewArray 输出合同与 viewport extent policy。 |
+| `render_output_texture.h` | Persistent UI-sampleable output record: texture, extent, format, and generation. Generation counts resource replacement, not a successful draw. |
+| `render_graph_semantics.h/.cpp` | Graph-local typed color/depth bindings: frame/output identity, graph resource, extent, format/sample count, and color domain or depth convention. Missing required semantic, wrong frame/output identity, wrong color domain, or format/sample mismatch return `Result` errors with no silent repair. Bindings are valid only for the current graph build/consume. |
+| `object_mask.h` | This-frame `ObjectMaskRequest` (owned copy of selected `SceneEntityId`s) and this-graph `ObjectMaskBindings` (selection depth/class, identity, extent, validity). `RequireObjectMaskBindings` rejects missing/invalid, wrong serial/output, or mismatched depth/class formats. Empty request is an explicit empty ID list. |
+| `render_overlay.h` | Overlay pass contract. Frame context carries typed scene-linear, display-color, depth, and optional ObjectMask bindings rather than vertex/index buffer handles. Overlay implementations live in `engine/rendering/overlays/` and must not include Forward pipeline headers. |
 | `render_runtime_contract.*` | `RenderFrameKind`、UI composite phase order、snapshot、pacing、owner/back-pressure policies。 |
 | `render_frame_lifecycle.*` | Frame state machine、`FrameToken` lifetime、owner-thread check、slot reuse/back-pressure。 |
 | `render_registry.*` | Plugin-aware descriptor version/domain/module/plugin/lifecycle validation and duplicate rejection；`duct_render_runtime` 的 provider registry 复用该 descriptor contract，并额外要求 provider pipeline id 与 descriptor entry id 一致。 |

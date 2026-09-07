@@ -7,6 +7,7 @@
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
+#include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -63,8 +64,7 @@ class EditorViewportController {
     [[nodiscard]] auto BuildCameraView(const EditorViewportSize& renderSize) const
         -> Result<scene::SceneCameraView>;
 
-    [[nodiscard]] auto SubmitSceneCameraView(render_runtime::RenderRuntimeInstance& scenePreview)
-        -> Result<void>;
+    [[nodiscard]] auto SubmitSceneCameraView() -> Result<scene::SceneCameraView>;
 
     void BeginViewportLayoutFrame() noexcept;
     void ClearViewportInputOwnership() noexcept;
@@ -77,8 +77,7 @@ class EditorViewportController {
                                            const EditorSceneViewportPaneGeometry& geometry)
         -> Result<void>;
 
-    [[nodiscard]] auto ApplyViewportRenderSize(render_runtime::RenderRuntimeInstance& scenePreview,
-                                               std::uint32_t fallbackWidth,
+    [[nodiscard]] auto ApplyViewportRenderSize(std::uint32_t fallbackWidth,
                                                std::uint32_t fallbackHeight)
         -> Result<EditorViewportSize>;
 
@@ -98,7 +97,6 @@ class EditorViewportController {
     EditorViewportCameraState camera_{};
     std::optional<EditorViewportSize> lastValidCameraSize_;
     std::optional<EditorViewportSize> currentFrameRenderSize_;
-    std::optional<EditorViewportSize> lastAppliedRenderSize_;
     std::optional<EditorViewportPaneObservation> currentPane_;
     bool lastImageFocused_ = false;
     bool lastPaneHovered_ = false;

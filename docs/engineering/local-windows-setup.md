@@ -167,6 +167,26 @@ unit and non-GPU integration tests.
 .\tools\run_wsl_linux_verification.ps1 -Compiler both
 ```
 
+The script preserves CMake caches and defaults to two concurrent build/test jobs and one linker.
+For memory-limited WSL machines, run one compiler at a time and place build outputs on the distro's
+ext4 filesystem. `-BuildRoot` takes an absolute Linux path and creates a separate directory per
+compiler; the source checkout stays in place. A new build root needs an initial build, then reruns
+are incremental. A GCC-only run is not evidence that Clang passed.
+Before using ext4, check free space on the Windows volume containing the distro VHDX as well as
+inside Linux. A large virtual capacity does not reserve host space: growing Debug build outputs
+can fill the host volume and leave ext4 read-only. Confirm the distro storage location first;
+stop on disk-full or read-only errors instead of retrying or clearing caches.
+
+```powershell
+.\tools\run_wsl_linux_verification.ps1 -Compiler gcc -Parallel 2 -LinkParallel 1 -BuildRoot /home/your-user/duct-verification
+```
+
+Replace `your-user` with the Linux account name. Libraries, objects, and executables in that build
+root avoid linking through `/mnt` file sharing. Use the same root on subsequent runs; do not delete
+the cache to recover from a failed compile. CTest runs directly against that build directory.
+After an OOM, identify any damaged artifact before
+rebuilding it; do not reuse a corrupt archive as verification evidence.
+
 If WSL is present but no distro is installed, install one first:
 
 ```powershell

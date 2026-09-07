@@ -6,7 +6,7 @@ status: v1
 path: engine/rendering/scene_renderer/
 group: renderer
 cmake_targets: [duct_scene_renderer]
-depends_on: [core, rendering-rhi, ecs, job-system, resource, render-assets, scene]
+depends_on: [core, rendering-rhi, render-core, ecs, job-system, resource, render-assets, scene]
 depends_on_planned: [serialization]
 standards:
   layer-discipline: implements
@@ -18,21 +18,25 @@ standards:
 
 # L5: Rendering — Scene Renderer
 
-> 本模块使用 ECS Query 从 Scene 模块读取渲染实体数据，生成 Frame Graph 的渲染 Pass。当前 v0 视锥剔除会写入 renderer-owned transient `RenderVisibility`，其他 Scene 状态保持只读。
+> 本模块使用 ECS Query 从 Scene 模块读取渲染实体数据，生成 backend-neutral scene extraction。
+> 视锥分类是 view-local `ViewCullingResult`，由 `RenderSceneSource` 在 Capture 时拥有并写入
+> `RenderSceneFrame`。产品路径不再把可见性写回 World 组件。
 
 ## 职责
 
-Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见实体提取为 backend-neutral
-scene render intent。RF-04 后 public scene extraction 输出是 `RenderItemBatch` /
-`VisibilitySet`：`RenderItem` 只表达 scene/pipeline-neutral intent（scene/resource identity、
-world/previous transform、queue/sort/submesh/range、visibility/motion/material-model extension
-fields），不暴露
-RHI buffer、descriptor、pipeline 或 backend draw command。当前实现通过 ECS Query 读取
-`MeshRenderer`、`EnvironmentComponent`、`LocalToWorld`、renderer-owned `RenderVisibility` 和
-resource/material/environment 数据，生成 render items、visibility snapshot、skybox/IBL 绑定数据、
-PBR v0/v1 绑定数据和 frame metrics；RHI handle 级 draw payload 只属于选中的 geometry backend，
-不再作为 SceneRenderer public output。GPU-driven visibility buffer、mesh shader、GPU culling、
-阴影、大气散射等仍是后续渲染路线，不是当前已完成能力。
+`duct_scene_renderer` is the CPU scene source. It owns capture, frustum classification, and
+published `RenderSceneFrame` data. It does not include gpu_runtime, render_residency, postprocess,
+overlays, or a concrete pipeline. GPU prepare belongs to the selected pipeline.
+
+Scene Renderer extracts visible ECS entities into backend-neutral scene render intent.
+RF-04 public scene extraction output is `RenderItemBatch` / `VisibilitySet`: `RenderItem`
+expresses scene/pipeline-neutral intent (scene/resource identity, world/previous transform,
+queue/sort/submesh/range, visibility/motion/material-model extension fields) and does not expose
+RHI buffer, descriptor, pipeline, or backend draw command. The current implementation queries
+`MeshRenderer`, `EnvironmentComponent`, `LocalToWorld`, and resource/material/environment data to
+produce render items, view-local visibility, skybox/IBL binding data, PBR binding data, and frame
+metrics. Indexed draw payload belongs to the selected pipeline geometry owner. GPU-driven visibility
+buffer, mesh shader, GPU culling, shadows, and atmosphere remain future work.
 
 RF-00 ownership lock：当前 `SceneRenderer` 是后续 `RenderItemBatch` / scene extraction 的迁移源，
 不是最终 render pipeline owner。产品 scene rendering 的目标入口必须是
@@ -48,28 +52,34 @@ RF-00 ownership lock：当前 `SceneRenderer` 是后续 `RenderItemBatch` / scen
 在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的
 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成
 `RenderItemBatch` 和 visibility snapshot。`SceneRenderer::GetRenderItemBatch()` /
-`GetVisibilitySet()` 是 RF-05+ 的 public consumption path；旧 draw-command public accessor API
-已从产品路径移除。
-`SceneRenderer::GetFrameMetrics()` 暴露上一帧只读 metrics，用于量化 matched/visible/culled entity、
-invalid/missing resource skip、generated render items、conversion errors、
-explicit optional texture fallback use、hard resource/GPU error 和 material bind group pressure。Renderer 仍只读消费
-Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene::RenderVisibility` 和
-`scene_renderer::CullingFrameState`，用于本帧 CPU 视锥剔除结果，不代表持久 Scene 状态、序列化身份或
-未来 Scene-owned `VisibilityState`。
+`GetVisibilitySet()` 是 Capture 内部 CPU 数据。产品路径通过
+`RenderSceneSource::ReadFrame(serial)` 消费 owning `RenderSceneFrame`。
+发布通过 `SceneRenderer::TakeRenderItemBatch()` 转移 batch storage；提取器不再保留同一帧的完整副本。
+无 active camera 时不解析 mesh bounds/几何资源；环境仍按现有政策验证。场景指定环境只解析已经
+加载的资源，Editor 显式 environment fallback 保留其按需加载路径，两者不互相兜底。
+`SceneRenderer::GetFrameMetrics()` 暴露上一帧只读 CPU extraction metrics，用于量化 matched/visible/culled entity、
+invalid/missing resource skip、generated render items、conversion errors 和 hard resource errors。GPU upload、
+fallback texture use 与 material residency pressure 由 Forward pipeline frame diagnostics 记录。Renderer 仍只读消费
+Scene-owned 数据；产品路径不再把可见性写回 World 组件。`RenderSceneSource::Capture`
+拥有 view-local `ViewCullingResult` 并写入 `RenderSceneFrame`。
 
-- 帧级数据使用 set=0 `SceneFrameUniforms` UBO，包含 view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
+- 帧级数据使用 set=0 `ForwardFrameUniforms` UBO（C++ owner 在 Forward；shader UBO 布局仍为 192-byte view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags）；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
 - 当前 shader 支持 opaque direct-light PBR v1 + environment lighting v0：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive、单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光，以及 active environment 时的 irradiance diffuse、prefiltered specular 和 BRDF LUT split-sum 项。CPU baker 写入的 irradiance cubemap 存储真实半球积分 `E = ∫ L cosθ dω`；fragment shader 在 diffuse IBL 项中应用 Lambert `albedo / π`，保持 direct 与 IBL 漫反射能量约定一致。
 - 缺失的 material 不是 fallback 情况：null material、非空 material 引用解析失败、类型错误或损坏引用
-  都作为 hard resource error 返回。只有 StandardPBR schema 中声明为可选的 null texture slot 可以使用
+  都作为 hard resource error 返回。  只有 StandardPBR schema 中声明为可选的 null texture slot 可以使用
   `render_assets/material` 声明的 explicit texture fallback policy：base color 白色、normal 平法线、
-  metallic-roughness 默认非金属粗糙、emissive 黑色。非空 texture 引用解析失败、类型错误、损坏引用和
-  GPU/descriptor 失败必须作为错误返回，不能由 GPU cache 私自替换。
+  metallic-roughness 默认非金属粗糙、emissive 黑色。该 fallback 在 Forward GPU prepare 时应用，不是
+  SceneRenderer extract 的静默成功。非空 texture 引用解析失败、类型错误、损坏引用必须作为 extract
+  hard resource error 返回。GPU/descriptor 失败由 Forward prepare 作为 hard GPU error 返回，不能由
+  residency cache 私自替换。
 - 材质 residency 身份必须同时包含 material 资源身份和实际选中的四类 texture residency/policy
   身份。Typed material/texture residency 只消费已验证 schema 与调用方传入的 explicit policy
   resource，不拥有 fallback、color-space 或 material model support 语义。
 - `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
 - `RenderEnvironmentSystem` 只读 ECS `EnvironmentComponent`，写入 renderer-owned singleton `RenderEnvironmentData`；没有 active environment 只是一种 extracted 状态，是否允许由 Forward/runtime 的显式 environment policy 决定。产品默认 `RequireActiveEnvironment` 会返回错误；editor/test 可显式选择 `AllowNoEnvironment`，此时才允许绑定 inert descriptor 维持 set=2 ABI，并通过 `ForwardPipelineFrameDiagnostics.allowedNoEnvironmentUseCount` 记录 policy 使用。多 active environment 或 active 空 `ResourceRef` 必须显式诊断并让渲染路径返回错误，而不是隐式选第一个或绑定默认环境。
-- `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：主线程收集 `MeshRenderer` + `LocalToWorld` + loaded mesh bounds，通过 `JobSystem::ParallelFor` 并行测试 AABB，随后只在主线程写回 `RenderVisibility`。没有 active camera、mesh 尚未加载或 stale generation 时保持 visible conservative policy。
+- `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：调用方传入本帧 `RenderViewData` 与 owning CPU bounds，
+  `JobSystem::ParallelFor` 并行测试 AABB，返回 owning `ViewCullingResult`（缺失条目按可见处理）。没有
+  active camera 时保持 conservative visible。产品路径不写回 World 可见性组件。
 - Scene Renderer core 不拥有 alpha、bindless、shadow map、运行时材质热更新或
   `.ductbundle` runtime 读取。HDR/tonemapping/post-processing 作为 application/render-path
   级组合接入：Scene pass 可渲染到 HDR SceneColor texture，随后由 `duct_postprocess`
@@ -81,13 +91,14 @@ Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene:
 `EngineContext`、`GpuRuntime`、`ResourceRegistry`、`World`、`SceneWorld` 和
 `CameraSystem` 位于 `duct_application`。`duct_scene_renderer` 保留 reusable renderer core：
 `SceneRenderer`、`RenderCameraSystem`、`RenderLightingSystem`、`RenderEnvironmentSystem`、
-`RenderViewData`、`RenderLightingData`、`RenderEnvironmentData`、`SceneFrameUniforms`、
-`RenderItem` / `RenderItemBatch` / `VisibilitySet`、`RenderMetrics`，并借用外部
-`render_residency::RenderResidencyManager`。
+`RenderViewData`、`RenderLightingData`、`RenderEnvironmentData`、
+`RenderItem` / `RenderItemBatch` / `VisibilitySet`、`RenderMetrics`。`SceneRenderer` 从 ECS 解析
+mesh/material CPU 引用并构造 `RenderItem`；GPU upload、default-texture prepare 与 material GPU
+records 由 Forward pipeline 在 `RenderResidencyManager` 上完成。
 
 RF-04/RF-10.7 boundary：`RenderItemBatch` 已是 public scene extraction 输出；draw command 和
-typed GPU residency records 都不是 `SceneRenderer` public output。draw/dispatch command 生成属于
-selected geometry backend / pipeline 内部结果；mesh/texture/material/environment residency records
+typed GPU residency records 都不是 `SceneRenderer` public output。Indexed draw generation belongs
+to the selected pipeline geometry owner; mesh/texture/material/environment residency records
 由 `duct_render_residency` 拥有。`SceneRenderer` 不拥有 descriptor lifetime policy、
 residency/cache policy 或 RF-10 resource eviction 决策，也不 include scene_renderer 旧 GPU cache
 headers。
@@ -98,12 +109,14 @@ diagnostic。Mesh residency 先消费 RF-07 geometry compatibility validation，
 `UploadMeshBuffers()` 产生的 vertex/index buffer、submesh metadata、bounds 和 resident bytes；
 mesh schema byte size、budget policy 和 eviction 仍不属于 `SceneRenderer`。
 
-当前产品 scene rendering 由 `render_runtime::RenderRuntimeInstance` 组装
-`render_pipeline_forward::ForwardRenderPipelineInstance`。该 forward pipeline 通过
-`SceneRenderer::GetRenderItemBatch()` / `GetVisibilitySet()` 消费 public scene extraction output；
-`render_pipeline_forward::TraditionalGeometryBackend` 只在 pipeline 内部把 `RenderItemBatch` 转为
-Vulkan indexed draw path。editor 外部相机仍通过 `duct_camera::CameraSystem` 写入
-`scene::SceneCameraView`，再由 `scene_renderer::RenderCameraSystem` 转换为 renderer view data。
+当前产品 scene rendering 由 `render_runtime::RenderRuntimeInstance` 拥有
+`scene_renderer::RenderSceneSource`，再组装
+`render_pipeline_forward::ForwardRenderPipelineInstance`。Source 在 runtime Extract 中 Capture
+CPU `RenderSceneFrame`（scene + view + visibility）；Forward 按 snapshot serial `ReadFrame`
+后做 GPU prepare。`SceneRenderer::OnUpdate(view, culling)` 只消费这次 Capture 的 view-local
+数据。Editor 外部相机是每帧 `RenderViewRequest` 里的 `SceneCameraView` 值，不写回 World
+`SceneCameraView` / `RenderViewData`。ECS 模式才运行 `CameraSystem`，并用本帧 extent 写入
+`SceneViewport` 供游戏相机求 aspect。
 
 Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneColor texture
 (`R16G16B16A16_SFloat`) -> `tonemap` graphics pass。tonemap 输出目标由
@@ -111,11 +124,9 @@ Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneC
 模式直出 swapchain（runtime "scene" 模式，行为不变）；`ViewportTexture` 模式则把 tonemap
 写到 path 自有的 LDR `ViewportColor` texture（`R8G8B8A8_UNorm`，`ColorAttachment | Sampled`，
 `finalState = ShaderRead`，作为 imported persistent 跨 render/UI frame 持有），供 editor render
-path 在唯一的 swapchain pass 内采样合成 ImGui。在 `ViewportTexture` 模式下，editor render path 可调用
-`RenderRuntimeInstance::SetViewportRenderSize(w, h)` 让离屏目标（SceneColor / SceneDepth /
-ViewportColor）跟随编辑器 Viewport 面板尺寸而非 swapchain extent；`ClearViewportRenderSize()`
-撤销该覆盖。零尺寸被显式拒绝。swapchain pass 不受影响（仍用 swapchain 自身 extent），runtime
-`Swapchain` 模式从不设置该覆盖，行为不变。`scene_color` pass 同时
+path 在唯一的 swapchain pass 内采样合成 ImGui。每帧 `RenderViewRequest.extent` 必须与该帧
+snapshot output extent 一致；Editor 在 layout 之后把本帧 Viewport 尺寸放进 snapshot 再 Extract。
+零尺寸被显式拒绝。swapchain pass 不受影响（仍用 swapchain 自身 extent）。`scene_color` pass 同时
 绑定一个 `D32_SFloat` SceneDepth texture，启用 depth test + depth write（`CompareOp::Less`，
 clear depth = 1.0，store = DontCare）。SceneColor 与 SceneDepth 都由 FrameGraph 按当前 extent
 逐帧声明为 transient，经 Forward-owned `TransientResourcePool` physicalize；Forward 在 execute
@@ -124,7 +135,7 @@ clear depth = 1.0，store = DontCare）。SceneColor 与 SceneDepth 都由 Frame
 environment 且 GPU environment bind group
 解析成功时，scene pass 先绘制 fullscreen triangle skybox，再绘制 scene draw commands；无 active
 environment 时是否允许绑定 inert descriptor 由 runtime environment policy 决定，产品默认不允许。Scene Renderer 仍只负责生成 scene draw data 和执行 scene draw；
-`duct_postprocess` 描述 tonemap pass，Forward/Application 选择输出目标，tonemap bind group
+`duct_postprocess::PostChain` 拥有 tonemap prepare/build/retire；Forward/Application 选择输出目标，tonemap bind group
 和 sampler lifetime 经由 `GpuRuntime`。Tonemap pass 保持 color-only，不受 depth 影响。
 Runtime preview sample 不再创建默认 `EnvironmentComponent`，也不是 IBL 验证路径；只有显式
 `AllowNoEnvironment` 的 editor/test 路径可在没有 active environment 时绑定 inert set=2 descriptor 维持 shader ABI，`environmentFlags.x` 保持关闭。
@@ -154,7 +165,7 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 | ECS Query | `Camera` 组件（view/proj 矩阵、FOV、near/far） | `Query<Read<Camera>>` |
 | ECS Query | `LocalToWorld` 组件（世界变换矩阵） | `Query<Read<LocalToWorld>>` |
 | ECS Query | `Material` 组件（材质参数、纹理索引） | `Query<Read<Material>>` |
-| ECS Query | `RenderVisibility` 组件（renderer-owned transient，本帧视锥剔除结果） | `SceneRenderer` 读取；`CullingSystem` 写入 |
+| View-local culling | `ViewCullingResult`（本帧视锥结果，由 `RenderSceneSource` 拥有） | `SceneRenderer::OnUpdate` 读取；`CullingSystem::Run` 返回 |
 | ECS Query | `VisibilityState` 组件（future Scene-owned 可见/剔除/仅阴影投射） | 计划由 Scene `CullObjects` 写入后读取 |
 | ECS Query | `SelectedLOD` 组件（future LOD 级别、屏幕占比） | 计划由 Scene LOD system 写入后读取 |
 | Loose Octree | future Scene-owned 视锥体剔除候选实体集 | 未来通过 `VisibilityState` / spatial query 间接消费 |
@@ -164,20 +175,18 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 | 输出 | 描述 |
 |------|------|
 | `RenderItemBatch` | RF-04 public scene extraction output；包含 backend-neutral `RenderItem` 向量、frame serial、diagnostics 和 contributor output slots，不拥有 GPU 资源 |
-| `VisibilitySet` | RF-04 public visibility snapshot；当前由 CPU frustum culling / renderer-owned `RenderVisibility` 生成，不序列化，RF-15 可替换为 GPU visibility producer |
-| GPU Draw Payload | backend-local 实现细节；RF-05 Forward pipeline 在 `TraditionalGeometryBackend` 内部从 `RenderItemBatch` 生成，不是 `SceneRenderer` public output |
+| `VisibilitySet` | RF-04 public visibility snapshot；当前由 CPU frustum culling / view-local `ViewCullingResult` 生成，不序列化，RF-15 可替换为 GPU visibility producer |
+| GPU Draw Payload | Forward geometry-pass local; `ForwardGeometryPass` builds indexed draws from `RenderItemBatch`. Not a `SceneRenderer` public output |
 | GPU Scene Data | 光源列表、材质参数缓冲区、实例数据缓冲区 |
 | GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
 | Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
-| `RenderVisibility` / `CullingFrameState` | renderer-owned transient ECS 数据；只表达当前 culling pass 的可见性与 generation |
+| `RenderSceneFrame` | Capture 发布的 owning CPU 帧：scene / view / visibility。`ReadFrame(serial)` 读取；错误 serial 或 Invalidate 后不可读 |
 | `RenderMetrics` | renderer-owned frame snapshot；只读暴露 matched、visible、culled、skipped invalid/missing resource、generated render item、conversion error、fallback、hard error 和 material bind group pressure 计数 |
 
 **关键约束**：`SceneRenderer` 自身只读 ECS，并且不得写回 Scene-owned 状态。它不得写
-`Transform`、future `VisibilityState`、`SelectedLOD` 或任何持久 Scene 语义组件。当前唯一
-允许的 ECS 写入是同属 `duct_scene_renderer` 的 `CullingSystem` 对 renderer-owned transient
-`RenderVisibility` / `CullingFrameState` 的主线程写入；并行 job 体只处理 POD 数组，不访问
-ECS、ResourceRegistry 或 RHI。`SceneRenderer` 通过 generation 字段验证 `RenderVisibility`
-是否为当前帧结果；stale 或缺失的组件按默认可见处理（保守正确性）。
+`Transform`、future `VisibilityState`、`SelectedLOD` 或任何持久 Scene 语义组件。CPU 视锥结果是
+view-local owning `ViewCullingResult`，由 `RenderSceneSource` 发布进 `RenderSceneFrame`；并行 job
+体只处理 POD 数组，不访问 ECS、ResourceRegistry 或 RHI。缺失的 culling 条目按默认可见处理（保守正确性）。
 
 ---
 
@@ -185,7 +194,7 @@ ECS、ResourceRegistry 或 RHI。`SceneRenderer` 通过 generation 字段验证 
 
 - `03a-rendering-rhi.md` (L2a-RHI & Frame Graph) — 提供 RHI 设备、命令录制、Frame Graph 编排与执行、Pass 声明机制
 - `03b-gpu-runtime.md` (L2b-GPU Runtime) — 提供 GPU 缓冲区/纹理创建与退休、上传环形缓冲区、upload ticket、descriptor/bindless/sampler runtime 管理
-- `04-ecs.md` (L3-ECS) — 提供 World、View/Group (ECS Query) 迭代，读取 MeshRenderer/Light/Camera/Transform 等组件，并存放 renderer-owned `RenderVisibility`
+- `04-ecs.md` (L3-ECS) — 提供 World、View/Group (ECS Query) 迭代，读取 MeshRenderer/Light/Camera/Transform 等组件
 - `01-core/job-system.md` (L1-Job System) — `CullingSystem` 使用 `ParallelFor` 对收集后的 AABB 数组并行剔除
 - `14-serialization.md` (L3-Serialization) — 材质参数的序列化与反序列化（TOML 格式）
 - `06-resource.md` (L4-Resource) — 提供 Mesh、Texture、Material 资产的加载与句柄，通过 GPU Runtime 创建 GPU 资源
@@ -397,8 +406,8 @@ struct GPU_MaterialData {
 为了清晰描述 Scene Renderer 各子系统如何协作，以下是单帧渲染的数据流向：
 
 1. **场景采集 (Scene Gathering)**：
-    - 当前 v0：`CullingSystem` 从 `RenderViewData` 构造 frustum，主线程收集 `MeshRenderer`、`LocalToWorld` 和 loaded mesh AABB，通过 `JobSystem::ParallelFor` 并行测试，随后主线程写入 renderer-owned `RenderVisibility`。
-    - Renderer 通过 ECS Query（L3，见 04-ecs.md）读取 `MeshRenderer`、`Light`、`Camera`、`LocalToWorld` 和当前 generation 的 `RenderVisibility`，同时写入 renderer-owned frame metrics。
+    - 当前 v0：`RenderSceneSource::Capture` 收集 `MeshRenderer`、`LocalToWorld` 和 loaded mesh AABB，调用 `CullingSystem::Run(view, candidates)` 得到 owning `ViewCullingResult`，再交给 `SceneRenderer::OnUpdate`。
+    - Renderer 通过 ECS Query（L3，见 04-ecs.md）读取 `MeshRenderer`、`Light`、`Camera`、`LocalToWorld`，同时写入 renderer-owned frame metrics。可见性不写回 World。
     - Future Scene path：Scene 模块（L5，同层，见 05-scene-world.md）的 `CullObjects` / LOD 系统将写入 Scene-owned `VisibilityState` / `SelectedLOD`，Renderer 再消费这些结果。
     - 提取光源信息（Directional, Point, Spot）。
 2. **GPU 剔除 (GPU Culling)**：
@@ -606,38 +615,14 @@ Scene Renderer 依赖以下 Vulkan 扩展（由 RHI 模块 L2 暴露，见 03a-r
 ### C++ 公共 API
 
 ```cpp
-namespace duct::renderer {
-
-class SceneRenderer {
-public:
-    // 初始化：绑定 ECS 世界、资源注册表和外部 typed render residency owner
-    SceneRenderer(ECS::World& world,
-                  Resource::ResourceRegistry& resources,
-                  Resource::AssetRegistry& assets,
-                  render_residency::RenderResidencyManager& residency);
-
-    // Legacy/current API sketch only. RF-00 target routes product scene rendering
-    // through RenderSetup / RenderFrameLifecycle and IRenderPipeline.
-    // 渲染一帧：从 ECS World 读取可见实体，驱动 Frame Graph 执行
-    auto Render(ECS::World& world, const CameraView& camera) -> void;
-
-    // 获取底层 Frame Graph（供高级用户自定义 Pass）
-    auto GetFrameGraph() -> FrameGraph&;
-
-    // 热重载所有 Shader（开发期使用）
-    auto ReloadShaders() -> void;
-};
-
-} // namespace duct::renderer
-```
-
-RF-04 当前真实 public extraction API：
-
-```cpp
 namespace duct::scene_renderer {
 
 class SceneRenderer {
 public:
+    SceneRenderer(ecs::World& world,
+                  resource::ResourceRegistry& resources,
+                  const resource::AssetRegistry& assets);
+
     auto OnUpdate() -> duct::Result<void>;
 
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
@@ -678,11 +663,13 @@ struct CameraView {
 Scene Renderer 通过以下 ECS Query（L3，见 04-ecs.md）读取场景数据：
 
 ```cpp
-// 当前 v0 渲染实体；RenderVisibility 是 renderer-owned transient culling result.
+// 当前 v0 渲染实体；可见性由 Capture 的 ViewCullingResult 提供，不写回 World。
 world.ForEachEntityWith<MeshRenderer, LocalToWorld>(
     [&](EntityHandle entity, const MeshRenderer& meshRenderer, const LocalToWorld& ltw) {
-        auto* visibility = world.TryGetComponent<RenderVisibility>(entity);
-        // stale or missing RenderVisibility remains conservatively visible.
+        const bool culled = culling.IsCulled(entity);
+        (void)meshRenderer;
+        (void)ltw;
+        (void)culled;
     });
 
 // 光源
@@ -701,9 +688,9 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **GPU-Driven Pipeline** | 现代渲染趋势，极大提升海量物体渲染效率。CPU 仅上传场景数据，剔除和绘制由 GPU 自主完成。 |
 | **Visibility Buffer** | 相比 G-Buffer 显著降低带宽压力，适合高分辨率渲染。材质计算推迟到解析阶段，减少 Overdraw。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Runtime（L2b）管理全局纹理表。 |
-| **Renderer-owned culling state** | `SceneRenderer` 对 Scene-owned Transform/MeshRenderer/Light 保持只读；`CullingSystem` 只写 transient `RenderVisibility` / `CullingFrameState`，并通过 generation 让 stale 或缺失数据保守可见，避免把 v0 renderer 剔除状态误当作持久 Scene 状态。 |
+| **View-local culling result** | `SceneRenderer` 对 Scene-owned Transform/MeshRenderer/Light 保持只读；`CullingSystem` 返回 owning `ViewCullingResult`，由 `RenderSceneSource` 发布。产品路径不再把可见性写回 World 组件。 |
 | **RenderItemBatch as public extraction output** | RF-04 将 SceneRenderer public output 收口到 backend-neutral render items 和 visibility snapshot。RHI handles、descriptor lifetime、pipeline state 和 backend draw/dispatch command 不进入 `RenderItem` 合同。 |
-| **Backend-local draw payload** | RF-05 Forward pipeline 在 `TraditionalGeometryBackend` 内部从 `RenderItemBatch` 生成 RHI draw payload；SceneRenderer 不再暴露迁移 draw command accessor。 |
+| **Geometry-pass draw payload** | Forward `ForwardGeometryPass` builds RHI indexed draws from `RenderItemBatch`; SceneRenderer does not expose a draw-command accessor. |
 | **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 matched、visible、culled、invalid/missing resource skip、generated render items、conversion errors、explicit optional texture fallback、hard resource/GPU error 和 material bind group pressure；它不写入 Scene、Resource 或序列化合同。 |
 | **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明；FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 的最终 owner，Scene Renderer 只声明需求和执行体。 |
 | **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |

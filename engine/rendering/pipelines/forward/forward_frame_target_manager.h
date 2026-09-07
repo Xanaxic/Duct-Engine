@@ -2,22 +2,16 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
-#include "engine/rendering/postprocess/postprocess_types.h"
-#include "engine/rendering/postprocess/tonemap_pass.h"
+#include "engine/rendering/render_core/render_graph_semantics.h"
+#include "engine/rendering/render_core/render_output_texture.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_presentation.h"
-#include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
-#include <cstddef>
 #include <cstdint>
-#include <span>
-#include <string>
-#include <string_view>
-#include <vector>
+#include <optional>
 
 namespace duct::frame_graph {
-class FrameGraph;
 class FrameGraphBuilder;
 } // namespace duct::frame_graph
 
@@ -44,12 +38,6 @@ struct ForwardFrameTargetManagerConfig {
     rhi::Format sceneDepthFormat = rhi::Format::Undefined;
     rhi::Format viewportColorFormat = kForwardViewportColorFormat;
     rhi::ClearColor sceneColorClearValue{};
-    rhi::ShaderBytecodeFormat tonemapVertexShaderFormat = rhi::ShaderBytecodeFormat::Undefined;
-    rhi::ShaderBytecodeFormat tonemapFragmentShaderFormat = rhi::ShaderBytecodeFormat::Undefined;
-    std::span<const std::byte> tonemapVertexShaderBytecode{};
-    std::span<const std::byte> tonemapFragmentShaderBytecode{};
-    std::string_view tonemapVertexEntryPoint = "main";
-    std::string_view tonemapFragmentEntryPoint = "main";
 };
 
 class ForwardFrameTargetManager final {
@@ -65,15 +53,19 @@ class ForwardFrameTargetManager final {
                              std::uint32_t swapchainWidth, std::uint32_t swapchainHeight) noexcept;
     void SetSceneColorClearValue(rhi::ClearColor clearValue) noexcept;
 
-    [[nodiscard]] auto EnsurePersistentTargetsAndTonemap() -> Result<void>;
-    [[nodiscard]] auto DeclareSceneTargets(frame_graph::FrameGraphBuilder& builder) -> Result<void>;
-    [[nodiscard]] auto BindTonemapInput(rhi::TextureHandle sceneColor) -> Result<void>;
-    [[nodiscard]] auto AddTonemapPass(frame_graph::FrameGraph& frameGraph,
-                                      rhi::FrameResourceContext frameResource,
-                                      const rhi::AcquiredPresentationTarget* presentationTarget)
-        -> Result<postprocess::PostProcessImage>;
+    [[nodiscard]] auto EnsurePersistentTargets() -> Result<void>;
+    [[nodiscard]] auto DeclareSceneTargets(frame_graph::FrameGraphBuilder& builder,
+                                           render::RenderGraphBindingIdentity identity)
+        -> Result<void>;
+    [[nodiscard]] auto ImportDisplayOutput(frame_graph::FrameGraphBuilder& builder,
+                                           render::RenderGraphBindingIdentity identity,
+                                           rhi::FrameResourceContext frameResource,
+                                           const rhi::AcquiredPresentationTarget* presentationTarget)
+        -> Result<render::RenderColorGraphBinding>;
 
+    void NotePendingDisplayContent() noexcept;
     void EndFrame(bool submitted) noexcept;
+    void ClearPublishedGraphBindings() noexcept;
     void DestroyResourcesOrFatal() noexcept;
 
     [[nodiscard]] auto OffscreenWidth() const noexcept -> std::uint32_t;
@@ -84,22 +76,21 @@ class ForwardFrameTargetManager final {
     [[nodiscard]] auto SceneColorFormat() const noexcept -> rhi::Format;
     [[nodiscard]] auto SceneDepthFormat() const noexcept -> rhi::Format;
     [[nodiscard]] auto ViewportColorFormat() const noexcept -> rhi::Format;
+    [[nodiscard]] auto DisplayOutputFormat() const noexcept -> rhi::Format;
 
-    [[nodiscard]] auto SceneColorWidth() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto SceneColorHeight() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto SceneColorResource() const noexcept -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto PersistentOutput() const noexcept -> std::optional<render::RenderOutputTexture>;
+    [[nodiscard]] auto HasCommittedContent() const noexcept -> bool;
+    [[nodiscard]] auto HasPendingContent() const noexcept -> bool;
 
-    [[nodiscard]] auto SceneDepthResource() const noexcept -> frame_graph::ResourceHandle;
-
-    [[nodiscard]] auto ViewportColor() const noexcept -> rhi::TextureHandle;
-    [[nodiscard]] auto ViewportColorWidth() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto ViewportColorHeight() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto ViewportColorResource() const noexcept -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto PublishedSceneColor() const noexcept
+        -> std::optional<render::RenderColorGraphBinding>;
+    [[nodiscard]] auto PublishedSceneDepth() const noexcept
+        -> std::optional<render::RenderDepthGraphBinding>;
+    [[nodiscard]] auto PublishedDisplayColor() const noexcept
+        -> std::optional<render::RenderColorGraphBinding>;
 
   private:
     [[nodiscard]] auto EnsureViewportColor() -> Result<void>;
-    [[nodiscard]] auto RecreateTonemapResources() -> Result<void>;
-
     void DestroyViewportColor() noexcept;
 
     rhi::RHIDevice* device_ = nullptr;
@@ -107,9 +98,11 @@ class ForwardFrameTargetManager final {
     ForwardViewportOutput output_{};
 
     rhi::TextureHandle viewportColor_;
-    frame_graph::ResourceHandle sceneColorResource_ = frame_graph::kInvalidResourceHandle;
-    frame_graph::ResourceHandle sceneDepthResource_ = frame_graph::kInvalidResourceHandle;
-    frame_graph::ResourceHandle viewportColorResource_ = frame_graph::kInvalidResourceHandle;
+    std::uint64_t viewportColorGeneration_ = 0;
+
+    std::optional<render::RenderColorGraphBinding> publishedSceneColor_;
+    std::optional<render::RenderDepthGraphBinding> publishedSceneDepth_;
+    std::optional<render::RenderColorGraphBinding> publishedDisplayColor_;
 
     std::uint32_t offscreenWidth_ = 0;
     std::uint32_t offscreenHeight_ = 0;
@@ -127,14 +120,8 @@ class ForwardFrameTargetManager final {
 
     bool hasPendingViewportColorState_ = false;
     rhi::ResourceState pendingViewportColorState_ = rhi::ResourceState::Common;
-
-    postprocess::TonemapPassResources tonemapResources_;
-    std::vector<std::byte> tonemapVertexShaderBytecode_;
-    std::vector<std::byte> tonemapFragmentShaderBytecode_;
-    rhi::ShaderBytecodeFormat tonemapVertexShaderFormat_ = rhi::ShaderBytecodeFormat::Undefined;
-    rhi::ShaderBytecodeFormat tonemapFragmentShaderFormat_ = rhi::ShaderBytecodeFormat::Undefined;
-    std::string tonemapVertexEntryPoint_ = "main";
-    std::string tonemapFragmentEntryPoint_ = "main";
+    bool hasPendingContent_ = false;
+    bool hasCommittedContent_ = false;
 };
 
 } // namespace duct::render_pipeline_forward

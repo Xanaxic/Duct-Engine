@@ -1,10 +1,13 @@
 #pragma once
 
+#include "culling_types.h"
+#include "render_camera.h"
 #include "render_item_batch.h"
 #include "render_metrics.h"
 
 #include "engine/core/error/result.h"
-#include "engine/resource/resource_handle.h"
+
+#include <cstdint>
 
 namespace duct::ecs {
 class World;
@@ -12,26 +15,19 @@ class World;
 namespace duct::resource {
 class ResourceRegistry;
 class AssetRegistry;
-class MaterialResource;
-class MeshResource;
-class TextureResource;
 } // namespace duct::resource
-namespace duct::render_residency {
-class RenderResidencyManager;
-class RenderResidencyUploadTransaction;
-} // namespace duct::render_residency
 namespace duct::scene_renderer {
 
 class SceneRenderer {
   public:
     SceneRenderer(duct::ecs::World& world, duct::resource::ResourceRegistry& resourceRegistry,
-                  const duct::resource::AssetRegistry& assetRegistry,
-                  duct::render_residency::RenderResidencyManager& residency);
+                  const duct::resource::AssetRegistry& assetRegistry);
 
-    auto OnUpdate(duct::render_residency::RenderResidencyUploadTransaction* transaction = nullptr)
+    auto OnUpdate(const RenderViewData& view, const ViewCullingResult& culling)
         -> duct::Result<void>;
 
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
+    [[nodiscard]] auto TakeRenderItemBatch() -> RenderItemBatch;
     [[nodiscard]] auto GetVisibilitySet() const -> const VisibilitySet&;
 
     [[nodiscard]] auto GetFrameMetrics() const -> const RenderMetrics&;
@@ -40,7 +36,6 @@ class SceneRenderer {
     duct::ecs::World* world_ = nullptr;
     duct::resource::ResourceRegistry* resourceRegistry_ = nullptr;
     const duct::resource::AssetRegistry* assetRegistry_ = nullptr;
-    duct::render_residency::RenderResidencyManager* residency_ = nullptr;
     RenderItemBatch renderItemBatch_;
     std::uint64_t extractionFrameSerial_ = 0;
     RenderMetrics metrics_{};

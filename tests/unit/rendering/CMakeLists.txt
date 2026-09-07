@@ -211,7 +211,9 @@ duct_add_gtest(duct_test_frame_graph_physicalize
 )
 
 duct_add_gtest(duct_test_render_core
-    SOURCES render_core/test_render_core.cpp
+    SOURCES
+        render_core/test_render_core.cpp
+        render_core/test_render_graph_semantics.cpp
     LIBS
         duct_core
         duct_rhi
@@ -224,12 +226,14 @@ duct_add_gtest(duct_test_forward_pipeline
     SOURCES
         test_forward_pipeline.cpp
         test_forward_frame_targets.cpp
+        test_indexed_object_mask.cpp
     LIBS
         duct_core
         duct_rhi
         duct_frame_graph
         duct_render_core
         duct_render_pipeline_forward
+        duct_render_overlays
         duct_render_transient_runtime
         duct_shader_system
         duct_gpu_runtime
@@ -239,6 +243,7 @@ duct_add_gtest(duct_test_forward_pipeline
         duct_camera
         duct_jobs
         duct_test_shared
+        duct_postprocess
     LABELS unit
 )
 target_compile_definitions(duct_test_forward_pipeline PRIVATE
@@ -263,6 +268,7 @@ duct_add_gtest(duct_test_shader
         duct_core
         duct_resource
         duct_render_assets
+        duct_render_pipeline_forward
         duct_shader_system
     LABELS "unit;shader;material"
 )
@@ -426,11 +432,12 @@ duct_add_gtest(duct_test_render_camera_system
     LABELS unit
 )
 
-duct_add_gtest(duct_test_scene_frame_uniforms
-    SOURCES test_scene_frame_uniforms.cpp
+duct_add_gtest(duct_test_forward_frame_uniforms
+    SOURCES test_forward_frame_uniforms.cpp
     LIBS
         duct_core
         duct_scene_renderer
+        duct_render_pipeline_forward
     LABELS unit
 )
 
@@ -479,9 +486,6 @@ duct_add_gtest(duct_test_scene_renderer_unit
     LIBS
         duct_core
         duct_resource
-        duct_rhi
-        duct_gpu_runtime
-        duct_render_residency
         duct_ecs
         duct_scene
         duct_scene_renderer
@@ -516,9 +520,6 @@ duct_add_gtest(duct_test_scene_renderer_visibility
     LIBS
         duct_core
         duct_resource
-        duct_rhi
-        duct_gpu_runtime
-        duct_render_residency
         duct_ecs
         duct_scene
         duct_scene_renderer

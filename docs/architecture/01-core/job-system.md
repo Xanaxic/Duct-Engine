@@ -41,8 +41,8 @@ recording helpers.
   `Application::Create()`, exposes it through borrowed `EngineContext`, and
   explicitly calls `Shutdown()` after render paths are shut down.
 - `scene_renderer::CullingSystem` is the first runtime consumer: it uses
-  `JobSystem::ParallelFor` over collected AABB arrays, then writes
-  renderer-owned `RenderVisibility` on the main thread.
+  `JobSystem::ParallelFor` over collected AABB arrays, then returns an owning
+  `ViewCullingResult` that `RenderSceneSource` publishes into `RenderSceneFrame`.
 - Project Manager Scan Folder is the first editor/tool consumer. Its product
   session submits an owned path/index snapshot, cooperatively cancels through
   operation-owned atomic state, and publishes the completed draft on the main

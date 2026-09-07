@@ -8,7 +8,6 @@
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
-#include "engine/scene/components/render_visibility.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/velocity.h"
 #include "engine/scene/transform_dirty.h"
@@ -293,7 +292,6 @@ auto SceneSnapshotOperations::DefaultAccountedComponentTypes()
         duct::ecs::ComponentTypeIdOf<TransformDirty>(),
         duct::ecs::ComponentTypeIdOf<Parent>(),
         duct::ecs::ComponentTypeIdOf<Children>(),
-        duct::ecs::ComponentTypeIdOf<RenderVisibility>(),
         duct::ecs::ComponentTypeIdOf<Transform>(),
         duct::ecs::ComponentTypeIdOf<DirectionalLight>(),
         duct::ecs::ComponentTypeIdOf<Name>(),

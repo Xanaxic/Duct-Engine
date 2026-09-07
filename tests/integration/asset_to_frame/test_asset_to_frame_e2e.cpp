@@ -7,8 +7,6 @@
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
-#include "engine/rendering/gpu_runtime/gpu_runtime.h"
-#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 #include "engine/resource/asset_manifest.h"
@@ -26,7 +24,7 @@
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
-#include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/shared/rendering/scene_extract_test_support.h"
 #include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
@@ -56,8 +54,6 @@ using duct::resource::MeshResource;
 using duct::resource::ResourceHandle;
 using duct::resource::ResourceTraits;
 using duct::resource::TextureResource;
-using duct::tests::rendering::CreateMockMaterialBindGroupLayout;
-using duct::tests::rendering::MockDevice;
 
 void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -321,22 +317,10 @@ void TestAssetToFrameCpuE2E() {
     EXPECT_TRUE(AllFinite(cameraView.Unwrap().get().viewProjectionMatrix));
     renderCameraSystem.OnUpdate();
 
-    MockDevice device;
-    device.SetPrimaryPresentationTarget(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
-    auto gpuRuntime = std::move(runtimeResult).Unwrap();
-    auto materialLayout = CreateMockMaterialBindGroupLayout(device);
-    auto environmentLayout =
-        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayout.IsOk()) << environmentLayout.GetError().Message();
-    auto environmentLayoutHandle = environmentLayout.Unwrap();
-    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, materialLayout,
-                                                             environmentLayoutHandle);
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, residency);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
 
-    auto renderResult = renderer.OnUpdate();
+    auto renderResult = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
+                                  duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(renderResult.IsOk());
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
     EXPECT_TRUE(renderItems.size() == 1);
@@ -354,7 +338,8 @@ void TestAssetToFrameCpuE2E() {
     ASSERT_TRUE(inactiveView.IsOk());
     EXPECT_TRUE(!inactiveView.Unwrap().get().hasActiveCamera);
     renderCameraSystem.OnUpdate();
-    auto noCameraRenderResult = renderer.OnUpdate();
+    auto noCameraRenderResult = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
+                                  duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(noCameraRenderResult.IsOk());
     EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
 
@@ -372,10 +357,6 @@ void TestAssetToFrameCpuE2E() {
     auto meshAfterSecondLoad = resources.Get<MeshResource>(loaded.mesh);
     ASSERT_TRUE(meshAfterSecondLoad.IsOk());
     EXPECT_TRUE(meshAfterSecondLoad.Unwrap().get().GetIndexCount() == mesh.GetIndexCount());
-
-    residency.Shutdown();
-    device.DestroyBindGroupLayout(materialLayout);
-    device.DestroyBindGroupLayout(environmentLayoutHandle);
 }
 
 } // namespace

@@ -1,0 +1,259 @@
+#include "engine/rendering/postprocess/post_chain.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/rhi/rhi_device.h"
+
+#include <utility>
+
+namespace duct::postprocess {
+
+namespace {
+
+[[nodiscard]] auto HasTonemapResources(const TonemapPassResources& resources) noexcept -> bool {
+    return resources.vertexShader.IsValid() || resources.fragmentShader.IsValid() ||
+           resources.bindGroupLayout.IsValid() || resources.bindGroup.IsValid() ||
+           resources.sceneColorSampler.IsValid() || resources.pipelineLayout.IsValid() ||
+           resources.pipeline.IsValid();
+}
+
+[[nodiscard]] auto IssueCompletedRetirementToken(gpu_runtime::GpuRuntime* gpuRuntime,
+                                                 const char* debugName)
+    -> Result<rhi::GpuRetirementToken> {
+    if (gpuRuntime == nullptr) {
+        return Result<rhi::GpuRetirementToken>::Err(
+            ErrorCode::InvalidData, "PostChain: missing GpuRuntime for resource retirement",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return gpuRuntime->GetDevice().IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        rhi::GpuQueueClass::Graphics, debugName);
+}
+
+[[nodiscard]] auto RetireTonemapResources(gpu_runtime::GpuRuntime* gpuRuntime,
+                                          TonemapPassResources& resources, const char* debugName)
+    -> Result<void> {
+    if (!HasTonemapResources(resources)) {
+        resources.outputFormat = rhi::Format::Undefined;
+        return Result<void>::Ok();
+    }
+    auto token = IssueCompletedRetirementToken(gpuRuntime, debugName);
+    if (token.IsErr()) {
+        return Result<void>::Err(std::move(token).TakeError());
+    }
+    return DestroyTonemapPassResources(*gpuRuntime, resources, token.Unwrap());
+}
+
+[[nodiscard]] auto DisplayDomainForOutput(const render::RenderColorGraphBinding& displayColor)
+    -> Result<void> {
+    switch (displayColor.colorDomain) {
+    case render::RenderColorDomain::DisplayAcesUnorm:
+    case render::RenderColorDomain::DisplaySwapchainSrgb:
+        return Result<void>::Ok();
+    case render::RenderColorDomain::SceneLinearHdr:
+        break;
+    }
+    return Result<void>::Err(ErrorCode::InvalidData,
+                             "PostChain display target has color domain '" +
+                                 std::string(render::ColorDomainName(displayColor.colorDomain)) +
+                                 "', expected a display color domain",
+                             duct::ErrorSubsystem::Rendering);
+}
+
+} // namespace
+
+auto PostChain::Configure(const PostChainConfig& config) -> Result<void> {
+    if (config.gpuRuntime == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "PostChain::Configure requires GpuRuntime",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (config.tonemapVertexShader.bytecode.empty() ||
+        config.tonemapFragmentShader.bytecode.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PostChain requires tonemap shader bytecode",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (config.tonemapVertexShader.format == rhi::ShaderBytecodeFormat::Undefined ||
+        config.tonemapFragmentShader.format == rhi::ShaderBytecodeFormat::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PostChain requires tonemap shader formats",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (config.tonemapVertexShader.entryPoint == nullptr ||
+        config.tonemapVertexShader.entryPoint[0] == '\0' ||
+        config.tonemapFragmentShader.entryPoint == nullptr ||
+        config.tonemapFragmentShader.entryPoint[0] == '\0') {
+        return Result<void>::Err(ErrorCode::InvalidData, "PostChain requires tonemap entry points",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+
+    gpuRuntime_ = config.gpuRuntime;
+    tonemapVertexShaderFormat_ = config.tonemapVertexShader.format;
+    tonemapFragmentShaderFormat_ = config.tonemapFragmentShader.format;
+    tonemapVertexShaderBytecode_.assign(config.tonemapVertexShader.bytecode.begin(),
+                                        config.tonemapVertexShader.bytecode.end());
+    tonemapFragmentShaderBytecode_.assign(config.tonemapFragmentShader.bytecode.begin(),
+                                          config.tonemapFragmentShader.bytecode.end());
+    tonemapVertexEntryPoint_ = config.tonemapVertexShader.entryPoint;
+    tonemapFragmentEntryPoint_ = config.tonemapFragmentShader.entryPoint;
+    tonemapVertexDebugName_ = config.tonemapVertexShader.debugName == nullptr
+                                  ? "tonemap_vert"
+                                  : config.tonemapVertexShader.debugName;
+    tonemapFragmentDebugName_ = config.tonemapFragmentShader.debugName == nullptr
+                                    ? "tonemap_frag"
+                                    : config.tonemapFragmentShader.debugName;
+    return Result<void>::Ok();
+}
+
+auto PostChain::RecreateTonemapResources(rhi::Format outputFormat) -> Result<void> {
+    if (outputFormat == rhi::Format::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData, "PostChain output format is undefined",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (tonemapResources_.outputFormat == outputFormat && tonemapResources_.pipeline.IsValid()) {
+        return Result<void>::Ok();
+    }
+    if (gpuRuntime_ == nullptr) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "PostChain::Prepare requires Configure first",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (tonemapResources_.pipeline.IsValid()) {
+        gpuRuntime_->GetDevice().WaitIdle();
+    }
+    auto destroyResult =
+        RetireTonemapResources(gpuRuntime_, tonemapResources_, "post_chain_tonemap_recreate");
+    if (destroyResult.IsErr()) {
+        return duct::PropagateError(std::move(destroyResult).TakeError(),
+                                    "PostChain tonemap resource destroy");
+    }
+
+    TonemapPassCreateDesc desc;
+    desc.vertexShader.format = tonemapVertexShaderFormat_;
+    desc.vertexShader.bytecode = tonemapVertexShaderBytecode_;
+    desc.vertexShader.entryPoint = tonemapVertexEntryPoint_.c_str();
+    desc.vertexShader.debugName = tonemapVertexDebugName_.c_str();
+    desc.fragmentShader.format = tonemapFragmentShaderFormat_;
+    desc.fragmentShader.bytecode = tonemapFragmentShaderBytecode_;
+    desc.fragmentShader.entryPoint = tonemapFragmentEntryPoint_.c_str();
+    desc.fragmentShader.debugName = tonemapFragmentDebugName_.c_str();
+    desc.outputFormat = outputFormat;
+
+    auto resources = CreateTonemapPassResources(*gpuRuntime_, desc);
+    if (resources.IsErr()) {
+        return duct::PropagateError(std::move(resources).TakeError(), "PostChain tonemap resources");
+    }
+    tonemapResources_ = resources.Unwrap();
+    return Result<void>::Ok();
+}
+
+auto PostChain::Prepare(rhi::Format outputFormat) -> Result<void> {
+    return RecreateTonemapResources(outputFormat);
+}
+
+auto PostChain::BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Result<void> {
+    if (gpuRuntime_ == nullptr || !tonemapResources_.pipeline.IsValid()) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "PostChain::BindSceneColor requires a prepared tonemap pipeline",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!physicalizedSceneColor.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PostChain cannot bind an unphysicalized SceneColor handle",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    auto bindResult =
+        BindTonemapPassInput(*gpuRuntime_, tonemapResources_, physicalizedSceneColor);
+    if (bindResult.IsErr()) {
+        return duct::PropagateError(std::move(bindResult).TakeError(), "PostChain SceneColor bind");
+    }
+    return Result<void>::Ok();
+}
+
+auto PostChain::Build(frame_graph::FrameGraph& frameGraph,
+                      const render::RenderColorGraphBinding& sceneColor,
+                      const render::RenderColorGraphBinding& displayColor)
+    -> Result<PostProcessImage> {
+    auto scene = render::RequireColorBinding(sceneColor, sceneColor.texture.identity,
+                                             render::RenderColorDomain::SceneLinearHdr,
+                                             "PostChain SceneColor");
+    if (scene.IsErr()) {
+        return Result<PostProcessImage>::Err(std::move(scene).TakeError());
+    }
+    auto displayIdentity =
+        render::RequireColorBinding(displayColor, sceneColor.texture.identity,
+                                    displayColor.colorDomain, "PostChain display color");
+    if (displayIdentity.IsErr()) {
+        return Result<PostProcessImage>::Err(std::move(displayIdentity).TakeError());
+    }
+    auto displayDomain = DisplayDomainForOutput(displayColor);
+    if (displayDomain.IsErr()) {
+        return Result<PostProcessImage>::Err(std::move(displayDomain).TakeError());
+    }
+    auto sceneGraph = render::ValidateGraphTextureMatchesBinding(
+        frameGraph.GetBuilder(), sceneColor.texture, "PostChain SceneColor");
+    if (sceneGraph.IsErr()) {
+        return Result<PostProcessImage>::Err(std::move(sceneGraph).TakeError());
+    }
+    auto displayGraph = render::ValidateGraphTextureMatchesBinding(
+        frameGraph.GetBuilder(), displayColor.texture, "PostChain display color");
+    if (displayGraph.IsErr()) {
+        return Result<PostProcessImage>::Err(std::move(displayGraph).TakeError());
+    }
+    if (sceneColor.texture.extent.width != displayColor.texture.extent.width ||
+        sceneColor.texture.extent.height != displayColor.texture.extent.height) {
+        return Result<PostProcessImage>::Err(
+            ErrorCode::InvalidData, "PostChain SceneColor and display target extents must match",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (!HasPreparedTonemap() || tonemapResources_.outputFormat != displayColor.texture.format) {
+        return Result<PostProcessImage>::Err(
+            ErrorCode::InvalidState,
+            "PostChain cannot build without prepared tonemap shaders for the display format",
+            duct::ErrorSubsystem::Rendering);
+    }
+
+    TonemapPassDesc tonemapDesc;
+    tonemapDesc.hdrInput = PostProcessImage{
+        .resource = sceneColor.texture.resource,
+        .width = sceneColor.texture.extent.width,
+        .height = sceneColor.texture.extent.height,
+        .format = sceneColor.texture.format,
+    };
+    tonemapDesc.ldrOutput = PostProcessImage{
+        .resource = displayColor.texture.resource,
+        .width = displayColor.texture.extent.width,
+        .height = displayColor.texture.extent.height,
+        .format = displayColor.texture.format,
+    };
+    if (displayColor.colorDomain == render::RenderColorDomain::DisplayAcesUnorm) {
+        const auto* declared =
+            frameGraph.GetBuilder().FindResourceDeclarationFor(displayColor.texture.resource);
+        if (declared != nullptr) {
+            tonemapDesc.ldrOutput.texture = declared->texture;
+            tonemapDesc.ldrOutput.initialState = declared->desc.initialState;
+        }
+    }
+    tonemapDesc.exposure = 1.0F;
+
+    return AddTonemapPass(frameGraph, tonemapResources_, tonemapDesc);
+}
+
+void PostChain::DestroyResourcesOrFatal() noexcept {
+    auto retired =
+        RetireTonemapResources(gpuRuntime_, tonemapResources_, "post_chain_tonemap_destroy");
+    if (retired.IsErr()) {
+        Fatal("PostChain", retired.GetError().Message());
+    }
+}
+
+auto PostChain::HasPreparedTonemap() const noexcept -> bool {
+    return tonemapResources_.pipeline.IsValid();
+}
+
+auto PostChain::OutputFormat() const noexcept -> rhi::Format {
+    return tonemapResources_.outputFormat;
+}
+
+} // namespace duct::postprocess

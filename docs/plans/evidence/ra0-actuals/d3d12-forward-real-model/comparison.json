@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "comparison": "semantic-real-model-rgba8",
+  "width": 160,
+  "height": 160,
+  "observed": {
+    "minimumBorderAlpha": 255,
+    "maxBorderRange": 538,
+    "centerVsSkybox": 310.236354,
+    "centerLuma": 148.460400
+  },
+  "thresholds": {
+    "minimumBorderAlpha": 250,
+    "minimumSkyboxBorderRange": 12,
+    "minimumHelmetCenterDelta": 6.000000,
+    "minimumCenterLumaExclusive": 8.0
+  }
+}

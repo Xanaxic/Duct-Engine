@@ -1,0 +1,45 @@
+{
+  "caseCount": 76,
+  "ci": {
+    "githubRunAttempt": null,
+    "githubRunId": null,
+    "githubSha": null
+  },
+  "completedAtUtc": "2026-09-07T09:48:28.660Z",
+  "host": {
+    "platform": "Windows-10-10.0.19045-SP0",
+    "python": "3.11.0 (main, Oct 24 2022, 18:26:48) [MSC v.1933 64 bit (AMD64)]"
+  },
+  "invocationId": "20260907T094415Z-4a67f936",
+  "preset": "debug-gpu",
+  "schemaVersion": 1,
+  "startedAtUtc": "2026-09-07T09:44:15.194Z",
+  "status": "passed",
+  "strictNoSkips": true,
+  "targets": [
+    "duct_test_vulkan_clear",
+    "duct_test_vulkan_hidden_multi_target_presentation",
+    "duct_test_vulkan_cube_texture",
+    "duct_test_vulkan_texture_readback",
+    "duct_test_vulkan_rendering_golden",
+    "duct_test_triangle_frame_graph",
+    "duct_test_forward_transparency",
+    "duct_test_gpu_real_model_e2e",
+    "duct_test_forward_real_model_golden",
+    "duct_test_scene_renderer_integration",
+    "duct_test_scene_renderer_e2e",
+    "duct_test_application_startup_handoff_gpu",
+    "duct_test_imgui_backend_gpu",
+    "duct_test_gpu_mesh_upload_integration",
+    "duct_test_textured_quad",
+    "duct_test_textured_material_draw",
+    "duct_test_d3d12_clear",
+    "duct_test_d3d12_hidden_multi_target_presentation",
+    "duct_test_d3d12_resource_draw",
+    "duct_test_d3d12_descriptor_device_config",
+    "duct_test_d3d12_frame_graph_barriers",
+    "duct_test_d3d12_forward_pipeline",
+    "duct_test_d3d12_real_model_e2e",
+    "duct_test_d3d12_ray_tracing_unsupported_or_smoke"
+  ]
+}

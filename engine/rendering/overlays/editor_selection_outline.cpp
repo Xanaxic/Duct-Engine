@@ -1,5 +1,6 @@
 #include "editor_selection_outline.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -11,12 +12,9 @@
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/rendering/shader_system/shader_types.h"
-#include "engine/resource/resource_types/mesh_resource.h"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstddef>
 #include <span>
 #include <string>
 #include <utility>
@@ -25,15 +23,7 @@ namespace duct::render_overlays {
 
 namespace {
 
-constexpr rhi::Format kSelectionDepthFormat = rhi::Format::D32_SFloat;
-constexpr rhi::Format kSelectionClassFormat = rhi::Format::R8G8B8A8_UNorm;
-constexpr const char* kSelectionMaskPassName = "editor_selection_mask";
 constexpr const char* kSelectionOutlinePassName = "editor_selection_outline";
-
-struct alignas(16) SelectionMeshPushConstants {
-    math::float4x4 viewProjection = math::float4x4::Identity();
-    math::float4x4 worldFromLocal = math::float4x4::Identity();
-};
 
 struct alignas(16) SelectionOutlinePushConstants {
     math::float4 visibleColor{};
@@ -41,7 +31,6 @@ struct alignas(16) SelectionOutlinePushConstants {
     math::float4 viewportAndDepth{};
 };
 
-static_assert(sizeof(SelectionMeshPushConstants) == 128);
 static_assert(sizeof(SelectionOutlinePushConstants) == 48);
 
 [[nodiscard]] auto IsFiniteColor(math::float4 color) noexcept -> bool {
@@ -97,13 +86,6 @@ static_assert(sizeof(SelectionOutlinePushConstants) == 48);
     return Result<rhi::ShaderModuleDesc>::Ok(desc);
 }
 
-[[nodiscard]] auto IsSelected(core::SceneEntityId entity,
-                              std::span<const core::SceneEntityId> selectedEntities) noexcept
-    -> bool {
-    return std::find(selectedEntities.begin(), selectedEntities.end(), entity) !=
-           selectedEntities.end();
-}
-
 } // namespace
 
 auto ValidateEditorSelectionOutlineConfig(const EditorSelectionOutlineConfig& config)
@@ -125,30 +107,6 @@ auto ValidateEditorSelectionOutlineConfig(const EditorSelectionOutlineConfig& co
                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
-}
-
-auto SelectEditorSelectionOverlayDraws(
-    std::span<const render::RenderOverlayMeshDraw> availableDraws,
-    std::span<const core::SceneEntityId> selectedEntities)
-    -> Result<std::vector<render::RenderOverlayMeshDraw>> {
-    std::vector<render::RenderOverlayMeshDraw> selectedDraws;
-    selectedDraws.reserve(selectedEntities.size());
-    for (const auto& draw : availableDraws) {
-        if (draw.sourceSceneEntity.IsNull() || !draw.vertexBuffer.IsValid() ||
-            !draw.indexBuffer.IsValid() || draw.indexCount == 0 ||
-            !math::IsFinite(draw.worldFromLocal)) {
-            return Result<std::vector<render::RenderOverlayMeshDraw>>::Err(
-                ErrorCode::InvalidData,
-                "Editor selection overlay received an invalid mesh draw candidate",
-                duct::ErrorSubsystem::Rendering);
-        }
-        if (draw.kind == render::RenderOverlayMeshKind::StaticMesh &&
-            draw.coverage == render::RenderOverlaySurfaceCoverage::Opaque &&
-            IsSelected(draw.sourceSceneEntity, selectedEntities)) {
-            selectedDraws.push_back(draw);
-        }
-    }
-    return Result<std::vector<render::RenderOverlayMeshDraw>>::Ok(std::move(selectedDraws));
 }
 
 auto EditorSelectionOutlinePass::Create(const EditorSelectionOutlinePassCreateDesc& desc)
@@ -176,35 +134,6 @@ auto EditorSelectionOutlinePass::SetConfig(const EditorSelectionOutlineConfig& c
     return Result<void>::Ok();
 }
 
-auto EditorSelectionOutlinePass::SetFrameSelection(
-    std::span<const render::RenderOverlayMeshDraw> availableDraws,
-    std::span<const core::SceneEntityId> selectedEntities) -> Result<void> {
-    frameDiagnostics_ = {
-        .requestedEntityCount = selectedEntities.size(),
-        .availableDrawCount = availableDraws.size(),
-    };
-    auto selected = SelectEditorSelectionOverlayDraws(availableDraws, selectedEntities);
-    if (selected.IsErr()) {
-        ClearFrameSelection();
-        return Result<void>::Err(std::move(selected).TakeError());
-    }
-    frameDraws_ = std::move(selected).Unwrap();
-    frameDiagnostics_.selectedOpaqueDrawCount = frameDraws_.size();
-    return Result<void>::Ok();
-}
-
-void EditorSelectionOutlinePass::ClearFrameSelection() noexcept {
-    frameDraws_.clear();
-    frameDiagnostics_ = {};
-    selectionDepthResource_ = frame_graph::kInvalidResourceHandle;
-    selectionClassResource_ = frame_graph::kInvalidResourceHandle;
-}
-
-auto EditorSelectionOutlinePass::FrameDraws() const noexcept
-    -> std::span<const render::RenderOverlayMeshDraw> {
-    return frameDraws_;
-}
-
 auto EditorSelectionOutlinePass::FrameDiagnostics() const noexcept
     -> const EditorSelectionOutlineFrameDiagnostics& {
     return frameDiagnostics_;
@@ -223,9 +152,9 @@ auto EditorSelectionOutlinePass::Initialize(const EditorSelectionOutlinePassCrea
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.device->GetFeatureProfile().maxPushConstantBytes <
-        sizeof(SelectionMeshPushConstants)) {
+        sizeof(SelectionOutlinePushConstants)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorSelectionOutlinePass requires 128 push constant bytes",
+                                 "EditorSelectionOutlinePass requires 48 push constant bytes",
                                  duct::ErrorSubsystem::Rendering);
     }
 
@@ -266,18 +195,8 @@ auto EditorSelectionOutlinePass::Initialize(const EditorSelectionOutlinePassCrea
         DestroyResources();
         return Result<void>::Err(std::move(error));
     };
-    auto created = createShader(kEditorSelectionMaskShaderId, shader::ShaderStage::Vertex,
-                                "editor_selection_mask_vs", maskVertexShader_);
-    if (created.IsErr()) {
-        return fail(std::move(created).TakeError());
-    }
-    created = createShader(kEditorSelectionMaskShaderId, shader::ShaderStage::Fragment,
-                           "editor_selection_mask_fs", maskFragmentShader_);
-    if (created.IsErr()) {
-        return fail(std::move(created).TakeError());
-    }
-    created = createShader(kEditorSelectionOutlineShaderId, shader::ShaderStage::Vertex,
-                           "editor_selection_outline_vs", outlineVertexShader_);
+    auto created = createShader(kEditorSelectionOutlineShaderId, shader::ShaderStage::Vertex,
+                                "editor_selection_outline_vs", outlineVertexShader_);
     if (created.IsErr()) {
         return fail(std::move(created).TakeError());
     }
@@ -286,20 +205,6 @@ auto EditorSelectionOutlinePass::Initialize(const EditorSelectionOutlinePassCrea
     if (created.IsErr()) {
         return fail(std::move(created).TakeError());
     }
-
-    rhi::PushConstantRange maskRange{
-        .stages = rhi::ShaderStageMask::Vertex,
-        .offset = 0,
-        .size = sizeof(SelectionMeshPushConstants),
-    };
-    rhi::PipelineLayoutDesc maskLayoutDesc;
-    maskLayoutDesc.pushConstantRanges = std::span<const rhi::PushConstantRange>(&maskRange, 1);
-    maskLayoutDesc.debugName = "editor_selection_mask_pipeline_layout";
-    auto maskLayout = device_->CreatePipelineLayout(maskLayoutDesc);
-    if (maskLayout.IsErr()) {
-        return fail(std::move(maskLayout).TakeError());
-    }
-    maskPipelineLayout_ = maskLayout.Unwrap();
 
     std::array<rhi::BindGroupLayoutEntry, 3> bindings{{
         {.binding = 0,
@@ -352,46 +257,6 @@ auto EditorSelectionOutlinePass::Initialize(const EditorSelectionOutlinePassCrea
     }
     sampler_ = sampler.Unwrap();
     return SetConfig(config_);
-}
-
-auto EditorSelectionOutlinePass::EnsureMaskPipeline(rhi::Format selectionDepthFormat,
-                                                    rhi::Format selectionClassFormat)
-    -> Result<void> {
-    if (maskPipeline_.IsValid() && pipelineSelectionDepthFormat_ == selectionDepthFormat &&
-        pipelineSelectionClassFormat_ == selectionClassFormat) {
-        return Result<void>::Ok();
-    }
-    if (maskPipeline_.IsValid()) {
-        device_->DestroyGraphicsPipeline(maskPipeline_);
-        maskPipeline_.Reset();
-    }
-    const std::array<rhi::VertexAttributeDesc, 1> attributes{{
-        {.location = 0, .format = rhi::VertexFormat::Float32x3, .offset = 0},
-    }};
-    const rhi::VertexBufferLayoutDesc vertexLayout{
-        .binding = 0,
-        .stride = static_cast<std::uint32_t>(sizeof(resource::StaticMeshVertex)),
-        .attributes = attributes,
-    };
-    rhi::GraphicsPipelineDesc pipelineDesc;
-    pipelineDesc.vertexShader = maskVertexShader_;
-    pipelineDesc.fragmentShader = maskFragmentShader_;
-    pipelineDesc.pipelineLayout = maskPipelineLayout_;
-    pipelineDesc.colorAttachmentFormat = selectionClassFormat;
-    pipelineDesc.vertexBuffers = std::span<const rhi::VertexBufferLayoutDesc>(&vertexLayout, 1);
-    pipelineDesc.depthStencil.depthTestEnable = true;
-    pipelineDesc.depthStencil.depthWriteEnable = true;
-    pipelineDesc.depthStencil.depthCompareOp = rhi::CompareOp::Less;
-    pipelineDesc.depthStencil.depthAttachmentFormat = selectionDepthFormat;
-    pipelineDesc.debugName = "editor_selection_mask_pipeline";
-    auto pipeline = device_->CreateGraphicsPipeline(pipelineDesc);
-    if (pipeline.IsErr()) {
-        return Result<void>::Err(std::move(pipeline).TakeError());
-    }
-    maskPipeline_ = pipeline.Unwrap();
-    pipelineSelectionDepthFormat_ = selectionDepthFormat;
-    pipelineSelectionClassFormat_ = selectionClassFormat;
-    return Result<void>::Ok();
 }
 
 auto EditorSelectionOutlinePass::EnsureOutlinePipeline(rhi::Format viewportColorFormat)
@@ -455,14 +320,10 @@ auto EditorSelectionOutlinePass::Build(render::RenderOverlayFrameContext& contex
                                  "EditorSelectionOutlinePass is not initialized",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (context.viewportWidth == 0 || context.viewportHeight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor selection outline viewport extent is zero",
-                                 duct::ErrorSubsystem::Rendering);
-    }
+    frameDiagnostics_ = {};
     switch (phase) {
     case render::RenderOverlayPhase::SceneColorBeforeTonemap:
-        return BuildSelectionMask(context);
+        return Result<void>::Ok();
     case render::RenderOverlayPhase::ViewportColorAfterTonemap:
         return BuildOutlineComposite(context);
     }
@@ -476,167 +337,53 @@ auto EditorSelectionOutlinePass::Build(render::RenderOverlayFrameContext& contex
 #pragma warning(disable : 4324) // frame-local callbacks capture aligned matrix/color payloads
 #endif
 
-auto EditorSelectionOutlinePass::BuildSelectionMask(render::RenderOverlayFrameContext& context)
-    -> Result<void> {
-    selectionDepthResource_ = frame_graph::kInvalidResourceHandle;
-    selectionClassResource_ = frame_graph::kInvalidResourceHandle;
-    if (frameDraws_.empty()) {
-        return Result<void>::Ok();
-    }
-    if (!math::IsFinite(context.viewProjectionMatrix)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor selection outline camera matrix must be finite",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    auto pipeline = EnsureMaskPipeline(kSelectionDepthFormat, kSelectionClassFormat);
-    if (pipeline.IsErr()) {
-        return pipeline;
-    }
-
-    auto& builder = context.frameGraph.GetBuilder();
-    auto depth = builder.CreateTexture(frame_graph::FrameGraphTextureDesc{
-        .width = context.viewportWidth,
-        .height = context.viewportHeight,
-        .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
-        .format = kSelectionDepthFormat,
-        .optimizedClearValue = rhi::TextureOptimizedClearValue{.depth = 1.0F},
-        .debugName = "EditorSelectionDepth",
-    });
-    if (depth.IsErr()) {
-        return Result<void>::Err(std::move(depth).TakeError());
-    }
-    auto selectionClass = builder.CreateTexture(frame_graph::FrameGraphTextureDesc{
-        .width = context.viewportWidth,
-        .height = context.viewportHeight,
-        .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled,
-        .format = kSelectionClassFormat,
-        .optimizedClearValue = rhi::TextureOptimizedClearValue{.color = {0, 0, 0, 0}},
-        .debugName = "EditorSelectionClass",
-    });
-    if (selectionClass.IsErr()) {
-        return Result<void>::Err(std::move(selectionClass).TakeError());
-    }
-    selectionDepthResource_ = depth.Unwrap();
-    selectionClassResource_ = selectionClass.Unwrap();
-
-    const auto draws = frameDraws_;
-    const auto viewProjection = context.viewProjectionMatrix;
-    auto pass = builder.BeginPass(
-        kSelectionMaskPassName, frame_graph::PassType::Graphics,
-        [this, draws, viewProjection, width = context.viewportWidth,
-         height = context.viewportHeight, depthResource = selectionDepthResource_,
-         classResource =
-             selectionClassResource_](frame_graph::ExecuteContext& ctx) -> Result<void> {
-            auto depthTexture =
-                ctx.ResolveTexture(depthResource, frame_graph::FrameAccessIntent::Write);
-            if (depthTexture.IsErr()) {
-                return Result<void>::Err(std::move(depthTexture).TakeError());
-            }
-            auto classTexture =
-                ctx.ResolveTexture(classResource, frame_graph::FrameAccessIntent::Write);
-            if (classTexture.IsErr()) {
-                return Result<void>::Err(std::move(classTexture).TakeError());
-            }
-            auto classFinal = ctx.ResolveAttachmentFinalState(classResource);
-            if (classFinal.IsErr()) {
-                return Result<void>::Err(std::move(classFinal).TakeError());
-            }
-
-            rhi::RenderingInfo renderingInfo;
-            renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
-            renderingInfo.colorAttachment.target.texture = classTexture.Unwrap();
-            renderingInfo.colorAttachment.format = kSelectionClassFormat;
-            renderingInfo.colorAttachment.clearColor = {0, 0, 0, 0};
-            renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Clear;
-            renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
-            renderingInfo.colorAttachment.finalState = classFinal.Unwrap();
-            renderingInfo.hasDepth = true;
-            renderingInfo.depthAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
-            renderingInfo.depthAttachment.target.texture = depthTexture.Unwrap();
-            renderingInfo.depthAttachment.format = kSelectionDepthFormat;
-            renderingInfo.depthAttachment.clearDepth = 1.0F;
-            renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
-            renderingInfo.depthAttachment.storeOp = rhi::StoreOp::Store;
-            renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
-            renderingInfo.renderWidth = width;
-            renderingInfo.renderHeight = height;
-            renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
-            auto begin = ctx.commandList.BeginRendering(renderingInfo);
-            if (begin.IsErr()) {
-                return begin;
-            }
-            auto failInPass = [&ctx](Result<void> result) -> Result<void> {
-                if (result.IsErr()) {
-                    (void)ctx.commandList.EndRendering();
-                }
-                return result;
-            };
-            auto result = ctx.commandList.SetPipeline(maskPipeline_);
-            if (result.IsErr()) {
-                return failInPass(result);
-            }
-            result = ctx.commandList.SetViewport(
-                {0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1});
-            if (result.IsErr()) {
-                return failInPass(result);
-            }
-            result = ctx.commandList.SetScissor({0, 0, width, height});
-            if (result.IsErr()) {
-                return failInPass(result);
-            }
-            for (const auto& draw : draws) {
-                result = ctx.commandList.SetVertexBuffer(draw.vertexBuffer);
-                if (result.IsErr()) {
-                    return failInPass(result);
-                }
-                result = ctx.commandList.SetIndexBuffer(draw.indexBuffer);
-                if (result.IsErr()) {
-                    return failInPass(result);
-                }
-                const SelectionMeshPushConstants constants{
-                    .viewProjection = viewProjection,
-                    .worldFromLocal = draw.worldFromLocal,
-                };
-                result =
-                    ctx.commandList.PushConstants(maskPipelineLayout_, rhi::ShaderStageMask::Vertex,
-                                                  0, std::as_bytes(std::span{&constants, 1}));
-                if (result.IsErr()) {
-                    return failInPass(result);
-                }
-                result = ctx.commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex,
-                                                     draw.vertexOffset, 0);
-                if (result.IsErr()) {
-                    return failInPass(result);
-                }
-            }
-            return ctx.commandList.EndRendering();
-        });
-    if (pass.IsErr()) {
-        return pass;
-    }
-    auto colorAttachment = builder.SetColorAttachment(selectionClassResource_, rhi::LoadOp::Clear,
-                                                      rhi::StoreOp::Store);
-    if (colorAttachment.IsErr()) {
-        return colorAttachment;
-    }
-    return builder.SetDepthAttachment(selectionDepthResource_, rhi::LoadOp::Clear,
-                                      rhi::StoreOp::Store);
-}
-
 auto EditorSelectionOutlinePass::BuildOutlineComposite(render::RenderOverlayFrameContext& context)
     -> Result<void> {
-    if (frameDraws_.empty()) {
+    if (!context.objectMask.has_value() || !context.objectMask->valid) {
         return Result<void>::Ok();
     }
-    if (selectionDepthResource_ == frame_graph::kInvalidResourceHandle ||
-        selectionClassResource_ == frame_graph::kInvalidResourceHandle ||
-        context.sceneDepthResource == frame_graph::kInvalidResourceHandle ||
-        context.viewportColorResource == frame_graph::kInvalidResourceHandle) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Editor selection outline resources are incomplete",
-                                 duct::ErrorSubsystem::Rendering);
+    auto maskResult =
+        render::RequireObjectMaskBindings(context.objectMask, context.expectedIdentity,
+                                          "ObjectMask");
+    if (maskResult.IsErr()) {
+        return Result<void>::Err(std::move(maskResult).TakeError());
     }
-    auto pipeline = EnsureOutlinePipeline(context.viewportColorFormat);
+    const auto objectMask = std::move(maskResult).Unwrap();
+    auto sceneDepthResult = render::RequireDepthBinding(
+        context.sceneDepth, context.expectedIdentity,
+        render::RenderDepthConvention::ZeroToOneLessCompare, "SceneDepth");
+    if (sceneDepthResult.IsErr()) {
+        return Result<void>::Err(std::move(sceneDepthResult).TakeError());
+    }
+    auto displayColorResult = render::RequireColorBinding(
+        context.displayColor, context.expectedIdentity,
+        render::RenderColorDomain::DisplayAcesUnorm, "display color");
+    if (displayColorResult.IsErr()) {
+        return Result<void>::Err(std::move(displayColorResult).TakeError());
+    }
+    const auto sceneDepth = std::move(sceneDepthResult).Unwrap();
+    const auto displayColor = std::move(displayColorResult).Unwrap();
+    auto sceneDepthGraph = render::ValidateGraphTextureMatchesBinding(
+        context.frameGraph.GetBuilder(), sceneDepth.texture, "SceneDepth");
+    if (sceneDepthGraph.IsErr()) {
+        return sceneDepthGraph;
+    }
+    auto displayGraph = render::ValidateGraphTextureMatchesBinding(
+        context.frameGraph.GetBuilder(), displayColor.texture, "display color");
+    if (displayGraph.IsErr()) {
+        return displayGraph;
+    }
+    auto maskDepthGraph = render::ValidateGraphTextureMatchesBinding(
+        context.frameGraph.GetBuilder(), objectMask.selectionDepth.texture, "selection depth");
+    if (maskDepthGraph.IsErr()) {
+        return maskDepthGraph;
+    }
+    auto maskClassGraph = render::ValidateGraphTextureMatchesBinding(
+        context.frameGraph.GetBuilder(), objectMask.selectionClass, "selection class");
+    if (maskClassGraph.IsErr()) {
+        return maskClassGraph;
+    }
+    auto pipeline = EnsureOutlinePipeline(displayColor.texture.format);
     if (pipeline.IsErr()) {
         return pipeline;
     }
@@ -650,29 +397,30 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::RenderOverlayFram
                                  duct::ErrorSubsystem::Rendering);
     }
 
+    const auto width = displayColor.texture.extent.width;
+    const auto height = displayColor.texture.extent.height;
     const SelectionOutlinePushConstants constants{
         .visibleColor = config_.visibleColor,
         .occludedColor = config_.occludedColor,
-        .viewportAndDepth = {1.0F / static_cast<float>(context.viewportWidth),
-                             1.0F / static_cast<float>(context.viewportHeight),
+        .viewportAndDepth = {1.0F / static_cast<float>(width), 1.0F / static_cast<float>(height),
                              config_.thicknessPixels, config_.depthBias},
     };
     const auto bindGroup = frameBindGroups_[context.frameSlot];
-    const auto sceneDepthResource = context.sceneDepthResource;
-    const auto selectionDepthResource = selectionDepthResource_;
-    const auto selectionClassResource = selectionClassResource_;
-    const auto viewportColorResource = context.viewportColorResource;
+    const auto sceneDepthResource = sceneDepth.texture.resource;
+    const auto selectionDepthResource = objectMask.selectionDepth.texture.resource;
+    const auto selectionClassResource = objectMask.selectionClass.resource;
+    const auto viewportColorResource = displayColor.texture.resource;
+    const auto viewportColorFormat = displayColor.texture.format;
     auto& builder = context.frameGraph.GetBuilder();
     auto pass = builder.BeginPass(
         kSelectionOutlinePassName, frame_graph::PassType::Graphics,
         [this, bindGroup, constants, sceneDepthResource, selectionDepthResource,
-         selectionClassResource, viewportColorResource, width = context.viewportWidth,
-         height = context.viewportHeight, viewportColorFormat = context.viewportColorFormat](
+         selectionClassResource, viewportColorResource, width, height, viewportColorFormat](
             frame_graph::ExecuteContext& ctx) -> Result<void> {
-            auto sceneDepth =
+            auto sceneDepthTexture =
                 ctx.ResolveTexture(sceneDepthResource, frame_graph::FrameAccessIntent::Read);
-            if (sceneDepth.IsErr()) {
-                return Result<void>::Err(std::move(sceneDepth).TakeError());
+            if (sceneDepthTexture.IsErr()) {
+                return Result<void>::Err(std::move(sceneDepthTexture).TakeError());
             }
             auto selectionDepth =
                 ctx.ResolveTexture(selectionDepthResource, frame_graph::FrameAccessIntent::Read);
@@ -697,7 +445,7 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::RenderOverlayFram
                 {.bindGroup = bindGroup,
                  .binding = 0,
                  .type = rhi::BindingType::CombinedImageSampler,
-                 .image = {.texture = sceneDepth.Unwrap(), .sampler = sampler_}},
+                 .image = {.texture = sceneDepthTexture.Unwrap(), .sampler = sampler_}},
                 {.bindGroup = bindGroup,
                  .binding = 1,
                  .type = rhi::BindingType::CombinedImageSampler,
@@ -782,8 +530,13 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::RenderOverlayFram
     if (selectionClassRead.IsErr()) {
         return selectionClassRead;
     }
-    return builder.SetColorAttachment(viewportColorResource, rhi::LoadOp::Load,
-                                      rhi::StoreOp::Store);
+    auto colorAttachment = builder.SetColorAttachment(viewportColorResource, rhi::LoadOp::Load,
+                                                      rhi::StoreOp::Store);
+    if (colorAttachment.IsErr()) {
+        return colorAttachment;
+    }
+    frameDiagnostics_.consumedObjectMask = true;
+    return Result<void>::Ok();
 }
 
 #if defined(_MSC_VER)
@@ -795,17 +548,11 @@ void EditorSelectionOutlinePass::DestroyPipelines() noexcept {
         device_->DestroyGraphicsPipeline(outlinePipeline_);
     }
     outlinePipeline_.Reset();
-    if (device_ && maskPipeline_.IsValid()) {
-        device_->DestroyGraphicsPipeline(maskPipeline_);
-    }
-    maskPipeline_.Reset();
-    pipelineSelectionDepthFormat_ = rhi::Format::Undefined;
-    pipelineSelectionClassFormat_ = rhi::Format::Undefined;
     pipelineViewportColorFormat_ = rhi::Format::Undefined;
 }
 
 void EditorSelectionOutlinePass::DestroyResources() noexcept {
-    ClearFrameSelection();
+    frameDiagnostics_ = {};
     DestroyPipelines();
     if (device_) {
         for (const auto bindGroup : frameBindGroups_) {
@@ -821,10 +568,6 @@ void EditorSelectionOutlinePass::DestroyResources() noexcept {
         device_->DestroyPipelineLayout(outlinePipelineLayout_);
     }
     outlinePipelineLayout_.Reset();
-    if (device_ && maskPipelineLayout_.IsValid()) {
-        device_->DestroyPipelineLayout(maskPipelineLayout_);
-    }
-    maskPipelineLayout_.Reset();
     if (device_ && outlineBindGroupLayout_.IsValid()) {
         device_->DestroyBindGroupLayout(outlineBindGroupLayout_);
     }
@@ -837,14 +580,6 @@ void EditorSelectionOutlinePass::DestroyResources() noexcept {
         device_->DestroyShaderModule(outlineVertexShader_);
     }
     outlineVertexShader_.Reset();
-    if (device_ && maskFragmentShader_.IsValid()) {
-        device_->DestroyShaderModule(maskFragmentShader_);
-    }
-    maskFragmentShader_.Reset();
-    if (device_ && maskVertexShader_.IsValid()) {
-        device_->DestroyShaderModule(maskVertexShader_);
-    }
-    maskVertexShader_.Reset();
 }
 
 } // namespace duct::render_overlays

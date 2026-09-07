@@ -33,8 +33,6 @@ RF-06 covered the material slice and RF-07 adds the geometry slice:
 - StandardPBR explicit texture fallback resources for nullable texture slots.
 - StandardPBR fallback material construction remains a caller-owned policy/test fixture helper; it
   is not a product policy for missing or null `MeshRenderer::materialRef`.
-- Forward pipeline material capability validation for the current single-sided StandardPBR
-  opaque, alpha-mask, and alpha-blend paths.
 - Mesh/geometry backend compatibility validation for the current Forward traditional StaticPBR path.
 - Explicit rejection diagnostics for skinned, morph/deformer, and meshlet execution on backends that
   do not implement those paths yet.
@@ -71,9 +69,6 @@ handles remain outside the persistent render asset contract.
 - `MakeStandardPBRFallbackMaterial()` creates an explicit StandardPBR policy fixture material for
   tests/caller-owned policy entries. It must not be used as a silent replacement for missing or null
   scene material references.
-- `ValidateForwardStandardPBRMaterial()` checks the current Forward pipeline capability profile:
-  StandardPBR opaque, alpha-mask, and alpha-blend are supported; double-sided rendering and
-  unknown material/alpha modes remain explicit unsupported diagnostics.
 - `ValidateGeometryBackendCompatibility()` checks `.ductmesh` geometry schema against the selected
   backend support profile.
 - `ForwardTraditionalGeometrySupport()` describes the current Forward indexed StaticPBR path:
@@ -88,9 +83,13 @@ handles remain outside the persistent render asset contract.
 - Texture residency consumes persistent texture schema plus render-assets color-space policy and
   records texture/sampler handles, descriptor/bindless ownership shape, mip/layer readiness, resident
   bytes, and failed upload accounting.
-- Material residency keys include material identity plus selected texture residency handles/policy.
-  StandardPBR nullable texture fallback remains caller/render-assets policy; null, missing, corrupt,
-  or unsupported materials remain hard errors.
+-   Material residency keys include material identity plus selected texture residency handles/policy.
+  Residency validates GPU representation layout (valid texture/sampler handles, StandardPBR slot
+  match, and color space vs `ExpectedStandardPBRTextureColorSpace`) and rejects representations it
+  cannot back. Forward support policy (supported model, double-sided, pass/alpha capability) lives
+  on the Forward material owner and is not applied here. StandardPBR nullable texture fallback
+  remains caller/render-assets policy applied at GPU prepare; null, missing, corrupt, or unsupported
+  materials remain hard errors on the extract or Forward prepare path that owns that check.
 - Environment residency owns cubemap, irradiance, prefilter, BRDF LUT, params buffer, sampler, and
   bind group records. Inert environment records can only be requested by an explicit
   forward/runtime `AllowNoEnvironment` policy.

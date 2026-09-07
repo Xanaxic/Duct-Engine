@@ -16,16 +16,9 @@ struct RenderMetrics {
     std::size_t skippedMissingResourceCount = 0;
     std::size_t generatedRenderItemCount = 0;
     std::size_t conversionErrorCount = 0;
-    std::size_t fallbackTextureUseCount = 0;
     std::size_t hardResourceErrorCount = 0;
-    std::size_t hardGpuErrorCount = 0;
-    std::size_t materialEntryCount = 0;
-    std::size_t materialBindGroupCount = 0;
-    std::size_t materialResidentBytes = 0;
 
     void Reset() noexcept;
-    void CaptureMaterialCacheSnapshot(std::size_t cachedMaterialEntries,
-                                      std::size_t residentBytes) noexcept;
 };
 
 } // namespace duct::scene_renderer

@@ -1,0 +1,39 @@
+{
+  "head": "edde63b881f0c3d7c258182dfe3682fe06ccf895",
+  "branch": "main",
+  "ra7": "implementation_complete_pending_independent_review",
+  "windows": {
+    "full_enabled_passed": 4024,
+    "skipped": 0,
+    "disabled": 78,
+    "subsequently_modified_fixture_cases_verified": 39,
+    "resource_cases": 24,
+    "resource_repeat": 10
+  },
+  "gcc": {
+    "unit_total": 3857,
+    "unit_passed": 3830,
+    "unit_skipped": 27,
+    "integration_passed": 26,
+    "resource_cases": 24,
+    "resource_repeat": 10
+  },
+  "clang": {
+    "unit_total": 3857,
+    "unit_passed": 3830,
+    "unit_skipped": 27,
+    "integration_passed": 26,
+    "resource_cases": 24,
+    "resource_repeat": 10
+  },
+  "gpu": {
+    "passed": 76,
+    "skipped": 0,
+    "invocation": "20260907T173340Z-a68d18bc",
+    "baseline_images_byte_identical": 4
+  },
+  "generated_content_matches": 3,
+  "generated_git_cleanliness_passed": false,
+  "committed": false,
+  "manual_visual_signed": true
+}

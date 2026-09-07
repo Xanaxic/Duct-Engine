@@ -32,7 +32,6 @@ auto EditorViewportController::BuildScenePreviewCreateOptions() noexcept
     -> render_runtime::RenderRuntimeCreateOptions {
     render_runtime::RenderRuntimeCreateOptions options;
     options.output = render_runtime::RuntimeViewportOutput::ViewportTexture;
-    options.bootstrapSampleScene = false;
     options.cameraSource = render_runtime::RuntimeCameraSource::ExternalSceneCameraView;
     options.environmentPolicy = render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment;
     options.preserveSceneDepth = true;
@@ -91,17 +90,12 @@ auto EditorViewportController::BuildCameraView(const EditorViewportSize& renderS
     return BuildEditorSceneCameraView(camera_, renderSize.width, renderSize.height);
 }
 
-auto EditorViewportController::SubmitSceneCameraView(
-    render_runtime::RenderRuntimeInstance& scenePreview) -> Result<void> {
+auto EditorViewportController::SubmitSceneCameraView() -> Result<scene::SceneCameraView> {
     if (!lastValidCameraSize_.has_value()) {
-        return scenePreview.SetExternalCameraView(scene::SceneCameraView{});
+        return Result<scene::SceneCameraView>::Ok(scene::SceneCameraView{});
     }
 
-    auto view = BuildCameraView(*lastValidCameraSize_);
-    if (view.IsErr()) {
-        return Result<void>::Err(std::move(view).TakeError());
-    }
-    return scenePreview.SetExternalCameraView(view.Unwrap());
+    return BuildCameraView(*lastValidCameraSize_);
 }
 
 void EditorViewportController::BeginViewportLayoutFrame() noexcept {
@@ -151,9 +145,9 @@ auto EditorViewportController::ObserveViewportPane(platform::WindowId window,
     return Result<void>::Ok();
 }
 
-auto EditorViewportController::ApplyViewportRenderSize(
-    render_runtime::RenderRuntimeInstance& scenePreview, std::uint32_t fallbackWidth,
-    std::uint32_t fallbackHeight) -> Result<EditorViewportSize> {
+auto EditorViewportController::ApplyViewportRenderSize(std::uint32_t fallbackWidth,
+                                                       std::uint32_t fallbackHeight)
+    -> Result<EditorViewportSize> {
     EditorViewportSize target{.width = fallbackWidth, .height = fallbackHeight};
     if (currentFrameRenderSize_.has_value()) {
         target = *currentFrameRenderSize_;
@@ -166,16 +160,6 @@ auto EditorViewportController::ApplyViewportRenderSize(
     }
 
     lastValidCameraSize_ = target;
-    if (lastAppliedRenderSize_.has_value() && lastAppliedRenderSize_->width == target.width &&
-        lastAppliedRenderSize_->height == target.height) {
-        return Result<EditorViewportSize>::Ok(target);
-    }
-
-    auto resized = scenePreview.SetViewportRenderSize(target.width, target.height);
-    if (resized.IsErr()) {
-        return Result<EditorViewportSize>::Err(std::move(resized).TakeError());
-    }
-    lastAppliedRenderSize_ = target;
     return Result<EditorViewportSize>::Ok(target);
 }
 

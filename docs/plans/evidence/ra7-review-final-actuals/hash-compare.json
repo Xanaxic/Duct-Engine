@@ -1,0 +1,34 @@
+{
+  "invocation": "20260907T173340Z-a68d18bc",
+  "scope": "All 24 GPU gate targets rebuilt after review fixes; strict gate 76/76",
+  "comparisons": [
+    {
+      "scenario": "vulkan-forward-transparency",
+      "source": "build\\debug-msvc-ninja-gpu\\gpu-rendering-artifacts\\invocations\\20260907T173340Z-a68d18bc\\targets\\duct_test_forward_transparency--cec6a9aa13\\cases\\ForwardTransparency.SortedBlendA--ef89c911d9\\test\\actual\\viewport.ppm",
+      "baselineSha256": "535bd4edda6237f7f07401afd0de6729581b4fc3f2a2f8faa3b584f8a06cadee",
+      "actualSha256": "535bd4edda6237f7f07401afd0de6729581b4fc3f2a2f8faa3b584f8a06cadee",
+      "byteIdentical": true
+    },
+    {
+      "scenario": "d3d12-forward-transparency",
+      "source": "build\\debug-msvc-ninja-gpu\\gpu-rendering-artifacts\\invocations\\20260907T173340Z-a68d18bc\\targets\\duct_test_d3d12_forward_pipeline--b885cb754f\\cases\\D3D12ForwardPipeline.SortedBlend--1b9f6ca170\\test\\actual\\viewport.ppm",
+      "baselineSha256": "535bd4edda6237f7f07401afd0de6729581b4fc3f2a2f8faa3b584f8a06cadee",
+      "actualSha256": "535bd4edda6237f7f07401afd0de6729581b4fc3f2a2f8faa3b584f8a06cadee",
+      "byteIdentical": true
+    },
+    {
+      "scenario": "vulkan-forward-real-model",
+      "source": "build\\debug-msvc-ninja-gpu\\gpu-rendering-artifacts\\invocations\\20260907T173340Z-a68d18bc\\targets\\duct_test_forward_real_model_gol--c62039d782\\cases\\RealModelE2EIntegration.ImportsA--99c697a819\\test\\actual\\viewport.ppm",
+      "baselineSha256": "a6d99383481590fcb4afb5b97de232537b18ea0694cda6f88abed9f58e432109",
+      "actualSha256": "a6d99383481590fcb4afb5b97de232537b18ea0694cda6f88abed9f58e432109",
+      "byteIdentical": true
+    },
+    {
+      "scenario": "d3d12-forward-real-model",
+      "source": "build\\debug-msvc-ninja-gpu\\gpu-rendering-artifacts\\invocations\\20260907T173340Z-a68d18bc\\targets\\duct_test_d3d12_real_model_e2e--da164a87ae\\cases\\RealModelE2EIntegration.ImportsA--99c697a819\\test\\actual\\viewport.ppm",
+      "baselineSha256": "a6d99383481590fcb4afb5b97de232537b18ea0694cda6f88abed9f58e432109",
+      "actualSha256": "a6d99383481590fcb4afb5b97de232537b18ea0694cda6f88abed9f58e432109",
+      "byteIdentical": true
+    }
+  ]
+}

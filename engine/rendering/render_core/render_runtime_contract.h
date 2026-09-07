@@ -64,12 +64,12 @@ enum class RenderFrameAbortReason : std::uint8_t {
 struct RenderFrameSnapshot {
     RenderFrameKind kind = RenderFrameKind::Scene;
     RenderFrameSerial serial{};
-    RenderOutputSetDesc outputSet;
-    std::vector<RenderFrameParticipant> participants;
+    RenderOutputSetDesc outputSet{};
+    std::vector<RenderFrameParticipant> participants{};
     double frameTimeSeconds = 0.0;
     double interpolationAlpha = 0.0;
-    std::string sceneSnapshotLabel;
-    std::string renderSettingsLabel;
+    std::string sceneSnapshotLabel{};
+    std::string renderSettingsLabel{};
     bool debugEnabled = false;
 };
 

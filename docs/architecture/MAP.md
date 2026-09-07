@@ -166,6 +166,7 @@ flowchart TB
   m_post_processing --> m_core
   m_post_processing --> m_rendering_rhi
   m_post_processing --> m_gpu_runtime
+  m_post_processing --> m_render_core
   m_resource --> m_core
   m_resource -. planned .-> m_ecs
   m_resource -. planned .-> m_gpu_runtime
@@ -189,6 +190,7 @@ flowchart TB
   m_scene_identity_prefab --> m_resource
   m_scene_renderer --> m_core
   m_scene_renderer --> m_rendering_rhi
+  m_scene_renderer --> m_render_core
   m_scene_renderer --> m_ecs
   m_scene_renderer --> m_job_system
   m_scene_renderer --> m_resource
@@ -211,7 +213,6 @@ flowchart TB
   m_physics --> m_ecs
   m_physics --> m_scene
   m_render_pipeline_forward --> m_core
-  m_render_pipeline_forward --> m_platform
   m_render_pipeline_forward --> m_rendering_rhi
   m_render_pipeline_forward --> m_render_core
   m_render_pipeline_forward --> m_render_runtime
@@ -219,19 +220,16 @@ flowchart TB
   m_render_pipeline_forward --> m_scene_renderer
   m_render_pipeline_forward --> m_render_assets
   m_render_pipeline_forward --> m_post_processing
-  m_render_pipeline_forward --> m_pipeline_cache
-  m_render_pipeline_forward --> m_scene
-  m_render_pipeline_forward --> m_camera
   m_render_pipeline_forward --> m_gpu_runtime
-  m_render_pipeline_forward --> m_ecs
-  m_render_pipeline_forward --> m_job_system
   m_render_pipeline_forward --> m_resource
+  m_render_pipeline_forward --> m_pipeline_cache
   m_render_pipeline_forward -. planned .-> m_gpu_memory
   m_render_pipeline_forward -. planned .-> m_descriptor_bindless
   m_render_runtime --> m_core
   m_render_runtime --> m_rendering_rhi
   m_render_runtime --> m_render_core
   m_render_runtime --> m_scene
+  m_render_runtime --> m_scene_renderer
   m_render_runtime -. planned .-> m_gpu_memory
   m_render_runtime -. planned .-> m_descriptor_bindless
   m_render_transient_runtime --> m_core
@@ -577,19 +575,19 @@ flowchart TB
 | cook-pack-pipeline | L4 | Cook Pack Pipeline | planned |  | [02-systems/06c-cook-pack-pipeline.md](02-systems/06c-cook-pack-pipeline.md) | core, resource, asset-identity-database, import-graph |
 | gpu-upload | L4 | GPU Upload | v0 | duct_gpu_upload | [01-core/03d-gpu-upload.md](01-core/03d-gpu-upload.md) | core, rendering-rhi, gpu-runtime, resource |
 | import-graph | L4 | Import Graph | v0 |  | [02-systems/06b-import-graph.md](02-systems/06b-import-graph.md) | core, resource, asset-identity-database |
-| post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi, gpu-runtime |
+| post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi, gpu-runtime, render-core |
 | resource | L4 | Resource | v0 | duct_resource | [02-systems/06-resource.md](02-systems/06-resource.md) | core |
 | runtime-resource-resolution | L4 | Runtime Resource Resolution | v0 |  | [02-systems/06d-runtime-resource-resolution.md](02-systems/06d-runtime-resource-resolution.md) | core, resource |
 | render-assets | L5 | Render Assets | v0 | duct_render_assets, duct_render_residency | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource, rendering-rhi, gpu-runtime, gpu-upload |
 | scene | L5 | Scene World | v0 | duct_scene | [02-systems/05-scene-world.md](02-systems/05-scene-world.md) | ecs, serialization, resource |
 | scene-identity-prefab | L5 | Scene Identity And Prefab Boundary | v0 |  | [02-systems/scene-identity-prefab.md](02-systems/scene-identity-prefab.md) | scene, ecs, serialization, resource |
-| scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, ecs, job-system, resource, render-assets, scene |
+| scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, render-core, ecs, job-system, resource, render-assets, scene |
 | vfx | L5 | VFX Particles | planned |  | [02-systems/vfx-particles.md](02-systems/vfx-particles.md) | rendering-rhi, gpu-runtime, ecs, resource, scene |
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
-| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward, duct_render_pipeline_forward_runtime_provider | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, render-runtime, render-transient-runtime, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-runtime, ecs, job-system, resource |
-| render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, scene |
+| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward, duct_render_pipeline_forward_runtime_provider | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, rendering-rhi, render-core, render-runtime, render-transient-runtime, scene-renderer, render-assets, post-processing, gpu-runtime, resource, pipeline-cache |
+| render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, scene, scene-renderer |
 | render-transient-runtime | L6 | Render Transient Runtime | v0 | duct_render_transient_runtime | [01-core/03m-render-transient-runtime.md](01-core/03m-render-transient-runtime.md) | core, rendering-rhi, render-core, gpu-runtime |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |

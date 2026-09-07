@@ -1,0 +1,20 @@
+{
+  "scope": "Renderer content equality only; full generated gate also requires Git cleanliness, forbidden commit remains unapplied",
+  "files": [
+    {
+      "path": "docs\\architecture\\MAP.md",
+      "contentMatches": true,
+      "sha256": "b2da741ce48e92e81d918682da23bba53d386fb00e4c14847c57341168155577"
+    },
+    {
+      "path": "docs\\architecture\\architecture.json",
+      "contentMatches": true,
+      "sha256": "e510ba3a5ba832f3ad6af0b78e30c6effd05e484f6690b5028674cda0353b0fd"
+    },
+    {
+      "path": "docs\\architecture\\05-infrastructure\\module-registry.md",
+      "contentMatches": true,
+      "sha256": "b96e55d5cd1d2e9aa910536752de0f01cd40b01dc1fbddf3dec838deda116a9c"
+    }
+  ]
+}

@@ -5,6 +5,10 @@ add_library(duct_render_core STATIC
     render_capabilities.cpp
     render_output_surface.h
     render_output_surface.cpp
+    render_output_texture.h
+    render_graph_semantics.h
+    render_graph_semantics.cpp
+    object_mask.h
     render_runtime_contract.h
     render_runtime_contract.cpp
     render_setup.h
@@ -36,6 +40,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_capabilities.cpp
     render_output_surface.h
     render_output_surface.cpp
+    render_output_texture.h
+    render_graph_semantics.h
+    render_graph_semantics.cpp
+    object_mask.h
     render_runtime_contract.h
     render_runtime_contract.cpp
     render_setup.h

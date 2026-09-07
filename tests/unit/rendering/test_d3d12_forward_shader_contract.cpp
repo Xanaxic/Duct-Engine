@@ -87,13 +87,15 @@ TEST(D3D12ForwardShaderContract, AcceptsCheckedInDxilProductPackages) {
         const char* variant;
         ShaderStage stage;
     };
-    const std::array<ExpectedPackage, 6> expected{{
+    const std::array<ExpectedPackage, 8> expected{{
         {"scene_renderer.forward", "standard_pbr", ShaderStage::Vertex},
         {"scene_renderer.forward", "standard_pbr", ShaderStage::Fragment},
         {"scene_renderer.skybox", "default", ShaderStage::Vertex},
         {"scene_renderer.skybox", "default", ShaderStage::Fragment},
         {"postprocess.tonemap", "default", ShaderStage::Vertex},
         {"postprocess.tonemap", "default", ShaderStage::Fragment},
+        {"forward.indexed_object_mask", "default", ShaderStage::Vertex},
+        {"forward.indexed_object_mask", "default", ShaderStage::Fragment},
     }};
 
     for (const ExpectedPackage& expectedPackage : expected) {
@@ -126,6 +128,7 @@ TEST(D3D12ForwardShaderContract, ProductVertexShadersAdaptDuctYDownClipSpace) {
         "scene_renderer/skybox.vert.hlsl",
         "postprocess/tonemap.vert.hlsl",
         "overlays/analytic_grid.vert.hlsl",
+        "pipelines/forward/indexed_object_mask.vert.hlsl",
     };
     for (const char* relativePath : productVertexSources) {
         const std::filesystem::path sourcePath = shaderRoot / relativePath;

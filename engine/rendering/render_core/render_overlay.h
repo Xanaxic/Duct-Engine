@@ -1,15 +1,15 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
-#include "engine/rendering/rhi/rhi_types.h"
+#include "engine/rendering/render_core/object_mask.h"
+#include "engine/rendering/render_core/render_graph_semantics.h"
 
 #include <cstdint>
 #include <memory>
-#include <span>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,16 +19,18 @@ class FrameGraph;
 
 namespace duct::render {
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324) // overlay frame context carries aligned matrices
+#endif
+
 struct RenderOverlayFrameContext {
     frame_graph::FrameGraph& frameGraph;
-    frame_graph::ResourceHandle sceneColorResource = frame_graph::kInvalidResourceHandle;
-    frame_graph::ResourceHandle sceneDepthResource = frame_graph::kInvalidResourceHandle;
-    frame_graph::ResourceHandle viewportColorResource = frame_graph::kInvalidResourceHandle;
-    rhi::Format sceneColorFormat = rhi::Format::Undefined;
-    rhi::Format sceneDepthFormat = rhi::Format::Undefined;
-    rhi::Format viewportColorFormat = rhi::Format::Undefined;
-    std::uint32_t viewportWidth = 0;
-    std::uint32_t viewportHeight = 0;
+    RenderGraphBindingIdentity expectedIdentity{};
+    std::optional<RenderColorGraphBinding> sceneColor{};
+    std::optional<RenderDepthGraphBinding> sceneDepth{};
+    std::optional<RenderColorGraphBinding> displayColor{};
+    std::optional<ObjectMaskBindings> objectMask{};
     std::uint32_t frameSlot = 0;
     std::uint32_t framesInFlight = 0;
     math::float4x4 viewMatrix = math::float4x4::Identity();
@@ -37,28 +39,9 @@ struct RenderOverlayFrameContext {
     math::float3 cameraPosition{};
 };
 
-enum class RenderOverlayMeshKind : std::uint8_t {
-    StaticMesh,
-    Other,
-};
-
-enum class RenderOverlaySurfaceCoverage : std::uint8_t {
-    Opaque,
-    AlphaTest,
-    Transparent,
-};
-
-struct RenderOverlayMeshDraw {
-    core::SceneEntityId sourceSceneEntity{};
-    RenderOverlayMeshKind kind = RenderOverlayMeshKind::Other;
-    RenderOverlaySurfaceCoverage coverage = RenderOverlaySurfaceCoverage::Opaque;
-    rhi::BufferHandle vertexBuffer{};
-    rhi::BufferHandle indexBuffer{};
-    std::uint32_t firstIndex = 0;
-    std::uint32_t indexCount = 0;
-    std::int32_t vertexOffset = 0;
-    math::float4x4 worldFromLocal = math::float4x4::Identity();
-};
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 enum class RenderOverlayPhase : std::uint8_t {
     SceneColorBeforeTonemap,

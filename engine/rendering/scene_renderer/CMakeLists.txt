@@ -16,13 +16,14 @@ add_library(duct_scene_renderer STATIC
     visibility_set.cpp
     render_item_batch.h
     render_item_batch.cpp
-    scene_frame_uniforms.h
-    scene_frame_uniforms.cpp
     loaded_mesh_resolver.h
     loaded_resource_policy.h
     culling_types.h
     culling_system.h
     culling_system.cpp
+    render_scene_frame.h
+    render_scene_source.h
+    render_scene_source.cpp
     scene_renderer.h
     scene_renderer.cpp
 )
@@ -37,15 +38,12 @@ target_link_libraries(duct_scene_renderer PUBLIC
     duct_core
     duct_rhi
     duct_frame_graph
+    duct_render_core
     duct_render_assets
     duct_ecs
     duct_jobs
     duct_resource
     duct_scene
-)
-
-target_link_libraries(duct_scene_renderer PRIVATE
-    duct_render_residency
 )
 
 duct_set_target_warnings(duct_scene_renderer)
@@ -69,13 +67,14 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     visibility_set.cpp
     render_item_batch.h
     render_item_batch.cpp
-    scene_frame_uniforms.h
-    scene_frame_uniforms.cpp
     loaded_mesh_resolver.h
     loaded_resource_policy.h
     culling_types.h
     culling_system.h
     culling_system.cpp
+    render_scene_frame.h
+    render_scene_source.h
+    render_scene_source.cpp
     scene_renderer.h
     scene_renderer.cpp
 )

@@ -8,7 +8,10 @@ Verifies that layer dependencies flow in the correct direction:
   engine/rendering/rhi/*.h -> (no SDL or Vulkan)
   engine/rendering/frame_graph -> (no Vulkan)
   engine/rendering/render_core -> (no application/editor/scene/backend implementation)
-  engine/rendering/render_runtime -> (no application/editor/backend implementation)
+  engine/rendering/render_runtime -> (no application/editor/backend/concrete pipeline)
+  engine/rendering/scene_renderer -> (no GPU owners, overlays, or concrete pipelines)
+  engine/rendering/pipelines/forward geometry -> (no ECS, Window, editor-app)
+  engine/rendering/postprocess/overlays -> (no Forward pipeline headers)
   engine/rendering/gpu_runtime -> (core + RHI only; no backend/native allocator or higher layers)
   engine/rendering/render_residency -> (no backend/platform/application/scene/ECS)
   engine/ecs               -> (no rendering/platform/application/SDL/Vulkan/EnTT)
@@ -236,7 +239,8 @@ RULES: List[Rule] = [
         "engine/rendering/render_core must stay backend-neutral and must not include application, editor-app, scene, scene_renderer, postprocess, gpu_upload, gpu_runtime, platform, Vulkan, or D3D12 headers",
     ),
     # render_runtime owns renderer-domain composition for migration/runtime paths,
-    # but it must not depend upward on product adapters or backend internals.
+    # but it must not depend upward on product adapters, backend internals, or a
+    # concrete pipeline implementation.
     (
         "engine/rendering/render_runtime/**",
         [
@@ -246,8 +250,9 @@ RULES: List[Rule] = [
             r'"engine/rendering/d3d12/',
             r'"engine/application/',
             r'"editor-app/',
+            r'"engine/rendering/pipelines/',
         ],
-        "engine/rendering/render_runtime must not include application, editor-app, Vulkan, or D3D12 headers",
+        "engine/rendering/render_runtime must not include application, editor-app, Vulkan, D3D12, or concrete pipeline headers",
     ),
     # render_transient_runtime owns the persistent TransientResourcePool, the physicalize step and
     # the GpuRuntime ledger sink. It is the only new library allowed to link duct_gpu_runtime for
@@ -346,7 +351,8 @@ RULES: List[Rule] = [
         ],
         "engine/rendering/render_residency must not include backend internals, platform/application, Scene, ECS, or Serialization headers",
     ),
-    # scene_renderer must not include Vulkan backend, platform, application, or serialization
+    # scene_renderer is the CPU scene source. It must not include GPU owners or a
+    # concrete pipeline.
     (
         "engine/rendering/scene_renderer/**",
         [
@@ -356,8 +362,47 @@ RULES: List[Rule] = [
             r'"engine/platform/',
             r'"engine/application/',
             r'"engine/serialization/',
+            r'"engine/rendering/gpu_runtime/',
+            r'"engine/rendering/render_residency/',
+            r'"engine/rendering/postprocess/',
+            r'"engine/rendering/overlays/',
+            r'"engine/rendering/pipelines/',
         ],
-        "engine/rendering/scene_renderer must not include Vulkan, platform, application, or serialization headers",
+        "engine/rendering/scene_renderer must not include Vulkan, platform, application, serialization, gpu_runtime, render_residency, postprocess, overlays, or pipeline headers",
+    ),
+    # Forward geometry owners prepare indexed draws. They consume published scene
+    # items and residency, not ECS, Window, or editor-app.
+    (
+        "engine/rendering/pipelines/forward/forward_geometry_pass.*",
+        [
+            r'"engine/ecs/',
+            r'"engine/platform/window',
+            r'"editor-app/',
+        ],
+        "Forward geometry pass must not include ECS, platform Window, or editor-app headers",
+    ),
+    (
+        "engine/rendering/pipelines/forward/indexed_object_mask_pass.*",
+        [
+            r'"engine/ecs/',
+            r'"engine/platform/window',
+            r'"editor-app/',
+        ],
+        "Forward indexed object mask pass must not include ECS, platform Window, or editor-app headers",
+    ),
+    (
+        "engine/rendering/postprocess/**",
+        [
+            r'"engine/rendering/pipelines/forward/',
+        ],
+        "engine/rendering/postprocess must not include Forward pipeline headers",
+    ),
+    (
+        "engine/rendering/overlays/**",
+        [
+            r'"engine/rendering/pipelines/forward/',
+        ],
+        "engine/rendering/overlays must not include Forward pipeline headers",
     ),
     # engine/application/** must not bind directly to Vulkan backend internals
     (

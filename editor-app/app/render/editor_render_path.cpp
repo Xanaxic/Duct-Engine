@@ -11,6 +11,7 @@
 #include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
+#include "engine/camera/camera_system.h"
 #include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -152,7 +153,6 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
 [[nodiscard]] auto ToRenderRuntimeContext(app::EngineContext& context)
     -> render_runtime::RenderRuntimeContext {
     return render_runtime::RenderRuntimeContext{
-        .window = context.window,
         .rhiDevice = context.rhiDevice,
         .primaryPresentationTarget = context.primaryPresentationTarget,
         .gpuRuntime = context.gpuRuntime,
@@ -212,7 +212,9 @@ SupplementalFaultStageName(imgui_backend::SupplementalPresentationFaultStage sta
         .outputId = render::RenderOutputId{"editor.viewport"},
         .surfaceId = render::RenderSurfaceId{"editor.scene.viewport"},
         .kind = render::RenderOutputKind::ViewportTexture,
-        .format = scene != nullptr ? scene->GetViewportColorFormat() : rhi::Format::R8G8B8A8_UNorm,
+        .format = scene != nullptr && scene->GetPersistentOutput().has_value()
+                      ? scene->GetPersistentOutput()->format
+                      : rhi::Format::R8G8B8A8_UNorm,
         .extent = viewportExtent,
         .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
     });
@@ -330,6 +332,9 @@ struct EditorRenderPath::Impl {
     ui_runtime::UiTextureHandle viewportTextureId{};
     bool viewportTextureRegistered = false;
     std::unique_ptr<EditorWorkbench> workbench;
+    rhi::ClearColor previewClearColor = EditorViewportController::BuildPreviewClearColor();
+    render_runtime::RenderRuntimeEnvironmentOverride previewEnvironment =
+        EditorViewportController::BuildPreviewEnvironmentOverride();
     std::optional<Error> recoverableFrameFailure;
     std::optional<std::string> pendingUiFrameErrorBanner;
     bool uiFrameErrorBannerDrawnThisFrame = false;
@@ -599,12 +604,12 @@ struct EditorRenderPath::Impl {
         if (viewportTextureRegistered) {
             return Result<void>::Ok();
         }
-        const rhi::TextureHandle viewportColor = scene->GetViewportColor();
-        if (!viewportColor.IsValid()) {
+        const auto persistentOutput = scene->GetPersistentOutput();
+        if (!persistentOutput.has_value() || !persistentOutput->texture.IsValid()) {
             // Not yet created (no frame rendered). Not an error — try next frame.
             return Result<void>::Ok();
         }
-        auto idResult = uiHost->RegisterTexture(viewportColor, viewportSampler);
+        auto idResult = uiHost->RegisterTexture(persistentOutput->texture, viewportSampler);
         if (idResult.IsErr()) {
             return duct::PropagateError(std::move(idResult).TakeError(),
                                         "EditorRenderPath viewport texture register");
@@ -727,6 +732,20 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath forward provider registration");
     }
 
+    auto setupDescResult = BuildEditorCompositeSetupDesc(context, nullptr);
+    if (setupDescResult.IsErr()) {
+        return duct::PropagateError(std::move(setupDescResult).TakeError(),
+                                    "EditorRenderPath RenderSetup");
+    }
+    auto setupDesc = std::move(setupDescResult).Unwrap();
+    auto setupValidation =
+        render::ValidateRenderSetupDesc(setupDesc, EditorCompositeCapabilities());
+    if (setupValidation.IsErr()) {
+        return duct::PropagateError(std::move(setupValidation).TakeError(),
+                                    "EditorRenderPath RenderSetup validation");
+    }
+    auto setupReport = std::move(setupValidation).Unwrap();
+
     auto runtimeContext = ToRenderRuntimeContext(context);
     auto sceneResult =
         render_runtime::RenderRuntimeInstance::Create(render_runtime::RenderRuntimeCreateDesc{
@@ -735,6 +754,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
             .options = sceneOptions,
             .pipelineId = render_pipeline_forward::kForwardRenderPipelineId,
             .pipelineRegistry = &pipelineRegistry,
+            .capabilities = setupReport.capabilities,
         });
     if (sceneResult.IsErr()) {
         return duct::PropagateError(std::move(sceneResult).TakeError(), "EditorRenderPath scene");
@@ -747,17 +767,6 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     }
 
     auto scene = std::move(sceneResult).Unwrap();
-    auto sceneClear = scene->SetClearColor(EditorViewportController::BuildPreviewClearColor());
-    if (sceneClear.IsErr()) {
-        return duct::PropagateError(std::move(sceneClear).TakeError(),
-                                    "EditorRenderPath scene clear color");
-    }
-    auto previewEnvironment =
-        scene->SetEnvironmentOverride(EditorViewportController::BuildPreviewEnvironmentOverride());
-    if (previewEnvironment.IsErr()) {
-        return duct::PropagateError(std::move(previewEnvironment).TakeError(),
-                                    "EditorRenderPath preview environment");
-    }
     auto gridOverlay = render_overlays::AnalyticGridOverlayPass::Create(
         render_overlays::AnalyticGridOverlayPassCreateDesc{
             .device = context.rhiDevice,
@@ -811,18 +820,20 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath scene overlay install");
     }
 
-    auto setupDescResult = BuildEditorCompositeSetupDesc(context, scene.get());
-    if (setupDescResult.IsErr()) {
-        return duct::PropagateError(std::move(setupDescResult).TakeError(),
-                                    "EditorRenderPath RenderSetup");
+    const auto createdViewport = scene->GetPersistentOutput();
+    const auto createdViewportFormat =
+        createdViewport.has_value() ? createdViewport->format : rhi::Format::Undefined;
+    if (createdViewportFormat != rhi::Format::Undefined &&
+        createdViewportFormat != setupDesc.outputSet.outputs.front().format) {
+        selectionOutlinePass->Shutdown();
+        gridOverlayPass->Shutdown();
+        scene->Shutdown();
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            ErrorCode::InvalidData,
+            "EditorRenderPath created viewport format does not match the validated setup",
+            duct::ErrorSubsystem::Editor);
     }
-    auto setupDesc = std::move(setupDescResult).Unwrap();
-    auto setupValidation =
-        render::ValidateRenderSetupDesc(setupDesc, EditorCompositeCapabilities());
-    if (setupValidation.IsErr()) {
-        return duct::PropagateError(std::move(setupValidation).TakeError(),
-                                    "EditorRenderPath RenderSetup validation");
-    }
+
     auto path = std::make_unique<EditorRenderPath>();
     path->impl_ = std::make_unique<Impl>();
 
@@ -1099,40 +1110,42 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                                          .TakeError()
                                          .WithContext("EditorRenderPath selection snapshot"));
     }
-    if (impl_->selectionOutline) {
-        impl_->selectionOutline->ClearFrameSelection();
-    }
+    render::ObjectMaskRequest objectMask{
+        .selectedSceneEntityIds = selectedEntities.Unwrap(),
+    };
 
     auto previewPrepare = impl_->workbench->PrepareScenePreviewFrame(
-        *impl_->scene, impl_->fallbackViewportSize->width, impl_->fallbackViewportSize->height);
+        impl_->fallbackViewportSize->width, impl_->fallbackViewportSize->height);
     if (previewPrepare.IsErr()) {
         return discardFinalizedError(
             std::move(previewPrepare)
                 .TakeError()
                 .WithContext("EditorRenderPath scene preview same-frame extent"));
     }
-    auto sceneBegin = impl_->BeginSceneFrameAfterLayout(engine, previewPrepare.Unwrap());
+    const auto viewportSize = previewPrepare.Unwrap();
+    auto sceneBegin = impl_->BeginSceneFrameAfterLayout(engine, viewportSize);
     if (sceneBegin.IsErr()) {
         return discardFinalizedError(std::move(sceneBegin).TakeError());
     }
-    auto camera = impl_->workbench->SubmitScenePreviewCamera(*impl_->scene);
+    auto camera = impl_->workbench->SubmitScenePreviewCamera();
     if (camera.IsErr()) {
         return discardFinalizedError(
             std::move(camera).TakeError().WithContext("EditorRenderPath scene preview camera"));
     }
-    auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext);
+    auto sceneResult = impl_->scene->Extract(
+        *impl_->activeSnapshot, impl_->frameContext,
+        render_runtime::RenderViewRequest{
+            .outputId = render::RenderOutputId{"editor.viewport"},
+            .frameKind = render::RenderFrameKind::SceneWithUiComposite,
+            .camera = render_runtime::RenderViewExternalCamera{.view = camera.Unwrap()},
+            .extent =
+                render::RenderExtent2D{.width = viewportSize.width, .height = viewportSize.height},
+            .clearColor = impl_->previewClearColor,
+            .environmentFallback = impl_->previewEnvironment,
+            .objectMask = std::move(objectMask),
+        });
     if (sceneResult.IsErr()) {
         return discardFinalizedError(std::move(sceneResult).TakeError());
-    }
-    if (impl_->selectionOutline) {
-        auto selectionDraws = impl_->selectionOutline->SetFrameSelection(
-            impl_->scene->GetOverlayMeshDraws(), selectedEntities.Unwrap());
-        if (selectionDraws.IsErr()) {
-            return discardFinalizedError(
-                std::move(selectionDraws)
-                    .TakeError()
-                    .WithContext("EditorRenderPath selection draw adapter"));
-        }
     }
     auto regResult = impl_->EnsureViewportTextureRegistered();
     if (regResult.IsErr()) {
@@ -1199,12 +1212,14 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                 .TakeError()
                 .WithContext("EditorRenderPath scene frame graph failed"));
     }
-    const auto viewportColorResource = impl_->scene->GetViewportColorFrameGraphResource();
-    if (viewportColorResource == frame_graph::kInvalidResourceHandle) {
+    const auto publishedDisplay = impl_->scene->GetPublishedDisplayColor();
+    if (!publishedDisplay.has_value() ||
+        publishedDisplay->texture.resource == frame_graph::kInvalidResourceHandle) {
         return discardFinalizedUiFrame(
             ErrorCode::InvalidData,
             "EditorRenderPath: scene viewport frame graph resource missing");
     }
+    const auto viewportColorResource = publishedDisplay->texture.resource;
     auto& builder = context.frameGraph.GetBuilder();
     if (!context.renderFrameResource.has_value()) {
         return discardFinalizedUiFrame(
@@ -1232,8 +1247,13 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     // The scene output can be recreated by same-frame dock geometry. Refresh the stable UI
     // texture descriptor before the backend snapshots draw data for every platform viewport.
     if (impl_->viewportTextureRegistered) {
+        const auto persistentOutput = impl_->scene->GetPersistentOutput();
+        if (!persistentOutput.has_value() || !persistentOutput->texture.IsValid()) {
+            return discardFinalizedUiFrame(
+                ErrorCode::InvalidData, "EditorRenderPath: persistent viewport texture missing");
+        }
         auto updateResult = impl_->uiHost->UpdateTextureForCurrentFrame(
-            impl_->viewportTextureId, impl_->scene->GetViewportColor(), impl_->viewportSampler,
+            impl_->viewportTextureId, persistentOutput->texture, impl_->viewportSampler,
             renderFrameSlot);
         if (updateResult.IsErr()) {
             return discardFinalizedUiFrameError(
@@ -1589,6 +1609,9 @@ auto EditorRenderPath::NotifySubmittedRenderFrameDeviceLost(std::string_view mes
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (impl_->workbench) {
         impl_->workbench->RecordPreviewDeviceLost(message);
+    }
+    if (impl_->scene) {
+        impl_->scene->InvalidateFrameInputs();
     }
     if (!impl_->activeToken.has_value()) {
         impl_->renderFramePreparationActive = false;

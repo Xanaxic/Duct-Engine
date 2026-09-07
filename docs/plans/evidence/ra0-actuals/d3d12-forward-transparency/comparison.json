@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "comparison": "semantic-sampled-rgba8",
+  "width": 128,
+  "height": 128,
+  "samples": {
+    "transparentOnly": {"x": 32, "y": 64, "rgba": [100, 160, 5, 255]},
+    "depthBlocked": {"x": 96, "y": 64, "rgba": [0, 0, 205, 255]}
+  },
+  "predicates": [
+    "transparentOnly.g > transparentOnly.r + 25",
+    "transparentOnly.r > 35",
+    "transparentOnly.g > transparentOnly.b + 40",
+    "transparentOnly.a == 255",
+    "depthBlocked.b > depthBlocked.g + 40",
+    "depthBlocked.b > depthBlocked.r + 40",
+    "depthBlocked.a == 255"
+  ]
+}

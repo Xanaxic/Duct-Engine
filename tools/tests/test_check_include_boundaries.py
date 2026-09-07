@@ -128,3 +128,100 @@ def test_startup_presentation_allows_core_and_owned_headers(tmp_path: Path) -> N
 
     assert module.check_file(core_source, tmp_path) == []
     assert module.check_file(owned_source, tmp_path) == []
+
+
+def test_render_runtime_rejects_concrete_forward_pipeline_include(tmp_path: Path) -> None:
+    module = _load_module()
+    source = _write_source_with_include(
+        tmp_path,
+        "engine/rendering/render_runtime/illegal_forward.cpp",
+        '"engine/rendering/pipelines/forward/forward_render_pipeline.h"',
+    )
+
+    violations = module.check_file(source, tmp_path)
+
+    assert any(
+        include_text == '"engine/rendering/pipelines/forward/forward_render_pipeline.h"'
+        and "concrete pipeline" in description
+        for _file, _line, include_text, description in violations
+    )
+
+
+def test_render_runtime_cmake_does_not_link_forward() -> None:
+    cmake = (REPO_ROOT / "engine" / "rendering" / "render_runtime" / "CMakeLists.txt").read_text(
+        encoding="utf-8"
+    )
+    assert "duct_render_pipeline_forward" not in cmake
+
+
+def test_scene_renderer_rejects_gpu_owner_includes(tmp_path: Path) -> None:
+    module = _load_module()
+    forbidden_includes = (
+        '"engine/rendering/gpu_runtime/gpu_runtime.h"',
+        '"engine/rendering/render_residency/render_residency_manager.h"',
+        '"engine/rendering/postprocess/post_chain.h"',
+        '"engine/rendering/overlays/analytic_grid_overlay.h"',
+        '"engine/rendering/pipelines/forward/forward_render_pipeline.h"',
+    )
+
+    for index, include_text in enumerate(forbidden_includes):
+        source = _write_source_with_include(
+            tmp_path,
+            f"engine/rendering/scene_renderer/illegal_gpu_owner_{index}.cpp",
+            include_text,
+        )
+        violations = module.check_file(source, tmp_path)
+        assert any(
+            "scene_renderer" in description for _file, _line, _include, description in violations
+        ), include_text
+
+
+def test_forward_geometry_rejects_ecs_window_and_editor_includes(tmp_path: Path) -> None:
+    module = _load_module()
+    cases = (
+        (
+            "engine/rendering/pipelines/forward/forward_geometry_pass.cpp",
+            '"engine/ecs/world.h"',
+            "geometry pass",
+        ),
+        (
+            "engine/rendering/pipelines/forward/indexed_object_mask_pass.cpp",
+            '"engine/platform/window.h"',
+            "indexed object mask",
+        ),
+        (
+            "engine/rendering/pipelines/forward/forward_geometry_pass.h",
+            '"editor-app/app/render/editor_render_path.h"',
+            "geometry pass",
+        ),
+    )
+
+    for rel_path, include_text, expected in cases:
+        source = _write_source_with_include(tmp_path, rel_path, include_text)
+        violations = module.check_file(source, tmp_path)
+        assert any(
+            expected in description for _file, _line, _include, description in violations
+        ), include_text
+
+
+def test_postprocess_and_overlays_reject_forward_includes(tmp_path: Path) -> None:
+    module = _load_module()
+    cases = (
+        (
+            "engine/rendering/postprocess/illegal_forward.cpp",
+            '"engine/rendering/pipelines/forward/forward_render_pipeline.h"',
+            "postprocess",
+        ),
+        (
+            "engine/rendering/overlays/illegal_forward.cpp",
+            '"engine/rendering/pipelines/forward/forward_geometry_pass.h"',
+            "overlays",
+        ),
+    )
+
+    for rel_path, include_text, expected in cases:
+        source = _write_source_with_include(tmp_path, rel_path, include_text)
+        violations = module.check_file(source, tmp_path)
+        assert any(
+            expected in description for _file, _line, _include, description in violations
+        ), include_text

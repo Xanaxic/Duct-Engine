@@ -4,11 +4,9 @@
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
-#include "engine/rendering/pipelines/forward/traditional_geometry_backend.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
-
-#include <string>
 
 namespace duct::render_pipeline_forward {
 
@@ -16,45 +14,6 @@ namespace {
 
 [[nodiscard]] auto IsDefinedFormat(rhi::Format format) noexcept -> bool {
     return format != rhi::Format::Undefined;
-}
-
-[[nodiscard]] auto HasTonemapResources(const postprocess::TonemapPassResources& resources) noexcept
-    -> bool {
-    return resources.vertexShader.IsValid() || resources.fragmentShader.IsValid() ||
-           resources.bindGroupLayout.IsValid() || resources.bindGroup.IsValid() ||
-           resources.sceneColorSampler.IsValid() || resources.pipelineLayout.IsValid() ||
-           resources.pipeline.IsValid();
-}
-
-[[nodiscard]] auto IssueTonemapRetirementTokenForAlreadyCompletedWork(
-    gpu_runtime::GpuRuntime* gpuRuntime, const char* debugName) -> Result<rhi::GpuRetirementToken> {
-    if (gpuRuntime == nullptr) {
-        return Result<rhi::GpuRetirementToken>::Err(
-            ErrorCode::InvalidData,
-            "Forward frame target manager: missing GpuRuntime for resource retirement",
-            duct::ErrorSubsystem::Rendering);
-    }
-    return gpuRuntime->GetDevice().IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
-        rhi::GpuQueueClass::Graphics, debugName);
-}
-
-[[nodiscard]] auto
-RetireTonemapResourcesAfterAlreadyCompletedWork(gpu_runtime::GpuRuntime* gpuRuntime,
-                                                postprocess::TonemapPassResources& resources,
-                                                const char* debugName) -> Result<void> {
-    if (!HasTonemapResources(resources)) {
-        resources.outputFormat = rhi::Format::Undefined;
-        return Result<void>::Ok();
-    }
-    auto token = IssueTonemapRetirementTokenForAlreadyCompletedWork(gpuRuntime, debugName);
-    if (token.IsErr()) {
-        return Result<void>::Err(std::move(token).TakeError());
-    }
-    auto retired = postprocess::DestroyTonemapPassResources(*gpuRuntime, resources, token.Unwrap());
-    if (retired.IsErr()) {
-        return retired;
-    }
-    return Result<void>::Ok();
 }
 
 void RetireTextureOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::TextureHandle handle,
@@ -70,6 +29,19 @@ void RetireTextureOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::TextureHandl
     if (retired.IsErr()) {
         Fatal("ForwardFrameTargetManager", retired.GetError().Message());
     }
+}
+
+[[nodiscard]] auto MakeTextureBinding(render::RenderGraphBindingIdentity identity,
+                                      frame_graph::ResourceHandle resource, std::uint32_t width,
+                                      std::uint32_t height, rhi::Format format)
+    -> render::RenderGraphTextureBinding {
+    return render::RenderGraphTextureBinding{
+        .identity = identity,
+        .resource = resource,
+        .extent = {.width = width, .height = height},
+        .format = format,
+        .sampleCount = 1,
+    };
 }
 
 } // namespace
@@ -101,23 +73,6 @@ auto ForwardFrameTargetManager::Configure(const ForwardFrameTargetManagerConfig&
                                  "ForwardFrameTargetManager requires a ViewportColor format",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (config.tonemapVertexShaderBytecode.empty() ||
-        config.tonemapFragmentShaderBytecode.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager requires tonemap shader bytecode",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (config.tonemapVertexShaderFormat == rhi::ShaderBytecodeFormat::Undefined ||
-        config.tonemapFragmentShaderFormat == rhi::ShaderBytecodeFormat::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager requires tonemap shader formats",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (config.tonemapVertexEntryPoint.empty() || config.tonemapFragmentEntryPoint.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ForwardFrameTargetManager requires tonemap entry points",
-                                 duct::ErrorSubsystem::Rendering);
-    }
 
     device_ = config.device;
     gpuRuntime_ = config.gpuRuntime;
@@ -126,14 +81,6 @@ auto ForwardFrameTargetManager::Configure(const ForwardFrameTargetManagerConfig&
     sceneDepthFormat_ = config.sceneDepthFormat;
     viewportColorFormat_ = config.viewportColorFormat;
     sceneColorClearValue_ = config.sceneColorClearValue;
-    tonemapVertexShaderFormat_ = config.tonemapVertexShaderFormat;
-    tonemapFragmentShaderFormat_ = config.tonemapFragmentShaderFormat;
-    tonemapVertexShaderBytecode_.assign(config.tonemapVertexShaderBytecode.begin(),
-                                        config.tonemapVertexShaderBytecode.end());
-    tonemapFragmentShaderBytecode_.assign(config.tonemapFragmentShaderBytecode.begin(),
-                                          config.tonemapFragmentShaderBytecode.end());
-    tonemapVertexEntryPoint_ = std::string(config.tonemapVertexEntryPoint);
-    tonemapFragmentEntryPoint_ = std::string(config.tonemapFragmentEntryPoint);
     return Result<void>::Ok();
 }
 
@@ -196,11 +143,8 @@ auto ForwardFrameTargetManager::EnsureViewportColor() -> Result<void> {
         viewportColorHeight_ == offscreenHeight_) {
         return Result<void>::Ok();
     }
-    if (viewportColor_.IsValid()) {
-        device_->WaitIdle();
-        DestroyViewportColor();
-    }
 
+    const auto previousTexture = viewportColor_;
     rhi::TextureDesc desc;
     desc.width = offscreenWidth_;
     desc.height = offscreenHeight_;
@@ -214,76 +158,42 @@ auto ForwardFrameTargetManager::EnsureViewportColor() -> Result<void> {
     if (textureResult.IsErr()) {
         return duct::PropagateError(std::move(textureResult).TakeError(), "ViewportColor");
     }
+    if (previousTexture.IsValid()) {
+        device_->WaitIdle();
+        RetireTextureOrFatal(gpuRuntime_, previousTexture, "forward_viewport_color_destroy");
+    }
+
     viewportColor_ = textureResult.Unwrap();
     viewportColorWidth_ = offscreenWidth_;
     viewportColorHeight_ = offscreenHeight_;
     viewportColorState_ = rhi::ResourceState::Common;
-    viewportColorResource_ = frame_graph::kInvalidResourceHandle;
+    ++viewportColorGeneration_;
+    hasCommittedContent_ = false;
+    hasPendingContent_ = false;
+    hasPendingViewportColorState_ = false;
+    ClearPublishedGraphBindings();
     return Result<void>::Ok();
 }
 
-auto ForwardFrameTargetManager::RecreateTonemapResources() -> Result<void> {
-    const rhi::Format targetFormat =
-        output_ == ForwardViewportOutput::ViewportTexture ? viewportColorFormat_ : swapchainFormat_;
-    if (!IsDefinedFormat(targetFormat)) {
+auto ForwardFrameTargetManager::EnsurePersistentTargets() -> Result<void> {
+    if (output_ == ForwardViewportOutput::ViewportTexture) {
+        return EnsureViewportColor();
+    }
+    return Result<void>::Ok();
+}
+
+auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuilder& builder,
+                                                    render::RenderGraphBindingIdentity identity)
+    -> Result<void> {
+    ClearPublishedGraphBindings();
+    hasPendingViewportColorState_ = false;
+    hasPendingContent_ = false;
+    if (!render::IsValid(identity)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Tonemap resources: output format is undefined",
+                                 "ForwardFrameTargetManager requires a valid frame/output identity",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (tonemapResources_.outputFormat == targetFormat && tonemapResources_.pipeline.IsValid()) {
-        return Result<void>::Ok();
-    }
-    if (tonemapResources_.pipeline.IsValid()) {
-        device_->WaitIdle();
-    }
-    auto destroyResult = RetireTonemapResourcesAfterAlreadyCompletedWork(
-        gpuRuntime_, tonemapResources_, "forward_tonemap_recreate");
-    if (destroyResult.IsErr()) {
-        return duct::PropagateError(std::move(destroyResult).TakeError(),
-                                    "Tonemap resource destroy");
-    }
 
-    postprocess::TonemapPassCreateDesc desc;
-    desc.vertexShader.format = tonemapVertexShaderFormat_;
-    desc.vertexShader.bytecode = tonemapVertexShaderBytecode_;
-    desc.vertexShader.entryPoint = tonemapVertexEntryPoint_.c_str();
-    desc.vertexShader.debugName = "tonemap_vert";
-    desc.fragmentShader.format = tonemapFragmentShaderFormat_;
-    desc.fragmentShader.bytecode = tonemapFragmentShaderBytecode_;
-    desc.fragmentShader.entryPoint = tonemapFragmentEntryPoint_.c_str();
-    desc.fragmentShader.debugName = "tonemap_frag";
-    desc.outputFormat = targetFormat;
-
-    auto resources = postprocess::CreateTonemapPassResources(*gpuRuntime_, desc);
-    if (resources.IsErr()) {
-        return duct::PropagateError(std::move(resources).TakeError(), "Tonemap resources");
-    }
-    tonemapResources_ = resources.Unwrap();
-    return Result<void>::Ok();
-}
-
-auto ForwardFrameTargetManager::BindTonemapInput(rhi::TextureHandle sceneColor) -> Result<void> {
-    auto bindResult =
-        postprocess::BindTonemapPassInput(*gpuRuntime_, tonemapResources_, sceneColor);
-    if (bindResult.IsErr()) {
-        return duct::PropagateError(std::move(bindResult).TakeError(), "Tonemap input");
-    }
-    return Result<void>::Ok();
-}
-
-auto ForwardFrameTargetManager::EnsurePersistentTargetsAndTonemap() -> Result<void> {
-    if (output_ == ForwardViewportOutput::ViewportTexture) {
-        auto viewportColorResult = EnsureViewportColor();
-        if (viewportColorResult.IsErr()) {
-            return viewportColorResult;
-        }
-    }
-    return RecreateTonemapResources();
-}
-
-auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuilder& builder)
-    -> Result<void> {
-    hasPendingViewportColorState_ = false;
     auto sceneColor = builder.CreateTexture(frame_graph::FrameGraphTextureDesc{
         .width = offscreenWidth_,
         .height = offscreenHeight_,
@@ -300,7 +210,6 @@ auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuild
         return duct::PropagateError(std::move(sceneColor).TakeError(),
                                     "Forward SceneColor declaration failed");
     }
-    sceneColorResource_ = sceneColor.Unwrap();
 
     auto sceneDepth = builder.CreateTexture(frame_graph::FrameGraphTextureDesc{
         .width = offscreenWidth_,
@@ -314,34 +223,43 @@ auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuild
         .debugName = "SceneDepth",
     });
     if (sceneDepth.IsErr()) {
+        ClearPublishedGraphBindings();
         return duct::PropagateError(std::move(sceneDepth).TakeError(),
                                     "Forward SceneDepth declaration failed");
     }
-    sceneDepthResource_ = sceneDepth.Unwrap();
-    viewportColorResource_ = frame_graph::kInvalidResourceHandle;
+
+    publishedSceneColor_ = render::RenderColorGraphBinding{
+        .texture = MakeTextureBinding(identity, sceneColor.Unwrap(), offscreenWidth_,
+                                      offscreenHeight_, sceneColorFormat_),
+        .colorDomain = render::RenderColorDomain::SceneLinearHdr,
+    };
+    publishedSceneDepth_ = render::RenderDepthGraphBinding{
+        .texture = MakeTextureBinding(identity, sceneDepth.Unwrap(), offscreenWidth_,
+                                      offscreenHeight_, sceneDepthFormat_),
+        .depthConvention = render::RenderDepthConvention::ZeroToOneLessCompare,
+    };
     return Result<void>::Ok();
 }
 
-auto ForwardFrameTargetManager::AddTonemapPass(
-    frame_graph::FrameGraph& frameGraph, rhi::FrameResourceContext frameResource,
+auto ForwardFrameTargetManager::ImportDisplayOutput(
+    frame_graph::FrameGraphBuilder& builder, render::RenderGraphBindingIdentity identity,
+    rhi::FrameResourceContext frameResource,
     const rhi::AcquiredPresentationTarget* presentationTarget)
-    -> Result<postprocess::PostProcessImage> {
-    auto& builder = frameGraph.GetBuilder();
-    postprocess::TonemapPassDesc tonemapDesc;
-    tonemapDesc.hdrInput = postprocess::PostProcessImage{
-        .resource = sceneColorResource_,
-        .width = offscreenWidth_,
-        .height = offscreenHeight_,
-        .format = sceneColorFormat_,
-    };
+    -> Result<render::RenderColorGraphBinding> {
+    if (!render::IsValid(identity)) {
+        return Result<render::RenderColorGraphBinding>::Err(
+            ErrorCode::InvalidData,
+            "ForwardFrameTargetManager display import requires a valid frame/output identity",
+            duct::ErrorSubsystem::Rendering);
+    }
     if (output_ == ForwardViewportOutput::ViewportTexture) {
         if (!viewportColor_.IsValid()) {
-            return Result<postprocess::PostProcessImage>::Err(
+            return Result<render::RenderColorGraphBinding>::Err(
                 ErrorCode::InvalidData,
-                "ForwardFrameTargetManager requires ViewportColor before tonemap import",
+                "ForwardFrameTargetManager requires ViewportColor before display import",
                 duct::ErrorSubsystem::Rendering);
         }
-        viewportColorResource_ = builder.ImportTexture(
+        const auto resource = builder.ImportTexture(
             "ViewportColor", viewportColor_,
             frame_graph::FrameGraphTextureDesc{
                 .width = viewportColorWidth_,
@@ -356,70 +274,74 @@ auto ForwardFrameTargetManager::AddTonemapPass(
                 .frameSerial = frameResource.frameSerial,
                 .frameSlot = frameResource.frameSlot,
             });
-        tonemapDesc.ldrOutput = postprocess::PostProcessImage{
-            .texture = viewportColor_,
-            .resource = viewportColorResource_,
-            .width = viewportColorWidth_,
-            .height = viewportColorHeight_,
-            .format = viewportColorFormat_,
+        publishedDisplayColor_ = render::RenderColorGraphBinding{
+            .texture = MakeTextureBinding(identity, resource, viewportColorWidth_,
+                                          viewportColorHeight_, viewportColorFormat_),
+            .colorDomain = render::RenderColorDomain::DisplayAcesUnorm,
         };
-    } else {
-        if (presentationTarget == nullptr || !presentationTarget->target.IsValid()) {
-            return Result<postprocess::PostProcessImage>::Err(
-                ErrorCode::InvalidData,
-                "ForwardFrameTargetManager requires an explicitly acquired presentation target",
-                duct::ErrorSubsystem::Rendering);
-        }
-        if (offscreenWidth_ != swapchainWidth_ || offscreenHeight_ != swapchainHeight_) {
-            return Result<postprocess::PostProcessImage>::Err(
-                ErrorCode::InvalidData,
-                "ForwardFrameTargetManager swapchain tonemap requires matching HDR and "
-                "backbuffer extents",
-                duct::ErrorSubsystem::Rendering);
-        }
-        const auto& acquiredInfo = presentationTarget->info;
-        if (acquiredInfo.width != swapchainWidth_ || acquiredInfo.height != swapchainHeight_ ||
-            acquiredInfo.colorFormat != swapchainFormat_) {
-            return Result<postprocess::PostProcessImage>::Err(
-                ErrorCode::InvalidState,
-                "ForwardFrameTargetManager target state does not match the exact acquired image",
-                duct::ErrorSubsystem::Rendering);
-        }
-        auto importedTarget = builder.ImportPresentationTarget(
-            "primary_presentation_target", presentationTarget->target, acquiredInfo, frameResource);
-        if (importedTarget.IsErr()) {
-            return Result<postprocess::PostProcessImage>::Err(
-                std::move(importedTarget).TakeError());
-        }
-        tonemapDesc.ldrOutput = postprocess::PostProcessImage{
-            .resource = importedTarget.Unwrap(),
-            .width = swapchainWidth_,
-            .height = swapchainHeight_,
-            .format = swapchainFormat_,
-        };
-    }
-    tonemapDesc.exposure = 1.0F;
-
-    auto tonemapResult = postprocess::AddTonemapPass(frameGraph, tonemapResources_, tonemapDesc);
-    if (tonemapResult.IsErr()) {
-        return Result<postprocess::PostProcessImage>::Err(std::move(tonemapResult).TakeError());
+        return Result<render::RenderColorGraphBinding>::Ok(*publishedDisplayColor_);
     }
 
+    if (presentationTarget == nullptr || !presentationTarget->target.IsValid()) {
+        return Result<render::RenderColorGraphBinding>::Err(
+            ErrorCode::InvalidData,
+            "ForwardFrameTargetManager requires an explicitly acquired presentation target",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (offscreenWidth_ != swapchainWidth_ || offscreenHeight_ != swapchainHeight_) {
+        return Result<render::RenderColorGraphBinding>::Err(
+            ErrorCode::InvalidData,
+            "ForwardFrameTargetManager swapchain output requires matching HDR and "
+            "backbuffer extents",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const auto& acquiredInfo = presentationTarget->info;
+    if (acquiredInfo.width != swapchainWidth_ || acquiredInfo.height != swapchainHeight_ ||
+        acquiredInfo.colorFormat != swapchainFormat_) {
+        return Result<render::RenderColorGraphBinding>::Err(
+            ErrorCode::InvalidState,
+            "ForwardFrameTargetManager target state does not match the exact acquired image",
+            duct::ErrorSubsystem::Rendering);
+    }
+    auto importedTarget = builder.ImportPresentationTarget(
+        "primary_presentation_target", presentationTarget->target, acquiredInfo, frameResource);
+    if (importedTarget.IsErr()) {
+        return Result<render::RenderColorGraphBinding>::Err(std::move(importedTarget).TakeError());
+    }
+    publishedDisplayColor_ = render::RenderColorGraphBinding{
+        .texture = MakeTextureBinding(identity, importedTarget.Unwrap(), swapchainWidth_,
+                                      swapchainHeight_, swapchainFormat_),
+        .colorDomain = render::RenderColorDomain::DisplaySwapchainSrgb,
+    };
+    return Result<render::RenderColorGraphBinding>::Ok(*publishedDisplayColor_);
+}
+
+void ForwardFrameTargetManager::NotePendingDisplayContent() noexcept {
     if (output_ == ForwardViewportOutput::ViewportTexture) {
         pendingViewportColorState_ = rhi::ResourceState::ShaderRead;
         hasPendingViewportColorState_ = true;
+        hasPendingContent_ = true;
     }
-    return tonemapResult;
 }
 
 void ForwardFrameTargetManager::EndFrame(bool submitted) noexcept {
-    if (!hasPendingViewportColorState_) {
-        return;
+    if (hasPendingViewportColorState_) {
+        if (submitted) {
+            viewportColorState_ = pendingViewportColorState_;
+        }
+        hasPendingViewportColorState_ = false;
     }
-    if (submitted) {
-        viewportColorState_ = pendingViewportColorState_;
+    if (submitted && hasPendingContent_) {
+        hasCommittedContent_ = true;
     }
-    hasPendingViewportColorState_ = false;
+    hasPendingContent_ = false;
+    ClearPublishedGraphBindings();
+}
+
+void ForwardFrameTargetManager::ClearPublishedGraphBindings() noexcept {
+    publishedSceneColor_.reset();
+    publishedSceneDepth_.reset();
+    publishedDisplayColor_.reset();
 }
 
 void ForwardFrameTargetManager::DestroyViewportColor() noexcept {
@@ -428,19 +350,14 @@ void ForwardFrameTargetManager::DestroyViewportColor() noexcept {
     viewportColorWidth_ = 0;
     viewportColorHeight_ = 0;
     viewportColorState_ = rhi::ResourceState::Common;
-    viewportColorResource_ = frame_graph::kInvalidResourceHandle;
+    hasPendingViewportColorState_ = false;
+    hasPendingContent_ = false;
+    hasCommittedContent_ = false;
+    ClearPublishedGraphBindings();
 }
 
 void ForwardFrameTargetManager::DestroyResourcesOrFatal() noexcept {
-    auto retired = RetireTonemapResourcesAfterAlreadyCompletedWork(gpuRuntime_, tonemapResources_,
-                                                                   "forward_tonemap_destroy");
-    if (retired.IsErr()) {
-        Fatal("ForwardFrameTargetManager", retired.GetError().Message());
-    }
     DestroyViewportColor();
-    sceneColorResource_ = frame_graph::kInvalidResourceHandle;
-    sceneDepthResource_ = frame_graph::kInvalidResourceHandle;
-    hasPendingViewportColorState_ = false;
 }
 
 auto ForwardFrameTargetManager::OffscreenWidth() const noexcept -> std::uint32_t {
@@ -475,37 +392,45 @@ auto ForwardFrameTargetManager::ViewportColorFormat() const noexcept -> rhi::For
     return viewportColorFormat_;
 }
 
-auto ForwardFrameTargetManager::SceneColorWidth() const noexcept -> std::uint32_t {
-    return offscreenWidth_;
+auto ForwardFrameTargetManager::DisplayOutputFormat() const noexcept -> rhi::Format {
+    return output_ == ForwardViewportOutput::ViewportTexture ? viewportColorFormat_
+                                                             : swapchainFormat_;
 }
 
-auto ForwardFrameTargetManager::SceneColorHeight() const noexcept -> std::uint32_t {
-    return offscreenHeight_;
+auto ForwardFrameTargetManager::PersistentOutput() const noexcept
+    -> std::optional<render::RenderOutputTexture> {
+    if (!viewportColor_.IsValid()) {
+        return std::nullopt;
+    }
+    return render::RenderOutputTexture{
+        .texture = viewportColor_,
+        .extent = {.width = viewportColorWidth_, .height = viewportColorHeight_},
+        .format = viewportColorFormat_,
+        .generation = viewportColorGeneration_,
+    };
 }
 
-auto ForwardFrameTargetManager::SceneColorResource() const noexcept -> frame_graph::ResourceHandle {
-    return sceneColorResource_;
+auto ForwardFrameTargetManager::HasCommittedContent() const noexcept -> bool {
+    return hasCommittedContent_;
 }
 
-auto ForwardFrameTargetManager::SceneDepthResource() const noexcept -> frame_graph::ResourceHandle {
-    return sceneDepthResource_;
+auto ForwardFrameTargetManager::HasPendingContent() const noexcept -> bool {
+    return hasPendingContent_;
 }
 
-auto ForwardFrameTargetManager::ViewportColor() const noexcept -> rhi::TextureHandle {
-    return viewportColor_;
+auto ForwardFrameTargetManager::PublishedSceneColor() const noexcept
+    -> std::optional<render::RenderColorGraphBinding> {
+    return publishedSceneColor_;
 }
 
-auto ForwardFrameTargetManager::ViewportColorWidth() const noexcept -> std::uint32_t {
-    return viewportColorWidth_;
+auto ForwardFrameTargetManager::PublishedSceneDepth() const noexcept
+    -> std::optional<render::RenderDepthGraphBinding> {
+    return publishedSceneDepth_;
 }
 
-auto ForwardFrameTargetManager::ViewportColorHeight() const noexcept -> std::uint32_t {
-    return viewportColorHeight_;
-}
-
-auto ForwardFrameTargetManager::ViewportColorResource() const noexcept
-    -> frame_graph::ResourceHandle {
-    return viewportColorResource_;
+auto ForwardFrameTargetManager::PublishedDisplayColor() const noexcept
+    -> std::optional<render::RenderColorGraphBinding> {
+    return publishedDisplayColor_;
 }
 
 } // namespace duct::render_pipeline_forward

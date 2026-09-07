@@ -161,13 +161,13 @@ button release 由 app-private 纯状态机 `EditorViewportInputRouter` 单独�
   猜测，也不反向抢 ImGui 全局 mouse capture。
 - Scene Viewport pane chrome（Layout / Transport，以及 layout control 启用时的 Quad cell）用与绘制相同的几何判定指针占用。产品点选发生在 pane 返回这些事实之后；`EditorDomainSession` 初始化时通过 `LoadResourceNow<T>` 持有正式 Box mesh/material，任一资源缺失则在打开 Scene 前失败。Create 工具激活时 Viewport LMB 由 `EditorSceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。preview texture unavailable 时 overlay 仍可 tick Gizmo（`activationAllowed=false`），但不改变 Selection。
 - Viewport 选择反馈不新增 Selection owner。`EditorWorkbench` 在 `EndEditorFrame` 后把
-  `EditContext.selection.selected` 映射为当前 Scene 的稳定 `SceneEntityId`；Forward Extract
-  结束后，`EditorRenderPath` 再与当帧 renderer-ready mesh draw 求交。只有
-  `StaticMesh + Opaque` 进入 GPU selection pass；AlphaTest、Transparent、缺失 GPU draw 的实体
-  不画方卡/AABB 替代轮廓。Extract 或映射失败前会清空上一帧 draw，错误通过 `Result` 显式传播。
-- `EditorSelectionOutlinePass` 在 tonemap 前以最终相机和当帧 world transform 写 transient
-  SelectionDepth / SelectionClass，在 tonemap 后采样 SceneDepth + SelectionDepth + Class 并写回
-  ViewportColor。主题色来自 `UiColorRole::SelectionOutline`；可见边为 2px 外轮廓，遮挡边为
+  `EditContext.selection.selected` 映射为当前 Scene 的稳定 `SceneEntityId`；`EditorRenderPath`
+  在 Extract 前把这些 ID 复制进 `RenderViewRequest.objectMask`。Forward 几何路径只对
+  `StaticMesh + Opaque` 写入 ObjectMask；AlphaTest、Transparent、缺失 GPU draw 的实体
+  不画方卡/AABB 替代轮廓。Extract 或 Build 失败会清掉当帧 request，错误通过 `Result` 显式传播。
+- `IndexedObjectMaskPass` 在 tonemap 前以最终相机和当帧 world transform 写 transient
+  SelectionDepth / SelectionClass；`EditorSelectionOutlinePass` 在 tonemap 后采样 SceneDepth +
+  SelectionDepth + Class 并写回 ViewportColor。主题色来自 `UiColorRole::SelectionOutline`；可见边为 2px 外轮廓，遮挡边为
   1px、低 alpha 同色轮廓，不做 X-ray 填充。CPU `EditorViewportPicker` 仍拥有点击选择，Gizmo
   仍由 DGUI pane overlay 绘制并位于最终 UI composite，不进入 selection mask。
 

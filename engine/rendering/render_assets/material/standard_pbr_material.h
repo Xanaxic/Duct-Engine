@@ -14,7 +14,4 @@ namespace duct::render_assets::material {
 
 [[nodiscard]] auto MakeStandardPBRFallbackMaterial() -> resource::MaterialResource;
 
-[[nodiscard]] auto ValidateForwardStandardPBRMaterial(const resource::MaterialResource& material)
-    -> Result<void>;
-
 } // namespace duct::render_assets::material

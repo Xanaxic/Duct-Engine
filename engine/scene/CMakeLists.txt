@@ -12,7 +12,6 @@ add_library(duct_scene STATIC
     components/environment.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
-    components/render_visibility.h
     components/name_tag.h
     components/scene_id.h
     components/scene_unknown_component_store.h
@@ -76,7 +75,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/environment.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
-    components/render_visibility.h
     components/name_tag.h
     components/scene_id.h
     components/scene_unknown_component_store.h

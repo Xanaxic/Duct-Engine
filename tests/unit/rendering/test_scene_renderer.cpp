@@ -1,4 +1,3 @@
-#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 
@@ -6,10 +5,6 @@
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/mat4.h"
 #include "engine/ecs/world.h"
-#include "engine/rendering/gpu_runtime/gpu_runtime.h"
-#include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/rhi/rhi_handles.h"
-#include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
@@ -20,16 +15,13 @@
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
-#include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/shared/rendering/scene_extract_test_support.h"
 #include "tests/shared/scene/transform_dirty_test_helpers.h"
 
-#include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
-#include <memory>
 #include <span>
 #include <string>
 #include <utility>
@@ -40,54 +32,15 @@ namespace {
 using duct::ErrorCode;
 using duct::math::float3;
 using duct::math::float4x4;
-using duct::math::Quat;
 using duct::resource::MeshResource;
-using duct::resource::ResourceHandle;
 using duct::resource::ResourceTraits;
 using duct::resource::StaticMeshVertex;
-using duct::rhi::BufferDesc;
-using duct::rhi::BufferHandle;
-using duct::rhi::BufferInfo;
-using duct::rhi::BufferUsage;
-using duct::rhi::MemoryUsage;
-using duct::tests::rendering::CreateMockMaterialBindGroupLayout;
-using duct::tests::rendering::MockDevice;
+using duct::tests::rendering::EmptyCulling;
+using duct::tests::rendering::ViewFromWorld;
 using duct::tests::scene::AddTransformDirty;
 
-struct MaterialUniformsForTest {
-    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
-    duct::math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
-    duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
-    duct::math::float4 alphaParams{0.5f, 0.0f, 0.0f, 0.0f};
-};
-
-static_assert(sizeof(MaterialUniformsForTest) == 64);
-static_assert(alignof(MaterialUniformsForTest) == 16);
-
-[[nodiscard]] auto CreateRuntime(MockDevice& device) -> duct::gpu_runtime::GpuRuntime {
-    auto runtimeResult = duct::gpu_runtime::GpuRuntime::Create(
-        duct::gpu_runtime::GpuRuntimeCreateDesc{.device = &device});
-    EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
-    return std::move(runtimeResult).Unwrap();
-}
-
-[[nodiscard]] auto CreateResidency(MockDevice& device, duct::gpu_runtime::GpuRuntime& runtime)
-    -> std::unique_ptr<duct::render_residency::RenderResidencyManager> {
-    device.SetPrimaryPresentationTarget(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
-    auto materialLayout = CreateMockMaterialBindGroupLayout(device);
-    auto environmentLayout =
-        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    EXPECT_TRUE(environmentLayout.IsOk());
-    return std::make_unique<duct::render_residency::RenderResidencyManager>(
-        device, runtime, materialLayout, environmentLayout.Unwrap());
-}
-
-// ===========================================================================
-// Helper: create a triangle mesh with submeshes
-// ===========================================================================
-
 // Note: meshes must have explicit submeshes because SceneRenderer iterates
-// mesh.GetSubMeshes() (not the synthesized submeshes in GpuMeshBuffers).
+// mesh.GetSubMeshes().
 [[nodiscard]] auto MakeSingleSubmeshMesh() -> MeshResource {
     return MeshResource(
         std::vector<StaticMeshVertex>{
@@ -129,40 +82,6 @@ static_assert(alignof(MaterialUniformsForTest) == 16);
     pixels[3] = static_cast<std::byte>(255);
     return duct::resource::TextureResource(1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm,
                                            std::move(pixels));
-}
-
-void ExpectLastMaterialUniforms(
-    MockDevice& device, const duct::math::float4& baseColorFactor,
-    const duct::math::float3& emissiveFactor, float normalScale, float metallicFactor,
-    float roughnessFactor,
-    duct::resource::MaterialAlphaMode alphaMode = duct::resource::MaterialAlphaMode::Opaque,
-    float alphaCutoff = 0.5F) {
-    const auto bindGroup = device.GetLastAllocatedBindGroup();
-    ASSERT_TRUE(bindGroup.IsValid());
-    const auto& writes = device.GetBindGroupWrites(bindGroup);
-    const duct::rhi::BindGroupWrite* uniformWrite = nullptr;
-    for (const auto& write : writes) {
-        if (write.binding == 0 && write.type == duct::rhi::BindingType::UniformBuffer) {
-            uniformWrite = &write;
-            break;
-        }
-    }
-    ASSERT_TRUE(uniformWrite != nullptr);
-
-    const auto& buffer = device.GetMockBuffer(uniformWrite->buffer.buffer);
-    ASSERT_EQ(buffer.storage.size(), sizeof(MaterialUniformsForTest));
-    MaterialUniformsForTest uniforms;
-    std::memcpy(&uniforms, buffer.storage.data(), sizeof(uniforms));
-
-    EXPECT_TRUE(uniforms.baseColorFactor == baseColorFactor);
-    EXPECT_EQ(uniforms.emissiveAndNormalScale.x, emissiveFactor.x);
-    EXPECT_EQ(uniforms.emissiveAndNormalScale.y, emissiveFactor.y);
-    EXPECT_EQ(uniforms.emissiveAndNormalScale.z, emissiveFactor.z);
-    EXPECT_EQ(uniforms.emissiveAndNormalScale.w, normalScale);
-    EXPECT_EQ(uniforms.metallicRoughnessPadding.x, metallicFactor);
-    EXPECT_EQ(uniforms.metallicRoughnessPadding.y, roughnessFactor);
-    EXPECT_EQ(uniforms.alphaParams.x, alphaCutoff);
-    EXPECT_EQ(uniforms.alphaParams.y, static_cast<float>(alphaMode));
 }
 
 void RegisterDefaultMaterial(
@@ -255,12 +174,8 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     // Mock device + runtime + cache
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
@@ -276,9 +191,6 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     EXPECT_EQ(metrics.skippedNullMeshCount, 0U);
     EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
     EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
-    EXPECT_EQ(metrics.hardGpuErrorCount, 0U);
-    EXPECT_EQ(metrics.materialEntryCount, 1U);
-    EXPECT_EQ(metrics.materialBindGroupCount, 1U);
 }
 
 TEST(SceneRenderer, MaterialAlphaModeMapsToRenderQueue) {
@@ -338,12 +250,8 @@ TEST(SceneRenderer, MaterialAlphaModeMapsToRenderQueue) {
         (void)world.SetSingleton<duct::scene_renderer::RenderViewData>(
             duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-        MockDevice device;
-        auto runtime = CreateRuntime(device);
-        auto residency = CreateResidency(device, runtime);
-
-        duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-        auto result = renderer.OnUpdate();
+        duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+        auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
         ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
 
         const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
@@ -398,12 +306,8 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
@@ -450,12 +354,8 @@ TEST(SceneRenderer, EntityMissingLocalToWorldNotIterated) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     // No entity matched ForEachEntityWith<MeshRenderer, LocalToWorld>
@@ -497,12 +397,8 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     // Null meshRef is a valid state; entity skipped, zero draw commands
@@ -520,7 +416,7 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
               duct::scene_renderer::VisibilityClassification::SkippedNullResource);
 }
 
-TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
+TEST(SceneRenderer, ZeroIndexSubmeshFailsHard) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -536,6 +432,8 @@ TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
     auto assetRegResult =
         assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(assetRegResult.IsOk());
+    const auto materialAssetId = duct::core::AssetId{8, 0};
+    RegisterDefaultMaterial(resources, assets, "/materials/zero_submesh", materialAssetId);
 
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
@@ -552,6 +450,7 @@ TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
+    mr.materialRef.assetId = materialAssetId;
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -559,24 +458,25 @@ TEST(SceneRenderer, ZeroIndexSubmeshUploadFailsHard) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_EQ(std::string(result.GetError().Message()), "SubMesh 0 has zero index count");
+    EXPECT_EQ(std::string(result.GetError().Message()),
+              "Mesh submesh indexCount must be non-zero for rendering");
 
     EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
 
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.visibleEntityCount, 1U);
-    EXPECT_EQ(metrics.hardGpuErrorCount, 1U);
+    EXPECT_EQ(metrics.hardResourceErrorCount, 1U);
     EXPECT_EQ(metrics.skippedInvalidResourceCount, 0U);
     EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
-    EXPECT_TRUE(renderer.GetVisibilitySet().GetEntries().empty());
+    ASSERT_EQ(renderer.GetVisibilitySet().GetEntries().size(), 1U);
+    EXPECT_EQ(renderer.GetVisibilitySet().GetEntries()[0].classification,
+              duct::scene_renderer::VisibilityClassification::SkippedInvalidResource);
+    EXPECT_EQ(renderer.GetVisibilitySet().GetEntries()[0].reason,
+              duct::scene_renderer::VisibilityReason::InvalidResource);
 }
 
 // ===========================================================================
@@ -621,12 +521,8 @@ TEST(SceneRenderer, MissingRenderViewDataNoRenderItems) {
 
     // Deliberately do NOT set RenderViewData singleton
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     // Should return Ok() even without RenderViewData
     EXPECT_TRUE(result.IsOk());
 
@@ -680,12 +576,8 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
@@ -758,25 +650,16 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
     EXPECT_TRUE(renderItems.size() == 1);
     EXPECT_EQ(renderItems[0].materialAssetId, materialAssetId);
 
-    ExpectLastMaterialUniforms(device, duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f},
-                               duct::math::float3{0.1f, 0.2f, 0.3f}, 1.25f, 0.2f, 0.8f);
-
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.generatedRenderItemCount, 1U);
-    EXPECT_EQ(metrics.materialEntryCount, 1U);
-    EXPECT_EQ(metrics.materialBindGroupCount, 1U);
 }
 
 // ===========================================================================
@@ -820,12 +703,8 @@ TEST(SceneRenderer, MissingMaterialRefReturnsError) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     ASSERT_TRUE(result.IsErr());
 
     const auto& metrics = renderer.GetFrameMetrics();
@@ -875,41 +754,53 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::ResourceTypeMismatch);
 
     const auto& metrics = renderer.GetFrameMetrics();
     EXPECT_EQ(metrics.hardResourceErrorCount, 1U);
-    EXPECT_EQ(metrics.hardGpuErrorCount, 0U);
     EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
 }
 
 // ===========================================================================
-// GPU/cache failures are counted separately from resource resolution failures
+// Non-null missing texture refs fail at extract. Optional null slots do not.
 // ===========================================================================
 
-TEST(SceneRenderer, FallbackTextureUploadFailureCountsHardGpuError) {
+TEST(SceneRenderer, MissingRequiredTextureFailsExtract) {
     duct::ecs::World world;
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
 
-    const auto meshPath = std::string{"/meshes/fallback_texture_upload"};
+    const auto meshPath = std::string{"/meshes/missing_required_texture"};
     auto meshRegResult = resources.RegisterLoaded<MeshResource>(meshPath, MakeSingleSubmeshMesh());
     EXPECT_TRUE(meshRegResult.IsOk());
     const auto meshAssetId = duct::core::AssetId{20, 0};
     auto meshAssetResult =
         assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
     EXPECT_TRUE(meshAssetResult.IsOk());
+
+    const auto missingTextureAssetId = duct::core::AssetId{22, 0};
+    auto textureAssetResult =
+        assets.RegisterAsset(missingTextureAssetId, "/textures/not_loaded",
+                             ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    EXPECT_TRUE(textureAssetResult.IsOk());
+
+    duct::resource::MaterialTextureSlots slots;
+    slots.albedoMap.assetId = missingTextureAssetId;
+    duct::resource::MaterialResource material(duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F,
+                                              0.5F, 1.0F, duct::math::float3{0.0F, 0.0F, 0.0F},
+                                              slots);
     const auto materialAssetId = duct::core::AssetId{21, 0};
-    RegisterDefaultMaterial(resources, assets, "/materials/fallback_texture_upload",
-                            materialAssetId);
+    auto materialRegResult = resources.RegisterLoaded<duct::resource::MaterialResource>(
+        "/materials/missing_required_texture", std::move(material));
+    EXPECT_TRUE(materialRegResult.IsOk());
+    auto materialAssetResult =
+        assets.RegisterAsset(materialAssetId, "/materials/missing_required_texture",
+                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    EXPECT_TRUE(materialAssetResult.IsOk());
 
     auto entity = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
@@ -927,19 +818,61 @@ TEST(SceneRenderer, FallbackTextureUploadFailureCountsHardGpuError) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    device.SetFailNextCreateTexture(true);
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     ASSERT_TRUE(result.IsErr());
 
     const auto& metrics = renderer.GetFrameMetrics();
-    EXPECT_EQ(metrics.hardGpuErrorCount, 1U);
-    EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
+    EXPECT_EQ(metrics.hardResourceErrorCount, 1U);
     EXPECT_EQ(metrics.generatedRenderItemCount, 0U);
+}
+
+TEST(SceneRenderer, CpuExtractDoesNotRequireGpuServices) {
+    duct::ecs::World world;
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+
+    auto meshRegResult =
+        resources.RegisterLoaded<MeshResource>("/meshes/cpu_extract", MakeSingleSubmeshMesh());
+    ASSERT_TRUE(meshRegResult.IsOk());
+    const auto meshAssetId = duct::core::AssetId{30, 0};
+    ASSERT_TRUE(assets
+                    .RegisterAsset(meshAssetId, "/meshes/cpu_extract",
+                                   ResourceTraits<MeshResource>::GetTypeHash())
+                    .IsOk());
+    const auto materialAssetId = duct::core::AssetId{31, 0};
+    RegisterDefaultMaterial(resources, assets, "/materials/cpu_extract", materialAssetId);
+
+    auto entity = world.CreateEntity();
+    world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
+        float3{1.0f, 2.0f, 3.0f};
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
+    auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    meshRenderer.visible = true;
+    meshRenderer.meshRef.assetId = meshAssetId;
+    meshRenderer.materialRef.assetId = materialAssetId;
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+
+    const auto& items = renderer.GetRenderItemBatch().GetItems();
+    ASSERT_EQ(items.size(), 1U);
+    EXPECT_EQ(items[0].meshAssetId, meshAssetId);
+    EXPECT_EQ(items[0].materialAssetId, materialAssetId);
+    EXPECT_TRUE(!items[0].resolvedMesh.IsNull());
+    EXPECT_TRUE(!items[0].resolvedMaterial.IsNull());
+    EXPECT_EQ(items[0].indexCount, 3U);
+    EXPECT_EQ(items[0].firstIndex, 0U);
+    EXPECT_EQ(items[0].submeshIndex, 0U);
+    EXPECT_EQ(items[0].queue, duct::scene_renderer::RenderQueue::Opaque);
 }
 
 // ===========================================================================
@@ -1035,20 +968,22 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
         duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
-    auto result = renderer.OnUpdate();
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    auto result = renderer.OnUpdate(ViewFromWorld(world), EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
     EXPECT_TRUE(renderItems.size() == 1);
     EXPECT_EQ(renderItems[0].materialAssetId, materialAssetId);
+    EXPECT_TRUE(!renderItems[0].resolvedMaterial.IsNull());
 
-    ExpectLastMaterialUniforms(device, duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f},
-                               duct::math::float3{0.2f, 0.1f, 0.0f}, 1.5f, 0.4f, 0.6f);
+    auto capturedBatch = renderer.TakeRenderItemBatch();
+    EXPECT_EQ(capturedBatch.GetItems().data(), renderItems.data());
+    EXPECT_EQ(capturedBatch.GetItems().size(), 1U);
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 0U);
+    ASSERT_TRUE(renderer.OnUpdate(ViewFromWorld(world), EmptyCulling()).IsOk());
+    EXPECT_EQ(capturedBatch.GetItems()[0].materialAssetId, materialAssetId);
+    EXPECT_EQ(renderer.GetRenderItemBatch().GetItems().size(), 1U);
 
     RemoveTempDir(tempDir);
 }
@@ -1064,11 +999,7 @@ TEST(SceneRenderer, SceneRendererFreshRenderItems) {
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
 
-    MockDevice device;
-    auto runtime = CreateRuntime(device);
-    auto residency = CreateResidency(device, runtime);
-
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, *residency);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
     EXPECT_TRUE(renderItems.size() == 0);
 }

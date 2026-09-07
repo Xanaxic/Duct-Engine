@@ -1,0 +1,85 @@
+#pragma once
+
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/entity_handle.h"
+#include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/math/geometry.h"
+#include "engine/core/math/mat4.h"
+#include "engine/rendering/render_core/render_ids.h"
+#include "engine/rendering/render_core/render_output_surface.h"
+#include "engine/rendering/render_core/render_runtime_contract.h"
+#include "engine/rendering/scene_renderer/render_camera.h"
+#include "engine/rendering/scene_renderer/render_environment.h"
+#include "engine/rendering/scene_renderer/render_item_batch.h"
+#include "engine/rendering/scene_renderer/render_lighting.h"
+#include "engine/rendering/scene_renderer/render_metrics.h"
+#include "engine/rendering/scene_renderer/culling_types.h"
+#include "engine/resource/resource_handle.h"
+#include "engine/resource/resource_ref.h"
+
+#include <vector>
+
+namespace duct::resource {
+class EnvironmentResource;
+class MaterialResource;
+class MeshResource;
+} // namespace duct::resource
+
+namespace duct::scene_renderer {
+
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324) // worldFromLocal alignment padding
+#endif
+
+struct RenderSceneCandidate {
+    duct::core::SceneEntityId sourceSceneEntity{};
+    duct::ecs::EntityHandle sourceRuntimeEntity{};
+    duct::math::float4x4 worldFromLocal = duct::math::float4x4::Identity();
+    duct::math::AABB worldBounds{};
+    bool hasWorldBounds = false;
+    duct::resource::ResourceRef<duct::resource::MeshResource> meshRef{};
+    duct::resource::ResourceRef<duct::resource::MaterialResource> materialRef{};
+    bool authoringVisible = true;
+};
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+struct RenderSceneEnvironmentState {
+    RenderEnvironmentData scene{};
+    RenderEnvironmentStatus resolvedStatus = RenderEnvironmentStatus::NoEnvironment;
+    duct::resource::ResourceRef<duct::resource::EnvironmentResource> resolvedEnvironment{};
+    duct::resource::ResourceHandle<duct::resource::EnvironmentResource> resolvedHandle{};
+    bool drawSkybox = false;
+    bool usedFallback = false;
+};
+
+struct RenderSceneData {
+    std::vector<RenderSceneCandidate> candidates;
+    RenderLightingData lighting{};
+    RenderSceneEnvironmentState environment{};
+    RenderMetrics extraction{};
+};
+
+struct RenderSceneView {
+    RenderViewData camera{};
+    render::RenderOutputId outputId{};
+    render::RenderExtent2D extent{};
+    render::RenderFrameKind frameKind = render::RenderFrameKind::Scene;
+};
+
+struct RenderSceneVisibility {
+    ViewCullingResult culling{};
+    RenderItemBatch items{};
+};
+
+struct RenderSceneFrame {
+    render::RenderFrameSerial serial{};
+    RenderSceneData scene{};
+    RenderSceneView view{};
+    RenderSceneVisibility visibility{};
+};
+
+} // namespace duct::scene_renderer

@@ -102,12 +102,10 @@ class EditorWorkbench {
     [[nodiscard]] auto LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHeight)
         -> Result<void>;
 
-    [[nodiscard]] auto PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
-                                                std::uint32_t fallbackViewportWidth,
+    [[nodiscard]] auto PrepareScenePreviewFrame(std::uint32_t fallbackViewportWidth,
                                                 std::uint32_t fallbackViewportHeight)
         -> Result<EditorViewportSize>;
-    [[nodiscard]] auto SubmitScenePreviewCamera(render_runtime::RenderRuntimeInstance& scenePreview)
-        -> Result<void>;
+    [[nodiscard]] auto SubmitScenePreviewCamera() -> Result<scene::SceneCameraView>;
 
     [[nodiscard]] auto BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
         -> Result<void>;

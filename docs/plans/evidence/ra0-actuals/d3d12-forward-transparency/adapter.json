@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "backend": "D3D12",
+  "name": "NVIDIA GeForce RTX 2060",
+  "vendorId": 4318,
+  "deviceId": 7944,
+  "dedicatedMemoryBytes": 6244270080,
+  "adapterType": "Discrete GPU"
+}

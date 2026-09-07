@@ -2,6 +2,7 @@
 #include "engine/resource/resource_load_queue.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/raw_data.h"
+#include "tests/shared/temp_dir.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -20,21 +21,6 @@ using duct::resource::ResourceRegistry;
 
 // Helpers
 
-static auto CreateTempDir() -> std::filesystem::path {
-    static std::uint32_t counter = 0;
-    auto dir = std::filesystem::temp_directory_path() /
-               ("duct_test_resource_load_queue_" + std::to_string(counter++));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
-
-static void RemoveTempDir(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-}
-
 static void WriteBinaryFile(const std::filesystem::path& path,
                             const std::vector<std::byte>& bytes) {
     std::ofstream file(path, std::ios::binary);
@@ -51,9 +37,12 @@ static void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir,
     EXPECT_TRUE(result.IsOk());
 }
 
-// LQ1: Submit valid request returns non-zero ticket
+// Submit valid request returns non-zero ticket
 TEST(ResourceLoadQueue, SubmitValidRequestReturnsNonZeroTicket) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::vector<std::byte> rawBytes{std::byte{0x01}, std::byte{0x02}, std::byte{0x03}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
 
@@ -72,13 +61,14 @@ TEST(ResourceLoadQueue, SubmitValidRequestReturnsNonZeroTicket) {
     ASSERT_TRUE(result.IsOk());
     auto ticket = std::move(result).Unwrap();
     EXPECT_TRUE(ticket.id != 0);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ2: GetReadyHandle reaches Ready state (synchronous v0)
+// GetReadyHandle reaches Ready state (synchronous v0)
 TEST(ResourceLoadQueue, GetReadyHandleReachesReadyState) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::vector<std::byte> rawBytes{std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
 
@@ -108,13 +98,14 @@ TEST(ResourceLoadQueue, GetReadyHandleReachesReadyState) {
     ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Ready);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ3: GetReadyHandle<T> returns the loaded handle with correct data
+// GetReadyHandle<T> returns the loaded handle with correct data
 TEST(ResourceLoadQueue, GetReadyHandleReturnsLoadedHandle) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::vector<std::byte> rawBytes{std::byte{0x10}, std::byte{0x20}, std::byte{0x30}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
 
@@ -146,13 +137,14 @@ TEST(ResourceLoadQueue, GetReadyHandleReturnsLoadedHandle) {
     ASSERT_TRUE(getResult.IsOk());
     const auto& rawData = std::move(getResult).Unwrap().get();
     EXPECT_TRUE(rawData.GetSize() == rawBytes.size());
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ4: GetReadyHandle<T> rejects mismatched type
+// GetReadyHandle<T> rejects mismatched type
 TEST(ResourceLoadQueue, GetReadyHandleRejectsMismatchedType) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::vector<std::byte> rawBytes{std::byte{0xAA}, std::byte{0xBB}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
 
@@ -178,13 +170,14 @@ TEST(ResourceLoadQueue, GetReadyHandleRejectsMismatchedType) {
     auto wrongResult = queue.GetReadyHandle<duct::resource::MeshResource>(ticket);
     ASSERT_TRUE(wrongResult.IsErr());
     EXPECT_TRUE(wrongResult.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ5: GetProgress on invalid ticket returns InvalidData
+// GetProgress on invalid ticket returns InvalidData
 TEST(ResourceLoadQueue, GetProgressInvalidTicket) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
@@ -196,13 +189,14 @@ TEST(ResourceLoadQueue, GetProgressInvalidTicket) {
     auto result = queue.GetProgress(bogus);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ6: Cancel on pending ticket transitions to Cancelled
+// Cancel on pending ticket transitions to Cancelled
 TEST(ResourceLoadQueue, CancelPendingTicket) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::vector<std::byte> rawBytes{std::byte{0x01}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
 
@@ -228,13 +222,14 @@ TEST(ResourceLoadQueue, CancelPendingTicket) {
     ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Cancelled);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ7: GetReadyHandle on pending ticket returns InvalidData
+// GetReadyHandle on pending ticket returns InvalidData
 TEST(ResourceLoadQueue, GetReadyHandlePendingTicketReturnsError) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::vector<std::byte> rawBytes{std::byte{0x01}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
 
@@ -256,13 +251,14 @@ TEST(ResourceLoadQueue, GetReadyHandlePendingTicketReturnsError) {
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
     ASSERT_TRUE(handleResult.IsErr());
     EXPECT_TRUE(handleResult.GetError().Code() == duct::ErrorCode::InvalidData);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ8: Cancel on ready ticket is no-op
+// Cancel on ready ticket is no-op
 TEST(ResourceLoadQueue, CancelReadyTicketIsNoop) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::vector<std::byte> rawBytes{std::byte{0xA0}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
 
@@ -293,13 +289,14 @@ TEST(ResourceLoadQueue, CancelReadyTicketIsNoop) {
     ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Ready);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ9: Failed load preserves ErrorCode and message
+// Failed load preserves ErrorCode and message
 TEST(ResourceLoadQueue, FailedLoadPreservesErrorAndMessage) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     // Do NOT write a file — the path is registered but doesn't exist on disk.
 
     duct::io::VFS vfs;
@@ -337,13 +334,14 @@ TEST(ResourceLoadQueue, FailedLoadPreservesErrorAndMessage) {
     auto handleResult2 = queue.GetReadyHandle<RawData>(ticket);
     ASSERT_TRUE(handleResult2.IsErr());
     EXPECT_TRUE(handleResult2.GetError().Code() == duct::ErrorCode::ResourceNotFound);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ10: Multiple submits create unique tickets
+// Multiple submits create unique tickets
 TEST(ResourceLoadQueue, MultipleSubmitsUniqueTickets) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::vector<std::byte> rawBytes{std::byte{0x01}};
     WriteBinaryFile(tempDir / "a.raw", rawBytes);
     WriteBinaryFile(tempDir / "b.raw", rawBytes);
@@ -383,13 +381,14 @@ TEST(ResourceLoadQueue, MultipleSubmitsUniqueTickets) {
     EXPECT_TRUE(t1.id != t2.id);
     EXPECT_TRUE(t1.id != t3.id);
     EXPECT_TRUE(t2.id != t3.id);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ11: GetReadyHandle on cancelled ticket returns error
+// GetReadyHandle on cancelled ticket returns error
 TEST(ResourceLoadQueue, GetReadyHandleOnCancelledTicketReturnsError) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::vector<std::byte> rawBytes{std::byte{0xCC}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
 
@@ -416,13 +415,14 @@ TEST(ResourceLoadQueue, GetReadyHandleOnCancelledTicketReturnsError) {
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
     ASSERT_TRUE(handleResult.IsErr());
     EXPECT_TRUE(handleResult.GetError().Code() == duct::ErrorCode::InvalidData);
-
-    RemoveTempDir(tempDir);
 }
 
-// LQ12: Cancel on Failed ticket preserves Failed state and error diagnostics
+// Cancel on Failed ticket preserves Failed state and error diagnostics
 TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_queue");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     // Do NOT write a file — the path is registered but doesn't exist on disk.
 
     duct::io::VFS vfs;
@@ -466,6 +466,4 @@ TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
     EXPECT_TRUE(progress2.state == ResourceLoadState::Failed);
     EXPECT_TRUE(progress2.error.has_value());
     EXPECT_TRUE(progress2.error->Code() == duct::ErrorCode::ResourceNotFound);
-
-    RemoveTempDir(tempDir);
 }

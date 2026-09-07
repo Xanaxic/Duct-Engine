@@ -160,30 +160,29 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
 
 [[nodiscard]] auto ValidateOverlayFrameContext(render::RenderOverlayFrameContext& context)
     -> Result<void> {
-    if (context.sceneColorResource == frame_graph::kInvalidResourceHandle) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass: scene color resource is invalid",
-                                 duct::ErrorSubsystem::Rendering);
+    auto sceneColorResult =
+        render::RequireColorBinding(context.sceneColor, context.expectedIdentity,
+                                    render::RenderColorDomain::SceneLinearHdr, "SceneColor");
+    if (sceneColorResult.IsErr()) {
+        return Result<void>::Err(std::move(sceneColorResult).TakeError());
     }
-    if (context.sceneDepthResource == frame_graph::kInvalidResourceHandle) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass: scene depth resource is invalid",
-                                 duct::ErrorSubsystem::Rendering);
+    auto sceneDepthResult = render::RequireDepthBinding(
+        context.sceneDepth, context.expectedIdentity,
+        render::RenderDepthConvention::ZeroToOneLessCompare, "SceneDepth");
+    if (sceneDepthResult.IsErr()) {
+        return Result<void>::Err(std::move(sceneDepthResult).TakeError());
     }
-    if (!IsDefinedColorFormat(context.sceneColorFormat)) {
+    const auto sceneColor = std::move(sceneColorResult).Unwrap();
+    const auto sceneDepth = std::move(sceneDepthResult).Unwrap();
+    if (!IsDefinedColorFormat(sceneColor.texture.format)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "AnalyticGridOverlayPass: scene color format is invalid",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (!rhi::IsDepthFormat(context.sceneDepthFormat)) {
+    if (!rhi::IsDepthFormat(sceneDepth.texture.format)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "AnalyticGridOverlayPass: scene depth format is not a depth "
                                  "format",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (context.viewportWidth == 0 || context.viewportHeight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "AnalyticGridOverlayPass: viewport extent is zero",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (!IsFinite(context.cameraPosition) || !IsFinite(context.viewProjectionMatrix)) {
@@ -193,22 +192,13 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
             duct::ErrorSubsystem::Rendering);
     }
 
-    const auto& builder = context.frameGraph.GetBuilder();
-    const auto* sceneColor = builder.FindResourceDeclarationFor(context.sceneColorResource);
-    if (sceneColor == nullptr || sceneColor->desc.format != context.sceneColorFormat) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "AnalyticGridOverlayPass: scene color resource format does not match context",
-            duct::ErrorSubsystem::Rendering);
+    auto sceneColorGraph = render::ValidateGraphTextureMatchesBinding(
+        context.frameGraph.GetBuilder(), sceneColor.texture, "SceneColor");
+    if (sceneColorGraph.IsErr()) {
+        return sceneColorGraph;
     }
-    const auto* sceneDepth = builder.FindResourceDeclarationFor(context.sceneDepthResource);
-    if (sceneDepth == nullptr || sceneDepth->desc.format != context.sceneDepthFormat) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "AnalyticGridOverlayPass: scene depth resource format does not match context",
-            duct::ErrorSubsystem::Rendering);
-    }
-    return Result<void>::Ok();
+    return render::ValidateGraphTextureMatchesBinding(context.frameGraph.GetBuilder(),
+                                                      sceneDepth.texture, "SceneDepth");
 }
 
 [[nodiscard]] auto BuildPushConstants(const AnalyticGridOverlayConfig& config,
@@ -489,32 +479,37 @@ auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context,
     if (contextValidation.IsErr()) {
         return contextValidation;
     }
-    auto pipeline = EnsurePipeline(context.sceneColorFormat, context.sceneDepthFormat);
+    auto pipeline = EnsurePipeline(context.sceneColor->texture.format,
+                                   context.sceneDepth->texture.format);
     if (pipeline.IsErr()) {
         return pipeline;
     }
 
     const AnalyticGridPushConstants constants = BuildPushConstants(config_, context);
+    const auto sceneColorResource = context.sceneColor->texture.resource;
+    const auto sceneDepthResource = context.sceneDepth->texture.resource;
+    const auto sceneColorFormat = context.sceneColor->texture.format;
+    const auto sceneDepthFormat = context.sceneDepth->texture.format;
+    const auto width = context.sceneColor->texture.extent.width;
+    const auto height = context.sceneColor->texture.extent.height;
     auto& builder = context.frameGraph.GetBuilder();
     auto passResult = builder.BeginPass(
         kPassName, frame_graph::PassType::Graphics,
-        [this, constants, width = context.viewportWidth, height = context.viewportHeight,
-         sceneColor = context.sceneColorResource, sceneDepth = context.sceneDepthResource,
-         sceneColorFormat = context.sceneColorFormat, sceneDepthFormat = context.sceneDepthFormat](
-            frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, constants, width, height, sceneColorResource, sceneDepthResource, sceneColorFormat,
+         sceneDepthFormat](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneColorTexture =
-                ctx.ResolveTexture(sceneColor, frame_graph::FrameAccessIntent::Write);
+                ctx.ResolveTexture(sceneColorResource, frame_graph::FrameAccessIntent::Write);
             if (sceneColorTexture.IsErr()) {
                 return duct::PropagateError(std::move(sceneColorTexture).TakeError(),
                                             "Analytic grid scene color resolve failed");
             }
             auto sceneDepthTexture =
-                ctx.ResolveTexture(sceneDepth, frame_graph::FrameAccessIntent::Read);
+                ctx.ResolveTexture(sceneDepthResource, frame_graph::FrameAccessIntent::Read);
             if (sceneDepthTexture.IsErr()) {
                 return duct::PropagateError(std::move(sceneDepthTexture).TakeError(),
                                             "Analytic grid scene depth resolve failed");
             }
-            auto colorFinalState = ctx.ResolveAttachmentFinalState(sceneColor);
+            auto colorFinalState = ctx.ResolveAttachmentFinalState(sceneColorResource);
             if (colorFinalState.IsErr()) {
                 return duct::PropagateError(std::move(colorFinalState).TakeError(),
                                             "Analytic grid color final state resolve failed");
@@ -579,12 +574,12 @@ auto AnalyticGridOverlayPass::Build(render::RenderOverlayFrameContext& context,
         return passResult;
     }
 
-    auto color = builder.SetColorAttachment(context.sceneColorResource, rhi::LoadOp::Load,
+    auto color = builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load,
                                             rhi::StoreOp::Store);
     if (color.IsErr()) {
         return color;
     }
-    return builder.SetDepthReadAttachment(context.sceneDepthResource, rhi::LoadOp::Load,
+    return builder.SetDepthReadAttachment(sceneDepthResource, rhi::LoadOp::Load,
                                           rhi::StoreOp::DontCare);
 }
 

@@ -6,6 +6,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "tests/shared/temp_dir.h"
 
 #include <cstdint>
 #include <cstring>
@@ -45,21 +46,6 @@ static auto MakeSimpleMaterial() -> duct::resource::MaterialResource {
     return mat;
 }
 
-static auto CreateTempDir() -> std::filesystem::path {
-    static std::uint32_t counter = 0;
-    auto dir = std::filesystem::temp_directory_path() /
-               ("duct_test_resource_load_request_" + std::to_string(counter++));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
-
-static void RemoveTempDir(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-}
-
 static void WriteBinaryFile(const std::filesystem::path& path,
                             const std::vector<std::byte>& bytes) {
     std::ofstream file(path, std::ios::binary);
@@ -80,9 +66,12 @@ using MeshType = duct::resource::MeshResource;
 using TextureType = duct::resource::TextureResource;
 using MaterialType = duct::resource::MaterialResource;
 
-// LR1: Valid load via request
+// Valid load via request
 TEST(ResourceLoadRequest, ValidLoadViaRequest) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_request");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     auto meshBytes = duct::resource::WriteMeshToBytes(MakeSimpleMesh());
     ASSERT_TRUE(meshBytes.IsOk());
     WriteBinaryFile(tempDir / "model.ductmesh", std::move(meshBytes).Unwrap());
@@ -105,11 +94,9 @@ TEST(ResourceLoadRequest, ValidLoadViaRequest) {
 
     auto getResult = resources.Get<MeshType>(handle);
     EXPECT_TRUE(getResult.IsOk());
-
-    RemoveTempDir(tempDir);
 }
 
-// LR2: Null AssetId rejected
+// Null AssetId rejected
 TEST(ResourceLoadRequest, NullAssetIdRejected) {
     duct::io::VFS vfs;
     ResourceRegistry resources(vfs);
@@ -121,7 +108,7 @@ TEST(ResourceLoadRequest, NullAssetIdRejected) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
-// LR3: typeHash mismatch (request vs T)
+// typeHash mismatch (request vs T)
 TEST(ResourceLoadRequest, TypeHashMismatchRequestVsT) {
     duct::io::VFS vfs;
     ResourceRegistry resources(vfs);
@@ -137,7 +124,7 @@ TEST(ResourceLoadRequest, TypeHashMismatchRequestVsT) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
-// LR4: AssetId not in AssetRegistry
+// AssetId not in AssetRegistry
 TEST(ResourceLoadRequest, AssetIdNotInRegistry) {
     duct::io::VFS vfs;
     ResourceRegistry resources(vfs);
@@ -150,9 +137,12 @@ TEST(ResourceLoadRequest, AssetIdNotInRegistry) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AssetNotFound);
 }
 
-// LR5: Registered typeHash mismatch vs T
+// Registered typeHash mismatch vs T
 TEST(ResourceLoadRequest, RegisteredTypeHashMismatch) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_request");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     auto meshBytes = duct::resource::WriteMeshToBytes(MakeSimpleMesh());
     ASSERT_TRUE(meshBytes.IsOk());
     WriteBinaryFile(tempDir / "model.ductmesh", std::move(meshBytes).Unwrap());
@@ -172,13 +162,14 @@ TEST(ResourceLoadRequest, RegisteredTypeHashMismatch) {
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
-
-    RemoveTempDir(tempDir);
 }
 
-// LR6: File not found at VFS path
+// File not found at VFS path
 TEST(ResourceLoadRequest, FileNotFoundAtVfsPath) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_request");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
 
     duct::io::VFS vfs;
     SetupVFS(vfs, tempDir);
@@ -194,13 +185,14 @@ TEST(ResourceLoadRequest, FileNotFoundAtVfsPath) {
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceNotFound);
-
-    RemoveTempDir(tempDir);
 }
 
-// LR7: Corrupted file
+// Corrupted file
 TEST(ResourceLoadRequest, CorruptedFile) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_request");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     std::string garbage = "this is garbage not a valid mesh file";
     std::vector<std::byte> garbageBytes(garbage.size());
     std::memcpy(garbageBytes.data(), garbage.data(), garbage.size());
@@ -219,13 +211,14 @@ TEST(ResourceLoadRequest, CorruptedFile) {
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
     EXPECT_TRUE(result.IsErr());
-
-    RemoveTempDir(tempDir);
 }
 
-// LR8: Load all three resource types
+// Load all three resource types
 TEST(ResourceLoadRequest, LoadAllThreeResourceTypes) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_request");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
 
     auto meshBytes = duct::resource::WriteMeshToBytes(MakeSimpleMesh());
     ASSERT_TRUE(meshBytes.IsOk());
@@ -272,11 +265,9 @@ TEST(ResourceLoadRequest, LoadAllThreeResourceTypes) {
     auto matResult = duct::resource::LoadResourceNow<MaterialType>(
         resources, assets, ResourceLoadRequest::For<MaterialType>(matId));
     EXPECT_TRUE(matResult.IsOk());
-
-    RemoveTempDir(tempDir);
 }
 
-// LR9: Request with default (zero) typeHash rejected
+// Request with default (zero) typeHash rejected
 TEST(ResourceLoadRequest, ZeroTypeHashRejected) {
     duct::io::VFS vfs;
     ResourceRegistry resources(vfs);
@@ -290,7 +281,7 @@ TEST(ResourceLoadRequest, ZeroTypeHashRejected) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
-// LR10: For<T> factory sets correct typeHash
+// For<T> factory sets correct typeHash
 TEST(ResourceLoadRequest, ForFactoryCorrectTypeHash) {
     auto meshId = duct::core::AssetId{1, 1};
 
@@ -307,9 +298,12 @@ TEST(ResourceLoadRequest, ForFactoryCorrectTypeHash) {
                 duct::resource::ResourceTraits<MaterialType>::GetTypeHash());
 }
 
-// LR11: Already-loaded resource (refcount bump)
+// Already-loaded resource (refcount bump)
 TEST(ResourceLoadRequest, AlreadyLoadedRefcountBump) {
-    auto tempDir = CreateTempDir();
+    auto temp = duct::tests::TempDir::Create("resource_load_request");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& tempDir = directory.Path();
     auto meshBytes = duct::resource::WriteMeshToBytes(MakeSimpleMesh());
     ASSERT_TRUE(meshBytes.IsOk());
     WriteBinaryFile(tempDir / "model.ductmesh", std::move(meshBytes).Unwrap());
@@ -345,11 +339,9 @@ TEST(ResourceLoadRequest, AlreadyLoadedRefcountBump) {
 
     auto getResult = resources.Get<MeshType>(h2);
     EXPECT_TRUE(getResult.IsOk());
-
-    RemoveTempDir(tempDir);
 }
 
-// LR12: FromMountedAsset factory preserves mount summary
+// FromMountedAsset factory preserves mount summary
 TEST(ResourceLoadRequest, FromMountedAssetFactoryPreserves) {
     auto assetId = duct::core::AssetId{42, 42};
     duct::resource::ManifestMountedAsset mountedAsset;

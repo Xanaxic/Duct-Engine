@@ -1,0 +1,509 @@
+{
+  "schemaVersion": 1,
+  "source": "ctest --preset debug-msvc-ninja-no-benchmark --show-only=json-v1",
+  "sourceDump": "build/debug-msvc-ninja/ra0-ctest-show-only.json",
+  "preset": "debug-msvc-ninja-no-benchmark",
+  "configurePreset": "debug-msvc-vcpkg-ninja",
+  "head": "edde63b881f0c3d7c258182dfe3682fe06ccf895",
+  "totalCtestEntriesInPreset": 4045,
+  "notes": [
+    "CTest names use gtest_discover_tests TEST_PREFIX <target>::",
+    "Aggregate CMake targets duct_test_scene_renderer and duct_test_render_residency are not CTest names",
+    "GPU product tests exist in the CPU preset JSON as DISABLED=1 when DUCT_ENABLE_GPU_TESTS is OFF",
+    "Existing product Forward goldens use semantic sampled predicates, not checked-in expected PPM pixel diffs"
+  ],
+  "groups": {
+    "public_contract": {
+      "targets": {
+        "duct_test_render_core": {
+          "caseCount": 31,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_render_core::RenderCoreSetup.RejectsInvalidSetupDescriptorStates",
+            "duct_test_render_core::RenderCoreSetup.CapabilityNegotiationRecordsRequiredMissAndOptionalDowngrade",
+            "duct_test_render_core::RenderCoreOutput.ViewportPolicyAndXRViewArrayAreValidated",
+            "duct_test_render_core::RenderCoreLifecycle.RejectsInvalidTransitionsAndDeviceLost",
+            "duct_test_render_core::RenderCoreLifecycle.FrameTokenExpiresAfterPrepareAbortAndRetire",
+            "duct_test_render_core::RenderCoreLifecycle.TaxonomySeparatesStateViolationsFromForeignInputs",
+            "duct_test_render_core::RenderCoreLifecycle.BackPressureAndOwnerThreadPolicyAreContracts",
+            "duct_test_render_core::RenderCoreLifecycle.WaitBackPressurePolicyRequiresAndUsesExplicitRetirementWaiter",
+            "duct_test_render_core::RenderCoreLifecycle.ExplicitDrainWaitsForEveryInFlightFrameInOrder",
+            "duct_test_render_core::RenderCoreLifecycle.ExplicitDrainRejectsNonIdleState",
+            "duct_test_render_core::RenderCoreLifecycle.DeviceLostTeardownAbandonsWithoutFabricatingRetirement",
+            "duct_test_render_core::RenderCoreLifecycle.DeviceLostAbandonRejectsHealthyLifecycle",
+            "duct_test_render_core::RenderCoreLifecycle.DrainWaitFailureLeavesRemainingFramesAndFrontierUntouched",
+            "duct_test_render_core::RenderCoreLifecycle.OutOfOrderFenceRetirementDoesNotAdvanceFrontier",
+            "duct_test_render_core::RenderCoreLifecycle.SubscriberObservesCommittedRetirementFrontier",
+            "duct_test_render_core::RenderCoreLifecycle.CancelUnsubmittedFrameReleasesExactSlotWithoutAdvancingGpuFrontier",
+            "duct_test_render_core::RenderCoreLifecycle.InactiveAttemptKeepsResourceSlotWhileSerialRemainsMonotonic",
+            "duct_test_render_core::RenderCoreLifecycle.CancelRejectsConfirmedFrameAfterGlobalRetirement",
+            "duct_test_render_core::RenderCoreLifecycle.PreparedFrameCanRetireAndCancelWithoutGpuWork",
+            "duct_test_render_core::RenderCoreLifecycle.ConfirmRequiresExactActiveSerialAndCannotRepeat",
+            "duct_test_render_core::RenderCoreLifecycle.PreparedFrameCannotPresentOrFenceRetire",
+            "duct_test_render_core::RenderCoreLifecycle.CancelingPreparedSecondSlotPreservesConfirmedFirstSlot",
+            "duct_test_render_core::RenderCoreLifecycle.OlderPreparedSlotCanCancelAfterNewerSubmittedFrameRetires",
+            "duct_test_render_core::RenderCoreRegistry.RejectsDuplicatesVersionMismatchAndMissingPluginIdentity",
+            "duct_test_render_core::RenderCoreFrameContext.RejectsUndeclaredOrUndeclaredWriteResourceAccess",
+            "duct_test_render_core::RenderCoreFrameContext.ResolvesOnlyDeclaredScopedTextureViews",
+            "duct_test_render_core::RenderCoreFrameContext.ResolvesOnlyDeclaredScopedBufferViews",
+            "duct_test_render_core::RenderCoreFrameContext.RejectsAmbiguousOrUndefinedResourceDeclarations",
+            "duct_test_render_core::RenderCoreFrameContext.RejectsAccessStateMismatch",
+            "duct_test_render_core::RenderCoreFrameContext.RejectsInvalidBufferDeclarations",
+            "duct_test_render_core::RenderCoreSnapshot.EditorCompositeOrderAndSnapshotImmutabilityAreExplicit"
+          ]
+        },
+        "duct_test_render_runtime": {
+          "caseCount": 9,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_render_runtime::RenderRuntimePipelineRegistry.RejectsNullProvider",
+            "duct_test_render_runtime::RenderRuntimePipelineRegistry.RejectsProviderDescriptorEntryIdMismatch",
+            "duct_test_render_runtime::RenderRuntimePipelineRegistry.OwnsRegisteredProviderLifetime",
+            "duct_test_render_runtime::RenderRuntimeInstance.DefaultsDoNotBootstrapSampleScene",
+            "duct_test_render_runtime::RenderRuntimeInstance.RequireActiveEnvironmentRejectsMissingEnvironmentOnExtract",
+            "duct_test_render_runtime::RenderRuntimeInstance.AllowNoEnvironmentRecordsPolicyDiagnostic",
+            "duct_test_render_runtime::RenderRuntimeInstance.PreviewEnvironmentOverrideUsesLightingWithoutInertDiagnostic",
+            "duct_test_render_runtime::RenderRuntimeInstance.OverlayPassRequiresPreservedSceneDepthAndRunsBeforeTonemap",
+            "duct_test_render_runtime::RenderRuntimeInstance.RejectsMissingRhiDevice"
+          ]
+        },
+        "duct_test_forward_pipeline": {
+          "caseCount": 10,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_forward_pipeline::ForwardRenderPipeline.ExposesStablePipelineId",
+            "duct_test_forward_pipeline::ForwardRenderPipeline.DrawQueuePipelineStateMatchesTransparencyContract",
+            "duct_test_forward_pipeline::ForwardRenderPipeline.TransparentSortIsDepthAwareAndDeterministic",
+            "duct_test_forward_pipeline::ForwardRenderPipeline.RejectsCreateWithoutForwardAssemblyServices",
+            "duct_test_forward_pipeline::ForwardRenderPipeline.CreateInstanceBuildsConcreteInstanceThroughPipelineContract",
+            "duct_test_forward_pipeline::ForwardRenderPipeline.OverlayMeshDrawsPublishOnlyAfterSuccessfulExtract",
+            "duct_test_forward_pipeline::ForwardPipelineFrameStateMachine.AcceptsExactFrameSequence",
+            "duct_test_forward_pipeline::ForwardPipelineFrameStateMachine.RejectsIllegalOrderAndShutdownUse",
+            "duct_test_forward_pipeline::ForwardFrameTargets.DeclaresSceneColorAndDepthAsPhysicalizedTransients",
+            "duct_test_forward_pipeline::ForwardFrameTargets.BindsEachPhysicalizedSceneColorBeforeExecution"
+          ]
+        }
+      }
+    },
+    "cpu_scene": {
+      "targets": {
+        "duct_test_scene_renderer_unit": {
+          "caseCount": 14,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_scene_renderer_unit::SceneRenderer.VisibleMeshEmitsRenderItems",
+            "duct_test_scene_renderer_unit::SceneRenderer.MaterialAlphaModeMapsToRenderQueue",
+            "duct_test_scene_renderer_unit::SceneRenderer.InvisibleEntitySkipped",
+            "duct_test_scene_renderer_unit::SceneRenderer.EntityMissingLocalToWorldNotIterated",
+            "duct_test_scene_renderer_unit::SceneRenderer.NullMeshRefSkipped",
+            "duct_test_scene_renderer_unit::SceneRenderer.ZeroIndexSubmeshUploadFailsHard",
+            "duct_test_scene_renderer_unit::SceneRenderer.MissingRenderViewDataNoRenderItems",
+            "duct_test_scene_renderer_unit::SceneRenderer.MultipleSubmeshesProduceMultipleRenderItems",
+            "duct_test_scene_renderer_unit::SceneRenderer.RegisteredMaterialAndAlbedoProduceDrawMaterialData",
+            "duct_test_scene_renderer_unit::SceneRenderer.MissingMaterialRefReturnsError",
+            "duct_test_scene_renderer_unit::SceneRenderer.MaterialTypeMismatchReturnsError",
+            "duct_test_scene_renderer_unit::SceneRenderer.FallbackTextureUploadFailureCountsHardGpuError",
+            "duct_test_scene_renderer_unit::SceneRenderer.SerializedAssetPipelineResourcesProduceDrawMaterialData",
+            "duct_test_scene_renderer_unit::SceneRenderer.SceneRendererFreshRenderItems"
+          ]
+        },
+        "duct_test_scene_renderer_visibility": {
+          "caseCount": 4,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_scene_renderer_visibility::SceneRendererVisibility.RenderVisibilityFalseSkipsRenderItem",
+            "duct_test_scene_renderer_visibility::SceneRendererVisibility.MissingRenderVisibilityRendersByDefault",
+            "duct_test_scene_renderer_visibility::SceneRendererVisibility.StaleRenderVisibilityRendersByDefault",
+            "duct_test_scene_renderer_visibility::SceneRendererVisibility.MeshRendererVisibleFalseStillSkips"
+          ]
+        },
+        "duct_test_render_item_batch": {
+          "caseCount": 3,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_render_item_batch::RenderItemBatch.EmptyBatchCarriesFrameSerialAndContributorOutputs",
+            "duct_test_render_item_batch::RenderItemBatch.ClearResetsFrameLocalState",
+            "duct_test_render_item_batch::RenderItemBatch.StaticMeshItemStoresBackendNeutralRenderIntent"
+          ]
+        },
+        "duct_test_culling_system": {
+          "caseCount": 8,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_culling_system::CullingSystem.FrontObjectVisible",
+            "duct_test_culling_system::CullingSystem.BehindObjectCulled",
+            "duct_test_culling_system::CullingSystem.NoActiveCameraKeepsAllVisible",
+            "duct_test_culling_system::CullingSystem.NullMeshRefKeepsVisible",
+            "duct_test_culling_system::CullingSystem.UnloadedMeshKeepsVisible",
+            "duct_test_culling_system::CullingSystem.StaleFalseIsResetEachFrame",
+            "duct_test_culling_system::CullingSystem.ParallelMatchesOracle",
+            "duct_test_culling_system::CullingSystem.SingleThreadMatchesMultiThread"
+          ]
+        }
+      }
+    },
+    "scene_inputs_binding": {
+      "targets": {
+        "duct_test_render_camera_system": {
+          "caseCount": 4,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_render_camera_system::RenderCameraSystem.ActiveCameraConvertsToRenderViewData",
+            "duct_test_render_camera_system::RenderCameraSystem.InactiveCameraPropagatesToRenderViewData",
+            "duct_test_render_camera_system::RenderCameraSystem.MissingSceneCameraViewDefaultRenderViewData",
+            "duct_test_render_camera_system::RenderCameraSystem.SceneCameraViewMatricesCopiedToRenderViewData"
+          ]
+        },
+        "duct_test_render_lighting_system": {
+          "caseCount": 6,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_render_lighting_system::RenderLightingSystem.NoLightWritesNoLightData",
+            "duct_test_render_lighting_system::RenderLightingSystem.OneValidLightNormalizesData",
+            "duct_test_render_lighting_system::RenderLightingSystem.NegativeFiniteFieldsClampAndFlagInvalid",
+            "duct_test_render_lighting_system::RenderLightingSystem.NonFiniteFieldsDisableLighting",
+            "duct_test_render_lighting_system::RenderLightingSystem.DegenerateDirectionDisablesLighting",
+            "duct_test_render_lighting_system::RenderLightingSystem.MultipleLightsDisableLighting"
+          ]
+        },
+        "duct_test_render_environment_system": {
+          "caseCount": 5,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_render_environment_system::RenderEnvironmentSystem.NoEnvironmentWritesNoEnvironmentData",
+            "duct_test_render_environment_system::RenderEnvironmentSystem.OneActiveEnvironmentWritesValidData",
+            "duct_test_render_environment_system::RenderEnvironmentSystem.InactiveEnvironmentIsIgnored",
+            "duct_test_render_environment_system::RenderEnvironmentSystem.MultipleActiveEnvironmentsReportInvalidState",
+            "duct_test_render_environment_system::RenderEnvironmentSystem.ActiveNullEnvironmentRefReportsInvalidState"
+          ]
+        },
+        "duct_test_scene_frame_uniforms": {
+          "caseCount": 5,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_scene_frame_uniforms::SceneFrameUniforms.SceneFrameUniformLayout",
+            "duct_test_scene_frame_uniforms::SceneFrameUniforms.BuildFrameUniformsDisablesDirectionalLight",
+            "duct_test_scene_frame_uniforms::SceneFrameUniforms.BuildFrameUniformsCopiesValidLighting",
+            "duct_test_scene_frame_uniforms::SceneFrameUniforms.BuildFrameUniformsMarksEnvironmentLighting",
+            "duct_test_scene_frame_uniforms::SceneFrameUniforms.BuildFrameUniformsReturnsErrorForSingularViewProjection"
+          ]
+        }
+      }
+    },
+    "assets_gpu_preparation": {
+      "targets": {
+        "duct_test_material": {
+          "caseCount": 3,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_material::MaterialContract.StandardPBRSchemaDeclaresRequiredSlotsAndParameters",
+            "duct_test_material::MaterialContract.StandardPBRColorSpacePolicy",
+            "duct_test_material::MaterialContract.MaterialGraphProvenanceIsRepresentedWithoutRuntimeHandles"
+          ]
+        },
+        "duct_test_shader": {
+          "caseCount": 13,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_shader::ShaderMaterialCapability.CurrentForwardContractSupportsOnlyStandardPBR",
+            "duct_test_shader::ShaderMaterialCapability.ForwardContractAcceptsBaselineAlphaModes",
+            "duct_test_shader::ShaderMaterialCapability.UnsupportedAlphaAndDoubleSidedModesFailBeforePipelineUse",
+            "duct_test_shader::ShaderLibrary.RejectsAmbiguousVariantLookupWithoutStage",
+            "duct_test_shader::ShaderLibrary.LooksUpSpecificStageWithoutPathContract",
+            "duct_test_shader::ShaderLibrary.LoadsD3D12DxilPackageWithoutVulkanFallback",
+            "duct_test_shader::ShaderLibrary.LoadsCrLfManifestWithoutPollutingPackageFields",
+            "duct_test_shader::ShaderLibrary.MissingPackageAndVariantAreDiagnosticErrors",
+            "duct_test_shader::ShaderLibrary.BackendBytecodeFormatMismatchFailsWithoutFallback",
+            "duct_test_shader::ShaderReflection.RejectsPipelineLayoutMismatch",
+            "duct_test_shader::ShaderReflection.ValidatesNamedBindlessLayoutRolesAndNumbering",
+            "duct_test_shader::ShaderReflection.RejectsMaterialSceneConventionalFallbackRoles",
+            "duct_test_shader::RayTracingShaderSchema.ValidatesStageAndUnsupportedBackendDiagnostics"
+          ]
+        },
+        "duct_test_render_residency_unit": {
+          "caseCount": 16,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_render_residency_unit::RenderResidencyManager.MeshResidencyOwnsBuffersSubmeshesBoundsAndMetrics",
+            "duct_test_render_residency_unit::RenderResidencyManager.TextureResidencyTracksColorSpaceMipLayerReadinessAndFailedUploads",
+            "duct_test_render_residency_unit::RenderResidencyManager.MaterialResidencyKeyIncludesMaterialAndSelectedTexturePolicy",
+            "duct_test_render_residency_unit::RenderResidencyManager.ExplicitTextureAndMaterialEntriesAreIncludedInMetrics",
+            "duct_test_render_residency_unit::RenderResidencyManager.ExplicitMaterialPolicyRejectsEmptyPolicyAndInvalidMaterial",
+            "duct_test_render_residency_unit::RenderResidencyManager.EnvironmentResidencyRequiresExplicitInertPolicy",
+            "duct_test_render_residency_unit::RenderResidencyManager.EnvironmentResidencyOwnsCubemapIrradiancePrefilterAndBrdfRecords",
+            "duct_test_render_residency_unit::RenderResidencyManager.PressureSignalRequestsEvictionWithoutDestroyingResidencyRecords",
+            "duct_test_render_residency_unit::RenderResidencyManager.DeviceLostInvalidatesRecordsAndShutdownDestroysInExplicitOrder",
+            "duct_test_render_residency_unit::RenderResidencyManager.NonCopyableNonMovable",
+            "duct_test_render_residency_unit::RenderResidencyUploadTransaction.PublishesMultipleTexturesWithOneBlockingSubmission",
+            "duct_test_render_residency_unit::RenderResidencyUploadTransaction.SubmissionFailureRollsBackAllPublishedRecords",
+            "duct_test_render_residency_unit::RenderResidencyUploadTransaction.DestructionAbortsAndRollsBackWithoutSubmitting",
+            "duct_test_render_residency_unit::RenderResidencyFutureSeams.AccelerationStructureRecordsCarryScratchAndCompactionMetadata",
+            "duct_test_render_residency_unit::RenderResidencyFutureSeams.TextureCompressionStreamingAndVirtualTextureShapesAreDistinct",
+            "duct_test_render_residency_unit::RenderResidencyFutureSeams.DefragRelocationRecordsDescriptorRebindRequirement"
+          ]
+        }
+      }
+    },
+    "post_overlay": {
+      "targets": {
+        "duct_test_postprocess": {
+          "caseCount": 29,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_postprocess::Postprocess.ValidDescAddsPass",
+            "duct_test_postprocess::Postprocess.TonemapPassDeclaresFrameGraphReadAndOutputAttachment",
+            "duct_test_postprocess::Postprocess.DeclaredHdrInputBindsAfterGraphBuildAndBeforeExecution",
+            "duct_test_postprocess::Postprocess.TonemapPassExecutesGraphicsCommands",
+            "duct_test_postprocess::Postprocess.InvalidHdrTextureFails",
+            "duct_test_postprocess::Postprocess.InvalidResourcesFail",
+            "duct_test_postprocess::Postprocess.UnboundInputFails",
+            "duct_test_postprocess::Postprocess.OutputFormatMismatchFails",
+            "duct_test_postprocess::Postprocess.ZeroHdrInputWidthFails",
+            "duct_test_postprocess::Postprocess.ZeroHdrInputHeightFails",
+            "duct_test_postprocess::Postprocess.ZeroLdrOutputWidthFails",
+            "duct_test_postprocess::Postprocess.ZeroLdrOutputHeightFails",
+            "duct_test_postprocess::Postprocess.MismatchedDimensionsFail",
+            "duct_test_postprocess::Postprocess.UndefinedHdrInputFormatFails",
+            "duct_test_postprocess::Postprocess.UndefinedLdrOutputFormatFails",
+            "duct_test_postprocess::Postprocess.PostProcessImageDefaults",
+            "duct_test_postprocess::Postprocess.PostProcessImageExplicitInit",
+            "duct_test_postprocess::Postprocess.TonemapPassDescDefaults",
+            "duct_test_postprocess::Postprocess.CreateAndDestroyResources",
+            "duct_test_postprocess::Postprocess.BindTonemapPassInputSkipsStableTextureUpdate",
+            "duct_test_postprocess::Postprocess.CreateResourcesRejectsUndefinedOutputFormat",
+            "duct_test_postprocess::Postprocess.CreateResourcesRejectsMissingShaderBytecodeFormat",
+            "duct_test_postprocess::Postprocess.CreateResourcesRejectsDxilForVulkanBackend",
+            "duct_test_postprocess::Postprocess.CreateResourcesRejectsSpirvForD3D12Backend",
+            "duct_test_postprocess::Postprocess.TonemapPassRendersToTextureTarget",
+            "duct_test_postprocess::Postprocess.TonemapPassPresentationPathUnchanged",
+            "duct_test_postprocess::Postprocess.TonemapPassRejectsImplicitPresentationImport",
+            "duct_test_postprocess::Postprocess.TonemapPassClosesRenderingScopeWhenSetPipelineFails",
+            "duct_test_postprocess::Postprocess.TonemapPassClosesRenderingScopeWhenDrawFails"
+          ]
+        },
+        "duct_test_analytic_grid_overlay": {
+          "caseCount": 4,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_analytic_grid_overlay::AnalyticGridOverlay.RejectsInvalidConfig",
+            "duct_test_analytic_grid_overlay::AnalyticGridOverlay.RejectsPostTonemapPhase",
+            "duct_test_analytic_grid_overlay::AnalyticGridOverlay.DeclaresSceneColorAndDepthReadAttachments",
+            "duct_test_analytic_grid_overlay::AnalyticGridOverlay.RequiresMatchingFrameGraphResourceFormats"
+          ]
+        },
+        "duct_test_editor_selection_outline": {
+          "caseCount": 7,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_editor_selection_outline::EditorSelectionOutline.ReferenceRejectsSelectedCenterAndEmptyNeighborhood",
+            "duct_test_editor_selection_outline::EditorSelectionOutline.ReferencePairsDepthPerRadiusAndPrefersVisibleEdge",
+            "duct_test_editor_selection_outline::EditorSelectionOutline.AdapterSelectsOnlyOpaqueStaticMeshDraws",
+            "duct_test_editor_selection_outline::EditorSelectionOutline.FrameDiagnosticsReportIneligibleSelection",
+            "duct_test_editor_selection_outline::EditorSelectionOutline.EmptySelectionBuildsNoGpuPasses",
+            "duct_test_editor_selection_outline::EditorSelectionOutline.SelectedDrawRejectsNonFiniteCameraMatrix",
+            "duct_test_editor_selection_outline::EditorSelectionOutline.BuildDeclaresMaskBeforeTonemapAndCompositeAfterTonemap"
+          ]
+        }
+      }
+    },
+    "application_editor": {
+      "targets": {
+        "duct_test_application_render_path": {
+          "caseCount": 41,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SceneProductSetupFailsWithoutRhiInsteadOfFallbackClear",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.AbortBeforeRhiFrameBindingRetiresTokenAndSlotImmediately",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.AbortAfterRhiFrameBindingCancelsWithoutGpuRetirement",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.EarlyFailurePreservesRootWhenCleanupSucceeds",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.RecoverableFrameFailureAbortsUnsubmittedFrameAndRunsTheNextFrame",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.RecoverableFrameFailureStillExposesCleanupFailure",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.EarlyFailurePreservesSingleLifecycleCleanupFailure",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.EarlyFailurePreservesPhysicalizedAndLifecycleCleanupFailureOrder",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.ProductDriverNotSubmittedFailureCancelsPreparedFrame",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.ManagedImportedContractRejectsTransientGraphBeforeExecution",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.RollbackTokenFailureAbortsLifecycleBeforeRhiFrame",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.RhiBeginFailureDoesNotAbortFrameThatNeverBegan",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.PrimaryUnavailableBeforeSubmissionReturnsTypedCompletionWithoutRhiAbort",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.PrimaryRestoreAfterInactiveFrameKeepsLifecycleAndRhiResourceDomainsAligned",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.InvalidBatchFrameContextAbortsActiveRhiAndLifecycleFrames",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.CommandListCreationFailureUsesSingleEarlyAbort",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.CommandEndFailureAbortsRhiPhysicalizationAndLifecycleOnce",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SubmittedConfirmationFailureEntersDeviceLostWithoutUnsubmittedCleanup",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.PhysicalizedSubmitTrackingFailureEntersDeviceLostWithoutRollback",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.LifecyclePresentFailureStillAttemptsRetirement",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.PreparedCleanupFailuresEnterTerminalSafetyAndPreserveErrorChain",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.ProductDriverUntrackableSubmissionConfirmsBeforeDeviceLost",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.ProductDriverPresentationOutOfDateRetiresAndContinues",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.ProductDriverPresentedCarriesSubmittedPrimaryExtent",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.ProductDriverTrackedPresentFailureRetiresThenReturnsError",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.FrameSlotComesFromBoundRhiFrameContext",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.RejectsMismatchedRhiSlotButAllowsDistinctSerialDomain",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SharedFrameResourceBindingRejectsMismatchedFramesInFlight",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SharedFrameResourceBindingAcceptsExactTokenMatch",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SharedFrameResourceBindingAcceptsDistinctRhiSerialDomain",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SharedFrameResourceBindingRejectsInvalidRhiSerial",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SharedFrameResourceBindingRejectsMismatchedSlot",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.EditorCompositeBackpressureWaitsForRhiFrameCompletionBeforeSlotRelease",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.ProjectManagerUiOnlyBackpressureWaitsForRhiFrameCompletionBeforeSlotRelease",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.PrimaryUnavailableStillBuildsAndSubmitsOneFrameForAcquiredSupplementalTarget",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.AllUnavailableDispatchesInactiveSupplementalReportWithoutSubmit",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SupplementalRetirementSafePointFailurePropagatesAfterTerminalFrame",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SupplementalPresentFailureDoesNotPollutePrimaryCompletion",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SupplementalPostSubmitReportFailureStillLeavesSubmissionAndFrameTerminalized",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.DuplicateSupplementalTargetCollectionFailsBeforeRhiBegin",
+            "duct_test_application_render_path::ApplicationRenderPathLifecycle.SupplementalTargetWindowMustBelongToCapturedOwner"
+          ]
+        },
+        "duct_test_editor_viewport_camera": {
+          "caseCount": 9,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_editor_viewport_camera::EditorViewportCamera.RejectsZeroViewportSize",
+            "duct_test_editor_viewport_camera::EditorViewportCamera.BuildsActiveViewFromObservedViewportSize",
+            "duct_test_editor_viewport_camera::EditorViewportCamera.Horizontal90FovMatchesPerspectiveOn16By9",
+            "duct_test_editor_viewport_camera::EditorViewportCamera.UltrawideKeepsHorizontalFovAndShrinksVertical",
+            "duct_test_editor_viewport_camera::EditorViewportCamera.PropagatesInvalidProjectionAsErr",
+            "duct_test_editor_viewport_camera::EditorViewportCamera.RejectsNonFiniteCameraState",
+            "duct_test_editor_viewport_camera::EditorViewportController.OwnsScenePreviewRuntimePolicy",
+            "duct_test_editor_viewport_camera::EditorViewportController.RecordsPreviewDeviceLostDiagnostic",
+            "duct_test_editor_viewport_camera::EditorViewportController.ClearPreviewDiagnosticRestoresReady"
+          ]
+        },
+        "duct_test_editor_viewport_picker": {
+          "caseCount": 31,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.ModalDisablesViewportPointer",
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.GizmoUsingBeatsPicking",
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.GizmoHoverBeatsPicking",
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.NavigationCaptureBlocksSceneClick",
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.CreateToolClaimsClickWithoutPicking",
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.SelectToolClickOwnsPicker",
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.ChromeClickBeatsPicking",
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.GizmoUsingBeatsChrome",
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.ChromeClickBeatsGizmoHover",
+            "duct_test_editor_viewport_picker::EditorViewportLmbOwner.UnavailablePreviewDoesNotPick",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.HitsASingleBox",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.BlankClickIsAMiss",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.NearerBoxWinsFrontToBack",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.HitsRotatedNonUniformScale",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.InvisibleMeshIsNotAHit",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.UnresolvedMeshIsNotAHitAndReportsOneError",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.RespectsImageRectOffset",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.TieBreakUsesStableSceneEntityId",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.NearerMeshWinsWhenDistanceDiffIsBelowEpsilon",
+            "duct_test_editor_viewport_picker::EditorViewportPicker.BehindCameraMeshIsNotAHit",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.ClickSelectsMeshThroughSelectionController",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.BlankClickClearsSelection",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.NavigationCaptureDoesNotPick",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.ShiftCActivatesCreateToolOnProductDomainPath",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.ShiftADoesNotActivateCreateAfterNavigationEnds",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.DisabledInteractionDoesNotPick",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.ChromeClaimDoesNotPick",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.UnavailablePreviewDoesNotPick",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.MoveToolClickStillSelects",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.ActiveGizmoGestureDoesNotPick",
+            "duct_test_editor_viewport_picker::EditorViewportPointerSelectionTest.DpiScaleAndRectOffsetSelectTheSameMesh"
+          ]
+        },
+        "duct_test_editor_viewport_input_router": {
+          "caseCount": 16,
+          "disabledCaseCount": 0,
+          "cases": [
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.PrimaryPressAssignsKeyboardOwnershipFromItsFinalRoute",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.NonPrimaryPressEventsDoNotChangeKeyboardOwnership",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.NavigationPressOverTheImageStartsCapture",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.GestureSurvivesThePointerLeavingTheViewportRect",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.OnlyTheNavigationButtonReleaseEndsTheGesture",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.KeyReleaseKeepsTheOwnerThatReceivedItsPress",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.MouseReleaseKeepsTheOwnerThatReceivedItsPress",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.NavigationOverridesAStaleUiKeyboardClaim",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.EndingCapturePreservesOutstandingEngineReleases",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.FocusLossClearsOutstandingEngineOwnership",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.PressOutsideTheViewportNeverStartsAGesture",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.ViewportGeometryOwnsPointerEventsWithoutAGesture",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.LosingFocusEndsTheGestureWithoutAButtonRelease",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.InputFromAnotherWindowIsNotPartOfTheGesture",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.NonInputEventsAreRejectedRatherThanGivenAnOwner",
+            "duct_test_editor_viewport_input_router::EditorViewportInputRouter.RoutedNavigationPressReachesInputAndActivatesTheNavigateAction"
+          ]
+        }
+      }
+    },
+    "vulkan_product": {
+      "targets": {
+        "duct_test_forward_transparency": {
+          "caseCount": 1,
+          "disabledCaseCount": 1,
+          "cases": [
+            "duct_test_forward_transparency::ForwardTransparency.SortedBlendAndDepthReadReachViewportReadback"
+          ]
+        },
+        "duct_test_gpu_real_model_e2e": {
+          "caseCount": 1,
+          "disabledCaseCount": 1,
+          "cases": [
+            "duct_test_gpu_real_model_e2e::RealModelE2EIntegration.ImportsAndRendersRealGltfModel"
+          ]
+        },
+        "duct_test_forward_real_model_golden": {
+          "caseCount": 1,
+          "disabledCaseCount": 1,
+          "cases": [
+            "duct_test_forward_real_model_golden::RealModelE2EIntegration.ImportsAndRendersRealGltfModel"
+          ]
+        },
+        "duct_test_scene_renderer_integration": {
+          "caseCount": 1,
+          "disabledCaseCount": 1,
+          "cases": [
+            "duct_test_scene_renderer_integration::SceneRendererIntegration.RendersScenePreviewFrames"
+          ]
+        },
+        "duct_test_scene_renderer_e2e": {
+          "caseCount": 1,
+          "disabledCaseCount": 1,
+          "cases": [
+            "duct_test_scene_renderer_e2e::SceneRendererE2EIntegration.BuildsSceneRendererResources"
+          ]
+        }
+      }
+    },
+    "d3d12_product": {
+      "targets": {
+        "duct_test_d3d12_forward_pipeline": {
+          "caseCount": 1,
+          "disabledCaseCount": 1,
+          "cases": [
+            "duct_test_d3d12_forward_pipeline::D3D12ForwardPipeline.SortedBlendAndDepthReadReachViewportReadback"
+          ]
+        },
+        "duct_test_d3d12_real_model_e2e": {
+          "caseCount": 1,
+          "disabledCaseCount": 1,
+          "cases": [
+            "duct_test_d3d12_real_model_e2e::RealModelE2EIntegration.ImportsAndRendersRealGltfModel"
+          ]
+        }
+      }
+    }
+  },
+  "gpuShowOnly": {
+    "source": "ctest --preset debug-gpu --show-only=json-v1",
+    "sourceDump": "build/debug-msvc-ninja-gpu/ra0-ctest-show-only.json",
+    "preset": "debug-gpu",
+    "configurePreset": "debug-msvc-vcpkg-ninja-gpu",
+    "totalCtestEntriesInPreset": 79,
+    "note": "debug-gpu filters label=gpu; product Forward cases are DISABLED=0 and count 1 each",
+    "productForwardCases": {
+      "duct_test_forward_transparency": 1,
+      "duct_test_gpu_real_model_e2e": 1,
+      "duct_test_forward_real_model_golden": 1,
+      "duct_test_scene_renderer_integration": 1,
+      "duct_test_scene_renderer_e2e": 1,
+      "duct_test_d3d12_forward_pipeline": 1,
+      "duct_test_d3d12_real_model_e2e": 1
+    }
+  }
+}

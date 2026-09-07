@@ -2,6 +2,7 @@
 
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
+#include "engine/rendering/render_core/render_graph_semantics.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
@@ -42,6 +43,43 @@ using duct::tests::rendering::MockDevice;
         .usage = duct::rhi::TextureUsage::DepthStencilAttachment,
         .format = duct::rhi::Format::D32_SFloat,
         .debugName = "test_scene_depth",
+    };
+}
+
+[[nodiscard]] auto TestOverlayIdentity() -> duct::render::RenderGraphBindingIdentity {
+    return duct::render::RenderGraphBindingIdentity{
+        .frameSerial = duct::render::RenderFrameSerial{.value = 1},
+        .outputId = duct::render::RenderOutputId{"editor.viewport"},
+    };
+}
+
+[[nodiscard]] auto MakeSceneColorBinding(duct::frame_graph::ResourceHandle resource)
+    -> duct::render::RenderColorGraphBinding {
+    return duct::render::RenderColorGraphBinding{
+        .texture =
+            {
+                .identity = TestOverlayIdentity(),
+                .resource = resource,
+                .extent = {.width = 1280, .height = 720},
+                .format = duct::rhi::Format::R16G16B16A16_SFloat,
+                .sampleCount = 1,
+            },
+        .colorDomain = duct::render::RenderColorDomain::SceneLinearHdr,
+    };
+}
+
+[[nodiscard]] auto MakeSceneDepthBinding(duct::frame_graph::ResourceHandle resource)
+    -> duct::render::RenderDepthGraphBinding {
+    return duct::render::RenderDepthGraphBinding{
+        .texture =
+            {
+                .identity = TestOverlayIdentity(),
+                .resource = resource,
+                .extent = {.width = 1280, .height = 720},
+                .format = duct::rhi::Format::D32_SFloat,
+                .sampleCount = 1,
+            },
+        .depthConvention = duct::render::RenderDepthConvention::ZeroToOneLessCompare,
     };
 }
 
@@ -125,12 +163,9 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
 
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
-        .sceneColorResource = color.Unwrap(),
-        .sceneDepthResource = depth.Unwrap(),
-        .sceneColorFormat = duct::rhi::Format::R16G16B16A16_SFloat,
-        .sceneDepthFormat = duct::rhi::Format::D32_SFloat,
-        .viewportWidth = 1280,
-        .viewportHeight = 720,
+        .expectedIdentity = TestOverlayIdentity(),
+        .sceneColor = MakeSceneColorBinding(color.Unwrap()),
+        .sceneDepth = MakeSceneDepthBinding(depth.Unwrap()),
         .viewProjectionMatrix = duct::math::float4x4::Identity(),
     };
 
@@ -164,6 +199,44 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     pass.Unwrap()->Shutdown();
 }
 
+TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
+    MockDevice device;
+    auto shaderLibraryResult =
+        duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
+    auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
+    auto pass =
+        AnalyticGridOverlayPass::Create(duct::render_overlays::AnalyticGridOverlayPassCreateDesc{
+            .device = &device,
+            .shaderLibrary = &shaderLibrary,
+        });
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
+
+    FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto color = builder.CreateTexture(MakeSceneColorDesc());
+    ASSERT_TRUE(color.IsOk()) << color.GetError().Message();
+    auto depth = builder.CreateTexture(MakeSceneDepthDesc());
+    ASSERT_TRUE(depth.IsOk()) << depth.GetError().Message();
+    AddScenePass(graph, color.Unwrap(), depth.Unwrap());
+
+    auto sceneColor = MakeSceneColorBinding(color.Unwrap());
+    sceneColor.colorDomain = duct::render::RenderColorDomain::DisplayAcesUnorm;
+    duct::render::RenderOverlayFrameContext context{
+        .frameGraph = graph,
+        .expectedIdentity = TestOverlayIdentity(),
+        .sceneColor = sceneColor,
+        .sceneDepth = MakeSceneDepthBinding(depth.Unwrap()),
+        .viewProjectionMatrix = duct::math::float4x4::Identity(),
+    };
+
+    auto build =
+        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap);
+    ASSERT_TRUE(build.IsErr());
+    EXPECT_NE(std::string(build.GetError().Message()).find("color domain"), std::string::npos);
+    pass.Unwrap()->Shutdown();
+}
+
 TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
     MockDevice device;
     auto shaderLibraryResult =
@@ -185,21 +258,20 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
     ASSERT_TRUE(depth.IsOk()) << depth.GetError().Message();
     AddScenePass(graph, color.Unwrap(), depth.Unwrap());
 
+    auto sceneColor = MakeSceneColorBinding(color.Unwrap());
+    sceneColor.texture.format = duct::rhi::Format::R8G8B8A8_UNorm;
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
-        .sceneColorResource = color.Unwrap(),
-        .sceneDepthResource = depth.Unwrap(),
-        .sceneColorFormat = duct::rhi::Format::R8G8B8A8_UNorm,
-        .sceneDepthFormat = duct::rhi::Format::D32_SFloat,
-        .viewportWidth = 1280,
-        .viewportHeight = 720,
+        .expectedIdentity = TestOverlayIdentity(),
+        .sceneColor = sceneColor,
+        .sceneDepth = MakeSceneDepthBinding(depth.Unwrap()),
         .viewProjectionMatrix = duct::math::float4x4::Identity(),
     };
 
     auto build =
         pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap);
     EXPECT_TRUE(build.IsErr());
-    EXPECT_NE(std::string(build.GetError().Message()).find("scene color resource format"),
+    EXPECT_NE(std::string(build.GetError().Message()).find("format does not match"),
               std::string::npos);
     pass.Unwrap()->Shutdown();
 }

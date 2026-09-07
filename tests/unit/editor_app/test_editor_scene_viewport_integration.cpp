@@ -210,8 +210,13 @@ TEST(EditorSceneViewportIntegration, OverlayCameraViewUsesCurrentPaneSizeNotLast
     auto currentView = controller.BuildCameraView(currentSize.Unwrap());
     ASSERT_TRUE(currentView.IsOk()) << currentView.GetError().Message();
 
-    EXPECT_NE(staleView.Unwrap().projectionMatrix.m[0][0],
-              currentView.Unwrap().projectionMatrix.m[0][0]);
+    // Horizontal FOV stays fixed; viewport aspect changes the vertical projection scale.
+    EXPECT_FLOAT_EQ(staleView.Unwrap().projectionMatrix.m[0][0],
+                    currentView.Unwrap().projectionMatrix.m[0][0]);
+    EXPECT_NE(staleView.Unwrap().projectionMatrix.m[1][1],
+              currentView.Unwrap().projectionMatrix.m[1][1]);
+    EXPECT_FLOAT_EQ(firstView.Unwrap().projectionMatrix.m[1][1],
+                    currentView.Unwrap().projectionMatrix.m[1][1]);
 }
 
 } // namespace

@@ -77,6 +77,16 @@ struct RenderFrameResourceIdentity {
     return lhs.value == rhs.value;
 }
 
+[[nodiscard]] inline auto operator==(const RenderFrameSerial& lhs,
+                                     const RenderFrameSerial& rhs) noexcept -> bool {
+    return lhs.value == rhs.value;
+}
+
+[[nodiscard]] inline auto operator!=(const RenderFrameSerial& lhs,
+                                     const RenderFrameSerial& rhs) noexcept -> bool {
+    return lhs.value != rhs.value;
+}
+
 [[nodiscard]] inline auto MakeInvalidDataError(std::string message) -> Result<void> {
     return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
                              duct::ErrorSubsystem::Rendering);

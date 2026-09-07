@@ -1,6 +1,7 @@
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
 
 #include "engine/core/error/error_code.h"
+#include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
 
@@ -11,13 +12,10 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
-
-[[nodiscard]] auto TempRoot() -> std::filesystem::path {
-    return std::filesystem::temp_directory_path() / "duct_editor_scene_file_io_tests";
-}
 
 [[nodiscard]] auto ReadBinaryFile(const std::filesystem::path& file) -> std::vector<char> {
     std::ifstream in(file, std::ios::binary);
@@ -36,8 +34,10 @@ namespace {
 }
 
 TEST(EditorSceneFileIo, CreatesParentDirsAndRoundTripsBytes) {
-    const auto root = TempRoot();
-    std::filesystem::remove_all(root);
+    auto temp = duct::tests::TempDir::Create("editor_scene_file_io");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& root = directory.Path();
     const auto file = root / "nested" / "scene.bin";
     const std::array<std::byte, 4> payload{std::byte{0x01}, std::byte{0x02}, std::byte{0x7F},
                                            std::byte{0x00}};
@@ -51,9 +51,10 @@ TEST(EditorSceneFileIo, CreatesParentDirsAndRoundTripsBytes) {
 }
 
 TEST(EditorSceneFileIo, ReadBinaryFileReturnsBytes) {
-    const auto root = TempRoot();
-    std::filesystem::remove_all(root);
-    std::filesystem::create_directories(root);
+    auto temp = duct::tests::TempDir::Create("editor_scene_file_io");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& root = directory.Path();
     const auto file = root / "read.bin";
     {
         std::ofstream out(file, std::ios::binary);
@@ -76,8 +77,10 @@ TEST(EditorSceneFileIo, ReadBinaryFileRejectsEmptyPath) {
 }
 
 TEST(EditorSceneFileIo, ReadBinaryFileMissingPathIsExplicitError) {
-    const auto root = TempRoot();
-    std::filesystem::remove_all(root);
+    auto temp = duct::tests::TempDir::Create("editor_scene_file_io");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& root = directory.Path();
 
     auto read = duct::editor::ReadBinaryFile(root / "missing.bin");
 
@@ -86,8 +89,10 @@ TEST(EditorSceneFileIo, ReadBinaryFileMissingPathIsExplicitError) {
 }
 
 TEST(EditorSceneFileIo, OverwritingExistingDirIsNotAnError) {
-    const auto root = TempRoot();
-    std::filesystem::remove_all(root);
+    auto temp = duct::tests::TempDir::Create("editor_scene_file_io");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& root = directory.Path();
     const auto file = root / "existing" / "scene.bin";
     std::filesystem::create_directories(file.parent_path());
     const std::array<std::byte, 1> payload{std::byte{0x2A}};
@@ -98,9 +103,10 @@ TEST(EditorSceneFileIo, OverwritingExistingDirIsNotAnError) {
 }
 
 TEST(EditorSceneFileIo, ReplacesExistingFileOnlyAfterTempWriteSucceeds) {
-    const auto root = TempRoot();
-    std::filesystem::remove_all(root);
-    std::filesystem::create_directories(root);
+    auto temp = duct::tests::TempDir::Create("editor_scene_file_io");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& root = directory.Path();
     const auto file = root / "scene.bin";
     {
         std::ofstream out(file, std::ios::binary);
@@ -118,9 +124,10 @@ TEST(EditorSceneFileIo, ReplacesExistingFileOnlyAfterTempWriteSucceeds) {
 }
 
 TEST(EditorSceneFileIo, ReplaceFailureLeavesExistingTargetUntouched) {
-    const auto root = TempRoot();
-    std::filesystem::remove_all(root);
-    std::filesystem::create_directories(root);
+    auto temp = duct::tests::TempDir::Create("editor_scene_file_io");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& root = directory.Path();
     const auto targetDirectory = root / "scene.bin";
     std::filesystem::create_directories(targetDirectory);
     const std::array<std::byte, 1> payload{std::byte{0x2A}};
@@ -137,9 +144,10 @@ TEST(EditorSceneFileIo, ReplaceFailureLeavesExistingTargetUntouched) {
 }
 
 TEST(EditorSceneFileIo, ParentPathAsFileReturnsInvalidPath) {
-    const auto root = TempRoot();
-    std::filesystem::remove_all(root);
-    std::filesystem::create_directories(root);
+    auto temp = duct::tests::TempDir::Create("editor_scene_file_io");
+    ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();
+    auto directory = std::move(temp).Unwrap();
+    const auto& root = directory.Path();
     const auto parentFile = root / "not-a-directory";
     {
         std::ofstream out(parentFile, std::ios::binary);

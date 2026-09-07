@@ -1,11 +1,11 @@
-#include "engine/rendering/render_assets/material/standard_pbr_material.h"
+#include "engine/rendering/pipelines/forward/forward_material_support.h"
 #include "engine/resource/resource_types/material_resource.h"
 
 #include <gtest/gtest.h>
 
 TEST(ShaderMaterialCapability, CurrentForwardContractSupportsOnlyStandardPBR) {
     duct::resource::MaterialResource material;
-    auto validation = duct::render_assets::material::ValidateForwardStandardPBRMaterial(material);
+    auto validation = duct::render_pipeline_forward::ValidateForwardStandardPBRMaterial(material);
 
     ASSERT_TRUE(validation.IsOk()) << validation.GetError().Message();
     EXPECT_TRUE(material.GetMaterialModel() == duct::resource::MaterialModelId::StandardPBR);
@@ -20,7 +20,7 @@ TEST(ShaderMaterialCapability, ForwardContractAcceptsBaselineAlphaModes) {
                                                   {}, alphaMode);
 
         auto validation =
-            duct::render_assets::material::ValidateForwardStandardPBRMaterial(material);
+            duct::render_pipeline_forward::ValidateForwardStandardPBRMaterial(material);
 
         EXPECT_TRUE(validation.IsOk()) << validation.GetError().Message();
     }
@@ -33,5 +33,5 @@ TEST(ShaderMaterialCapability, UnsupportedAlphaAndDoubleSidedModesFailBeforePipe
                                                  0.5f, true);
     EXPECT_TRUE(duct::resource::ValidateMaterial(doubleSided).IsOk());
     EXPECT_TRUE(
-        duct::render_assets::material::ValidateForwardStandardPBRMaterial(doubleSided).IsErr());
+        duct::render_pipeline_forward::ValidateForwardStandardPBRMaterial(doubleSided).IsErr());
 }

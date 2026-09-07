@@ -1,25 +1,27 @@
 #include "engine/core/math/epsilon.h"
+#include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
-#include "engine/rendering/scene_renderer/scene_frame_uniforms.h"
 
 #include <cstddef>
 #include <gtest/gtest.h>
 
 using namespace duct;
 
-TEST(SceneFrameUniforms, SceneFrameUniformLayout) {
-    static_assert(sizeof(scene_renderer::SceneFrameUniforms) == 192);
-    static_assert(alignof(scene_renderer::SceneFrameUniforms) == 16);
-    static_assert(offsetof(scene_renderer::SceneFrameUniforms, viewProjection) == 0);
-    static_assert(offsetof(scene_renderer::SceneFrameUniforms, inverseViewProjection) == 64);
-    static_assert(offsetof(scene_renderer::SceneFrameUniforms, cameraPosition) == 128);
-    static_assert(offsetof(scene_renderer::SceneFrameUniforms, lightDirectionIntensity) == 144);
-    static_assert(offsetof(scene_renderer::SceneFrameUniforms, lightColorAmbient) == 160);
-    static_assert(offsetof(scene_renderer::SceneFrameUniforms, environmentFlags) == 176);
+TEST(ForwardFrameUniforms, ForwardFrameUniformLayout) {
+    static_assert(sizeof(render_pipeline_forward::ForwardFrameUniforms) == 192);
+    static_assert(alignof(render_pipeline_forward::ForwardFrameUniforms) == 16);
+    static_assert(offsetof(render_pipeline_forward::ForwardFrameUniforms, viewProjection) == 0);
+    static_assert(offsetof(render_pipeline_forward::ForwardFrameUniforms, inverseViewProjection) ==
+                  64);
+    static_assert(offsetof(render_pipeline_forward::ForwardFrameUniforms, cameraPosition) == 128);
+    static_assert(offsetof(render_pipeline_forward::ForwardFrameUniforms,
+                           lightDirectionIntensity) == 144);
+    static_assert(offsetof(render_pipeline_forward::ForwardFrameUniforms, lightColorAmbient) == 160);
+    static_assert(offsetof(render_pipeline_forward::ForwardFrameUniforms, environmentFlags) == 176);
 }
 
-TEST(SceneFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {
+TEST(ForwardFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {
     scene_renderer::RenderViewData view;
     view.viewProjectionMatrix.m[0][0] = 2.0F;
     view.cameraPosition = duct::math::float3{1.0F, 2.0F, 3.0F};
@@ -29,7 +31,7 @@ TEST(SceneFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {
     lighting.directionTowardLight = duct::math::float3{0.0F, -1.0F, 0.0F};
     lighting.intensity = 9.0F;
 
-    auto uniformsResult = scene_renderer::BuildSceneFrameUniforms(view, lighting);
+    auto uniformsResult = render_pipeline_forward::BuildForwardFrameUniforms(view, lighting);
     ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetError().Message();
     const auto uniforms = uniformsResult.Unwrap();
     EXPECT_TRUE(uniforms.viewProjection.m[0][0] == 2.0F);
@@ -46,7 +48,7 @@ TEST(SceneFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {
     EXPECT_TRUE(uniforms.environmentFlags[3] == 0U);
 }
 
-TEST(SceneFrameUniforms, BuildFrameUniformsCopiesValidLighting) {
+TEST(ForwardFrameUniforms, BuildFrameUniformsCopiesValidLighting) {
     scene_renderer::RenderViewData view;
     view.cameraPosition = duct::math::float3{-1.0F, 4.0F, 8.0F};
 
@@ -58,7 +60,7 @@ TEST(SceneFrameUniforms, BuildFrameUniformsCopiesValidLighting) {
     lighting.intensity = 3.0F;
     lighting.ambientStrength = 0.05F;
 
-    auto uniformsResult = scene_renderer::BuildSceneFrameUniforms(view, lighting);
+    auto uniformsResult = render_pipeline_forward::BuildForwardFrameUniforms(view, lighting);
     ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetError().Message();
     const auto uniforms = uniformsResult.Unwrap();
     const duct::math::float4 expectedCamera{-1.0F, 4.0F, 8.0F, 1.0F};
@@ -70,11 +72,11 @@ TEST(SceneFrameUniforms, BuildFrameUniformsCopiesValidLighting) {
     EXPECT_TRUE(uniforms.environmentFlags[0] == 0U);
 }
 
-TEST(SceneFrameUniforms, BuildFrameUniformsMarksEnvironmentLighting) {
+TEST(ForwardFrameUniforms, BuildFrameUniformsMarksEnvironmentLighting) {
     scene_renderer::RenderViewData view;
     scene_renderer::RenderLightingData lighting;
 
-    auto uniformsResult = scene_renderer::BuildSceneFrameUniforms(view, lighting, true);
+    auto uniformsResult = render_pipeline_forward::BuildForwardFrameUniforms(view, lighting, true);
     ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetError().Message();
     const auto uniforms = uniformsResult.Unwrap();
 
@@ -84,12 +86,12 @@ TEST(SceneFrameUniforms, BuildFrameUniformsMarksEnvironmentLighting) {
     EXPECT_TRUE(uniforms.environmentFlags[3] == 0U);
 }
 
-TEST(SceneFrameUniforms, BuildFrameUniformsReturnsErrorForSingularViewProjection) {
+TEST(ForwardFrameUniforms, BuildFrameUniformsReturnsErrorForSingularViewProjection) {
     scene_renderer::RenderViewData view;
     view.viewProjectionMatrix = duct::math::float4x4{};
     scene_renderer::RenderLightingData lighting;
 
-    auto result = scene_renderer::BuildSceneFrameUniforms(view, lighting);
+    auto result = render_pipeline_forward::BuildForwardFrameUniforms(view, lighting);
 
     EXPECT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);

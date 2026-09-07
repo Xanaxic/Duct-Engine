@@ -8,7 +8,7 @@
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/mesh_renderer.h"
-#include "engine/scene/components/render_visibility.h"
+#include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/viewport.h"
@@ -388,25 +388,6 @@ TEST(SceneSubtreeSnapshot, RestorePreservesResourceRefAssetIdsAndClearsCachedHan
     EXPECT_TRUE(restoredMesh->materialRef.GetCachedHandle().IsNull());
     EXPECT_EQ(restoredEnvironment->environment.assetId, environment.environment.assetId);
     EXPECT_TRUE(restoredEnvironment->environment.GetCachedHandle().IsNull());
-}
-
-TEST(SceneSubtreeSnapshot, RestoreDoesNotRestoreRenderVisibility) {
-    duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
-    Initialize(sceneWorld);
-    const auto entity = sceneWorld.CreateEntity().Unwrap();
-    ASSERT_TRUE(world
-                    .AddComponent<duct::scene::RenderVisibility>(
-                        entity, duct::scene::RenderVisibility{false, 99})
-                    .IsOk());
-
-    auto snapshotResult = CaptureAndDestroy(sceneWorld, entity);
-    ASSERT_TRUE(snapshotResult.IsOk());
-    auto snapshot = std::move(snapshotResult).Unwrap();
-    ASSERT_TRUE(sceneWorld.RestoreSubtree(snapshot).IsOk());
-
-    const auto restored = sceneWorld.FindBySceneId(snapshot.RootId()).value();
-    EXPECT_FALSE(world.HasComponent<duct::scene::RenderVisibility>(restored));
 }
 
 TEST(SceneSubtreeSnapshot, RestoreDoesNotMutateSceneCameraView) {

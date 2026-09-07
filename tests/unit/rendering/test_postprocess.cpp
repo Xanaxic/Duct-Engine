@@ -1,7 +1,9 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/postprocess/post_chain.h"
 #include "engine/rendering/postprocess/postprocess_types.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
+#include "engine/rendering/render_core/render_graph_semantics.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <array>
@@ -859,6 +861,216 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     EXPECT_TRUE(commandList.endRenderingCount == 1);
 
     DestroyResourcesForTest(runtime, resources);
+}
+
+[[nodiscard]] auto MakePostIdentity() -> duct::render::RenderGraphBindingIdentity {
+    return duct::render::RenderGraphBindingIdentity{
+        .frameSerial = duct::render::RenderFrameSerial{.value = 3},
+        .outputId = duct::render::RenderOutputId{"editor.viewport"},
+    };
+}
+
+[[nodiscard]] auto MakeSceneLinearBinding(duct::frame_graph::ResourceHandle resource,
+                                          std::uint32_t width, std::uint32_t height)
+    -> duct::render::RenderColorGraphBinding {
+    return duct::render::RenderColorGraphBinding{
+        .texture =
+            {
+                .identity = MakePostIdentity(),
+                .resource = resource,
+                .extent = {.width = width, .height = height},
+                .format = Format::R16G16B16A16_SFloat,
+                .sampleCount = 1,
+            },
+        .colorDomain = duct::render::RenderColorDomain::SceneLinearHdr,
+    };
+}
+
+[[nodiscard]] auto MakeDisplayBinding(duct::frame_graph::ResourceHandle resource,
+                                      std::uint32_t width, std::uint32_t height, Format format,
+                                      duct::render::RenderColorDomain domain)
+    -> duct::render::RenderColorGraphBinding {
+    return duct::render::RenderColorGraphBinding{
+        .texture =
+            {
+                .identity = MakePostIdentity(),
+                .resource = resource,
+                .extent = {.width = width, .height = height},
+                .format = format,
+                .sampleCount = 1,
+            },
+        .colorDomain = domain,
+    };
+}
+
+TEST(Postprocess, PostChainRequiresTonemapBytecode) {
+    MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    duct::postprocess::PostChain chain;
+    auto configured = chain.Configure(duct::postprocess::PostChainConfig{
+        .gpuRuntime = &runtime,
+    });
+    ASSERT_TRUE(configured.IsErr());
+    EXPECT_NE(std::string(configured.GetError().Message()).find("tonemap shader bytecode"),
+              std::string::npos);
+}
+
+TEST(Postprocess, PostChainCannotBuildWithoutPreparedTonemap) {
+    FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto scene = builder.CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = Format::R16G16B16A16_SFloat,
+        .debugName = "SceneColor",
+    });
+    ASSERT_TRUE(scene.IsOk()) << scene.GetError().Message();
+    auto display = builder.ImportTexture(
+        "ViewportColor", TextureHandle{77, 1},
+        duct::frame_graph::FrameGraphTextureDesc{
+            .width = 64,
+            .height = 64,
+            .format = Format::R8G8B8A8_UNorm,
+            .initialState = duct::rhi::ResourceState::Common,
+            .debugName = "ViewportColor",
+            .importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner,
+            .lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent,
+            .outputKind = duct::frame_graph::FrameOutputKind::Viewport,
+            .outputPolicy = duct::frame_graph::FrameOutputPolicy::SameFrame,
+        });
+    auto producer = builder.BeginPass(
+        "scene_color", duct::frame_graph::PassType::Graphics,
+        [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); });
+    ASSERT_TRUE(producer.IsOk()) << producer.GetError().Message();
+    ASSERT_TRUE(builder
+                    .SetColorAttachment(scene.Unwrap(), duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    duct::postprocess::PostChain chain;
+    auto built = chain.Build(graph, MakeSceneLinearBinding(scene.Unwrap(), 64, 64),
+                             MakeDisplayBinding(display, 64, 64, Format::R8G8B8A8_UNorm,
+                                                duct::render::RenderColorDomain::DisplayAcesUnorm));
+    ASSERT_TRUE(built.IsErr());
+    EXPECT_NE(std::string(built.GetError().Message()).find("prepared tonemap"), std::string::npos);
+}
+
+TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
+    MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    const auto shaderBytes = MakeTestSpirvBytes();
+    duct::postprocess::PostChain chain;
+    auto configured = chain.Configure(duct::postprocess::PostChainConfig{
+        .gpuRuntime = &runtime,
+        .tonemapVertexShader =
+            {
+                .format = ShaderBytecodeFormat::Spirv,
+                .bytecode = shaderBytes,
+                .entryPoint = "main",
+            },
+        .tonemapFragmentShader =
+            {
+                .format = ShaderBytecodeFormat::Spirv,
+                .bytecode = shaderBytes,
+                .entryPoint = "main",
+            },
+    });
+    ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
+    auto prepared = chain.Prepare(Format::R8G8B8A8_UNorm);
+    ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+
+    FrameGraph wrongDomainGraph;
+    auto& wrongBuilder = wrongDomainGraph.GetBuilder();
+    auto wrongScene = wrongBuilder.CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = Format::R16G16B16A16_SFloat,
+        .debugName = "SceneColor",
+    });
+    ASSERT_TRUE(wrongScene.IsOk()) << wrongScene.GetError().Message();
+    auto wrongDisplay = wrongBuilder.ImportTexture(
+        "ViewportColor", TextureHandle{77, 1},
+        duct::frame_graph::FrameGraphTextureDesc{
+            .width = 64,
+            .height = 64,
+            .format = Format::R8G8B8A8_UNorm,
+            .initialState = duct::rhi::ResourceState::Common,
+            .debugName = "ViewportColor",
+            .importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner,
+            .lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent,
+            .outputKind = duct::frame_graph::FrameOutputKind::Viewport,
+            .outputPolicy = duct::frame_graph::FrameOutputPolicy::SameFrame,
+        });
+    auto wrongProducer = wrongBuilder.BeginPass(
+        "scene_color", duct::frame_graph::PassType::Graphics,
+        [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); });
+    ASSERT_TRUE(wrongProducer.IsOk()) << wrongProducer.GetError().Message();
+    ASSERT_TRUE(wrongBuilder
+                    .SetColorAttachment(wrongScene.Unwrap(), duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+    auto displayAsScene = MakeDisplayBinding(wrongDisplay, 64, 64, Format::R8G8B8A8_UNorm,
+                                             duct::render::RenderColorDomain::SceneLinearHdr);
+    auto rejected =
+        chain.Build(wrongDomainGraph, MakeSceneLinearBinding(wrongScene.Unwrap(), 64, 64),
+                    displayAsScene);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_NE(std::string(rejected.GetError().Message()).find("display color domain"),
+              std::string::npos);
+
+    FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto scene = builder.CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = Format::R16G16B16A16_SFloat,
+        .debugName = "SceneColor",
+    });
+    ASSERT_TRUE(scene.IsOk()) << scene.GetError().Message();
+    auto display = builder.ImportTexture(
+        "ViewportColor", TextureHandle{77, 1},
+        duct::frame_graph::FrameGraphTextureDesc{
+            .width = 64,
+            .height = 64,
+            .format = Format::R8G8B8A8_UNorm,
+            .initialState = duct::rhi::ResourceState::Common,
+            .debugName = "ViewportColor",
+            .importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner,
+            .lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent,
+            .outputKind = duct::frame_graph::FrameOutputKind::Viewport,
+            .outputPolicy = duct::frame_graph::FrameOutputPolicy::SameFrame,
+        });
+    auto producer = builder.BeginPass(
+        "scene_color", duct::frame_graph::PassType::Graphics,
+        [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); });
+    ASSERT_TRUE(producer.IsOk()) << producer.GetError().Message();
+    ASSERT_TRUE(builder
+                    .SetColorAttachment(scene.Unwrap(), duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    auto built = chain.Build(graph, MakeSceneLinearBinding(scene.Unwrap(), 64, 64),
+                             MakeDisplayBinding(display, 64, 64, Format::R8G8B8A8_UNorm,
+                                                duct::render::RenderColorDomain::DisplayAcesUnorm));
+    ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto plan = graph.GetCompilePlan();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+    std::size_t tonemapCount = 0;
+    for (const auto& pass : plan.Unwrap().get().passes) {
+        if (pass.name == "tonemap") {
+            ++tonemapCount;
+        }
+    }
+    EXPECT_EQ(tonemapCount, 1U);
+    chain.DestroyResourcesOrFatal();
 }
 
 } // namespace

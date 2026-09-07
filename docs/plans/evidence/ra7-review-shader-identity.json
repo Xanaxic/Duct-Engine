@@ -1,0 +1,51 @@
+[
+  {
+    "old": "shaders/overlays/editor_selection_mask.frag.glsl",
+    "current": "shaders/pipelines/forward/indexed_object_mask.frag.glsl",
+    "identical": true,
+    "sha256": "cc9b79d7f40e1d354859fe6c3d5a78f16937c333aa11cf9096535f7b0d5060d3"
+  },
+  {
+    "old": "shaders/overlays/editor_selection_mask.frag.hlsl",
+    "current": "shaders/pipelines/forward/indexed_object_mask.frag.hlsl",
+    "identical": true,
+    "sha256": "799dbcbf7f6baf40816260ad85e07309b43ab3d95bff28eb89811e1591bf6791"
+  },
+  {
+    "old": "shaders/overlays/editor_selection_mask.frag.spv",
+    "current": "shaders/pipelines/forward/indexed_object_mask.frag.spv",
+    "identical": true,
+    "sha256": "1208cca651e06250d6333494f6bbf4bdc5c9250260b5b7e12a7344a212a5c31a"
+  },
+  {
+    "old": "shaders/overlays/editor_selection_mask.ps.dxil",
+    "current": "shaders/pipelines/forward/indexed_object_mask.ps.dxil",
+    "identical": true,
+    "sha256": "080d92b78af6f042c4e63d60fcd69c06891d2f679f8bfce2b3749cbeedeb1985"
+  },
+  {
+    "old": "shaders/overlays/editor_selection_mask.vert.glsl",
+    "current": "shaders/pipelines/forward/indexed_object_mask.vert.glsl",
+    "identical": true,
+    "sha256": "ccbb243028f3768f130669ec58dfe2867d3cfb3d57211d584797b874582c7eb1"
+  },
+  {
+    "old": "shaders/overlays/editor_selection_mask.vert.hlsl",
+    "current": "shaders/pipelines/forward/indexed_object_mask.vert.hlsl",
+    "identical": false,
+    "sha256": "3e06d7137965c2275a4a368a6de76b15c25a56e8387fc904d2a0ab7641487fc5",
+    "difference": "Only relative include spelling changed; both resolve to shaders/common/duct_d3d12_clip_space.hlsli. Remaining source lines identical."
+  },
+  {
+    "old": "shaders/overlays/editor_selection_mask.vert.spv",
+    "current": "shaders/pipelines/forward/indexed_object_mask.vert.spv",
+    "identical": true,
+    "sha256": "3965a4a842ef1b093f2841f8140401248cb66a1fc1aaf74a9a44a4a89e2f665c"
+  },
+  {
+    "old": "shaders/overlays/editor_selection_mask.vs.dxil",
+    "current": "shaders/pipelines/forward/indexed_object_mask.vs.dxil",
+    "identical": true,
+    "sha256": "df6e308e330df217883078c583338d8e33037e8bd725ddf280c7bfa0c3609dea"
+  }
+]

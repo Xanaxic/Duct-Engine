@@ -4,6 +4,7 @@
 #include "render_frame_resource_binding.h"
 #include "rhi_frame_retirement_waiter.h"
 
+#include "engine/camera/camera_system.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
@@ -68,7 +69,6 @@ constexpr std::uint32_t kAppSceneFramesInFlight = 2;
 [[nodiscard]] auto ToRenderRuntimeContext(EngineContext& context)
     -> render_runtime::RenderRuntimeContext {
     return render_runtime::RenderRuntimeContext{
-        .window = context.window,
         .rhiDevice = context.rhiDevice,
         .primaryPresentationTarget = context.primaryPresentationTarget,
         .gpuRuntime = context.gpuRuntime,
@@ -155,6 +155,7 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
         return duct::PropagateError(std::move(setupValidation).TakeError(),
                                     "Scene product RenderSetup validation failed");
     }
+    auto setupReport = std::move(setupValidation).Unwrap();
 
     auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
     if (shaderLibrary.IsErr()) {
@@ -179,6 +180,7 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
             .options = render_runtime::RenderRuntimeCreateOptions{},
             .pipelineId = render_pipeline_forward::kForwardRenderPipelineId,
             .pipelineRegistry = &pipelineRegistry,
+            .capabilities = setupReport.capabilities,
         });
     if (sceneResult.IsErr()) {
         return duct::PropagateError(std::move(sceneResult).TakeError(),
@@ -199,7 +201,7 @@ auto AppSceneRenderPathAdapter::Create(EngineContext& context, const std::string
                                     "Scene product RenderFrameLifecycle creation failed");
     }
     adapter->impl_->setupDesc = std::move(setupDesc);
-    adapter->impl_->setupReport = std::move(setupValidation).Unwrap();
+    adapter->impl_->setupReport = std::move(setupReport);
     adapter->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
     adapter->impl_->renderRuntime = std::move(sceneResult).Unwrap();
 
@@ -224,7 +226,17 @@ auto AppSceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
                                  "Scene product Tick requires an active render frame snapshot",
                                  duct::ErrorSubsystem::Application);
     }
-    return impl_->renderRuntime->Extract(*impl_->activeSnapshot, impl_->frameContext);
+    return impl_->renderRuntime->Extract(
+        *impl_->activeSnapshot, impl_->frameContext,
+        render_runtime::RenderViewRequest{
+            .outputId = render::RenderOutputId{"scene.swapchain"},
+            .frameKind = render::RenderFrameKind::Scene,
+            .camera = render_runtime::RenderViewEcsCamera{},
+            .extent = impl_->activeSnapshot->outputSet.outputs.front().extent,
+            .clearColor = rhi::ClearColor{},
+            .environmentFallback = std::nullopt,
+            .objectMask = {},
+        });
 }
 
 auto AppSceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
@@ -411,6 +423,9 @@ auto AppSceneRenderPathAdapter::AbortPreparedRenderFrameWithoutGpuWork(
 
 auto AppSceneRenderPathAdapter::NotifySubmittedRenderFrameDeviceLost(std::string_view message)
     -> Result<void> {
+    if (impl_ && impl_->renderRuntime) {
+        impl_->renderRuntime->InvalidateFrameInputs();
+    }
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }

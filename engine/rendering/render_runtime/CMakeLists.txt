@@ -1,8 +1,10 @@
 add_library(duct_render_runtime STATIC
+    render_pipeline_device_services.h
     render_runtime_instance.cpp
     render_runtime_instance.h
     render_runtime_pipeline_registry.cpp
     render_runtime_pipeline_registry.h
+    render_view_request.h
 )
 
 target_include_directories(duct_render_runtime PUBLIC
@@ -17,14 +19,17 @@ target_link_libraries(duct_render_runtime PUBLIC
     duct_frame_graph
     duct_render_core
     duct_scene
+    duct_scene_renderer
 )
 
 duct_set_target_warnings(duct_render_runtime)
 duct_target_precompiled_headers(duct_render_runtime)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    render_pipeline_device_services.h
     render_runtime_instance.cpp
     render_runtime_instance.h
     render_runtime_pipeline_registry.cpp
     render_runtime_pipeline_registry.h
+    render_view_request.h
 )

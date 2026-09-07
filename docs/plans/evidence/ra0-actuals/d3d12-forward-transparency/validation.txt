@@ -1,0 +1,1 @@
+backend=D3D12 finalized=1 policy=2 warnings=0 errors=0 corruption=0 dropped=0 overflow=0

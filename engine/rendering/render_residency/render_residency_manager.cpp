@@ -77,6 +77,50 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6U) + (seed >> 2U));
 }
 
+[[nodiscard]] auto ValidateStandardPBRMaterialGpuLayout(
+    const TextureResidencyRecord& albedoTexture, const TextureResidencyRecord& normalTexture,
+    const TextureResidencyRecord& metallicRoughnessTexture,
+    const TextureResidencyRecord& emissiveTexture) -> Result<void> {
+    struct SlotBinding {
+        const TextureResidencyRecord* record = nullptr;
+        resource::MaterialTextureSlot slot = resource::MaterialTextureSlot::BaseColor;
+        const char* name = nullptr;
+    };
+    const SlotBinding bindings[] = {
+        {&albedoTexture, resource::MaterialTextureSlot::BaseColor, "albedo"},
+        {&normalTexture, resource::MaterialTextureSlot::Normal, "normal"},
+        {&metallicRoughnessTexture, resource::MaterialTextureSlot::MetallicRoughness,
+         "metallic-roughness"},
+        {&emissiveTexture, resource::MaterialTextureSlot::Emissive, "emissive"},
+    };
+    for (const auto& binding : bindings) {
+        if (!binding.record->texture.IsValid() || !binding.record->sampler.IsValid()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string("RenderResidency: StandardPBR ") + binding.name +
+                                         " GPU texture and sampler handles must be valid",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        if (binding.record->slot != binding.slot) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string("RenderResidency: StandardPBR ") + binding.name +
+                                         " GPU slot does not match the material layout",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        auto expectedColorSpace =
+            render_assets::material::ExpectedStandardPBRTextureColorSpace(binding.slot);
+        if (expectedColorSpace.IsErr()) {
+            return Result<void>::Err(std::move(expectedColorSpace).TakeError());
+        }
+        if (binding.record->colorSpace != expectedColorSpace.Unwrap()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string("RenderResidency: StandardPBR ") + binding.name +
+                                         " GPU color space does not match the material layout",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto TextureFormatToRhi(resource::TextureFormat format) -> Result<rhi::Format> {
     switch (format) {
     case resource::TextureFormat::R8G8B8A8_UNorm:
@@ -984,6 +1028,14 @@ auto RenderResidencyManager::GetOrUploadMaterial(
             std::move(transactionValidation).TakeError());
     }
 
+    auto layoutValidation = ValidateStandardPBRMaterialGpuLayout(
+        albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture);
+    if (layoutValidation.IsErr()) {
+        ++metrics_.failedRequests;
+        return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
+            std::move(layoutValidation).TakeError());
+    }
+
     MaterialKey key{.material = handle,
                     .albedoTexture = albedoTexture.handle,
                     .normalTexture = normalTexture.handle,
@@ -993,13 +1045,6 @@ auto RenderResidencyManager::GetOrUploadMaterial(
     if (it != materials_.end()) {
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Ok(
             std::cref(it->second));
-    }
-
-    auto validation = render_assets::material::ValidateForwardStandardPBRMaterial(material);
-    if (validation.IsErr()) {
-        ++metrics_.failedRequests;
-        return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
-            std::move(validation).TakeError());
     }
     auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
                                        metallicRoughnessTexture, emissiveTexture);
@@ -1056,18 +1101,18 @@ auto RenderResidencyManager::CreateExplicitMaterialEntry(
             "RenderResidency: explicit material policy key must not be empty",
             duct::ErrorSubsystem::Rendering);
     }
+    auto layoutValidation = ValidateStandardPBRMaterialGpuLayout(
+        albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture);
+    if (layoutValidation.IsErr()) {
+        ++metrics_.failedRequests;
+        return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
+            std::move(layoutValidation).TakeError());
+    }
     const std::string key{policyKey};
     auto existing = explicitMaterials_.find(key);
     if (existing != explicitMaterials_.end()) {
         return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Ok(
             std::cref(existing->second));
-    }
-
-    auto validation = render_assets::material::ValidateForwardStandardPBRMaterial(material);
-    if (validation.IsErr()) {
-        ++metrics_.failedRequests;
-        return Result<std::reference_wrapper<const MaterialResidencyRecord>>::Err(
-            std::move(validation).TakeError());
     }
     auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
                                        metallicRoughnessTexture, emissiveTexture);

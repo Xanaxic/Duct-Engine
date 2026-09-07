@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "backend": "Vulkan",
+  "name": "NVIDIA GeForce RTX 2060",
+  "vendorId": 4318,
+  "deviceId": 7944,
+  "dedicatedMemoryBytes": 6468665344,
+  "adapterType": "Discrete GPU"
+}

@@ -1,17 +1,151 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
+#include "engine/rendering/render_core/object_mask.h"
+#include "engine/rendering/render_core/render_graph_semantics.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
-#include <limits>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace {
 
 constexpr float kSelectedClassThreshold = 0.5F;
 constexpr float kReferenceDepthBias = 0.0005F;
+
+[[nodiscard]] auto TestOverlayIdentity() -> duct::render::RenderGraphBindingIdentity {
+    return duct::render::RenderGraphBindingIdentity{
+        .frameSerial = duct::render::RenderFrameSerial{.value = 1},
+        .outputId = duct::render::RenderOutputId{"editor.viewport"},
+    };
+}
+
+[[nodiscard]] auto MakeSceneColorBinding(duct::frame_graph::ResourceHandle resource,
+                                         std::uint32_t extent = 64)
+    -> duct::render::RenderColorGraphBinding {
+    return duct::render::RenderColorGraphBinding{
+        .texture =
+            {
+                .identity = TestOverlayIdentity(),
+                .resource = resource,
+                .extent = {.width = extent, .height = extent},
+                .format = duct::rhi::Format::R16G16B16A16_SFloat,
+                .sampleCount = 1,
+            },
+        .colorDomain = duct::render::RenderColorDomain::SceneLinearHdr,
+    };
+}
+
+[[nodiscard]] auto MakeSceneDepthBinding(duct::frame_graph::ResourceHandle resource,
+                                         std::uint32_t extent = 64)
+    -> duct::render::RenderDepthGraphBinding {
+    return duct::render::RenderDepthGraphBinding{
+        .texture =
+            {
+                .identity = TestOverlayIdentity(),
+                .resource = resource,
+                .extent = {.width = extent, .height = extent},
+                .format = duct::rhi::Format::D32_SFloat,
+                .sampleCount = 1,
+            },
+        .depthConvention = duct::render::RenderDepthConvention::ZeroToOneLessCompare,
+    };
+}
+
+[[nodiscard]] auto MakeDisplayColorBinding(duct::frame_graph::ResourceHandle resource,
+                                           std::uint32_t extent = 64)
+    -> duct::render::RenderColorGraphBinding {
+    return duct::render::RenderColorGraphBinding{
+        .texture =
+            {
+                .identity = TestOverlayIdentity(),
+                .resource = resource,
+                .extent = {.width = extent, .height = extent},
+                .format = duct::rhi::Format::R8G8B8A8_UNorm,
+                .sampleCount = 1,
+            },
+        .colorDomain = duct::render::RenderColorDomain::DisplayAcesUnorm,
+    };
+}
+
+[[nodiscard]] auto MakeObjectMaskBindings(duct::frame_graph::ResourceHandle depth,
+                                          duct::frame_graph::ResourceHandle selectionClass,
+                                          duct::render::RenderGraphBindingIdentity identity =
+                                              TestOverlayIdentity(),
+                                          std::uint32_t extent = 64)
+    -> duct::render::ObjectMaskBindings {
+    return duct::render::ObjectMaskBindings{
+        .identity = identity,
+        .selectionDepth =
+            {
+                .texture =
+                    {
+                        .identity = identity,
+                        .resource = depth,
+                        .extent = {.width = extent, .height = extent},
+                        .format = duct::rhi::Format::D32_SFloat,
+                        .sampleCount = 1,
+                    },
+                .depthConvention = duct::render::RenderDepthConvention::ZeroToOneLessCompare,
+            },
+        .selectionClass =
+            {
+                .identity = identity,
+                .resource = selectionClass,
+                .extent = {.width = extent, .height = extent},
+                .format = duct::rhi::Format::R8G8B8A8_UNorm,
+                .sampleCount = 1,
+            },
+        .extent = {.width = extent, .height = extent},
+        .valid = true,
+    };
+}
+
+[[nodiscard]] auto CreateMaskTextures(duct::frame_graph::FrameGraphBuilder& builder)
+    -> duct::Result<std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>> {
+    auto depth = builder.CreateTexture({
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::DepthStencilAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = duct::rhi::Format::D32_SFloat,
+        .debugName = "TestSelectionDepth",
+    });
+    if (depth.IsErr()) {
+        return duct::Result<
+            std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::Err(
+            std::move(depth).TakeError());
+    }
+    auto selectionClass = builder.CreateTexture({
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .debugName = "TestSelectionClass",
+    });
+    if (selectionClass.IsErr()) {
+        return duct::Result<
+            std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::Err(
+            std::move(selectionClass).TakeError());
+    }
+    return duct::Result<
+        std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>>::Ok(
+        {depth.Unwrap(), selectionClass.Unwrap()});
+}
+
+[[nodiscard]] auto HasNamedPass(const duct::frame_graph::FrameGraphBuilder& builder,
+                                std::string_view name) -> bool {
+    for (const auto& declaration : builder.GetDeclarations()) {
+        if (declaration.name == name) {
+            return true;
+        }
+    }
+    return false;
+}
 
 struct SelectionOutlineReferenceNeighbor {
     float selectionClass = 0.0F;
@@ -47,20 +181,6 @@ enum class SelectionOutlineReferenceResult : std::uint8_t {
         }
     }
     return SelectionOutlineReferenceResult::None;
-}
-
-[[nodiscard]] auto MakeDraw(duct::core::SceneEntityId entity,
-                            duct::render::RenderOverlayMeshKind kind,
-                            duct::render::RenderOverlaySurfaceCoverage coverage)
-    -> duct::render::RenderOverlayMeshDraw {
-    return duct::render::RenderOverlayMeshDraw{
-        .sourceSceneEntity = entity,
-        .kind = kind,
-        .coverage = coverage,
-        .vertexBuffer = duct::rhi::BufferHandle{1, 1},
-        .indexBuffer = duct::rhi::BufferHandle{2, 1},
-        .indexCount = 3,
-    };
 }
 
 [[nodiscard]] auto PhysicalizeTransientTextures(duct::tests::rendering::MockDevice& device,
@@ -131,60 +251,7 @@ TEST(EditorSelectionOutline, ReferencePairsDepthPerRadiusAndPrefersVisibleEdge) 
               SelectionOutlineReferenceResult::Occluded);
 }
 
-TEST(EditorSelectionOutline, AdapterSelectsOnlyOpaqueStaticMeshDraws) {
-    const duct::core::SceneEntityId selected{10, 20};
-    const duct::core::SceneEntityId other{30, 40};
-    const std::array draws{
-        MakeDraw(selected, duct::render::RenderOverlayMeshKind::StaticMesh,
-                 duct::render::RenderOverlaySurfaceCoverage::Opaque),
-        MakeDraw(selected, duct::render::RenderOverlayMeshKind::StaticMesh,
-                 duct::render::RenderOverlaySurfaceCoverage::AlphaTest),
-        MakeDraw(selected, duct::render::RenderOverlayMeshKind::StaticMesh,
-                 duct::render::RenderOverlaySurfaceCoverage::Transparent),
-        MakeDraw(selected, duct::render::RenderOverlayMeshKind::Other,
-                 duct::render::RenderOverlaySurfaceCoverage::Opaque),
-        MakeDraw(other, duct::render::RenderOverlayMeshKind::StaticMesh,
-                 duct::render::RenderOverlaySurfaceCoverage::Opaque),
-    };
-    const std::array selectedEntities{selected};
-
-    auto selectedDraws =
-        duct::render_overlays::SelectEditorSelectionOverlayDraws(draws, selectedEntities);
-
-    ASSERT_TRUE(selectedDraws.IsOk()) << selectedDraws.GetError().Message();
-    ASSERT_EQ(selectedDraws.Unwrap().size(), 1U);
-    EXPECT_EQ(selectedDraws.Unwrap()[0].sourceSceneEntity, selected);
-    EXPECT_EQ(selectedDraws.Unwrap()[0].coverage,
-              duct::render::RenderOverlaySurfaceCoverage::Opaque);
-}
-
-TEST(EditorSelectionOutline, FrameDiagnosticsReportIneligibleSelection) {
-    duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
-    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
-    auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
-        {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
-    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
-
-    const duct::core::SceneEntityId selected{10, 20};
-    const std::array draws{
-        MakeDraw(selected, duct::render::RenderOverlayMeshKind::StaticMesh,
-                 duct::render::RenderOverlaySurfaceCoverage::AlphaTest),
-        MakeDraw(selected, duct::render::RenderOverlayMeshKind::StaticMesh,
-                 duct::render::RenderOverlaySurfaceCoverage::Transparent),
-    };
-    const std::array selectedEntities{selected};
-
-    ASSERT_TRUE(pass.Unwrap()->SetFrameSelection(draws, selectedEntities).IsOk());
-    const auto& diagnostics = pass.Unwrap()->FrameDiagnostics();
-    EXPECT_EQ(diagnostics.requestedEntityCount, 1U);
-    EXPECT_EQ(diagnostics.availableDrawCount, 2U);
-    EXPECT_EQ(diagnostics.selectedOpaqueDrawCount, 0U);
-    EXPECT_TRUE(pass.Unwrap()->FrameDraws().empty());
-    pass.Unwrap()->Shutdown();
-}
-
-TEST(EditorSelectionOutline, EmptySelectionBuildsNoGpuPasses) {
+TEST(EditorSelectionOutline, EmptyObjectMaskBuildsNoCompositeGpuWork) {
     duct::tests::rendering::MockDevice device;
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
@@ -195,8 +262,7 @@ TEST(EditorSelectionOutline, EmptySelectionBuildsNoGpuPasses) {
     duct::frame_graph::FrameGraph graph;
     duct::render::RenderOverlayFrameContext context{
         .frameGraph = graph,
-        .viewportWidth = 64,
-        .viewportHeight = 64,
+        .expectedIdentity = TestOverlayIdentity(),
     };
     ASSERT_TRUE(pass.Unwrap()
                     ->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap)
@@ -205,55 +271,17 @@ TEST(EditorSelectionOutline, EmptySelectionBuildsNoGpuPasses) {
                     ->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap)
                     .IsOk());
     EXPECT_TRUE(graph.GetBuilder().GetDeclarations().empty());
+    EXPECT_FALSE(pass.Unwrap()->FrameDiagnostics().consumedObjectMask);
     pass.Unwrap()->Shutdown();
 }
 
-TEST(EditorSelectionOutline, SelectedDrawRejectsNonFiniteCameraMatrix) {
+TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
     duct::tests::rendering::MockDevice device;
     auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
     auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
         {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
-
-    const duct::core::SceneEntityId selected{10, 20};
-    const std::array draws{
-        MakeDraw(selected, duct::render::RenderOverlayMeshKind::StaticMesh,
-                 duct::render::RenderOverlaySurfaceCoverage::Opaque),
-    };
-    const std::array selectedEntities{selected};
-    ASSERT_TRUE(pass.Unwrap()->SetFrameSelection(draws, selectedEntities).IsOk());
-
-    duct::frame_graph::FrameGraph graph;
-    duct::render::RenderOverlayFrameContext context{
-        .frameGraph = graph,
-        .viewportWidth = 64,
-        .viewportHeight = 64,
-    };
-    context.viewProjectionMatrix.m[0][0] = std::numeric_limits<float>::quiet_NaN();
-    auto built =
-        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap);
-    ASSERT_TRUE(built.IsErr());
-    EXPECT_EQ(built.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(graph.GetBuilder().GetDeclarations().empty());
-    pass.Unwrap()->Shutdown();
-}
-
-TEST(EditorSelectionOutline, BuildDeclaresMaskBeforeTonemapAndCompositeAfterTonemap) {
-    duct::tests::rendering::MockDevice device;
-    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
-    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
-    auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
-        {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
-    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
-
-    const duct::core::SceneEntityId selected{10, 20};
-    const std::array draws{
-        MakeDraw(selected, duct::render::RenderOverlayMeshKind::StaticMesh,
-                 duct::render::RenderOverlaySurfaceCoverage::Opaque),
-    };
-    const std::array selectedEntities{selected};
-    ASSERT_TRUE(pass.Unwrap()->SetFrameSelection(draws, selectedEntities).IsOk());
 
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
@@ -281,20 +309,9 @@ TEST(EditorSelectionOutline, BuildDeclaresMaskBeforeTonemapAndCompositeAfterTone
         .debugName = "TestViewportColor",
     });
     ASSERT_TRUE(viewportColor.IsOk()) << viewportColor.GetError().Message();
-    duct::render::RenderOverlayFrameContext context{
-        .frameGraph = graph,
-        .sceneColorResource = sceneColor.Unwrap(),
-        .sceneDepthResource = sceneDepth.Unwrap(),
-        .viewportColorResource = viewportColor.Unwrap(),
-        .sceneColorFormat = duct::rhi::Format::R16G16B16A16_SFloat,
-        .sceneDepthFormat = duct::rhi::Format::D32_SFloat,
-        .viewportColorFormat = duct::rhi::Format::R8G8B8A8_UNorm,
-        .viewportWidth = 64,
-        .viewportHeight = 64,
-        .frameSlot = 0,
-        .framesInFlight = 2,
-    };
-
+    auto maskTextures = CreateMaskTextures(builder);
+    ASSERT_TRUE(maskTextures.IsOk()) << maskTextures.GetError().Message();
+    const auto producedMask = maskTextures.Unwrap();
     ASSERT_TRUE(
         builder
             .BeginPass("scene_color", duct::frame_graph::PassType::Graphics,
@@ -308,9 +325,31 @@ TEST(EditorSelectionOutline, BuildDeclaresMaskBeforeTonemapAndCompositeAfterTone
                     .SetDepthAttachment(sceneDepth.Unwrap(), duct::rhi::LoadOp::Clear,
                                         duct::rhi::StoreOp::Store)
                     .IsOk());
-    ASSERT_TRUE(pass.Unwrap()
-                    ->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap)
+    ASSERT_TRUE(
+        builder
+            .BeginPass("produce_object_mask", duct::frame_graph::PassType::Graphics,
+                       [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); })
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .SetColorAttachment(producedMask.second, duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
                     .IsOk());
+    ASSERT_TRUE(builder
+                    .SetDepthAttachment(producedMask.first, duct::rhi::LoadOp::Clear,
+                                        duct::rhi::StoreOp::Store)
+                    .IsOk());
+
+    duct::render::RenderOverlayFrameContext context{
+        .frameGraph = graph,
+        .expectedIdentity = TestOverlayIdentity(),
+        .sceneColor = MakeSceneColorBinding(sceneColor.Unwrap()),
+        .sceneDepth = MakeSceneDepthBinding(sceneDepth.Unwrap()),
+        .displayColor = MakeDisplayColorBinding(viewportColor.Unwrap()),
+        .objectMask = MakeObjectMaskBindings(producedMask.first, producedMask.second),
+        .frameSlot = 0,
+        .framesInFlight = 2,
+    };
+
     ASSERT_TRUE(
         builder
             .BeginPass("tonemap", duct::frame_graph::PassType::Graphics,
@@ -321,27 +360,15 @@ TEST(EditorSelectionOutline, BuildDeclaresMaskBeforeTonemapAndCompositeAfterTone
                                         duct::rhi::StoreOp::Store)
                     .IsOk());
     ASSERT_TRUE(pass.Unwrap()
+                    ->Build(context, duct::render::RenderOverlayPhase::SceneColorBeforeTonemap)
+                    .IsOk());
+    ASSERT_TRUE(pass.Unwrap()
                     ->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap)
                     .IsOk());
-    ASSERT_TRUE(
-        builder
-            .BeginPass("consume_viewport", duct::frame_graph::PassType::Graphics,
-                       [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); },
-                       {.hasSideEffects = true})
-            .IsOk());
-    ASSERT_TRUE(builder
-                    .Read(viewportColor.Unwrap(), duct::rhi::ResourceState::ShaderRead,
-                          duct::frame_graph::FrameAccessStage::FragmentShader,
-                          duct::frame_graph::FrameQueueIntent::Graphics)
-                    .IsOk());
-
-    const auto& declarations = builder.GetDeclarations();
-    ASSERT_EQ(declarations.size(), 5U);
-    EXPECT_EQ(declarations[0].name, "scene_color");
-    EXPECT_EQ(declarations[1].name, "editor_selection_mask");
-    EXPECT_EQ(declarations[2].name, "tonemap");
-    EXPECT_EQ(declarations[3].name, "editor_selection_outline");
-    EXPECT_EQ(declarations[4].name, "consume_viewport");
+    EXPECT_TRUE(HasNamedPass(builder, "editor_selection_outline"));
+    EXPECT_FALSE(HasNamedPass(builder, "editor_selection_mask"));
+    EXPECT_FALSE(HasNamedPass(builder, "indexed_object_mask"));
+    EXPECT_TRUE(pass.Unwrap()->FrameDiagnostics().consumedObjectMask);
     ASSERT_TRUE(graph.Compile().IsOk());
 
     auto physicalization = PhysicalizeTransientTextures(device, builder);
@@ -349,6 +376,148 @@ TEST(EditorSelectionOutline, BuildDeclaresMaskBeforeTonemapAndCompositeAfterTone
     duct::tests::rendering::MockCommandList commandList;
     auto executed = graph.Execute(device, commandList, physicalization.Unwrap());
     ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
-    EXPECT_EQ(device.GetUpdateBindGroupCount(), 1U);
+    pass.Unwrap()->Shutdown();
+}
+
+TEST(EditorSelectionOutline, WrongFrameSerialMaskBindingsFail) {
+    duct::tests::rendering::MockDevice device;
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
+    auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
+        {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
+
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto sceneDepth = builder.CreateTexture({
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::DepthStencilAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = duct::rhi::Format::D32_SFloat,
+        .debugName = "TestSceneDepth",
+    });
+    ASSERT_TRUE(sceneDepth.IsOk()) << sceneDepth.GetError().Message();
+    auto viewportColor = builder.CreateTexture({
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .debugName = "TestViewportColor",
+    });
+    ASSERT_TRUE(viewportColor.IsOk()) << viewportColor.GetError().Message();
+    auto maskTextures = CreateMaskTextures(builder);
+    ASSERT_TRUE(maskTextures.IsOk()) << maskTextures.GetError().Message();
+
+    auto wrongIdentity = TestOverlayIdentity();
+    wrongIdentity.frameSerial.value = 99;
+    duct::render::RenderOverlayFrameContext context{
+        .frameGraph = graph,
+        .expectedIdentity = TestOverlayIdentity(),
+        .sceneDepth = MakeSceneDepthBinding(sceneDepth.Unwrap()),
+        .displayColor = MakeDisplayColorBinding(viewportColor.Unwrap()),
+        .objectMask = MakeObjectMaskBindings(maskTextures.Unwrap().first,
+                                             maskTextures.Unwrap().second, wrongIdentity),
+        .frameSlot = 0,
+        .framesInFlight = 2,
+    };
+    auto composite =
+        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap);
+    ASSERT_TRUE(composite.IsErr());
+    EXPECT_NE(std::string(composite.GetError().Message()).find("frame serial"), std::string::npos);
+    EXPECT_FALSE(HasNamedPass(builder, "editor_selection_outline"));
+    EXPECT_FALSE(pass.Unwrap()->FrameDiagnostics().consumedObjectMask);
+    pass.Unwrap()->Shutdown();
+}
+
+TEST(EditorSelectionOutline, CompositeRejectsSceneLinearDisplayColor) {
+    duct::tests::rendering::MockDevice device;
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
+    auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
+        {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
+
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto sceneDepth = builder.CreateTexture({
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::DepthStencilAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = duct::rhi::Format::D32_SFloat,
+        .debugName = "TestSceneDepth",
+    });
+    ASSERT_TRUE(sceneDepth.IsOk()) << sceneDepth.GetError().Message();
+    auto viewportColor = builder.CreateTexture({
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .debugName = "TestViewportColor",
+    });
+    ASSERT_TRUE(viewportColor.IsOk()) << viewportColor.GetError().Message();
+    auto maskTextures = CreateMaskTextures(builder);
+    ASSERT_TRUE(maskTextures.IsOk()) << maskTextures.GetError().Message();
+
+    auto display = MakeDisplayColorBinding(viewportColor.Unwrap());
+    display.colorDomain = duct::render::RenderColorDomain::SceneLinearHdr;
+    duct::render::RenderOverlayFrameContext context{
+        .frameGraph = graph,
+        .expectedIdentity = TestOverlayIdentity(),
+        .sceneDepth = MakeSceneDepthBinding(sceneDepth.Unwrap()),
+        .displayColor = display,
+        .objectMask = MakeObjectMaskBindings(maskTextures.Unwrap().first,
+                                             maskTextures.Unwrap().second),
+        .frameSlot = 0,
+        .framesInFlight = 2,
+    };
+    auto composite =
+        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap);
+    ASSERT_TRUE(composite.IsErr());
+    EXPECT_NE(std::string(composite.GetError().Message()).find("color domain"), std::string::npos);
+    EXPECT_FALSE(HasNamedPass(builder, "editor_selection_outline"));
+    pass.Unwrap()->Shutdown();
+}
+
+TEST(EditorSelectionOutline, FrameGraphAccessFailureDoesNotPublishComposite) {
+    duct::tests::rendering::MockDevice device;
+    auto shaderLibrary = duct::shader::ShaderLibrary::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
+    auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
+        {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
+
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto sceneDepth = builder.CreateTexture({
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::DepthStencilAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = duct::rhi::Format::D32_SFloat,
+        .debugName = "TestSceneDepth",
+    });
+    ASSERT_TRUE(sceneDepth.IsOk()) << sceneDepth.GetError().Message();
+    auto viewportColor = builder.CreateTexture({
+        .width = 64,
+        .height = 64,
+        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .debugName = "TestViewportColor",
+    });
+    ASSERT_TRUE(viewportColor.IsOk()) << viewportColor.GetError().Message();
+
+    duct::render::RenderOverlayFrameContext context{
+        .frameGraph = graph,
+        .expectedIdentity = TestOverlayIdentity(),
+        .sceneDepth = MakeSceneDepthBinding(sceneDepth.Unwrap()),
+        .displayColor = MakeDisplayColorBinding(viewportColor.Unwrap()),
+        .objectMask = MakeObjectMaskBindings(9001, 9002),
+        .frameSlot = 0,
+        .framesInFlight = 2,
+    };
+    auto composite =
+        pass.Unwrap()->Build(context, duct::render::RenderOverlayPhase::ViewportColorAfterTonemap);
+    ASSERT_TRUE(composite.IsErr());
+    EXPECT_FALSE(HasNamedPass(builder, "editor_selection_outline"));
+    EXPECT_FALSE(pass.Unwrap()->FrameDiagnostics().consumedObjectMask);
     pass.Unwrap()->Shutdown();
 }

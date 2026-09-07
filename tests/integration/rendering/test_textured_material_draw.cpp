@@ -19,7 +19,6 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
-#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
@@ -39,6 +38,7 @@
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
+#include "tests/shared/rendering/scene_extract_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -210,20 +210,6 @@ void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity
     }
 }
 
-auto CreateMaterialBindGroupLayout(duct::rhi::RHIDevice& device)
-    -> duct::Result<duct::rhi::BindGroupLayoutHandle> {
-    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
-        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-    }};
-    duct::rhi::BindGroupLayoutDesc layoutDesc;
-    layoutDesc.bindings = bindings;
-    return device.CreateBindGroupLayout(layoutDesc);
-}
-
 // ── Test T4: Null materialRef is a hard renderer error ──────────────
 
 void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
@@ -302,19 +288,12 @@ void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
     duct::scene_renderer::RenderCameraSystem renderCamSys(world);
     renderCamSys.OnUpdate();
 
-    auto layoutResult = CreateMaterialBindGroupLayout(device);
-    ASSERT_TRUE(layoutResult.IsOk());
-    auto matLayout = std::move(layoutResult).Unwrap();
-    auto environmentLayoutResult =
-        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
-    auto environmentLayout = environmentLayoutResult.Unwrap();
+    (void)device;
+    (void)gpuRuntime;
+    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry);
 
-    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, matLayout,
-                                                             environmentLayout);
-    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry, residency);
-
-    auto result = renderer.OnUpdate();
+    auto result = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
+                          duct::tests::rendering::EmptyCulling());
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     const auto& metrics = renderer.GetFrameMetrics();
@@ -323,10 +302,6 @@ void TestNullMaterialRefReturnsError(duct::rhi::RHIDevice& device,
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
     EXPECT_TRUE(renderItems.empty());
-
-    residency.Shutdown();
-    device.DestroyBindGroupLayout(matLayout);
-    device.DestroyBindGroupLayout(environmentLayout);
 
     std::printf("[PASS] T4: NullMaterialRefReturnsError\n");
 }
@@ -443,19 +418,12 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
     duct::scene_renderer::RenderCameraSystem renderCamSys(world);
     renderCamSys.OnUpdate();
 
-    auto layoutResult = CreateMaterialBindGroupLayout(device);
-    ASSERT_TRUE(layoutResult.IsOk());
-    auto matLayout = std::move(layoutResult).Unwrap();
-    auto environmentLayoutResult =
-        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
-    auto environmentLayout = environmentLayoutResult.Unwrap();
+    (void)device;
+    (void)gpuRuntime;
+    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry);
 
-    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, matLayout,
-                                                             environmentLayout);
-    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry, residency);
-
-    auto result = renderer.OnUpdate();
+    auto result = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
+                          duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
@@ -463,12 +431,6 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::RHIDevice& device,
     EXPECT_TRUE(!renderItems[0].resolvedMaterial.IsNull());
     EXPECT_TRUE(renderItems[0].materialAssetId == materialAssetId);
     EXPECT_EQ(renderItems[0].indexCount, 3u);
-    EXPECT_GE(residency.Metrics().residentMaterialCount, 1u);
-    EXPECT_GT(residency.Metrics().residentMaterialBytes, 0u);
-
-    residency.Shutdown();
-    device.DestroyBindGroupLayout(matLayout);
-    device.DestroyBindGroupLayout(environmentLayout);
 
     std::printf("[PASS] T5: AlbedoTextureInMaterialCache\n");
 }
@@ -582,25 +544,16 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
     duct::scene_renderer::RenderCameraSystem renderCamSys(world);
     renderCamSys.OnUpdate();
 
-    auto layoutResult = CreateMaterialBindGroupLayout(device);
-    ASSERT_TRUE(layoutResult.IsOk());
-    auto matLayout = std::move(layoutResult).Unwrap();
-    auto environmentLayoutResult =
-        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
-    auto environmentLayout = environmentLayoutResult.Unwrap();
+    (void)device;
+    (void)gpuRuntime;
+    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry);
 
-    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, matLayout,
-                                                             environmentLayout);
-    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry, residency);
-
-    auto result = renderer.OnUpdate();
+    auto result = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
+                          duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
     EXPECT_TRUE(renderItems.size() == 2);
-    EXPECT_GE(residency.Metrics().residentMaterialCount, 2u);
-    EXPECT_GT(residency.Metrics().residentMaterialBytes, 0u);
 
     bool sawRed = false;
     bool sawGreen = false;
@@ -613,10 +566,6 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu_runtime::GpuR
     }
     EXPECT_TRUE(sawRed);
     EXPECT_TRUE(sawGreen);
-
-    residency.Shutdown();
-    device.DestroyBindGroupLayout(matLayout);
-    device.DestroyBindGroupLayout(environmentLayout);
 
     std::printf("[PASS] T6: MultiMaterialDraw\n");
 }

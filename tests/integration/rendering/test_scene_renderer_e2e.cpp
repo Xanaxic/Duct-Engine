@@ -20,7 +20,6 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
-#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
@@ -39,6 +38,7 @@
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
+#include "tests/shared/rendering/scene_extract_test_support.h"
 #include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
@@ -109,20 +109,6 @@ void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity
     if (queue.queued.insert(entity).second) {
         queue.entities.push_back(entity);
     }
-}
-
-auto CreateMaterialBindGroupLayout(duct::rhi::RHIDevice& device)
-    -> duct::Result<duct::rhi::BindGroupLayoutHandle> {
-    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
-        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-    }};
-    duct::rhi::BindGroupLayoutDesc layoutDesc;
-    layoutDesc.bindings = bindings;
-    return device.CreateBindGroupLayout(layoutDesc);
 }
 
 void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
@@ -367,20 +353,13 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     duct::scene_renderer::RenderCameraSystem renderCamSys(world);
     renderCamSys.OnUpdate();
 
-    auto layoutResult = CreateMaterialBindGroupLayout(device);
-    ASSERT_TRUE(layoutResult.IsOk());
-    auto materialLayout = std::move(layoutResult).Unwrap();
-    auto environmentLayoutResult =
-        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
-    auto environmentLayout = environmentLayoutResult.Unwrap();
+    // Scene extraction is CPU-only; GPU residency is owned by the Forward prepare path.
+    (void)device;
+    (void)gpuRuntime;
+    duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry);
 
-    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, materialLayout,
-                                                             environmentLayout);
-    duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry,
-                                                      residency);
-
-    auto updateResult = sceneRenderer.OnUpdate();
+    auto updateResult = sceneRenderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
+                                          duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(updateResult.IsOk());
 
     // Verify scene extraction output.
@@ -393,10 +372,6 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         EXPECT_TRUE(item.indexCount > 0);
         EXPECT_TRUE(item.indexCount % 3 == 0);
     }
-
-    residency.Shutdown();
-    device.DestroyBindGroupLayout(materialLayout);
-    device.DestroyBindGroupLayout(environmentLayout);
 
     std::printf("[PASS] C2: SceneRendererFromLoadedMesh (%zu render item(s))\n",
                 renderItems.size());
@@ -505,20 +480,13 @@ void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
     duct::scene_renderer::RenderCameraSystem renderCamSys(world);
     renderCamSys.OnUpdate();
 
-    auto layoutResult = CreateMaterialBindGroupLayout(device);
-    ASSERT_TRUE(layoutResult.IsOk());
-    auto materialLayout = std::move(layoutResult).Unwrap();
-    auto environmentLayoutResult =
-        duct::render_residency::RenderResidencyManager::CreateEnvironmentBindGroupLayout(device);
-    ASSERT_TRUE(environmentLayoutResult.IsOk()) << environmentLayoutResult.GetError().Message();
-    auto environmentLayout = environmentLayoutResult.Unwrap();
+    // Scene extraction is CPU-only; GPU residency is owned by the Forward prepare path.
+    (void)device;
+    (void)gpuRuntime;
+    duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry);
 
-    duct::render_residency::RenderResidencyManager residency(device, gpuRuntime, materialLayout,
-                                                             environmentLayout);
-    duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry,
-                                                      residency);
-
-    auto updateResult = sceneRenderer.OnUpdate();
+    auto updateResult = sceneRenderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
+                                          duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(updateResult.IsOk());
 
     // Verify render items.
@@ -538,10 +506,6 @@ void TestRenderItemMaterialSlot(duct::rhi::RHIDevice& device,
         EXPECT_TRUE(item.indexCount > 0);
         EXPECT_TRUE(item.indexCount % 3 == 0);
     }
-
-    residency.Shutdown();
-    device.DestroyBindGroupLayout(materialLayout);
-    device.DestroyBindGroupLayout(environmentLayout);
 
     std::printf("[PASS] C3: RenderItemMaterialSlot (%zu render item(s))\n", renderItems.size());
 }

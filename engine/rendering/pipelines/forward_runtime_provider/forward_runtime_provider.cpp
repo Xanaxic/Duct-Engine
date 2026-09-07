@@ -12,36 +12,24 @@ namespace duct::render_pipeline_forward_runtime {
 
 namespace {
 
-[[nodiscard]] auto ToForwardRuntimeContext(const render_runtime::RenderRuntimeContext& context)
-    -> render_pipeline_forward::ForwardSceneRuntimeContext {
-    return render_pipeline_forward::ForwardSceneRuntimeContext{
-        .window = context.window,
-        .rhiDevice = context.rhiDevice,
-        .primaryPresentationTarget = context.primaryPresentationTarget,
-        .gpuRuntime = context.gpuRuntime,
-        .vfs = context.vfs,
-        .assetRegistry = context.assetRegistry,
-        .resourceRegistry = context.resourceRegistry,
-        .world = context.world,
-        .sceneWorld = context.sceneWorld,
-        .computeWorldTransforms = context.computeWorldTransforms,
-        .cameraSystem = context.cameraSystem,
-        .jobSystem = context.jobSystem,
+[[nodiscard]] auto ToForwardDevice(const render_runtime::RenderPipelineDeviceServices& device)
+    -> render_pipeline_forward::ForwardPipelineDeviceServices {
+    return render_pipeline_forward::ForwardPipelineDeviceServices{
+        .rhiDevice = device.rhiDevice,
+        .gpuRuntime = device.gpuRuntime,
+        .assetRegistry = device.assetRegistry,
+        .resourceRegistry = device.resourceRegistry,
+        .primaryPresentationTarget = device.primaryPresentationTarget,
     };
 }
 
-[[nodiscard]] auto ToForwardOptions(const render_runtime::RenderRuntimeCreateOptions& options)
+[[nodiscard]] auto ToForwardOptions(const render_runtime::RenderRuntimePipelineCreateOptions& options)
     -> render_pipeline_forward::ForwardPipelineCreateOptions {
     return render_pipeline_forward::ForwardPipelineCreateOptions{
         .output = options.output == render_runtime::RuntimeViewportOutput::ViewportTexture
                       ? render_pipeline_forward::ForwardViewportOutput::ViewportTexture
                       : render_pipeline_forward::ForwardViewportOutput::Swapchain,
-        .bootstrapSampleScene = options.bootstrapSampleScene,
         .preserveSceneDepth = options.preserveSceneDepth,
-        .cameraSource =
-            options.cameraSource == render_runtime::RuntimeCameraSource::ExternalSceneCameraView
-                ? render_pipeline_forward::ForwardCameraSource::ExternalSceneCameraView
-                : render_pipeline_forward::ForwardCameraSource::EcsWorldCamera,
         .environmentPolicy =
             options.environmentPolicy ==
                     render_runtime::RuntimeEnvironmentPolicy::AllowNoEnvironment
@@ -55,15 +43,8 @@ namespace {
     -> render_runtime::RenderRuntimeFrameDiagnostics {
     return render_runtime::RenderRuntimeFrameDiagnostics{
         .allowedNoEnvironmentUseCount = diagnostics.allowedNoEnvironmentUseCount,
-    };
-}
-
-[[nodiscard]] auto ToForwardEnvironmentOverride(
-    const render_runtime::RenderRuntimeEnvironmentOverride& environmentOverride) noexcept
-    -> render_pipeline_forward::ForwardEnvironmentOverride {
-    return render_pipeline_forward::ForwardEnvironmentOverride{
-        .environmentAssetId = environmentOverride.environmentAssetId,
-        .drawSkybox = environmentOverride.drawSkybox,
+        .preparedGeometryCount = diagnostics.preparedGeometryCount,
+        .objectMask = diagnostics.objectMask,
     };
 }
 
@@ -84,40 +65,26 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
 
     void Shutdown() override { controls_->Shutdown(); }
 
-    [[nodiscard]] auto GetViewportColor() const noexcept -> rhi::TextureHandle override {
-        return controls_->GetViewportColor();
+    void InvalidateFrameInputs() noexcept override { controls_->InvalidateFrameInputs(); }
+
+    [[nodiscard]] auto GetPersistentOutput() const noexcept
+        -> std::optional<render::RenderOutputTexture> override {
+        return controls_->GetPersistentOutput();
     }
 
-    [[nodiscard]] auto GetViewportColorWidth() const noexcept -> std::uint32_t override {
-        return controls_->GetViewportColorWidth();
+    [[nodiscard]] auto GetPublishedSceneColor() const noexcept
+        -> std::optional<render::RenderColorGraphBinding> override {
+        return controls_->GetPublishedSceneColor();
     }
 
-    [[nodiscard]] auto GetViewportColorHeight() const noexcept -> std::uint32_t override {
-        return controls_->GetViewportColorHeight();
+    [[nodiscard]] auto GetPublishedSceneDepth() const noexcept
+        -> std::optional<render::RenderDepthGraphBinding> override {
+        return controls_->GetPublishedSceneDepth();
     }
 
-    [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format override {
-        return controls_->GetViewportColorFormat();
-    }
-
-    [[nodiscard]] auto GetViewportColorFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle override {
-        return controls_->GetViewportColorFrameGraphResource();
-    }
-
-    [[nodiscard]] auto GetSceneColorFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle override {
-        return controls_->GetSceneColorFrameGraphResource();
-    }
-
-    [[nodiscard]] auto GetSceneDepthFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle override {
-        return controls_->GetSceneDepthFrameGraphResource();
-    }
-
-    [[nodiscard]] auto GetOverlayMeshDraws() const noexcept
-        -> std::span<const render::RenderOverlayMeshDraw> override {
-        return controls_->GetOverlayMeshDraws();
+    [[nodiscard]] auto GetPublishedDisplayColor() const noexcept
+        -> std::optional<render::RenderColorGraphBinding> override {
+        return controls_->GetPublishedDisplayColor();
     }
 
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
@@ -125,36 +92,19 @@ class ForwardRuntimeControlAdapter final : public render_runtime::RenderRuntimeP
         return ToRuntimeDiagnostics(controls_->GetFrameDiagnostics());
     }
 
-    [[nodiscard]] auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
+    [[nodiscard]] auto SetFrameSettings(render_runtime::RenderPipelineFrameSettings settings)
         -> Result<void> override {
-        return controls_->SetViewportRenderSize(width, height);
-    }
-
-    [[nodiscard]] auto SetExternalCameraView(const scene::SceneCameraView& view)
-        -> Result<void> override {
-        return controls_->SetExternalCameraView(view);
-    }
-
-    [[nodiscard]] auto SetEnvironmentOverride(
-        std::optional<render_runtime::RenderRuntimeEnvironmentOverride> environmentOverride)
-        -> Result<void> override {
-        if (!environmentOverride.has_value()) {
-            return controls_->SetEnvironmentOverride(std::nullopt);
-        }
-        return controls_->SetEnvironmentOverride(
-            ToForwardEnvironmentOverride(*environmentOverride));
-    }
-
-    [[nodiscard]] auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> override {
-        return controls_->SetClearColor(clearColor);
+        return controls_->SetFrameSettings(render_pipeline_forward::ForwardPipelineFrameSettings{
+            .serial = settings.serial,
+            .clearColor = settings.clearColor,
+            .objectMask = settings.objectMask,
+        });
     }
 
     [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void> override {
         return controls_->ConfigureOverlayPasses(std::move(overlaySet));
     }
-
-    void ClearViewportRenderSize() noexcept override { controls_->ClearViewportRenderSize(); }
 
     void ClearOverlayPasses() noexcept override { controls_->ClearOverlayPasses(); }
 
@@ -223,9 +173,10 @@ class ForwardRenderRuntimeProvider final : public render_runtime::RenderRuntimeP
         render_pipeline_forward::ForwardRenderPipeline pipeline;
         render_pipeline_forward::ForwardRenderPipelineAssemblyServices assemblyServices{
             render_pipeline_forward::ForwardRenderPipelineCreateDesc{
-                .runtime = ToForwardRuntimeContext(request.context),
+                .device = ToForwardDevice(request.device),
                 .shaderLibrary = request.shaderLibrary,
                 .options = ToForwardOptions(request.options),
+                .sceneSource = &request.sceneSource,
             }};
         auto instance = pipeline.CreateInstance(render::RenderPipelineCreateContext{
             .pipelineId = request.pipelineId,

@@ -4,13 +4,15 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/frame_context.h"
+#include "engine/rendering/render_core/object_mask.h"
 #include "engine/rendering/render_core/render_overlay.h"
+#include "engine/rendering/render_core/render_output_texture.h"
 #include "engine/rendering/render_core/render_pipeline.h"
 #include "engine/rendering/render_core/render_registry.h"
+#include "engine/rendering/render_runtime/render_pipeline_device_services.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
-#include "engine/scene/components/camera_view.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -22,11 +24,8 @@
 #include <unordered_map>
 #include <vector>
 
-namespace duct::camera {
-class CameraSystem;
-} // namespace duct::camera
-
 namespace duct::ecs {
+class System;
 class World;
 } // namespace duct::ecs
 
@@ -42,10 +41,6 @@ namespace duct::jobs {
 class JobSystem;
 } // namespace duct::jobs
 
-namespace duct::platform {
-class Window;
-} // namespace duct::platform
-
 namespace duct::resource {
 class AssetRegistry;
 class ResourceRegistry;
@@ -55,6 +50,10 @@ namespace duct::scene {
 class ComputeWorldTransforms;
 class SceneWorld;
 } // namespace duct::scene
+
+namespace duct::scene_renderer {
+class RenderSceneSource;
+} // namespace duct::scene_renderer
 
 namespace duct::shader {
 class ShaderLibrary;
@@ -72,7 +71,6 @@ class RenderFrameLifecycle;
 namespace duct::render_runtime {
 
 struct RenderRuntimeContext {
-    platform::Window* window = nullptr;
     rhi::RHIDevice* rhiDevice = nullptr;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
     gpu_runtime::GpuRuntime* gpuRuntime = nullptr;
@@ -82,7 +80,7 @@ struct RenderRuntimeContext {
     ecs::World* world = nullptr;
     scene::SceneWorld* sceneWorld = nullptr;
     scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
-    camera::CameraSystem* cameraSystem = nullptr;
+    ecs::System* cameraSystem = nullptr;
     jobs::JobSystem* jobSystem = nullptr;
 };
 
@@ -101,9 +99,14 @@ enum class RuntimeEnvironmentPolicy : std::uint8_t {
     AllowNoEnvironment,
 };
 
+struct RenderRuntimePipelineCreateOptions {
+    RuntimeViewportOutput output = RuntimeViewportOutput::Swapchain;
+    bool preserveSceneDepth = false;
+    RuntimeEnvironmentPolicy environmentPolicy = RuntimeEnvironmentPolicy::RequireActiveEnvironment;
+};
+
 struct RenderRuntimeCreateOptions {
     RuntimeViewportOutput output = RuntimeViewportOutput::Swapchain;
-    bool bootstrapSampleScene = false;
     bool preserveSceneDepth = false;
     RuntimeCameraSource cameraSource = RuntimeCameraSource::EcsWorldCamera;
     RuntimeEnvironmentPolicy environmentPolicy = RuntimeEnvironmentPolicy::RequireActiveEnvironment;
@@ -111,11 +114,8 @@ struct RenderRuntimeCreateOptions {
 
 struct RenderRuntimeFrameDiagnostics {
     std::size_t allowedNoEnvironmentUseCount = 0;
-};
-
-struct RenderRuntimeEnvironmentOverride {
-    core::AssetId environmentAssetId{};
-    bool drawSkybox = false;
+    std::size_t preparedGeometryCount = 0;
+    render::ObjectMaskFrameDiagnostics objectMask{};
 };
 
 class RenderRuntimePipelineControls {
@@ -126,36 +126,23 @@ class RenderRuntimePipelineControls {
     SetFrameResourceContext(std::optional<rhi::FrameResourceContext> context) noexcept = 0;
     virtual void OnFramebufferResized(std::uint32_t width, std::uint32_t height) = 0;
     virtual void Shutdown() = 0;
+    virtual void InvalidateFrameInputs() noexcept = 0;
 
-    [[nodiscard]] virtual auto GetViewportColor() const noexcept -> rhi::TextureHandle = 0;
-    [[nodiscard]] virtual auto GetViewportColorWidth() const noexcept -> std::uint32_t = 0;
-    [[nodiscard]] virtual auto GetViewportColorHeight() const noexcept -> std::uint32_t = 0;
-    [[nodiscard]] virtual auto GetViewportColorFormat() const noexcept -> rhi::Format = 0;
-    [[nodiscard]] virtual auto GetViewportColorFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle = 0;
-    [[nodiscard]] virtual auto GetSceneColorFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle = 0;
-    [[nodiscard]] virtual auto GetSceneDepthFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle = 0;
-    /// Returns renderer-ready overlay draws only after a successful Extract. A failed Extract
-    /// exposes an empty view rather than the previous or partial frame. The borrowed view is
-    /// invalidated when the next Extract begins or the runtime shuts down.
-    [[nodiscard]] virtual auto GetOverlayMeshDraws() const noexcept
-        -> std::span<const render::RenderOverlayMeshDraw> = 0;
+    [[nodiscard]] virtual auto GetPersistentOutput() const noexcept
+        -> std::optional<render::RenderOutputTexture> = 0;
+    [[nodiscard]] virtual auto GetPublishedSceneColor() const noexcept
+        -> std::optional<render::RenderColorGraphBinding> = 0;
+    [[nodiscard]] virtual auto GetPublishedSceneDepth() const noexcept
+        -> std::optional<render::RenderDepthGraphBinding> = 0;
+    [[nodiscard]] virtual auto GetPublishedDisplayColor() const noexcept
+        -> std::optional<render::RenderColorGraphBinding> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept
         -> RenderRuntimeFrameDiagnostics = 0;
 
-    [[nodiscard]] virtual auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
+    [[nodiscard]] virtual auto SetFrameSettings(RenderPipelineFrameSettings settings)
         -> Result<void> = 0;
-    [[nodiscard]] virtual auto SetExternalCameraView(const scene::SceneCameraView& view)
-        -> Result<void> = 0;
-    [[nodiscard]] virtual auto
-    SetEnvironmentOverride(std::optional<RenderRuntimeEnvironmentOverride> environmentOverride)
-        -> Result<void> = 0;
-    [[nodiscard]] virtual auto SetClearColor(rhi::ClearColor clearColor) -> Result<void> = 0;
     [[nodiscard]] virtual auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void> = 0;
-    virtual void ClearViewportRenderSize() noexcept = 0;
     virtual void ClearOverlayPasses() noexcept = 0;
 
     [[nodiscard]] virtual auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle)
@@ -173,11 +160,12 @@ class RenderRuntimePipelineControls {
 };
 
 struct RenderRuntimePipelineCreateRequest {
-    RenderRuntimeContext context;
+    RenderPipelineDeviceServices device;
     const shader::ShaderLibrary& shaderLibrary;
-    RenderRuntimeCreateOptions options;
+    RenderRuntimePipelineCreateOptions options;
     render::RenderPipelineId pipelineId;
     render::RenderCapabilityReport capabilities;
+    const scene_renderer::RenderSceneSource& sceneSource;
 };
 
 struct RenderRuntimePipelineCreation {

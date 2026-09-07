@@ -2,6 +2,8 @@ add_library(duct_postprocess STATIC
     postprocess_types.h
     tonemap_pass.h
     tonemap_pass.cpp
+    post_chain.h
+    post_chain.cpp
 )
 
 target_include_directories(duct_postprocess PUBLIC
@@ -13,6 +15,7 @@ target_link_libraries(duct_postprocess PUBLIC
     duct_rhi
     duct_gpu_runtime
     duct_frame_graph
+    duct_render_core
 )
 
 target_compile_features(duct_postprocess PUBLIC cxx_std_20)
@@ -36,4 +39,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     postprocess_types.h
     tonemap_pass.h
     tonemap_pass.cpp
+    post_chain.h
+    post_chain.cpp
 )

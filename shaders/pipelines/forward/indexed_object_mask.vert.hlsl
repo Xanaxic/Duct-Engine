@@ -1,4 +1,4 @@
-#include "../common/duct_d3d12_clip_space.hlsli"
+#include "../../common/duct_d3d12_clip_space.hlsli"
 
 cbuffer SelectionMeshPushConstants : register(b0, space0) {
     float4x4 viewProjection;

@@ -518,8 +518,7 @@ auto EditorWorkbench::LoadWorkspaceIfNeeded(platform::Window& window, float pane
     return Result<void>::Ok();
 }
 
-auto EditorWorkbench::PrepareScenePreviewFrame(render_runtime::RenderRuntimeInstance& scenePreview,
-                                               std::uint32_t fallbackViewportWidth,
+auto EditorWorkbench::PrepareScenePreviewFrame(std::uint32_t fallbackViewportWidth,
                                                std::uint32_t fallbackViewportHeight)
     -> Result<EditorViewportSize> {
     if (!impl_ || !impl_->initialized) {
@@ -527,17 +526,17 @@ auto EditorWorkbench::PrepareScenePreviewFrame(render_runtime::RenderRuntimeInst
                                                "EditorWorkbench is not initialized",
                                                duct::ErrorSubsystem::Editor);
     }
-    return impl_->domainSession.Viewport().ApplyViewportRenderSize(
-        scenePreview, fallbackViewportWidth, fallbackViewportHeight);
+    return impl_->domainSession.Viewport().ApplyViewportRenderSize(fallbackViewportWidth,
+                                                                   fallbackViewportHeight);
 }
 
-auto EditorWorkbench::SubmitScenePreviewCamera(render_runtime::RenderRuntimeInstance& scenePreview)
-    -> Result<void> {
+auto EditorWorkbench::SubmitScenePreviewCamera() -> Result<scene::SceneCameraView> {
     if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
-                                 duct::ErrorSubsystem::Editor);
+        return Result<scene::SceneCameraView>::Err(
+            ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+            duct::ErrorSubsystem::Editor);
     }
-    return impl_->domainSession.Viewport().SubmitSceneCameraView(scenePreview);
+    return impl_->domainSession.Viewport().SubmitSceneCameraView();
 }
 
 auto EditorWorkbench::BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)

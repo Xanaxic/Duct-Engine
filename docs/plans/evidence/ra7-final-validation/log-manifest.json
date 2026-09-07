@@ -1,0 +1,134 @@
+[
+  {
+    "artifact": "windows-cpu.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-022927-with_msvc_env.out.log",
+    "uncompressedSha256": "b3a2713e5d9f32558e4da6538a7c5d95789de311b2db429c65c74c88566c35ea",
+    "uncompressedBytes": 1287272
+  },
+  {
+    "artifact": "windows-cpu.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-022927-with_msvc_env.err.log",
+    "uncompressedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "uncompressedBytes": 0
+  },
+  {
+    "artifact": "windows-fixture-build.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-024929-with_msvc_env.out.log",
+    "uncompressedSha256": "e46c1898f700346c2643665af492f2194564eda8e5dcb86493e09276939d6438",
+    "uncompressedBytes": 1150
+  },
+  {
+    "artifact": "windows-fixture-build.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-024929-with_msvc_env.err.log",
+    "uncompressedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "uncompressedBytes": 0
+  },
+  {
+    "artifact": "windows-fixture-tests.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-025028-with_msvc_env.out.log",
+    "uncompressedSha256": "cc9edfa32b88780aefbc3e2b043e5d7896bda641870329231312eaded9bebf9d",
+    "uncompressedBytes": 5364
+  },
+  {
+    "artifact": "windows-fixture-tests.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-025028-with_msvc_env.err.log",
+    "uncompressedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "uncompressedBytes": 0
+  },
+  {
+    "artifact": "gcc-final.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-024626-wsl.out.log",
+    "uncompressedSha256": "679de474ce3e2df40b2b025d63b51f785fab12125b116c6f7d570de883f67956",
+    "uncompressedBytes": 1169028
+  },
+  {
+    "artifact": "gcc-final.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-024626-wsl.err.log",
+    "uncompressedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "uncompressedBytes": 0
+  },
+  {
+    "artifact": "gpu-strict.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-013339-python.out.log",
+    "uncompressedSha256": "52e53766ac213fa37f1e692cde7f1544edec384f7919421dd9258c4d95cd83da",
+    "uncompressedBytes": 9559
+  },
+  {
+    "artifact": "gpu-strict.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-013339-python.err.log",
+    "uncompressedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "uncompressedBytes": 0
+  },
+  {
+    "artifact": "windows-build.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-021730-with_msvc_env.out.log",
+    "uncompressedSha256": "b880d57bf57f9a72e4d1f512dfb7043084570da923cd6dc76d65787b3002432e",
+    "uncompressedBytes": 7771
+  },
+  {
+    "artifact": "windows-build.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-021730-with_msvc_env.err.log",
+    "uncompressedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "uncompressedBytes": 0
+  },
+  {
+    "artifact": "clang-build-and-initial-tests.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-025133-run_wsl_linux_verification.out.log",
+    "uncompressedSha256": "2ffab43d86c00d8cdcd5bba50a925f80eab6177a3fcb9c80f12f09bff2ea35da",
+    "uncompressedBytes": 1311103
+  },
+  {
+    "artifact": "clang-build-and-initial-tests.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-025133-run_wsl_linux_verification.err.log",
+    "uncompressedSha256": "fbf27a9999c33bc23e9d067ec6594faaaf2f6661c1bf5c197224d4cce5534302",
+    "uncompressedBytes": 324
+  },
+  {
+    "artifact": "clang-final.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-031354-wsl.out.log",
+    "uncompressedSha256": "fd9769bf08e28ccdd7d96e528f9727b090123b90a607a1e0466bf79ca6c5a7f2",
+    "uncompressedBytes": 1224299
+  },
+  {
+    "artifact": "clang-final.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-031354-wsl.err.log",
+    "uncompressedSha256": "8e75d94d7598f34c42ea10936f06b552204631681c52ebf9fc443321a9bf3fa8",
+    "uncompressedBytes": 99
+  },
+  {
+    "artifact": "gcc-resource-fixtures.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-031825-wsl.out.log",
+    "uncompressedSha256": "50413e38d77b346429d8d997981f75619ad78e22bfab304a958013dc352a4a05",
+    "uncompressedBytes": 56196
+  },
+  {
+    "artifact": "gcc-resource-fixtures.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-031825-wsl.err.log",
+    "uncompressedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "uncompressedBytes": 0
+  },
+  {
+    "artifact": "windows-resource-fixture-build.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-031933-with_msvc_env.out.log",
+    "uncompressedSha256": "62239fbb121b801cfad2ff7fe557fd620ea727a499618c43df30faa12219f16b",
+    "uncompressedBytes": 1033
+  },
+  {
+    "artifact": "windows-resource-fixture-build.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-031933-with_msvc_env.err.log",
+    "uncompressedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "uncompressedBytes": 0
+  },
+  {
+    "artifact": "windows-resource-fixtures.out.log.gz",
+    "source": "build\\watchdog-logs\\20260908-032051-with_msvc_env.out.log",
+    "uncompressedSha256": "c445e9d308bbf775954176e51364de2dd857826f2bc917f32f2783f8e7352918",
+    "uncompressedBytes": 56383
+  },
+  {
+    "artifact": "windows-resource-fixtures.err.log.gz",
+    "source": "build\\watchdog-logs\\20260908-032051-with_msvc_env.err.log",
+    "uncompressedSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "uncompressedBytes": 0
+  }
+]

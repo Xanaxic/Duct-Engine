@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/postprocess/
 group: renderer
 cmake_targets: [duct_postprocess]
-depends_on: [core, rendering-rhi, gpu-runtime]
+depends_on: [core, rendering-rhi, gpu-runtime, render-core]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -47,7 +47,14 @@ standards:
 
 ### 当前 v0 实现边界（2026-06-29）
 
-`duct_postprocess` 当前落地了 texture-backed tonemap pass：
+`duct_postprocess` 当前落地了 texture-backed tonemap pass，并由内部 `PostChain` 拥有
+prepare/build/retire：
+
+- `PostChain` 接收显式 SceneColor（scene-linear HDR）与 display 输出（ViewportTexture ACES
+  UNORM 或 swapchain sRGB），以及固定顺序；当前唯一成员是 Tonemap。资源访问仍通过
+  FrameGraph。它不提供 Bloom API、后处理 registry 或任意 callback。
+- Forward `BuildGraph` 调用 `PostChain::Build`；`ForwardFrameTargetManager` 不再接收 Tonemap
+  bytecode，也不再拥有 Tonemap 状态。`duct_postprocess` 不 include Forward pipeline headers.
 
 - 输入 `PostProcessImage` 必须包含有效 `rhi::TextureHandle`、非零尺寸、已定义 HDR format 和
   concrete initial RHI state；tonemap 将该状态传入 FrameGraph imported texture，不猜测或

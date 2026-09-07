@@ -101,7 +101,6 @@ TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
     const auto options = duct::editor::EditorViewportController::BuildScenePreviewCreateOptions();
 
     EXPECT_EQ(options.output, duct::render_runtime::RuntimeViewportOutput::ViewportTexture);
-    EXPECT_FALSE(options.bootstrapSampleScene);
     EXPECT_EQ(options.cameraSource,
               duct::render_runtime::RuntimeCameraSource::ExternalSceneCameraView);
     EXPECT_EQ(options.environmentPolicy,
@@ -112,6 +111,25 @@ TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
         duct::editor::EditorViewportController::BuildPreviewEnvironmentOverride();
     EXPECT_FALSE(environment.drawSkybox);
     EXPECT_FALSE(environment.environmentAssetId.IsNull());
+
+    const auto clear = duct::editor::EditorViewportController::BuildPreviewClearColor();
+    EXPECT_NEAR(clear.r, 0.045F, 1.0e-6F);
+    EXPECT_NEAR(clear.g, 0.048F, 1.0e-6F);
+    EXPECT_NEAR(clear.b, 0.052F, 1.0F);
+    EXPECT_NEAR(clear.a, 1.0F, 1.0e-6F);
+}
+
+TEST(EditorViewportController, ApplyViewportRenderSizeSubmitsSameExtentEveryCall) {
+    duct::editor::EditorViewportController controller;
+
+    auto first = controller.ApplyViewportRenderSize(1280, 720);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    auto second = controller.ApplyViewportRenderSize(1280, 720);
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    EXPECT_EQ(first.Unwrap().width, second.Unwrap().width);
+    EXPECT_EQ(first.Unwrap().height, second.Unwrap().height);
+    EXPECT_EQ(controller.LastValidCameraSize()->width, 1280U);
+    EXPECT_EQ(controller.LastValidCameraSize()->height, 720U);
 }
 
 TEST(EditorViewportController, RecordsPreviewDeviceLostDiagnostic) {

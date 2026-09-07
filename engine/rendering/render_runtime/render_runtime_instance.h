@@ -3,14 +3,19 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/frame_context.h"
+#include "engine/rendering/render_core/render_capabilities.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_core/render_overlay.h"
+#include "engine/rendering/render_core/render_output_texture.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
+#include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
-#include "engine/scene/components/camera_view.h"
+#include "engine/rendering/scene_renderer/render_scene_source.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -27,17 +32,26 @@ class RenderFrameLifecycle;
 
 namespace duct::render_runtime {
 
+enum class RenderFrameInputState : std::uint8_t {
+    NoActiveInputs = 0,
+    AwaitingInputs,
+    Consuming,
+    Prepared,
+    Failed,
+};
+
 struct RenderRuntimeCreateDesc {
     RenderRuntimeContext context{};
     const shader::ShaderLibrary& shaderLibrary;
     RenderRuntimeCreateOptions options{};
     render::RenderPipelineId pipelineId{};
     const RenderRuntimePipelineRegistry* pipelineRegistry = nullptr;
+    render::RenderCapabilityReport capabilities{};
 };
 
 struct RenderRuntimeFrameGraphContext {
     frame_graph::FrameGraph& frameGraph;
-    std::optional<rhi::FrameResourceContext> frameResource;
+    std::optional<rhi::FrameResourceContext> frameResource{};
     std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
     std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
     std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
@@ -57,42 +71,32 @@ class RenderRuntimeInstance final {
     [[nodiscard]] auto BeginFrame(const render::RenderFrameSnapshot& snapshot,
                                   const render::FrameToken& frameToken) -> Result<void>;
     [[nodiscard]] auto Extract(const render::RenderFrameSnapshot& snapshot,
-                               render::FrameContext& frameContext) -> Result<void>;
+                               render::FrameContext& frameContext, RenderViewRequest request)
+        -> Result<void>;
     [[nodiscard]] auto BuildFrameGraph(const render::RenderFrameSnapshot& snapshot,
                                        render::FrameContext& frameContext,
                                        RenderRuntimeFrameGraphContext context) -> Result<void>;
     [[nodiscard]] auto EndFrame(render::RenderFrameSerial serial, bool submitted) -> Result<void>;
+    void InvalidateFrameInputs() noexcept;
 
     void OnFramebufferResized(std::uint32_t width, std::uint32_t height);
     void Shutdown();
 
-    [[nodiscard]] auto GetViewportColor() const noexcept -> rhi::TextureHandle;
-    [[nodiscard]] auto GetViewportColorWidth() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto GetViewportColorHeight() const noexcept -> std::uint32_t;
-    [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format;
-    [[nodiscard]] auto GetViewportColorFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle;
-    [[nodiscard]] auto GetSceneColorFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle;
-    [[nodiscard]] auto GetSceneDepthFrameGraphResource() const noexcept
-        -> frame_graph::ResourceHandle;
-    /// Returns renderer-ready overlay draws only after a successful Extract. A failed Extract
-    /// exposes an empty view rather than the previous or partial frame. The borrowed view is
-    /// invalidated when the next Extract begins or Shutdown is called.
-    [[nodiscard]] auto GetOverlayMeshDraws() const noexcept
-        -> std::span<const render::RenderOverlayMeshDraw>;
+    [[nodiscard]] auto GetPersistentOutput() const noexcept
+        -> std::optional<render::RenderOutputTexture>;
+    [[nodiscard]] auto GetPublishedSceneColor() const noexcept
+        -> std::optional<render::RenderColorGraphBinding>;
+    [[nodiscard]] auto GetPublishedSceneDepth() const noexcept
+        -> std::optional<render::RenderDepthGraphBinding>;
+    [[nodiscard]] auto GetPublishedDisplayColor() const noexcept
+        -> std::optional<render::RenderColorGraphBinding>;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> RenderRuntimeFrameDiagnostics;
+    [[nodiscard]] auto ReadPublishedFrame(render::RenderFrameSerial serial) const
+        -> Result<std::reference_wrapper<const scene_renderer::RenderSceneFrame>>;
+    [[nodiscard]] auto InputState() const noexcept -> RenderFrameInputState;
 
-    [[nodiscard]] auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
-        -> Result<void>;
-    [[nodiscard]] auto SetExternalCameraView(const scene::SceneCameraView& view) -> Result<void>;
-    [[nodiscard]] auto
-    SetEnvironmentOverride(std::optional<RenderRuntimeEnvironmentOverride> environmentOverride)
-        -> Result<void>;
-    [[nodiscard]] auto SetClearColor(rhi::ClearColor clearColor) -> Result<void>;
     [[nodiscard]] auto ConfigureOverlayPasses(render::RenderOverlaySetDesc overlaySet)
         -> Result<void>;
-    void ClearViewportRenderSize() noexcept;
     void ClearOverlayPasses() noexcept;
 
     [[nodiscard]] auto BindFrameLifecycle(render::RenderFrameLifecycle& lifecycle) -> Result<void>;
@@ -106,13 +110,26 @@ class RenderRuntimeInstance final {
                                               rhi::GpuRetirementToken token) -> Result<void>;
 
   private:
-    RenderRuntimeInstance(std::unique_ptr<render::RenderPipelineInstance> instance,
+    RenderRuntimeInstance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
+                          std::unique_ptr<render::RenderPipelineInstance> instance,
                           std::unique_ptr<RenderRuntimePipelineControls> controls,
-                          render::RenderPipelineId pipelineId) noexcept;
+                          render::RenderPipelineId pipelineId,
+                          RuntimeCameraSource cameraSource) noexcept;
 
+    void ClearInputSlot() noexcept;
+
+    std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource_;
     std::unique_ptr<render::RenderPipelineInstance> instance_;
     std::unique_ptr<RenderRuntimePipelineControls> controls_;
     render::RenderPipelineId pipelineId_;
+    RuntimeCameraSource cameraSource_ = RuntimeCameraSource::EcsWorldCamera;
+    render::RenderFrameLifecycle* lifecycle_ = nullptr;
+    RenderFrameInputState inputState_ = RenderFrameInputState::NoActiveInputs;
+    std::optional<render::FrameToken> activeToken_;
+    render::RenderFrameSerial activeSerial_{};
+    render::RenderFrameKind activeFrameKind_ = render::RenderFrameKind::Scene;
+    render::RenderOutputSetDesc activeOutputSet_{};
+    bool consumedOutput_ = false;
 };
 
 } // namespace duct::render_runtime

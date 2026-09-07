@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/render_runtime/
 group: renderer
 cmake_targets: [duct_render_runtime]
-depends_on: [core, rendering-rhi, render-core, scene]
+depends_on: [core, rendering-rhi, render-core, scene, scene-renderer]
 depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
@@ -60,21 +60,28 @@ missing package/layout data remains an explicit creation error.
 
 | 文件 | 职责 |
 |---|---|
-| `render_runtime_instance.h/.cpp` | RF-05 product scene runtime composition. Requires a loaded shader service by type plus explicit `RenderPipelineId` / `RenderRuntimePipelineRegistry`, creates the selected pipeline instance through the provider contract, forwards begin/extract/build/end calls, and exposes neutral viewport texture/external camera controls needed by runtime/editor adapters. |
-| `render_runtime_pipeline_registry.h/.cpp` | Runtime-level provider registry and neutral control/diagnostic contract. It validates provider descriptors, requires `descriptor.entryId.value == provider.PipelineId().value`, and rejects missing/null provider creation results. |
+| `render_runtime_instance.h/.cpp` | Product scene runtime composition. Owns `RenderSceneSource`, creates the selected pipeline with a readonly source borrow and `desc.capabilities`, drives Begin/Extract/Build/End, and owns the per-frame input state machine. |
+| `render_view_request.h` | Named this-frame view input: output id, camera variant, extent, clear, environment fallback, and `ObjectMaskRequest`. |
+| `render_pipeline_device_services.h` | GPU/device services passed to pipeline create. No World/Window. |
+| `render_runtime_pipeline_registry.h/.cpp` | Runtime-level provider registry and neutral control/diagnostic contract. Create request fields are grouped: pipeline create options (output mode, preserve-depth, environment policy), device services, capability report, pipeline id, and a readonly `RenderSceneSource` borrow. Camera source stays on `RenderRuntimeCreateOptions` and is not sent to the selected pipeline. |
 
 ## 接口
 
-`RenderRuntimeContext` is a borrowed per-call service view. Callers must construct it from their real
-owner state each frame and must not persist pointers taken from it beyond the callback.
+`RenderRuntimeContext` is a borrowed create-time service view split immediately into
+`RenderSceneSourceDesc` and `RenderPipelineDeviceServices`. It does not store Window; presentation
+size and acquire stay on the product frame context. Callers must not persist pointers taken from it
+beyond Create.
 
 ```text
 Application / Editor adapter
   -> RenderSetup / RenderFrameLifecycle
   -> Register product RenderRuntimePipelineProvider(s)
-  -> RenderRuntimeInstance::Create(RenderPipelineId, RenderRuntimePipelineRegistry, ShaderLibrary)
+  -> RenderRuntimeInstance::Create(RenderPipelineId, RenderRuntimePipelineRegistry, ShaderLibrary, capabilities)
   -> RenderRuntimeInstance::BeginFrame(RenderFrameSnapshot, FrameToken)
-  -> RenderRuntimeInstance::Extract(RenderFrameSnapshot, FrameContext)
+  -> RenderRuntimeInstance::Extract(RenderFrameSnapshot, FrameContext, RenderViewRequest)
+       -> validate token/input state, then RenderSceneSource::Capture
+       -> SetFrameSettings(serial, clear, objectMask)
+       -> RenderPipelineInstance::Extract
   -> RenderRuntimeInstance::BuildFrameGraph(RenderFrameSnapshot, FrameContext, RenderRuntimeFrameGraphContext)
   -> RenderRuntimeInstance::PhysicalizeFrameGraph(FrameGraph, FrameResourceContext)
   -> RenderRuntimeInstance::SubmitPhysicalizedFrame(FrameResourceContext, GpuRetirementToken)
@@ -109,15 +116,12 @@ into the frame graph. `ConfigureOverlayPasses()` replaces the full overlay set, 
 state. Overlay configuration is a frame-boundary control, not an active-frame callback mutation
 path.
 
-Forward transactionally exposes frame-local `RenderOverlayMeshDraw` records only after extraction,
-residency resolution, and the remaining frame-data uploads all succeed. A new Extract invalidates
-the previous publication before doing fallible work; any Extract failure therefore exposes an empty
-view instead of a previous or partial frame. A successful borrowed view remains valid only until the
-next Extract begins or the runtime shuts down. Records carry stable scene identity, coverage
-classification, current world transform, and the GPU buffers/range already used by the scene path.
-The seam does not own editor selection or load resources. The editor selection adapter intersects
-these records with its selected `SceneEntityId`
-snapshot and accepts only opaque static meshes. SceneDepth is created with attachment + sampled
+`RenderViewRequest` carries this-frame `ObjectMaskRequest`: an owned copy of selected
+`SceneEntityId`s. An empty request is an explicit empty ID list, not “unset means last frame”.
+The editor copies selected IDs into the view request before Extract; mutating the caller vector
+afterwards does not change the request. Forward produces this-graph `ObjectMaskBindings` from
+prepared geometry plus that request. Overlay passes consume the typed bindings and do not receive
+vertex/index buffer handles. SceneDepth is created with attachment + sampled
 usage; FrameGraph transitions it from depth attachment state to `ShaderRead` for post-tonemap
 selection composition. Vulkan uses a sampled depth image view and D3D12 uses typeless depth storage
 with an `R32_FLOAT` shader-resource view for `D32_SFloat`.
@@ -136,9 +140,9 @@ and declares the physicalized profile; a profile/compiled-graph mismatch fails b
 | 决策 | 理由 |
 |---|---|
 | Runtime creates pipelines through provider registry | Product scene rendering now enters `RenderFrameLifecycle` and `RenderPipelineInstance` through an explicit registry/selection boundary instead of a hard-coded Forward concrete dependency. This keeps built-in Forward as current product choice without making it the runtime public contract. |
-| Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | Concrete provider adapters and pipelines own shader/layout/backend/residency validation. The traditional Vulkan geometry backend remains internal to `duct_render_pipeline_forward` until the RF-11 backend parity work and does not appear in the runtime public contract. |
+| Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | Concrete provider adapters and pipelines own shader/layout/backend/residency validation. Product code consumes `RenderRuntimePipelineControls`; Forward typed controls stay in the Forward internal header and are adapted by the provider. |
+| Keep overlay ownership typed | Overlay installation is an explicit runtime control with stable ids, declared phase participation, declared resource requirements and whole-set replace/clear lifecycle. Overlay passes consume typed graph bindings and ObjectMask; they do not receive vertex/index buffer handles. |
 | Keep application/editor adapters thin but explicit | They translate context/lifecycle and register/select the intended product provider. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
-| Keep overlay ownership typed | Overlay installation is an explicit runtime control with stable ids, declared phase participation, declared resource requirements and whole-set replace/clear lifecycle. Frame-local mesh draw records expose renderer-ready geometry without moving editor selection ownership into rendering. This prevents the seam from becoming a generic product callback escape hatch while allowing editor-owned analytic-grid and selection-outline adapters. |
 | Keep transient pool ownership out of render runtime public state | Runtime provides a neutral forwarding surface so product frame drivers can drive compile -> physicalize -> execute -> submit/abort without learning concrete pipeline types. The selected pipeline owns pool reuse, ledger binding and lifecycle subscription. |
 | Product runtime does not bootstrap sample scene by default | A missing real scene/camera/environment is a product content or policy error, not a reason to create preview mesh/light/camera behind the caller's back. |
 | Environment policy is explicit | Product default is `RequireActiveEnvironment`; editor/test paths may opt into `AllowNoEnvironment`. Concrete pipelines may bind inert resources only under that declared policy and must adapt public diagnostics through `RenderRuntimeFrameDiagnostics`. |

@@ -77,7 +77,7 @@ diagnostic name 的同类型冲突会显式失败；同名但不同实现无法�
 fail-closed 校验完整 hierarchy，保存已登记组件、unknown payload、persistent ID、Name/Tag、
 parent 与 sibling order；Restore 先做无 mutation preflight，再提交并在意外失败时恢复
 entity count、SceneId/Tag index、unknown store、hierarchy 与 dirty queue。ResourceRef 只保留
-assetId，cached handle 清空；renderer-owned `RenderVisibility` 和 SceneCameraView/
+assetId，cached handle 清空；view-local renderer culling results and SceneCameraView/
 SceneViewport singleton 不进入实体快照。
 
 `DestroyEntity` 在修改前拒绝 invalid child、duplicate/cycle、SceneId/index
@@ -301,8 +301,8 @@ Component SelectedLOD:
 ### VisibilityState
 
 > 当前代码尚未实现 Scene-owned `VisibilityState` / `CullObjects` / `SelectedLOD` 管线。
-> Scene preview 的视锥剔除由 `duct_scene_renderer` 的 `CullingSystem` 写入 renderer-owned
-> transient `scene::RenderVisibility`；该组件不是 Scene 持久可见性 contract，也不参与序列化。
+> 当前视锥剔除由 `duct_scene_renderer` 的 `CullingSystem` 返回 owning `ViewCullingResult`，
+> 由 `RenderSceneSource` 发布进 `RenderSceneFrame`。这不是 Scene 持久可见性 contract，也不参与序列化。
 
 ```
 Component VisibilityState:
@@ -1384,7 +1384,7 @@ SceneWorld:
 | 基于距离的 LOD | 简单高效，适合大多数物体；Screen-size-based 作为可选混合策略 |
 | Transform 脏标记传播 | SceneWorld 维护去重 dirty queue，避免每帧遍历所有 Entity 重算 World Transform；只处理变更子树 |
 | Octree 每帧重建 | 简化动态物体支持；静态场景可优化为增量更新 |
-| VisibilityState 通过 ECS Component 传递 | Future Scene-owned culling contract：Scene 将可见性结果写入 ECS Component，Scene Renderer 通过 ECS Query 读取。当前 renderer v0 使用独立 transient `RenderVisibility`。 |
+| VisibilityState 通过 ECS Component 传递 | Future Scene-owned culling contract：Scene 将可见性结果写入 ECS Component，Scene Renderer 通过 ECS Query 读取。当前 renderer 使用 view-local `ViewCullingResult`，不写回 World 组件。 |
 | Scene 作为空间查询的统一门面 | Scene 知道引擎中所有空间数据的存在（Octree、Physics World、Terrain、NavMesh）。通过委托而非复制来统一 API，保持子系统独立性的同时提供单一入口 |
 | Dithered LOD 过渡 | 使用 Bayer 抖动在屏幕空间混合 LOD，消除明显的 pop-in/out 跳变。过渡期内共存两个 LOD mesh，增加过渡期内存但时间极短（< 0.5s） |
 | Group LOD | 避免视觉不一致（同一建筑的窗户和墙体使用不同 LOD）；以 groupCenter 而非各 Entity 位置计算距离，保证组内一致 |
@@ -1402,6 +1402,6 @@ SceneWorld:
 
 ## 被依赖
 
-- `03c-rendering-scene.md` — Scene Renderer 当前通过 ECS Query 读取 Transform/MeshRenderer 和 renderer-owned `RenderVisibility`；future Scene-owned culling 将读取 `VisibilityState`、`SelectedLOD`
+- `03c-rendering-scene.md` — Scene Renderer 当前通过 ECS Query 读取 Transform/MeshRenderer；view-local `ViewCullingResult` 由 `RenderSceneSource` 拥有。future Scene-owned culling 将读取 `VisibilityState`、`SelectedLOD`
 - `07-physics.md` — 物理系统需要 Transform 和空间查询
 - `11-editor.md` — 编辑器 Scene Hierarchy 面板展示场景结构
