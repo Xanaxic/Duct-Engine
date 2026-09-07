@@ -1,8 +1,11 @@
 # RF-16 Mesh Shader Geometry 执行合同
 
-> Status: conditional staged specification；入口为 [Rendering R-5](render-stack-architecture-convergence-plan.md)。
+> Status: future conditional capability specification；Mesh Shader 需用户另行启动。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 > 前置：RF-15 的真实 route/coverage/residency 合同与可测试的硬件能力。
+
+> 当前执行 [Rendering 架构纠正 RA-0～RA-7](render-stack-architecture-convergence-plan.md)。
+> 本文不是本轮前置或交付项；未来开工时按迁移后的接口和真实硬件重新核对。
 
 ## 1. 范围与复用
 
@@ -57,7 +60,7 @@ Forward integration、必要中立 RHI/两 backend、Shader packages、residency
 Asset Browser 不访问 meshlet buffer，不为 Mesh Shader 新增持久资产 ID 域。
 
 tests 覆盖 deterministic cook、payload roundtrip、capability/route、material/pass、ObjectMask、
-实际 pure/mixed GPU 输出与负测。运行 [Rendering §7](render-stack-architecture-convergence-plan.md#7-验收测试发现与进度证据)，
+实际 pure/mixed GPU 输出与负测。运行 [Rendering 验证合同](render-stack-architecture-convergence-plan.md#8-验证目标命令与证据)，
 positive GPU case 单独发现并强制实际 mesh dispatch。仅验证 feature flag 不能关闭此批。
 
 停止：另造 renderer、场景含 GPU address、每资产强制 meshlets、Editor 重放 private buffers、

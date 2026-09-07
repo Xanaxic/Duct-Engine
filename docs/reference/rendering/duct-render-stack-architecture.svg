@@ -7,7 +7,7 @@
 <g font-family="DejaVu Sans, Arial, sans-serif">
 <text x="50" y="61" font-size="32" fill="#ffffff" font-weight="bold">DUCT  /  RENDERING EXECUTION ARCHITECTURE</text>
 <text x="50" y="96" font-size="17" fill="#c4ccd5">Independent scene, view and policy inputs. One graph-local work contract; explicit persistent GPU owners.</text>
-<text x="50" y="123" font-size="14" fill="#f7931a">TARGET RESPONSIBILITIES  /  not implemented modules  /  baseline 80faeb68</text>
+<text x="50" y="123" font-size="14" fill="#f7931a">CURRENT SCOPE: MIGRATE EXISTING IMPLEMENTATIONS  /  future algorithms are separate work  /  baseline e9269ff7</text>
 <rect x="50" y="155" width="500" height="154" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="70" y="188" font-size="21" fill="#ffffff" font-weight="bold">ASSET / BUILD INPUTS</text>
 <text x="70" y="220" font-size="17" fill="#cbd4de">Source + dependency fingerprints</text>
@@ -51,20 +51,20 @@
 <rect x="50" y="690" width="500" height="160" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="70" y="723" font-size="21" fill="#ffffff" font-weight="bold">GEOMETRY + COVERAGE</text>
 <text x="70" y="755" font-size="17" fill="#cbd4de">Producer / deformation / submission are axes</text>
-<text x="70" y="781" font-size="17" fill="#cbd4de">Indexed, indirect, mesh-shader routes</text>
+<text x="70" y="781" font-size="17" fill="#cbd4de">Current indexed route; indirect / mesh shader later</text>
 <text x="70" y="807" font-size="17" fill="#cbd4de">Depth / color / mask coverage stays consistent</text>
 <text x="70" y="833" font-size="17" fill="#cbd4de">No editor-private draw replay for each route</text>
 <rect x="590" y="690" width="500" height="160" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="610" y="723" font-size="21" fill="#ffffff" font-weight="bold">MATERIAL + LIGHTING</text>
 <text x="610" y="755" font-size="17" fill="#cbd4de">Per-material models and cooked pass variants</text>
-<text x="610" y="781" font-size="17" fill="#cbd4de">Direct lights / shadow / GI / reflections</text>
+<text x="610" y="781" font-size="17" fill="#cbd4de">Current PBR / light / IBL; new algorithms later</text>
 <text x="610" y="807" font-size="17" fill="#cbd4de">GI: explicit coverage, weights and units</text>
 <text x="610" y="833" font-size="17" fill="#cbd4de">No unconditional addition of all estimators</text>
 <rect x="1130" y="690" width="500" height="160" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="1150" y="723" font-size="21" fill="#ffffff" font-weight="bold">ENVIRONMENT + POST</text>
 <text x="1150" y="755" font-size="17" fill="#cbd4de">Visible sky separate from lighting source</text>
-<text x="1150" y="781" font-size="17" fill="#cbd4de">HDRI / Procedural; atmosphere when real</text>
-<text x="1150" y="807" font-size="17" fill="#cbd4de">PostChain / reconstruction / display output</text>
+<text x="1150" y="781" font-size="17" fill="#cbd4de">Current HDRI; procedural / atmosphere later</text>
+<text x="1150" y="807" font-size="17" fill="#cbd4de">Existing Tonemap in PostChain; output ownership</text>
 <text x="1150" y="833" font-size="17" fill="#cbd4de">Creative look is not display encoding</text>
 <rect x="50" y="878" width="770" height="132" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
 <text x="70" y="911" font-size="21" fill="#ffffff" font-weight="bold">FEATURE CONTRIBUTIONS</text>
@@ -95,7 +95,7 @@
 <rect x="50" y="1266" width="1580" height="88" rx="8" fill="#241e16" stroke="#f7931a" stroke-width="2"/>
 <text x="70" y="1299" font-size="21" fill="#ffffff" font-weight="bold">RHI / DEVICE EXECUTION + RETIREMENT</text>
 <text x="70" y="1331" font-size="17" fill="#cbd4de">Vulkan / D3D12: only claim verified capabilities. Internal whole-pipeline replacement stays separate from public feature APIs.</text>
-<text x="50" y="1403" font-size="22" fill="#ffffff" font-weight="bold">FIRST EXECUTION: R-1 / RF-13A  →  Tonemap + Bloom on the existing product path</text>
-<text x="50" y="1440" font-size="18" fill="#cbd4de">Shipping pack, Mesh Shader and broad extension SDK are not prerequisites for the first PostChain slice.</text>
+<text x="50" y="1403" font-size="22" fill="#ffffff" font-weight="bold">IMPLEMENTATION: RA-0 → RA-7  /  migrate existing rendering into these responsibilities</text>
+<text x="50" y="1440" font-size="18" fill="#cbd4de">Preserve current output. Deferred, new effects and algorithms are separate future implementations.</text>
 <text x="50" y="1480" font-size="16" fill="#f7931a">Authority: ADR-0004   |   Read: docs/plans/render-stack-architecture-convergence-plan.md</text>
 </g></svg>

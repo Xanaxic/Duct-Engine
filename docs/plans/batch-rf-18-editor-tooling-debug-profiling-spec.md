@@ -1,8 +1,11 @@
 # RF-18 Rendering 工具、诊断与验证合同
 
-> Status: staged specification；每个 slice 随真实数据源进入，不整体等待 RF-17。
+> Status: future tooling specification；新增工具界面需用户另行启动。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 > Entry: [Rendering](render-stack-architecture-convergence-plan.md)。
+
+> 当前 RA-0～RA-7 只维护迁移所需诊断/测试证据，不扩展 UI 或 profiler 产品面。
+> 下文能力分类在未来开工前重基；原 R-2 等编号属于功能路线，不是当前 RA 批次。
 
 ## 1. Owner 与增量接入
 
@@ -68,7 +71,7 @@ Lab 保持 downward-only leaf；生产实现先进入正式 owner 再被产品�
 
 分别覆盖 snapshot 过期/寿命、真实 diagnostics projection、设置失败不半切换、history/route
 作用域、缺 capture typed result、golden provenance、资源预算、线程移交与失败 shader reload。
-逐 slice 通过 [Rendering §7](render-stack-architecture-convergence-plan.md#7-验收测试发现与进度证据)
+逐 slice 通过 [Rendering 验证合同](render-stack-architecture-convergence-plan.md#8-验证目标命令与证据)
 的发现/测试/gate；不得先建空目标满足清单。
 
 停止：假 inspector、UI 持跨帧私有 pointer、错误 scope、用 future hash 阻止当前 golden、

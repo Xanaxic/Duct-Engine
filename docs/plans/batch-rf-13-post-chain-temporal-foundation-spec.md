@@ -1,9 +1,12 @@
 # RF-13 PostChain、语义资源与 Temporal 执行合同
 
-> Status: staged specification；RF-13A 可从当前正式 Forward 进入。
+> Status: future capability specification；Bloom/temporal/新增输出能力需用户另行启动。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
-> Entry: [Rendering R-1](render-stack-architecture-convergence-plan.md)。
+> Scope boundary: [Rendering 架构纠正 RA-0～RA-7](render-stack-architecture-convergence-plan.md)。
 > Shipping 验收另需 RF-12；基础 PostChain 不等待完整 pack 或全局 RenderStackResolver。
+
+> 当前 RA-4 只迁移已有 Tonemap/PostChain 与输出职责，不实现 Bloom。下文是未来功能分解，
+> 不再是本轮首批任务。另行开工时复用已迁移的设施，重基接口和依赖，不要求重复架构迁移。
 
 ## 1. 职责与不变量
 
@@ -17,7 +20,7 @@ RenderScene 重写或所有后处理。Tonemap+Bloom 是同领域真实消费者
 修改面：`postprocess/**`、`pipelines/forward/**`、必要的 `render_core` 语义和 neutral diagnostics、
 Shader packages/post shaders、现有 rendering tests。RHI 只有真实 capability 缺口才单列修改。
 
-## 2. RF-13A：可执行的第一 slice
+## 2. RF-13A：未来 Bloom 功能 slice
 
 前置：当前 SceneColor、ViewportColor/swapchain、ShaderLibrary、FrameGraph 产品路径。
 不读取不存在的 ResolvedRenderStack；先由现有 Pipeline 显式配置完成窄验证。
@@ -84,7 +87,7 @@ resize；abort/失败提交；rigid motion；skinned 不支持；两 reconstruct
 错误 Shader/variant；Vulkan/D3D12；固定输入下的 golden 与性能。
 
 按 slice 注册真实 tests，保留已有回归。逐目标确认 CTest case，使用 `^目标名(::|$)`；
-执行 [Rendering §7](render-stack-architecture-convergence-plan.md#7-验收测试发现与进度证据)
+执行 [Rendering 验证合同](render-stack-architecture-convergence-plan.md#8-验证目标命令与证据)
 的验证，新增 GPU cases 纳入 strict gate 的真实适用矩阵。
 
 停止：App/Editor 私有 history；所有 RHI 对象交由 graph 销毁；先造全量 plugin/resolver；

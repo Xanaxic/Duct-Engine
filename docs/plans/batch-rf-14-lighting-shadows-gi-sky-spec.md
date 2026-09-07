@@ -1,8 +1,12 @@
 # RF-14 Lighting / Environment 执行合同
 
-> Status: staged specification；入口为 [Rendering R-3](render-stack-architecture-convergence-plan.md)。
+> Status: future capability specification；多灯/第二天空/新阴影需用户另行启动。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 > 前置：RF-13A 的必要输出语义、现有合法资源路径；不等待全部 TAA/pack/GI SDK。
+
+> 当前执行 [Rendering 架构纠正 RA-0～RA-7](render-stack-architecture-convergence-plan.md)，
+> 只迁移已有灯光、HDRI/IBL 与职责。下文为未来功能合同，开工前重基；必要语义可由 RA-4 提供，
+> Bloom 不构成 lighting 前置。本轮不执行本文新增算法。
 
 ## 1. 现实与 owner
 
@@ -77,7 +81,7 @@ Vulkan/D3D12 与独立 lighting/shadow/sky 图像证据。高级 GI 未实现必
 声称 GI 完成。Shipping cooked-load 另与 RF-12 联合验收。
 
 测试按当前 CMake 真实目标组织，逐组发现非零 cases，运行
-[Rendering §7](render-stack-architecture-convergence-plan.md#7-验收测试发现与进度证据)。
+[Rendering 验证合同](render-stack-architecture-convergence-plan.md#8-验证目标命令与证据)。
 各 slice 必须独立可观察；单个 real-model smoke 不取代全部 lighting/shadow/sky gates。
 
 停止：第二 residency owner、虚构 `.ductenv` LUT、全局 GI 单例槽、无条件 GI 相加、
