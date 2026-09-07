@@ -33,19 +33,19 @@ EditorWorkbench / EditorViewportController
 
 ## Slice A — Analytic grid shader
 
-GLSL and HLSL must use the same formula. Grid body is HardPixel `infinite_grid_3d.gdshader`
-(camera-height decimal LOD, pixel-space line coverage, lod-center fade, 3°–20° grazing,
-far-clip fade). Do **not** mix Packt per-pixel `fwidth` LOD on top of HardPixel — that
-retires every decade at the first grazing pixels. Axes stay Golus single-line, fading to 0
-in the far field (a repeating-grid average would paint a colored film).
+GLSL and HLSL share square grid levels selected from the view-plane pixel footprint.
+The grid starts at the configured base spacing and retains the same spacing on X/Z.
+Ground-plane derivatives filter line coverage independently of level selection.
+Adjacent levels blend continuously, including shared major lines. Axes use pixel-width
+coverage and straight-alpha output after premultiplied composition.
 
-1. HardPixel 1px kernel in pixel units
-2. HardPixel camera-height LOD (`log10(|camera.y - planeY|)`), one value for the pass
-3. Per-decade screen fade: retire a layer when its cell drops below 8px–2px, not a world-space circle
-4. HardPixel grazing: `sin(3°)` → `sin(20°)` on `|normalize(camera-world).y|`
-5. HardPixel far fade over the last half of `2 * halfExtent`
-6. Axis color by Golus single-line mask, never `mix` red into blue
-7. `alpha <= 0.001` still discards
+- Four-pixel view-plane threshold selects the finest active decade.
+- Fine coverage uses a cubic transition across adjacent scale intervals.
+- Grazing opacity is continuous: `1 - (1 - abs(viewDirection.y))^4`.
+- Distance fade starts at configured `fadeStart` and ends at `halfExtent`.
+- `GridMinor` / `GridMajor` remain theme-owned; neutral gray source values are
+  `#666666` / `#777777`, with alpha `0.40` / `0.55`.
+- Discard fragments with alpha at or below `0.001`.
 
 Push constants grow from 112 to 128 bytes with `float4 cameraPosition`. Rebuild committed SPIR-V/DXIL and bump package minor. HLSL stays `register(b0, space0)`. DXC `1.9.0.5180`.
 
@@ -64,7 +64,7 @@ Manual gate on `duct_editor --project DuctTest`:
 
 - Near axes ≈ 1px
 - Looking along the red axis to the horizon: lines fade/thin, no pink band
-- Camera y≈0.6: floor may disappear (Blender T73732)
+- Low camera heights retain a readable floor; grazing fade is confined to the horizon
 - HUD `FOV 90.0°`; cube edge stretch is acceptable
 
 ## Verification

@@ -203,8 +203,8 @@ auto MakeEditorGraphiteSource() -> UiThemeSourceTokens {
     SourceColor(tokens, C::ToggleOnFill, 0x5E, 0x35, 0x16);
     SourceColor(tokens, C::ToggleOffFill, 0x29, 0x29, 0x29);
     SourceColor(tokens, C::Viewport, 0x16, 0x16, 0x16);
-    SourceColor(tokens, C::GridMinor, 0x1F, 0x21, 0x22, 0.40F);
-    SourceColor(tokens, C::GridMajor, 0x29, 0x2B, 0x2D, 0.55F);
+    SourceColor(tokens, C::GridMinor, 0x66, 0x66, 0x66, 0.40F);
+    SourceColor(tokens, C::GridMajor, 0x77, 0x77, 0x77, 0.55F);
     SourceColor(tokens, C::GizmoX, 0xE1, 0x46, 0x46);
     SourceColor(tokens, C::GizmoY, 0x60, 0xBE, 0x69);
     SourceColor(tokens, C::GizmoZ, 0x46, 0x8A, 0xE1);
