@@ -55,6 +55,10 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `DguiWindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
   behavior（包括无导航的全屏 custom-chrome root）以 Duct-owned descriptor 表达；普通 Popup
   同样通过 descriptor 明确 no-move/no-title/no-saved-state 等 host 行为，不由产品层传 native flags。
+- `DguiWindowScope::BeginPointerPreview` 在活动 frame 中借用一个固定 screen-space 矩形，显示
+  不接收输入、不抢焦点、置顶且无持久化的指针预览。Required multi-viewport 路径为它保留独立
+  viewport，跨 Primary、Floating Tool Window 与桌面时持续绘制；窗口与 target 生命周期由
+  backend 的辅助窗口流程管理。结束 scope 恢复来源 canvas；停止逐帧提交后正常回收窗口。
 - `DguiAuxiliaryHostWindowScope` 用 stable ID、初始 placement、minimum 与 chrome inset 表达受管
   Floating Tool Window；它强制独立且无系统装饰的 viewport，只返回 typed viewport identity、DPI、
   active/focused/close 和逻辑 geometry。Window、native handle、chrome policy 与关闭事务仍由 backend/产品

@@ -154,12 +154,13 @@ VulkanSwapchain::VulkanSwapchain(
     std::vector<VkImageView> imageViews, std::vector<VkSemaphore> imageAvailableSemaphores,
     std::vector<VkSemaphore> renderFinishedSemaphores, std::uint32_t frameSyncSlotCount,
     std::uint32_t requestedMaxFramesInFlight, PresentMode preferredPresentMode,
-    bool requireTransferSrc)
+    bool requireTransferSrc, bool transparentFramebuffer)
     : physicalDevice_(physicalDevice), device_(device), surface_(surface),
       graphicsQueueFamily_(graphicsQueueFamily), presentQueueFamily_(presentQueueFamily),
       swapchain_(swapchain), format_(format), presentMode_(presentMode),
       preferredPresentMode_(preferredPresentMode), requireTransferSrc_(requireTransferSrc),
-      extent_(extent), images_(std::move(images)), imageViews_(std::move(imageViews)),
+      transparentFramebuffer_(transparentFramebuffer), extent_(extent), images_(std::move(images)),
+      imageViews_(std::move(imageViews)),
       imageAvailableSemaphores_(std::move(imageAvailableSemaphores)),
       renderFinishedSemaphores_(std::move(renderFinishedSemaphores)),
       requestedMaxFramesInFlight_(requestedMaxFramesInFlight),
@@ -173,7 +174,8 @@ VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
       presentQueueFamily_(other.presentQueueFamily_), swapchain_(other.swapchain_),
       format_(other.format_), presentMode_(other.presentMode_),
       preferredPresentMode_(other.preferredPresentMode_),
-      requireTransferSrc_(other.requireTransferSrc_), extent_(other.extent_),
+      requireTransferSrc_(other.requireTransferSrc_),
+      transparentFramebuffer_(other.transparentFramebuffer_), extent_(other.extent_),
       images_(std::move(other.images_)), imageViews_(std::move(other.imageViews_)),
       imageLayouts_(std::move(other.imageLayouts_)),
       imageAvailableSemaphores_(std::move(other.imageAvailableSemaphores_)),
@@ -206,6 +208,7 @@ auto VulkanSwapchain::operator=(VulkanSwapchain&& other) noexcept -> VulkanSwapc
         frameSyncSlotCount_ = other.frameSyncSlotCount_;
         preferredPresentMode_ = other.preferredPresentMode_;
         requireTransferSrc_ = other.requireTransferSrc_;
+        transparentFramebuffer_ = other.transparentFramebuffer_;
         currentImageIndex_ = other.currentImageIndex_;
         needsRecreation_ = other.needsRecreation_;
         pendingWidth_ = other.pendingWidth_;
@@ -247,24 +250,22 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
                              std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
                              std::uint32_t preferredWidth, std::uint32_t preferredHeight,
                              bool requireTransferSrc,
-                             std::optional<std::uint32_t> frozenDeviceFrameSlotCount)
-    -> Result<VulkanSwapchain> {
+                             std::optional<std::uint32_t> frozenDeviceFrameSlotCount,
+                             bool transparentFramebuffer) -> Result<VulkanSwapchain> {
     bool nativeCreateAttempted = false;
     return CreateTracked(physicalDevice, device, surface, graphicsQueueFamily, presentQueueFamily,
                          maxFramesInFlight, preferredPresentMode, preferredWidth, preferredHeight,
                          requireTransferSrc, VK_NULL_HANDLE, frozenDeviceFrameSlotCount,
-                         nativeCreateAttempted);
+                         nativeCreateAttempted, transparentFramebuffer);
 }
 
-auto VulkanSwapchain::CreateTracked(VkPhysicalDevice physicalDevice, VkDevice device,
-                                    VkSurfaceKHR surface, std::uint32_t graphicsQueueFamily,
-                                    std::uint32_t presentQueueFamily,
-                                    std::uint32_t maxFramesInFlight,
-                                    PresentMode preferredPresentMode, std::uint32_t preferredWidth,
-                                    std::uint32_t preferredHeight, bool requireTransferSrc,
-                                    VkSwapchainKHR oldSwapchain,
-                                    std::optional<std::uint32_t> frozenDeviceFrameSlotCount,
-                                    bool& nativeCreateAttempted) -> Result<VulkanSwapchain> {
+auto VulkanSwapchain::CreateTracked(
+    VkPhysicalDevice physicalDevice, VkDevice device, VkSurfaceKHR surface,
+    std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
+    std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode, std::uint32_t preferredWidth,
+    std::uint32_t preferredHeight, bool requireTransferSrc, VkSwapchainKHR oldSwapchain,
+    std::optional<std::uint32_t> frozenDeviceFrameSlotCount, bool& nativeCreateAttempted,
+    bool transparentFramebuffer) -> Result<VulkanSwapchain> {
     nativeCreateAttempted = false;
 
     // ── Surface queries ─────────────────────────────────────────
@@ -341,7 +342,12 @@ auto VulkanSwapchain::CreateTracked(VkPhysicalDevice physicalDevice, VkDevice de
     }
 
     createInfo.preTransform = capabilities.currentTransform;
-    createInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    auto compositeAlpha = detail::ChooseSwapchainCompositeAlpha(
+        capabilities.supportedCompositeAlpha, transparentFramebuffer);
+    if (compositeAlpha.IsErr()) {
+        return Result<VulkanSwapchain>::Err(std::move(compositeAlpha).TakeError());
+    }
+    createInfo.compositeAlpha = compositeAlpha.Unwrap();
     createInfo.presentMode = presentMode;
     createInfo.clipped = VK_TRUE;
     createInfo.oldSwapchain = oldSwapchain;
@@ -461,7 +467,7 @@ auto VulkanSwapchain::CreateTracked(VkPhysicalDevice physicalDevice, VkDevice de
         swapchain, physicalDevice, device, surface, graphicsQueueFamily, presentQueueFamily,
         surfaceFormat.format, presentMode, extent, std::move(images), std::move(imageViews),
         std::move(imageAvailableSemaphores), std::move(renderFinishedSemaphores), frameSlotCount,
-        maxFramesInFlight, preferredPresentMode, requireTransferSrc));
+        maxFramesInFlight, preferredPresentMode, requireTransferSrc, transparentFramebuffer));
 }
 
 // ── VulkanSwapchain replacement ─────────────────────────────────
@@ -527,10 +533,10 @@ auto VulkanSwapchain::CreateReplacement(std::uint32_t width, std::uint32_t heigh
     }
 
     bool nativeCreateAttempted = false;
-    auto recreated =
-        CreateTracked(physicalDevice_, device_, surface_, graphicsQueueFamily_, presentQueueFamily_,
-                      requestedMaxFramesInFlight_, preferredPresentMode_, width, height,
-                      requireTransferSrc_, swapchain_, frameSyncSlotCount_, nativeCreateAttempted);
+    auto recreated = CreateTracked(
+        physicalDevice_, device_, surface_, graphicsQueueFamily_, presentQueueFamily_,
+        requestedMaxFramesInFlight_, preferredPresentMode_, width, height, requireTransferSrc_,
+        swapchain_, frameSyncSlotCount_, nativeCreateAttempted, transparentFramebuffer_);
     if (recreated.IsErr()) {
         Error error = std::move(recreated).TakeError();
         if (nativeCreateAttempted) {

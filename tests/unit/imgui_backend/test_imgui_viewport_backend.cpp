@@ -307,6 +307,41 @@ TEST(ImGuiViewportBackend, ManagedDuctHostUsesCustomChromeAndDefersOsClose) {
     EXPECT_EQ(afterProductCommit.Unwrap().retiringWindowLeases, 0U);
 }
 
+TEST(ImGuiViewportBackend, PointerPreviewKeepsCompactBoundsAndBorderlessChrome) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    auto& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport preview;
+    ConfigureAuxiliaryViewport(preview, 0xD0C8U);
+    preview.Size = {60.0F, 20.0F};
+    preview.Flags = ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration |
+                    ImGuiViewportFlags_NoInputs | ImGuiViewportFlags_NoFocusOnAppearing |
+                    ImGuiViewportFlags_NoTaskBarIcon | ImGuiViewportFlags_TopMost;
+    platformIo.Platform_CreateWindow(&preview);
+    ASSERT_NE(preview.PlatformHandle, nullptr);
+    auto* window = static_cast<Window*>(preview.PlatformHandle);
+    auto transparent = window->HasTransparentFramebuffer();
+    ASSERT_TRUE(transparent.IsOk()) << transparent.GetError().Message();
+    EXPECT_TRUE(transparent.Unwrap());
+    auto capabilities = window->GetChromeCapabilities();
+    ASSERT_TRUE(capabilities.IsOk()) << capabilities.GetError().Message();
+    EXPECT_FALSE(capabilities.Unwrap().customEditorChrome);
+    auto mapped = harness.viewports.QueryPlatformViewport(ImGuiPlatformViewportId{preview.ID});
+    ASSERT_TRUE(mapped.IsOk()) << mapped.GetError().Message();
+    EXPECT_EQ(mapped.Unwrap().logicalWidth, 60U);
+    EXPECT_EQ(mapped.Unwrap().logicalHeight, 20U);
+    platformIo.Platform_DestroyWindow(&preview);
+}
+
 TEST(ImGuiViewportBackend, RequiredRejectsSurfaceIntentThatDoesNotMatchRhiBackend) {
     RequiredHarness harness;
     auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);

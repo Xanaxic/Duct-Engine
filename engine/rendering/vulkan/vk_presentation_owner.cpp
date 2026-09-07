@@ -294,10 +294,14 @@ auto VulkanPresentationOwner::CreateTargetRecord(const platform::Window& window,
                               "Cannot create a Vulkan presentation target at zero extent",
                               ErrorSubsystem::Rendering));
     }
+    auto transparent = window.HasTransparentFramebuffer();
+    if (transparent.IsErr()) {
+        return rollback(std::move(transparent).TakeError());
+    }
     auto swapchainResult = VulkanSwapchain::Create(
         physicalDevice_, device_, nativeRecord.surface, graphicsQueueFamily_, presentQueueFamily_,
         maxFramesInFlight_, desc.preferredPresentMode, width, height, desc.transferSource,
-        maxFramesInFlight_);
+        maxFramesInFlight_, transparent.Unwrap());
     if (swapchainResult.IsErr()) {
         return rollback(std::move(swapchainResult).TakeError());
     }

@@ -88,14 +88,7 @@ struct PaneTabStripFixture {
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto foregroundResult =
-        duct::dgui::DguiCanvas::Create(frame, duct::dgui::DguiCanvasLayer::Foreground);
-    if (foregroundResult.IsErr()) {
-        return duct::Result<duct::editor_widgets::DuctPaneTabStripResult>::Err(
-            std::move(foregroundResult).TakeError());
-    }
-    auto foreground = std::move(foregroundResult).Unwrap();
-    auto result = duct::editor_widgets::DuctPaneTabStrip(frame.Context(), canvas, foreground, desc);
+    auto result = duct::editor_widgets::DuctPaneTabStrip(frame, canvas, desc);
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -559,4 +552,31 @@ TEST(DuctPaneTabStrip, GroupDragGhostLaysOutIconOnlyTabsInARow) {
     EXPECT_FLOAT_EQ(layout.ghostRects[0].min.y, layout.ghostRects[1].min.y);
     EXPECT_GT(layout.ghostRects[1].min.x, layout.ghostRects[0].max.x);
     EXPECT_LT(layout.ghostRects.back().max.x - layout.ghostRects.front().min.x, 120.0F);
+    const auto vertices = duct::dgui::test::WindowDrawListVertexCount(
+        "Pointer Preview###pane-tab-group-drag.preview");
+    ASSERT_TRUE(vertices.has_value());
+    EXPECT_GT(*vertices, 0U);
+}
+
+TEST(DuctPaneTabStrip, TabGhostDrawsInItsOwnWindowOutsideTheSourceBounds) {
+    duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
+    PaneTabStripFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    const auto items = MakeItems();
+    const duct::editor_widgets::DuctPaneTabStripDesc desc{
+        .availableRect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 400.0F, .y = 200.0F}},
+        .tabs = items,
+        .drag = duct::editor_widgets::DuctPaneTabDragVisual{.sourceIndex = 0,
+                                                            .pointer = {.x = 600.0F, .y = 80.0F}},
+        .groupDragHandleId = kGroupDragHandleId,
+        .scale = duct::test::MakeUiLayoutScale(),
+    };
+    auto drawn = DrawPaneTabStrip(runtime, fixture, desc);
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    ASSERT_TRUE(drawn.Unwrap().layout.ghostRect.has_value());
+    EXPECT_GT(drawn.Unwrap().layout.ghostRect->min.x, desc.availableRect.max.x);
+    const auto vertices =
+        duct::dgui::test::WindowDrawListVertexCount("Pointer Preview###pane-tab-hierarchy.preview");
+    ASSERT_TRUE(vertices.has_value());
+    EXPECT_GT(*vertices, 0U);
 }

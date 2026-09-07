@@ -701,6 +701,18 @@ auto Window::SetTitle(std::string_view title) -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto Window::HasTransparentFramebuffer() const -> Result<bool> {
+    if (!impl_) {
+        return Result<bool>::Err(ErrorCode::NotInitialized, "Window is not initialized",
+                                 ErrorSubsystem::Platform);
+    }
+    auto validation = impl_->ValidateLive("HasTransparentFramebuffer");
+    if (validation.IsErr()) {
+        return Result<bool>::Err(std::move(validation).TakeError());
+    }
+    return Result<bool>::Ok((SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_TRANSPARENT) != 0);
+}
+
 auto Window::SetOpacity(float opacity) -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Window is not initialized",

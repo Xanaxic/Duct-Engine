@@ -60,6 +60,8 @@ WindowDesc:
   highDPI: bool = true       // 启用 High-DPI 模式
   surfaceIntent: WindowSurfaceIntent = VulkanSurface
                             // Vulkan 创建 surface 能力；或仅要求 native handle
+  transparentFramebuffer: bool = false
+                            // framebuffer alpha 参与桌面逐像素合成；创建后保持不变
   chromeMode: WindowChromeMode = NativeDecorated
   sizeConstraints: WindowSizeConstraints
   initialVisibility: WindowInitialVisibility = Visible
@@ -84,6 +86,12 @@ RHI/swapchain/UI 尚未 ready 时窗口抢先曝光。`Window::Show()` / `Hide()
 再次 Show、已经 hidden 的窗口再次 Hide 都返回 `InvalidState`。Platform lifetime 内独占
 `SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN=0` 与 `SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED=1`，销毁时成对恢复
 原值，因此 `Show(NoActivate)` 不主动请求激活，`Show(Activate)` 在成功显示后显式 raise 并请求激活。
+
+`transparentFramebuffer` 要求 SDL 创建透明 framebuffer；未满足时显式失败。
+`Window::HasTransparentFramebuffer()` 在 owner thread 校验 live lease 后返回 native 属性。
+Windows 透明窗口关闭系统过渡动画，由 SDL 配置逐像素合成；
+Platform 不创建交换链或 DirectComposition visual。
+RHI 必须选择与窗口透明要求一致的 surface composite-alpha mode。
 激活是 window-system request，不是跨平台焦点后置条件；尤其 X11 首次 map 是否聚焦由 window manager
 决定，不能把 `SDL_WINDOW_INPUT_FOCUS` 的瞬时值当成 `NoActivate` 的成功判据。
 non-focusable window 的 Activate 请求在显示前即失败，

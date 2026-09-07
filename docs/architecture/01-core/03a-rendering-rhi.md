@@ -19,6 +19,12 @@ standards:
 
 ## 职责
 
+透明 presentation target 从绑定的 `Window::HasTransparentFramebuffer()` 读取创建要求。
+Vulkan 选择受支持的预乘 Alpha（或继承 window-system 合成策略），并在 swapchain replacement
+时保留该要求；不支持时显式失败。D3D12 使用预乘 Alpha composition swapchain，target 同时拥有
+DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI retirement 释放。
+透明 target 的绘制者须清为 `(0,0,0,0)`，输出预乘 Alpha 内容；普通 target 保持原有呈现模式。
+
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
 > 当前实现补充（2026-07-26）：公共 RHI 当前为 `kRhiApiVersion == 5`。`duct_rhi` 只编译

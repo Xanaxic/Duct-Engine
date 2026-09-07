@@ -339,6 +339,14 @@ auto PushNativeAuxiliaryHostStyle() noexcept -> DguiNativeStyleToken {
     return EncodeStyleDepth(0, 3);
 }
 
+auto PushNativePointerPreviewStyle() noexcept -> DguiNativeStyleToken {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2{1.0F, 1.0F});
+    return EncodeStyleDepth(0, 4);
+}
+
 auto PushNativeDockLeadingAccessoryStyle(const DguiContext& context, float verticalPadding)
     -> Result<DguiNativeStyleToken> {
     if (!std::isfinite(verticalPadding) || verticalPadding < 0.0F) {

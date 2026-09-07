@@ -79,6 +79,7 @@ target_link_libraries(duct_rhi_d3d12 PRIVATE
     GPUOpen::D3D12MemoryAllocator
     d3d12.lib
     dwmapi.lib
+    dcomp.lib
     dxgi.lib
     dxguid.lib
 )

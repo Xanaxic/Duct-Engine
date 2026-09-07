@@ -695,6 +695,43 @@ auto DguiWindowScope::operator=(DguiWindowScope&& other) noexcept -> DguiWindowS
     return *this;
 }
 
+auto DguiWindowScope::BeginPointerPreview(DguiFrame& frame, std::string_view stableId,
+                                          DguiRect rect) -> Result<DguiWindowScope> {
+    if (!frame.IsActive() || stableId.empty() || !IsFiniteNonEmptyRect(rect)) {
+        return Result<DguiWindowScope>::Err(
+            ErrorCode::InvalidData,
+            "Pointer preview requires an active frame, stable identity, and finite positive bounds",
+            ErrorSubsystem::Editor);
+    }
+
+    ImGuiWindowClass windowClass{};
+    windowClass.ParentViewportId = ImGui::GetMainViewport()->ID;
+    windowClass.ViewportFlagsOverrideSet =
+        ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration |
+        ImGuiViewportFlags_NoTaskBarIcon | ImGuiViewportFlags_NoInputs |
+        ImGuiViewportFlags_NoFocusOnAppearing | ImGuiViewportFlags_NoFocusOnClick |
+        ImGuiViewportFlags_TopMost;
+    ImGui::SetNextWindowClass(&windowClass);
+    ImGui::SetNextWindowPos(ImVec2{rect.min.x, rect.min.y});
+    ImGui::SetNextWindowSize(ImVec2{rect.Width(), rect.Height()});
+
+    constexpr ImGuiWindowFlags kFlags =
+        ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
+        ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoFocusOnAppearing |
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    const auto style = detail::PushNativePointerPreviewStyle();
+    const std::string label = "Pointer Preview###" + std::string(stableId);
+    DguiWindowScope scope;
+    scope.frame_ = &frame;
+    scope.active_ = true;
+    scope.visible_ = ImGui::Begin(label.c_str(), nullptr, kFlags);
+    scope.nativeEndRequired_ = true;
+    scope.nativeStyleToken_ = style;
+    scope.scopeId_ = frame.RegisterWindowScope(static_cast<std::uint8_t>(scope.kind_), true, style);
+    return Result<DguiWindowScope>::Ok(std::move(scope));
+}
+
 auto DguiWindowScope::Begin(DguiFrame& frame, const DguiWindowDesc& desc)
     -> Result<DguiWindowScope> {
     if (!frame.IsActive()) {

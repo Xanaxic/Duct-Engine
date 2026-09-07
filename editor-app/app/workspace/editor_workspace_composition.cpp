@@ -420,21 +420,20 @@ struct ResolvedPaneTab {
             tabAvailable.max.x = std::min(tabAvailable.max.x, grip.x);
         }
     }
-    DUCT_TRY_ASSIGN(
-        auto tabStrip,
-        editor_widgets::DuctPaneTabStrip(
-            context.desc.frame.Context(), context.canvas, context.foregroundCanvas,
-            {.availableRect = tabAvailable,
-             .tabs = tabDescs,
-             .drag = dragVisual,
-             .drop = dropVisual,
-             .groupDrag = groupDragVisual,
-             .input = context.input,
-             .interactionEnabled = context.desc.interactionEnabled && !otherWorkspaceGesture,
-             .groupDragHandlePressed = groupDragSource,
-             .hideGroupDragHandle = collapsedBottomStripGroup,
-             .groupDragHandleId = {.value = groupDragHandleId},
-             .scale = context.desc.uiScale}));
+    DUCT_TRY_ASSIGN(auto tabStrip, editor_widgets::DuctPaneTabStrip(
+                                       context.desc.frame, context.canvas,
+                                       {.availableRect = tabAvailable,
+                                        .tabs = tabDescs,
+                                        .drag = dragVisual,
+                                        .drop = dropVisual,
+                                        .groupDrag = groupDragVisual,
+                                        .input = context.input,
+                                        .interactionEnabled = context.desc.interactionEnabled &&
+                                                              !otherWorkspaceGesture,
+                                        .groupDragHandlePressed = groupDragSource,
+                                        .hideGroupDragHandle = collapsedBottomStripGroup,
+                                        .groupDragHandleId = {.value = groupDragHandleId},
+                                        .scale = context.desc.uiScale}));
     if (tabStrip.pressedGroupDragHandle && group.tabs.size() >= 2U) {
         context.result.intents.emplace_back(EditorPressPaneGroupDragIntent{
             .sourcePaneGroup = nodeId,

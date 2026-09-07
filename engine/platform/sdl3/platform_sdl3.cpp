@@ -16,6 +16,10 @@
 
 #include <SDL3/SDL.h>
 
+#if defined(_WIN32)
+#include <dwmapi.h>
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -205,6 +209,11 @@ class SdlWindowActivationOwnership final {
     }
     result = SetCreateBoolean(properties, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN,
                               desc.highDpi, "high-pixel-density");
+    if (result.IsErr()) {
+        return result;
+    }
+    result = SetCreateBoolean(properties, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN,
+                              desc.transparentFramebuffer, "transparent-framebuffer");
     if (result.IsErr()) {
         return result;
     }
@@ -820,6 +829,31 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                    "SDL created a window without the requested parent relation",
                                    duct::ErrorSubsystem::Platform);
     }
+    if (desc.transparentFramebuffer &&
+        (SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_TRANSPARENT) == 0) {
+        SDL_DestroyWindow(sdlWindow);
+        return Result<Window>::Err(ErrorCode::PlatformFailure,
+                                   "SDL did not create the requested transparent framebuffer",
+                                   ErrorSubsystem::Platform);
+    }
+#if defined(_WIN32)
+    if (desc.transparentFramebuffer) {
+        const auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(
+            SDL_GetWindowProperties(sdlWindow), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+        const BOOL disableTransitions = TRUE;
+        const HRESULT transitions =
+            hwnd != nullptr ? DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED,
+                                                    &disableTransitions, sizeof(disableTransitions))
+                            : E_HANDLE;
+        if (FAILED(transitions)) {
+            SDL_DestroyWindow(sdlWindow);
+            return Result<Window>::Err(ErrorCode::PlatformFailure,
+                                       "Cannot disable transparent window transitions: " +
+                                           std::to_string(transitions),
+                                       ErrorSubsystem::Platform);
+        }
+    }
+#endif
 
     const SDL_WindowID sdlWindowId = SDL_GetWindowID(sdlWindow);
     if (sdlWindowId == 0) {

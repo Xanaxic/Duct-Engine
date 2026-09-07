@@ -46,6 +46,7 @@ struct WindowDesc {
     bool resizable = true;
     bool highDpi = true;
     WindowSurfaceIntent surfaceIntent = WindowSurfaceIntent::VulkanSurface;
+    bool transparentFramebuffer = false;
     WindowChromeMode chromeMode = WindowChromeMode::NativeDecorated;
     WindowSizeConstraints sizeConstraints{};
     WindowInitialVisibility initialVisibility = WindowInitialVisibility::Visible;

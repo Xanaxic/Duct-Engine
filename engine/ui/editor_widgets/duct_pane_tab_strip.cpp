@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 #include "engine/ui/editor_widgets/duct_tab.h"
@@ -305,9 +306,9 @@ void FitMeasuredTabs(std::vector<MeasuredPaneTab>& measuredTabs, float stripWidt
 
 } // namespace
 
-auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                      dgui::DguiCanvas& foregroundCanvas, const DuctPaneTabStripDesc& desc)
-    -> Result<DuctPaneTabStripResult> {
+auto DuctPaneTabStrip(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
+                      const DuctPaneTabStripDesc& desc) -> Result<DuctPaneTabStripResult> {
+    const auto& context = frame.Context();
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY(detail::ValidateContext(context, "DuctPaneTabStrip"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
@@ -488,14 +489,6 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
         DUCT_TRY(canvas.AddRectFilled(result.layout.unusedBackdropRect->min,
                                       result.layout.unusedBackdropRect->max, backdrop));
     }
-    if (foregroundCanvas.HostFrameSerial() != context.HostFrameSerial() ||
-        foregroundCanvas.Layer() != dgui::DguiCanvasLayer::Foreground) {
-        return Result<DuctPaneTabStripResult>::Err(
-            ErrorCode::InvalidData,
-            "DuctPaneTabStrip requires a foreground canvas from the active DGUI frame",
-            ErrorSubsystem::Editor);
-    }
-
     ResolveDragLayout(result.layout, desc);
     ResolveDropLayout(result.layout, desc);
     if (occupyIncomingSlot) {
@@ -520,23 +513,6 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
                 .max = {.x = ghostX + ghostW, .y = originY + ghostH},
             };
             result.layout.ghostRects.push_back(ghostRect);
-            if (!dgui::IsFiniteNonEmptyRect(ghostRect)) {
-                continue;
-            }
-            const auto& source = desc.tabs[index];
-            const std::string ghostId = std::string(source.id.value) + ".group-drag-ghost";
-            DUCT_TRY_ASSIGN(auto ghost, DuctTab(context, foregroundCanvas,
-                                                {.id = {.value = ghostId},
-                                                 .rect = ghostRect,
-                                                 .label = " ",
-                                                 .kind = DuctTabKind::Pane,
-                                                 .fontRole = ui_theme::UiFontRole::Body,
-                                                 .icon = source.icon,
-                                                 .selected = source.selected,
-                                                 .interactionEnabled = false,
-                                                 .ghost = true,
-                                                 .scale = desc.scale}));
-            (void)ghost;
         }
         if (!result.layout.ghostRects.empty()) {
             result.layout.ghostRect = dgui::DguiRect{
@@ -544,22 +520,39 @@ auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas
                 .max = result.layout.ghostRects.back().max,
             };
         }
-    } else if (result.layout.ghostRect.has_value() && desc.drag.has_value() &&
-               dgui::IsFiniteNonEmptyRect(*result.layout.ghostRect)) {
-        const auto& source = desc.tabs[desc.drag->sourceIndex];
-        const std::string ghostId = std::string(source.id.value) + ".drag-ghost";
-        DUCT_TRY_ASSIGN(auto ghost, DuctTab(context, foregroundCanvas,
-                                            {.id = {.value = ghostId},
-                                             .rect = *result.layout.ghostRect,
-                                             .label = source.label,
-                                             .kind = DuctTabKind::Pane,
-                                             .fontRole = ui_theme::UiFontRole::Body,
-                                             .icon = source.icon,
-                                             .selected = source.selected,
-                                             .interactionEnabled = false,
-                                             .ghost = true,
-                                             .scale = desc.scale}));
-        (void)ghost;
+    }
+    if (result.layout.ghostRect.has_value()) {
+        const std::string previewId =
+            desc.groupDrag.has_value()
+                ? std::string(desc.groupDragHandleId.value) + ".preview"
+                : std::string(desc.tabs[desc.drag->sourceIndex].id.value) + ".preview";
+        DUCT_TRY_ASSIGN(auto preview, dgui::DguiWindowScope::BeginPointerPreview(
+                                          frame, previewId, *result.layout.ghostRect));
+        if (preview.IsVisible()) {
+            DUCT_TRY_ASSIGN(auto previewCanvas, dgui::DguiCanvas::Create(frame));
+            const std::size_t count = desc.groupDrag.has_value() ? desc.tabs.size() : 1U;
+            for (std::size_t index = 0; index < count; ++index) {
+                const auto& source =
+                    desc.tabs[desc.groupDrag.has_value() ? index : desc.drag->sourceIndex];
+                const auto& rect = desc.groupDrag.has_value() ? result.layout.ghostRects[index]
+                                                              : *result.layout.ghostRect;
+                const std::string ghostId = std::string(source.id.value) + ".drag-ghost";
+                DUCT_TRY_ASSIGN(auto ghost,
+                                DuctTab(context, previewCanvas,
+                                        {.id = {.value = ghostId},
+                                         .rect = rect,
+                                         .label = desc.groupDrag.has_value() ? " " : source.label,
+                                         .kind = DuctTabKind::Pane,
+                                         .fontRole = ui_theme::UiFontRole::Body,
+                                         .icon = source.icon,
+                                         .selected = source.selected,
+                                         .interactionEnabled = false,
+                                         .ghost = true,
+                                         .scale = desc.scale}));
+                (void)ghost;
+            }
+        }
+        DUCT_TRY(preview.End());
     }
 
     return Result<DuctPaneTabStripResult>::Ok(std::move(result));

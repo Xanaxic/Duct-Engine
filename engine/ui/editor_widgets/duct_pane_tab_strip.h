@@ -80,11 +80,11 @@ struct DuctPaneTabStripResult {
 };
 
 /// Draws the complete tab strip for one Pane group. The strip owns compact Pane-tab geometry,
-/// text elision, spacing, chrome, hit testing, and drag visuals. The foreground canvas keeps the
-/// pointer Ghost above Pane content. Product composition retains Pane identity and translates
-/// control facts into typed intents; the Workspace Session owns gesture and layout state.
-[[nodiscard]] auto DuctPaneTabStrip(const dgui::DguiContext& context, dgui::DguiCanvas& canvas,
-                                    dgui::DguiCanvas& foregroundCanvas,
+/// text elision, spacing, chrome, hit testing, and drag visuals. A frame-owned pointer preview
+/// keeps the Ghost visible across native windows. Product composition retains Pane identity and
+/// translates control facts into typed intents; the Workspace Session owns gesture and layout
+/// state.
+[[nodiscard]] auto DuctPaneTabStrip(dgui::DguiFrame& frame, dgui::DguiCanvas& canvas,
                                     const DuctPaneTabStripDesc& desc)
     -> Result<DuctPaneTabStripResult>;
 

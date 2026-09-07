@@ -120,17 +120,49 @@ auto D3D12PresentationTarget::Create(D3D12PresentationTargetCreateInfo info)
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     desc.BufferCount = target->bufferCount_;
     desc.Scaling = DXGI_SCALING_STRETCH;
-    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    desc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+    desc.SwapEffect = info.transparentFramebuffer ? DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
+                                                  : DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    desc.AlphaMode =
+        info.transparentFramebuffer ? DXGI_ALPHA_MODE_PREMULTIPLIED : DXGI_ALPHA_MODE_UNSPECIFIED;
     desc.Flags = kPresentationSwapchainFlags;
 
     Microsoft::WRL::ComPtr<IDXGISwapChain1> swapchain1;
-    result = target->factory_->CreateSwapChainForHwnd(target->commandQueue_, target->hwnd_, &desc,
-                                                      nullptr, nullptr, swapchain1.GetAddressOf());
+    result =
+        info.transparentFramebuffer
+            ? target->factory_->CreateSwapChainForComposition(target->commandQueue_, &desc, nullptr,
+                                                              swapchain1.GetAddressOf())
+            : target->factory_->CreateSwapChainForHwnd(target->commandQueue_, target->hwnd_, &desc,
+                                                       nullptr, nullptr, swapchain1.GetAddressOf());
     if (FAILED(result)) {
         return Result<std::unique_ptr<D3D12PresentationTarget>>::Err(
-            MakeD3D12Error(*target->deviceLostTracker_, "IDXGIFactory::CreateSwapChainForHwnd",
-                           result, target->device_, ErrorCode::SwapchainCreationFailed));
+            MakeD3D12Error(*target->deviceLostTracker_, "IDXGIFactory::CreateSwapChain", result,
+                           target->device_, ErrorCode::SwapchainCreationFailed));
+    }
+    if (info.transparentFramebuffer) {
+        result = DCompositionCreateDevice(nullptr,
+                                          IID_PPV_ARGS(target->compositionDevice_.GetAddressOf()));
+        if (SUCCEEDED(result)) {
+            result = target->compositionDevice_->CreateTargetForHwnd(
+                target->hwnd_, TRUE, target->compositionTarget_.GetAddressOf());
+        }
+        if (SUCCEEDED(result)) {
+            result =
+                target->compositionDevice_->CreateVisual(target->compositionVisual_.GetAddressOf());
+        }
+        if (SUCCEEDED(result)) {
+            result = target->compositionVisual_->SetContent(swapchain1.Get());
+        }
+        if (SUCCEEDED(result)) {
+            result = target->compositionTarget_->SetRoot(target->compositionVisual_.Get());
+        }
+        if (SUCCEEDED(result)) {
+            result = target->compositionDevice_->Commit();
+        }
+        if (FAILED(result)) {
+            return Result<std::unique_ptr<D3D12PresentationTarget>>::Err(MakeD3D12Error(
+                *target->deviceLostTracker_, "DirectComposition presentation target creation",
+                result, target->device_, ErrorCode::SwapchainCreationFailed));
+        }
     }
     result = swapchain1.As(&target->swapchain_);
     if (FAILED(result)) {

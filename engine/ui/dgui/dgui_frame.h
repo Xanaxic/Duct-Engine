@@ -205,6 +205,11 @@ class DguiWindowScope final {
     [[nodiscard]] static auto Begin(DguiFrame& frame, const DguiWindowDesc& desc)
         -> Result<DguiWindowScope>;
 
+    /// Fixed screen-space preview with a separate, input-transparent viewport when enabled.
+    /// The scope borrows the active frame; stopping submission retires its native window.
+    [[nodiscard]] static auto BeginPointerPreview(DguiFrame& frame, std::string_view stableId,
+                                                  DguiRect rect) -> Result<DguiWindowScope>;
+
     [[nodiscard]] auto IsVisible() const noexcept -> bool { return visible_; }
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }
     [[nodiscard]] auto End() -> Result<void>;

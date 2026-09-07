@@ -76,6 +76,8 @@ class Window {
     [[nodiscard]] auto IsMinimized() const -> Result<bool>;
     [[nodiscard]] auto SetTitle(std::string_view title) -> Result<void>;
     [[nodiscard]] auto SetOpacity(float opacity) -> Result<void>;
+    /// Whether the native window composites the framebuffer alpha with the desktop.
+    [[nodiscard]] auto HasTransparentFramebuffer() const -> Result<bool>;
     [[nodiscard]] auto SetAlwaysOnTop(bool alwaysOnTop) -> Result<void>;
     [[nodiscard]] auto SetParent(std::optional<WindowId> parent) -> Result<void>;
     [[nodiscard]] auto SetPointerInputMode(WindowPointerInputMode mode) -> Result<void>;

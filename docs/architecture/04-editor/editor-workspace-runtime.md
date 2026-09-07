@@ -103,6 +103,10 @@ Utility。Viewport 不参与 Tab 合并。
 
 ### 2.3 Host 归属
 
+Pane Tab 与 Pane Group 的指针 Ghost 由 `DuctPaneTabStrip` 通过 DGUI 的 frame-owned pointer
+preview window 绘制。它跟随 screen-space pointer，跨出来源原生窗口后仍显示；不属于 Accepted
+State、Floating Tool Window tree 或 Dock target，不接收输入，也不改变 Workspace 手势 owner。
+
 `EditorWorkspaceHostId` 只表达当前手势直接命中的宿主：Primary、某个 Floating Tool Window 或
 Outside。它不创建第二份布局状态。
 

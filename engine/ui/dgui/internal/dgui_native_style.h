@@ -42,6 +42,7 @@ PushNativeDockHostStyle(const DguiContext& context,
     DguiNativeDockPaneChromeMode chromeMode = DguiNativeDockPaneChromeMode::Docked)
     -> Result<DguiNativeDockStyleToken>;
 [[nodiscard]] auto PushNativeAuxiliaryHostStyle() noexcept -> DguiNativeStyleToken;
+[[nodiscard]] auto PushNativePointerPreviewStyle() noexcept -> DguiNativeStyleToken;
 [[nodiscard]] auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept
     -> DguiNativeStyleToken;
 [[nodiscard]] auto PushNativeDockLeadingAccessoryStyle(const DguiContext& context,

@@ -91,10 +91,16 @@ owned auxiliary 使用单一 presentation 状态机：
 并推进到 `Visible`；typed minimize/restore 事件驱动 `Visible <-> Minimized`。terminal target 或
 platform fault 在请求关闭 viewport 的同时推进到 `Retiring`，避免关闭窗口继续 acquire/present。
 
-DGUI 受管辅助 host 以 `NoAutoMerge + NoDecoration` 的 private native marker 创建；backend 将该组合映射为
+DGUI 受管辅助 host 以 `NoAutoMerge + NoDecoration` 且可接收输入的 private native marker 创建；backend 将该组合映射为
 `CustomEditorChrome`，普通 undecorated viewport 仍是 `Borderless`。OS close 对受管 host 只设置 typed
 close request，不立即进入 retirement；产品必须先提交 workspace return 或 pane hide，再停止绘制该 host，
 随后沿正常 renderer/platform destroy 顺序释放 target 与 Window。native handle 不越过 backend。
+
+指针预览 viewport 使用 Borderless、NoInputs 和 NoFocusOnAppearing，按实际预览矩形创建，最小
+逻辑尺寸为 1×1；不受工具窗口的最小尺寸约束。它复用同一 first-present/show、supplemental
+rendering 与 retirement 路径，输入穿透保证 Workspace pointer host 仍由下面的窗口决定。
+预览的 native framebuffer 开启逐像素透明，supplemental pass 每帧清为透明黑；DuctTab 的
+Alpha blend 输出由桌面合成。透明间隙与圆角不填充工具窗口背景。
 
 `MultiViewportBudgetDesc` 同时约束 live + retiring auxiliary Window lease 和 typed fault queue；达到
 managed-window budget 后新 viewport fail closed，达到 fault budget 后 sticky fatal，两个容器都不得

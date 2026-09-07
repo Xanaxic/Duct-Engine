@@ -70,6 +70,7 @@ class ImGuiViewportBackend {
         rhi::PresentationTargetHandle target{};
         const ImDrawData* drawData = nullptr;
         rhi::PresentationTargetInfo acquiredInfo{};
+        bool transparentFramebuffer = false;
     };
     [[nodiscard]] auto
     CollectRenderData(std::span<const rhi::AcquiredPresentationTarget> acquired) const

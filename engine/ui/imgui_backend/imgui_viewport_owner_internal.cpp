@@ -36,7 +36,8 @@ constexpr log::Category kLogCategory{"ImGuiViewportBackend"};
 [[nodiscard]] bool IsManagedDuctHostViewport(const ImGuiViewport* viewport) noexcept {
     constexpr ImGuiViewportFlags kManagedHostFlags =
         ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
-    return viewport != nullptr && (viewport->Flags & kManagedHostFlags) == kManagedHostFlags;
+    return viewport != nullptr && (viewport->Flags & kManagedHostFlags) == kManagedHostFlags &&
+           (viewport->Flags & ImGuiViewportFlags_NoInputs) == 0;
 }
 
 [[nodiscard]] auto ChromeModeForViewport(const ImGuiViewport* viewport) noexcept
@@ -378,7 +379,9 @@ struct ImGuiViewportOwner::Impl {
 
         platform::WindowDesc desc{};
         desc.title = "Duct Auxiliary Viewport";
-        const ImVec2 minimumSize = ImGui::GetStyle().WindowMinSize;
+        const ImVec2 minimumSize = (viewport->Flags & ImGuiViewportFlags_NoInputs) != 0
+                                       ? ImVec2{1.0F, 1.0F}
+                                       : ImGui::GetStyle().WindowMinSize;
         desc.sizeConstraints.minimumWidth = RoundedPositive(minimumSize.x);
         desc.sizeConstraints.minimumHeight = RoundedPositive(minimumSize.y);
         desc.width =
@@ -388,6 +391,7 @@ struct ImGuiViewportOwner::Impl {
         desc.resizable = true;
         desc.highDpi = true;
         desc.surfaceIntent = surfaceIntent;
+        desc.transparentFramebuffer = (viewport->Flags & ImGuiViewportFlags_NoInputs) != 0;
         desc.chromeMode = ChromeModeForViewport(viewport);
         desc.initialVisibility = platform::WindowInitialVisibility::Deferred;
         desc.taskbarMode = (viewport->Flags & ImGuiViewportFlags_NoTaskBarIcon) != 0
@@ -707,8 +711,9 @@ struct ImGuiViewportOwner::Impl {
                 return result;
             }
         }
-        constexpr ImGuiViewportFlags kChromeModeFlags =
-            ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
+        constexpr ImGuiViewportFlags kChromeModeFlags = ImGuiViewportFlags_NoAutoMerge |
+                                                        ImGuiViewportFlags_NoDecoration |
+                                                        ImGuiViewportFlags_NoInputs;
         if ((record->lastFlags & kChromeModeFlags) != (viewport->Flags & kChromeModeFlags)) {
             auto result = record->WindowRef()->SetChromeMode(ChromeModeForViewport(viewport));
             if (result.IsErr()) {
@@ -1824,10 +1829,15 @@ auto ImGuiViewportOwner::CollectRenderData(
                 "Acquired ImGui viewport target info violates window/format/extent contract",
                 ErrorSubsystem::Editor);
         }
+        auto transparent = match->WindowRef()->HasTransparentFramebuffer();
+        if (transparent.IsErr()) {
+            return Result<std::vector<ViewportRenderData>>::Err(std::move(transparent).TakeError());
+        }
         result.push_back(ViewportRenderData{
             .target = acquiredTarget.target,
             .drawData = match->viewport->DrawData,
             .acquiredInfo = acquiredTarget.info,
+            .transparentFramebuffer = transparent.Unwrap(),
         });
     }
     if (result.empty()) {

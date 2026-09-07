@@ -1,6 +1,7 @@
 #include "engine/rendering/vulkan/vk_common.h"
 #include "engine/rendering/vulkan/vk_frame.h"
 #include "engine/rendering/vulkan/vk_swapchain_policy.h"
+
 #include "engine/rendering/vulkan/vk_swapchain_status.h"
 
 #include <gtest/gtest.h>
@@ -9,6 +10,21 @@
 #include <optional>
 
 namespace {
+
+TEST(VulkanSwapchainAlpha, TransparentRequiresPremultipliedOrWindowSystemComposition) {
+    using duct::rhi::vulkan::detail::ChooseSwapchainCompositeAlpha;
+    auto premultiplied = ChooseSwapchainCompositeAlpha(
+        VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR | VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, true);
+    ASSERT_TRUE(premultiplied.IsOk());
+    EXPECT_EQ(premultiplied.Unwrap(), VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+    auto inherited = ChooseSwapchainCompositeAlpha(VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, true);
+    ASSERT_TRUE(inherited.IsOk());
+    EXPECT_EQ(inherited.Unwrap(), VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR);
+    EXPECT_TRUE(ChooseSwapchainCompositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, true).IsErr());
+    auto opaque = ChooseSwapchainCompositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, false);
+    ASSERT_TRUE(opaque.IsOk());
+    EXPECT_EQ(opaque.Unwrap(), VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
+}
 
 using duct::rhi::PresentMode;
 using duct::rhi::vulkan::CreateDeviceFrameData;

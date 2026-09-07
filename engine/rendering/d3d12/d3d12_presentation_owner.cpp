@@ -181,6 +181,10 @@ auto D3D12PresentationOwner::CreateTargetRecord(const platform::Window& window,
                               ErrorSubsystem::Rendering));
     }
 
+    auto transparent = window.HasTransparentFramebuffer();
+    if (transparent.IsErr()) {
+        return rollback(std::move(transparent).TakeError());
+    }
     auto nativeTarget = D3D12PresentationTarget::Create({
         .factory = factory_,
         .device = device_,
@@ -192,6 +196,7 @@ auto D3D12PresentationOwner::CreateTargetRecord(const platform::Window& window,
         .bufferCount = bufferCount_,
         .preferredPresentMode = desc.preferredPresentMode,
         .enableDebugLabels = enableDebugLabels_,
+        .transparentFramebuffer = transparent.Unwrap(),
     });
     if (nativeTarget.IsErr()) {
         return rollback(std::move(nativeTarget).TakeError());

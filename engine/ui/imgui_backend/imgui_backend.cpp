@@ -710,13 +710,15 @@ auto ImGuiBackend::BuildMultiViewportFrameGraph(
         }
         const auto backbuffer = imported.Unwrap();
         const auto acquiredInfo = viewport.acquiredInfo;
+        const auto viewportClearColor =
+            viewport.transparentFramebuffer ? rhi::ClearColor{0.0F, 0.0F, 0.0F, 0.0F} : clearColor;
         const auto batchToken = prepared.Unwrap();
         const bool lastViewport = index + 1 == renderData.Unwrap().size();
         const std::string passName = "imgui.viewport.render." + suffix;
         auto pass = builder.BeginPass(
             passName, frame_graph::PassType::Graphics,
             [this, backbuffer, acquiredInfo, batchToken, index, lastViewport,
-             clearColor](frame_graph::ExecuteContext& context) -> Result<void> {
+             viewportClearColor](frame_graph::ExecuteContext& context) -> Result<void> {
                 auto failAndFinish = [this](Error failure) -> Result<void> {
                     if (impl_->preparedViewportBatch_.has_value()) {
                         auto cleanup =
@@ -740,7 +742,7 @@ auto ImGuiBackend::BuildMultiViewportFrameGraph(
                     rhi::RenderingAttachmentTargetKind::PresentationTarget;
                 rendering.colorAttachment.target.presentationTarget = target.Unwrap();
                 rendering.colorAttachment.format = acquiredInfo.colorFormat;
-                rendering.colorAttachment.clearColor = clearColor;
+                rendering.colorAttachment.clearColor = viewportClearColor;
                 rendering.colorAttachment.loadOp = rhi::LoadOp::Clear;
                 rendering.colorAttachment.storeOp = rhi::StoreOp::Store;
                 rendering.colorAttachment.finalState = rhi::ResourceState::Present;

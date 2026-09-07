@@ -21,6 +21,14 @@
 #include <variant>
 #include <vector>
 
+#if defined(_WIN32)
+#include <Windows.h>
+#include <dwmapi.h>
+#ifdef CreateWindow
+#undef CreateWindow
+#endif
+#endif
+
 namespace {
 
 #if defined(DUCT_RHI_MULTI_TARGET_TEST_BACKEND_VULKAN) ==                                          \
@@ -181,14 +189,15 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         return true;
     }
 
-    [[nodiscard]] auto Initialize(std::uint32_t targetCount) -> duct::Result<void> {
+    [[nodiscard]] auto Initialize(std::uint32_t targetCount, bool transparentFollowers = false)
+        -> duct::Result<void> {
         if (targetCount == 0U) {
             return duct::Result<void>::Err(
                 MakeCertificationError("Certification requires at least one target"));
         }
 
         auto platform = duct::platform::Platform::Create(
-            duct::platform::PlatformInitDesc{.appName = "Duct RHI v4 Hidden Certification"});
+            duct::platform::PlatformInitDesc{.appName = "Duct RHI Hidden Certification"});
         if (platform.IsErr()) {
             return duct::Result<void>::Err(std::move(platform).TakeError());
         }
@@ -197,11 +206,15 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
         windows_.reserve(targetCount);
         for (std::uint32_t index = 0; index < targetCount; ++index) {
             auto window = platform_->CreateWindow(duct::platform::WindowDesc{
-                .title = "Duct RHI v4 Hidden Presentation Target",
+                .title = "Duct RHI Hidden Presentation Target",
                 .width = kWindowWidth,
                 .height = kWindowHeight,
                 .resizable = false,
                 .surfaceIntent = kSurfaceIntent,
+                .transparentFramebuffer = transparentFollowers && index != 0U,
+                .chromeMode = transparentFollowers
+                                  ? duct::platform::WindowChromeMode::Borderless
+                                  : duct::platform::WindowChromeMode::NativeDecorated,
                 .initialVisibility = duct::platform::WindowInitialVisibility::Deferred,
             });
             if (window.IsErr()) {
@@ -258,7 +271,7 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
                 windows_[index], duct::rhi::PresentationTargetDesc{
                                      .preferredPresentMode = duct::rhi::PresentMode::Fifo,
                                      .pacingRole = duct::rhi::PresentationPacingRole::Follower,
-                                     .debugName = "RHI v4 hidden follower " + std::to_string(index),
+                                     .debugName = "RHI hidden follower " + std::to_string(index),
                                  });
             if (target.IsErr()) {
                 return duct::Result<void>::Err(std::move(target).TakeError());
@@ -376,6 +389,9 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
             renderingInfo.colorAttachment.format = acquired.info.colorFormat;
             renderingInfo.colorAttachment.clearColor = duct::rhi::ClearColor{
                 0.05F + static_cast<float>(index) * 0.04F, 0.10F, 0.18F, 1.0F};
+            if (index != 0U && followerClear_.has_value()) {
+                renderingInfo.colorAttachment.clearColor = *followerClear_;
+            }
             renderingInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
             renderingInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
             renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
@@ -482,11 +498,100 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
     }
 
     std::optional<duct::platform::Platform> platform_;
+    std::optional<duct::rhi::ClearColor> followerClear_;
     std::vector<duct::platform::Window> windows_;
     std::unique_ptr<duct::rhi::RHIDevice> device_;
     duct::rhi::RhiValidationDiagnosticsHandle validationDiagnostics_;
     std::vector<duct::rhi::PresentationTargetHandle> targets_;
 };
+
+TEST_F(RhiHiddenMultiTargetPresentationTest, TransparentFollowerPresentsAndRetires) {
+    auto initialized = Initialize(2U, true);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    auto transparent = windows_[1].HasTransparentFramebuffer();
+    ASSERT_TRUE(transparent.IsOk());
+    EXPECT_TRUE(transparent.Unwrap());
+    followerClear_ = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 0.0F};
+    for (int frame = 0; frame < 4; ++frame) {
+        auto rendered = SubmitOneCommonPresentationBatch();
+        ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    }
+}
+
+#if defined(_WIN32)
+[[nodiscard]] auto DesktopPixel(int x, int y) -> COLORREF {
+    HDC screen = GetDC(nullptr);
+    if (screen == nullptr) {
+        return CLR_INVALID;
+    }
+    const COLORREF pixel = GetPixel(screen, x, y);
+    ReleaseDC(nullptr, screen);
+    return pixel;
+}
+
+[[nodiscard]] auto WaitForDesktopPixel(int x, int y, COLORREF expected) -> COLORREF {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    COLORREF actual = CLR_INVALID;
+    do {
+        (void)DwmFlush();
+        actual = DesktopPixel(x, y);
+        if (actual == expected) {
+            return actual;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    } while (std::chrono::steady_clock::now() < deadline);
+    return actual;
+}
+
+TEST_F(RhiHiddenMultiTargetPresentationTest,
+       TransparentFollowerClearsAndMovesWithoutDesktopResidue) {
+    auto initialized = Initialize(2U, true);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    for (auto& window : windows_) {
+        ASSERT_TRUE(window.SetPosition({200, 200}).IsOk());
+        ASSERT_TRUE(window.SetAlwaysOnTop(true).IsOk());
+    }
+    followerClear_ = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 0.0F};
+    auto prepared = SubmitOneCommonPresentationBatch();
+    ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+    ASSERT_TRUE(windows_[0].Show(duct::platform::WindowShowActivation::NoActivate).IsOk());
+    for (int frame = 0; frame < 3; ++frame) {
+        auto rendered = SubmitOneCommonPresentationBatch(false);
+        ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    }
+    ASSERT_TRUE(SUCCEEDED(DwmFlush()));
+    // sRGB encoding of the primary clear (0.05, 0.10, 0.18).
+    const COLORREF background = RGB(63, 89, 118);
+    ASSERT_EQ(WaitForDesktopPixel(240, 260, background), background);
+    ASSERT_NE(background, CLR_INVALID);
+    ASSERT_TRUE(windows_[1].Show(duct::platform::WindowShowActivation::NoActivate).IsOk());
+    EXPECT_EQ(WaitForDesktopPixel(240, 260, background), background);
+
+    followerClear_ = duct::rhi::ClearColor{0.25F, 0.0F, 0.0F, 0.5F};
+    for (int frame = 0; frame < 4; ++frame) {
+        auto rendered = SubmitOneCommonPresentationBatch(false);
+        ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    }
+    ASSERT_TRUE(SUCCEEDED(DwmFlush()));
+    // Allow the compositor to consume the submitted image before sampling.
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    ASSERT_TRUE(SUCCEEDED(DwmFlush()));
+    const COLORREF overlay = DesktopPixel(240, 260);
+    EXPECT_GT(((overlay >> 0U) & 0xFFU), ((background >> 0U) & 0xFFU));
+    EXPECT_LT(((overlay >> 8U) & 0xFFU), ((background >> 8U) & 0xFFU));
+    EXPECT_LT(((overlay >> 16U) & 0xFFU), ((background >> 16U) & 0xFFU));
+
+    ASSERT_TRUE(windows_[1].SetPosition({400, 200}).IsOk());
+    EXPECT_EQ(WaitForDesktopPixel(240, 260, background), background);
+    EXPECT_EQ(WaitForDesktopPixel(440, 260, overlay), overlay);
+    followerClear_ = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 0.0F};
+    for (int frame = 0; frame < 4; ++frame) {
+        auto rendered = SubmitOneCommonPresentationBatch(false);
+        ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    }
+    EXPECT_EQ(WaitForDesktopPixel(440, 260, background), background);
+}
+#endif
 
 TEST_F(RhiHiddenMultiTargetPresentationTest, OneTargetUsesOneTrackedHiddenPresentationBatch) {
     auto initialized = Initialize(1U);
@@ -566,7 +671,7 @@ TEST_F(RhiHiddenMultiTargetPresentationTest,
     constexpr std::uint32_t kVisibleFramesPerCycle = 4U;
     for (std::uint32_t cycle = 0; cycle < kLifecycleCycles; ++cycle) {
         auto window = platform_->CreateWindow(duct::platform::WindowDesc{
-            .title = "Duct RHI v4 Repeated Follower",
+            .title = "Duct RHI Repeated Follower",
             .width = kWindowWidth,
             .height = kWindowHeight,
             .resizable = false,
@@ -583,7 +688,7 @@ TEST_F(RhiHiddenMultiTargetPresentationTest,
             windows_.back(), duct::rhi::PresentationTargetDesc{
                                  .preferredPresentMode = duct::rhi::PresentMode::Fifo,
                                  .pacingRole = duct::rhi::PresentationPacingRole::Follower,
-                                 .debugName = "RHI v4 repeated follower " + std::to_string(cycle),
+                                 .debugName = "RHI repeated follower " + std::to_string(cycle),
                              });
         ASSERT_TRUE(target.IsOk()) << "cycle=" << cycle << ' ' << target.GetError().Message();
         targets_.push_back(target.Unwrap());

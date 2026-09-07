@@ -12,6 +12,7 @@
 #endif
 #include <Windows.h>
 #include <d3d12.h>
+#include <dcomp.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
@@ -43,6 +44,7 @@ struct D3D12PresentationTargetCreateInfo {
     std::uint32_t bufferCount = 0;
     PresentMode preferredPresentMode = PresentMode::Fifo;
     bool enableDebugLabels = true;
+    bool transparentFramebuffer = false;
 };
 
 // Owns one D3D12 presentation target. Device-global command allocators, command lists, queues, and
@@ -99,6 +101,9 @@ class D3D12PresentationTarget {
     HANDLE frameLatencyWaitableObject_ = nullptr;
 
     Microsoft::WRL::ComPtr<IDXGISwapChain3> swapchain_;
+    Microsoft::WRL::ComPtr<IDCompositionDevice> compositionDevice_;
+    Microsoft::WRL::ComPtr<IDCompositionTarget> compositionTarget_;
+    Microsoft::WRL::ComPtr<IDCompositionVisual> compositionVisual_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap_;
     std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> renderTargets_;
 

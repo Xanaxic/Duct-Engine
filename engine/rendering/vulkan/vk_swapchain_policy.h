@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <vulkan/vulkan.h>
@@ -10,6 +11,26 @@
 #include <span>
 
 namespace duct::rhi::vulkan::detail {
+
+[[nodiscard]] inline auto ChooseSwapchainCompositeAlpha(VkCompositeAlphaFlagsKHR supported,
+                                                        bool transparentFramebuffer)
+    -> Result<VkCompositeAlphaFlagBitsKHR> {
+    if (transparentFramebuffer) {
+        if ((supported & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) != 0) {
+            return Result<VkCompositeAlphaFlagBitsKHR>::Ok(
+                VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+        }
+        if ((supported & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) != 0) {
+            return Result<VkCompositeAlphaFlagBitsKHR>::Ok(VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR);
+        }
+    } else if ((supported & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) != 0) {
+        return Result<VkCompositeAlphaFlagBitsKHR>::Ok(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
+    }
+    return Result<VkCompositeAlphaFlagBitsKHR>::Err(
+        ErrorCode::SwapchainCreationFailed,
+        "Vulkan surface does not support the requested framebuffer alpha composition",
+        ErrorSubsystem::Rendering);
+}
 
 [[nodiscard]] constexpr auto ToVkPresentMode(PresentMode mode) noexcept -> VkPresentModeKHR {
     switch (mode) {

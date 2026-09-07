@@ -33,8 +33,8 @@ class VulkanSwapchain {
                        std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
                        std::uint32_t preferredWidth, std::uint32_t preferredHeight,
                        bool requireTransferSrc,
-                       std::optional<std::uint32_t> frozenDeviceFrameSlotCount = std::nullopt)
-        -> Result<VulkanSwapchain>;
+                       std::optional<std::uint32_t> frozenDeviceFrameSlotCount = std::nullopt,
+                       bool transparentFramebuffer = false) -> Result<VulkanSwapchain>;
 
     // Create the next generation while preserving whether vkCreateSwapchainKHR retired this
     // generation. The caller owns active/retired generation installation and destruction.
@@ -96,7 +96,8 @@ class VulkanSwapchain {
                     std::vector<VkSemaphore> imageAvailableSemaphores,
                     std::vector<VkSemaphore> renderFinishedSemaphores,
                     std::uint32_t frameSyncSlotCount, std::uint32_t requestedMaxFramesInFlight,
-                    PresentMode preferredPresentMode, bool requireTransferSrc);
+                    PresentMode preferredPresentMode, bool requireTransferSrc,
+                    bool transparentFramebuffer);
 
     static auto CreateTracked(VkPhysicalDevice physicalDevice, VkDevice device,
                               VkSurfaceKHR surface, std::uint32_t graphicsQueueFamily,
@@ -105,7 +106,8 @@ class VulkanSwapchain {
                               std::uint32_t preferredHeight, bool requireTransferSrc,
                               VkSwapchainKHR oldSwapchain,
                               std::optional<std::uint32_t> frozenDeviceFrameSlotCount,
-                              bool& nativeCreateAttempted) -> Result<VulkanSwapchain>;
+                              bool& nativeCreateAttempted, bool transparentFramebuffer)
+        -> Result<VulkanSwapchain>;
 
     void Destroy();
 
@@ -119,6 +121,7 @@ class VulkanSwapchain {
     VkPresentModeKHR presentMode_ = VK_PRESENT_MODE_FIFO_KHR;
     PresentMode preferredPresentMode_ = PresentMode::Mailbox;
     bool requireTransferSrc_ = false;
+    bool transparentFramebuffer_ = false;
     VkExtent2D extent_{};
     std::vector<VkImage> images_;
     std::vector<VkImageView> imageViews_;

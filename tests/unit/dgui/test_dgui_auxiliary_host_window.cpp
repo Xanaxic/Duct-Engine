@@ -1,6 +1,7 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/dgui/dgui_auxiliary_host_window.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
@@ -81,6 +82,11 @@ class DummyViewportBackendGuard {
         platform.Platform_DestroyWindow = [](ImGuiViewport* viewport) {
             viewport->PlatformHandle = nullptr;
         };
+        platform.Platform_ShowWindow = [](ImGuiViewport*) {};
+        platform.Platform_SetWindowTitle = [](ImGuiViewport*, const char*) {};
+        platform.Platform_SetWindowFocus = [](ImGuiViewport*) {};
+        platform.Platform_GetWindowFocus = [](ImGuiViewport*) { return false; };
+        platform.Platform_GetWindowMinimized = [](ImGuiViewport*) { return false; };
         platform.Platform_GetWindowPos = [](ImGuiViewport* viewport) { return viewport->Pos; };
         platform.Platform_SetWindowPos = [](ImGuiViewport* viewport, ImVec2 position) {
             viewport->Pos = position;
@@ -104,6 +110,86 @@ class DummyViewportBackendGuard {
 
 static_assert(std::is_move_constructible_v<duct::dgui::DguiAuxiliaryHostWindowScope>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::DguiAuxiliaryHostWindowScope>);
+
+TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
+    duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
+    DummyViewportBackendGuard platformGuard;
+    DrawFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    ImGuiID previewViewportId = 0;
+    const std::array pointerPositions{100.0F, 1300.0F, 200.0F};
+
+    for (const bool floatingSource : {false, true}) {
+        for (const float pointerX : pointerPositions) {
+            SCOPED_TRACE(::testing::Message()
+                         << "floatingSource=" << floatingSource << " pointerX=" << pointerX);
+            ImGui::NewFrame();
+            ImGuiWindowClass sourceClass{};
+            sourceClass.ViewportFlagsOverrideSet =
+                floatingSource ? ImGuiViewportFlags_NoAutoMerge : ImGuiViewportFlags_None;
+            ImGui::SetNextWindowClass(&sourceClass);
+            ImGui::SetNextWindowPos({floatingSource ? 1500.0F : 0.0F, 0.0F});
+            ImGui::SetNextWindowSize({400.0F, 240.0F});
+            ImGui::Begin(floatingSource ? "floating source" : "primary source");
+            const auto* source = ImGui::GetCurrentWindow();
+            const auto* focusedWindow = GImGui->NavWindow;
+            const ImGuiID activeId = GImGui->ActiveId;
+            auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
+            ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+            auto frame = std::move(frameResult).Unwrap();
+            const duct::dgui::DguiRect rect{{pointerX, 80.0F}, {pointerX + 60.0F, 100.0F}};
+            auto previewResult = duct::dgui::DguiWindowScope::BeginPointerPreview(
+                frame, "test.pointer-preview", rect);
+            ASSERT_TRUE(previewResult.IsOk()) << previewResult.GetError().Message();
+            auto preview = std::move(previewResult).Unwrap();
+            ASSERT_TRUE(preview.IsVisible());
+            ImGuiViewport* viewport = ImGui::GetWindowViewport();
+            ASSERT_NE(viewport, nullptr);
+            EXPECT_NE(viewport->ID, source->ViewportId);
+            if (previewViewportId != 0) {
+                EXPECT_EQ(viewport->ID, previewViewportId);
+            }
+            previewViewportId = viewport->ID;
+            EXPECT_NE(viewport->Flags & ImGuiViewportFlags_NoInputs, 0);
+            EXPECT_NE(viewport->Flags & ImGuiViewportFlags_TopMost, 0);
+            EXPECT_NE(viewport->Flags & ImGuiViewportFlags_NoFocusOnAppearing, 0);
+            EXPECT_FLOAT_EQ(viewport->Pos.x, pointerX);
+            EXPECT_FLOAT_EQ(viewport->Size.y, rect.Height());
+            EXPECT_EQ(GImGui->NavWindow, focusedWindow);
+            EXPECT_EQ(GImGui->ActiveId, activeId);
+            auto canvasResult = duct::dgui::DguiCanvas::Create(frame);
+            ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+            auto canvas = std::move(canvasResult).Unwrap();
+            ASSERT_TRUE(canvas.AddRectFilled(rect.min, rect.max, 0xFFFFFFFFU).IsOk());
+            ASSERT_TRUE(preview.End().IsOk());
+            EXPECT_EQ(ImGui::GetCurrentWindow(), source);
+            ASSERT_TRUE(frame.End().IsOk());
+            ImGui::End();
+            ImGui::Render();
+            ASSERT_NE(viewport->DrawData, nullptr);
+            EXPECT_GT(viewport->DrawData->TotalVtxCount, 0);
+            ImGui::UpdatePlatformWindows();
+        }
+    }
+}
+
+TEST(DguiPointerPreview, RejectsInvalidBoundsBeforeOpeningWindow) {
+    duct::dgui::test::ImGuiContextGuard guard;
+    DrawFixture fixture;
+    duct::dgui::DguiRuntime runtime;
+    ImGui::NewFrame();
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+    const auto* source = ImGui::GetCurrentWindow();
+    auto preview = duct::dgui::DguiWindowScope::BeginPointerPreview(
+        frame, "test.pointer-preview", {{10.0F, 20.0F}, {10.0F, 40.0F}});
+    ASSERT_TRUE(preview.IsErr());
+    EXPECT_EQ(preview.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(ImGui::GetCurrentWindow(), source);
+    EXPECT_TRUE(frame.End().IsOk());
+    ImGui::Render();
+}
 
 TEST(DguiAuxiliaryHostWindow, ToolHostOwnsASeparateViewportAndEnforcesMinimumSize) {
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
