@@ -165,7 +165,9 @@ auto EditorAssetBrowserVisualReview::Capabilities() const noexcept
     return {.importAssets = false,
             .createFolder = false,
             .createMaterial = false,
-            .createPrefab = false};
+            .createPrefab = false,
+            .beginFolderRename = false,
+            .completeFolderRename = false};
 }
 
 auto EditorAssetBrowserVisualReview::HasFolder(std::string_view stableId) const noexcept -> bool {

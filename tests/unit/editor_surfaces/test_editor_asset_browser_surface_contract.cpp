@@ -1150,7 +1150,9 @@ TEST(EditorAssetBrowserSurfaceInteraction, KeyboardCreatesRenamesEntersAndCancel
     dgui::DguiRuntime runtime;
     EditorAssetBrowserModel model{.folders = kFolders, .currentFolderId = "content",
                                   .selectedFolderId = "meshes"};
-    EditorAssetBrowserCapabilities capabilities{.trashAssets = true, .createFolder = true};
+    EditorAssetBrowserCapabilities capabilities{.trashAssets = true,
+                                                .createFolder = true,
+                                                .beginFolderRename = true};
     auto draw = [&] {
         return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
                                 &model);

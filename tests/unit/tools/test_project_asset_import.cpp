@@ -1,4 +1,6 @@
+#include "engine/core/config/project_config.h"
 #include "engine/core/hash/sha256.h"
+#include "engine/core/identity/project_id.h"
 #include "engine/core/io/atomic_file.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/project_asset_catalog.h"
@@ -1231,6 +1233,135 @@ TEST_F(ProjectAssetImportTest, RenameFolderMarksRewrittenGltfBuildStaleUntilReim
     EXPECT_EQ(current->inputState, asset_database::AssetInputState::Current);
     ASSERT_TRUE(current->artifact.has_value());
     EXPECT_NE(current->artifact->sourceContentHash, recordedHash);
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderKeepsNewerSidecarWhenAssetIdIsRetainedAfterParse) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    const auto source = directory->Subpath("Content/Scenes/Main.ductscene");
+    ASSERT_TRUE(io::WriteTextFileAtomic(source, "scene").IsOk());
+    const auto id = core::GenerateAssetIdV4();
+    ASSERT_TRUE(asset_database::WriteSourceMeta(source, asset_database::SourceMeta{id, {}}).IsOk());
+    const auto extra = core::GenerateAssetIdV4();
+    const auto afterParsed = [&] {
+        ASSERT_TRUE(asset_database::WriteSourceMeta(
+                        source, asset_database::SourceMeta{id, {{"child", extra}}})
+                        .IsOk());
+    };
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Scenes", "Worlds"}, cancelled, {}, {}, afterParsed);
+    ASSERT_TRUE(renamed.IsErr());
+    EXPECT_NE(std::string(renamed.GetError().Message()).find("metadata changed"), std::string::npos);
+    auto live = asset_database::LoadSourceMeta(source);
+    ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
+    EXPECT_EQ(live.Unwrap().assetId, id);
+    ASSERT_TRUE(live.Unwrap().subassets.contains("child"));
+    EXPECT_EQ(live.Unwrap().subassets.at("child"), extra);
+    EXPECT_TRUE(std::filesystem::exists(source));
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Worlds/Main.ductscene")));
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderKeepsNewerSidecarWhenAssetIdChangesAfterParse) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    const auto source = directory->Subpath("Content/Scenes/Main.ductscene");
+    ASSERT_TRUE(io::WriteTextFileAtomic(source, "scene").IsOk());
+    const auto original = core::GenerateAssetIdV4();
+    const auto changed = core::GenerateAssetIdV4();
+    ASSERT_TRUE(
+        asset_database::WriteSourceMeta(source, asset_database::SourceMeta{original, {}}).IsOk());
+    const auto afterParsed = [&] {
+        ASSERT_TRUE(
+            asset_database::WriteSourceMeta(source, asset_database::SourceMeta{changed, {}}).IsOk());
+    };
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Scenes", "Worlds"}, cancelled, {}, {}, afterParsed);
+    ASSERT_TRUE(renamed.IsErr());
+    EXPECT_NE(std::string(renamed.GetError().Message()).find("identity"), std::string::npos);
+    auto live = asset_database::LoadSourceMeta(source);
+    ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
+    EXPECT_EQ(live.Unwrap().assetId, changed);
+    EXPECT_TRUE(std::filesystem::exists(source));
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Worlds/Main.ductscene")));
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderKeepsExternalProjectNameDuringDefaultSceneRelocation) {
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("engine.toml"),
+                                        "[rendering]\nmode = \"clear\"\n")
+                    .IsOk());
+    config::Project project;
+    project.id = core::GenerateProjectIdV4();
+    project.name = "Original";
+    project.projectPath = directory->Path() / "Assets.ductproj";
+    project.projectRoot = directory->Path();
+    project.contentRoot = directory->Subpath("Content");
+    project.defaultScene = "Scenes/Main.ductscene";
+    project.engineConfigPath = directory->Subpath("engine.toml");
+    ASSERT_TRUE(config::WriteProjectManifestAtomic(project, project.projectPath).IsOk());
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Scenes")));
+    const auto source = directory->Subpath("Content/Scenes/Main.ductscene");
+    ASSERT_TRUE(io::WriteTextFileAtomic(source, "scene").IsOk());
+    const auto id = core::GenerateAssetIdV4();
+    ASSERT_TRUE(asset_database::WriteSourceMeta(source, asset_database::SourceMeta{id, {}}).IsOk());
+    ProjectAssetFolderRenameRequest request{directory->Path(), "Content", "Content/Scenes",
+                                            "Worlds"};
+    request.projectManifestRelativePath = "Assets.ductproj";
+    request.relocatedDefaultScene = "Worlds/Main.ductscene";
+    request.expectedProjectId = project.id;
+    const auto afterParsed = [&] {
+        auto loaded = config::LoadProject(project.projectPath);
+        ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+        auto updated = std::move(loaded).Unwrap();
+        updated.name = "External";
+        ASSERT_TRUE(config::WriteProjectManifestAtomic(updated, project.projectPath).IsOk());
+    };
+    auto renamed = RenameProjectFolder(request, cancelled, {}, {}, afterParsed);
+    ASSERT_TRUE(renamed.IsOk()) << renamed.GetError().Message();
+    auto loaded = config::LoadProject(project.projectPath);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(loaded.Unwrap().name, "External");
+    EXPECT_EQ(loaded.Unwrap().defaultScene.generic_string(), "Worlds/Main.ductscene");
+}
+
+TEST_F(ProjectAssetImportTest, PurgeIsBusyWhileAWriterHoldsTheLock) {
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    auto acquired = asset_database::ProjectAssetWriteSession::Begin(directory->Path());
+    ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
+    auto writer = std::move(acquired).Unwrap();
+    auto purged = PurgeRebuildableProjectCache(directory->Path());
+    ASSERT_TRUE(purged.IsErr());
+    EXPECT_NE(std::string(purged.GetError().Message()).find("busy"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(imported.Unwrap().outputPath.parent_path()));
+    writer.reset();
+}
+
+TEST_F(ProjectAssetImportTest, PurgeKeepsLastGoodPublishedBeforeTheLock) {
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto lastGood = imported.Unwrap().outputPath.parent_path();
+    auto purged = PurgeRebuildableProjectCache(directory->Path());
+    ASSERT_TRUE(purged.IsOk()) << purged.GetError().Message();
+    EXPECT_TRUE(std::filesystem::exists(lastGood));
+}
+
+TEST_F(ProjectAssetImportTest, RenameFolderAppliesCaseOnlySpelling) {
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Meshes")));
+    const auto source = directory->Subpath("Content/Meshes/Main.ductscene");
+    ASSERT_TRUE(io::WriteTextFileAtomic(source, "scene").IsOk());
+    const auto id = core::GenerateAssetIdV4();
+    ASSERT_TRUE(asset_database::WriteSourceMeta(source, asset_database::SourceMeta{id, {}}).IsOk());
+    auto renamed = RenameProjectFolder(
+        {directory->Path(), "Content", "Content/Meshes", "meshes"}, cancelled);
+    ASSERT_TRUE(renamed.IsOk()) << renamed.GetError().Message();
+    bool found = false;
+    for (const auto& entry : std::filesystem::directory_iterator(directory->Subpath("Content"))) {
+        if (entry.is_directory() && entry.path().filename().string() == "meshes")
+            found = true;
+    }
+    EXPECT_TRUE(found);
+    EXPECT_EQ(asset_database::LoadSourceMeta(directory->Subpath("Content/meshes/Main.ductscene"))
+                  .Unwrap()
+                  .assetId,
+              id);
 }
 
 } // namespace

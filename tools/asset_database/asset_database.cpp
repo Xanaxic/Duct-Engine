@@ -633,6 +633,10 @@ auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMet
     return ParseSourceMetaFromJson(std::move(bytesResult).Unwrap());
 }
 
+auto ParseSourceMeta(std::span<const std::byte> bytes) -> Result<SourceMeta> {
+    return ParseSourceMetaFromJson(bytes);
+}
+
 auto SerializeSourceMeta(const SourceMeta& meta) -> Result<std::vector<std::byte>> {
     if (meta.assetId.IsNull()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,

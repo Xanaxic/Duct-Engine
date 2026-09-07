@@ -956,6 +956,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     const bool interactionEnabled = context.desc.interactionEnabled;
     const bool root = IsRootFolder(context.desc.model, target);
     const bool canCreate = context.desc.capabilities.createFolder && interactionEnabled;
+    const bool canRename = context.desc.capabilities.beginFolderRename && interactionEnabled;
     std::vector<AssetBrowserMenuCommand> commands;
     commands.push_back({
         .id = "new_folder",
@@ -967,7 +968,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
         commands.push_back({
             .id = "rename",
             .label = "Rename",
-            .disabled = !canCreate,
+            .disabled = !canRename,
             .action = EditorAssetBrowserAction::Rename,
         });
         commands.push_back({
@@ -1711,7 +1712,7 @@ struct ContentItem {
     if (rename.pressed && !context.desc.model.selectedFolderId.empty() &&
         !IsRootFolder(context.desc.model, context.desc.model.selectedFolderId) &&
         FolderAllowsContentCommands(context.desc.model, context.desc.model.selectedFolderId) &&
-        context.desc.capabilities.createFolder) {
+        context.desc.capabilities.beginFolderRename) {
         context.result.intents.emplace_back(EditorBeginAssetBrowserFolderRenameIntent{
             .stableId = std::string(context.desc.model.selectedFolderId)});
     }

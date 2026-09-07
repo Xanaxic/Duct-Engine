@@ -645,6 +645,38 @@ auto ProjectAssetWriteSession::Begin(const std::filesystem::path& projectRoot)
         std::unique_ptr<ProjectAssetWriteSession>(new ProjectAssetWriteSession(std::move(impl))));
 }
 
+auto ProjectAssetWriteSession::BeginExclusiveLock(const std::filesystem::path& projectRoot)
+    -> Result<std::unique_ptr<ProjectAssetWriteSession>> {
+    auto impl = std::make_unique<Impl>();
+    std::error_code ec;
+    impl->root = std::filesystem::canonical(projectRoot, ec);
+    if (ec)
+        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+            WriteError("Project root is unavailable: " + ec.message()));
+    DUCT_TRY_ASSIGN(auto control, ContainedPath(impl->root, ".duct"));
+    std::filesystem::create_directories(control, ec);
+    if (ec)
+        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+            WriteError("Cannot create project asset control directory: " + ec.message()));
+    DUCT_TRY_ASSIGN(auto lockPath, ContainedPath(impl->root, ".duct/assets.lock"));
+#if defined(_WIN32)
+    impl->lock = CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (impl->lock == INVALID_HANDLE_VALUE) {
+        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+            WriteError("Project asset writer is busy or its lock cannot be opened"));
+    }
+#else
+    impl->lock = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (impl->lock < 0 || flock(impl->lock, LOCK_EX | LOCK_NB) != 0) {
+        return Result<std::unique_ptr<ProjectAssetWriteSession>>::Err(
+            WriteError("Project asset writer is busy or its lock cannot be opened"));
+    }
+#endif
+    return Result<std::unique_ptr<ProjectAssetWriteSession>>::Ok(
+        std::unique_ptr<ProjectAssetWriteSession>(new ProjectAssetWriteSession(std::move(impl))));
+}
+
 auto ProjectAssetWriteSession::Commit(std::span<const ProjectAssetFileUpdate> updates,
                                       const std::atomic_bool& cancelled,
                                       std::span<const std::filesystem::path> newDirectories,

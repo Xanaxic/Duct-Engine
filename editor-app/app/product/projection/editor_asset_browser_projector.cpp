@@ -659,8 +659,10 @@ auto EditorAssetBrowserProjection::Capabilities() const noexcept -> EditorAssetB
     const bool registeredPresent =
         hasSelection && selected->sourceAvailable && !selected->trashed;
     const bool selectedTrashed = hasSelection && selected->trashed;
+    const bool importableSource =
+        hasSelection && IsImportableForeignSource(selected->extension);
     return {.refresh = true,
-            .reimport = registeredPresent,
+            .reimport = registeredPresent && importableSource,
             .renameAssets = registeredPresent,
             .moveAssets = registeredPresent,
             .trashAssets = hasSelection ? registeredPresent : inContent,
@@ -668,7 +670,9 @@ auto EditorAssetBrowserProjection::Capabilities() const noexcept -> EditorAssetB
             .importAssets = inContent,
             .createFolder = inContent,
             .createMaterial = false,
-            .createPrefab = false};
+            .createPrefab = false,
+            .beginFolderRename = inContent,
+            .completeFolderRename = false};
 }
 
 auto OverlayEditorAssetBrowserSessionCapabilities(EditorAssetBrowserCapabilities catalog,
@@ -677,7 +681,10 @@ auto OverlayEditorAssetBrowserSessionCapabilities(EditorAssetBrowserCapabilities
     -> EditorAssetBrowserCapabilities {
     catalog.refresh = catalog.refresh && sessionIdle;
     catalog.importAssets = catalog.importAssets && canImport;
-    catalog.createFolder = catalog.createFolder && sessionIdle && !folderEditActive;
+    const bool canStartFolderOperation = catalog.createFolder && sessionIdle && !folderEditActive;
+    catalog.beginFolderRename = canStartFolderOperation;
+    catalog.createFolder = canStartFolderOperation;
+    catalog.completeFolderRename = sessionIdle && folderEditActive;
     catalog.reimport = catalog.reimport && sessionIdle;
     catalog.renameAssets = catalog.renameAssets && sessionIdle;
     catalog.moveAssets = catalog.moveAssets && sessionIdle;

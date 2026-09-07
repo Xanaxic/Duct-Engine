@@ -4,6 +4,7 @@
 #include "engine/core/identity/project_id.h"
 
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +22,9 @@ struct Project {
 };
 
 [[nodiscard]] auto LoadProject(const std::filesystem::path& projectPath) -> Result<Project>;
+[[nodiscard]] auto ParseProjectManifest(std::span<const std::byte> bytes,
+                                        const std::filesystem::path& projectPath)
+    -> Result<Project>;
 
 /// Deprecated compatibility adapter retained for one migration cycle. projectPath is UTF-8 text;
 /// native filesystem paths should use the std::filesystem::path overload.

@@ -87,6 +87,9 @@ class ProjectAssetWriteSession final {
   public:
     [[nodiscard]] static auto Begin(const std::filesystem::path& projectRoot)
         -> Result<std::unique_ptr<ProjectAssetWriteSession>>;
+    /// Exclusive OS lock only. Does not recover a journal or create staging.
+    [[nodiscard]] static auto BeginExclusiveLock(const std::filesystem::path& projectRoot)
+        -> Result<std::unique_ptr<ProjectAssetWriteSession>>;
     ~ProjectAssetWriteSession();
     ProjectAssetWriteSession(const ProjectAssetWriteSession&) = delete;
     auto operator=(const ProjectAssetWriteSession&) -> ProjectAssetWriteSession& = delete;

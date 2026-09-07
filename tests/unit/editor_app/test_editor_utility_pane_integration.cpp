@@ -5,9 +5,13 @@
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
+#include "editor-app/app/product/editor_asset_browser_folder_edit.h"
+#include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
 #include "engine/core/config/project_config.h"
+#include "engine/core/identity/project_id.h"
+#include "engine/jobs/job_system.h"
 
 #include "tests/shared/temp_dir.h"
 #include "tests/support/ui_layout_scale_test_support.h"
@@ -20,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ranges>
+#include <span>
 #include <string>
 
 namespace duct::editor {
@@ -91,6 +96,8 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
         projection.Capabilities(), true, false, false);
     EXPECT_FALSE(idleCaps.importAssets);
     EXPECT_TRUE(idleCaps.createFolder);
+    EXPECT_TRUE(idleCaps.beginFolderRename);
+    EXPECT_FALSE(idleCaps.completeFolderRename);
 
     const std::array<EditorAssetBrowserIntent, 1> navigate{
         EditorNavigateAssetBrowserFolderIntent{.stableId = "content:/Meshes"}};
@@ -440,6 +447,233 @@ TEST(EditorUtilityPaneIntegration, SceneVisualReviewRoutesInspectorIntentsAwayFr
 
     ASSERT_TRUE(routed.IsOk()) << routed.GetError().Message();
     EXPECT_FALSE(review.InspectorModel().sections.front().expanded);
+}
+
+TEST(EditorUtilityPaneIntegration, ActiveFolderRenameCommitGoesThroughOverlayAndRenames) {
+    auto created = tests::TempDir::Create("editor_asset_browser_folder_rename_commit");
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto directory = std::move(created).Unwrap();
+    config::Project project;
+    project.id = core::GenerateProjectIdV4();
+    project.name = "Test";
+    project.projectRoot = directory.Path();
+    project.contentRoot = directory.Subpath("Content");
+    ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
+    ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot / "Meshes"));
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
+    EditorProjectAssets assets;
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    auto pump = [&] {
+        ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+        auto polled = assets.Poll();
+        ASSERT_TRUE(polled.IsOk()) << polled.GetError().Message();
+        ASSERT_FALSE(assets.IsScanning());
+    };
+    pump();
+
+    auto scanned = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    auto catalog = std::move(scanned).Unwrap();
+    EditorAssetBrowserProductState state;
+    auto root = EditorAssetBrowserProjection::Project(catalog, state);
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    auto projection = std::move(root).Unwrap();
+    const auto editing = OverlayEditorAssetBrowserSessionCapabilities(
+        projection.Capabilities(), true, true, true);
+    EXPECT_FALSE(editing.createFolder);
+    EXPECT_FALSE(editing.beginFolderRename);
+    EXPECT_TRUE(editing.completeFolderRename);
+
+    EditorAssetBrowserDispatchResult dispatched;
+    const std::array<EditorAssetBrowserIntent, 1> commit{
+        EditorCommitAssetBrowserFolderRenameIntent{}};
+    ASSERT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, commit, editing, &assets,
+                                                  nullptr, &dispatched)
+                    .IsOk());
+    ASSERT_EQ(dispatched.composition.size(), 1U);
+    EXPECT_EQ(dispatched.composition.front().kind,
+              EditorAssetBrowserCompositionKind::CommitFolderRename);
+    ASSERT_TRUE(assets.RenameFolder("Meshes", "Models").IsOk());
+    pump();
+    EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Models"));
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Meshes"));
+
+    dispatched = {};
+    const std::array<EditorAssetBrowserIntent, 1> blurCommit{
+        EditorCommitAssetBrowserFolderRenameIntent{}};
+    ASSERT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, blurCommit, editing, &assets,
+                                                  nullptr, &dispatched)
+                    .IsOk());
+    EXPECT_EQ(dispatched.composition.front().kind,
+              EditorAssetBrowserCompositionKind::CommitFolderRename);
+
+    dispatched = {};
+    const std::array<EditorAssetBrowserIntent, 1> create{
+        EditorRequestAssetBrowserActionIntent{.action = EditorAssetBrowserAction::NewFolder}};
+    EXPECT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, create, editing, &assets,
+                                                  nullptr, &dispatched)
+                    .IsErr());
+    dispatched = {};
+    const std::array<EditorAssetBrowserIntent, 1> beginAnother{
+        EditorBeginAssetBrowserFolderRenameIntent{.stableId = "content:/Meshes"}};
+    EXPECT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, beginAnother, editing, &assets,
+                                                  nullptr, &dispatched)
+                    .IsErr());
+    EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Models"));
+
+    const auto idle = OverlayEditorAssetBrowserSessionCapabilities(projection.Capabilities(), true,
+                                                                   true, false);
+    dispatched = {};
+    auto noEdit = DispatchEditorAssetBrowserIntents(state, projection, commit, idle, &assets,
+                                                    nullptr, &dispatched);
+    ASSERT_TRUE(noEdit.IsErr());
+    EXPECT_NE(std::string(noEdit.GetError().Message()).find("active folder rename"),
+              std::string::npos);
+
+    ASSERT_TRUE(assets.CreateFolder("BusyHold").IsOk());
+    EXPECT_TRUE(assets.IsScanning());
+    const auto busy = OverlayEditorAssetBrowserSessionCapabilities(projection.Capabilities(), false,
+                                                                   true, true);
+    dispatched = {};
+    auto busyCommit = DispatchEditorAssetBrowserIntents(state, projection, commit, busy, &assets,
+                                                        nullptr, &dispatched);
+    ASSERT_TRUE(busyCommit.IsErr());
+    EXPECT_NE(std::string(busyCommit.GetError().Message()).find("idle"), std::string::npos);
+    pump();
+
+    assets.Close();
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST(EditorUtilityPaneIntegration, FolderRenameEscapeCancelsWithoutDiskWrite) {
+    auto created = tests::TempDir::Create("editor_asset_browser_folder_rename_cancel");
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto directory = std::move(created).Unwrap();
+    config::Project project;
+    project.id = core::GenerateProjectIdV4();
+    project.name = "Test";
+    project.projectRoot = directory.Path();
+    project.contentRoot = directory.Subpath("Content");
+    ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
+    ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot / "Meshes"));
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
+    EditorProjectAssets assets;
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    auto pump = [&] {
+        ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+        auto polled = assets.Poll();
+        ASSERT_TRUE(polled.IsOk()) << polled.GetError().Message();
+        ASSERT_FALSE(assets.IsScanning());
+    };
+    pump();
+    auto scanned = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    EditorAssetBrowserProductState state;
+    auto root = EditorAssetBrowserProjection::Project(scanned.Unwrap(), state);
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    auto projection = std::move(root).Unwrap();
+    const auto editing = OverlayEditorAssetBrowserSessionCapabilities(
+        projection.Capabilities(), true, true, true);
+    EditorAssetBrowserDispatchResult dispatched;
+    const std::array<EditorAssetBrowserIntent, 1> cancel{
+        EditorCancelAssetBrowserFolderRenameIntent{}};
+    ASSERT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, cancel, editing, &assets,
+                                                  nullptr, &dispatched)
+                    .IsOk());
+    ASSERT_EQ(dispatched.composition.size(), 1U);
+    EXPECT_EQ(dispatched.composition.front().kind,
+              EditorAssetBrowserCompositionKind::CancelFolderRename);
+    EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Meshes"));
+    assets.Close();
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST(EditorUtilityPaneIntegration, NewFolderThenInPlaceRenameAndExistingFolderRename) {
+    auto created = tests::TempDir::Create("editor_asset_browser_new_folder_then_rename");
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto directory = std::move(created).Unwrap();
+    config::Project project;
+    project.id = core::GenerateProjectIdV4();
+    project.name = "Test";
+    project.projectRoot = directory.Path();
+    project.contentRoot = directory.Subpath("Content");
+    ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
+    EditorProjectAssets assets;
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    auto pump = [&] {
+        ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+        auto polled = assets.Poll();
+        ASSERT_TRUE(polled.IsOk()) << polled.GetError().Message();
+        ASSERT_FALSE(assets.IsScanning());
+    };
+    pump();
+    auto scanned = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    EditorAssetBrowserProductState state;
+    auto root = EditorAssetBrowserProjection::Project(scanned.Unwrap(), state);
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    auto projection = std::move(root).Unwrap();
+    const auto idle = OverlayEditorAssetBrowserSessionCapabilities(projection.Capabilities(), true,
+                                                                   true, false);
+    EditorAssetBrowserDispatchResult dispatched;
+    const std::array<EditorAssetBrowserIntent, 1> create{
+        EditorNewAssetBrowserFolderIntent{.parentFolderId = std::string(kEditorProjectContentRootId)}};
+    ASSERT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, create, idle, &assets, nullptr,
+                                                  &dispatched)
+                    .IsOk());
+    EXPECT_EQ(dispatched.composition.front().kind,
+              EditorAssetBrowserCompositionKind::CreateFolder);
+    const auto label = NextNewFolderLabel({});
+    ASSERT_TRUE(assets.CreateFolder(label).IsOk());
+    pump();
+    auto afterCreate = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    ASSERT_TRUE(afterCreate.IsOk()) << afterCreate.GetError().Message();
+    auto createdProjection =
+        EditorAssetBrowserProjection::Project(afterCreate.Unwrap(), state);
+    ASSERT_TRUE(createdProjection.IsOk()) << createdProjection.GetError().Message();
+    projection = std::move(createdProjection).Unwrap();
+    const auto editing = OverlayEditorAssetBrowserSessionCapabilities(
+        projection.Capabilities(), true, true, true);
+    EXPECT_FALSE(editing.createFolder);
+    EXPECT_FALSE(editing.beginFolderRename);
+    EXPECT_TRUE(editing.completeFolderRename);
+    dispatched = {};
+    const std::array<EditorAssetBrowserIntent, 1> commit{
+        EditorCommitAssetBrowserFolderRenameIntent{}};
+    ASSERT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, commit, editing, &assets,
+                                                  nullptr, &dispatched)
+                    .IsOk());
+    EXPECT_EQ(dispatched.composition.front().kind,
+              EditorAssetBrowserCompositionKind::CommitFolderRename);
+    ASSERT_TRUE(assets.RenameFolder(label, "Props").IsOk());
+    pump();
+    EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Props"));
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / label));
+
+    ASSERT_TRUE(assets.CreateFolder("Meshes").IsOk());
+    pump();
+    auto afterExisting = EditorAssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    ASSERT_TRUE(afterExisting.IsOk()) << afterExisting.GetError().Message();
+    auto existingProjection =
+        EditorAssetBrowserProjection::Project(afterExisting.Unwrap(), state);
+    ASSERT_TRUE(existingProjection.IsOk()) << existingProjection.GetError().Message();
+    projection = std::move(existingProjection).Unwrap();
+    const auto existingEdit = OverlayEditorAssetBrowserSessionCapabilities(
+        projection.Capabilities(), true, true, true);
+    dispatched = {};
+    ASSERT_TRUE(DispatchEditorAssetBrowserIntents(state, projection, commit, existingEdit, &assets,
+                                                  nullptr, &dispatched)
+                    .IsOk());
+    ASSERT_TRUE(assets.RenameFolder("Meshes", "Models").IsOk());
+    pump();
+    EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Models"));
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Meshes"));
+    assets.Close();
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
 }
 
 } // namespace

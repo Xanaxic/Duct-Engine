@@ -72,8 +72,11 @@ Writer 与批量文件操作通过 `ProjectAssetIdentityIndex` 一次扫描项�
 ## Project publication
 
 `PrepareAsset` 只准备内存中的身份与索引变更；`ProjectAssetWriteSession` 持有跨进程独占锁，
-一次发布源文件、sidecar、不可覆盖的产物、manifest 和最后的索引。journal schema 2 记录
-提交集合、前后摘要、显式新建目录与 case-only rename 原始拼写；恢复兼容 schema 1。未提交事务恢复前验证整个恢复集合，外部文件冲突保留日志并报错；
+一次发布源文件、sidecar、不可覆盖的产物、manifest 和最后的索引。assets.json schemaVersion 为 `3`；
+journal schemaVersion 为 `3`，记录提交集合、前后摘要、显式新建目录、relocation
+`{source, destination, identity}` 以及可选 `intermediate` / `previousPathSpelling`。
+这两套版本号是独立的持久化契约。恢复兼容 journal schema 1（当前实现也读取 schema 2）。
+未提交事务恢复前验证整个恢复集合，外部文件冲突保留日志并报错；
 已提交事务仅回收日志与操作目录。当前自动测试证明进程中断恢复，不代表已验证断电持久性。
 
 Trash 归档位于 `.duct/trash/<SourceAssetId>/`，`record.json` schema 1 保存原始项目相对路径、

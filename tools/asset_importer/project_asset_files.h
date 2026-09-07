@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/project_id.h"
 #include "tools/asset_database/project_asset_write_session.h"
 
 #include <atomic>
@@ -20,6 +21,9 @@ struct ProjectAssetMoveRequest {
     std::filesystem::path sourcePath{};
     std::filesystem::path destinationPath{};
     core::AssetId expectedSourceId{};
+    std::filesystem::path projectManifestRelativePath{};
+    std::optional<std::filesystem::path> relocatedDefaultScene{};
+    std::optional<core::ProjectId> expectedProjectId{};
 };
 
 struct ProjectAssetFolderRenameRequest {
@@ -29,7 +33,8 @@ struct ProjectAssetFolderRenameRequest {
     std::string newName{};
     asset_database::ProjectAssetPrepareBudget prepareBudget{};
     std::filesystem::path projectManifestRelativePath{};
-    std::optional<std::vector<std::byte>> rewrittenProjectManifest{};
+    std::optional<std::filesystem::path> relocatedDefaultScene{};
+    std::optional<core::ProjectId> expectedProjectId{};
 };
 
 struct ProjectAssetFolderRenameOutcome {
@@ -64,8 +69,8 @@ struct ProjectAssetFolderTrashPlan {
 [[nodiscard]] auto RenameProjectFolder(
     const ProjectAssetFolderRenameRequest& request, const std::atomic_bool& cancelled,
     const std::function<void()>& afterPrepared = {},
-    const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe = {})
-    -> Result<ProjectAssetFolderRenameOutcome>;
+    const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe = {},
+    const std::function<void()>& afterParsed = {}) -> Result<ProjectAssetFolderRenameOutcome>;
 /// Recursively collects registered sources in a Content folder. Unregistered files fail the plan.
 [[nodiscard]] auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
                                              const std::atomic_bool& cancelled)

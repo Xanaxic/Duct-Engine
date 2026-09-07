@@ -1,6 +1,8 @@
 #include "project_asset_files.h"
 
+#include "engine/core/config/project_config.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/hash/sha256.h"
 #include "engine/core/io/path_codec.h"
 #include "material_asset_output.h"
 #include "source_package.h"
@@ -8,8 +10,22 @@
 #include "tools/asset_database/project_asset_trash.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 #include "tools/asset_manifest_io/gltf_source_description.h"
-#include "engine/core/hash/sha256.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdint>
 #include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include <algorithm>
 #include <array>
@@ -32,6 +48,10 @@ auto FileError(std::string message) -> Error {
 }
 auto PathError(std::string message) -> Error {
     return Error(ErrorCode::InvalidPath, std::move(message), ErrorSubsystem::Tooling);
+}
+[[nodiscard]] auto SameFilename(const std::filesystem::path& left,
+                                const std::filesystem::path& right) noexcept -> bool {
+    return left.filename().native() == right.filename().native();
 }
 auto IsContained(const std::filesystem::path& root, const std::filesystem::path& path) -> bool {
     const auto relative = path.lexically_relative(root);
@@ -276,7 +296,7 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
         return Result<PreparedTrashArchive>::Err(FileError("Asset already has a Trash record"));
     DUCT_TRY_ASSIGN(auto rawMetadata, ReadOperationFile(SourceMetaPathFor(source), budget));
     const auto metadataHash = core::FormatSha256Hex(core::Sha256(rawMetadata));
-    DUCT_TRY_ASSIGN(auto metadata, LoadSourceMeta(source));
+    DUCT_TRY_ASSIGN(auto metadata, ParseSourceMeta(rawMetadata));
     if (metadata.assetId != expectedId)
         return Result<PreparedTrashArchive>::Err(FileError("Trash source identity changed"));
     DUCT_TRY_ASSIGN(auto metadataBytes, SerializeSourceMeta(metadata));
@@ -318,6 +338,29 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
     prepared.metadataBytes = std::move(metadataBytes);
     return Result<PreparedTrashArchive>::Ok(std::move(prepared));
 }
+
+auto PrepareRelocatedDefaultSceneUpdate(const std::filesystem::path& root,
+                                        const std::filesystem::path& manifestRelative,
+                                        const std::filesystem::path& relocatedDefaultScene,
+                                        core::ProjectId expectedProjectId,
+                                        PrepareBudgetAccount& budget)
+    -> Result<asset_database::ProjectAssetFileUpdate> {
+    if (manifestRelative.empty() || manifestRelative.is_absolute() ||
+        manifestRelative.has_root_name() || expectedProjectId.IsNull())
+        return Result<asset_database::ProjectAssetFileUpdate>::Err(
+            PathError("Project manifest rewrite requires a project-relative path and ProjectId"));
+    const auto manifestPath = root / manifestRelative;
+    DUCT_TRY_ASSIGN(auto bytes, ReadOperationFile(manifestPath, budget));
+    const auto digest = core::FormatSha256Hex(core::Sha256(bytes));
+    DUCT_TRY_ASSIGN(auto project, config::ParseProjectManifest(bytes, manifestPath));
+    if (project.id != expectedProjectId)
+        return Result<asset_database::ProjectAssetFileUpdate>::Err(
+            FileError("Project identity changed before default scene relocation"));
+    project.defaultScene = relocatedDefaultScene;
+    DUCT_TRY_ASSIGN(auto after, config::BuildProjectManifestBytes(project));
+    return Result<asset_database::ProjectAssetFileUpdate>::Ok(
+        {manifestRelative, std::move(after), {}, digest});
+}
 } // namespace
 
 auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_bool& cancelled)
@@ -353,7 +396,7 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
             FileError("Asset destination identity already exists"));
     DUCT_TRY_ASSIGN(auto rawMetadata, ReadOperationFile(SourceMetaPathFor(source), budget));
     const auto metadataHash = core::FormatSha256Hex(core::Sha256(rawMetadata));
-    DUCT_TRY_ASSIGN(auto metadata, LoadSourceMeta(source));
+    DUCT_TRY_ASSIGN(auto metadata, ParseSourceMeta(rawMetadata));
     if (metadata.assetId != request.expectedSourceId)
         return Result<ProjectAssetCommitOutcome>::Err(
             FileError("Asset source identity changed before relocation"));
@@ -425,13 +468,25 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
     if (currentBytes != metadataBefore)
         return Result<ProjectAssetCommitOutcome>::Err(
             FileError("Asset metadata changed during relocation"));
+    if (request.relocatedDefaultScene.has_value() != request.expectedProjectId.has_value() ||
+        request.relocatedDefaultScene.has_value() != !request.projectManifestRelativePath.empty())
+        return Result<ProjectAssetCommitOutcome>::Err(
+            FileError("Asset relocation project manifest rewrite is incomplete"));
+    if (request.relocatedDefaultScene) {
+        DUCT_TRY_ASSIGN(auto manifestUpdate,
+                        PrepareRelocatedDefaultSceneUpdate(
+                            root, request.projectManifestRelativePath, *request.relocatedDefaultScene,
+                            *request.expectedProjectId, budget));
+        updates.push_back(std::move(manifestUpdate));
+    }
     return writer->Commit(updates, cancelled);
 }
 
 auto RenameProjectFolder(
     const ProjectAssetFolderRenameRequest& request, const std::atomic_bool& cancelled,
     const std::function<void()>& afterPrepared,
-    const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe)
+    const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe,
+    const std::function<void()>& afterParsed)
     -> Result<ProjectAssetFolderRenameOutcome> {
     using namespace asset_database;
     DUCT_TRY(ValidateContentName(request.newName));
@@ -453,7 +508,7 @@ auto RenameProjectFolder(
     const auto folder = root / request.folderPath;
     const auto destination = RelocateUnder(folder, folder, folder.parent_path() / namePath);
     if (!IsContained(root, content) || !IsContained(content, folder) ||
-        !IsContained(content, destination) || folder == destination)
+        !IsContained(content, destination) || folder == content)
         return Result<ProjectAssetFolderRenameOutcome>::Err(
             PathError("Folder rename cannot target Content root or leave Content"));
     DUCT_TRY_ASSIGN(auto writer, ProjectAssetWriteSession::Begin(root));
@@ -463,7 +518,19 @@ auto RenameProjectFolder(
         return Result<ProjectAssetFolderRenameOutcome>::Err(
             FileError("Folder rename requires an existing Content directory"));
     const bool destinationExists = std::filesystem::exists(destination, ec);
-    if (ec || destinationExists)
+    if (ec)
+        return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
+    bool equivalentDestination = false;
+    if (destinationExists) {
+        equivalentDestination = std::filesystem::equivalent(folder, destination, ec);
+        if (ec)
+            return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
+    }
+    const bool caseOnly = equivalentDestination && !SameFilename(folder, destination);
+    if (equivalentDestination && !caseOnly)
+        return Result<ProjectAssetFolderRenameOutcome>::Err(
+            PathError("Folder rename destination already names this directory"));
+    if (destinationExists && !caseOnly)
         return Result<ProjectAssetFolderRenameOutcome>::Err(
             FileError("Folder destination already exists"));
     PrepareBudgetAccount budget{request.prepareBudget};
@@ -651,6 +718,12 @@ auto RenameProjectFolder(
                                        referrers));
         return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(std::move(message)));
     }
+    struct SidecarSnapshot {
+        std::filesystem::path file;
+        SourceMeta metadata;
+        std::string digest;
+    };
+    std::vector<SidecarSnapshot> sidecars;
     for (const auto& file : contentFiles) {
         if (cancelled.load())
             return Result<ProjectAssetFolderRenameOutcome>::Err(
@@ -664,7 +737,30 @@ auto RenameProjectFolder(
             continue;
         if (!UnderTree(folder, file) && !UnderTree(content, file))
             continue;
-        DUCT_TRY_ASSIGN(auto metadata, LoadSourceMeta(file));
+        DUCT_TRY_ASSIGN(auto currentBytes, ReadOperationFile(SourceMetaPathFor(file), budget));
+        DUCT_TRY_ASSIGN(auto metadata, ParseSourceMeta(currentBytes));
+        sidecars.push_back(
+            {file, std::move(metadata), core::FormatSha256Hex(core::Sha256(currentBytes))});
+    }
+    if (afterParsed)
+        afterParsed();
+    for (const auto& sidecar : sidecars) {
+        DUCT_TRY_ASSIGN(auto latestBytes,
+                        ReadOperationFile(SourceMetaPathFor(sidecar.file), budget));
+        DUCT_TRY_ASSIGN(auto latest, ParseSourceMeta(latestBytes));
+        if (latest.assetId != sidecar.metadata.assetId)
+            return Result<ProjectAssetFolderRenameOutcome>::Err(
+                FileError("Source identity changed before folder rename"));
+        if (core::FormatSha256Hex(core::Sha256(latestBytes)) != sidecar.digest)
+            return Result<ProjectAssetFolderRenameOutcome>::Err(
+                FileError("Source metadata changed before folder rename"));
+    }
+    for (auto& sidecar : sidecars) {
+        if (cancelled.load())
+            return Result<ProjectAssetFolderRenameOutcome>::Err(
+                ErrorCode::OperationCancelled, "Folder rename cancelled", ErrorSubsystem::Tooling);
+        const auto& file = sidecar.file;
+        auto& metadata = sidecar.metadata;
         bool changed = false;
         if (metadata.imported) {
             std::map<std::string, std::string> nextFingerprints;
@@ -691,11 +787,10 @@ auto RenameProjectFolder(
             changed = true;
         if (!changed)
             continue;
-        DUCT_TRY_ASSIGN(auto currentBytes, ReadOperationFile(SourceMetaPathFor(file), budget));
         DUCT_TRY_ASSIGN(auto afterBytes, SerializeSourceMeta(metadata));
         DUCT_TRY(appendUpdate(
             {CommitRelativePath(SourceMetaPathFor(file), root, folder, destination),
-             std::move(afterBytes), {}, core::FormatSha256Hex(core::Sha256(currentBytes))}));
+             std::move(afterBytes), {}, sidecar.digest}));
     }
     const auto indexPath = AssetDatabasePathForProject(root);
     DUCT_TRY_ASSIGN(auto indexBefore, writer->CaptureBeforeHash(indexPath.lexically_relative(root)));
@@ -750,19 +845,16 @@ auto RenameProjectFolder(
                 {indexPath.lexically_relative(root), std::move(index), {}, indexBefore}));
         }
     }
-    if (request.rewrittenProjectManifest.has_value() !=
-        !request.projectManifestRelativePath.empty())
+    if (request.relocatedDefaultScene.has_value() != request.expectedProjectId.has_value() ||
+        request.relocatedDefaultScene.has_value() != !request.projectManifestRelativePath.empty())
         return Result<ProjectAssetFolderRenameOutcome>::Err(
             FileError("Folder rename project manifest rewrite is incomplete"));
-    if (request.rewrittenProjectManifest) {
-        if (request.projectManifestRelativePath.is_absolute() ||
-            request.projectManifestRelativePath.has_root_name())
-            return Result<ProjectAssetFolderRenameOutcome>::Err(
-                PathError("Project manifest must be project-relative"));
-        DUCT_TRY_ASSIGN(auto manifestBefore,
-                        writer->CaptureBeforeHash(request.projectManifestRelativePath));
-        DUCT_TRY(appendUpdate({request.projectManifestRelativePath, *request.rewrittenProjectManifest,
-                               {}, manifestBefore}));
+    if (request.relocatedDefaultScene) {
+        DUCT_TRY_ASSIGN(auto manifestUpdate,
+                        PrepareRelocatedDefaultSceneUpdate(
+                            root, request.projectManifestRelativePath, *request.relocatedDefaultScene,
+                            *request.expectedProjectId, budget));
+        DUCT_TRY(appendUpdate(std::move(manifestUpdate)));
     }
     if (afterPrepared)
         afterPrepared();

@@ -196,15 +196,6 @@ auto PurgeRootChildren(const std::filesystem::path& projectRoot, std::string_vie
     }
     return Result<void>::Ok();
 }
-
-auto PurgeRootExists(const std::filesystem::path& projectRoot, std::string_view purgeRoot)
-    -> bool {
-    auto relative = io::PathFromUtf8(purgeRoot);
-    if (relative.IsErr())
-        return false;
-    std::error_code ec;
-    return std::filesystem::is_directory(projectRoot / relative.Unwrap(), ec);
-}
 } // namespace
 
 auto PurgeRebuildableProjectCache(const std::filesystem::path& projectRoot,
@@ -216,17 +207,12 @@ auto PurgeRebuildableProjectCache(const std::filesystem::path& projectRoot,
         return Result<PurgeProjectCacheOutcome>::Err(
             CacheError(ec.message(), ErrorCode::InvalidPath));
     }
+    DUCT_TRY_ASSIGN(auto writer, asset_database::ProjectAssetWriteSession::BeginExclusiveLock(root));
     ProtectionSet protection;
     DUCT_TRY(LoadLastGoodLocators(root, protection));
     DUCT_TRY_ASSIGN(const bool journalPresent, LoadJournalLocators(root, protection));
     DUCT_TRY(ProtectRequestBindings(root, request, protection));
-
-    const bool hasPurgeRoot = std::ranges::any_of(
-        kPurgeRoots, [&](std::string_view purgeRoot) { return PurgeRootExists(root, purgeRoot); });
-    std::unique_ptr<asset_database::ProjectAssetWriteSession> writer;
-    if (hasPurgeRoot && !journalPresent) {
-        DUCT_TRY_ASSIGN(writer, asset_database::ProjectAssetWriteSession::Begin(root));
-    }
+    (void)journalPresent;
     (void)writer;
 
     PurgeProjectCacheOutcome outcome;

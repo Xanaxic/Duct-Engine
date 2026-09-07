@@ -8,6 +8,7 @@
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_surfaces/editor_asset_drag_payload.h"
 #include "tools/asset_database/project_asset_catalog.h"
+#include "tools/asset_database/project_asset_write_session.h"
 #include "tools/asset_importer/project_asset_import.h"
 
 #include <functional>
@@ -71,6 +72,7 @@ struct EditorFolderTrashPreviewResult {
 
 enum class EditorAssetCommitState { NotCommitted, Committed, RecoveryRequired };
 enum class EditorAssetCatalogState { Pending, Published, Failed };
+enum class EditorAssetWriteAdmission { Healthy, RecoveryRequired, Recovering };
 
 struct EditorAssetOperationReceipt {
     std::uint64_t operationId = 0;
@@ -111,8 +113,10 @@ class EditorProjectAssets final {
         -> Result<void>;
     [[nodiscard]] auto CreateFolder(const std::filesystem::path& contentRelativePath)
         -> Result<void>;
-    [[nodiscard]] auto RenameFolder(const std::filesystem::path& contentRelativeFolder,
-                                    std::string_view newName) -> Result<void>;
+    [[nodiscard]] auto RenameFolder(
+        const std::filesystem::path& contentRelativeFolder, std::string_view newName,
+        const std::function<void(asset_database::ProjectAssetCommitStage, std::size_t)>& observe =
+            {}) -> Result<void>;
     [[nodiscard]] auto RegisterAuthoredSource(const std::filesystem::path& source) -> Result<void>;
     [[nodiscard]] auto PrepareMeshPlacement(const EditorAssetDragPayload& payload,
                                             resource::ResourceRegistry& resources)
@@ -146,6 +150,9 @@ class EditorProjectAssets final {
     [[nodiscard]] auto Diagnostic() const noexcept -> std::string_view { return diagnostic_; }
     [[nodiscard]] auto OperationReceipt() const noexcept -> const EditorAssetOperationReceipt& {
         return receipt_;
+    }
+    [[nodiscard]] auto WriteAdmission() const noexcept -> EditorAssetWriteAdmission {
+        return writeAdmission_;
     }
     [[nodiscard]] auto IsOpen() const noexcept -> bool { return project_.has_value(); }
     [[nodiscard]] auto HasPendingNativeDialog() const noexcept -> bool {
@@ -199,6 +206,7 @@ class EditorProjectAssets final {
     std::string diagnostic_{"Asset Browser requires an open project."};
     std::uint64_t nextOperationId_ = 1;
     EditorAssetOperationReceipt receipt_;
+    EditorAssetWriteAdmission writeAdmission_ = EditorAssetWriteAdmission::Healthy;
     std::optional<EditorFolderTrashPreviewResult> trashPreview_;
 };
 

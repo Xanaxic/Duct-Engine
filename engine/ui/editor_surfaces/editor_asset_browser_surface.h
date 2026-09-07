@@ -52,6 +52,8 @@ struct EditorAssetBrowserCapabilities {
     bool createFolder = true;
     bool createMaterial = true;
     bool createPrefab = true;
+    bool beginFolderRename = false;
+    bool completeFolderRename = false;
 };
 
 struct EditorAssetBrowserFonts {

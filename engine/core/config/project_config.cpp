@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <istream>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <system_error>
 #include <utility>
@@ -363,6 +365,112 @@ struct ProjectFields {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto ParseProjectFields(std::istream& input) -> Result<ProjectFields> {
+    ProjectFields fields;
+    std::string currentSection;
+    bool sawProjectSection = false;
+    std::string line;
+    std::size_t lineNumber = 0;
+
+    while (std::getline(input, line)) {
+        ++lineNumber;
+        line = std::string(parse::Trim(parse::StripComment(line)));
+        if (line.empty()) {
+            continue;
+        }
+
+        if (line.front() == '[') {
+            if (line.back() != ']' || line.size() <= 2) {
+                return Result<ProjectFields>::Err(ErrorCode::FileCorrupted,
+                                                  "Invalid section header at line " +
+                                                      std::to_string(lineNumber) + ": " + line,
+                                                  duct::ErrorSubsystem::Core);
+            }
+            currentSection = std::string(parse::Trim(line.substr(1, line.size() - 2)));
+            if (currentSection != kProjectSection) {
+                return Result<ProjectFields>::Err(ErrorCode::FileCorrupted,
+                                                  "Unknown project section [" + currentSection +
+                                                      "] at line " + std::to_string(lineNumber),
+                                                  duct::ErrorSubsystem::Core);
+            }
+            sawProjectSection = true;
+            continue;
+        }
+
+        if (currentSection != kProjectSection) {
+            return Result<ProjectFields>::Err(ErrorCode::FileCorrupted,
+                                              "Project keys must appear inside [project] section",
+                                              duct::ErrorSubsystem::Core);
+        }
+
+        const auto eqPos = line.find('=');
+        if (eqPos == std::string::npos) {
+            return Result<ProjectFields>::Err(
+                ErrorCode::FileCorrupted,
+                "Expected key=value at line " + std::to_string(lineNumber) + ": " + line,
+                duct::ErrorSubsystem::Core);
+        }
+
+        const auto key = parse::Trim(std::string_view(line).substr(0, eqPos));
+        const auto value = parse::Trim(std::string_view(line).substr(eqPos + 1));
+        if (key.empty() || value.empty()) {
+            return Result<ProjectFields>::Err(ErrorCode::FileCorrupted,
+                                              "Project key/value must not be empty at line " +
+                                                  std::to_string(lineNumber),
+                                              duct::ErrorSubsystem::Core);
+        }
+
+        auto assign = AssignField(fields, key, value, lineNumber);
+        if (assign.IsErr()) {
+            return Result<ProjectFields>::Err(std::move(assign).TakeError());
+        }
+    }
+
+    if (!sawProjectSection) {
+        return Result<ProjectFields>::Err(ErrorCode::FileCorrupted,
+                                          "Project file must contain a [project] section",
+                                          duct::ErrorSubsystem::Core);
+    }
+    auto required = RequireProjectFields(fields);
+    if (required.IsErr()) {
+        return Result<ProjectFields>::Err(std::move(required).TakeError());
+    }
+    return Result<ProjectFields>::Ok(std::move(fields));
+}
+
+[[nodiscard]] auto FinishLoadedProject(ProjectFields fields, std::filesystem::path projectPath)
+    -> Result<Project> {
+    std::error_code ec;
+    auto projectRoot = std::filesystem::weakly_canonical(projectPath.parent_path(), ec);
+    if (ec) {
+        return Result<Project>::Err(ErrorCode::InvalidPath,
+                                    "Project root cannot be resolved: " +
+                                        projectPath.parent_path().string(),
+                                    duct::ErrorSubsystem::Core);
+    }
+
+    auto contentRoot =
+        ResolveExistingDirectoryUnderRoot(projectRoot, *fields.contentRoot, "content_root");
+    if (contentRoot.IsErr()) {
+        return Result<Project>::Err(std::move(contentRoot).TakeError());
+    }
+    auto engineConfig =
+        ResolveExistingFileUnderRoot(projectRoot, fields.engineConfig, "engine_config");
+    if (engineConfig.IsErr()) {
+        return Result<Project>::Err(std::move(engineConfig).TakeError());
+    }
+
+    Project project;
+    project.id = *fields.id;
+    project.name = std::move(*fields.name);
+    project.projectPath = std::move(projectPath);
+    project.projectRoot = std::move(projectRoot);
+    project.contentRoot = std::move(contentRoot).Unwrap();
+    project.defaultScene = std::move(*fields.defaultScene);
+    project.engineConfigPath = std::move(engineConfig).Unwrap();
+    return Result<Project>::Ok(std::move(project));
+}
+
 } // namespace
 
 auto LoadProject(const std::filesystem::path& projectPathInput) -> Result<Project> {
@@ -394,105 +502,33 @@ auto LoadProject(const std::filesystem::path& projectPathInput) -> Result<Projec
                                     "Failed to open project file: " + projectPath.string(),
                                     duct::ErrorSubsystem::Core);
     }
-
-    ProjectFields fields;
-    std::string currentSection;
-    bool sawProjectSection = false;
-    std::string line;
-    std::size_t lineNumber = 0;
-
-    while (std::getline(file, line)) {
-        ++lineNumber;
-        line = std::string(parse::Trim(parse::StripComment(line)));
-        if (line.empty()) {
-            continue;
-        }
-
-        if (line.front() == '[') {
-            if (line.back() != ']' || line.size() <= 2) {
-                return Result<Project>::Err(ErrorCode::FileCorrupted,
-                                            "Invalid section header at line " +
-                                                std::to_string(lineNumber) + ": " + line,
-                                            duct::ErrorSubsystem::Core);
-            }
-            currentSection = std::string(parse::Trim(line.substr(1, line.size() - 2)));
-            if (currentSection != kProjectSection) {
-                return Result<Project>::Err(ErrorCode::FileCorrupted,
-                                            "Unknown project section [" + currentSection +
-                                                "] at line " + std::to_string(lineNumber),
-                                            duct::ErrorSubsystem::Core);
-            }
-            sawProjectSection = true;
-            continue;
-        }
-
-        if (currentSection != kProjectSection) {
-            return Result<Project>::Err(ErrorCode::FileCorrupted,
-                                        "Project keys must appear inside [project] section",
-                                        duct::ErrorSubsystem::Core);
-        }
-
-        const auto eqPos = line.find('=');
-        if (eqPos == std::string::npos) {
-            return Result<Project>::Err(ErrorCode::FileCorrupted,
-                                        "Expected key=value at line " + std::to_string(lineNumber) +
-                                            ": " + line,
-                                        duct::ErrorSubsystem::Core);
-        }
-
-        const auto key = parse::Trim(std::string_view(line).substr(0, eqPos));
-        const auto value = parse::Trim(std::string_view(line).substr(eqPos + 1));
-        if (key.empty() || value.empty()) {
-            return Result<Project>::Err(ErrorCode::FileCorrupted,
-                                        "Project key/value must not be empty at line " +
-                                            std::to_string(lineNumber),
-                                        duct::ErrorSubsystem::Core);
-        }
-
-        auto assign = AssignField(fields, key, value, lineNumber);
-        if (assign.IsErr()) {
-            return Result<Project>::Err(std::move(assign).TakeError());
-        }
+    auto fields = ParseProjectFields(file);
+    if (fields.IsErr()) {
+        return Result<Project>::Err(std::move(fields).TakeError());
     }
+    return FinishLoadedProject(std::move(fields).Unwrap(), std::move(projectPath));
+}
 
-    if (!sawProjectSection) {
-        return Result<Project>::Err(ErrorCode::FileCorrupted,
-                                    "Project file must contain a [project] section",
+auto ParseProjectManifest(std::span<const std::byte> bytes,
+                          const std::filesystem::path& projectPathInput) -> Result<Project> {
+    if (projectPathInput.empty()) {
+        return Result<Project>::Err(ErrorCode::InvalidPath, "Project path must not be empty",
                                     duct::ErrorSubsystem::Core);
     }
-    auto required = RequireProjectFields(fields);
-    if (required.IsErr()) {
-        return Result<Project>::Err(std::move(required).TakeError());
-    }
-
-    auto projectRoot = std::filesystem::weakly_canonical(projectPath.parent_path(), ec);
+    std::error_code ec;
+    auto projectPath = std::filesystem::weakly_canonical(projectPathInput, ec);
     if (ec) {
-        return Result<Project>::Err(ErrorCode::InvalidPath,
-                                    "Project root cannot be resolved: " +
-                                        projectPath.parent_path().string(),
+        return Result<Project>::Err(ErrorCode::FileNotFound,
+                                    "Project file does not exist: " + projectPathInput.string(),
                                     duct::ErrorSubsystem::Core);
     }
-
-    auto contentRoot =
-        ResolveExistingDirectoryUnderRoot(projectRoot, *fields.contentRoot, "content_root");
-    if (contentRoot.IsErr()) {
-        return Result<Project>::Err(std::move(contentRoot).TakeError());
+    const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    std::istringstream stream(text);
+    auto fields = ParseProjectFields(stream);
+    if (fields.IsErr()) {
+        return Result<Project>::Err(std::move(fields).TakeError());
     }
-    auto engineConfig =
-        ResolveExistingFileUnderRoot(projectRoot, fields.engineConfig, "engine_config");
-    if (engineConfig.IsErr()) {
-        return Result<Project>::Err(std::move(engineConfig).TakeError());
-    }
-
-    Project project;
-    project.id = *fields.id;
-    project.name = std::move(*fields.name);
-    project.projectPath = std::move(projectPath);
-    project.projectRoot = std::move(projectRoot);
-    project.contentRoot = std::move(contentRoot).Unwrap();
-    project.defaultScene = std::move(*fields.defaultScene);
-    project.engineConfigPath = std::move(engineConfig).Unwrap();
-    return Result<Project>::Ok(std::move(project));
+    return FinishLoadedProject(std::move(fields).Unwrap(), std::move(projectPath));
 }
 
 auto LoadProject(const char* projectPathText) -> Result<Project> {

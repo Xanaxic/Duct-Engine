@@ -2358,8 +2358,7 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                     }
                 }
                 if (beginRenameId) {
-                    if (desc.domain->ProjectAssets().IsScanning() ||
-                        (impl_->folderEdit && impl_->folderEdit->awaitingCatalog))
+                    if (desc.domain->ProjectAssets().IsScanning() || impl_->folderEdit)
                         DUCT_TRY(rejectFolderCommand("Folder rename requires an idle project"));
                     else if (!impl_->assetCatalog)
                         DUCT_TRY(rejectFolderCommand("Folder rename requires a catalog"));
@@ -2386,16 +2385,18 @@ auto EditorProductSurface::Commit(const EditorProductSurfaceCommitDesc& desc) ->
                         }
                     }
                 }
-                if (commitRename && impl_->folderEdit && !impl_->folderEdit->awaitingCatalog) {
+                if (commitRename) {
+                    if (!impl_->folderEdit || impl_->folderEdit->awaitingCatalog)
+                        return InvalidState<void>(
+                            "Folder rename commit requires an active folder rename");
+                    if (desc.domain->ProjectAssets().IsScanning())
+                        return InvalidState<void>("Folder rename requires an idle project");
                     auto& edit = *impl_->folderEdit;
                     if (edit.draft == edit.previousName)
                         impl_->folderEdit.reset();
                     else if (auto name = asset_database::ValidateContentName(edit.draft);
                              name.IsErr()) {
                         impl_->assetPlacementFeedback = FormatError(name.GetError());
-                        edit.focusRequested = true;
-                    } else if (desc.domain->ProjectAssets().IsScanning()) {
-                        impl_->assetPlacementFeedback = "Folder rename requires an idle project";
                         edit.focusRequested = true;
                     } else {
                         const auto& snapshot = desc.domain->ProjectAssets().Snapshot();

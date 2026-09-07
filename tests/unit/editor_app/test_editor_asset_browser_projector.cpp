@@ -417,6 +417,8 @@ TEST(EditorAssetBrowserProjector, IdleUntrackedCannotReimportOrTrash) {
     EXPECT_TRUE(capabilities.refresh);
     EXPECT_TRUE(capabilities.importAssets);
     EXPECT_TRUE(capabilities.createFolder);
+    EXPECT_TRUE(capabilities.beginFolderRename);
+    EXPECT_FALSE(capabilities.completeFolderRename);
     EXPECT_FALSE(capabilities.reimport);
     EXPECT_FALSE(capabilities.renameAssets);
     EXPECT_FALSE(capabilities.moveAssets);
@@ -458,6 +460,8 @@ TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
     EXPECT_TRUE(capabilities.refresh);
     EXPECT_FALSE(capabilities.importAssets);
     EXPECT_FALSE(capabilities.createFolder);
+    EXPECT_FALSE(capabilities.beginFolderRename);
+    EXPECT_FALSE(capabilities.completeFolderRename);
     EXPECT_FALSE(capabilities.reimport);
     EXPECT_FALSE(capabilities.renameAssets);
     EXPECT_FALSE(capabilities.moveAssets);
@@ -489,12 +493,16 @@ TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
     EXPECT_TRUE(idle.trashAssets);
     EXPECT_TRUE(idle.importAssets);
     EXPECT_TRUE(idle.createFolder);
+    EXPECT_TRUE(idle.beginFolderRename);
+    EXPECT_FALSE(idle.completeFolderRename);
     EXPECT_FALSE(idle.restoreAssets);
     const auto scanning = OverlayEditorAssetBrowserSessionCapabilities(
         selected.Unwrap().Capabilities(), false, false, false);
     EXPECT_FALSE(scanning.refresh);
     EXPECT_FALSE(scanning.importAssets);
     EXPECT_FALSE(scanning.createFolder);
+    EXPECT_FALSE(scanning.beginFolderRename);
+    EXPECT_FALSE(scanning.completeFolderRename);
     EXPECT_FALSE(scanning.reimport);
     EXPECT_FALSE(scanning.renameAssets);
     EXPECT_FALSE(scanning.moveAssets);
@@ -502,6 +510,64 @@ TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
     EXPECT_FALSE(scanning.restoreAssets);
     EXPECT_FALSE(scanning.createMaterial);
     EXPECT_FALSE(scanning.createPrefab);
+}
+
+TEST(EditorAssetBrowserProjector, RegisteredNativeSceneCannotReimportWhileGltfCan) {
+    auto source = MakeHelmetCatalog();
+    const auto sceneId = core::GenerateAssetIdV4();
+    source.assets.push_back({
+        .sourcePath = "Content/Scenes/Level.ductscene",
+        .assetId = sceneId,
+        .sourceAssetId = sceneId,
+        .identity = asset_database::AssetIdentityState::Valid,
+        .nativeAuthoredSource = true,
+        .artifactState = asset_database::AssetArtifactState::NotApplicable,
+    });
+    auto catalog = EditorAssetBrowserCatalog::FromCatalog(source);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    EditorAssetBrowserProductState scenes;
+    scenes.currentFolderId = "content:/Scenes";
+    scenes.history = {std::string(kEditorProjectContentRootId), "content:/Scenes"};
+    scenes.historyIndex = 1;
+    auto projected = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto level = std::ranges::find(projected.Unwrap().Model().assets, "Level",
+                                         &EditorAssetBrowserAssetModel::label);
+    ASSERT_NE(level, projected.Unwrap().Model().assets.end());
+    scenes.selectedAssetId = std::string(level->stableId);
+    auto selectedScene = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(selectedScene.IsOk()) << selectedScene.GetError().Message();
+    const auto sceneCaps = OverlayIdle(selectedScene.Unwrap());
+    EXPECT_TRUE(sceneCaps.renameAssets);
+    EXPECT_TRUE(sceneCaps.moveAssets);
+    EXPECT_TRUE(sceneCaps.trashAssets);
+    EXPECT_FALSE(sceneCaps.reimport);
+
+    const auto helmet = std::ranges::find(projected.Unwrap().Model().assets, "DamagedHelmet",
+                                          &EditorAssetBrowserAssetModel::label);
+    ASSERT_NE(helmet, projected.Unwrap().Model().assets.end());
+    scenes.selectedAssetId = std::string(helmet->stableId);
+    auto selectedGltf = EditorAssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(selectedGltf.IsOk()) << selectedGltf.GetError().Message();
+    EXPECT_TRUE(OverlayIdle(selectedGltf.Unwrap()).reimport);
+}
+
+TEST(EditorAssetBrowserProjector, ActiveFolderRenameOpensCommitAndClosesNewFolder) {
+    auto catalog = EditorAssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    EditorAssetBrowserProductState state;
+    auto root = EditorAssetBrowserProjection::Project(catalog.Unwrap(), state);
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    const auto editing = OverlayEditorAssetBrowserSessionCapabilities(
+        root.Unwrap().Capabilities(), true, true, true);
+    EXPECT_FALSE(editing.createFolder);
+    EXPECT_FALSE(editing.beginFolderRename);
+    EXPECT_TRUE(editing.completeFolderRename);
+    const auto busy = OverlayEditorAssetBrowserSessionCapabilities(root.Unwrap().Capabilities(),
+                                                                   false, true, true);
+    EXPECT_FALSE(busy.createFolder);
+    EXPECT_FALSE(busy.beginFolderRename);
+    EXPECT_FALSE(busy.completeFolderRename);
 }
 
 } // namespace

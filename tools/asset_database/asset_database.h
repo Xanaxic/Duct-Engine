@@ -147,6 +147,7 @@ class AssetDatabase {
 [[nodiscard]] auto ValidateProjectAssetIdentity(const std::filesystem::path& projectRoot,
                                                 const std::filesystem::path& sourcePath,
                                                 core::AssetId assetId) -> Result<void>;
+[[nodiscard]] auto ParseSourceMeta(std::span<const std::byte> bytes) -> Result<SourceMeta>;
 [[nodiscard]] auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta>;
 [[nodiscard]] auto SerializeSourceMeta(const SourceMeta& meta) -> Result<std::vector<std::byte>>;
 [[nodiscard]] auto WriteSourceMeta(const std::filesystem::path& sourcePath, const SourceMeta& meta)

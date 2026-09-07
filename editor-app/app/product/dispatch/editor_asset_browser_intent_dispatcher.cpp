@@ -114,7 +114,7 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                         .folderId = typed.parentFolderId,
                     });
                 } else if constexpr (std::is_same_v<T, EditorBeginAssetBrowserFolderRenameIntent>) {
-                    if (!ActionEnabled(EditorAssetBrowserAction::NewFolder, capabilities)) {
+                    if (!capabilities.beginFolderRename) {
                         return Result<void>::Err(ErrorCode::InvalidState,
                                                  "Requested Asset Browser action is unavailable",
                                                  ErrorSubsystem::Editor);
@@ -131,10 +131,16 @@ auto DispatchEditorAssetBrowserIntents(EditorAssetBrowserProductState& state,
                         .name = typed.name,
                     });
                 } else if constexpr (std::is_same_v<T, EditorCommitAssetBrowserFolderRenameIntent>) {
-                    if (!ActionEnabled(EditorAssetBrowserAction::NewFolder, capabilities)) {
+                    if (projectAssets != nullptr && projectAssets->IsScanning()) {
                         return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Requested Asset Browser action is unavailable",
+                                                 "Folder rename requires an idle project",
                                                  ErrorSubsystem::Editor);
+                    }
+                    if (!capabilities.completeFolderRename) {
+                        return Result<void>::Err(
+                            ErrorCode::InvalidState,
+                            "Folder rename commit requires an active folder rename",
+                            ErrorSubsystem::Editor);
                     }
                     return takeComposition({
                         .kind = EditorAssetBrowserCompositionKind::CommitFolderRename,
