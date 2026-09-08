@@ -1,0 +1,31 @@
+{
+  "pid": 39196,
+  "snapshot": "editor-heap-4.txt",
+  "allocation_bytes": 468,
+  "address": "0x21c6579d980",
+  "array_offset": 48,
+  "record_size": 104,
+  "caveat": "Non-atomic read of live process; shape and sequential handles validated",
+  "records": [
+    {
+      "index": 0,
+      "generation": 5259,
+      "state": 2
+    },
+    {
+      "index": 1,
+      "generation": 5259,
+      "state": 2
+    },
+    {
+      "index": 2,
+      "generation": 2562,
+      "state": 0
+    },
+    {
+      "index": 3,
+      "generation": 2562,
+      "state": 0
+    }
+  ]
+}

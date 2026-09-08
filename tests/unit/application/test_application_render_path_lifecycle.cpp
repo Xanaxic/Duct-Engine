@@ -8,6 +8,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/platform/platform.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
@@ -1571,4 +1572,98 @@ TEST(ApplicationRenderPathLifecycle, SupplementalTargetWindowMustBelongToCapture
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(rendered.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+}
+
+TEST(ApplicationRenderPathLifecycle, ProductFramesReuseCompletedGpuRuntimeAllocationRecords) {
+    MockDevice device;
+    auto gpu = duct::gpu_runtime::GpuRuntime::Create({.device = &device});
+    ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
+    auto runtime = MakeTestRenderRuntime();
+    auto context = MakeProductContext(device);
+    context.gpuRuntime = &gpu.Unwrap();
+    const duct::gpu_runtime::GpuAllocationDesc desc{
+        .size = 4096,
+        .alignment = 256,
+        .usage = duct::gpu_runtime::GpuAllocationUsage::ShaderRead,
+        .resourceKind = duct::gpu_runtime::GpuAllocationResourceKind::PlacedTransientBuffer,
+        .debugName = "frame allocation",
+    };
+    std::uint32_t previousGeneration = 0;
+    for (std::uint32_t frame = 0; frame < 1000; ++frame) {
+        device.SetFrameConfig(2, frame % 2);
+        auto allocation = gpu.Unwrap().TrackAllocation(desc);
+        ASSERT_TRUE(allocation.IsOk()) << allocation.GetError().Message();
+        ASSERT_EQ(allocation.Unwrap().index, 0U);
+        ASSERT_GT(allocation.Unwrap().generation, previousGeneration);
+        previousGeneration = allocation.Unwrap().generation;
+        auto completed = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+            duct::rhi::GpuQueueClass::Graphics, "completed frame allocation");
+        ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
+        ASSERT_TRUE(gpu.Unwrap().ReleaseAllocation(allocation.Unwrap(), completed.Unwrap()).IsOk());
+        auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+            device, runtime.contract, context);
+        ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+        EXPECT_EQ(gpu.Unwrap().CaptureLedgerSnapshot().runtimeAllocationCount, 0U);
+        runtime.path->CompleteGpuFrame(RenderFrameSerial{frame + 1});
+    }
+}
+
+TEST(ApplicationRenderPathLifecycle, ProductFrameKeepsPendingGpuRuntimeAllocationUntilCompletion) {
+    MockDevice device;
+    auto gpu = duct::gpu_runtime::GpuRuntime::Create({.device = &device});
+    ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
+    auto runtime = MakeTestRenderRuntime();
+    auto context = MakeProductContext(device);
+    context.gpuRuntime = &gpu.Unwrap();
+    auto allocation = gpu.Unwrap().TrackAllocation({
+        .size = 4096,
+        .alignment = 256,
+        .usage = duct::gpu_runtime::GpuAllocationUsage::ShaderRead,
+        .resourceKind = duct::gpu_runtime::GpuAllocationResourceKind::PlacedTransientBuffer,
+        .debugName = "pending frame allocation",
+    });
+    ASSERT_TRUE(allocation.IsOk()) << allocation.GetError().Message();
+    const duct::rhi::GpuRetirementToken pending{
+        .queue = duct::rhi::GpuQueueClass::Graphics,
+        .progress = duct::rhi::GpuProgressValue{1000000},
+        .frameSerial = 1,
+    };
+    ASSERT_TRUE(gpu.Unwrap().ReleaseAllocation(allocation.Unwrap(), pending).IsOk());
+    device.MarkCompletedGpuProgressForTest(duct::rhi::GpuProgressValue{100});
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+    ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    EXPECT_EQ(gpu.Unwrap().CaptureLedgerSnapshot().runtimeAllocationCount, 1U);
+    device.MarkCompletedGpuProgressForTest(pending.progress);
+    runtime.path->CompleteGpuFrame(RenderFrameSerial{1});
+    device.SetFrameConfig(2, 1);
+    rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+    ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+    EXPECT_EQ(gpu.Unwrap().CaptureLedgerSnapshot().runtimeAllocationCount, 0U);
+}
+
+TEST(ApplicationRenderPathLifecycle, ProductFrameCollectsCompletedResourcesBeforeTickFailure) {
+    MockDevice device;
+    auto gpu = duct::gpu_runtime::GpuRuntime::Create({.device = &device});
+    ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
+    auto buffer = gpu.Unwrap().CreateBuffer({
+        .size = 256,
+        .usage = duct::rhi::BufferUsage::TransferDst,
+        .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+        .debugName = "completed buffer",
+    });
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
+    auto completed = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        duct::rhi::GpuQueueClass::Graphics, "completed buffer");
+    ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
+    ASSERT_TRUE(gpu.Unwrap().RetireBuffer(buffer.Unwrap(), completed.Unwrap()).IsOk());
+    auto runtime = MakeTestRenderRuntime({.failTick = true});
+    auto context = MakeProductContext(device);
+    context.gpuRuntime = &gpu.Unwrap();
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Message(), "test tick failed");
+    EXPECT_TRUE(device.GetBufferDestroyed(buffer.Unwrap().index));
 }

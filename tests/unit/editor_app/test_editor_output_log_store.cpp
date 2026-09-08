@@ -123,4 +123,26 @@ TEST(EditorOutputLogStore, EvictionTrimsPrefixWithoutDroppingLiveEntries) {
     EXPECT_EQ(store.Projection().Model().counts.errors, 1U);
 }
 
+TEST(EditorOutputLogStore, RepeatedLiveSyncKeepsEntriesWithinRecentLogCapacity) {
+    (void)log::Shutdown();
+    ASSERT_TRUE(
+        log::Init({.enableConsoleSink = false, .enableFileSink = false, .recentEntryCapacity = 32})
+            .IsOk());
+    log::SetLevel(log::Level::Verbose);
+    const log::Category category{"Editor"};
+    EditorOutputLogUiState state;
+    EditorOutputLogStore store;
+    for (int message = 0; message < 10000; ++message) {
+        log::Write(log::Level::Info, category, "bounded history");
+        if (message % 100 == 0) {
+            ASSERT_TRUE(store.Sync(state, true).IsOk());
+            ASSERT_LE(store.Projection().Model().entries.size(), 32U);
+        }
+    }
+    ASSERT_TRUE(store.Sync(state, true).IsOk());
+    EXPECT_EQ(store.Projection().Model().entries.size(), 32U);
+    EXPECT_EQ(log::SnapshotRecentLogEntries().entries.size(), 32U);
+    EXPECT_TRUE(log::Shutdown().IsOk());
+}
+
 } // namespace duct::editor

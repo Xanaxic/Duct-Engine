@@ -93,7 +93,7 @@ Application
 | `engine/application/render_frame_resource_binding.*` | `duct::app` | Shared RF-02 guard that validates a bound RHI frame context matches the active `RenderFrameLifecycle` token, serial, slot, and negotiated frames-in-flight before app/editor paths expose per-frame descriptor slots. |
 | `engine/application/app_scene_render_path_adapter.*` | `duct::app` | RF-02 product scene adapter: builds/validates `RenderSetupDesc`, owns `RenderFrameLifecycle`, and delegates current scene drawing to `duct_render_runtime`. |
 | `engine/application/internal/render_frame_transaction.h`, `render_frame_transaction.cpp` | `duct::app::product_render_runtime::detail` | Move-only product frame transaction with explicit phases and the single pre-submit cleanup table. |
-| `engine/application/product_render_frame_driver.*` | `duct::app::product_render_runtime` | Thin product facade that validates Application state, begins a `RenderFrameTransaction`, and runs it to a terminal state. |
+| `engine/application/product_render_frame_driver.*` | `duct::app::product_render_runtime` | Product facade that validates Application state, collects completed GPU runtime retirements, begins a `RenderFrameTransaction`, and runs it to a terminal state. |
 | `engine/application/rhi_frame_retirement_waiter.*` | `duct::app` | Shared RF-02 app-side bridge from `RenderFrameLifecycle` retirement waits to `RHIDevice::WaitForFrameCompletion()`, used by product scene/editor/launcher adapters so bound RHI frames are not marked retired before the backend completion boundary. |
 | `engine/application/game_loop.h/.cpp` | `duct::app::game_loop` | Current single-thread game loop; injects `platform::Timer` deltas into `duct::time` and drives fixed-step simulation. |
 
@@ -292,11 +292,15 @@ Target-local failure is data for the supplemental owner, not an automatic primar
 failure itself is an invariant/cleanup failure and propagates only after the transaction has completed
 the required no-submit cleanup or post-submit tracking.
 
-Each safe frame boundary services presentation retirement in `PollOnly` mode. After
-`RunRenderFrameTransaction()` returns a successful terminal completion—having ended command recording,
-consumed or aborted its presentation batch, and retired or aborted its lifecycle frame—
-`RunProductRenderFrame()` invokes the supplemental owner's formal retirement safe-point capability
-exactly once. A backend-declared shared present-queue drain is allowed only there; no Window destructor,
+Each safe frame boundary services presentation retirement in `PollOnly` mode.
+`RunProductRenderFrame()` first polls Application-owned `GpuRuntime::CollectRetired()` before beginning
+its transaction, provided the device has not been lost. This services completed runtime records even
+when the frame subsequently fails or has no eligible presentation target. Pending GPU work remains
+retiring; this poll introduces no device-wide wait. Device loss keeps its explicit shutdown policy.
+After a successful terminal completion has ended command recording, consumed or aborted its
+presentation batch, and retired or aborted its lifecycle frame, `RunProductRenderFrame()` invokes the
+supplemental owner's formal retirement safe-point capability exactly once.
+A backend-declared shared present-queue drain is allowed only there; no Window destructor,
 aux callback, or render-path `Tick()` performs a hidden device-wide wait. Safe-point failure is returned
 as the product frame failure. If the primary is minimized but an eligible aux target exists, the batch
 still runs. When no target is eligible, the loop uses bounded `WaitForEvents` pacing instead of

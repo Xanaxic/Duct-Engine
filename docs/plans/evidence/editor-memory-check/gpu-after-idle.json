@@ -1,0 +1,22 @@
+[
+  {
+    "InstanceName": "pid_30528_luid_0x00000000_0x000194ef_phys_0",
+    "Path": "\\\\pc-20230317wxdw\\gpu process memory(pid_30528_luid_0x00000000_0x000194ef_phys_0)\\dedicated usage",
+    "CookedValue": 108265472.0
+  },
+  {
+    "InstanceName": "pid_30528_luid_0x00000000_0x0001a3a2_phys_0",
+    "Path": "\\\\pc-20230317wxdw\\gpu process memory(pid_30528_luid_0x00000000_0x0001a3a2_phys_0)\\dedicated usage",
+    "CookedValue": 0.0
+  },
+  {
+    "InstanceName": "pid_30528_luid_0x00000000_0x000194ef_phys_0",
+    "Path": "\\\\pc-20230317wxdw\\gpu process memory(pid_30528_luid_0x00000000_0x000194ef_phys_0)\\total committed",
+    "CookedValue": 156127232.0
+  },
+  {
+    "InstanceName": "pid_30528_luid_0x00000000_0x0001a3a2_phys_0",
+    "Path": "\\\\pc-20230317wxdw\\gpu process memory(pid_30528_luid_0x00000000_0x0001a3a2_phys_0)\\total committed",
+    "CookedValue": 16384.0
+  }
+]

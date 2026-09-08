@@ -5,6 +5,7 @@
 #include "engine/application/product_render_frame_driver_detail.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 
 #include <utility>
 
@@ -13,6 +14,9 @@ namespace duct::app::product_render_runtime {
 auto detail::RunProductRenderFrame(rhi::RHIDevice& device,
                                    RenderPathRuntimeContract& renderPathRuntime,
                                    EngineContext& context) -> Result<RenderFrameCompletion> {
+    if (context.gpuRuntime != nullptr && !device.IsDeviceLost()) {
+        context.gpuRuntime->CollectRetired();
+    }
     auto transaction = RenderFrameTransaction::Begin(device, renderPathRuntime, context);
     if (transaction.IsErr()) {
         return Result<RenderFrameCompletion>::Err(std::move(transaction).TakeError());

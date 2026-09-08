@@ -1,0 +1,1348 @@
+// Debug library initialized ...
+7FF72EB60000-7FF731636FFF DBGHELP: duct_editor_memory_probe - private symbols & lines 
+        D:\project\Duct Engine/build/debug-msvc-ninja/editor-app\duct_editor.pdb
+7FFE89770000-7FFE89967FFF DBGHELP: ntdll - export symbols
+7FFE88500000-7FFE885BEFFF DBGHELP: KERNEL32 - export symbols
+7FFE87020000-7FFE872F1FFF DBGHELP: KERNELBASE - export symbols
+7FFE879A0000-7FFE87AC9FFF DBGHELP: ole32 - export symbols
+7FFE87520000-7FFE8761FFFF DBGHELP: ucrtbase - export symbols
+7FFE88A90000-7FFE88BB4FFF DBGHELP: RPCRT4 - export symbols
+7FFDCBFD0000-7FFDCC179FFF DBGHELP: vulkan-1 - export symbols
+7FFE88C20000-7FFE88F74FFF DBGHELP: combase - export symbols
+7FFE09870000-7FFE098D1FFF DBGHELP: D3D12MAd - export symbols
+7FFDA97B0000-7FFDA9E30FFF DBGHELP: SDL3 - export symbols
+7FFE87C20000-7FFE87C4AFFF DBGHELP: GDI32 - export symbols
+7FFE87300000-7FFE87321FFF DBGHELP: win32u - export symbols
+7FFE87650000-7FFE8775EFFF DBGHELP: gdi32full - export symbols
+7FFE86E60000-7FFE86EFCFFF DBGHELP: msvcp_win - export symbols
+7FFE88F80000-7FFE89120FFF DBGHELP: USER32 - export symbols
+7FFE87D90000-7FFE884D3FFF DBGHELP: SHELL32 - export symbols
+7FFE87AD0000-7FFE87B01FFF DBGHELP: IMM32 - export symbols
+7FFE60EE0000-7FFE60EFFFFF DBGHELP: d3d12 - export symbols
+7FFE83BA0000-7FFE83BCEFFF DBGHELP: dwmapi - export symbols
+7FFE87CF0000-7FFE87D8DFFF DBGHELP: msvcrt - export symbols
+7FFE82BF0000-7FFE82DD2FFF DBGHELP: dcomp - export symbols
+7FFE87760000-7FFE877ADFFF DBGHELP: CFGMGR32 - export symbols
+7FFE878D0000-7FFE8799CFFF DBGHELP: OLEAUT32 - export symbols
+7FFE88860000-7FFE8890DFFF DBGHELP: ADVAPI32 - export symbols
+7FFE85660000-7FFE85752FFF DBGHELP: dxgi - export symbols
+7FFE891B0000-7FFE89617FFF DBGHELP: SETUPAPI - export symbols
+7FFE87C50000-7FFE87CEBFFF DBGHELP: sechost - export symbols
+7FFE87620000-7FFE87646FFF DBGHELP: bcrypt - export symbols
+7FFDC6E40000-7FFDC6FBFFFF DBGHELP: freetyped - export symbols
+7FFE15A90000-7FFE15ABBFFF DBGHELP: enkiTS - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\enkits\x64-windows-dbg\enkiTS.pdb
+7FFE6BB70000-7FFE6BC1FFFF DBGHELP: COMCTL32 - export symbols
+7FFE84810000-7FFE84DCFFFF DBGHELP: d2d1 - export symbols
+7FFE84DD0000-7FFE8504EFFF DBGHELP: DWrite - export symbols
+7FFE14CA0000-7FFE14CCFFFF DBGHELP: VCRUNTIME140D - export symbols
+7FFE05D10000-7FFE05DF0FFF DBGHELP: MSVCP140D - export symbols
+7FFE2ED50000-7FFE2ED5EFFF DBGHELP: VCRUNTIME140_1D - export symbols
+7FFDA7BF0000-7FFDA8F05FFF DBGHELP: assimp-vc145-mtd - export symbols
+7FFDB7B60000-7FFDB7D63FFF DBGHELP: ucrtbased - export symbols
+7FFE85610000-7FFE85621FFF DBGHELP: kernel.appcore - export symbols
+7FFE7F630000-7FFE7F656FFF DBGHELP: WINMM - export symbols
+7FFE869A0000-7FFE869A9FFF DBGHELP: VERSION - export symbols
+7FFE14A20000-7FFE14A57FFF DBGHELP: zd - export symbols
+7FFE05950000-7FFE059BCFFF DBGHELP: libpng16d - export symbols
+7FFE07DA0000-7FFE07DD2FFF DBGHELP: bz2d - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\bzip2\x64-windows-dbg\bz2d.pdb
+7FFE07AF0000-7FFE07B13FFF DBGHELP: brotlidec - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\brotli\x64-windows-dbg\brotlidec.pdb
+7FFE05910000-7FFE05944FFF DBGHELP: poly2tri - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\jhasse-poly2tri\x64-windows-dbg\poly2tri.pdb
+7FFE07940000-7FFE07963FFF DBGHELP: minizipd - export symbols
+7FFE055B0000-7FFE055F9FFF DBGHELP: kubazip - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\kubazip\x64-windows-dbg\kubazip.pdb
+7FFDE1360000-7FFDE13E4FFF DBGHELP: pugixml - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\pugixml\x64-windows-dbg\pugixml.pdb
+7FFE052E0000-7FFE05317FFF DBGHELP: brotlicommon - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\brotli\x64-windows-dbg\brotlicommon.pdb
+7FFE87490000-7FFE87511FFF DBGHELP: bcryptPrimitives - export symbols
+7FFE838D0000-7FFE8396DFFF DBGHELP: uxtheme - export symbols
+7FFE877B0000-7FFE878C4FFF DBGHELP: MSCTF - export symbols
+7FFE87B10000-7FFE87BBEFFF DBGHELP: clbcatq - export symbols
+7FFE7E5F0000-7FFE7E7A3FFF DBGHELP: windowscodecs - export symbols
+7FFE6A8A0000-7FFE6A94BFFF DBGHELP: TextShaping - export symbols
+7FFE85360000-7FFE855C2FFF DBGHELP: d3d11 - export symbols
+7FFE869F0000-7FFE86A01FFF DBGHELP: msasn1 - export symbols
+7FFE7C910000-7FFE7C940FFF DBGHELP: cryptnet - export symbols
+7FFE87330000-7FFE87485FFF DBGHELP: CRYPT32 - export symbols
+7FFE86690000-7FFE8669BFFF DBGHELP: cryptbase - export symbols
+7FFE86720000-7FFE8674FFFF DBGHELP: wldp - export symbols
+7FFE7FAC0000-7FFE7FC07FFF DBGHELP: drvstore - export symbols
+7FFE86BB0000-7FFE86BDBFFF DBGHELP: devobj - export symbols
+7FFE86FB0000-7FFE87018FFF DBGHELP: wintrust - export symbols
+7FFE884E0000-7FFE884FCFFF DBGHELP: imagehlp - export symbols
+7FFE86760000-7FFE86777FFF DBGHELP: CRYPTSP - export symbols
+7FFE85E10000-7FFE85E43FFF DBGHELP: rsaenh - export symbols
+7FFE775A0000-7FFE7C4F6FFF DBGHELP: nvgpucomp64 - export symbols
+7FFE86320000-7FFE8636AFFF DBGHELP: POWRPROF - export symbols
+7FFE861E0000-7FFE861F1FFF DBGHELP: UMPDC - export symbols
+7FFE84070000-7FFE84801FFF DBGHELP: windows.storage - export symbols
+7FFE89680000-7FFE8972CFFF DBGHELP: SHCORE - export symbols
+7FFE88BC0000-7FFE88C14FFF DBGHELP: shlwapi - export symbols
+7FFE21E30000-7FFE21F76FFF DBGHELP: nvspcap64 - export symbols
+7FFE86DA0000-7FFE86DBEFFF DBGHELP: profapi - no symbols loaded
+7FFE85F30000-7FFE85F62FFF DBGHELP: ntmarta - export symbols
+7FFE7E560000-7FFE7E59AFFF DBGHELP: dxcore - export symbols
+7FFE51040000-7FFE51764FFF DBGHELP: nvppex - export symbols
+7FFE76E10000-7FFE76E18FFF DBGHELP: IconCodecService - no symbols loaded
+7FFE85350000-7FFE8535CFFF DBGHELP: hid - export symbols
+7FFE21F80000-7FFE24C31FFF DBGHELP: nvoglv64 - export symbols
+7FFE824C0000-7FFE824D3FFF DBGHELP: WTSAPI32 - export symbols
+7FFE82A90000-7FFE82BE3FFF DBGHELP: WinTypes - export symbols
+7FFE7E400000-7FFE7E4ADFFF DBGHELP: mscms - export symbols
+7FFE7E3E0000-7FFE7E3F0FFF DBGHELP: ColorAdapterClient - export symbols
+7FFE86D20000-7FFE86D4DFFF DBGHELP: USERENV - export symbols
+7FFE765E0000-7FFE766D8FFF DBGHELP: textinputframework - export symbols
+7FFE834C0000-7FFE835B1FFF DBGHELP: CoreMessaging - export symbols
+7FFE83160000-7FFE834BDFFF DBGHELP: CoreUIComponents - export symbols
+7FFE885C0000-7FFE8862AFFF DBGHELP: WS2_32 - export symbols
+7FFE52480000-7FFE524BDFFF DBGHELP: dataexchange - export symbols
+7FFE7ED80000-7FFE7EF7FFFF DBGHELP: twinapi.appcore - export symbols
+7FFD86040000-7FFD87695FFF DBGHELP: igvk64 - export symbols
+7FFE3C610000-7FFE3C734FFF DBGHELP: OpenGL32 - export symbols
+7FFE4E380000-7FFE4E3ABFFF DBGHELP: GLU32 - export symbols
+7FFDE67B0000-7FFDE6BB8FFF DBGHELP: igdgmm64 - export symbols
+7FFDC6FC0000-7FFDCA753FFF DBGHELP: igc64 - export symbols
+7FFDA76B0000-7FFDA7BE4FFF DBGHELP: igdmd64 - export symbols
+7FFD8C710000-7FFD8D9DAFFF DBGHELP: VkLayer_khronos_validation - private symbols & lines 
+        D:\VulkanSDK\1.4.341.1\Bin\VkLayer_khronos_validation.pdb
+7FFE65610000-7FFE656ACFFF DBGHELP: MSVCP140 - export symbols
+7FFE655E0000-7FFE6560BFFF DBGHELP: VCRUNTIME140 - export symbols
+7FFE65B70000-7FFE65B7BFFF DBGHELP: VCRUNTIME140_1 - export symbols
+7FFD81FB0000-7FFD85094FFF DBGHELP: nvrtum64 - export symbols
+7FFE6DA40000-7FFE6DFAAFFF DBGHELP: nvapi64 - export symbols
+7FFE80700000-7FFE807F6FFF DBGHELP: AppXDeploymentClient - export symbols
+7FFE85AA0000-7FFE85B03FFF DBGHELP: WINSTA - export symbols
+7FFE6B4B0000-7FFE6B515FFF DBGHELP: Oleacc - export symbols
+//                                                                          
+// Each log entry has the following syntax:                                 
+//                                                                          
+// + BYTES_DELTA (NEW_BYTES - OLD_BYTES) NEW_COUNT allocs BackTrace TRACEID 
+// + COUNT_DELTA (NEW_COUNT - OLD_COUNT) BackTrace TRACEID allocations      
+//     ... stack trace ...                                                  
+//                                                                          
+// where:                                                                   
+//                                                                          
+//     BYTES_DELTA - increase in bytes between before and after log         
+//     NEW_BYTES - bytes in after log                                       
+//     OLD_BYTES - bytes in before log                                      
+//     COUNT_DELTA - increase in allocations between before and after log   
+//     NEW_COUNT - number of allocations in after log                       
+//     OLD_COUNT - number of allocations in before log                      
+//     TRACEID - decimal index of the stack trace in the trace database     
+//         (can be used to search for allocation instances in the original  
+//         UMDH logs).                                                      
+//                                                                          
+
+
++   19a84 ( 19a84 -     0)      1 allocs	BackTrace152F9C37
++       1 (     1 -     0)	BackTrace152F9C37	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_editor_memory_probe!MallocWrapper+1A (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui.cpp, 1498)
+	duct_editor_memory_probe!ImGui::MemAlloc+1C (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui.cpp, 5224)
+	duct_editor_memory_probe!ImVector<ImDrawVert>::reserve+2F (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui.h, 2340)
+	duct_editor_memory_probe!ImVector<ImDrawVert>::resize+36 (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui.h, 2337)
+	duct_editor_memory_probe!ImDrawList::PrimReserve+B3 (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui_draw.cpp, 751)
+	duct_editor_memory_probe!ImFont::RenderText+403 (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui_draw.cpp, 5849)
+	duct_editor_memory_probe!ImDrawList::AddText+1F3 (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui_draw.cpp, 1755)
+	duct_editor_memory_probe!duct::dgui::DguiCanvas::AddText+3D9 (D:\project\Duct Engine\engine\ui\dgui\dgui_canvas.cpp, 802)
+	duct_editor_memory_probe!duct::dgui::DguiCanvas::AddTextClipped+1A7 (D:\project\Duct Engine\engine\ui\dgui\dgui_canvas.cpp, 826)
+	duct_editor_memory_probe!duct::editor_widgets::DuctFeedbackBanner+258C (D:\project\Duct Engine\engine\ui\editor_widgets\duct_feedback.cpp, 54)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Impl::DrawUiFrameErrorPresentation+14E7 (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 398)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Tick+6AA (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 937)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1A2 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 404)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+
++   14643 ( 14643 -     0)      1 allocs	BackTraceF000B577
++       1 (     1 -     0)	BackTraceF000B577	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_editor_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_editor_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_editor_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_editor_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_editor_memory_probe!std::allocator<duct::editor::EditorOutputLogStore::EntryStorage>::allocate+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 995)
+	duct_editor_memory_probe!std::_Allocate_at_least_helper<std::allocator<duct::editor::EditorOutputLogStore::EntryStorage> >+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 2325)
+	duct_editor_memory_probe!std::vector<duct::editor::EditorOutputLogStore::EntryStorage,std::allocator<duct::editor::EditorOutputLogStore::EntryStorage> >::_Emplace_reallocate<duct::editor::EditorOutputLogStore::EntryStorage>+FF (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 894)
+	duct_editor_memory_probe!std::vector<duct::editor::EditorOutputLogStore::EntryStorage,std::allocator<duct::editor::EditorOutputLogStore::EntryStorage> >::_Emplace_one_at_back<duct::editor::EditorOutputLogStore::EntryStorage>+62 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 849)
+	duct_editor_memory_probe!std::vector<duct::editor::EditorOutputLogStore::EntryStorage,std::allocator<duct::editor::EditorOutputLogStore::EntryStorage> >::push_back+1E (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 938)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::AppendFormatted+438 (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 175)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::ConsumeDelta+2AB (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 322)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::Sync+6EB (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 398)
+	duct_editor_memory_probe!duct::editor::EditorProductSurface::Impl::BuildPendingFrame+1BEF (D:\project\Duct Engine\editor-app\app\product\editor_product_surface.cpp, 1544)
+	duct_editor_memory_probe!duct::editor::EditorProductSurface::Draw+2861 (D:\project\Duct Engine\editor-app\app\product\editor_product_surface.cpp, 1703)
+	duct_editor_memory_probe!duct::editor::EditorWorkbench::Draw+CC6 (D:\project\Duct Engine\editor-app\app\workbench\editor_workbench.cpp, 775)
+	duct_editor_memory_probe!`duct::editor::EditorRenderPath::Tick'::`2'::<lambda_1>::operator()+1AED (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 1006)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Tick+744 (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 937)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1A2 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 404)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+
++    3f28 (  3f28 -     0)      1 allocs	BackTrace152FA0B7
++       1 (     1 -     0)	BackTrace152FA0B7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_editor_memory_probe!MallocWrapper+1A (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui.cpp, 1498)
+	duct_editor_memory_probe!ImGui::MemAlloc+1C (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui.cpp, 5224)
+	duct_editor_memory_probe!ImVector<unsigned short>::reserve+2E (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui.h, 2340)
+	duct_editor_memory_probe!ImVector<unsigned short>::resize+36 (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui.h, 2337)
+	duct_editor_memory_probe!ImDrawList::PrimReserve+F6 (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui_draw.cpp, 755)
+	duct_editor_memory_probe!ImFont::RenderText+403 (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui_draw.cpp, 5849)
+	duct_editor_memory_probe!ImDrawList::AddText+1F3 (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui_draw.cpp, 1755)
+	duct_editor_memory_probe!duct::dgui::DguiCanvas::AddText+3D9 (D:\project\Duct Engine\engine\ui\dgui\dgui_canvas.cpp, 802)
+	duct_editor_memory_probe!duct::dgui::DguiCanvas::AddTextClipped+1A7 (D:\project\Duct Engine\engine\ui\dgui\dgui_canvas.cpp, 826)
+	duct_editor_memory_probe!duct::editor_widgets::DuctFeedbackBanner+258C (D:\project\Duct Engine\engine\ui\editor_widgets\duct_feedback.cpp, 54)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Impl::DrawUiFrameErrorPresentation+14E7 (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 398)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Tick+6AA (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 937)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1A2 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 404)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+
++    104c (  104c -     0)      1 allocs	BackTrace1522B577
++       1 (     1 -     0)	BackTrace1522B577	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	RPCRT4!RpcBindingFromStringBindingW+820F
+	RPCRT4!NdrUserMarshalUnmarshall+274
+	RPCRT4!NdrComplexStructUnmarshall+5FB
+	RPCRT4!NdrComplexStructFree+132B
+	RPCRT4!NdrpClientCall2+5E2
+	RPCRT4!NdrClientCall2+1F
+	combase!InternalRevokeWindowPropInterface+33D
+	combase!InternalRevokeWindowPropInterface+86
+	ole32!RevokeDragDrop+357
+	ole32!RevokeDragDrop+F1
+	ole32!RevokeDragDrop+3C
+	SDL3!SDL_GetNaturalDisplayOrientation+34BA29
+	SDL3!SDL_GetNaturalDisplayOrientation+34D91E
+	SDL3!SDL_GetNaturalDisplayOrientation+34B175
+	SDL3!SDL_GetNaturalDisplayOrientation+2BBC5B
+	SDL3!SDL_GetNaturalDisplayOrientation+4650C
+	duct_editor_memory_probe!duct::platform::Window::Impl::~Impl+A28 (D:\project\Duct Engine\engine\platform\sdl3\window_sdl3.cpp, 292)
+	duct_editor_memory_probe!duct::platform::Window::Impl::`scalar deleting destructor'+18
+	duct_editor_memory_probe!std::default_delete<duct::platform::Window::Impl>::operator()+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\memory, 3338)
+	duct_editor_memory_probe!std::unique_ptr<duct::platform::Window::Impl,std::default_delete<duct::platform::Window::Impl> >::~unique_ptr<duct::platform::Window::Impl,std::default_delete<duct::platform::Window::Impl> >+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\memory, 3456)
+	duct_editor_memory_probe!duct::platform::Window::~Window+17 (D:\project\Duct Engine\engine\platform\sdl3\window_sdl3.cpp, 442)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow::~RetiringWindow+17
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow::`scalar deleting destructor'+18
+	duct_editor_memory_probe!std::destroy_at<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow>+16 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 341)
+	duct_editor_memory_probe!std::_Default_allocator_traits<std::allocator<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow> >::destroy<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow>+19 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 743)
+	duct_editor_memory_probe!std::vector<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow,std::allocator<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow> >::erase+130 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 1778)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::ServiceRetirements+FD7 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_owner_internal.cpp, 2079)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::UpdateAfterRender+252 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_owner_internal.cpp, 1784)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportBackend::UpdateAfterRender+38 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_backend.cpp, 102)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiBackend::EndFrame+324 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_backend.cpp, 345)
+	duct_editor_memory_probe!duct::editor::EditorUiFrameSession::End+96C (D:\project\Duct Engine\editor-app\app\render\editor_ui_frame_session.cpp, 148)
+
++    104c (  104c -     0)      1 allocs	BackTrace15188437
++       1 (     1 -     0)	BackTrace15188437	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	RPCRT4!RpcBindingFromStringBindingW+820F
+	RPCRT4!NdrServerInitialize+20A
+	RPCRT4!NdrGetBuffer+139
+	RPCRT4!NdrpClientCall2+48A
+	RPCRT4!NdrClientCall2+1F
+	combase!InternalRegisterWindowPropInterface2+18B
+	combase!InternalRegisterWindowPropInterface2+B4
+	ole32!RegisterDragDrop+3D7
+	ole32!RegisterDragDrop+367
+	ole32!RegisterDragDrop+153
+	ole32!RegisterDragDrop+47
+	SDL3!SDL_GetNaturalDisplayOrientation+34B9E6
+	SDL3!SDL_GetNaturalDisplayOrientation+2C520C
+	SDL3!SDL_GetNaturalDisplayOrientation+2C5370
+	SDL3!SDL_GetNaturalDisplayOrientation+2B7924
+	SDL3!SDL_GetNaturalDisplayOrientation+458CA
+	duct_editor_memory_probe!duct::platform::Platform::CreateWindow+135A (D:\project\Duct Engine\engine\platform\sdl3\platform_sdl3.cpp, 817)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::Impl::CreatePlatformWindow+786 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_owner_internal.cpp, 407)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::Impl::OnPlatformCreateWindow+3C (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_owner_internal.cpp, 782)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::OnPlatformCreateWindow+34 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_owner_internal.cpp, 1425)
+	duct_editor_memory_probe!duct::imgui_backend::detail::`anonymous namespace'::PlatformCreateWindow+3B (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_callbacks_internal.cpp, 17)
+	duct_editor_memory_probe!ImGui::UpdatePlatformWindows+256 (D:\project\Duct Engine\extern\vcpkg\buildtrees\imgui\src\.8-docking-de5f460872.clean\imgui.cpp, 17511)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::UpdateAfterRender+F4 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_owner_internal.cpp, 1776)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportBackend::UpdateAfterRender+38 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_backend.cpp, 102)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiBackend::AbortFrame+2D9 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_backend.cpp, 381)
+	duct_editor_memory_probe!duct::editor::EditorUiFrameSession::Abort+304 (D:\project\Duct Engine\editor-app\app\render\editor_ui_frame_session.cpp, 183)
+	duct_editor_memory_probe!duct::editor::EditorProductUiHost::AbortFrame+371 (D:\project\Duct Engine\editor-app\app\render\editor_product_ui_host.cpp, 258)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Tick+CE4 (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 1032)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1A2 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 404)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+
++    104c (  104c -     0)      1 allocs	BackTrace1522AEF7
++       1 (     1 -     0)	BackTrace1522AEF7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	RPCRT4!RpcBindingFromStringBindingW+820F
+	RPCRT4!NdrServerInitialize+20A
+	RPCRT4!NdrGetBuffer+139
+	RPCRT4!NdrpClientCall2+48A
+	RPCRT4!NdrClientCall2+1F
+	combase!InternalRevokeWindowPropInterface+33D
+	combase!InternalRevokeWindowPropInterface+86
+	ole32!RevokeDragDrop+357
+	ole32!RevokeDragDrop+F1
+	ole32!RevokeDragDrop+3C
+	SDL3!SDL_GetNaturalDisplayOrientation+34BA29
+	SDL3!SDL_GetNaturalDisplayOrientation+34D91E
+	SDL3!SDL_GetNaturalDisplayOrientation+34B175
+	SDL3!SDL_GetNaturalDisplayOrientation+2BBC5B
+	SDL3!SDL_GetNaturalDisplayOrientation+4650C
+	duct_editor_memory_probe!duct::platform::Window::Impl::~Impl+A28 (D:\project\Duct Engine\engine\platform\sdl3\window_sdl3.cpp, 292)
+	duct_editor_memory_probe!duct::platform::Window::Impl::`scalar deleting destructor'+18
+	duct_editor_memory_probe!std::default_delete<duct::platform::Window::Impl>::operator()+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\memory, 3338)
+	duct_editor_memory_probe!std::unique_ptr<duct::platform::Window::Impl,std::default_delete<duct::platform::Window::Impl> >::~unique_ptr<duct::platform::Window::Impl,std::default_delete<duct::platform::Window::Impl> >+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\memory, 3456)
+	duct_editor_memory_probe!duct::platform::Window::~Window+17 (D:\project\Duct Engine\engine\platform\sdl3\window_sdl3.cpp, 442)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow::~RetiringWindow+17
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow::`scalar deleting destructor'+18
+	duct_editor_memory_probe!std::destroy_at<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow>+16 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 341)
+	duct_editor_memory_probe!std::_Default_allocator_traits<std::allocator<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow> >::destroy<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow>+19 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 743)
+	duct_editor_memory_probe!std::vector<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow,std::allocator<duct::imgui_backend::ImGuiViewportOwner::Impl::RetiringWindow> >::erase+130 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 1778)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::ServiceRetirements+FD7 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_owner_internal.cpp, 2079)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportOwner::UpdateAfterRender+252 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_owner_internal.cpp, 1784)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiViewportBackend::UpdateAfterRender+38 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_viewport_backend.cpp, 102)
+	duct_editor_memory_probe!duct::imgui_backend::ImGuiBackend::EndFrame+324 (D:\project\Duct Engine\engine\ui\imgui_backend\imgui_backend.cpp, 345)
+	duct_editor_memory_probe!duct::editor::EditorUiFrameSession::End+96C (D:\project\Duct Engine\editor-app\app\render\editor_ui_frame_session.cpp, 148)
+	duct_editor_memory_probe!duct::editor::EditorProductUiHost::FinalizeFrame+831 (D:\project\Duct Engine\editor-app\app\render\editor_product_ui_host.cpp, 229)
+
++     6f4 (   6f4 -     0)      1 allocs	BackTraceF00042F7
++       1 (     1 -     0)	BackTraceF00042F7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_editor_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_editor_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_editor_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+4F (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 262)
+	duct_editor_memory_probe!std::allocator<char>::allocate+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 995)
+	duct_editor_memory_probe!std::_Allocate_at_least_helper<std::allocator<char> >+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 2325)
+	duct_editor_memory_probe!std::basic_string<char,std::char_traits<char>,std::allocator<char> >::_Allocate_for_capacity<0>+3A (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xstring, 879)
+	duct_editor_memory_probe!std::basic_string<char,std::char_traits<char>,std::allocator<char> >::_Construct<2,char const *>+130 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xstring, 962)
+	duct_editor_memory_probe!std::basic_string<char,std::char_traits<char>,std::allocator<char> >::basic_string<char,std::char_traits<char>,std::allocator<char> >+87 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xstring, 768)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::AppendFormatted+401 (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 175)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::ConsumeDelta+2AB (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 322)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::Sync+6EB (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 398)
+	duct_editor_memory_probe!duct::editor::EditorProductSurface::Impl::BuildPendingFrame+1BEF (D:\project\Duct Engine\editor-app\app\product\editor_product_surface.cpp, 1544)
+	duct_editor_memory_probe!duct::editor::EditorProductSurface::Draw+2861 (D:\project\Duct Engine\editor-app\app\product\editor_product_surface.cpp, 1703)
+	duct_editor_memory_probe!duct::editor::EditorWorkbench::Draw+CC6 (D:\project\Duct Engine\editor-app\app\workbench\editor_workbench.cpp, 775)
+	duct_editor_memory_probe!`duct::editor::EditorRenderPath::Tick'::`2'::<lambda_1>::operator()+1AED (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 1006)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Tick+744 (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 937)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1A2 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 404)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+
++     6f4 (   6f4 -     0)      1 allocs	BackTrace152E1377
++       1 (     1 -     0)	BackTrace152E1377	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_editor_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_editor_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_editor_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+4F (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 262)
+	duct_editor_memory_probe!std::allocator<char>::allocate+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 995)
+	duct_editor_memory_probe!std::_Allocate_at_least_helper<std::allocator<char> >+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 2325)
+	duct_editor_memory_probe!std::basic_string<char,std::char_traits<char>,std::allocator<char> >::_Allocate_for_capacity<0>+3A (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xstring, 879)
+	duct_editor_memory_probe!std::basic_string<char,std::char_traits<char>,std::allocator<char> >::_Construct<2,char const *>+130 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xstring, 962)
+	duct_editor_memory_probe!std::basic_string<char,std::char_traits<char>,std::allocator<char> >::basic_string<char,std::char_traits<char>,std::allocator<char> >+87 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xstring, 768)
+	duct_editor_memory_probe!duct::log::OwnedLogEntry::From+90 (D:\project\Duct Engine\engine\core\log\log_sinks.cpp, 60)
+	duct_editor_memory_probe!duct::log::`anonymous namespace'::RecordRecentEntry+C4 (D:\project\Duct Engine\engine\core\log\log.cpp, 103)
+	duct_editor_memory_probe!duct::log::`anonymous namespace'::WriteEntry+116 (D:\project\Duct Engine\engine\core\log\log.cpp, 189)
+	duct_editor_memory_probe!duct::log::WriteAt+6B (D:\project\Duct Engine\engine\core\log\log.cpp, 242)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::CompleteRecoverableUnsubmitted+21C (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 941)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+80B (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 414)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+
++     620 (   c40 -   620)      2 allocs	BackTraceF0355FF7
++       1 (     2 -     1)	BackTraceF0355FF7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvValidateVersion+AF4D
+	nvoglv64!DrvPresentBuffers+F8E3C
+	nvoglv64!DrvPresentBuffers+FB708
+	nvoglv64!DrvPresentBuffers+4A8A0
+	nvoglv64!DrvPresentBuffers+49525
+	nvoglv64!DrvPresentBuffers+492A4
+	nvoglv64!DrvPresentBuffers+A277E
+	nvoglv64!vkGetInstanceProcAddr+EC8D8
+	nvoglv64!vkGetInstanceProcAddr+EE84B
+	nvoglv64!vkGetInstanceProcAddr+ED1B2
+	nvoglv64!vk_gr2608GetInstanceProcAddr+37044
+	nvoglv64!vk_gr2608GetInstanceProcAddr+395D6
+	nvoglv64!vk_gr2608GetInstanceProcAddr+390F8
+	nvoglv64!vk_gr2608GetInstanceProcAddr+491AC
+	nvoglv64!vk_gr2608GetInstanceProcAddr+375B4
+	vulkan-1!vkResetEvent+5DDBC
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateSwapchainKHR+2D0 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\vulkan\generated\chassis.cpp, 10392)
+	vulkan-1!vkResetEvent+5F875
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanSwapchain::CreateTracked+AD1 (D:\project\Duct Engine\engine\rendering\vulkan\vk_swapchain.cpp, 358)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanSwapchain::CreateReplacement+446 (D:\project\Duct Engine\engine\rendering\vulkan\vk_swapchain.cpp, 536)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanPresentationOwner::RecreateTarget+A65 (D:\project\Duct Engine\engine\rendering\vulkan\vk_presentation_owner.cpp, 684)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanPresentationOwner::PreflightBatch+A41 (D:\project\Duct Engine\engine\rendering\vulkan\vk_presentation_owner.cpp, 792)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::BeginPresentationBatch+49E (D:\project\Duct Engine\engine\rendering\vulkan\vk_device_presentation.cpp, 76)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1315 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 452)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+
++     620 (  1260 -   c40)      3 allocs	BackTraceF03578F7
++       1 (     3 -     2)	BackTraceF03578F7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!???+0 : 7FFE22996783
+	nvoglv64!vk_gr2608GetInstanceProcAddr+40429
+	nvoglv64!vk_gr2608GetInstanceProcAddr+3971E
+	nvoglv64!vk_gr2608GetInstanceProcAddr+390F8
+	nvoglv64!vk_gr2608GetInstanceProcAddr+491AC
+	nvoglv64!vk_gr2608GetInstanceProcAddr+375B4
+	vulkan-1!vkResetEvent+5DDBC
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateSwapchainKHR+2D0 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\vulkan\generated\chassis.cpp, 10392)
+	vulkan-1!vkResetEvent+5F875
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanSwapchain::CreateTracked+AD1 (D:\project\Duct Engine\engine\rendering\vulkan\vk_swapchain.cpp, 358)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanSwapchain::CreateReplacement+446 (D:\project\Duct Engine\engine\rendering\vulkan\vk_swapchain.cpp, 536)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanPresentationOwner::RecreateTarget+A65 (D:\project\Duct Engine\engine\rendering\vulkan\vk_presentation_owner.cpp, 684)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanPresentationOwner::PreflightBatch+A41 (D:\project\Duct Engine\engine\rendering\vulkan\vk_presentation_owner.cpp, 792)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::BeginPresentationBatch+49E (D:\project\Duct Engine\engine\rendering\vulkan\vk_device_presentation.cpp, 76)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1315 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 452)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
++      30 (    30 -     0)      1 allocs	BackTrace15091CB7
++       1 (     1 -     0)	BackTrace15091CB7	allocations
+
+	ntdll!memset+D2CB
+	ntdll!RtlReAllocateHeap+7D
+	KERNELBASE!LocalReAlloc+A8
+	MSCTF!CtfNotifyIME+3DB3
+	MSCTF!CtfNotifyIME+3BA6
+	MSCTF!CtfNotifyIME+1D32
+	MSCTF!TF_Notify+1D5C
+	MSCTF!TF_Notify+1853
+	MSCTF!TF_UninitSystem+219E
+	USER32!GetMenuItemCount+EC
+	ntdll!KiUserCallbackDispatcher+24
+	win32u!NtUserPeekMessage+14
+	USER32!PeekMessageW+1E3
+	USER32!PeekMessageW+143
+	SDL3!SDL_GetNaturalDisplayOrientation+32B5B9
+	SDL3!SDL_GetNaturalDisplayOrientation+762CC
+	SDL3!SDL_GetNaturalDisplayOrientation+7451D
+	SDL3!SDL_GetNaturalDisplayOrientation+6FBDD
+	SDL3!SDL_GetNaturalDisplayOrientation+4906C
+	duct_editor_memory_probe!duct::platform::Platform::PollEvents+60C (D:\project\Duct Engine\engine\platform\sdl3\platform_sdl3.cpp, 1033)
+	duct_editor_memory_probe!duct::app::game_loop::Run+43D (D:\project\Duct Engine\engine\application\game_loop.cpp, 86)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
++      28 (   2dc -   2b4)      1 allocs	BackTraceF0010877
++       0 (     1 -     1)	BackTraceF0010877	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_editor_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_editor_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_editor_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+4F (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 262)
+	duct_editor_memory_probe!std::allocator<duct::editor::EditorOutputLogChannelModel>::allocate+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 995)
+	duct_editor_memory_probe!std::_Allocate_at_least_helper<std::allocator<duct::editor::EditorOutputLogChannelModel> >+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 2325)
+	duct_editor_memory_probe!std::vector<duct::editor::EditorOutputLogChannelModel,std::allocator<duct::editor::EditorOutputLogChannelModel> >::_Reallocate<0>+9A (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 1653)
+	duct_editor_memory_probe!std::vector<duct::editor::EditorOutputLogChannelModel,std::allocator<duct::editor::EditorOutputLogChannelModel> >::reserve+46 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 1730)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::BindProjection+59 (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 282)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::Sync+B99 (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 409)
+	duct_editor_memory_probe!duct::editor::EditorProductSurface::Impl::BuildPendingFrame+1BEF (D:\project\Duct Engine\editor-app\app\product\editor_product_surface.cpp, 1544)
+	duct_editor_memory_probe!duct::editor::EditorProductSurface::Draw+2861 (D:\project\Duct Engine\editor-app\app\product\editor_product_surface.cpp, 1703)
+	duct_editor_memory_probe!duct::editor::EditorWorkbench::Draw+CC6 (D:\project\Duct Engine\editor-app\app\workbench\editor_workbench.cpp, 775)
+	duct_editor_memory_probe!`duct::editor::EditorRenderPath::Tick'::`2'::<lambda_1>::operator()+1AED (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 1006)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Tick+744 (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 937)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1A2 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 404)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+
+-      20 (     0 -    20)      0 allocs	BackTraceA227E4F7
+-       1 (     0 -     1)	BackTraceA227E4F7	allocations
+
+	ntdll!memset+D2CB
+	ntdll!RtlReAllocateHeap+7D
+	KERNELBASE!LocalReAlloc+A8
+	MSCTF!CtfNotifyIME+3DB3
+	MSCTF!CtfNotifyIME+3BA6
+	MSCTF!CtfImeProcessCicHotkey+E6F
+	MSCTF!CtfImeProcessCicHotkey+9CD
+	MSCTF!CtfImeCreateInputContext+301
+	MSCTF!CtfImeCreateInputContext+4C
+	IMM32!ImmLockIMC+245
+	IMM32!ImmSetActiveContext+9B4
+	IMM32!ImmLoadLayout+3017
+	SDL3!SDL_GetNaturalDisplayOrientation+334670
+	SDL3!SDL_GetNaturalDisplayOrientation+3356DF
+	SDL3!SDL_GetNaturalDisplayOrientation+334412
+	SDL3!SDL_GetNaturalDisplayOrientation+333C00
+	SDL3!SDL_GetNaturalDisplayOrientation+349022
+	SDL3!SDL_GetNaturalDisplayOrientation+2B78B1
+	SDL3!SDL_GetNaturalDisplayOrientation+458CA
+	duct_editor_memory_probe!duct::platform::Platform::CreateWindow+135A (D:\project\Duct Engine\engine\platform\sdl3\platform_sdl3.cpp, 817)
+	duct_editor_memory_probe!duct::app::Application::Create+423C (D:\project\Duct Engine\engine\application\application.cpp, 577)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+	duct_editor_memory_probe!__scrt_common_main+E (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 331)
+
+-     188 (     0 -   188)      0 allocs	BackTrace14D9AE77
+-       1 (     0 -     1)	BackTrace14D9AE77	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	combase!StringFromGUID2+54DE
+	combase!StringFromGUID2+2C64
+	combase!StringFromGUID2+12F2
+	combase!CStdStubBuffer_Disconnect+28E
+	combase!RoGetActivatableClassRegistration+19E0
+	combase!SetErrorInfo+BD17
+	combase!CoGetTreatAsClass+CFD
+	combase!CoGetTreatAsClass+676
+	combase!StringFromGUID2+F290
+	combase!CoGetTreatAsClass+E7C
+	combase!CoDisableCallCancellation+128
+	combase!Ordinal167+4F0
+	combase!CoTaskMemRealloc+1881
+	combase!CoDisableCallCancellation+360
+	combase!StringFromGUID2+F290
+	combase!StringFromGUID2+B4FF
+	combase!StringFromGUID2+F290
+	combase!CoCreateInstance+190A
+	combase!CoCreateInstance+3B0
+	combase!CoCreateInstance+10C
+	duct_editor_memory_probe!duct::startup_presentation::detail::win32::StartupBackgroundImage::Impl::Decode+9C (D:\project\Duct Engine\engine\platform\startup_presentation\win32\startup_window_image_win32.cpp, 28)
+	duct_editor_memory_probe!duct::startup_presentation::detail::win32::StartupBackgroundImage::Decode+87 (D:\project\Duct Engine\engine\platform\startup_presentation\win32\startup_window_image_win32.cpp, 111)
+	duct_editor_memory_probe!duct::startup_presentation::detail::win32::StartupWindowCompositor::Impl::Initialize+1D7 (D:\project\Duct Engine\engine\platform\startup_presentation\win32\startup_window_compositor_win32.cpp, 97)
+	duct_editor_memory_probe!duct::startup_presentation::detail::win32::StartupWindowCompositor::Create+14D (D:\project\Duct Engine\engine\platform\startup_presentation\win32\startup_window_compositor_win32.cpp, 405)
+	duct_editor_memory_probe!duct::startup_presentation::detail::win32::`anonymous namespace'::InitializeNativeWindow+DD4 (D:\project\Duct Engine\engine\platform\startup_presentation\win32\startup_window_thread_win32.cpp, 423)
+	duct_editor_memory_probe!duct::startup_presentation::detail::win32::NativeThreadMain+87 (D:\project\Duct Engine\engine\platform\startup_presentation\win32\startup_window_thread_win32.cpp, 993)
+	duct_editor_memory_probe!`duct::startup_presentation::detail::StartupWindowFactory::Create'::`17'::<lambda_1>::operator()+17 (D:\project\Duct Engine\engine\platform\startup_presentation\win32\startup_window_win32.cpp, 217)
+	duct_editor_memory_probe!std::invoke<`duct::startup_presentation::detail::StartupWindowFactory::Create'::`17'::<lambda_1> >+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1678)
+	duct_editor_memory_probe!std::thread::_Invoke<std::tuple<`duct::startup_presentation::detail::StartupWindowFactory::Create'::`17'::<lambda_1> >,0>+50 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\thread, 61)
+	ucrtbased!register_onexit_function+F5
+	KERNEL32!BaseThreadInitThunk+14
+
+-     248 (     0 -   248)      0 allocs	BackTraceA22BC577
+-       1 (     0 -     1)	BackTraceA22BC577	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	combase!InternalTlsAllocData+BF9
+	combase!InternalTlsAllocData+506
+	combase!InternalTlsAllocData+91
+	KERNEL32!BaseThreadInitThunk+14
+	ntdll!RtlUserThreadStart+21
+
+-     320 (     0 -   320)      0 allocs	BackTraceF0351A77
+-       1 (     0 -     1)	BackTraceF0351A77	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvValidateVersion+AF4D
+	nvoglv64!DrvPresentBuffers+A05A4
+	nvoglv64!???+0 : 7FFE2299398E
+	nvoglv64!???+0 : 7FFE22992BE8
+	nvoglv64!???+0 : 7FFE22992DC9
+	nvoglv64!???+0 : 7FFE22994EED
+	nvoglv64!DrvValidateVersion+4EFE
+	nvoglv64!???+0 : 7FFE22994FD8
+	nvoglv64!vk_gr2608GetInstanceProcAddr+3F21A
+	nvoglv64!vk_gr2608GetInstanceProcAddr+3FB5B
+	nvoglv64!vk_gr2608GetInstanceProcAddr+3FAB6
+	nvoglv64!vk_gr2608GetInstanceProcAddr+498F7
+	nvoglv64!vk_gr2608GetInstanceProcAddr+38FE7
+	nvoglv64!vk_gr2608GetInstanceProcAddr+491AC
+	nvoglv64!vk_gr2608GetInstanceProcAddr+375B4
+	vulkan-1!vkResetEvent+5DDBC
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateSwapchainKHR+2D0 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\vulkan\generated\chassis.cpp, 10392)
+	vulkan-1!vkResetEvent+5F875
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanSwapchain::CreateTracked+AD1 (D:\project\Duct Engine\engine\rendering\vulkan\vk_swapchain.cpp, 358)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanSwapchain::CreateReplacement+446 (D:\project\Duct Engine\engine\rendering\vulkan\vk_swapchain.cpp, 536)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanPresentationOwner::RecreateTarget+A65 (D:\project\Duct Engine\engine\rendering\vulkan\vk_presentation_owner.cpp, 684)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanPresentationOwner::PreflightBatch+A41 (D:\project\Duct Engine\engine\rendering\vulkan\vk_presentation_owner.cpp, 792)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::BeginPresentationBatch+49E (D:\project\Duct Engine\engine\rendering\vulkan\vk_device_presentation.cpp, 76)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1315 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 452)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+
+-     320 (     0 -   320)      0 allocs	BackTraceF053CEF7
+-       1 (     0 -     1)	BackTraceF053CEF7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvValidateVersion+AF4D
+	nvoglv64!DrvPresentBuffers+A05A4
+	nvoglv64!DrvPresentBuffers+1E8
+	nvoglv64!DrvPresentBuffers+21E4
+	nvoglv64!DrvPresentBuffers+16AC2
+	nvoglv64!DrvPresentBuffers+349FB
+	nvoglv64!DrvPresentBuffers+13B125
+	nvoglv64!DrvPresentBuffers+148C88
+	nvoglv64!DrvPresentBuffers+1615E9
+	nvoglv64!DrvValidateVersion+6EE6
+	nvoglv64!DrvPresentBuffers+122AA1
+	nvoglv64!DrvPresentBuffers+FE7F2
+	nvoglv64!DrvPresentBuffers+FDEB9
+	nvoglv64!vk_gr2608GetInstanceProcAddr+409A3
+	nvoglv64!vk_gr2608GetInstanceProcAddr+4A140
+	nvoglv64!vk_gr2608GetInstanceProcAddr+3A379
+	nvoglv64!vkGetInstanceProcAddr+15024A
+	VkLayer_khronos_validation!vvl::dispatch::Device::QueuePresentKHR+148 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\chassis\dispatch_object_manual.cpp, 1343)
+	VkLayer_khronos_validation!vulkan_layer_chassis::QueuePresentKHR+4B7 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\chassis\chassis_manual.cpp, 1192)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanPresentationOwner::PresentActiveTargets+BDB (D:\project\Duct Engine\engine\rendering\vulkan\vk_presentation_owner.cpp, 1190)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::SubmitAndPresent+141A (D:\project\Duct Engine\engine\rendering\vulkan\vk_device_presentation.cpp, 274)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+5B4D (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 642)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+
+-     358 (   922 -   c7a)      4 allocs	BackTrace13327277
+-       1 (     4 -     5)	BackTrace13327277	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ntdll!RtlpIsQualifiedLanguage+D26
+	ntdll!RtlpIsQualifiedLanguage+A5D
+	ntdll!RtlVirtualUnwind+1AAA
+	ntdll!RtlUnlockHeap+728
+	ntdll!RtlUnlockHeap+6D3
+	ntdll!TpAllocPool+A60
+	ntdll!TpReleaseCleanupGroupMembers+ADA
+	KERNEL32!BaseThreadInitThunk+14
+	ntdll!RtlUserThreadStart+21
+
+-     540 (     0 -   540)      0 allocs	BackTraceA21490B7
+-       1 (     0 -     1)	BackTraceA21490B7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	uxtheme!IsCompositionActive+172E
+	uxtheme!IsCompositionActive+2582
+	uxtheme!IsCompositionActive+1A21
+	USER32!GetWindowTextW+4F3
+	USER32!CallWindowProcW+3F8
+	USER32!CallWindowProcW+8E
+	SDL3!SDL_GetNaturalDisplayOrientation+32752A
+	USER32!CallWindowProcW+3F8
+	USER32!DispatchMessageW+39C
+	USER32!TranslateAcceleratorW+7B
+	ntdll!KiUserCallbackDispatcher+24
+	win32u!NtUserCreateWindowEx+14
+	USER32!CreateWindowExW+66B
+	USER32!CreateWindowExW+238
+	USER32!CreateWindowExW+82
+	SDL3!SDL_GetNaturalDisplayOrientation+348F87
+	SDL3!SDL_GetNaturalDisplayOrientation+2B78B1
+	SDL3!SDL_GetNaturalDisplayOrientation+458CA
+	duct_editor_memory_probe!duct::platform::Platform::CreateWindow+135A (D:\project\Duct Engine\engine\platform\sdl3\platform_sdl3.cpp, 817)
+	duct_editor_memory_probe!duct::app::Application::Create+423C (D:\project\Duct Engine\engine\application\application.cpp, 577)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+	duct_editor_memory_probe!__scrt_common_main+E (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 331)
+
+-     5a0 (     0 -   5a0)      0 allocs	BackTraceF020A137
+-       1 (     0 -     1)	BackTraceF020A137	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!vkGetInstanceProcAddr+B9470
+	nvoglv64!vkEnumerateInstanceLayerProperties+40DF
+	VkLayer_khronos_validation!vvl::dispatch::Device::CreateImage+9F (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\vulkan\generated\dispatch_object.cpp, 1140)
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateImage+201 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\vulkan\generated\chassis.cpp, 1857)
+	vulkan-1!vkResetEvent+5729D
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanTexture::Create+1FC (D:\project\Duct Engine\engine\rendering\vulkan\vk_texture.cpp, 194)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanResourceManager::CreateTexture+290 (D:\project\Duct Engine\engine\rendering\vulkan\vk_resource_manager.cpp, 937)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::CreateTexture+152 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device.cpp, 937)
+	duct_editor_memory_probe!duct::gpu_runtime::GpuRuntime::CreateTexture+1A3 (D:\project\Duct Engine\engine\rendering\gpu_runtime\gpu_runtime_memory.cpp, 58)
+	duct_editor_memory_probe!duct::render_pipeline_forward::ForwardFrameTargetManager::EnsureViewportColor+295 (D:\project\Duct Engine\engine\rendering\pipelines\forward\forward_frame_target_manager.cpp, 159)
+	duct_editor_memory_probe!duct::render_pipeline_forward::ForwardFrameTargetManager::EnsurePersistentTargets+31 (D:\project\Duct Engine\engine\rendering\pipelines\forward\forward_frame_target_manager.cpp, 182)
+	duct_editor_memory_probe!duct::render_pipeline_forward::ForwardRenderPipelineInstance::PrepareGpuFrame+CCB (D:\project\Duct Engine\engine\rendering\pipelines\forward\forward_render_pipeline.cpp, 466)
+	duct_editor_memory_probe!duct::render_pipeline_forward::ForwardRenderPipelineInstance::Extract+E6 (D:\project\Duct Engine\engine\rendering\pipelines\forward\forward_render_pipeline.cpp, 546)
+	duct_editor_memory_probe!duct::render_runtime::RenderRuntimeInstance::Extract+1051 (D:\project\Duct Engine\engine\rendering\render_runtime\render_runtime_instance.cpp, 323)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Tick+2D6C (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 1135)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1A2 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 404)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+
+-     620 (     0 -   620)      0 allocs	BackTraceF0351377
+-       1 (     0 -     1)	BackTraceF0351377	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!???+0 : 7FFE22996783
+	nvoglv64!DllMain+A31F
+	nvoglv64!DllMain+9CEE
+	nvoglv64!???+0 : 7FFE22992DA9
+	nvoglv64!???+0 : 7FFE22994EED
+	nvoglv64!DrvValidateVersion+4EFE
+	nvoglv64!???+0 : 7FFE22994FD8
+	nvoglv64!vk_gr2608GetInstanceProcAddr+3F21A
+	nvoglv64!vk_gr2608GetInstanceProcAddr+3FB5B
+	nvoglv64!vk_gr2608GetInstanceProcAddr+3FAB6
+	nvoglv64!vk_gr2608GetInstanceProcAddr+498F7
+	nvoglv64!vk_gr2608GetInstanceProcAddr+38FE7
+	nvoglv64!vk_gr2608GetInstanceProcAddr+491AC
+	nvoglv64!vk_gr2608GetInstanceProcAddr+375B4
+	vulkan-1!vkResetEvent+5DDBC
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateSwapchainKHR+2D0 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\vulkan\generated\chassis.cpp, 10392)
+	vulkan-1!vkResetEvent+5F875
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanSwapchain::CreateTracked+AD1 (D:\project\Duct Engine\engine\rendering\vulkan\vk_swapchain.cpp, 358)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanSwapchain::CreateReplacement+446 (D:\project\Duct Engine\engine\rendering\vulkan\vk_swapchain.cpp, 536)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanPresentationOwner::RecreateTarget+A65 (D:\project\Duct Engine\engine\rendering\vulkan\vk_presentation_owner.cpp, 684)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanPresentationOwner::PreflightBatch+A41 (D:\project\Duct Engine\engine\rendering\vulkan\vk_presentation_owner.cpp, 792)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::BeginPresentationBatch+49E (D:\project\Duct Engine\engine\rendering\vulkan\vk_device_presentation.cpp, 76)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1315 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 452)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+
+-     6c0 (     0 -   6c0)      0 allocs	BackTraceF0535077
+-       2 (     0 -     2)	BackTraceF0535077	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!vkGetInstanceProcAddr+AD2CC
+	VkLayer_khronos_validation!vulkan_layer_chassis::EndCommandBuffer+1D0 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\vulkan\generated\chassis.cpp, 2317)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanCommandList::End+253 (D:\project\Duct Engine\engine\rendering\vulkan\vk_command_list.cpp, 143)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+52AB (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 619)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+	duct_editor_memory_probe!__scrt_common_main+E (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 331)
+	duct_editor_memory_probe!wmainCRTStartup+E (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_wmain.cpp, 17)
+	KERNEL32!BaseThreadInitThunk+14
+	ntdll!RtlUserThreadStart+21
+
+-    1148 (     0 -  1148)      0 allocs	BackTraceA33B4737
+-       1 (     0 -     1)	BackTraceA33B4737	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvPresentBuffers+B4D13
+	nvoglv64!DrvPresentBuffers+91149
+	nvoglv64!DrvPresentBuffers+7123A
+	nvoglv64!vkGetInstanceProcAddr+EB2A7
+	nvoglv64!vkGetInstanceProcAddr+B4B57
+	nvoglv64!vkGetInstanceProcAddr+B37CB
+	vulkan-1!vkResetEvent+4C0B6
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateDevice+421 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\chassis\chassis_manual.cpp, 372)
+	nvoglv64!vk_optimusGetInstanceProcAddr+565A
+	nvoglv64!DrvPresentBuffers+373551
+	vulkan-1!vkResetEvent+323E0
+	vulkan-1!vkResetEvent+3CE4F
+	vulkan-1!vkResetEvent+57025
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::Create+1A33 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device.cpp, 380)
+	duct_editor_memory_probe!duct::rhi::CreateVulkanDevice+75 (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 37)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+79 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 67)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+6FC (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 113)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+	duct_editor_memory_probe!__scrt_common_main+E (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 331)
+	duct_editor_memory_probe!wmainCRTStartup+E (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_wmain.cpp, 17)
+
+-    1148 (     0 -  1148)      0 allocs	BackTraceA33E7D37
+-       1 (     0 -     1)	BackTraceA33E7D37	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvPresentBuffers+B4D13
+	nvoglv64!DrvPresentBuffers+91149
+	nvoglv64!DrvPresentBuffers+7123A
+	nvoglv64!vkGetInstanceProcAddr+1036AF
+	nvoglv64!vkGetInstanceProcAddr+F6A8D
+	nvoglv64!vkGetInstanceProcAddr+F7049
+	nvoglv64!vkGetInstanceProcAddr+B4BC4
+	nvoglv64!vkGetInstanceProcAddr+B37CB
+	vulkan-1!vkResetEvent+4C0B6
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateDevice+421 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\chassis\chassis_manual.cpp, 372)
+	nvoglv64!vk_optimusGetInstanceProcAddr+565A
+	nvoglv64!DrvPresentBuffers+373551
+	vulkan-1!vkResetEvent+323E0
+	vulkan-1!vkResetEvent+3CE4F
+	vulkan-1!vkResetEvent+57025
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::Create+1A33 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device.cpp, 380)
+	duct_editor_memory_probe!duct::rhi::CreateVulkanDevice+75 (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 37)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+79 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 67)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+6FC (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 113)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
+-    1148 (     0 -  1148)      0 allocs	BackTraceA3425DB7
+-       1 (     0 -     1)	BackTraceA3425DB7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvPresentBuffers+B4D13
+	nvoglv64!DrvPresentBuffers+91149
+	nvoglv64!DrvPresentBuffers+7123A
+	nvoglv64!vkGetInstanceProcAddr+14BA35
+	nvoglv64!vkGetInstanceProcAddr+C7632
+	nvoglv64!vkGetInstanceProcAddr+C70B5
+	nvoglv64!vkGetInstanceProcAddr+B7520
+	nvoglv64!vkGetInstanceProcAddr+B4E44
+	nvoglv64!vkGetInstanceProcAddr+B37CB
+	vulkan-1!vkResetEvent+4C0B6
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateDevice+421 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\chassis\chassis_manual.cpp, 372)
+	nvoglv64!vk_optimusGetInstanceProcAddr+565A
+	nvoglv64!DrvPresentBuffers+373551
+	vulkan-1!vkResetEvent+323E0
+	vulkan-1!vkResetEvent+3CE4F
+	vulkan-1!vkResetEvent+57025
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::Create+1A33 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device.cpp, 380)
+	duct_editor_memory_probe!duct::rhi::CreateVulkanDevice+75 (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 37)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+79 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 67)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+6FC (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 113)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+
+-    2ab0 ( 28050 - 2ab00)      f allocs	BackTraceA22BBE37
+-       1 (     f -    10)	BackTraceA22BBE37	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	OpenGL32!???+0 : 7FFE3C617003
+	OpenGL32!???+0 : 7FFE3C6172AD
+	OpenGL32!wglSwapBuffers+9D80F
+	ntdll!RtlActivateActivationContextUnsafeFast+11D
+	ntdll!LdrShutdownThread+44F
+	ntdll!LdrInitializeThunk+484
+	ntdll!LdrInitializeThunk+63
+	ntdll!LdrInitializeThunk+E
+
+-    3e13 (     0 -  3e13)      0 allocs	BackTraceF000EB77
+-       1 (     0 -     1)	BackTraceF000EB77	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_editor_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_editor_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_editor_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_editor_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_editor_memory_probe!std::allocator<duct::editor::EditorOutputLogEntryModel>::allocate+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 995)
+	duct_editor_memory_probe!std::_Allocate_at_least_helper<std::allocator<duct::editor::EditorOutputLogEntryModel> >+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 2325)
+	duct_editor_memory_probe!std::vector<duct::editor::EditorOutputLogEntryModel,std::allocator<duct::editor::EditorOutputLogEntryModel> >::_Emplace_reallocate<duct::editor::EditorOutputLogEntryModel>+FF (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 894)
+	duct_editor_memory_probe!std::vector<duct::editor::EditorOutputLogEntryModel,std::allocator<duct::editor::EditorOutputLogEntryModel> >::_Emplace_one_at_back<duct::editor::EditorOutputLogEntryModel>+62 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 849)
+	duct_editor_memory_probe!std::vector<duct::editor::EditorOutputLogEntryModel,std::allocator<duct::editor::EditorOutputLogEntryModel> >::push_back+1E (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 938)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::RebuildFilter+766 (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 238)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::ConsumeDelta+51E (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 328)
+	duct_editor_memory_probe!duct::editor::EditorOutputLogStore::Sync+6EB (D:\project\Duct Engine\editor-app\app\product\diagnostics\editor_output_log_store.cpp, 398)
+	duct_editor_memory_probe!duct::editor::EditorProductSurface::Impl::BuildPendingFrame+1BEF (D:\project\Duct Engine\editor-app\app\product\editor_product_surface.cpp, 1544)
+	duct_editor_memory_probe!duct::editor::EditorProductSurface::Draw+2861 (D:\project\Duct Engine\editor-app\app\product\editor_product_surface.cpp, 1703)
+	duct_editor_memory_probe!duct::editor::EditorWorkbench::Draw+CC6 (D:\project\Duct Engine\editor-app\app\workbench\editor_workbench.cpp, 775)
+	duct_editor_memory_probe!`duct::editor::EditorRenderPath::Tick'::`2'::<lambda_1>::operator()+1AED (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 1006)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::Tick+744 (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 937)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+1A2 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 404)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+
+-    4000 (     0 -  4000)      0 allocs	BackTraceA2591377
+-       1 (     0 -     1)	BackTraceA2591377	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvValidateVersion+AF4D
+	nvoglv64!DrvPresentBuffers+B67F6
+	nvoglv64!DrvPresentBuffers+B25F3
+	nvoglv64!DrvPresentBuffers+B1BFF
+	nvoglv64!???+0 : 7FFE2299AB32
+	nvoglv64!???+0 : 7FFE2299B214
+	nvoglv64!???+0 : 7FFE2299C187
+	nvoglv64!vkGetInstanceProcAddr+BF9D0
+	nvoglv64!vkGetInstanceProcAddr+BE5E1
+	vulkan-1!vkResetEvent+4C875
+	nvoglv64!vk_optimusGetInstanceProcAddr+583D
+	nvoglv64!DrvPresentBuffers+373612
+	vulkan-1!vkResetEvent+32EAB
+	vulkan-1!vkResetEvent+57871
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanInstance::Create+AC4 (D:\project\Duct Engine\engine\rendering\vulkan\vk_instance.cpp, 222)
+	duct_editor_memory_probe!duct::rhi::`anonymous namespace'::CreateAdapterEnumerationInstance+5A (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 22)
+	duct_editor_memory_probe!duct::rhi::EnumerateVulkanAdapters+4E (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 45)
+	duct_editor_memory_probe!duct::rhi::EnumerateAdapters+54 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 32)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+60 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 83)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
+-    6000 (  4000 -  a000)      2 allocs	BackTrace1804FC37
+-       3 (     2 -     5)	BackTrace1804FC37	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!TlsSetValue+84
+	<no module>!???+0 : 7FFE6EE0A58B
+	<no module>!???+0 : 7FFE6EE0A9A2
+	<no module>!???+0 : 7FFE6E07457A
+	ntdll!RtlActivateActivationContextUnsafeFast+11D
+	ntdll!LdrShutdownThread+44F
+	ntdll!LdrInitializeThunk+484
+	ntdll!LdrInitializeThunk+63
+	ntdll!LdrInitializeThunk+E
+
+-    7890 (     0 -  7890)      0 allocs	BackTraceA2591137
+-       1 (     0 -     1)	BackTraceA2591137	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvValidateVersion+AF4D
+	nvoglv64!DrvPresentBuffers+B67D6
+	nvoglv64!DrvPresentBuffers+B25F3
+	nvoglv64!DrvPresentBuffers+B1BFF
+	nvoglv64!???+0 : 7FFE2299AB32
+	nvoglv64!???+0 : 7FFE2299B214
+	nvoglv64!???+0 : 7FFE2299C187
+	nvoglv64!vkGetInstanceProcAddr+BF9D0
+	nvoglv64!vkGetInstanceProcAddr+BE5E1
+	vulkan-1!vkResetEvent+4C875
+	nvoglv64!vk_optimusGetInstanceProcAddr+583D
+	nvoglv64!DrvPresentBuffers+373612
+	vulkan-1!vkResetEvent+32EAB
+	vulkan-1!vkResetEvent+57871
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanInstance::Create+AC4 (D:\project\Duct Engine\engine\rendering\vulkan\vk_instance.cpp, 222)
+	duct_editor_memory_probe!duct::rhi::`anonymous namespace'::CreateAdapterEnumerationInstance+5A (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 22)
+	duct_editor_memory_probe!duct::rhi::EnumerateVulkanAdapters+4E (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 45)
+	duct_editor_memory_probe!duct::rhi::EnumerateAdapters+54 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 32)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+60 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 83)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
+-    8800 (     0 -  8800)      0 allocs	BackTraceA2590CF7
+-       1 (     0 -     1)	BackTraceA2590CF7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvValidateVersion+AF4D
+	nvoglv64!DrvPresentBuffers+B67A9
+	nvoglv64!DrvPresentBuffers+B25F3
+	nvoglv64!DrvPresentBuffers+B1BFF
+	nvoglv64!???+0 : 7FFE2299AB32
+	nvoglv64!???+0 : 7FFE2299B214
+	nvoglv64!???+0 : 7FFE2299C187
+	nvoglv64!vkGetInstanceProcAddr+BF9D0
+	nvoglv64!vkGetInstanceProcAddr+BE5E1
+	vulkan-1!vkResetEvent+4C875
+	nvoglv64!vk_optimusGetInstanceProcAddr+583D
+	nvoglv64!DrvPresentBuffers+373612
+	vulkan-1!vkResetEvent+32EAB
+	vulkan-1!vkResetEvent+57871
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanInstance::Create+AC4 (D:\project\Duct Engine\engine\rendering\vulkan\vk_instance.cpp, 222)
+	duct_editor_memory_probe!duct::rhi::`anonymous namespace'::CreateAdapterEnumerationInstance+5A (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 22)
+	duct_editor_memory_probe!duct::rhi::EnumerateVulkanAdapters+4E (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 45)
+	duct_editor_memory_probe!duct::rhi::EnumerateAdapters+54 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 32)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+60 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 83)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
+-    f3b8 ( 15e588 - 16d940)     17 allocs	BackTrace14D6D237
+-       1 (    17 -    18)	BackTrace14D6D237	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ntdll!RtlpIsQualifiedLanguage+10E9
+	ntdll!LdrShutdownThread+357
+	ntdll!LdrInitializeThunk+484
+	ntdll!LdrInitializeThunk+63
+	ntdll!LdrInitializeThunk+E
+
+-   2db28 ( 2db28 - 5b650)      3 allocs	BackTraceA2B08877
+-       3 (     3 -     6)	BackTraceA2B08877	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ntdll!RtlpIsQualifiedLanguage+D26
+	ntdll!RtlpIsQualifiedLanguage+A5D
+	ntdll!RtlVirtualUnwind+1AAA
+	ntdll!LdrShutdownThread+774
+	ntdll!RtlIsCriticalSectionLockedByThread+384
+	ntdll!RtlUnlockHeap+1843
+	ntdll!RtlUnlockHeap+1570
+	ntdll!RtlUnlockHeap+80F
+	ntdll!RtlGetFullPathName_UstrEx+22C3
+	ntdll!RtlDosPathNameToNtPathName_U+D4
+	ntdll!LdrLoadDll+E4
+	KERNELBASE!LoadLibraryExW+162
+	vulkan-1!vkResetEvent+468DA
+	vulkan-1!vkResetEvent+489C5
+	vulkan-1!vkResetEvent+3664D
+	vulkan-1!vkResetEvent+46A2F
+	vulkan-1!vkResetEvent+4D0E8
+	vulkan-1!vkResetEvent+5920F
+	duct_editor_memory_probe!duct::rhi::vulkan::device_detail::VulkanInstanceExtensionSupported+60 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device_internal.h, 85)
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::Create+B1 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device.cpp, 174)
+	duct_editor_memory_probe!duct::rhi::CreateVulkanDevice+75 (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 37)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+79 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 67)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+6FC (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 113)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+
+-   5e000 (     0 - 5e000)      0 allocs	BackTraceA3426037
+-       1 (     0 -     1)	BackTraceA3426037	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvPresentBuffers+B4DEB
+	nvoglv64!DrvPresentBuffers+91149
+	nvoglv64!DrvPresentBuffers+7123A
+	nvoglv64!vkGetInstanceProcAddr+14BA35
+	nvoglv64!vkGetInstanceProcAddr+C7632
+	nvoglv64!vkGetInstanceProcAddr+C70B5
+	nvoglv64!vkGetInstanceProcAddr+B7520
+	nvoglv64!vkGetInstanceProcAddr+B4E44
+	nvoglv64!vkGetInstanceProcAddr+B37CB
+	vulkan-1!vkResetEvent+4C0B6
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateDevice+421 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\chassis\chassis_manual.cpp, 372)
+	nvoglv64!vk_optimusGetInstanceProcAddr+565A
+	nvoglv64!DrvPresentBuffers+373551
+	vulkan-1!vkResetEvent+323E0
+	vulkan-1!vkResetEvent+3CE4F
+	vulkan-1!vkResetEvent+57025
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::Create+1A33 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device.cpp, 380)
+	duct_editor_memory_probe!duct::rhi::CreateVulkanDevice+75 (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 37)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+79 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 67)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+6FC (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 113)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+
+-   5e000 (     0 - 5e000)      0 allocs	BackTraceA33B4BB7
+-       1 (     0 -     1)	BackTraceA33B4BB7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvPresentBuffers+B4DEB
+	nvoglv64!DrvPresentBuffers+91149
+	nvoglv64!DrvPresentBuffers+7123A
+	nvoglv64!vkGetInstanceProcAddr+EB2A7
+	nvoglv64!vkGetInstanceProcAddr+B4B57
+	nvoglv64!vkGetInstanceProcAddr+B37CB
+	vulkan-1!vkResetEvent+4C0B6
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateDevice+421 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\chassis\chassis_manual.cpp, 372)
+	nvoglv64!vk_optimusGetInstanceProcAddr+565A
+	nvoglv64!DrvPresentBuffers+373551
+	vulkan-1!vkResetEvent+323E0
+	vulkan-1!vkResetEvent+3CE4F
+	vulkan-1!vkResetEvent+57025
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::Create+1A33 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device.cpp, 380)
+	duct_editor_memory_probe!duct::rhi::CreateVulkanDevice+75 (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 37)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+79 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 67)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+6FC (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 113)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+	duct_editor_memory_probe!__scrt_common_main+E (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 331)
+	duct_editor_memory_probe!wmainCRTStartup+E (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_wmain.cpp, 17)
+
+-   5e000 (     0 - 5e000)      0 allocs	BackTraceA33E81B7
+-       1 (     0 -     1)	BackTraceA33E81B7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	KERNELBASE!GlobalAlloc+83
+	nvoglv64!DrvPresentBuffers+B4DEB
+	nvoglv64!DrvPresentBuffers+91149
+	nvoglv64!DrvPresentBuffers+7123A
+	nvoglv64!vkGetInstanceProcAddr+1036AF
+	nvoglv64!vkGetInstanceProcAddr+F6A8D
+	nvoglv64!vkGetInstanceProcAddr+F7049
+	nvoglv64!vkGetInstanceProcAddr+B4BC4
+	nvoglv64!vkGetInstanceProcAddr+B37CB
+	vulkan-1!vkResetEvent+4C0B6
+	VkLayer_khronos_validation!vulkan_layer_chassis::CreateDevice+421 (C:\SDKBuild\build-X64-1.4.341.1\Vulkan-ValidationLayers\layers\chassis\chassis_manual.cpp, 372)
+	nvoglv64!vk_optimusGetInstanceProcAddr+565A
+	nvoglv64!DrvPresentBuffers+373551
+	vulkan-1!vkResetEvent+323E0
+	vulkan-1!vkResetEvent+3CE4F
+	vulkan-1!vkResetEvent+57025
+	duct_editor_memory_probe!duct::rhi::vulkan::VulkanDevice::Create+1A33 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device.cpp, 380)
+	duct_editor_memory_probe!duct::rhi::CreateVulkanDevice+75 (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 37)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+79 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 67)
+	duct_editor_memory_probe!duct::rhi::CreateRHIDevice+6FC (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 113)
+	duct_editor_memory_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+	duct_editor_memory_probe!wmain+10A (D:\project\Duct Engine\editor-app\main.cpp, 247)
+	duct_editor_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 91)
+	duct_editor_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
+-   8901b (     0 - 8901b)      0 allocs	BackTrace1507CCB7
+-       1 (     0 -     1)	BackTrace1507CCB7	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_editor_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_editor_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_editor_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_editor_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_editor_memory_probe!std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord>::allocate+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 995)
+	duct_editor_memory_probe!std::_Allocate_at_least_helper<std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord> >+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 2325)
+	duct_editor_memory_probe!std::vector<duct::gpu_runtime::GpuRuntime::State::AllocationRecord,std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord> >::_Emplace_reallocate<duct::gpu_runtime::GpuRuntime::State::AllocationRecord const &>+FF (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 894)
+	duct_editor_memory_probe!std::vector<duct::gpu_runtime::GpuRuntime::State::AllocationRecord,std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord> >::_Emplace_one_at_back<duct::gpu_runtime::GpuRuntime::State::AllocationRecord const &>+62 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 849)
+	duct_editor_memory_probe!std::vector<duct::gpu_runtime::GpuRuntime::State::AllocationRecord,std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord> >::push_back+1E (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 933)
+	duct_editor_memory_probe!duct::gpu_runtime::GpuRuntime::TrackAllocation+C21 (D:\project\Duct Engine\engine\rendering\gpu_runtime\gpu_runtime_memory.cpp, 176)
+	duct_editor_memory_probe!duct::render_transient_runtime::GpuRuntimeLedgerSink::Track+3E (D:\project\Duct Engine\engine\rendering\render_transient_runtime\gpu_runtime_ledger_sink.cpp, 10)
+	duct_editor_memory_probe!duct::render_transient_runtime::Physicalize+105A (D:\project\Duct Engine\engine\rendering\render_transient_runtime\frame_graph_physicalize.cpp, 515)
+	duct_editor_memory_probe!duct::render_pipeline_forward::ForwardRenderPipelineInstance::PhysicalizeFrameGraph+106B (D:\project\Duct Engine\engine\rendering\pipelines\forward\forward_render_pipeline.cpp, 1345)
+	duct_editor_memory_probe!duct::render_pipeline_forward_runtime::`anonymous namespace'::ForwardRuntimeControlAdapter::PhysicalizeFrameGraph+A4 (D:\project\Duct Engine\engine\rendering\pipelines\forward_runtime_provider\forward_runtime_provider.cpp, 121)
+	duct_editor_memory_probe!duct::render_runtime::RenderRuntimeInstance::PhysicalizeFrameGraph+1F0 (D:\project\Duct Engine\engine\rendering\render_runtime\render_runtime_instance.cpp, 494)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::PhysicalizeFrameGraph+10C (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 1842)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+4A28 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 596)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)
+	duct_editor_memory_probe!duct::editor::RunEditor+A64 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 267)
+	duct_editor_memory_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+
+
+Total decrease == 1cf61b requested +    375 overhead = 1cf990

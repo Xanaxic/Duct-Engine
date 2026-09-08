@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="19" failures="0" disabled="0" errors="0" time="5.452" timestamp="2026-09-08T13:43:03.691" name="AllTests">
+  <testsuite name="EditorSceneDocumentController" tests="15" failures="0" disabled="0" skipped="0" errors="0" time="5.389" timestamp="2026-09-08T13:43:03.691">
+    <testcase name="UnsavedSaveReturnsSaveAsRequired" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="216" status="run" result="completed" time="0.009" timestamp="2026-09-08T13:43:03.691" classname="EditorSceneDocumentController" />
+    <testcase name="SaveAsCancelKeepsUnsavedDocument" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="230" status="run" result="completed" time="0." timestamp="2026-09-08T13:43:03.701" classname="EditorSceneDocumentController" />
+    <testcase name="SaveAsInsideProjectRekeysDocumentAndBinding" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="247" status="run" result="completed" time="0.036" timestamp="2026-09-08T13:43:03.701" classname="EditorSceneDocumentController" />
+    <testcase name="OpenSceneRejectsDirtyActiveDocument" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="272" status="run" result="completed" time="0.008" timestamp="2026-09-08T13:43:03.738" classname="EditorSceneDocumentController" />
+    <testcase name="OpenSceneReplaceDirtyPolicyCommitsSelectedScene" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="291" status="run" result="completed" time="0.009" timestamp="2026-09-08T13:43:03.746" classname="EditorSceneDocumentController" />
+    <testcase name="OpenSceneInvalidFileKeepsWorldAndDocument" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="316" status="run" result="completed" time="0.007" timestamp="2026-09-08T13:43:03.756" classname="EditorSceneDocumentController" />
+    <testcase name="OpenSceneLoadsIntoTempWorldThenReplacesDocument" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="342" status="run" result="completed" time="0.009" timestamp="2026-09-08T13:43:03.763" classname="EditorSceneDocumentController" />
+    <testcase name="OpenSceneClearsSelectionThroughCoordinator" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="369" status="run" result="completed" time="0.009" timestamp="2026-09-08T13:43:03.773" classname="EditorSceneDocumentController" />
+    <testcase name="OpenSceneCarriesUnknownComponentLoadReport" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="446" status="run" result="completed" time="0.009" timestamp="2026-09-08T13:43:03.783" classname="EditorSceneDocumentController" />
+    <testcase name="OpenSceneFailureKeepsPreviousUnknownStore" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="477" status="run" result="completed" time="0.008" timestamp="2026-09-08T13:43:03.792" classname="EditorSceneDocumentController" />
+    <testcase name="OpenSceneSwitchDoesNotLeakPreviousUnknownStore" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="514" status="run" result="completed" time="0.01" timestamp="2026-09-08T13:43:03.800" classname="EditorSceneDocumentController" />
+    <testcase name="SaveAsFailureKeepsSourceIdentityAndBinding" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="548" status="run" result="completed" time="0.016" timestamp="2026-09-08T13:43:03.811" classname="EditorSceneDocumentController" />
+    <testcase name="BusyWriterDoesNotReturnSaved" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="573" status="run" result="completed" time="0.01" timestamp="2026-09-08T13:43:03.827" classname="EditorSceneDocumentController" />
+    <testcase name="DirectSaveAndSaveActiveSceneCommitIdentityTogether" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="599" status="run" result="completed" time="0.062" timestamp="2026-09-08T13:43:03.838" classname="EditorSceneDocumentController" />
+    <testcase name="RepeatedSceneReplacementKeepsOneDocumentAndReleasesEntities" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="723" status="run" result="completed" time="5.179" timestamp="2026-09-08T13:43:03.901" classname="EditorSceneDocumentController">
+      <properties>
+        <property name="live_bytes_after_0" value="48595"/>
+        <property name="live_blocks_after_0" value="601"/>
+        <property name="live_bytes_after_10" value="48595"/>
+        <property name="live_blocks_after_10" value="601"/>
+        <property name="live_bytes_after_20" value="48595"/>
+        <property name="live_blocks_after_20" value="601"/>
+        <property name="live_bytes_after_30" value="48595"/>
+        <property name="live_blocks_after_30" value="601"/>
+        <property name="live_bytes_after_40" value="48595"/>
+        <property name="live_blocks_after_40" value="601"/>
+        <property name="live_bytes_after_50" value="48595"/>
+        <property name="live_blocks_after_50" value="601"/>
+      </properties>
+    </testcase>
+  </testsuite>
+  <testsuite name="EditorDocumentController" tests="4" failures="0" disabled="0" skipped="0" errors="0" time="0.063" timestamp="2026-09-08T13:43:09.080">
+    <testcase name="UnsavedDocumentScanIncludesInactiveDocuments" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="392" status="run" result="completed" time="0.004" timestamp="2026-09-08T13:43:09.080" classname="EditorDocumentController" />
+    <testcase name="SyncBindingFromActiveDocumentNoopsWithoutScene" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="424" status="run" result="completed" time="0.005" timestamp="2026-09-08T13:43:09.085" classname="EditorDocumentController" />
+    <testcase name="SaveAndCloseQuitsOnlyAfterCommittedSave" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="635" status="run" result="completed" time="0.039" timestamp="2026-09-08T13:43:09.091" classname="EditorDocumentController" />
+    <testcase name="SaveAndCloseBusyWriterKeepsPendingClose" file="D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp" line="679" status="run" result="completed" time="0.013" timestamp="2026-09-08T13:43:09.130" classname="EditorDocumentController" />
+  </testsuite>
+</testsuites>

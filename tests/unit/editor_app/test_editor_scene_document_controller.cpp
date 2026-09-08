@@ -22,6 +22,11 @@
 
 #include <gtest/gtest.h>
 
+#if defined(DUCT_PLATFORM_WINDOWS) && defined(_DEBUG)
+#include <crtdbg.h>
+#endif
+
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -713,4 +718,58 @@ TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
     EXPECT_FALSE(controller.PendingClose()->errorMessage.empty());
     EXPECT_TRUE(harness.documents.GetActiveDocument()->IsDirty());
     EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+TEST(EditorSceneDocumentController, RepeatedSceneReplacementKeepsOneDocumentAndReleasesEntities) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_replacement_lifetime").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto populatedPath = contentRoot / "Scenes" / "Populated.ductscene";
+    const auto emptyPath = contentRoot / "Scenes" / "Empty.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    const auto handle = harness.RegisterProjectScene(emptyPath, "Scenes/Empty.ductscene");
+    ASSERT_TRUE(handle.IsValid());
+    ASSERT_TRUE(SaveFixtureSceneFile(harness.serializer, populatedPath, 1000).IsOk());
+    ASSERT_TRUE(SaveFixtureSceneFile(harness.serializer, emptyPath, 0).IsOk());
+    auto controller = harness.Controller();
+
+#if defined(DUCT_PLATFORM_WINDOWS) && defined(_DEBUG)
+    std::array<std::size_t, 6> liveBytes{};
+    std::array<std::size_t, 6> liveBlocks{};
+#endif
+    for (int cycle = 0; cycle < 56; ++cycle) {
+        {
+            auto opened = controller.OpenScene(populatedPath);
+            ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+            ASSERT_EQ(harness.world.GetEntityCount(), 1000U);
+            ASSERT_EQ(harness.documents.DocumentCount(), 1U);
+        }
+        {
+            auto opened = controller.OpenScene(emptyPath);
+            ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+        }
+        ASSERT_EQ(harness.world.GetEntityCount(), 0U);
+        ASSERT_EQ(harness.documents.DocumentCount(), 1U);
+        ASSERT_EQ(harness.documents.GetActiveDocument()->Id().projectRelativeSourcePath,
+                  "Scenes/Empty.ductscene");
+#if defined(DUCT_PLATFORM_WINDOWS) && defined(_DEBUG)
+        if (cycle >= 5 && (cycle - 5) % 10 == 0) {
+            _CrtMemState state{};
+            _CrtMemCheckpoint(&state);
+            const auto index = static_cast<std::size_t>((cycle - 5) / 10);
+            liveBytes[index] = state.lSizes[_NORMAL_BLOCK];
+            liveBlocks[index] = state.lCounts[_NORMAL_BLOCK];
+        }
+#endif
+    }
+#if defined(DUCT_PLATFORM_WINDOWS) && defined(_DEBUG)
+    // Diagnostic snapshots are taken at the same empty-scene boundary after warmup.
+    // Process-wide allocator measurements are evidence, not a universal leak assertion.
+    for (std::size_t index = 0; index < liveBytes.size(); ++index) {
+        RecordProperty("live_bytes_after_" + std::to_string(index * 10),
+                       std::to_string(liveBytes[index]));
+        RecordProperty("live_blocks_after_" + std::to_string(index * 10),
+                       std::to_string(liveBlocks[index]));
+    }
+#endif
 }

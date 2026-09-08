@@ -1,0 +1,32 @@
+{
+  "utc": "2026-09-08T05:49:44.960593+00:00",
+  "pid": 39196,
+  "snapshot": "editor-heap-6.txt",
+  "allocation_bytes": 468,
+  "address": "0x21c6579d980",
+  "array_offset": 48,
+  "record_size": 104,
+  "caveat": "Non-atomic read of live process; shape and sequential handles validated",
+  "records": [
+    {
+      "index": 0,
+      "generation": 6385,
+      "state": 2
+    },
+    {
+      "index": 1,
+      "generation": 6385,
+      "state": 2
+    },
+    {
+      "index": 2,
+      "generation": 3449,
+      "state": 0
+    },
+    {
+      "index": 3,
+      "generation": 3449,
+      "state": 0
+    }
+  ]
+}

@@ -173,6 +173,34 @@ TEST(RenderResidencyManager, MeshResidencyOwnsBuffersSubmeshesBoundsAndMetrics) 
     EXPECT_EQ(harness.manager->Metrics().residentMeshCount, 1U);
 }
 
+TEST(RenderResidencyManager, RepeatedMeshReuseKeepsBuffersStableAndShutdownReleasesThem) {
+    ResidencyHarness harness;
+    auto mesh = MakeTriangleMesh();
+    auto first = harness.manager->GetOrUploadMesh(ResourceHandle<MeshResource>{1, 1}, mesh);
+    auto second = harness.manager->GetOrUploadMesh(ResourceHandle<MeshResource>{2, 1}, mesh);
+    ASSERT_TRUE(first.IsOk());
+    ASSERT_TRUE(second.IsOk());
+    const auto firstVertex = first.Unwrap().get().vertexBuffer;
+    const auto firstIndex = first.Unwrap().get().indexBuffer;
+    const auto secondVertex = second.Unwrap().get().vertexBuffer;
+    const auto secondIndex = second.Unwrap().get().indexBuffer;
+    for (int request = 0; request < 1000; ++request) {
+        const bool useFirst = request % 2 == 0;
+        auto reused = harness.manager->GetOrUploadMesh(
+            ResourceHandle<MeshResource>{useFirst ? 1U : 2U, 1}, mesh);
+        ASSERT_TRUE(reused.IsOk());
+        EXPECT_EQ(reused.Unwrap().get().vertexBuffer, useFirst ? firstVertex : secondVertex);
+        EXPECT_EQ(reused.Unwrap().get().indexBuffer, useFirst ? firstIndex : secondIndex);
+        ASSERT_EQ(harness.manager->Metrics().residentMeshCount, 2U);
+    }
+    harness.manager->Shutdown();
+    EXPECT_TRUE(harness.device.GetBufferDestroyed(firstVertex.index));
+    EXPECT_TRUE(harness.device.GetBufferDestroyed(firstIndex.index));
+    EXPECT_TRUE(harness.device.GetBufferDestroyed(secondVertex.index));
+    EXPECT_TRUE(harness.device.GetBufferDestroyed(secondIndex.index));
+    EXPECT_EQ(harness.gpuRuntime->CaptureLedgerSnapshot().committedRhiResourceMirrorCount, 0U);
+}
+
 TEST(RenderResidencyManager, TextureResidencyTracksColorSpaceMipLayerReadinessAndFailedUploads) {
     ResidencyHarness harness;
     auto texture = MakeTexture(2, 2);

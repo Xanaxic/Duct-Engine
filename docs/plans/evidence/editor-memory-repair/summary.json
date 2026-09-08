@@ -1,0 +1,168 @@
+{
+  "head": "2b4668a583f643378483b2599c3813239d013842",
+  "committed": false,
+  "tests": [
+    {
+      "file": "duct_test_application_render_path.xml",
+      "tests": 44,
+      "failures": 0,
+      "disabled": 0,
+      "seconds": 0.269,
+      "skipped": 0
+    },
+    {
+      "file": "duct_test_editor_command_stack.xml",
+      "tests": 12,
+      "failures": 0,
+      "disabled": 0,
+      "seconds": 0.039,
+      "skipped": 0
+    },
+    {
+      "file": "duct_test_editor_output_log_store.xml",
+      "tests": 4,
+      "failures": 0,
+      "disabled": 0,
+      "seconds": 0.125,
+      "skipped": 0
+    },
+    {
+      "file": "duct_test_editor_scene_document_controller.xml",
+      "tests": 19,
+      "failures": 0,
+      "disabled": 0,
+      "seconds": 5.452,
+      "skipped": 0
+    },
+    {
+      "file": "duct_test_gpu_runtime.xml",
+      "tests": 31,
+      "failures": 0,
+      "disabled": 0,
+      "seconds": 0.005,
+      "skipped": 0
+    },
+    {
+      "file": "duct_test_imgui_viewport_backend.xml",
+      "tests": 31,
+      "failures": 0,
+      "disabled": 0,
+      "seconds": 2.028,
+      "skipped": 0
+    },
+    {
+      "file": "residency.xml",
+      "tests": 19,
+      "failures": 0,
+      "disabled": 0,
+      "seconds": 0.009,
+      "skipped": 0
+    }
+  ],
+  "total_tests": 160,
+  "snapshots": [
+    {
+      "file": "heap-0.txt",
+      "timestamp": "// UMDH: Logtime 2026-09-08 13:44 - Machine=PC-20230317WXDW - PID=39196",
+      "bytes": 468,
+      "address": "21C6579D980",
+      "sha256": "f77392439cff2f8ae1c84f3b2c8b9f6d2e332ab27329d2f304027bb2a1231170"
+    },
+    {
+      "file": "editor-heap-1.txt",
+      "timestamp": "// UMDH: Logtime 2026-09-08 13:46 - Machine=PC-20230317WXDW - PID=39196",
+      "bytes": 468,
+      "address": "21C6579D980",
+      "sha256": "3e45938f41cf2eed21b0b485a536a6704f06e8e35bb82733f46da5ff28598a66"
+    },
+    {
+      "file": "editor-heap-2.txt",
+      "timestamp": "// UMDH: Logtime 2026-09-08 13:46 - Machine=PC-20230317WXDW - PID=39196",
+      "bytes": 468,
+      "address": "21C6579D980",
+      "sha256": "d456e49f4fb90a4cbc813eeb776f6cffc3acedf0160ff81181c466a00f499d6c"
+    },
+    {
+      "file": "editor-heap-3.txt",
+      "timestamp": "// UMDH: Logtime 2026-09-08 13:47 - Machine=PC-20230317WXDW - PID=39196",
+      "bytes": 468,
+      "address": "21C6579D980",
+      "sha256": "d23d58d1391b4163416f3cf5abb6a56193aaab13b1d089e788c32c8226dbba30"
+    },
+    {
+      "file": "editor-heap-4.txt",
+      "timestamp": "// UMDH: Logtime 2026-09-08 13:48 - Machine=PC-20230317WXDW - PID=39196",
+      "bytes": 468,
+      "address": "21C6579D980",
+      "sha256": "1c40582e55b1bdbbb5d62643d475be92944bec1c36e2a823bf891b864a0cbed6"
+    },
+    {
+      "file": "editor-heap-5.txt",
+      "timestamp": "// UMDH: Logtime 2026-09-08 13:48 - Machine=PC-20230317WXDW - PID=39196",
+      "bytes": 468,
+      "address": "21C6579D980",
+      "sha256": "b6c096757a6009ed2d2ad79878ace0a37e79af537d9d71b72a5dca46649030f2"
+    },
+    {
+      "file": "editor-heap-6.txt",
+      "timestamp": "// UMDH: Logtime 2026-09-08 13:49 - Machine=PC-20230317WXDW - PID=39196",
+      "bytes": 468,
+      "address": "21C6579D980",
+      "sha256": "9418c3bfe66538fe3975438a4d1f239ba0c62433a30c38bb8c1a4171b0ed847b"
+    }
+  ],
+  "source_files": [
+    {
+      "file": "docs\\architecture\\05-infrastructure\\12-application.md",
+      "bytes": 58940,
+      "sha256": "db9cdefc7dc5e5c49733da98ac5e2fb982079c58bc7b3d267c84928efa46ff6e"
+    },
+    {
+      "file": "engine\\application\\product_render_frame_driver.cpp",
+      "bytes": 2309,
+      "sha256": "3577220f898166c7616da99822f7f898587aa433cdf0c0a6fecd8ef327ea62ec"
+    },
+    {
+      "file": "tests\\unit\\application\\test_application_render_path_lifecycle.cpp",
+      "bytes": 78591,
+      "sha256": "103077d0309aed688d8a8cc8626005a72777fd2fe1a3261304dc5dda27d004e6"
+    },
+    {
+      "file": "tests\\unit\\editor_app\\test_editor_output_log_store.cpp",
+      "bytes": 6111,
+      "sha256": "ce6497af8f0024f346252a71b777db822606d610bfb6279c6846c4d43ad6551a"
+    },
+    {
+      "file": "tests\\unit\\editor_app\\test_editor_scene_document_controller.cpp",
+      "bytes": 38985,
+      "sha256": "59a0306e180d1448a4444dfbe9f419cbbb5b2d07578e58191a7bb76d3557ed69"
+    },
+    {
+      "file": "tests\\unit\\rendering\\test_render_residency.cpp",
+      "bytes": 36959,
+      "sha256": "976191895f5a53d6a52da7cda400b0900a74f1be523dfc64b40b6328ec196730"
+    }
+  ],
+  "binaries": [
+    {
+      "file": "build\\debug-msvc-ninja\\editor-app\\duct_editor.exe",
+      "bytes": 44835328,
+      "sha256": "458c97e31743dca89855600a8f4ff5ad399df9887e181cf18d95752ed28b0f79"
+    },
+    {
+      "file": "build\\debug-msvc-ninja\\editor-app\\duct_editor.pdb",
+      "bytes": 1044312064,
+      "sha256": "ae208d4d8e27a7c1d1c8e02a68d1a6ec0cc62876d5493989344a2d025ecbec33"
+    }
+  ],
+  "manual_visual_signed": false,
+  "not_run": [
+    "D3D12 live Editor",
+    "Linux",
+    "full CPU suite",
+    "strict GPU gate",
+    "ASan"
+  ],
+  "logs_directory": "D:\\project\\Duct Engine\\build\\verification\\editor-memory-repair",
+  "probe_pid": 39196
+}

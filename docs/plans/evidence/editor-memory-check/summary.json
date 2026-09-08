@@ -1,0 +1,434 @@
+{
+  "source_head": "2b4668a583f643378483b2599c3813239d013842",
+  "probe_kind": "copies of existing Debug MSVC executables, no production code modified",
+  "binaries_and_key_evidence": [
+    {
+      "file": "duct_editor_memory_probe.exe",
+      "bytes": 44835328,
+      "sha256": "07da762d2ab6c51e6c260a748d65aec5463de2142bfbc5f9cc8980416a14d1be"
+    },
+    {
+      "file": "duct_document_memory_probe.exe",
+      "bytes": 15950848,
+      "sha256": "7f35cd7f087d6f97c394a8f149c7fd92e6c5803974ccd4f86f6d240745e8adfb"
+    },
+    {
+      "file": "ledger-records-6.json",
+      "bytes": 1245,
+      "sha256": "2c27d3af2922d2568bea01aa53a7243c1de922308c3cb596bcdaa50b3e27666c"
+    },
+    {
+      "file": "ledger-layout.txt",
+      "bytes": 5105,
+      "sha256": "de7a0e55d35f1135ea351ae5b937b7e997313c4d88535321007b73fbe43ffb74"
+    },
+    {
+      "file": "ledger-types.txt",
+      "bytes": 4101,
+      "sha256": "cbc1d3d3381b4cbfe55d3b7769d6e385ea0530f8bf71550fcdf424e0e2e5e4a3"
+    }
+  ],
+  "new_test_source_sha256": "59a0306e180d1448a4444dfbe9f419cbbb5b2d07578e58191a7bb76d3557ed69",
+  "scene_controller_suite": {
+    "tests": 19,
+    "failures": 0,
+    "seconds": 5.498,
+    "properties": {
+      "live_bytes_after_0": 48403,
+      "live_blocks_after_0": 601,
+      "live_bytes_after_10": 48403,
+      "live_blocks_after_10": 601,
+      "live_bytes_after_20": 48403,
+      "live_blocks_after_20": 601,
+      "live_bytes_after_30": 48403,
+      "live_blocks_after_30": 601,
+      "live_bytes_after_40": 48403,
+      "live_blocks_after_40": 601,
+      "live_bytes_after_50": 48403,
+      "live_blocks_after_50": 601
+    },
+    "build_log": "build/watchdog-logs/20260908-131154-with_msvc_env.out.log",
+    "test_log": "build/watchdog-logs/20260908-132203-duct_test_editor_scene_document_controller.out.log"
+  },
+  "environment_reference_tests": {
+    "cases": 4,
+    "repeats": 100,
+    "passed_executions": 400,
+    "exit_code": 0,
+    "log": "build/watchdog-logs/20260908-130911-duct_test_render_runtime.out.log"
+  },
+  "finding": {
+    "status": "confirmed_runtime_retention",
+    "owner": "GpuRuntime allocation ledger",
+    "state": "Retiring records accumulate during regular Editor frames",
+    "observations": [
+      {
+        "utc": "2026-09-08T05:16:16.668624+00:00",
+        "pid": 30528,
+        "source": "ReadProcessMemory read-only; allocation address from UMDH, offsets/size from matching-PDB CDB dt/sizeof",
+        "record_size": 104,
+        "array_offset_from_heap_allocation": 64,
+        "consecutive_valid_records": 12366,
+        "states": {
+          "0": 5790,
+          "1": 0,
+          "2": 6576
+        },
+        "state_names": {
+          "0": "Free",
+          "1": "Live",
+          "2": "Retiring"
+        },
+        "first": [
+          {
+            "index": 0,
+            "generation": 127,
+            "state": 2,
+            "progress": 23927,
+            "submitted": 11900
+          },
+          {
+            "index": 1,
+            "generation": 127,
+            "state": 2,
+            "progress": 23927,
+            "submitted": 11900
+          },
+          {
+            "index": 2,
+            "generation": 125,
+            "state": 2,
+            "progress": 23929,
+            "submitted": 11901
+          }
+        ],
+        "last": [
+          {
+            "index": 12363,
+            "generation": 2,
+            "state": 0,
+            "progress": 0,
+            "submitted": 0
+          },
+          {
+            "index": 12364,
+            "generation": 2,
+            "state": 0,
+            "progress": 0,
+            "submitted": 0
+          },
+          {
+            "index": 12365,
+            "generation": 2,
+            "state": 0,
+            "progress": 0,
+            "submitted": 0
+          }
+        ]
+      },
+      {
+        "utc": "2026-09-08T05:19:34.806914+00:00",
+        "pid": 30528,
+        "snapshot": "editor-heap-7.txt",
+        "source": "ReadProcessMemory read-only; offsets validated by matching-PDB CDB dt/sizeof for this binary only",
+        "record_size": 104,
+        "array_offset_from_heap_allocation": 64,
+        "consecutive_valid_records": 15378,
+        "allocation_bytes": 1893627,
+        "states": {
+          "0": 0,
+          "1": 0,
+          "2": 15378
+        },
+        "state_names": {
+          "0": "Free",
+          "1": "Live",
+          "2": "Retiring"
+        },
+        "first_retiring": [
+          {
+            "index": 0,
+            "generation": 127,
+            "state": 2,
+            "progress": 23927,
+            "submitted": 11900
+          },
+          {
+            "index": 1,
+            "generation": 127,
+            "state": 2,
+            "progress": 23927,
+            "submitted": 11900
+          },
+          {
+            "index": 2,
+            "generation": 125,
+            "state": 2,
+            "progress": 23929,
+            "submitted": 11901
+          }
+        ],
+        "last_retiring": [
+          {
+            "index": 15375,
+            "generation": 1,
+            "state": 2,
+            "progress": 39301,
+            "submitted": 19587
+          },
+          {
+            "index": 15376,
+            "generation": 1,
+            "state": 2,
+            "progress": 39303,
+            "submitted": 19588
+          },
+          {
+            "index": 15377,
+            "generation": 1,
+            "state": 2,
+            "progress": 39303,
+            "submitted": 19588
+          }
+        ]
+      },
+      {
+        "utc": "2026-09-08T05:21:42.365775+00:00",
+        "pid": 30528,
+        "snapshot": "editor-heap-8.txt",
+        "source": "ReadProcessMemory read-only; offsets validated by matching-PDB CDB dt/sizeof for this binary only",
+        "record_size": 104,
+        "array_offset_from_heap_allocation": 64,
+        "consecutive_valid_records": 21124,
+        "allocation_bytes": 2840339,
+        "states": {
+          "0": 0,
+          "1": 0,
+          "2": 21124
+        },
+        "state_names": {
+          "0": "Free",
+          "1": "Live",
+          "2": "Retiring"
+        },
+        "first_retiring": [
+          {
+            "index": 0,
+            "generation": 127,
+            "state": 2,
+            "progress": 23927,
+            "submitted": 11900
+          },
+          {
+            "index": 1,
+            "generation": 127,
+            "state": 2,
+            "progress": 23927,
+            "submitted": 11900
+          },
+          {
+            "index": 2,
+            "generation": 125,
+            "state": 2,
+            "progress": 23929,
+            "submitted": 11901
+          }
+        ],
+        "last_retiring": [
+          {
+            "index": 21121,
+            "generation": 1,
+            "state": 2,
+            "progress": 45047,
+            "submitted": 22460
+          },
+          {
+            "index": 21122,
+            "generation": 1,
+            "state": 2,
+            "progress": 45049,
+            "submitted": 22461
+          },
+          {
+            "index": 21123,
+            "generation": 1,
+            "state": 2,
+            "progress": 45049,
+            "submitted": 22461
+          }
+        ]
+      }
+    ],
+    "gpu_vram_leak_proven": false,
+    "fixed": false
+  },
+  "scope_limits": [
+    "Existing Debug editor executable and matching PDB, isolated copy; not a newly rebuilt complete Editor.",
+    "Real Vulkan empty scene and 60 resize cycles; no large textured model, floating-window or device-loss matrix.",
+    "UMDH reports traced Windows heap allocations, not all process/GPU memory.",
+    "No ASan/LSan run for this investigation. Reachable retirement records are not necessarily detected by leak sanitizers.",
+    "Normal scene controller rebuilt and full 19-case suite run; only test source changed.",
+    "Probe initial unsaved scene required close confirmation; only disposable probe was terminated, not a verified orderly Shutdown."
+  ],
+  "artifacts": {
+    "document-diff-12.txt": {
+      "sha256": "fabc4904992aa282f46873aaaa041059a2b71630ffeb16a525a5cae905bc3fed",
+      "bytes": 90364
+    },
+    "document-heap-0.txt": {
+      "sha256": "54357e7cbe4aa5949aac8a00ad82ea91feec3a08b5129d0a5768e3fec6ab7afd",
+      "bytes": 87253
+    },
+    "document-heap-1.txt": {
+      "sha256": "28b9e080a57c0091f0cf10fc01a359523398bcc67132879168dc2d4ecc576d77",
+      "bytes": 90674
+    },
+    "document-heap-2.txt": {
+      "sha256": "17d360e2c38182c04576b22c3c857cd17b8716fec7aa92ee68b27fa23774e598",
+      "bytes": 90674
+    },
+    "document-heap-3.txt": {
+      "sha256": "bdbf7ad470e9ebb349a1cfecbaae91e895db75dfaa0ff4726727e257ff24b286",
+      "bytes": 86377
+    },
+    "editor-diff-01.txt": {
+      "sha256": "00ff2022500854329d6e2ecf70323522ca47d07ad33b3cc211aefbf7a76b22fb",
+      "bytes": 132014
+    },
+    "editor-diff-13.txt": {
+      "sha256": "a7b1a5446bf5cc24217f24212ddf1f218e1c381143ea10d14d97ee34d0048144",
+      "bytes": 37641
+    },
+    "editor-diff-34.txt": {
+      "sha256": "2409fa368b31a760ae6371b1dfde98da6c4e0ef96d12e6f8a998a6b68629a5e6",
+      "bytes": 30310
+    },
+    "editor-exit.json": {
+      "sha256": "9476f6a99fd624762f46eedd6e2d1df52cf6c8dc2d1c6e0f73c017703acf6805",
+      "bytes": 203
+    },
+    "editor-heap-0.txt": {
+      "sha256": "38cee3531a70a4ce6e1dfd551cb70bac0278ce47bdea7773ff96f4ddf645d034",
+      "bytes": 426939
+    },
+    "editor-heap-1.txt": {
+      "sha256": "8e8315e328f119b99b3cf737dd02a98de65c16bece8f0a9a1a51ff93886ca1f4",
+      "bytes": 421107
+    },
+    "editor-heap-2.txt": {
+      "sha256": "49a342a6fa000337c7b1b81155cccd01ef287b2ec2c10bc0d7ade731502a2416",
+      "bytes": 422611
+    },
+    "editor-heap-3.txt": {
+      "sha256": "5b5bd6179bcc47ea8e3e72044c02f1fbc1113c11ddada0ce553e6ea9e7968643",
+      "bytes": 421590
+    },
+    "editor-heap-4.txt": {
+      "sha256": "e71fe23713d8656216298c79f0f6fb119c7b3c11b73da0f3d28e55f6eb9f22be",
+      "bytes": 423768
+    },
+    "editor-heap-5.txt": {
+      "sha256": "942d1f268e145c8295bbb449089ad56f38f3eebf2cbb4d7ece1493e7175ffc83",
+      "bytes": 425218
+    },
+    "editor-heap-6.txt": {
+      "sha256": "c58e44d1ae2a5dff3d0fd0d275d109076a136c291efca5d6624d24b602316b75",
+      "bytes": 424792
+    },
+    "editor-heap-7-records.json": {
+      "sha256": "722ee2f82c5c9ed9d5935cdb70a2dc95e3c1d56fb1e5b20f97b35772c79e36f4",
+      "bytes": 1347
+    },
+    "editor-heap-7.txt": {
+      "sha256": "664b0c9c5b7a4e76aab91c182081121f52158d71ee57083270462966e7812acf",
+      "bytes": 424739
+    },
+    "editor-heap-8-records.json": {
+      "sha256": "c3ccb7191507fbaa74d3d8b198d0bd9f7c41411f5f44beea1fc921e6d3aed5dd",
+      "bytes": 1347
+    },
+    "editor-heap-8.txt": {
+      "sha256": "a392a0acfc18bbcdb00cd6d01746a8a25f1993fa32859a618a2c63c527e03a41",
+      "bytes": 424739
+    },
+    "gpu-after-idle.json": {
+      "sha256": "520b15f5314704e36d58b56ff1d4201bbf9be8a468019809b2b742f95e383a43",
+      "bytes": 909
+    },
+    "gpu-after-wave1.json": {
+      "sha256": "9ab5f32aa2b1fa3f9ebd6020c3e7b5d62564332aa25878d089479fcdf0c27e49",
+      "bytes": 909
+    },
+    "gpu-final.json": {
+      "sha256": "338e7901004a49e9c75a28855c332eed8eccbd19a9c77dc48264bb2e913d46d6",
+      "bytes": 909
+    },
+    "ledger-address.txt": {
+      "sha256": "c621ca2ea795337bcb3d80585aacdcf46a2eea7029e54899b27de6b8c03e6b6a",
+      "bytes": 11
+    },
+    "ledger-layout.txt": {
+      "sha256": "de7a0e55d35f1135ea351ae5b937b7e997313c4d88535321007b73fbe43ffb74",
+      "bytes": 5105
+    },
+    "ledger-records-6.json": {
+      "sha256": "2c27d3af2922d2568bea01aa53a7243c1de922308c3cb596bcdaa50b3e27666c",
+      "bytes": 1245
+    },
+    "ledger-types.txt": {
+      "sha256": "cbc1d3d3381b4cbfe55d3b7769d6e385ea0530f8bf71550fcdf424e0e2e5e4a3",
+      "bytes": 4101
+    },
+    "live-editor.csv": {
+      "sha256": "8fac71cd80d67482b67189e44c36afcb9fd61703a18551ca93330b3ebd04e314",
+      "bytes": 5180
+    },
+    "process-final.json": {
+      "sha256": "7989de68d142df8850678de320202ea587ddf5f88e1c18523f45d8d942c90afa",
+      "bytes": 228
+    },
+    "read-ledger.py": {
+      "sha256": "f7a0554f370ec31a16c2cbc1b78ac0e01afd25ae61cf99a365174b3eda24d802",
+      "bytes": 1895
+    },
+    "scene-controller.xml": {
+      "sha256": "a1530e6359d3d8b373d5f198ed0c6cc2a6a032dd5cf6845ad6e1e57c8ca7de03",
+      "bytes": 6914
+    },
+    "document.stdout.log.gz": {
+      "bytes": 126252,
+      "sha256": "2507c23c6cab3dcdb3d4dc41dfaff0e46e80ed2f5ce9895a40958246c8727620"
+    },
+    "document.exitcode": {
+      "bytes": 3,
+      "sha256": "13bf7b3039c63bf5a50491fa3cfd8eb4e699d1ba1436315aef9cbe5711530354"
+    },
+    "editor.stdout.log": {
+      "bytes": 54909,
+      "sha256": "d4b54e6efd6b9b38f8480cca0d791b1266df6a07e47dd436985b3aa8bb99abd6"
+    },
+    "editor.stderr.log": {
+      "bytes": 2279,
+      "sha256": "6c42b958d8123e84e74171c3f4dfc88e16c2fb80cd7310b41836e9d1040a8779"
+    }
+  },
+  "document_repeated_process": {
+    "iterations": 5000,
+    "cases_per_iteration": 8,
+    "passed_executions": 40000,
+    "failed": 0,
+    "skipped": 0,
+    "exit_code": 0,
+    "scope": "Same process, fresh ControllerHarness per test; the separate 1000-entity test preserves one controller across all replacements.",
+    "stdout": "build/verification/editor-memory-check/document.stdout.log",
+    "stdout_sha256": "30f24a4ef3322e0fe70fe55ccf3c17a68d79440d755cbf2549709115a297a521"
+  },
+  "production_code_modified": false,
+  "test_source_modified": "tests/unit/editor_app/test_editor_scene_document_controller.cpp",
+  "reset_credits_used": false,
+  "committed": false,
+  "checks": {
+    "include_boundaries": "passed",
+    "git_diff_check": "passed"
+  }
+}

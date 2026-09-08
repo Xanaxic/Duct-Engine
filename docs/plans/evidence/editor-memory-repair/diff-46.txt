@@ -1,0 +1,189 @@
+// Debug library initialized ...
+7FF73C540000-7FF73F016FFF DBGHELP: duct_editor_memory_repair_probe - private symbols & lines 
+        D:\project\Duct Engine/build/debug-msvc-ninja/editor-app\duct_editor.pdb
+7FFE89770000-7FFE89967FFF DBGHELP: ntdll - export symbols
+7FFE88500000-7FFE885BEFFF DBGHELP: KERNEL32 - export symbols
+7FFE87020000-7FFE872F1FFF DBGHELP: KERNELBASE - export symbols
+7FFE837D0000-7FFE83860FFF DBGHELP: apphelp - export symbols
+7FFE879A0000-7FFE87AC9FFF DBGHELP: ole32 - export symbols
+7FFE87520000-7FFE8761FFFF DBGHELP: ucrtbase - export symbols
+7FFE88A90000-7FFE88BB4FFF DBGHELP: RPCRT4 - export symbols
+7FFE88C20000-7FFE88F74FFF DBGHELP: combase - export symbols
+7FFE197A0000-7FFE19801FFF DBGHELP: D3D12MAd - export symbols
+7FFE05650000-7FFE057F9FFF DBGHELP: vulkan-1 - export symbols
+7FFE87C20000-7FFE87C4AFFF DBGHELP: GDI32 - export symbols
+7FFE87300000-7FFE87321FFF DBGHELP: win32u - export symbols
+7FFE87650000-7FFE8775EFFF DBGHELP: gdi32full - export symbols
+7FFDE0180000-7FFDE0800FFF DBGHELP: SDL3 - export symbols
+7FFE86E60000-7FFE86EFCFFF DBGHELP: msvcp_win - export symbols
+7FFE88F80000-7FFE89120FFF DBGHELP: USER32 - export symbols
+7FFE87D90000-7FFE884D3FFF DBGHELP: SHELL32 - export symbols
+7FFE87AD0000-7FFE87B01FFF DBGHELP: IMM32 - export symbols
+7FFE60EE0000-7FFE60EFFFFF DBGHELP: d3d12 - export symbols
+7FFE83BA0000-7FFE83BCEFFF DBGHELP: dwmapi - export symbols
+7FFE87CF0000-7FFE87D8DFFF DBGHELP: msvcrt - export symbols
+7FFE82BF0000-7FFE82DD2FFF DBGHELP: dcomp - export symbols
+7FFE878D0000-7FFE8799CFFF DBGHELP: OLEAUT32 - export symbols
+7FFE87760000-7FFE877ADFFF DBGHELP: CFGMGR32 - export symbols
+7FFE85660000-7FFE85752FFF DBGHELP: dxgi - export symbols
+7FFE88860000-7FFE8890DFFF DBGHELP: ADVAPI32 - export symbols
+7FFE87C50000-7FFE87CEBFFF DBGHELP: sechost - export symbols
+7FFE891B0000-7FFE89617FFF DBGHELP: SETUPAPI - export symbols
+7FFE87620000-7FFE87646FFF DBGHELP: bcrypt - export symbols
+7FFE1E1E0000-7FFE1E20BFFF DBGHELP: enkiTS - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\enkits\x64-windows-dbg\enkiTS.pdb
+7FFE04360000-7FFE044DFFFF DBGHELP: freetyped - export symbols
+7FFE6BB70000-7FFE6BC1FFFF DBGHELP: COMCTL32 - export symbols
+7FFE84810000-7FFE84DCFFFF DBGHELP: d2d1 - export symbols
+7FFE84DD0000-7FFE8504EFFF DBGHELP: DWrite - export symbols
+7FFE07940000-7FFE07A20FFF DBGHELP: MSVCP140D - export symbols
+7FFE1D5E0000-7FFE1D60FFFF DBGHELP: VCRUNTIME140D - export symbols
+7FFE31C80000-7FFE31C8EFFF DBGHELP: VCRUNTIME140_1D - export symbols
+7FFDD3BF0000-7FFDD4F05FFF DBGHELP: assimp-vc145-mtd - export symbols
+7FFDE5F60000-7FFDE6163FFF DBGHELP: ucrtbased - export symbols
+7FFE85610000-7FFE85621FFF DBGHELP: kernel.appcore - export symbols
+7FFE7F630000-7FFE7F656FFF DBGHELP: WINMM - export symbols
+7FFE869A0000-7FFE869A9FFF DBGHELP: VERSION - export symbols
+7FFE1A090000-7FFE1A0C7FFF DBGHELP: zd - export symbols
+7FFE19AE0000-7FFE19B12FFF DBGHELP: bz2d - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\bzip2\x64-windows-dbg\bz2d.pdb
+7FFE19120000-7FFE1918CFFF DBGHELP: libpng16d - export symbols
+7FFE19770000-7FFE19793FFF DBGHELP: brotlidec - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\brotli\x64-windows-dbg\brotlidec.pdb
+7FFE179D0000-7FFE17A04FFF DBGHELP: poly2tri - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\jhasse-poly2tri\x64-windows-dbg\poly2tri.pdb
+7FFE15A90000-7FFE15AB3FFF DBGHELP: minizipd - export symbols
+7FFE15090000-7FFE150D9FFF DBGHELP: kubazip - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\kubazip\x64-windows-dbg\kubazip.pdb
+7FFE13220000-7FFE132A4FFF DBGHELP: pugixml - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\pugixml\x64-windows-dbg\pugixml.pdb
+7FFE14CD0000-7FFE14D07FFF DBGHELP: brotlicommon - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\brotli\x64-windows-dbg\brotlicommon.pdb
+7FFE87490000-7FFE87511FFF DBGHELP: bcryptPrimitives - export symbols
+7FFE838D0000-7FFE8396DFFF DBGHELP: uxtheme - export symbols
+7FFE877B0000-7FFE878C4FFF DBGHELP: MSCTF - export symbols
+7FFE87B10000-7FFE87BBEFFF DBGHELP: clbcatq - export symbols
+7FFE7E5F0000-7FFE7E7A3FFF DBGHELP: windowscodecs - export symbols
+7FFE6A8A0000-7FFE6A94BFFF DBGHELP: TextShaping - export symbols
+7FFE85360000-7FFE855C2FFF DBGHELP: d3d11 - export symbols
+7FFE869F0000-7FFE86A01FFF DBGHELP: msasn1 - export symbols
+7FFE7C910000-7FFE7C940FFF DBGHELP: cryptnet - export symbols
+7FFE87330000-7FFE87485FFF DBGHELP: CRYPT32 - export symbols
+7FFE86690000-7FFE8669BFFF DBGHELP: cryptbase - export symbols
+7FFE86720000-7FFE8674FFFF DBGHELP: wldp - export symbols
+7FFE7FAC0000-7FFE7FC07FFF DBGHELP: drvstore - export symbols
+7FFE86BB0000-7FFE86BDBFFF DBGHELP: devobj - export symbols
+7FFE86FB0000-7FFE87018FFF DBGHELP: wintrust - export symbols
+7FFE884E0000-7FFE884FCFFF DBGHELP: imagehlp - export symbols
+7FFE86760000-7FFE86777FFF DBGHELP: CRYPTSP - export symbols
+7FFE85E10000-7FFE85E43FFF DBGHELP: rsaenh - export symbols
+7FFE775A0000-7FFE7C4F6FFF DBGHELP: nvgpucomp64 - export symbols
+7FFE86320000-7FFE8636AFFF DBGHELP: POWRPROF - export symbols
+7FFE861E0000-7FFE861F1FFF DBGHELP: UMPDC - export symbols
+7FFE84070000-7FFE84801FFF DBGHELP: windows.storage - export symbols
+7FFE89680000-7FFE8972CFFF DBGHELP: SHCORE - export symbols
+7FFE88BC0000-7FFE88C14FFF DBGHELP: shlwapi - export symbols
+7FFE21E30000-7FFE21F76FFF DBGHELP: nvspcap64 - export symbols
+7FFE86DA0000-7FFE86DBEFFF DBGHELP: profapi - no symbols loaded
+7FFE85F30000-7FFE85F62FFF DBGHELP: ntmarta - export symbols
+7FFE7E560000-7FFE7E59AFFF DBGHELP: dxcore - export symbols
+7FFE51040000-7FFE51764FFF DBGHELP: nvppex - export symbols
+7FFE76E10000-7FFE76E18FFF DBGHELP: IconCodecService - no symbols loaded
+7FFE85350000-7FFE8535CFFF DBGHELP: hid - export symbols
+7FFE21F80000-7FFE24C31FFF DBGHELP: nvoglv64 - export symbols
+7FFE824C0000-7FFE824D3FFF DBGHELP: WTSAPI32 - export symbols
+7FFE82A90000-7FFE82BE3FFF DBGHELP: WinTypes - export symbols
+7FFE7E400000-7FFE7E4ADFFF DBGHELP: mscms - export symbols
+7FFE86D20000-7FFE86D4DFFF DBGHELP: USERENV - export symbols
+7FFE7E3E0000-7FFE7E3F0FFF DBGHELP: ColorAdapterClient - export symbols
+7FFE765E0000-7FFE766D8FFF DBGHELP: textinputframework - export symbols
+7FFE834C0000-7FFE835B1FFF DBGHELP: CoreMessaging - export symbols
+7FFE83160000-7FFE834BDFFF DBGHELP: CoreUIComponents - export symbols
+7FFE885C0000-7FFE8862AFFF DBGHELP: WS2_32 - export symbols
+7FFE52480000-7FFE524BDFFF DBGHELP: dataexchange - export symbols
+7FFE7ED80000-7FFE7EF7FFFF DBGHELP: twinapi.appcore - export symbols
+7FFD8C380000-7FFD8D9D5FFF DBGHELP: igvk64 - export symbols
+7FFE3C610000-7FFE3C734FFF DBGHELP: OpenGL32 - export symbols
+7FFE4E380000-7FFE4E3ABFFF DBGHELP: GLU32 - export symbols
+7FFDE67B0000-7FFDE6BB8FFF DBGHELP: igdgmm64 - export symbols
+7FFDC6FC0000-7FFDCA753FFF DBGHELP: igc64 - export symbols
+7FFDE3A60000-7FFDE3F94FFF DBGHELP: igdmd64 - export symbols
+7FFE0BE80000-7FFE0D14AFFF DBGHELP: VkLayer_khronos_validation - private symbols & lines 
+        D:\VulkanSDK\1.4.341.1\Bin\VkLayer_khronos_validation.pdb
+7FFE65610000-7FFE656ACFFF DBGHELP: MSVCP140 - export symbols
+7FFE655E0000-7FFE6560BFFF DBGHELP: VCRUNTIME140 - export symbols
+7FFE65B70000-7FFE65B7BFFF DBGHELP: VCRUNTIME140_1 - export symbols
+7FFD86B90000-7FFD89C74FFF DBGHELP: nvrtum64 - export symbols
+7FFE6DA40000-7FFE6DFAAFFF DBGHELP: nvapi64 - export symbols
+7FFE80700000-7FFE807F6FFF DBGHELP: AppXDeploymentClient - export symbols
+7FFE85AA0000-7FFE85B03FFF DBGHELP: WINSTA - export symbols
+7FFE6B4B0000-7FFE6B515FFF DBGHELP: Oleacc - export symbols
+//                                                                          
+// Each log entry has the following syntax:                                 
+//                                                                          
+// + BYTES_DELTA (NEW_BYTES - OLD_BYTES) NEW_COUNT allocs BackTrace TRACEID 
+// + COUNT_DELTA (NEW_COUNT - OLD_COUNT) BackTrace TRACEID allocations      
+//     ... stack trace ...                                                  
+//                                                                          
+// where:                                                                   
+//                                                                          
+//     BYTES_DELTA - increase in bytes between before and after log         
+//     NEW_BYTES - bytes in after log                                       
+//     OLD_BYTES - bytes in before log                                      
+//     COUNT_DELTA - increase in allocations between before and after log   
+//     NEW_COUNT - number of allocations in after log                       
+//     OLD_COUNT - number of allocations in before log                      
+//     TRACEID - decimal index of the stack trace in the trace database     
+//         (can be used to search for allocation instances in the original  
+//         UMDH logs).                                                      
+//                                                                          
+
+
++   1e770 ( 16d940 - 14f1d0)     18 allocs	BackTraceD3854B7B
++       2 (    18 -    16)	BackTraceD3854B7B	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ntdll!RtlpIsQualifiedLanguage+10E9
+	ntdll!LdrShutdownThread+357
+	ntdll!LdrInitializeThunk+484
+	ntdll!LdrInitializeThunk+63
+	ntdll!LdrInitializeThunk+E
+
+-    f3b8 ( 2db28 - 3cee0)      3 allocs	BackTrace24CAC3BC
+-       1 (     3 -     4)	BackTrace24CAC3BC	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ntdll!RtlpIsQualifiedLanguage+D26
+	ntdll!RtlpIsQualifiedLanguage+A5D
+	ntdll!RtlVirtualUnwind+1AAA
+	ntdll!LdrShutdownThread+774
+	ntdll!RtlIsCriticalSectionLockedByThread+384
+	ntdll!RtlUnlockHeap+1843
+	ntdll!RtlUnlockHeap+1570
+	ntdll!RtlUnlockHeap+80F
+	ntdll!RtlGetFullPathName_UstrEx+22C3
+	ntdll!RtlDosPathNameToNtPathName_U+D4
+	ntdll!LdrLoadDll+E4
+	KERNELBASE!LoadLibraryExW+162
+	vulkan-1!vkResetEvent+468DA
+	vulkan-1!vkResetEvent+489C5
+	vulkan-1!vkResetEvent+3664D
+	vulkan-1!vkResetEvent+46A2F
+	vulkan-1!vkResetEvent+4D0E8
+	vulkan-1!vkResetEvent+5920F
+	duct_editor_memory_repair_probe!duct::rhi::vulkan::device_detail::VulkanInstanceExtensionSupported+60 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device_internal.h, 85)
+	duct_editor_memory_repair_probe!duct::rhi::vulkan::VulkanDevice::Create+B1 (D:\project\Duct Engine\engine\rendering\vulkan\vk_device.cpp, 174)
+	duct_editor_memory_repair_probe!duct::rhi::CreateVulkanDevice+75 (D:\project\Duct Engine\engine\rendering\vulkan\vk_factory.cpp, 37)
+	duct_editor_memory_repair_probe!duct::rhi::CreateRHIDevice+79 (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 67)
+	duct_editor_memory_repair_probe!duct::rhi::CreateRHIDevice+6FC (D:\project\Duct Engine\engine\rendering\rhi_dispatch\rhi_dispatch.cpp, 113)
+	duct_editor_memory_repair_probe!duct::app::Application::Create+4C21 (D:\project\Duct Engine\engine\application\application.cpp, 621)
+	duct_editor_memory_repair_probe!duct::editor::RunEditor+5B1 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_app.cpp, 248)
+	duct_editor_memory_repair_probe!`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>::operator()+73 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 595)
+	duct_editor_memory_repair_probe!std::invoke<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2> &,duct::editor::EditorLaunchDesc const &>+30 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\type_traits, 1688)
+	duct_editor_memory_repair_probe!std::_Func_impl_no_alloc<`duct::editor::RunEditorBootstrap'::`2'::<lambda_2>,duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::_Do_call+37 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 885)
+	duct_editor_memory_repair_probe!std::_Func_class<duct::Result<std::variant<duct::editor::EditorWorkspaceUserExit,duct::editor::EditorWorkspaceStartupFailed> >,duct::editor::EditorLaunchDesc const &>::operator()+66 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\functional, 930)
+	duct_editor_memory_repair_probe!duct::editor::detail::RunEditorBootstrapCoordinator+34C3 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 492)
+	duct_editor_memory_repair_probe!duct::editor::RunEditorBootstrap+660 (D:\project\Duct Engine\editor-app\app\bootstrap\editor_bootstrap.cpp, 582)
+
+
+Total increase ==   f3b8 requested +     28 overhead =   f3e0

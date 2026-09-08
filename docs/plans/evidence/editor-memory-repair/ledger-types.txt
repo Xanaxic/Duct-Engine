@@ -1,0 +1,38 @@
+
+Microsoft (R) Windows Debugger Version 10.0.18362.1 AMD64
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+*** wait with pending attach
+
+************* Path validation summary **************
+Response                         Time (ms)     Location
+OK                                             D:\project\Duct Engine/build/debug-msvc-ninja/editor-app
+Symbol search path is: D:\project\Duct Engine/build/debug-msvc-ninja/editor-app
+Executable search path is: 
+WARNING: Process 39196 is not attached as a debuggee
+         The process can be examined but debug events will not be received
+................................................................
+..............................................
+Loading unloaded module list
+........................
+(991c.c6b4): Wake debugger - code 80000007 (first chance)
+*** WARNING: Unable to verify checksum for D:\project\Duct Engine\build\verification\editor-memory-repair\duct_editor_memory_repair_probe.exe
+duct_editor_memory_repair_probe!std::_Variant_raw_visit<std::_Variant_storage_<0,std::monostate,duct::Error,duct::Result<void>::ConsumedResultState> &,`std::_Variant_base<std::monostate,duct::Error,duct::Result<void>::ConsumedResultState>::_Destroy'::`3'::<lambda_1> >:
+00007ff7`3c61a2c0 4c89442418      mov     qword ptr [rsp+18h],r8 ss:00000077`f3b3a6d0=cccccccccccccccc
+0:000> cdb: Reading initial command 'dt duct_editor_memory_repair_probe!duct::gpu_runtime::GpuRuntime::State::AllocationRecord; ?? sizeof(duct_editor_memory_repair_probe!duct::gpu_runtime::GpuRuntime::State::AllocationRecord); q'
+   +0x000 handle           : duct::gpu_runtime::GpuAllocationHandle
+   +0x010 desc             : duct::gpu_runtime::GpuAllocationDesc
+   +0x048 state            : duct::gpu_runtime::AllocationRecordState
+   +0x050 retireToken      : duct::rhi::GpuRetirementToken
+unsigned int64 0x68
+quit:
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\atlmfc.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\concurrency.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\cpp_rest.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\stl.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Windows.Data.Json.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Windows.Devices.Geolocation.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Windows.Devices.Sensors.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Windows.Media.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\windows.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\winrt.natvis'

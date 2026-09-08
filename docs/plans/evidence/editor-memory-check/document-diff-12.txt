@@ -1,0 +1,658 @@
+// Debug library initialized ...
+7FF753470000-7FF7543B8FFF DBGHELP: duct_document_memory_probe - private symbols & lines 
+        D:\project\Duct Engine/build/debug-msvc-ninja/tests/unit/editor_app\duct_test_editor_scene_document_controller.pdb
+7FFE89770000-7FFE89967FFF DBGHELP: ntdll - export symbols
+7FFE88500000-7FFE885BEFFF DBGHELP: KERNEL32 - export symbols
+7FFE87020000-7FFE872F1FFF DBGHELP: KERNELBASE - export symbols
+7FFE837D0000-7FFE83860FFF DBGHELP: apphelp - export symbols
+7FFE88F80000-7FFE89120FFF DBGHELP: USER32 - export symbols
+7FFE87300000-7FFE87321FFF DBGHELP: win32u - export symbols
+7FFE87C20000-7FFE87C4AFFF DBGHELP: GDI32 - export symbols
+7FFE87650000-7FFE8775EFFF DBGHELP: gdi32full - export symbols
+7FFE86E60000-7FFE86EFCFFF DBGHELP: msvcp_win - export symbols
+7FFE098E0000-7FFE0990BFFF DBGHELP: enkiTS - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\enkits\x64-windows-dbg\enkiTS.pdb
+7FFE87520000-7FFE8761FFFF DBGHELP: ucrtbase - export symbols
+7FFDE39A0000-7FFDE39DEFFF DBGHELP: gtest_main - private symbols & lines 
+        D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\debug\bin\gtest_mainpdb_debug_postfix-NOTFOUND.pdb
+7FFDC6CC0000-7FFDC6E3FFFF DBGHELP: freetyped - export symbols
+7FFE87D90000-7FFE884D3FFF DBGHELP: SHELL32 - export symbols
+7FFE87AD0000-7FFE87B01FFF DBGHELP: IMM32 - export symbols
+7FFE6BB70000-7FFE6BC1FFFF DBGHELP: COMCTL32 - export symbols
+7FFE88860000-7FFE8890DFFF DBGHELP: ADVAPI32 - export symbols
+7FFE87CF0000-7FFE87D8DFFF DBGHELP: msvcrt - export symbols
+7FFE87C50000-7FFE87CEBFFF DBGHELP: sechost - export symbols
+7FFE88A90000-7FFE88BB4FFF DBGHELP: RPCRT4 - export symbols
+7FFE05D10000-7FFE05DF0FFF DBGHELP: MSVCP140D - export symbols
+7FFD876A0000-7FFD889B5FFF DBGHELP: assimp-vc145-mtd - export symbols
+7FFE14CA0000-7FFE14CCFFFF DBGHELP: VCRUNTIME140D - export symbols
+7FFE2ED50000-7FFE2ED5EFFF DBGHELP: VCRUNTIME140_1D - export symbols
+7FFDB7B60000-7FFDB7D63FFF DBGHELP: ucrtbased - export symbols
+7FFE83BA0000-7FFE83BCEFFF DBGHELP: dwmapi - export symbols
+7FFE88C20000-7FFE88F74FFF DBGHELP: combase - export symbols
+7FFDE01D0000-7FFDE0207FFF DBGHELP: zd - export symbols
+7FFDE0190000-7FFDE01C2FFF DBGHELP: bz2d - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\bzip2\x64-windows-dbg\bz2d.pdb
+7FFDE0120000-7FFDE018CFFF DBGHELP: libpng16d - export symbols
+7FFDE49A0000-7FFDE49C3FFF DBGHELP: brotlidec - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\brotli\x64-windows-dbg\brotlidec.pdb
+7FFDDDF50000-7FFDDDF84FFF DBGHELP: poly2tri - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\jhasse-poly2tri\x64-windows-dbg\poly2tri.pdb
+7FFDE1330000-7FFDE1353FFF DBGHELP: minizipd - export symbols
+7FFDDCFF0000-7FFDDD039FFF DBGHELP: kubazip - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\kubazip\x64-windows-dbg\kubazip.pdb
+7FFDDC950000-7FFDDC9D4FFF DBGHELP: pugixml - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\pugixml\x64-windows-dbg\pugixml.pdb
+7FFDDC780000-7FFDDC7B7FFF DBGHELP: brotlicommon - private symbols & lines 
+        D:\project\Duct Engine\extern\vcpkg\buildtrees\brotli\x64-windows-dbg\brotlicommon.pdb
+7FFDB3560000-7FFDB3729FFF DBGHELP: gtest - private symbols & lines 
+        D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\debug\bin\gtestpdb_debug_postfix-NOTFOUND.pdb
+7FFDA03A0000-7FFDA0A20FFF DBGHELP: SDL3 - export symbols
+7FFE879A0000-7FFE87AC9FFF DBGHELP: ole32 - export symbols
+7FFE878D0000-7FFE8799CFFF DBGHELP: OLEAUT32 - export symbols
+7FFE891B0000-7FFE89617FFF DBGHELP: SETUPAPI - export symbols
+7FFE7F630000-7FFE7F656FFF DBGHELP: WINMM - export symbols
+7FFE87760000-7FFE877ADFFF DBGHELP: cfgmgr32 - export symbols
+7FFE87620000-7FFE87646FFF DBGHELP: bcrypt - export symbols
+7FFE869A0000-7FFE869A9FFF DBGHELP: VERSION - export symbols
+7FFE86690000-7FFE8669BFFF DBGHELP: CRYPTBASE - export symbols
+7FFE87490000-7FFE87511FFF DBGHELP: bcryptPrimitives - export symbols
+//                                                                          
+// Each log entry has the following syntax:                                 
+//                                                                          
+// + BYTES_DELTA (NEW_BYTES - OLD_BYTES) NEW_COUNT allocs BackTrace TRACEID 
+// + COUNT_DELTA (NEW_COUNT - OLD_COUNT) BackTrace TRACEID allocations      
+//     ... stack trace ...                                                  
+//                                                                          
+// where:                                                                   
+//                                                                          
+//     BYTES_DELTA - increase in bytes between before and after log         
+//     NEW_BYTES - bytes in after log                                       
+//     OLD_BYTES - bytes in before log                                      
+//     COUNT_DELTA - increase in allocations between before and after log   
+//     NEW_COUNT - number of allocations in after log                       
+//     OLD_COUNT - number of allocations in before log                      
+//     TRACEID - decimal index of the stack trace in the trace database     
+//         (can be used to search for allocation instances in the original  
+//         UMDH logs).                                                      
+//                                                                          
+
+
++   10063 ( 10063 -     0)      1 allocs	BackTrace345F371C
++       1 (     1 -     0)	BackTrace345F371C	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<duct::scene::LocalToWorld> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::assure_at_least+105 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 251)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::emplace_element<>+82 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 268)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::LocalToWorld>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::LocalToWorld>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntity+1E5 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 100)
+	duct_document_memory_probe!`anonymous namespace'::SaveFixtureSceneFile+BD (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 126)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneReplaceDirtyPolicyCommitsSelectedScene_Test::TestBody+539 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 295)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+	duct_document_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
++    a063 (  a063 -     0)      1 allocs	BackTrace345F081C
++       1 (     1 -     0)	BackTrace345F081C	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<duct::scene::Transform> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::assure_at_least+105 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 251)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::emplace_element<>+82 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 268)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::Transform>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::Transform>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntity+98 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 95)
+	duct_document_memory_probe!`anonymous namespace'::SaveFixtureSceneFile+BD (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 126)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneReplaceDirtyPolicyCommitsSelectedScene_Test::TestBody+539 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 295)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+	duct_document_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
++    4063 (  4063 -     0)      1 allocs	BackTrace345F911C
++       1 (     1 -     0)	BackTrace345F911C	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<duct::scene::SceneId> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::assure_at_least+105 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 251)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::emplace_element<duct::scene::SceneId>+82 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 268)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::emplace<duct::scene::SceneId>+6B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 682)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<duct::scene::SceneId>+26 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::SceneId,duct::scene::SceneId>+79 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::SceneId,duct::scene::SceneId>+4C8 (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntity+4E8 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 115)
+	duct_document_memory_probe!`anonymous namespace'::SaveFixtureSceneFile+BD (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 126)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneReplaceDirtyPolicyCommitsSelectedScene_Test::TestBody+539 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 295)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+	duct_document_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
++    4063 (  4063 -     0)      1 allocs	BackTrace345EDBDC
++       1 (     1 -     0)	BackTrace345EDBDC	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<enum entt::entity,enum entt::entity,std::allocator<enum entt::entity>,void>::generate+78 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 1138)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<enum entt::entity,enum entt::entity,std::allocator<enum entt::entity>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::generate+14 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 294)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::create+1D (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 505)
+	duct_document_memory_probe!duct::ecs::World::CreateEntity+1C (D:\project\Duct Engine\engine\ecs\world.cpp, 20)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntity+6E (D:\project\Duct Engine\engine\scene\scene_world.cpp, 95)
+	duct_document_memory_probe!`anonymous namespace'::SaveFixtureSceneFile+BD (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 126)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneReplaceDirtyPolicyCommitsSelectedScene_Test::TestBody+539 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 295)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+	duct_document_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
++    4063 (  4063 -     0)      1 allocs	BackTrace345F5DDC
++       1 (     1 -     0)	BackTrace345F5DDC	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::TransformDirty,enum entt::entity,std::allocator<duct::scene::TransformDirty>,void>::emplace_element<>+64 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 265)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::TransformDirty,enum entt::entity,std::allocator<duct::scene::TransformDirty>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::TransformDirty,enum entt::entity,std::allocator<duct::scene::TransformDirty>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::TransformDirty>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::TransformDirty>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntity+346 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 106)
+	duct_document_memory_probe!`anonymous namespace'::SaveFixtureSceneFile+BD (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 126)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneReplaceDirtyPolicyCommitsSelectedScene_Test::TestBody+539 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 295)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+
++    4063 (  4063 -     0)      1 allocs	BackTrace345F2EDC
++       1 (     1 -     0)	BackTrace345F2EDC	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::emplace_element<>+64 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 265)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::LocalToWorld>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::LocalToWorld>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntity+1E5 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 100)
+	duct_document_memory_probe!`anonymous namespace'::SaveFixtureSceneFile+BD (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 126)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneReplaceDirtyPolicyCommitsSelectedScene_Test::TestBody+539 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 295)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+
++    4063 (  4063 -     0)      1 allocs	BackTrace345F88DC
++       1 (     1 -     0)	BackTrace345F88DC	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::emplace_element<duct::scene::SceneId>+64 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 265)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::emplace<duct::scene::SceneId>+6B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 682)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<duct::scene::SceneId>+26 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::SceneId,duct::scene::SceneId>+79 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::SceneId,duct::scene::SceneId>+4C8 (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntity+4E8 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 115)
+	duct_document_memory_probe!`anonymous namespace'::SaveFixtureSceneFile+BD (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 126)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneReplaceDirtyPolicyCommitsSelectedScene_Test::TestBody+539 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 295)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+
++    4063 (  4063 -     0)      1 allocs	BackTrace345F03DC
++       1 (     1 -     0)	BackTrace345F03DC	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::emplace_element<>+64 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 265)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::Transform>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::Transform>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntity+98 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 95)
+	duct_document_memory_probe!`anonymous namespace'::SaveFixtureSceneFile+BD (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 126)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneReplaceDirtyPolicyCommitsSelectedScene_Test::TestBody+539 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 295)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+
+-    4063 (     0 -  4063)      0 allocs	BackTrace34CEBD9C
+-       1 (     0 -     1)	BackTrace34CEBD9C	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::emplace_element<>+64 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 265)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::LocalToWorld>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::LocalToWorld>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntityWithId+430 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 155)
+	duct_document_memory_probe!duct::scene::SceneSerializer::Load+4CC7 (D:\project\Duct Engine\engine\scene\scene_serializer.cpp, 799)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneSwitchDoesNotLeakPreviousUnknownStore_Test::TestBody+488 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 519)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+
+-    4063 (     0 -  4063)      0 allocs	BackTrace34CEE89C
+-       1 (     0 -     1)	BackTrace34CEE89C	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::TransformDirty,enum entt::entity,std::allocator<duct::scene::TransformDirty>,void>::emplace_element<>+64 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 265)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::TransformDirty,enum entt::entity,std::allocator<duct::scene::TransformDirty>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::TransformDirty,enum entt::entity,std::allocator<duct::scene::TransformDirty>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::TransformDirty>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::TransformDirty>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntityWithId+591 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 161)
+	duct_document_memory_probe!duct::scene::SceneSerializer::Load+4CC7 (D:\project\Duct Engine\engine\scene\scene_serializer.cpp, 799)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneSwitchDoesNotLeakPreviousUnknownStore_Test::TestBody+488 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 519)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+
+-    4063 (     0 -  4063)      0 allocs	BackTrace34CF0ADC
+-       1 (     0 -     1)	BackTrace34CF0ADC	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<duct::scene::SceneId> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::assure_at_least+105 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 251)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::emplace_element<duct::scene::SceneId>+82 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 268)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::emplace<duct::scene::SceneId>+6B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 682)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<duct::scene::SceneId>+26 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::SceneId,duct::scene::SceneId>+79 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::SceneId,duct::scene::SceneId>+4C8 (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntityWithId+722 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 166)
+	duct_document_memory_probe!duct::scene::SceneSerializer::Load+4CC7 (D:\project\Duct Engine\engine\scene\scene_serializer.cpp, 799)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneSwitchDoesNotLeakPreviousUnknownStore_Test::TestBody+488 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 519)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+	duct_document_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
+-    4063 (     0 -  4063)      0 allocs	BackTrace34CE8E9C
+-       1 (     0 -     1)	BackTrace34CE8E9C	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::emplace_element<>+64 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 265)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::Transform>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::Transform>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntityWithId+2E3 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 150)
+	duct_document_memory_probe!duct::scene::SceneSerializer::Load+4CC7 (D:\project\Duct Engine\engine\scene\scene_serializer.cpp, 799)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneSwitchDoesNotLeakPreviousUnknownStore_Test::TestBody+488 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 519)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+
+-    4063 (     0 -  4063)      0 allocs	BackTrace34CF059C
+-       1 (     0 -     1)	BackTrace34CF059C	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::emplace_element<duct::scene::SceneId>+64 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 265)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>::emplace<duct::scene::SceneId>+6B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 682)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::SceneId,enum entt::entity,std::allocator<duct::scene::SceneId>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<duct::scene::SceneId>+26 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::SceneId,duct::scene::SceneId>+79 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::SceneId,duct::scene::SceneId>+4C8 (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntityWithId+722 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 166)
+	duct_document_memory_probe!duct::scene::SceneSerializer::Load+4CC7 (D:\project\Duct Engine\engine\scene\scene_serializer.cpp, 799)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneSwitchDoesNotLeakPreviousUnknownStore_Test::TestBody+488 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 519)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+
+-    4063 (     0 -  4063)      0 allocs	BackTrace34CE661C
+-       1 (     0 -     1)	BackTrace34CE661C	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<enum entt::entity> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::assure_at_least+111 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 207)
+	duct_document_memory_probe!entt::basic_sparse_set<enum entt::entity,std::allocator<enum entt::entity> >::try_emplace+89 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\sparse_set.hpp, 346)
+	duct_document_memory_probe!entt::basic_storage<enum entt::entity,enum entt::entity,std::allocator<enum entt::entity>,void>::generate+78 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 1138)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<enum entt::entity,enum entt::entity,std::allocator<enum entt::entity>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::generate+14 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 294)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::create+1D (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 505)
+	duct_document_memory_probe!duct::ecs::World::CreateEntity+1C (D:\project\Duct Engine\engine\ecs\world.cpp, 20)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntityWithId+2B9 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 150)
+	duct_document_memory_probe!duct::scene::SceneSerializer::Load+4CC7 (D:\project\Duct Engine\engine\scene\scene_serializer.cpp, 799)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneSwitchDoesNotLeakPreviousUnknownStore_Test::TestBody+488 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 519)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+	duct_document_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
+-    a063 (     0 -  a063)      0 allocs	BackTrace34CE97DC
+-       1 (     0 -     1)	BackTrace34CE97DC	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<duct::scene::Transform> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::assure_at_least+105 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 251)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::emplace_element<>+82 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 268)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::Transform,enum entt::entity,std::allocator<duct::scene::Transform>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::Transform>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::Transform>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntityWithId+2E3 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 150)
+	duct_document_memory_probe!duct::scene::SceneSerializer::Load+4CC7 (D:\project\Duct Engine\engine\scene\scene_serializer.cpp, 799)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneSwitchDoesNotLeakPreviousUnknownStore_Test::TestBody+488 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 519)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+	duct_document_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
+-   10063 (     0 - 10063)      0 allocs	BackTrace34CEC2DC
+-       1 (     0 -     1)	BackTrace34CEC2DC	allocations
+
+	ntdll!RtlAllocateHeap+AFD
+	ucrtbased!recalloc_dbg+625
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_document_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_document_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_document_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_document_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_document_memory_probe!std::_Default_allocator_traits<std::allocator<duct::scene::LocalToWorld> >::allocate+40 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 694)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::assure_at_least+105 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 251)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::emplace_element<>+82 (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 268)
+	duct_document_memory_probe!entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>::emplace<>+3B (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\storage.hpp, 686)
+	duct_document_memory_probe!entt::basic_sigh_mixin<entt::basic_storage<duct::scene::LocalToWorld,enum entt::entity,std::allocator<duct::scene::LocalToWorld>,void>,entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> > >::emplace<>+1C (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\mixin.hpp, 337)
+	duct_document_memory_probe!entt::basic_registry<enum entt::entity,std::allocator<enum entt::entity> >::emplace<duct::scene::LocalToWorld>+6F (D:\project\Duct Engine\build\debug\vcpkg_installed\x64-windows\include\entt\entity\registry.hpp, 611)
+	duct_document_memory_probe!duct::ecs::World::AddComponent<duct::scene::LocalToWorld>+4BB (D:\project\Duct Engine\engine\ecs\world.h, 202)
+	duct_document_memory_probe!duct::scene::SceneWorld::CreateEntityWithId+430 (D:\project\Duct Engine\engine\scene\scene_world.cpp, 155)
+	duct_document_memory_probe!duct::scene::SceneSerializer::Load+4CC7 (D:\project\Duct Engine\engine\scene\scene_serializer.cpp, 799)
+	duct_document_memory_probe!EditorSceneDocumentController_OpenSceneSwitchDoesNotLeakPreviousUnknownStore_Test::TestBody+488 (D:\project\Duct Engine\tests\unit\editor_app\test_editor_scene_document_controller.cpp, 519)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::Test,void>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::Test,void>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::Test::Run+AC (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2739)
+	gtest!testing::TestInfo::Run+164 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2885)
+	gtest!testing::TestSuite::Run+2B1 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 3063)
+	gtest!testing::internal::UnitTestImpl::RunAllTests+B0E (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 6054)
+	gtest!testing::internal::HandleSehExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+1D (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2657)
+	gtest!testing::internal::HandleExceptionsInMethodIfSupported<testing::internal::UnitTestImpl,bool>+73 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 2700)
+	gtest!testing::UnitTest::Run+173 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest.cc, 5594)
+	gtest_main!RUN_ALL_TESTS+13 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\include\gtest\gtest.h, 2334)
+	gtest_main!main+35 (D:\project\Duct Engine\extern\vcpkg\buildtrees\gtest\src\v1.17.0-0c449efaff.clean\googletest\src\gtest_main.cc, 65)
+	duct_document_memory_probe!invoke_main+39 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 79)
+	duct_document_memory_probe!__scrt_common_main_seh+132 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl, 288)
+
+
+Total decrease ==      0 requested +      0 overhead =      0
