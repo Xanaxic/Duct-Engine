@@ -11,3 +11,7 @@ resources/engine/startup/editor/*.md text eol=lf
 resources/engine/startup/editor/fonts/*.txt text eol=lf
 resources/source/ui/fonts/*.txt text eol=lf
 tests/data/project_compat/v1/** text eol=lf
+
+# Trailing tabs in these ledgers represent empty TSV fields.
+docs/plans/naming/repository.tsv whitespace=-blank-at-eol
+docs/plans/maintainability/findings.tsv whitespace=-blank-at-eol
