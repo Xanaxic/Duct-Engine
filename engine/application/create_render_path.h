@@ -39,15 +39,8 @@ namespace duct::app {
 /// creation.
 [[nodiscard]] auto RenderPathRequiresEngineResources(std::string_view mode) -> Result<bool>;
 
-/// Factory dispatch — the decision logic extracted from Application::Create.
-///
-/// Encapsulates the two-branch dispatch:
-///   - If factory is non-empty: invoke it. Invalid/null owned paths cannot form a contract.
-///   - If factory is empty: delegate to CreateRenderPath(builtinMode, ctx, shaderDir).
-///
-/// This function is the single source of truth for the factory dispatch
-/// contract so that both Application::Create and unit tests exercise the
-/// same code path.
+/// Invokes the custom factory, or creates the selected built-in render path.
+/// The factory receives the supplied RenderPathCreateContext.
 [[nodiscard]] auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builtinMode,
                                      RenderPathCreateContext context)
     -> Result<RenderPathRuntimeContract>;

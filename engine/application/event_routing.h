@@ -2,16 +2,11 @@
 
 // engine/application/event_routing.h
 //
-// Pure decision function for per-event routing in the game loop.
+// Event routing decisions for application input, render paths, and quit requests.
 //
 // This header is intentionally NOT under engine/application/internal/ so that
 // unit tests can include it without violating the "internal headers are
 // owner-only" boundary rule.
-//
-// Production code (game_loop.cpp) calls RouteEventDecision to perform the
-// consumed / applyToInput / requestQuit decisions. Unit tests call the same
-// function to exercise the real decision logic instead of a hand-copied
-// duplicate.
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_path.h"

@@ -30,7 +30,6 @@ using duct::app::EngineContext;
 using duct::app::IFrameLifecyclePath;
 using duct::app::IFramePhysicalizationPath;
 using duct::app::IRenderPath;
-using duct::app::PhysicalizedFrameAbortReason;
 using duct::app::RenderFrameResourceContext;
 using duct::app::RenderPathRuntimeContract;
 using duct::app::RenderPathShutdownContext;
@@ -103,6 +102,8 @@ struct TestRenderPathFailureConfig {
     bool failPrepareSubmission = false;
     bool failEarlyLifecycleAbort = false;
     bool physicalizeFrame = false;
+    bool failPhysicalize = false;
+    bool failExecute = false;
     bool failPhysicalizedAbort = false;
     bool buildTransientBuffer = false;
     bool failConfirmSubmission = false;
@@ -151,6 +152,15 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
     }
 
     auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> Result<void> override {
+        if (cleanupFailures_.failExecute) {
+            return context.frameGraph.GetBuilder().BeginPass(
+                "test_execute_failure", duct::frame_graph::PassType::Graphics,
+                [](duct::frame_graph::ExecuteContext&) {
+                    return Result<void>::Err(ErrorCode::BackendFailure,
+                                             "test frame graph execute failed",
+                                             duct::ErrorSubsystem::Application);
+                });
+        }
         if (cleanupFailures_.buildTransientBuffer) {
             duct::frame_graph::FrameGraphBufferDesc desc;
             desc.sizeBytes = 4096;
@@ -284,6 +294,11 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
     auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph&, RenderFrameResourceContext,
                                duct::rhi::GpuRetirementToken)
         -> Result<duct::frame_graph::FrameGraphPhysicalization> override {
+        if (cleanupFailures_.failPhysicalize) {
+            return Result<duct::frame_graph::FrameGraphPhysicalization>::Err(
+                ErrorCode::BackendFailure, "test physicalize failed",
+                duct::ErrorSubsystem::Application);
+        }
         duct::frame_graph::FrameGraphPhysicalization physicalization;
         if (cleanupFailures_.physicalizeFrame) {
             physicalization.textureHandles.emplace(1U, duct::rhi::TextureHandle{1U, 1U});
@@ -302,8 +317,8 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return Result<void>::Ok();
     }
 
-    auto AbortPhysicalizedFrame(RenderFrameResourceContext, duct::rhi::GpuRetirementToken,
-                                PhysicalizedFrameAbortReason) -> Result<void> override {
+    auto AbortPhysicalizedFrame(RenderFrameResourceContext, duct::rhi::GpuRetirementToken)
+        -> Result<void> override {
         ++physicalizedAbortAttempts_;
         if (cleanupFailures_.failPhysicalizedAbort) {
             return Result<void>::Err(ErrorCode::BackendFailure,
@@ -632,6 +647,7 @@ TEST(ApplicationRenderPathLifecycle,
               duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure);
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
     EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
 
     auto next = duct::app::product_render_runtime::detail::RunProductRenderFrame(
@@ -701,6 +717,9 @@ TEST(ApplicationRenderPathLifecycle,
     ASSERT_EQ(rendered.GetError().RelatedErrors().size(), 2U);
     EXPECT_EQ(rendered.GetError().RelatedErrors()[0].Message(),
               "test physicalized frame abort failed");
+    ASSERT_EQ(rendered.GetError().RelatedErrors()[0].Contexts().size(), 1U);
+    EXPECT_EQ(rendered.GetError().RelatedErrors()[0].Contexts()[0].message,
+              "Physicalized frame abort after lifecycle prepare failure failed");
     EXPECT_EQ(rendered.GetError().RelatedErrors()[1].Message(),
               "test early lifecycle abort failed");
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
@@ -867,6 +886,46 @@ TEST(ApplicationRenderPathLifecycle, CommandListCreationFailureUsesSingleEarlyAb
     EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
 }
 
+TEST(ApplicationRenderPathLifecycle, PhysicalizeFailureDoesNotAbortPhysicalizedResources) {
+    MockDevice device;
+    auto runtime = MakeTestRenderRuntime(TestRenderPathFailureConfig{
+        .failPhysicalize = true,
+    });
+    auto& path = *runtime.path;
+    auto context = MakeProductContext(device);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Message(), "test physicalize failed");
+    EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle, ExecuteFailureAbortsPhysicalizedResourcesOnce) {
+    MockDevice device;
+    auto runtime = MakeTestRenderRuntime(TestRenderPathFailureConfig{
+        .physicalizeFrame = true,
+        .failExecute = true,
+    });
+    auto& path = *runtime.path;
+    auto context = MakeProductContext(device);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(rendered.GetError().Message(), "test frame graph execute failed");
+    EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(path.PhysicalizedAbortAttempts(), 1U);
+    EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 0U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+}
+
 TEST(ApplicationRenderPathLifecycle, CommandEndFailureAbortsRhiPhysicalizationAndLifecycleOnce) {
     MockDevice device;
     device.SetFailNextCommandListEnd(true);
@@ -883,6 +942,25 @@ TEST(ApplicationRenderPathLifecycle, CommandEndFailureAbortsRhiPhysicalizationAn
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
     EXPECT_EQ(path.PhysicalizedAbortAttempts(), 1U);
+    EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 0U);
+    EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     CommandEndFailureWithoutTransientResourcesSkipsPhysicalizedAbort) {
+    MockDevice device;
+    device.SetFailNextCommandListEnd(true);
+    auto runtime = MakeTestRenderRuntime();
+    auto& path = *runtime.path;
+    auto context = MakeProductContext(device);
+
+    auto rendered = duct::app::product_render_runtime::detail::RunProductRenderFrame(
+        device, runtime.contract, context);
+
+    ASSERT_TRUE(rendered.IsErr());
+    EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(path.PhysicalizedAbortAttempts(), 0U);
     EXPECT_EQ(path.PhysicalizedSubmitAttempts(), 0U);
     EXPECT_EQ(path.LifecycleState(), duct::render::RenderFrameLifecycleState::Idle);
 }

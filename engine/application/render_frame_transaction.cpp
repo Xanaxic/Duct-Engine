@@ -612,7 +612,6 @@ struct RenderFrameTransaction::Impl {
                 std::move(executeResult).TakeError().WithContext("FrameGraph::Execute failed");
             return AbortUnsubmitted(std::move(error),
                                     render::RenderFrameAbortReason::ValidationFailed,
-                                    PhysicalizedFrameAbortReason::ExecuteFailed,
                                     "Physicalized frame abort after execute failure failed");
         }
 
@@ -621,7 +620,6 @@ struct RenderFrameTransaction::Impl {
             auto error = std::move(recEnd).TakeError().WithContext("CommandList::End failed");
             return AbortUnsubmitted(
                 std::move(error), render::RenderFrameAbortReason::ValidationFailed,
-                PhysicalizedFrameAbortReason::CommandRecordingFailed,
                 "Physicalized frame abort after command recording failure failed");
         }
 
@@ -633,7 +631,6 @@ struct RenderFrameTransaction::Impl {
                                  .WithContext("Render lifecycle submission preparation failed");
                 return AbortUnsubmitted(
                     std::move(error), render::RenderFrameAbortReason::ValidationFailed,
-                    PhysicalizedFrameAbortReason::LifecycleSubmitFailed,
                     "Physicalized frame abort after lifecycle prepare failure failed");
             }
         }
@@ -650,7 +647,6 @@ struct RenderFrameTransaction::Impl {
                                          ? render::RenderFrameAbortReason::DeviceLost
                                          : render::RenderFrameAbortReason::ValidationFailed;
             return AbortUnsubmitted(std::move(error), abortReason,
-                                    PhysicalizedFrameAbortReason::RhiSubmitFailedBeforeSubmission,
                                     "Physicalized frame abort failed");
         }
 
@@ -922,18 +918,16 @@ struct RenderFrameTransaction::Impl {
 
     [[nodiscard]] auto
     AbortUnsubmitted(Error root, render::RenderFrameAbortReason lifecycleReason,
-                     std::optional<PhysicalizedFrameAbortReason> physicalizedReason = std::nullopt,
-                     std::string_view physicalizedAbortContext = {})
-        -> Result<RenderFrameOutcome> {
-        auto cleanup = CleanupUnsubmitted(std::move(root), lifecycleReason, physicalizedReason,
-                                          physicalizedAbortContext);
+                     std::string_view physicalizedAbortContext = {}) -> Result<RenderFrameOutcome> {
+        auto cleanup =
+            CleanupUnsubmitted(std::move(root), lifecycleReason, physicalizedAbortContext);
         return Result<RenderFrameOutcome>::Err(std::move(cleanup.diagnostic));
     }
 
     [[nodiscard]] auto
     CompleteRecoverableUnsubmitted(Error diagnostic, render::RenderFrameAbortReason lifecycleReason)
         -> Result<RenderFrameOutcome> {
-        auto cleanup = CleanupUnsubmitted(std::move(diagnostic), lifecycleReason, std::nullopt, {});
+        auto cleanup = CleanupUnsubmitted(std::move(diagnostic), lifecycleReason, {});
         if (cleanup.cleanupFailed) {
             return Result<RenderFrameOutcome>::Err(std::move(cleanup.diagnostic));
         }
@@ -947,7 +941,6 @@ struct RenderFrameTransaction::Impl {
 
     [[nodiscard]] auto
     CleanupUnsubmitted(Error root, render::RenderFrameAbortReason lifecycleReason,
-                       std::optional<PhysicalizedFrameAbortReason> physicalizedReason,
                        std::string_view physicalizedAbortContext) -> UnsubmittedCleanupOutcome {
         bool cleanupFailed = false;
         const auto abortPlan = ResolveAbortPlan(phase);
@@ -969,9 +962,9 @@ struct RenderFrameTransaction::Impl {
             }
         }
 
-        if (abortPlan.abortPhysicalizedResources && physicalizedReason.has_value() &&
+        if (abortPlan.abortPhysicalizedResources &&
             HasPhysicalizedTransientResources(physicalization)) {
-            auto physicalizedAbort = AbortPhysicalized(*physicalizedReason);
+            auto physicalizedAbort = AbortPhysicalized();
             if (physicalizedAbort.IsErr()) {
                 cleanupFailed = true;
                 root = std::move(root).WithRelated(
@@ -1050,7 +1043,7 @@ struct RenderFrameTransaction::Impl {
         return {};
     }
 
-    [[nodiscard]] auto AbortPhysicalized(PhysicalizedFrameAbortReason reason) -> Result<void> {
+    [[nodiscard]] auto AbortPhysicalized() -> Result<void> {
         if (physicalizationService == nullptr || !frameResource.has_value() ||
             !physicalizeRollbackToken.has_value()) {
             return Result<void>::Err(
@@ -1059,7 +1052,7 @@ struct RenderFrameTransaction::Impl {
                 ErrorSubsystem::Application);
         }
         return physicalizationService->AbortPhysicalizedFrame(*frameResource,
-                                                              *physicalizeRollbackToken, reason);
+                                                              *physicalizeRollbackToken);
     }
 
     [[nodiscard]] auto FailSubmittedTracking(Error root) -> Result<RenderFrameOutcome> {

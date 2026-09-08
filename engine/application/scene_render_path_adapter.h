@@ -62,8 +62,7 @@ class SceneRenderPathAdapter final : public IRenderPath,
                                                rhi::GpuRetirementToken token)
         -> Result<void> override;
     [[nodiscard]] auto AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
-                                              rhi::GpuRetirementToken token,
-                                              PhysicalizedFrameAbortReason reason)
+                                              rhi::GpuRetirementToken token)
         -> Result<void> override;
 
   private:

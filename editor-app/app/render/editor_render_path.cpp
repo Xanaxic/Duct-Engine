@@ -1860,10 +1860,8 @@ auto EditorRenderPath::SubmitPhysicalizedFrame(app::RenderFrameResourceContext f
 }
 
 auto EditorRenderPath::AbortPhysicalizedFrame(app::RenderFrameResourceContext frameResource,
-                                              rhi::GpuRetirementToken token,
-                                              app::PhysicalizedFrameAbortReason reason)
+                                              rhi::GpuRetirementToken token)
     -> Result<void> {
-    (void)reason;
     return impl_->scene->AbortPhysicalizedFrame(
         rhi::FrameResourceContext{
             .frameSlot = frameResource.frameSlot,

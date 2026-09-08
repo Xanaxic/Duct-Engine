@@ -110,8 +110,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
                                                duct::rhi::GpuRetirementToken token)
         -> duct::Result<void> override;
     [[nodiscard]] auto AbortPhysicalizedFrame(duct::app::RenderFrameResourceContext frameResource,
-                                              duct::rhi::GpuRetirementToken token,
-                                              duct::app::PhysicalizedFrameAbortReason reason)
+                                              duct::rhi::GpuRetirementToken token)
         -> duct::Result<void> override;
 
   private:

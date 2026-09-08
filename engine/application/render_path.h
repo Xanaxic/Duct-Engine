@@ -25,16 +25,6 @@ struct RenderFrameResourceContext {
     std::uint64_t frameSerial = 0;
 };
 
-enum class PhysicalizedFrameAbortReason : std::uint8_t {
-    ExecuteFailed,
-    CommandRecordingFailed,
-    LifecycleSubmitFailed,
-    RhiSubmitFailedBeforeSubmission,
-    RhiSubmitFailedAfterSubmission,
-    DeviceLost,
-    Shutdown,
-};
-
 struct RenderPathFrameContext {
     EngineContext& engine;
     frame_graph::FrameGraph& frameGraph;
@@ -188,8 +178,7 @@ class IFramePhysicalizationPath {
     // Roll back a physicalized frame that was never submitted (Execute failed or the frame was
     // aborted). Newly created resources are destroyed; reused pool slots are left intact.
     [[nodiscard]] virtual auto AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
-                                                      rhi::GpuRetirementToken token,
-                                                      PhysicalizedFrameAbortReason reason)
+                                                      rhi::GpuRetirementToken token)
         -> Result<void> = 0;
 };
 

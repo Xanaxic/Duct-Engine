@@ -10,6 +10,7 @@
 #include "engine/core/config/engine_config.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
@@ -382,10 +383,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         return applicationStartupGates->CompleteGate();
     };
 
-    auto projectGate = beginApplicationGate(ApplicationLoadProjectSnapshotGate());
-    if (projectGate.IsErr()) {
-        return Result<Application>::Err(std::move(projectGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationLoadProjectSnapshotGate()));
     if (desc.expectedProjectId.has_value() && !desc.projectPath.has_value()) {
         return Result<Application>::Err(
             ErrorCode::InvalidData,
@@ -439,10 +437,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         configPath = std::move(decodedConfigPath).Unwrap();
     }
 
-    auto projectComplete = completeApplicationGate();
-    if (projectComplete.IsErr()) {
-        return Result<Application>::Err(std::move(projectComplete).TakeError());
-    }
+    DUCT_TRY(completeApplicationGate());
 
     auto configPathText = io::PathToUtf8(configPath);
     if (configPathText.IsErr()) {
@@ -460,10 +455,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                       configPathText.Unwrap().c_str());
     }
 
-    auto configGate = beginApplicationGate(ApplicationLoadEngineConfigGate());
-    if (configGate.IsErr()) {
-        return Result<Application>::Err(std::move(configGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationLoadEngineConfigGate()));
 
     // 1. Load config. Missing files return defaults from LoadEngineConfig(); malformed files are
     // fatal. Project mode validates engine_config during LoadProject(), so it cannot silently
@@ -481,15 +473,9 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                     "Failed to load engine config");
     }
 
-    auto configComplete = completeApplicationGate();
-    if (configComplete.IsErr()) {
-        return Result<Application>::Err(std::move(configComplete).TakeError());
-    }
+    DUCT_TRY(completeApplicationGate());
 
-    auto resourcesGate = beginApplicationGate(ApplicationResolveEngineResourcesGate());
-    if (resourcesGate.IsErr()) {
-        return Result<Application>::Err(std::move(resourcesGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationResolveEngineResourcesGate()));
     auto backendSelectionResult =
         detail::ResolveRenderingBackendSelection(config.rendering.backend);
     if (backendSelectionResult.IsErr()) {
@@ -518,16 +504,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         shaderDir = DUCT_SHADER_DIR;
     }
 
-    auto resourcesComplete = completeApplicationGate();
-    if (resourcesComplete.IsErr()) {
-        return Result<Application>::Err(std::move(resourcesComplete).TakeError());
-    }
+    DUCT_TRY(completeApplicationGate());
 
     // 2. Init profiler (no-op if disabled at compile time)
-    auto profilerGate = beginApplicationGate(ApplicationInitializeProfilerGate());
-    if (profilerGate.IsErr()) {
-        return Result<Application>::Err(std::move(profilerGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationInitializeProfilerGate()));
     auto profilerResult = profiler::Init();
     if (profilerResult.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Profiler init failed - continuing without profiling");
@@ -541,17 +521,11 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             }
         }
     } else {
-        auto profilerComplete = completeApplicationGate();
-        if (profilerComplete.IsErr()) {
-            return Result<Application>::Err(std::move(profilerComplete).TakeError());
-        }
+        DUCT_TRY(completeApplicationGate());
     }
 
     // 3. Create Platform
-    auto platformGate = beginApplicationGate(ApplicationInitializePlatformGate());
-    if (platformGate.IsErr()) {
-        return Result<Application>::Err(std::move(platformGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationInitializePlatformGate()));
     auto platformResult = platform::Platform::Create(platform::PlatformInitDesc{
         .appName = config.window.title.c_str(),
         .windowSystemPreference = desc.windowSystemPreference,
@@ -564,16 +538,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
     auto plat = std::move(platformResult).Unwrap();
 
-    auto platformComplete = completeApplicationGate();
-    if (platformComplete.IsErr()) {
-        return Result<Application>::Err(std::move(platformComplete).TakeError());
-    }
+    DUCT_TRY(completeApplicationGate());
 
     // 4. Create Window
-    auto windowGate = beginApplicationGate(ApplicationCreateWorkspaceWindowGate());
-    if (windowGate.IsErr()) {
-        return Result<Application>::Err(std::move(windowGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationCreateWorkspaceWindowGate()));
     auto windowResult = plat.CreateWindow(platform::WindowDesc{
         .title = config.window.title.c_str(),
         .width = static_cast<std::uint32_t>(config.window.width),
@@ -595,16 +563,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
     auto window = std::move(windowResult).Unwrap();
 
-    auto windowComplete = completeApplicationGate();
-    if (windowComplete.IsErr()) {
-        return Result<Application>::Err(std::move(windowComplete).TakeError());
-    }
+    DUCT_TRY(completeApplicationGate());
 
     // 5. Create RHI Device (if rendering enabled)
-    auto rhiGate = beginApplicationGate(ApplicationCreateRhiDeviceGate());
-    if (rhiGate.IsErr()) {
-        return Result<Application>::Err(std::move(rhiGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationCreateRhiDeviceGate()));
     std::unique_ptr<rhi::RHIDevice> rhiDevice;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
     if (desc.enableRendering) {
@@ -657,17 +619,11 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
-    auto rhiComplete = completeApplicationGate();
-    if (rhiComplete.IsErr()) {
-        return Result<Application>::Err(std::move(rhiComplete).TakeError());
-    }
+    DUCT_TRY(completeApplicationGate());
 
     auto runtimeState = std::make_unique<ApplicationRuntimeState>();
 
-    auto engineMountGate = beginApplicationGate(ApplicationMountEngineResourcesGate());
-    if (engineMountGate.IsErr()) {
-        return Result<Application>::Err(std::move(engineMountGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationMountEngineResourcesGate()));
     if (engineResourceRoot.has_value()) {
         auto engineMountResult = InitializeEngineResources(
             runtimeState->assetRegistry, runtimeState->vfs, *engineResourceRoot);
@@ -676,15 +632,9 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
-    auto engineMountComplete = completeApplicationGate();
-    if (engineMountComplete.IsErr()) {
-        return Result<Application>::Err(std::move(engineMountComplete).TakeError());
-    }
+    DUCT_TRY(completeApplicationGate());
 
-    auto projectMountGate = beginApplicationGate(ApplicationMountProjectContentGate());
-    if (projectMountGate.IsErr()) {
-        return Result<Application>::Err(std::move(projectMountGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationMountProjectContentGate()));
     if (project) {
         io::MountDesc mountDesc;
         mountDesc.virtualRoot = "/project";
@@ -697,15 +647,9 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
-    auto projectMountComplete = completeApplicationGate();
-    if (projectMountComplete.IsErr()) {
-        return Result<Application>::Err(std::move(projectMountComplete).TakeError());
-    }
+    DUCT_TRY(completeApplicationGate());
 
-    auto runtimeServicesGate = beginApplicationGate(ApplicationInitializeRuntimeServicesGate());
-    if (runtimeServicesGate.IsErr()) {
-        return Result<Application>::Err(std::move(runtimeServicesGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationInitializeRuntimeServicesGate()));
     auto jobInitResult = runtimeState->jobSystem.Initialize(jobs::JobSystemDesc{});
     if (jobInitResult.IsErr()) {
         return duct::PropagateError(std::move(jobInitResult).TakeError(),
@@ -729,17 +673,11 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                     "Simulation domain build failed");
     }
 
-    auto runtimeServicesComplete = completeApplicationGate();
-    if (runtimeServicesComplete.IsErr()) {
-        return Result<Application>::Err(std::move(runtimeServicesComplete).TakeError());
-    }
+    DUCT_TRY(completeApplicationGate());
 
     std::optional<RenderPathRuntimeContract> renderPathRuntime;
 
-    auto gpuRuntimeGate = beginApplicationGate(ApplicationCreateGpuRuntimeGate());
-    if (gpuRuntimeGate.IsErr()) {
-        return Result<Application>::Err(std::move(gpuRuntimeGate).TakeError());
-    }
+    DUCT_TRY(beginApplicationGate(ApplicationCreateGpuRuntimeGate()));
     if (rhiDevice) {
         auto runtimeResult = gpu_runtime::GpuRuntime::Create(gpu_runtime::GpuRuntimeCreateDesc{
             .device = rhiDevice.get(),
@@ -752,10 +690,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         runtimeState->gpuRuntime =
             std::make_unique<gpu_runtime::GpuRuntime>(std::move(runtimeResult).Unwrap());
 
-        auto gpuRuntimeComplete = completeApplicationGate();
-        if (gpuRuntimeComplete.IsErr()) {
-            return Result<Application>::Err(std::move(gpuRuntimeComplete).TakeError());
-        }
+        DUCT_TRY(completeApplicationGate());
 
         EngineContext context{
             .applicationControl = nullptr,

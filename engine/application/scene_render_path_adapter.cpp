@@ -521,10 +521,8 @@ auto SceneRenderPathAdapter::SubmitPhysicalizedFrame(RenderFrameResourceContext 
 }
 
 auto SceneRenderPathAdapter::AbortPhysicalizedFrame(RenderFrameResourceContext frameResource,
-                                                       rhi::GpuRetirementToken token,
-                                                       PhysicalizedFrameAbortReason reason)
+                                                       rhi::GpuRetirementToken token)
     -> Result<void> {
-    (void)reason;
     return impl_->renderRuntime->AbortPhysicalizedFrame(
         rhi::FrameResourceContext{
             .frameSlot = frameResource.frameSlot,
