@@ -1,10 +1,12 @@
 # Application 命名整理执行任务
 
+> 已归档：Application 命名试点已随 ca4fbdf6 提交；以下保留当时交付与复核记录，不再执行。
+
 状态：交给执行 Agent 的任务，尚未执行。2026-09-08 核对：HEAD 为 `ccd4f472`，命名规则与工具已提交，`docs/plans/naming/` 尚未提交。执行时重新核对；不得覆盖其他任务改动。
 
 ## 任务与交付
 
-执行 `docs/plans/naming/application-execution.tsv` 中的 23 个标识符、5 个文件改名。`application.tsv` 是 Fable 原表，保留供对照，不参与替换。这是全仓整理的第一批，不是全仓完成证明。保持算法、资源所有权、错误处理、帧顺序和产品行为不变。
+执行 `docs/archive/code-maintenance/naming/application-execution.tsv` 中的 23 个标识符、5 个文件改名。`application.tsv` 是 Fable 原表，保留供对照，不参与替换。这是全仓整理的第一批，不是全仓完成证明。保持算法、资源所有权、错误处理、帧顺序和产品行为不变。
 
 本任务替代聊天中粘贴的执行命令。阅读当前 AGENTS.md、编码 overrides、naming-contract 和 TSV 注释。本文件明确允许先修复改名工具、补其测试和建立本批执行记录；其他改动不得扩展。
 

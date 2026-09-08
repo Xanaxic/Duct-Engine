@@ -1,0 +1,8 @@
+# namespace duct::log; scope and consumers in batch-maintenance-log-naming-spec.md
+RecentLogEntry	RecentEntry
+RecentLogSnapshot	RecentSnapshot
+RecentLogRevision	RecentRevision
+RecentLogDelta	RecentDelta
+QueryRecentLogRevision	GetRecentRevision
+ReadRecentLogDelta	ReadRecentDelta
+SnapshotRecentLogEntries	SnapshotRecentEntries

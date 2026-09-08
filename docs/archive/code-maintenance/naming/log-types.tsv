@@ -1,0 +1,7 @@
+# namespace duct::log; see batch-maintenance-log-types-spec.md
+LogConfig	Config
+LogHealth	Health
+LogSink	Sink
+LogEntry	Entry
+OwnedLogEntry	OwnedEntry
+LogSinkFailureSource	SinkFailureSource

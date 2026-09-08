@@ -1,0 +1,10 @@
+# Approved identifiers; scope/qualification rules in repository-naming-ruling.md
+LogConfig	Config
+LogHealth	Health
+LogSink	Sink
+LogEntry	Entry
+OwnedLogEntry	OwnedEntry
+LogSinkFailureSource	SinkFailureSource
+LogRingBuffer	RingBuffer
+AsyncLogSink	AsyncSink
+AsyncLogSinkConfig	AsyncSinkConfig
