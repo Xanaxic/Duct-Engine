@@ -44,7 +44,7 @@ std::string BaseName(const char* path) {
     return std::string{view};
 }
 
-std::string FormatEntry(const LogEntry& entry) {
+std::string FormatEntry(const Entry& entry) {
     std::ostringstream stream;
     stream << '[' << FormatTime(entry.timestamp) << "] [" << ToString(entry.level) << "] ["
            << entry.category << "] " << entry.message;
@@ -56,8 +56,8 @@ std::string FormatEntry(const LogEntry& entry) {
 
 } // namespace
 
-OwnedLogEntry OwnedLogEntry::From(const LogEntry& entry) {
-    return OwnedLogEntry{
+OwnedEntry OwnedEntry::From(const Entry& entry) {
+    return OwnedEntry{
         .level = entry.level,
         .category = entry.category != nullptr ? entry.category : "",
         .message = entry.message,
@@ -67,8 +67,8 @@ OwnedLogEntry OwnedLogEntry::From(const LogEntry& entry) {
     };
 }
 
-LogEntry OwnedLogEntry::AsEntry() const {
-    return LogEntry{
+Entry OwnedEntry::AsEntry() const {
+    return Entry{
         .level = level,
         .category = category.c_str(),
         .message = message,
@@ -78,19 +78,19 @@ LogEntry OwnedLogEntry::AsEntry() const {
     };
 }
 
-Result<void> LogSink::EmergencyFlush() {
+Result<void> Sink::EmergencyFlush() {
     return Flush();
 }
 
-std::uint64_t LogSink::LostCount() const {
+std::uint64_t Sink::LostCount() const {
     return 0;
 }
 
-LogSinkFailureSource LogSink::LastFailureSource() const {
-    return LogSinkFailureSource::Flush;
+SinkFailureSource Sink::LastFailureSource() const {
+    return SinkFailureSource::Flush;
 }
 
-Result<void> ConsoleSink::Write(const LogEntry& entry) {
+Result<void> ConsoleSink::Write(const Entry& entry) {
     const std::string line = FormatEntry(entry);
     if (entry.level >= Level::Warn) {
         std::cerr << line << '\n';
@@ -140,7 +140,7 @@ Result<std::unique_ptr<FileSink>> FileSink::Create(std::string_view path, bool t
 
 FileSink::FileSink(std::ofstream stream) : stream_(std::move(stream)) {}
 
-Result<void> FileSink::Write(const LogEntry& entry) {
+Result<void> FileSink::Write(const Entry& entry) {
     stream_ << FormatEntry(entry) << '\n';
     if (!stream_.good()) {
         return Result<void>::Err(ErrorCode::FileCorrupted, "File log sink write failed",

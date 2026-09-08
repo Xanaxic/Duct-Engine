@@ -1052,7 +1052,7 @@ auto Window::MaximizeOrRestore() -> Result<void> {
     }
 #if defined(_WIN32)
     if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
-        return impl_->MaximizeOrRestoreWin32CustomChrome();
+        return impl_->ToggleWin32Maximize();
     }
 #else
     auto transition = impl_->PushNonInteractiveResizeTransition();

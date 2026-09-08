@@ -162,7 +162,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
                 });
         }
         if (cleanupFailures_.buildTransientBuffer) {
-            duct::frame_graph::FrameGraphBufferDesc desc;
+            duct::frame_graph::BufferDesc desc;
             desc.sizeBytes = 4096;
             desc.usage = duct::rhi::BufferUsage::Storage;
             desc.memoryUsage = duct::rhi::MemoryUsage::GpuOnly;
@@ -293,17 +293,17 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
 
     auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph&, RenderFrameResourceContext,
                                duct::rhi::GpuRetirementToken)
-        -> Result<duct::frame_graph::FrameGraphPhysicalization> override {
+        -> Result<duct::frame_graph::Physicalization> override {
         if (cleanupFailures_.failPhysicalize) {
-            return Result<duct::frame_graph::FrameGraphPhysicalization>::Err(
+            return Result<duct::frame_graph::Physicalization>::Err(
                 ErrorCode::BackendFailure, "test physicalize failed",
                 duct::ErrorSubsystem::Application);
         }
-        duct::frame_graph::FrameGraphPhysicalization physicalization;
+        duct::frame_graph::Physicalization physicalization;
         if (cleanupFailures_.physicalizeFrame) {
             physicalization.textureHandles.emplace(1U, duct::rhi::TextureHandle{1U, 1U});
         }
-        return Result<duct::frame_graph::FrameGraphPhysicalization>::Ok(std::move(physicalization));
+        return Result<duct::frame_graph::Physicalization>::Ok(std::move(physicalization));
     }
 
     auto SubmitPhysicalizedFrame(RenderFrameResourceContext, duct::rhi::GpuRetirementToken)
@@ -1674,7 +1674,7 @@ TEST(ApplicationRenderPathLifecycle, ProductFramesReuseCompletedGpuRuntimeAlloca
         ASSERT_EQ(allocation.Unwrap().index, 0U);
         ASSERT_GT(allocation.Unwrap().generation, previousGeneration);
         previousGeneration = allocation.Unwrap().generation;
-        auto completed = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        auto completed = device.IssueCompletedRetirementToken(
             duct::rhi::GpuQueueClass::Graphics, "completed frame allocation");
         ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
         ASSERT_TRUE(gpu.Unwrap().ReleaseAllocation(allocation.Unwrap(), completed.Unwrap()).IsOk());
@@ -1732,7 +1732,7 @@ TEST(ApplicationRenderPathLifecycle, ProductFrameCollectsCompletedResourcesBefor
         .debugName = "completed buffer",
     });
     ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
-    auto completed = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    auto completed = device.IssueCompletedRetirementToken(
         duct::rhi::GpuQueueClass::Graphics, "completed buffer");
     ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
     ASSERT_TRUE(gpu.Unwrap().RetireBuffer(buffer.Unwrap(), completed.Unwrap()).IsOk());

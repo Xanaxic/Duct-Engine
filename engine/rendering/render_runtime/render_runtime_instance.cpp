@@ -485,9 +485,9 @@ auto RenderRuntimeInstance::BindFrameLifecycle(render::RenderFrameLifecycle& lif
 auto RenderRuntimeInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                   rhi::FrameResourceContext frameResource,
                                                   rhi::GpuRetirementToken rollbackToken)
-    -> Result<frame_graph::FrameGraphPhysicalization> {
+    -> Result<frame_graph::Physicalization> {
     if (!controls_) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+        return Result<frame_graph::Physicalization>::Err(
             ErrorCode::NotInitialized, "RenderRuntimeInstance has no pipeline controls",
             duct::ErrorSubsystem::Rendering);
     }

@@ -207,8 +207,8 @@ L0 平台
   InputSystem 接线；`EditorViewportController` 拥有 preview runtime policy、editor camera、viewport size、analytic grid 与 theme-derived selection outline config，`EditorRenderPath` 在 EndEditorFrame 后采样 selection ids、Extract 前复制进 `RenderViewRequest.objectMask`，并只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`EditorChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `EditorSettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
   EditorToolManager + Duct-owned gizmo/result seam 接线（overlay observation → coordinator session transaction）；
   Scene 的 Toolbox/Viewport/Hierarchy/Inspector/Asset Browser/Console/Output Log 已进入正式 pane tree；
-  Output Log 由 `EditorOutputLogStore` 拥有增量 recent-log 历史，经 `QueryRecentLogRevision` /
-  `ReadRecentLogDelta` 同步后再交给 pane surface；
+  Output Log 由 `EditorOutputLogStore` 拥有增量 recent-log 历史，经 `GetRecentRevision` /
+  `ReadRecentDelta` 同步后再交给 pane surface；
   缺 real service 的能力显式 unavailable/disabled。Materials/Animation/Profiler 顶部 Workspace Tab 保留既定
   视觉和产品入口，但 document/graph/timeline/sample-query/capture owner 未接入，不回退 Preview fixture。
   Project Manager 是正式产品入口并使用 certified project rows、feedback/empty widgets、DGUI search、

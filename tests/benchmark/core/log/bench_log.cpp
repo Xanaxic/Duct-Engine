@@ -24,18 +24,18 @@ static const bool kFlushEnvRegistered = [] {
 
 namespace {
 
-class NullSink final : public duct::log::LogSink {
+class NullSink final : public duct::log::Sink {
   public:
-    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+    [[nodiscard]] duct::Result<void> Write(const duct::log::Entry&) override {
         return duct::Result<void>::Ok();
     }
 
     [[nodiscard]] duct::Result<void> Flush() override { return duct::Result<void>::Ok(); }
 };
 
-class CountingSink final : public duct::log::LogSink {
+class CountingSink final : public duct::log::Sink {
   public:
-    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+    [[nodiscard]] duct::Result<void> Write(const duct::log::Entry&) override {
         count_.fetch_add(1, std::memory_order_relaxed);
         return duct::Result<void>::Ok();
     }
@@ -56,11 +56,11 @@ struct BlockingSinkState {
     bool releaseWrite = false;
 };
 
-class BlockingSink final : public duct::log::LogSink {
+class BlockingSink final : public duct::log::Sink {
   public:
     explicit BlockingSink(std::shared_ptr<BlockingSinkState> state) : state_(std::move(state)) {}
 
-    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+    [[nodiscard]] duct::Result<void> Write(const duct::log::Entry&) override {
         std::unique_lock lock(state_->mutex);
         state_->enteredWrite = true;
         state_->entered.notify_all();
@@ -74,8 +74,8 @@ class BlockingSink final : public duct::log::LogSink {
     std::shared_ptr<BlockingSinkState> state_;
 };
 
-[[nodiscard]] duct::log::LogEntry MakeEntry() {
-    return duct::log::LogEntry{
+[[nodiscard]] duct::log::Entry MakeEntry() {
+    return duct::log::Entry{
         .level = duct::log::Level::Info,
         .category = "Benchmark",
         .message = "message",
@@ -95,7 +95,7 @@ TEST(CoreLogBenchmark, RecordsTiming) {
 
     {
         (void)duct::log::Shutdown();
-        const duct::log::LogConfig config{
+        const duct::log::Config config{
             .enableConsoleSink = false,
             .enableFileSink = false,
             .filePath = "",
@@ -124,7 +124,7 @@ TEST(CoreLogBenchmark, RecordsTiming) {
         const auto querySummary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
-                checksum += static_cast<double>(duct::log::QueryRecentLogRevision().value);
+                checksum += static_cast<double>(duct::log::GetRecentRevision().value);
             }
             return checksum;
         });
@@ -135,7 +135,7 @@ TEST(CoreLogBenchmark, RecordsTiming) {
                 double checksum = 0.0;
                 for (int i = 0; i < iterations; ++i) {
                     checksum +=
-                        static_cast<double>(duct::log::SnapshotRecentLogEntries().entries.size());
+                        static_cast<double>(duct::log::SnapshotRecentEntries().entries.size());
                 }
                 return checksum;
             });
@@ -146,7 +146,7 @@ TEST(CoreLogBenchmark, RecordsTiming) {
 
     {
         const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
-            duct::log::LogRingBuffer buffer(1024);
+            duct::log::RingBuffer buffer(1024);
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 auto result = buffer.Push(MakeEntry());
@@ -164,7 +164,7 @@ TEST(CoreLogBenchmark, RecordsTiming) {
     {
         auto countingSink = std::make_unique<CountingSink>();
         auto* rawCountingSink = countingSink.get();
-        auto asyncResult = duct::log::AsyncLogSink::Create(
+        auto asyncResult = duct::log::AsyncSink::Create(
             std::move(countingSink),
             {.queueCapacity = 4096, .fullPolicy = duct::log::AsyncQueueFullPolicy::Block});
         ASSERT_TRUE(asyncResult.IsOk()) << asyncResult.GetError().Message();
@@ -195,7 +195,7 @@ TEST(CoreLogBenchmark, RecordsTiming) {
         const auto summary = duct::bench::Measure<kBatches>(kAsyncIterations, [&](int iterations) {
             auto countingSink = std::make_unique<CountingSink>();
             auto* rawCountingSink = countingSink.get();
-            auto asyncResult = duct::log::AsyncLogSink::Create(
+            auto asyncResult = duct::log::AsyncSink::Create(
                 std::move(countingSink),
                 {.queueCapacity = 4096, .fullPolicy = duct::log::AsyncQueueFullPolicy::Block});
             if (asyncResult.IsErr()) {
@@ -222,7 +222,7 @@ TEST(CoreLogBenchmark, RecordsTiming) {
     {
         const auto summary = duct::bench::Measure<kBatches>(kDropIterations, [&](int iterations) {
             auto state = std::make_shared<BlockingSinkState>();
-            auto asyncResult = duct::log::AsyncLogSink::Create(
+            auto asyncResult = duct::log::AsyncSink::Create(
                 std::make_unique<BlockingSink>(state),
                 {.queueCapacity = 1, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
             if (asyncResult.IsErr()) {

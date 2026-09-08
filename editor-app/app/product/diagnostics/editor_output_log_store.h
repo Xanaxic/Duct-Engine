@@ -24,7 +24,7 @@ class EditorOutputLogStore final {
     EditorOutputLogStore();
 
     [[nodiscard]] auto Sync(const EditorOutputLogUiState& state, bool paneOpen) -> Result<void>;
-    [[nodiscard]] auto ApplySnapshot(const log::RecentLogSnapshot& source,
+    [[nodiscard]] auto ApplySnapshot(const log::RecentSnapshot& source,
                                      const EditorOutputLogUiState& state, bool paneOpen)
         -> Result<void>;
 
@@ -60,10 +60,10 @@ class EditorOutputLogStore final {
         friend auto operator==(const FilterKey&, const FilterKey&) -> bool = default;
     };
 
-    [[nodiscard]] auto ConsumeDelta(const log::RecentLogDelta& delta,
+    [[nodiscard]] auto ConsumeDelta(const log::RecentDelta& delta,
                                     const EditorOutputLogUiState& state, bool paneOpen)
         -> Result<void>;
-    [[nodiscard]] auto AppendFormatted(const log::RecentLogEntry& source) -> Result<void>;
+    [[nodiscard]] auto AppendFormatted(const log::RecentEntry& source) -> Result<void>;
     void ResetChannels();
     void InternChannel(std::string_view category);
     void EnsureActiveChannel(const EditorOutputLogUiState& state);
@@ -81,7 +81,7 @@ class EditorOutputLogStore final {
     std::vector<EntryStorage> entryStorage_{};
     FilterKey filterKey_{};
     EditorOutputLogSyncStats stats_{};
-    log::RecentLogRevision sourceRevision_{};
+    log::RecentRevision sourceRevision_{};
     std::uint64_t lastSequence_ = 0;
     std::optional<std::uint64_t> boundExpandedSequence_{};
     std::optional<std::uint64_t> boundOpenedSequence_{};

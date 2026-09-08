@@ -20,50 +20,50 @@ enum class AsyncQueueFullPolicy : std::uint8_t {
     Block,
 };
 
-struct AsyncLogSinkConfig {
+struct AsyncSinkConfig {
     std::size_t queueCapacity = 1024;
     AsyncQueueFullPolicy fullPolicy = AsyncQueueFullPolicy::DropNewest;
 };
 
-class AsyncLogSink final : public LogSink {
+class AsyncSink final : public Sink {
   public:
-    [[nodiscard]] static Result<std::unique_ptr<AsyncLogSink>>
-    Create(std::unique_ptr<LogSink> sink, const AsyncLogSinkConfig& config = {});
+    [[nodiscard]] static Result<std::unique_ptr<AsyncSink>>
+    Create(std::unique_ptr<Sink> sink, const AsyncSinkConfig& config = {});
 
-    AsyncLogSink(const AsyncLogSink&) = delete;
-    AsyncLogSink& operator=(const AsyncLogSink&) = delete;
-    ~AsyncLogSink() override;
+    AsyncSink(const AsyncSink&) = delete;
+    AsyncSink& operator=(const AsyncSink&) = delete;
+    ~AsyncSink() override;
 
-    [[nodiscard]] Result<void> Write(const LogEntry& entry) override;
+    [[nodiscard]] Result<void> Write(const Entry& entry) override;
     [[nodiscard]] Result<void> Flush() override;
     [[nodiscard]] Result<void> EmergencyFlush() override;
     [[nodiscard]] Result<void> Shutdown();
 
     [[nodiscard]] std::uint64_t LostCount() const override;
-    [[nodiscard]] LogSinkFailureSource LastFailureSource() const override;
+    [[nodiscard]] SinkFailureSource LastFailureSource() const override;
 
   private:
-    AsyncLogSink(std::unique_ptr<LogSink> sink, AsyncLogSinkConfig config);
+    AsyncSink(std::unique_ptr<Sink> sink, AsyncSinkConfig config);
 
     void WorkerMain();
-    void RecordFailureLocked(const Result<void>& result, LogSinkFailureSource source);
+    void RecordFailureLocked(const Result<void>& result, SinkFailureSource source);
     [[nodiscard]] Result<void> TakePendingFailureLocked();
 
-    std::unique_ptr<LogSink> sink_;
-    AsyncLogSinkConfig config_{};
+    std::unique_ptr<Sink> sink_;
+    AsyncSinkConfig config_{};
     mutable std::mutex mutex_;
     std::mutex sinkMutex_;
     std::condition_variable notEmpty_;
     std::condition_variable notFull_;
     std::condition_variable drained_;
-    std::deque<OwnedLogEntry> queue_;
+    std::deque<OwnedEntry> queue_;
     std::thread worker_;
     bool stopping_ = false;
     bool stopped_ = false;
     bool processing_ = false;
     std::optional<Error> pendingError_;
-    LogSinkFailureSource pendingFailureSource_ = LogSinkFailureSource::Flush;
-    LogSinkFailureSource lastFailureSource_ = LogSinkFailureSource::Flush;
+    SinkFailureSource pendingFailureSource_ = SinkFailureSource::Flush;
+    SinkFailureSource lastFailureSource_ = SinkFailureSource::Flush;
     std::uint64_t lostCount_ = 0;
 };
 

@@ -108,7 +108,7 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                              rhi::FrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
-        -> Result<frame_graph::FrameGraphPhysicalization> override;
+        -> Result<frame_graph::Physicalization> override;
     [[nodiscard]] auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                rhi::GpuRetirementToken token)
         -> Result<void> override;
@@ -125,7 +125,7 @@ class ForwardRenderPipelineInstance final : public render::RenderPipelineInstanc
     [[nodiscard]] auto PrepareGpuFrame(render::RenderFrameSerial serial) -> Result<void>;
     [[nodiscard]] auto AssembleFrameGraph(ForwardFrameGraphContext& context) -> Result<void>;
     [[nodiscard]] auto
-    PreparePhysicalizedFrame(const frame_graph::FrameGraphPhysicalization& physicalization)
+    PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization)
         -> Result<void>;
     void ClearFramePublication() noexcept;
     void DestroyOwners() noexcept;

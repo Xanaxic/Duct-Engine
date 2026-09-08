@@ -25,7 +25,7 @@ constexpr float kReferenceDepthBias = 0.0005F;
     };
 }
 
-[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource,
                                          std::uint32_t extent = 64)
     -> duct::render::RenderColorGraphBinding {
@@ -43,7 +43,7 @@ constexpr float kReferenceDepthBias = 0.0005F;
     };
 }
 
-[[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource,
                                          std::uint32_t extent = 64)
     -> duct::render::RenderDepthGraphBinding {
@@ -61,7 +61,7 @@ constexpr float kReferenceDepthBias = 0.0005F;
     };
 }
 
-[[nodiscard]] auto MakeDisplayColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeDisplayColorBinding(const duct::frame_graph::Builder& builder,
                                            duct::frame_graph::ResourceHandle resource,
                                            std::uint32_t extent = 64)
     -> duct::render::RenderColorGraphBinding {
@@ -80,7 +80,7 @@ constexpr float kReferenceDepthBias = 0.0005F;
 }
 
 [[nodiscard]] auto
-MakeObjectMaskBindings(const duct::frame_graph::FrameGraphBuilder& builder,
+MakeObjectMaskBindings(const duct::frame_graph::Builder& builder,
                        duct::frame_graph::ResourceHandle depth,
                        duct::frame_graph::ResourceHandle selectionClass,
                        duct::render::RenderGraphBindingIdentity identity = TestOverlayIdentity(),
@@ -114,7 +114,7 @@ MakeObjectMaskBindings(const duct::frame_graph::FrameGraphBuilder& builder,
     };
 }
 
-[[nodiscard]] auto CreateMaskTextures(duct::frame_graph::FrameGraphBuilder& builder)
+[[nodiscard]] auto CreateMaskTextures(duct::frame_graph::Builder& builder)
     -> duct::Result<
         std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>> {
     auto depth = builder.CreateTexture({
@@ -146,7 +146,7 @@ MakeObjectMaskBindings(const duct::frame_graph::FrameGraphBuilder& builder,
             {depth.Unwrap(), selectionClass.Unwrap()});
 }
 
-[[nodiscard]] auto HasNamedPass(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto HasNamedPass(const duct::frame_graph::Builder& builder,
                                 std::string_view name) -> bool {
     for (const auto& declaration : builder.GetDeclarations()) {
         if (declaration.name == name) {
@@ -193,11 +193,11 @@ enum class SelectionOutlineReferenceResult : std::uint8_t {
 }
 
 [[nodiscard]] auto PhysicalizeTransientTextures(duct::tests::rendering::MockDevice& device,
-                                                const duct::frame_graph::FrameGraphBuilder& builder)
-    -> duct::Result<duct::frame_graph::FrameGraphPhysicalization> {
-    duct::frame_graph::FrameGraphPhysicalization physicalization;
+                                                const duct::frame_graph::Builder& builder)
+    -> duct::Result<duct::frame_graph::Physicalization> {
+    duct::frame_graph::Physicalization physicalization;
     for (const auto& resource : builder.GetResourceDeclarations()) {
-        if (resource.kind != duct::frame_graph::FrameGraphResourceKind::TransientTexture) {
+        if (resource.kind != duct::frame_graph::ResourceKind::TransientTexture) {
             continue;
         }
         auto texture = device.CreateTexture({
@@ -214,12 +214,12 @@ enum class SelectionOutlineReferenceResult : std::uint8_t {
             .debugName = resource.name.c_str(),
         });
         if (texture.IsErr()) {
-            return duct::Result<duct::frame_graph::FrameGraphPhysicalization>::Err(
+            return duct::Result<duct::frame_graph::Physicalization>::Err(
                 std::move(texture).TakeError());
         }
         physicalization.textureHandles.emplace(resource.handle, texture.Unwrap());
     }
-    return duct::Result<duct::frame_graph::FrameGraphPhysicalization>::Ok(
+    return duct::Result<duct::frame_graph::Physicalization>::Ok(
         std::move(physicalization));
 }
 

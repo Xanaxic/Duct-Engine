@@ -111,7 +111,7 @@ auto Window::Impl::ApplyDwmCustomFrame() -> Result<void> {
     return win32::ApplyDwmCustomFrame(hwnd_, hitTestProvider_, chromeCapabilities_);
 }
 
-auto Window::Impl::MaximizeOrRestoreWin32CustomChrome() -> Result<void> {
+auto Window::Impl::ToggleWin32Maximize() -> Result<void> {
     if (hwnd_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND",
                                  duct::ErrorSubsystem::Platform);

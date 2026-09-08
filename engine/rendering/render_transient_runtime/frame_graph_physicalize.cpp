@@ -9,12 +9,12 @@ namespace duct::render_transient_runtime {
 
 namespace {
 
-using frame_graph::FrameGraphAliasGroup;
-using frame_graph::FrameGraphPhysicalization;
-using frame_graph::FrameGraphPhysicalizationPlan;
-using frame_graph::FrameGraphPlacedResourceRequirement;
-using frame_graph::FrameGraphResourceKind;
-using frame_graph::FrameGraphTransientAllocation;
+using frame_graph::AliasGroup;
+using frame_graph::Physicalization;
+using frame_graph::PhysicalizationPlan;
+using frame_graph::PlacedResourceRequirement;
+using frame_graph::ResourceKind;
+using frame_graph::TransientAllocation;
 using frame_graph::ResourceHandle;
 
 struct LocalGroupTransaction {
@@ -24,8 +24,8 @@ struct LocalGroupTransaction {
 };
 
 [[nodiscard]] auto
-FindAllocationForResource(const std::vector<FrameGraphTransientAllocation>& allocations,
-                          ResourceHandle handle) noexcept -> const FrameGraphTransientAllocation* {
+FindAllocationForResource(const std::vector<TransientAllocation>& allocations,
+                          ResourceHandle handle) noexcept -> const TransientAllocation* {
     for (const auto& alloc : allocations) {
         if (alloc.resource == handle) {
             return &alloc;
@@ -35,9 +35,9 @@ FindAllocationForResource(const std::vector<FrameGraphTransientAllocation>& allo
 }
 
 [[nodiscard]] auto
-FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement>& requirements,
+FindRequirementForResource(const std::vector<PlacedResourceRequirement>& requirements,
                            ResourceHandle handle) noexcept
-    -> const FrameGraphPlacedResourceRequirement* {
+    -> const PlacedResourceRequirement* {
     for (const auto& requirement : requirements) {
         if (requirement.resource == handle) {
             return &requirement;
@@ -46,7 +46,7 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
     return nullptr;
 }
 
-[[nodiscard]] auto FindFinalStateForResource(const frame_graph::FrameGraphCompilePlan& compilePlan,
+[[nodiscard]] auto FindFinalStateForResource(const frame_graph::CompilePlan& compilePlan,
                                              ResourceHandle resource)
     -> Result<rhi::ResourceState> {
     auto state = frame_graph::FrameResourceState::Undefined;
@@ -71,8 +71,8 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
     return Result<rhi::ResourceState>::Ok(frame_graph::ToRhiResourceState(state));
 }
 
-[[nodiscard]] auto BuildPlanKey(const FrameGraphAliasGroup& group,
-                                const FrameGraphPhysicalizationPlan& plan)
+[[nodiscard]] auto BuildPlanKey(const AliasGroup& group,
+                                const PhysicalizationPlan& plan)
     -> Result<TransientPlanKey> {
     std::vector<ResourceHandle> members = group.members;
     std::sort(members.begin(), members.end());
@@ -106,7 +106,7 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
             .backingOffset = allocation->backingBlockOffset,
             .compatibilityKey = requirement->requirements.memoryCompatibilityMask,
         };
-        if (requirement->kind == FrameGraphResourceKind::TransientTexture) {
+        if (requirement->kind == ResourceKind::TransientTexture) {
             signature.width = requirement->textureDesc.width;
             signature.height = requirement->textureDesc.height;
             signature.depth = requirement->textureDesc.depth;
@@ -117,7 +117,7 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
             signature.samples = requirement->textureDesc.samples;
             signature.format = requirement->textureDesc.format;
             signature.optimizedClearValue = requirement->textureDesc.optimizedClearValue;
-        } else if (requirement->kind == FrameGraphResourceKind::TransientBuffer) {
+        } else if (requirement->kind == ResourceKind::TransientBuffer) {
             signature.bufferSize = requirement->bufferDesc.size;
             signature.bufferUsage = requirement->bufferDesc.usage;
             signature.memoryUsage = requirement->bufferDesc.memoryUsage;
@@ -133,7 +133,7 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
     return Result<TransientPlanKey>::Ok(std::move(key));
 }
 
-[[nodiscard]] auto MakeBackingBlockDesc(const FrameGraphAliasGroup& group)
+[[nodiscard]] auto MakeBackingBlockDesc(const AliasGroup& group)
     -> rhi::RhiBackingBlockDesc {
     return rhi::RhiBackingBlockDesc{
         .size = group.mergedBackingSize,
@@ -150,8 +150,8 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
     };
 }
 
-[[nodiscard]] auto MakePlacedTextureDesc(const FrameGraphPlacedResourceRequirement& requirement,
-                                         const FrameGraphTransientAllocation& allocation,
+[[nodiscard]] auto MakePlacedTextureDesc(const PlacedResourceRequirement& requirement,
+                                         const TransientAllocation& allocation,
                                          rhi::RhiBackingBlockHandle backingBlock,
                                          bool physicalAliasingEnabled)
     -> rhi::RhiPlacedTextureDesc {
@@ -170,8 +170,8 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
     };
 }
 
-[[nodiscard]] auto MakePlacedBufferDesc(const FrameGraphPlacedResourceRequirement& requirement,
-                                        const FrameGraphTransientAllocation& allocation,
+[[nodiscard]] auto MakePlacedBufferDesc(const PlacedResourceRequirement& requirement,
+                                        const TransientAllocation& allocation,
                                         rhi::RhiBackingBlockHandle backingBlock,
                                         bool physicalAliasingEnabled) -> rhi::RhiPlacedBufferDesc {
     auto buffer = requirement.bufferDesc;
@@ -189,9 +189,9 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
     };
 }
 
-[[nodiscard]] auto MakeGpuAllocationDesc(const FrameGraphAliasGroup& group,
-                                         const FrameGraphPlacedResourceRequirement& requirement,
-                                         const FrameGraphTransientAllocation& allocation,
+[[nodiscard]] auto MakeGpuAllocationDesc(const AliasGroup& group,
+                                         const PlacedResourceRequirement& requirement,
+                                         const TransientAllocation& allocation,
                                          rhi::RhiBackingBlockHandle backingBlock,
                                          const char* debugName) -> gpu_runtime::GpuAllocationDesc {
     return gpu_runtime::GpuAllocationDesc{
@@ -199,7 +199,7 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
         .alignment = requirement.requirements.requiredAllocationAlignment,
         .domain = rhi::GpuMemoryDomain::TransientFrame,
         .usage = gpu_runtime::GpuAllocationUsage::TransientAliasable,
-        .resourceKind = requirement.kind == FrameGraphResourceKind::TransientTexture
+        .resourceKind = requirement.kind == ResourceKind::TransientTexture
                             ? gpu_runtime::GpuAllocationResourceKind::PlacedTransientTexture
                             : gpu_runtime::GpuAllocationResourceKind::PlacedTransientBuffer,
         .allocationStrategy = gpu_runtime::GpuAllocationStrategy::BackingBlockPlaced,
@@ -233,10 +233,10 @@ FindRequirementForResource(const std::vector<FrameGraphPlacedResourceRequirement
     }
     group.ledgerRecords.clear();
     for (auto& placed : group.placedResources) {
-        if (placed.kind == FrameGraphResourceKind::TransientTexture && placed.texture.IsValid()) {
+        if (placed.kind == ResourceKind::TransientTexture && placed.texture.IsValid()) {
             device.DestroyTexture(placed.texture);
             placed.texture = {};
-        } else if (placed.kind == FrameGraphResourceKind::TransientBuffer &&
+        } else if (placed.kind == ResourceKind::TransientBuffer &&
                    placed.buffer.IsValid()) {
             device.DestroyBuffer(placed.buffer);
             placed.buffer = {};
@@ -289,7 +289,7 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FindFirstUsePassIndex(const frame_graph::FrameGraphCompilePlan& compilePlan,
+[[nodiscard]] auto FindFirstUsePassIndex(const frame_graph::CompilePlan& compilePlan,
                                          ResourceHandle resource) noexcept -> std::uint32_t {
     for (const auto passIndex : compilePlan.execution.passes) {
         if (passIndex >= compilePlan.passes.size()) {
@@ -305,7 +305,7 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
     return frame_graph::kInvalidPassIndex;
 }
 
-[[nodiscard]] auto BuildAliasRef(const FrameGraphPhysicalization& physicalization,
+[[nodiscard]] auto BuildAliasRef(const Physicalization& physicalization,
                                  ResourceHandle resource) noexcept -> rhi::RhiAliasedResourceRef {
     rhi::RhiAliasedResourceRef ref;
     auto texture = physicalization.textureHandles.find(resource);
@@ -322,10 +322,10 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
     return ref;
 }
 
-[[nodiscard]] auto AppendAliasBarriers(const frame_graph::FrameGraphCompilePlan& compilePlan,
-                                       const FrameGraphAliasGroup& group,
+[[nodiscard]] auto AppendAliasBarriers(const frame_graph::CompilePlan& compilePlan,
+                                       const AliasGroup& group,
                                        rhi::RhiBackingBlockHandle backingBlock,
-                                       FrameGraphPhysicalization& physicalization,
+                                       Physicalization& physicalization,
                                        bool physicalAliasingEnabled) -> Result<void> {
     if (!physicalAliasingEnabled || group.members.size() <= 1) {
         return Result<void>::Ok();
@@ -354,13 +354,13 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
                                      duct::ErrorSubsystem::Rendering);
         }
 
-        physicalization.aliasHazards.push_back(frame_graph::FrameGraphAliasHazard{
+        physicalization.aliasHazards.push_back(frame_graph::AliasHazard{
             .aliasGroupIndex = group.groupIndex,
             .beforeResource = beforeResource,
             .afterResource = afterResource,
             .reason = "aliasing enabled: backing range reuse between group members",
         });
-        physicalization.aliasBarriers.push_back(frame_graph::FrameGraphAliasBarrier{
+        physicalization.aliasBarriers.push_back(frame_graph::AliasBarrier{
             .aliasGroupIndex = group.groupIndex,
             .backingBlock = backingBlock,
             .offset = 0,
@@ -376,8 +376,8 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
 
 } // namespace
 
-auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
-                 const FrameGraphPhysicalizationPlan& plan, TransientResourcePool& pool,
+auto Physicalize(const frame_graph::CompilePlan& compilePlan,
+                 const PhysicalizationPlan& plan, TransientResourcePool& pool,
                  rhi::RHIDevice& device, ITransientLedgerSink& sink, render::RenderFrameSlot slot,
                  rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy)
     -> Result<PhysicalizeResult> {
@@ -523,9 +523,9 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                 }
                 ledgerRecords.push_back(TransientLedgerRecord{.resource = placed.resource,
                                                               .allocation = track.Unwrap()});
-                if (placed.kind == FrameGraphResourceKind::TransientTexture) {
+                if (placed.kind == ResourceKind::TransientTexture) {
                     result.physicalization.textureHandles[placed.resource] = placed.texture;
-                } else if (placed.kind == FrameGraphResourceKind::TransientBuffer) {
+                } else if (placed.kind == ResourceKind::TransientBuffer) {
                     result.physicalization.bufferHandles[placed.resource] = placed.buffer;
                 }
                 result.physicalization.initialStates[placed.resource] = placed.committedState;
@@ -603,7 +603,7 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
             }
             placedResource.pendingState = finalState.Unwrap();
 
-            if (requirement->kind == FrameGraphResourceKind::TransientTexture) {
+            if (requirement->kind == ResourceKind::TransientTexture) {
                 auto placed = device.CreatePlacedTexture(MakePlacedTextureDesc(
                     *requirement, *allocation, local.backingBlock, physicalAliasingForMembers));
                 if (placed.IsErr()) {
@@ -615,7 +615,7 @@ auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
                 }
                 placedResource.texture = placed.Unwrap();
                 result.physicalization.textureHandles[memberHandle] = placedResource.texture;
-            } else if (requirement->kind == FrameGraphResourceKind::TransientBuffer) {
+            } else if (requirement->kind == ResourceKind::TransientBuffer) {
                 auto placed = device.CreatePlacedBuffer(MakePlacedBufferDesc(
                     *requirement, *allocation, local.backingBlock, physicalAliasingForMembers));
                 if (placed.IsErr()) {

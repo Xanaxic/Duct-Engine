@@ -85,7 +85,7 @@ class VulkanFrameExecutor {
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue;
     [[nodiscard]] auto PollCompletedGpuProgress() -> Result<GpuProgressValue>;
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool;
-    [[nodiscard]] auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    [[nodiscard]] auto IssueCompletedRetirementToken(
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken>;
 
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext>;

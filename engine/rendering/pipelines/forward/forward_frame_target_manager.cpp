@@ -25,13 +25,13 @@ void RetireTextureOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::TextureHandl
         Fatal("ForwardFrameTargetManager",
               "Forward frame target manager: missing GpuRuntime for resource retirement");
     }
-    auto retired = gpu_runtime::RetireAfterAlreadyCompletedWork(*gpuRuntime, handle, debugName);
+    auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime, handle, debugName);
     if (retired.IsErr()) {
         Fatal("ForwardFrameTargetManager", retired.GetError().Message());
     }
 }
 
-[[nodiscard]] auto MakeTextureBinding(const frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeTextureBinding(const frame_graph::Builder& builder,
                                       render::RenderGraphBindingIdentity identity,
                                       frame_graph::ResourceHandle resource, std::uint32_t width,
                                       std::uint32_t height, rhi::Format format)
@@ -184,7 +184,7 @@ auto ForwardFrameTargetManager::EnsurePersistentTargets() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuilder& builder,
+auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::Builder& builder,
                                                     render::RenderGraphBindingIdentity identity)
     -> Result<void> {
     ClearPublishedGraphBindings();
@@ -196,7 +196,7 @@ auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuild
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto sceneColor = builder.CreateTexture(frame_graph::FrameGraphTextureDesc{
+    auto sceneColor = builder.CreateTexture(frame_graph::TextureDesc{
         .width = offscreenWidth_,
         .height = offscreenHeight_,
         .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled |
@@ -213,7 +213,7 @@ auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuild
                                     "Forward SceneColor declaration failed");
     }
 
-    auto sceneDepth = builder.CreateTexture(frame_graph::FrameGraphTextureDesc{
+    auto sceneDepth = builder.CreateTexture(frame_graph::TextureDesc{
         .width = offscreenWidth_,
         .height = offscreenHeight_,
         .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
@@ -244,7 +244,7 @@ auto ForwardFrameTargetManager::DeclareSceneTargets(frame_graph::FrameGraphBuild
 }
 
 auto ForwardFrameTargetManager::ImportDisplayOutput(
-    frame_graph::FrameGraphBuilder& builder, render::RenderGraphBindingIdentity identity,
+    frame_graph::Builder& builder, render::RenderGraphBindingIdentity identity,
     rhi::FrameResourceContext frameResource,
     const rhi::AcquiredPresentationTarget* presentationTarget)
     -> Result<render::RenderColorGraphBinding> {
@@ -263,7 +263,7 @@ auto ForwardFrameTargetManager::ImportDisplayOutput(
         }
         const auto resource = builder.ImportTexture(
             "ViewportColor", viewportColor_,
-            frame_graph::FrameGraphTextureDesc{
+            frame_graph::TextureDesc{
                 .width = viewportColorWidth_,
                 .height = viewportColorHeight_,
                 .format = viewportColorFormat_,

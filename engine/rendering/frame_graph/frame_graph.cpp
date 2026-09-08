@@ -12,8 +12,8 @@ namespace duct::frame_graph {
 
 namespace {
 
-[[nodiscard]] bool PassHasUseKind(const FrameGraphBuilder::PassDeclaration& pass,
-                                  FrameGraphUseKind kind) noexcept {
+[[nodiscard]] bool PassHasUseKind(const Builder::PassDeclaration& pass,
+                                  UseKind kind) noexcept {
     for (const auto& use : pass.uses) {
         if (use.kind == kind) {
             return true;
@@ -23,126 +23,126 @@ namespace {
 }
 
 [[nodiscard]] bool
-PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexcept {
-    return PassHasUseKind(pass, FrameGraphUseKind::DepthAttachment) ||
-           PassHasUseKind(pass, FrameGraphUseKind::DepthReadAttachment);
+PassHasDepthAttachmentUse(const Builder::PassDeclaration& pass) noexcept {
+    return PassHasUseKind(pass, UseKind::DepthAttachment) ||
+           PassHasUseKind(pass, UseKind::DepthReadAttachment);
 }
 
-[[nodiscard]] auto ValidateTransientTextureDesc(const FrameGraphTextureDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateTransientTextureDesc(const TextureDesc& desc) -> Result<void> {
     if (desc.width == 0 || desc.height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::CreateTexture: extent must be non-zero",
+                                 "Builder::CreateTexture: extent must be non-zero",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.format == rhi::Format::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::CreateTexture: format must be defined",
+                                 "Builder::CreateTexture: format must be defined",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.importedOwnership != ImportedResourceOwnership::Unknown) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::CreateTexture: transient texture cannot declare imported "
+            "Builder::CreateTexture: transient texture cannot declare imported "
             "ownership",
             duct::ErrorSubsystem::Rendering);
     }
     if (desc.lifetime != FrameResourceLifetime::Transient) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::CreateTexture: transient texture must use Transient lifetime",
+            "Builder::CreateTexture: transient texture must use Transient lifetime",
             duct::ErrorSubsystem::Rendering);
     }
     if (desc.depth == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::CreateTexture: depth must be non-zero",
+                                 "Builder::CreateTexture: depth must be non-zero",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.mipLevels == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::CreateTexture: mipLevels must be non-zero",
+                                 "Builder::CreateTexture: mipLevels must be non-zero",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.arrayLayers == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::CreateTexture: arrayLayers must be non-zero",
+                                 "Builder::CreateTexture: arrayLayers must be non-zero",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.samples == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::CreateTexture: samples must be non-zero",
+                                 "Builder::CreateTexture: samples must be non-zero",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.usage == rhi::TextureUsage::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::CreateTexture: usage must not be None",
+                                 "Builder::CreateTexture: usage must not be None",
                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateTransientBufferDesc(const FrameGraphBufferDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidateTransientBufferDesc(const BufferDesc& desc) -> Result<void> {
     if (desc.sizeBytes == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::CreateBuffer: sizeBytes must be non-zero",
+                                 "Builder::CreateBuffer: sizeBytes must be non-zero",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.usage == rhi::BufferUsage::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::CreateBuffer: usage must not be None",
+                                 "Builder::CreateBuffer: usage must not be None",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.importedOwnership != ImportedResourceOwnership::Unknown) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::CreateBuffer: transient buffer cannot declare imported ownership",
+            "Builder::CreateBuffer: transient buffer cannot declare imported ownership",
             duct::ErrorSubsystem::Rendering);
     }
     if (desc.lifetime != FrameResourceLifetime::Transient) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::CreateBuffer: transient buffer must use Transient lifetime",
+            "Builder::CreateBuffer: transient buffer must use Transient lifetime",
             duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto IsTextureBarrierResource(FrameGraphResourceKind kind) noexcept -> bool {
+[[nodiscard]] auto IsTextureBarrierResource(ResourceKind kind) noexcept -> bool {
     switch (kind) {
-    case FrameGraphResourceKind::ImportedPresentationTarget:
-    case FrameGraphResourceKind::ImportedTexture:
-    case FrameGraphResourceKind::TransientTexture:
-    case FrameGraphResourceKind::HistoryTexture:
+    case ResourceKind::ImportedPresentationTarget:
+    case ResourceKind::ImportedTexture:
+    case ResourceKind::TransientTexture:
+    case ResourceKind::HistoryTexture:
         return true;
-    case FrameGraphResourceKind::ImportedBuffer:
-    case FrameGraphResourceKind::TransientBuffer:
-    case FrameGraphResourceKind::HistoryBuffer:
-    case FrameGraphResourceKind::AccelerationStructure:
-    case FrameGraphResourceKind::ScratchBuffer:
+    case ResourceKind::ImportedBuffer:
+    case ResourceKind::TransientBuffer:
+    case ResourceKind::HistoryBuffer:
+    case ResourceKind::AccelerationStructure:
+    case ResourceKind::ScratchBuffer:
         return false;
     }
     return false;
 }
 
-[[nodiscard]] auto IsBufferBarrierResource(FrameGraphResourceKind kind) noexcept -> bool {
+[[nodiscard]] auto IsBufferBarrierResource(ResourceKind kind) noexcept -> bool {
     switch (kind) {
-    case FrameGraphResourceKind::ImportedBuffer:
-    case FrameGraphResourceKind::TransientBuffer:
-    case FrameGraphResourceKind::HistoryBuffer:
-    case FrameGraphResourceKind::ScratchBuffer:
+    case ResourceKind::ImportedBuffer:
+    case ResourceKind::TransientBuffer:
+    case ResourceKind::HistoryBuffer:
+    case ResourceKind::ScratchBuffer:
         return true;
-    case FrameGraphResourceKind::ImportedPresentationTarget:
-    case FrameGraphResourceKind::ImportedTexture:
-    case FrameGraphResourceKind::TransientTexture:
-    case FrameGraphResourceKind::HistoryTexture:
-    case FrameGraphResourceKind::AccelerationStructure:
+    case ResourceKind::ImportedPresentationTarget:
+    case ResourceKind::ImportedTexture:
+    case ResourceKind::TransientTexture:
+    case ResourceKind::HistoryTexture:
+    case ResourceKind::AccelerationStructure:
         return false;
     }
     return false;
 }
 
-[[nodiscard]] auto ResolveBarrierDesc(const FrameGraphCompilePlan& plan,
-                                      const FrameGraphPhysicalization& physicalization,
-                                      const FrameGraphBarrier& barrier)
+[[nodiscard]] auto ResolveBarrierDesc(const CompilePlan& plan,
+                                      const Physicalization& physicalization,
+                                      const Barrier& barrier)
     -> Result<rhi::ResourceBarrierDesc> {
     const auto* record = FindResourceRecord(plan, barrier.resource);
     if (record == nullptr) {
@@ -162,7 +162,7 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
     }
     if (IsTextureBarrierResource(record->kind)) {
         rhi::RenderingAttachmentTarget target{};
-        if (record->kind == FrameGraphResourceKind::ImportedPresentationTarget) {
+        if (record->kind == ResourceKind::ImportedPresentationTarget) {
             target = rhi::RenderingAttachmentTarget{
                 .kind = rhi::RenderingAttachmentTargetKind::PresentationTarget,
                 .presentationTarget = record->presentationTarget,
@@ -172,8 +172,8 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
             // map, matching ExecuteContext::ResolveTexture. Imported textures use the compile
             // plan's embedded handle.
             rhi::TextureHandle physicalTexture = record->texture;
-            if (record->kind == FrameGraphResourceKind::TransientTexture ||
-                record->kind == FrameGraphResourceKind::HistoryTexture) {
+            if (record->kind == ResourceKind::TransientTexture ||
+                record->kind == ResourceKind::HistoryTexture) {
                 const auto it = physicalization.textureHandles.find(barrier.resource);
                 if (it != physicalization.textureHandles.end()) {
                     physicalTexture = it->second;
@@ -206,8 +206,8 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
         // matching ExecuteContext::ResolveBuffer. Imported buffers use the compile plan's
         // embedded handle.
         rhi::BufferHandle physicalBuffer = record->buffer;
-        if (record->kind == FrameGraphResourceKind::TransientBuffer ||
-            record->kind == FrameGraphResourceKind::ScratchBuffer) {
+        if (record->kind == ResourceKind::TransientBuffer ||
+            record->kind == ResourceKind::ScratchBuffer) {
             const auto it = physicalization.bufferHandles.find(barrier.resource);
             if (it != physicalization.bufferHandles.end()) {
                 physicalBuffer = it->second;
@@ -230,7 +230,7 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
         });
     }
 
-    if (record->kind == FrameGraphResourceKind::AccelerationStructure) {
+    if (record->kind == ResourceKind::AccelerationStructure) {
         return Result<rhi::ResourceBarrierDesc>::Err(
             ErrorCode::InvalidData,
             "FrameGraph::Execute: barrier for acceleration-structure resource " +
@@ -246,10 +246,10 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
         duct::ErrorSubsystem::Rendering);
 }
 
-[[nodiscard]] auto ExecuteBarrierBatch(const FrameGraphCompilePlan& plan,
-                                       const FrameGraphPhysicalization& physicalization,
+[[nodiscard]] auto ExecuteBarrierBatch(const CompilePlan& plan,
+                                       const Physicalization& physicalization,
                                        rhi::RHICommandList& commandList,
-                                       std::span<const FrameGraphBarrier> barriers)
+                                       std::span<const Barrier> barriers)
     -> Result<void> {
     if (barriers.empty()) {
         return Result<void>::Ok();
@@ -273,11 +273,11 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ExecuteBarriersBeforePass(const FrameGraphCompilePlan& plan,
-                                             const FrameGraphPhysicalization& physicalization,
+[[nodiscard]] auto ExecuteBarriersBeforePass(const CompilePlan& plan,
+                                             const Physicalization& physicalization,
                                              rhi::RHICommandList& commandList,
                                              std::uint32_t passIndex) -> Result<void> {
-    std::vector<FrameGraphBarrier> barriers;
+    std::vector<Barrier> barriers;
     for (const auto& barrier : plan.barriers) {
         if (barrier.beforePassIndex != passIndex) {
             continue;
@@ -287,10 +287,10 @@ PassHasDepthAttachmentUse(const FrameGraphBuilder::PassDeclaration& pass) noexce
     return ExecuteBarrierBatch(plan, physicalization, commandList, barriers);
 }
 
-[[nodiscard]] auto ExecuteFinalBarriers(const FrameGraphCompilePlan& plan,
-                                        const FrameGraphPhysicalization& physicalization,
+[[nodiscard]] auto ExecuteFinalBarriers(const CompilePlan& plan,
+                                        const Physicalization& physicalization,
                                         rhi::RHICommandList& commandList) -> Result<void> {
-    std::vector<FrameGraphBarrier> barriers;
+    std::vector<Barrier> barriers;
     for (const auto& barrier : plan.barriers) {
         if (barrier.beforePassIndex != kInvalidPassIndex) {
             continue;
@@ -322,7 +322,7 @@ auto ExecuteContext::ResolveTexture(ResourceHandle resource, FrameAccessIntent i
                                                duct::ErrorSubsystem::Rendering);
     }
     if (const auto* record = FindResourceRecord(plan, resource)) {
-        if (record->kind == FrameGraphResourceKind::ImportedPresentationTarget) {
+        if (record->kind == ResourceKind::ImportedPresentationTarget) {
             return Result<rhi::TextureHandle>::Err(
                 ErrorCode::InvalidData,
                 "FrameGraph ExecuteContext: presentation target has no persistent texture handle",
@@ -330,8 +330,8 @@ auto ExecuteContext::ResolveTexture(ResourceHandle resource, FrameAccessIntent i
         }
         // Transient textures must be resolved from physicalization. If the physicalization is
         // empty or does not contain this resource, fail explicitly.
-        if (record->kind == FrameGraphResourceKind::TransientTexture ||
-            record->kind == FrameGraphResourceKind::HistoryTexture) {
+        if (record->kind == ResourceKind::TransientTexture ||
+            record->kind == ResourceKind::HistoryTexture) {
             const auto it = physicalization.textureHandles.find(resource);
             if (it == physicalization.textureHandles.end()) {
                 if (record->texture.IsValid()) {
@@ -382,18 +382,18 @@ auto ExecuteContext::ResolveBuffer(ResourceHandle resource, FrameAccessIntent in
                                               duct::ErrorSubsystem::Rendering);
     }
     if (const auto* record = FindResourceRecord(plan, resource)) {
-        if (record->kind != FrameGraphResourceKind::ImportedBuffer &&
-            record->kind != FrameGraphResourceKind::TransientBuffer &&
-            record->kind != FrameGraphResourceKind::HistoryBuffer &&
-            record->kind != FrameGraphResourceKind::ScratchBuffer) {
+        if (record->kind != ResourceKind::ImportedBuffer &&
+            record->kind != ResourceKind::TransientBuffer &&
+            record->kind != ResourceKind::HistoryBuffer &&
+            record->kind != ResourceKind::ScratchBuffer) {
             return Result<rhi::BufferHandle>::Err(ErrorCode::InvalidData,
                                                   "FrameGraph ExecuteContext: resource " +
                                                       std::to_string(resource) + " is not a buffer",
                                                   duct::ErrorSubsystem::Rendering);
         }
         // Transient/scratch buffers must be resolved from physicalization.
-        if (record->kind == FrameGraphResourceKind::TransientBuffer ||
-            record->kind == FrameGraphResourceKind::ScratchBuffer) {
+        if (record->kind == ResourceKind::TransientBuffer ||
+            record->kind == ResourceKind::ScratchBuffer) {
             const auto it = physicalization.bufferHandles.find(resource);
             if (it == physicalization.bufferHandles.end()) {
                 if (record->buffer.IsValid()) {
@@ -426,7 +426,7 @@ auto ExecuteContext::ResolveBuffer(ResourceHandle resource, FrameAccessIntent in
 
 auto ExecuteContext::ResolveAttachmentFinalState(ResourceHandle resource) const
     -> Result<rhi::ResourceState> {
-    const FrameGraphResourceUse* currentUse = nullptr;
+    const ResourceUse* currentUse = nullptr;
     for (const auto& use : pass.uses) {
         if (use.resource == resource && use.intent == FrameAccessIntent::Write) {
             currentUse = &use;
@@ -459,9 +459,9 @@ auto ExecuteContext::ResolveAttachmentFinalState(ResourceHandle resource) const
     return Result<rhi::ResourceState>::Ok(ToRhiResourceState(currentUse->state));
 }
 
-// ── FrameGraphBuilder ─────────────────────────────────────────────
+// ── Builder ─────────────────────────────────────────────
 
-auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Result<ResourceHandle> {
+auto Builder::CreateTexture(const TextureDesc& desc) -> Result<ResourceHandle> {
     auto validation = ValidateTransientTextureDesc(desc);
     if (validation.IsErr()) {
         return Result<ResourceHandle>::Err(std::move(validation).TakeError());
@@ -469,7 +469,7 @@ auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Resu
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
-        .kind = FrameGraphResourceKind::TransientTexture,
+        .kind = ResourceKind::TransientTexture,
         .name = desc.debugName ? desc.debugName : "",
         .desc = desc,
     });
@@ -477,7 +477,7 @@ auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Resu
     return Result<ResourceHandle>::Ok(handle);
 }
 
-auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> Result<ResourceHandle> {
+auto Builder::CreateBuffer(const BufferDesc& desc) -> Result<ResourceHandle> {
     auto validation = ValidateTransientBufferDesc(desc);
     if (validation.IsErr()) {
         return Result<ResourceHandle>::Err(std::move(validation).TakeError());
@@ -485,7 +485,7 @@ auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> Result
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
-        .kind = FrameGraphResourceKind::TransientBuffer,
+        .kind = ResourceKind::TransientBuffer,
         .name = desc.debugName ? desc.debugName : "",
         .bufferDesc = desc,
     });
@@ -493,18 +493,18 @@ auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> Result
     return Result<ResourceHandle>::Ok(handle);
 }
 
-auto FrameGraphBuilder::CreateAccelerationStructure(const AccelerationStructureResourceDesc& desc)
+auto Builder::CreateAccelerationStructure(const AccelerationStructureResourceDesc& desc)
     -> Result<ResourceHandle> {
     if (desc.sizeBytes == 0) {
         return Result<ResourceHandle>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::CreateAccelerationStructure: sizeBytes must be non-zero",
+            "Builder::CreateAccelerationStructure: sizeBytes must be non-zero",
             duct::ErrorSubsystem::Rendering);
     }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
-        .kind = FrameGraphResourceKind::AccelerationStructure,
+        .kind = ResourceKind::AccelerationStructure,
         .name = desc.debugName ? desc.debugName : "",
         .accelerationStructureDesc = desc,
     });
@@ -512,18 +512,18 @@ auto FrameGraphBuilder::CreateAccelerationStructure(const AccelerationStructureR
     return Result<ResourceHandle>::Ok(handle);
 }
 
-auto FrameGraphBuilder::CreateScratchBuffer(const ScratchBufferLifetime& desc)
+auto Builder::CreateScratchBuffer(const ScratchBufferLifetime& desc)
     -> Result<ResourceHandle> {
     if (desc.sizeBytes == 0) {
         return Result<ResourceHandle>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::CreateScratchBuffer: sizeBytes must be non-zero",
+            "Builder::CreateScratchBuffer: sizeBytes must be non-zero",
             duct::ErrorSubsystem::Rendering);
     }
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
-        .kind = FrameGraphResourceKind::ScratchBuffer,
+        .kind = ResourceKind::ScratchBuffer,
         .name = desc.debugName ? desc.debugName : "",
         .scratchDesc = desc,
     });
@@ -531,7 +531,7 @@ auto FrameGraphBuilder::CreateScratchBuffer(const ScratchBufferLifetime& desc)
     return Result<ResourceHandle>::Ok(handle);
 }
 
-auto FrameGraphBuilder::ImportPresentationTarget(const char* name,
+auto Builder::ImportPresentationTarget(const char* name,
                                                  rhi::PresentationTargetHandle target,
                                                  const rhi::PresentationTargetInfo& acquiredInfo,
                                                  rhi::FrameResourceContext frameResource)
@@ -539,29 +539,29 @@ auto FrameGraphBuilder::ImportPresentationTarget(const char* name,
     if (!target.IsValid()) {
         return Result<ResourceHandle>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::ImportPresentationTarget requires a valid target",
+            "Builder::ImportPresentationTarget requires a valid target",
             duct::ErrorSubsystem::Rendering);
     }
     if (!acquiredInfo.windowId.IsValid() || acquiredInfo.width == 0 || acquiredInfo.height == 0 ||
         acquiredInfo.colorFormat == rhi::Format::Undefined) {
         return Result<ResourceHandle>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::ImportPresentationTarget requires exact acquired target info",
+            "Builder::ImportPresentationTarget requires exact acquired target info",
             duct::ErrorSubsystem::Rendering);
     }
     if (frameResource.framesInFlight == 0 || frameResource.frameSerial == 0 ||
         frameResource.frameSlot >= frameResource.framesInFlight) {
         return Result<ResourceHandle>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::ImportPresentationTarget requires a valid device frame context",
+            "Builder::ImportPresentationTarget requires a valid device frame context",
             duct::ErrorSubsystem::Rendering);
     }
     for (const auto& resource : resources_) {
-        if (resource.kind == FrameGraphResourceKind::ImportedPresentationTarget &&
+        if (resource.kind == ResourceKind::ImportedPresentationTarget &&
             resource.presentationTarget == target) {
             return Result<ResourceHandle>::Err(
                 ErrorCode::AlreadyExists,
-                "FrameGraphBuilder::ImportPresentationTarget rejects duplicate target imports",
+                "Builder::ImportPresentationTarget rejects duplicate target imports",
                 duct::ErrorSubsystem::Rendering);
         }
     }
@@ -569,10 +569,10 @@ auto FrameGraphBuilder::ImportPresentationTarget(const char* name,
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
-        .kind = FrameGraphResourceKind::ImportedPresentationTarget,
+        .kind = ResourceKind::ImportedPresentationTarget,
         .name = name ? name : "",
         .desc =
-            FrameGraphTextureDesc{
+            TextureDesc{
                 .width = acquiredInfo.width,
                 .height = acquiredInfo.height,
                 .usage = rhi::TextureUsage::ColorAttachment,
@@ -609,7 +609,7 @@ auto ExecuteContext::ResolvePresentationTarget(ResourceHandle resource,
             duct::ErrorSubsystem::Rendering);
     }
     const auto* record = FindResourceRecord(plan, resource);
-    if (record == nullptr || record->kind != FrameGraphResourceKind::ImportedPresentationTarget ||
+    if (record == nullptr || record->kind != ResourceKind::ImportedPresentationTarget ||
         !record->presentationTarget.IsValid()) {
         return Result<rhi::PresentationTargetHandle>::Err(
             ErrorCode::InvalidData,
@@ -620,12 +620,12 @@ auto ExecuteContext::ResolvePresentationTarget(ResourceHandle resource,
     return Result<rhi::PresentationTargetHandle>::Ok(record->presentationTarget);
 }
 
-auto FrameGraphBuilder::ImportTexture(const char* name, rhi::TextureHandle texture,
-                                      const FrameGraphTextureDesc& desc) -> ResourceHandle {
+auto Builder::ImportTexture(const char* name, rhi::TextureHandle texture,
+                                      const TextureDesc& desc) -> ResourceHandle {
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
-        .kind = FrameGraphResourceKind::ImportedTexture,
+        .kind = ResourceKind::ImportedTexture,
         .name = name ? name : "",
         .desc = desc,
         .texture = texture,
@@ -634,12 +634,12 @@ auto FrameGraphBuilder::ImportTexture(const char* name, rhi::TextureHandle textu
     return handle;
 }
 
-auto FrameGraphBuilder::ImportBuffer(const char* name, rhi::BufferHandle buffer,
-                                     const FrameGraphBufferDesc& desc) -> ResourceHandle {
+auto Builder::ImportBuffer(const char* name, rhi::BufferHandle buffer,
+                                     const BufferDesc& desc) -> ResourceHandle {
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
-        .kind = FrameGraphResourceKind::ImportedBuffer,
+        .kind = ResourceKind::ImportedBuffer,
         .name = name ? name : "",
         .bufferDesc = desc,
         .buffer = buffer,
@@ -648,15 +648,15 @@ auto FrameGraphBuilder::ImportBuffer(const char* name, rhi::BufferHandle buffer,
     return handle;
 }
 
-auto FrameGraphBuilder::ImportHistoryTexture(const char* name, rhi::TextureHandle texture,
-                                             const FrameGraphTextureDesc& desc,
+auto Builder::ImportHistoryTexture(const char* name, rhi::TextureHandle texture,
+                                             const TextureDesc& desc,
                                              const HistoryResourceDesc& history) -> ResourceHandle {
     auto historyDesc = desc;
     historyDesc.lifetime = FrameResourceLifetime::HistoryPersistent;
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
-        .kind = FrameGraphResourceKind::HistoryTexture,
+        .kind = ResourceKind::HistoryTexture,
         .name = name ? name : "",
         .desc = historyDesc,
         .historyDesc = history,
@@ -666,15 +666,15 @@ auto FrameGraphBuilder::ImportHistoryTexture(const char* name, rhi::TextureHandl
     return handle;
 }
 
-auto FrameGraphBuilder::ImportHistoryBuffer(const char* name, rhi::BufferHandle buffer,
-                                            const FrameGraphBufferDesc& desc,
+auto Builder::ImportHistoryBuffer(const char* name, rhi::BufferHandle buffer,
+                                            const BufferDesc& desc,
                                             const HistoryResourceDesc& history) -> ResourceHandle {
     auto historyDesc = desc;
     historyDesc.lifetime = FrameResourceLifetime::HistoryPersistent;
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
-        .kind = FrameGraphResourceKind::HistoryBuffer,
+        .kind = ResourceKind::HistoryBuffer,
         .name = name ? name : "",
         .bufferDesc = historyDesc,
         .historyDesc = history,
@@ -684,21 +684,21 @@ auto FrameGraphBuilder::ImportHistoryBuffer(const char* name, rhi::BufferHandle 
     return handle;
 }
 
-auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state,
+auto Builder::Read(ResourceHandle resource, rhi::ResourceState state,
                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
     return Read(resource, ToFrameResourceState(state), stage, queue);
 }
 
-auto FrameGraphBuilder::Read(ResourceHandle resource, FrameResourceState state,
+auto Builder::Read(ResourceHandle resource, FrameResourceState state,
                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
     auto validation = ValidateAccess(resource, state, "Read", stage, queue);
     if (validation.IsErr()) {
         return validation;
     }
-    declarations_.back().uses.push_back(FrameGraphResourceUse{
+    declarations_.back().uses.push_back(ResourceUse{
         .resource = resource,
         .state = state,
-        .kind = FrameGraphUseKind::Read,
+        .kind = UseKind::Read,
         .intent = FrameAccessIntent::Read,
         .stage = stage,
         .queue = queue,
@@ -707,21 +707,21 @@ auto FrameGraphBuilder::Read(ResourceHandle resource, FrameResourceState state,
     return Result<void>::Ok();
 }
 
-auto FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state,
+auto Builder::Write(ResourceHandle resource, rhi::ResourceState state,
                               FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
     return Write(resource, ToFrameResourceState(state), stage, queue);
 }
 
-auto FrameGraphBuilder::Write(ResourceHandle resource, FrameResourceState state,
+auto Builder::Write(ResourceHandle resource, FrameResourceState state,
                               FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
     auto validation = ValidateAccess(resource, state, "Write", stage, queue);
     if (validation.IsErr()) {
         return validation;
     }
-    declarations_.back().uses.push_back(FrameGraphResourceUse{
+    declarations_.back().uses.push_back(ResourceUse{
         .resource = resource,
         .state = state,
-        .kind = FrameGraphUseKind::Write,
+        .kind = UseKind::Write,
         .intent = FrameAccessIntent::Write,
         .stage = stage,
         .queue = queue,
@@ -730,7 +730,7 @@ auto FrameGraphBuilder::Write(ResourceHandle resource, FrameResourceState state,
     return Result<void>::Ok();
 }
 
-auto FrameGraphBuilder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
+auto Builder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
                                                    ResourceHandle scratch) -> Result<void> {
     auto validation = ValidateAccess(
         accelerationStructure, FrameResourceState::AccelerationStructureBuild,
@@ -742,10 +742,10 @@ auto FrameGraphBuilder::BuildAccelerationStructure(ResourceHandle accelerationSt
     if (scratchValidation.IsErr()) {
         return scratchValidation;
     }
-    declarations_.back().uses.push_back(FrameGraphResourceUse{
+    declarations_.back().uses.push_back(ResourceUse{
         .resource = accelerationStructure,
         .state = FrameResourceState::AccelerationStructureBuild,
-        .kind = FrameGraphUseKind::AccelerationStructureBuild,
+        .kind = UseKind::AccelerationStructureBuild,
         .intent = FrameAccessIntent::Write,
         .stage = FrameAccessStage::ComputeShader,
         .queue = FrameQueueIntent::Compute,
@@ -755,7 +755,7 @@ auto FrameGraphBuilder::BuildAccelerationStructure(ResourceHandle accelerationSt
     return Result<void>::Ok();
 }
 
-auto FrameGraphBuilder::UpdateAccelerationStructure(ResourceHandle accelerationStructure,
+auto Builder::UpdateAccelerationStructure(ResourceHandle accelerationStructure,
                                                     ResourceHandle scratch) -> Result<void> {
     auto validation = ValidateAccess(
         accelerationStructure, FrameResourceState::AccelerationStructureBuild,
@@ -767,10 +767,10 @@ auto FrameGraphBuilder::UpdateAccelerationStructure(ResourceHandle accelerationS
     if (scratchValidation.IsErr()) {
         return scratchValidation;
     }
-    declarations_.back().uses.push_back(FrameGraphResourceUse{
+    declarations_.back().uses.push_back(ResourceUse{
         .resource = accelerationStructure,
         .state = FrameResourceState::AccelerationStructureBuild,
-        .kind = FrameGraphUseKind::AccelerationStructureUpdate,
+        .kind = UseKind::AccelerationStructureUpdate,
         .intent = FrameAccessIntent::Write,
         .stage = FrameAccessStage::ComputeShader,
         .queue = FrameQueueIntent::Compute,
@@ -780,7 +780,7 @@ auto FrameGraphBuilder::UpdateAccelerationStructure(ResourceHandle accelerationS
     return Result<void>::Ok();
 }
 
-auto FrameGraphBuilder::ReadAccelerationStructure(ResourceHandle accelerationStructure,
+auto Builder::ReadAccelerationStructure(ResourceHandle accelerationStructure,
                                                   FrameAccessStage stage, FrameQueueIntent queue)
     -> Result<void> {
     auto validation =
@@ -789,10 +789,10 @@ auto FrameGraphBuilder::ReadAccelerationStructure(ResourceHandle accelerationStr
     if (validation.IsErr()) {
         return validation;
     }
-    declarations_.back().uses.push_back(FrameGraphResourceUse{
+    declarations_.back().uses.push_back(ResourceUse{
         .resource = accelerationStructure,
         .state = FrameResourceState::AccelerationStructureRead,
-        .kind = FrameGraphUseKind::AccelerationStructureRead,
+        .kind = UseKind::AccelerationStructureRead,
         .intent = FrameAccessIntent::Read,
         .stage = stage,
         .queue = queue,
@@ -801,19 +801,19 @@ auto FrameGraphBuilder::ReadAccelerationStructure(ResourceHandle accelerationStr
     return Result<void>::Ok();
 }
 
-auto FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
+auto Builder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
                                            rhi::StoreOp storeOp) -> Result<void> {
     if (declarations_.empty()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::SetColorAttachment: no active pass for resource " +
+            "Builder::SetColorAttachment: no active pass for resource " +
                 std::to_string(resource),
             duct::ErrorSubsystem::Rendering);
     }
     auto& pass = declarations_.back();
-    if (PassHasUseKind(pass, FrameGraphUseKind::ColorAttachment)) {
+    if (PassHasUseKind(pass, UseKind::ColorAttachment)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::SetColorAttachment: pass '" + pass.name +
+                                 "Builder::SetColorAttachment: pass '" + pass.name +
                                      "' already has a color attachment",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -825,10 +825,10 @@ auto FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp 
     if (conflictValidation.IsErr()) {
         return conflictValidation;
     }
-    pass.uses.push_back(FrameGraphResourceUse{
+    pass.uses.push_back(ResourceUse{
         .resource = resource,
         .state = FrameResourceState::ColorAttachment,
-        .kind = FrameGraphUseKind::ColorAttachment,
+        .kind = UseKind::ColorAttachment,
         .intent = FrameAccessIntent::Write,
         .stage = FrameAccessStage::ColorAttachment,
         .queue = FrameQueueIntent::Graphics,
@@ -839,19 +839,19 @@ auto FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp 
     return Result<void>::Ok();
 }
 
-auto FrameGraphBuilder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
+auto Builder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
                                            rhi::StoreOp storeOp) -> Result<void> {
     if (declarations_.empty()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::SetDepthAttachment: no active pass for resource " +
+            "Builder::SetDepthAttachment: no active pass for resource " +
                 std::to_string(resource),
             duct::ErrorSubsystem::Rendering);
     }
     auto& pass = declarations_.back();
     if (PassHasDepthAttachmentUse(pass)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::SetDepthAttachment: pass '" + pass.name +
+                                 "Builder::SetDepthAttachment: pass '" + pass.name +
                                      "' already has a depth attachment",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -863,10 +863,10 @@ auto FrameGraphBuilder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp 
     if (conflictValidation.IsErr()) {
         return conflictValidation;
     }
-    pass.uses.push_back(FrameGraphResourceUse{
+    pass.uses.push_back(ResourceUse{
         .resource = resource,
         .state = FrameResourceState::DepthWrite,
-        .kind = FrameGraphUseKind::DepthAttachment,
+        .kind = UseKind::DepthAttachment,
         .intent = FrameAccessIntent::Write,
         .stage = FrameAccessStage::DepthStencilAttachment,
         .queue = FrameQueueIntent::Graphics,
@@ -877,32 +877,32 @@ auto FrameGraphBuilder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp 
     return Result<void>::Ok();
 }
 
-auto FrameGraphBuilder::SetDepthReadAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
+auto Builder::SetDepthReadAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
                                                rhi::StoreOp storeOp) -> Result<void> {
     if (declarations_.empty()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::SetDepthReadAttachment: no active pass for resource " +
+            "Builder::SetDepthReadAttachment: no active pass for resource " +
                 std::to_string(resource),
             duct::ErrorSubsystem::Rendering);
     }
     if (loadOp != rhi::LoadOp::Load) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::SetDepthReadAttachment: read-only depth requires Load",
+            "Builder::SetDepthReadAttachment: read-only depth requires Load",
             duct::ErrorSubsystem::Rendering);
     }
     if (storeOp != rhi::StoreOp::None) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "FrameGraphBuilder::SetDepthReadAttachment: read-only depth requires None storeOp",
+            "Builder::SetDepthReadAttachment: read-only depth requires None storeOp",
             duct::ErrorSubsystem::Rendering);
     }
 
     auto& pass = declarations_.back();
     if (PassHasDepthAttachmentUse(pass)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::SetDepthReadAttachment: pass '" + pass.name +
+                                 "Builder::SetDepthReadAttachment: pass '" + pass.name +
                                      "' already has a depth attachment",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -914,10 +914,10 @@ auto FrameGraphBuilder::SetDepthReadAttachment(ResourceHandle resource, rhi::Loa
     if (conflictValidation.IsErr()) {
         return conflictValidation;
     }
-    pass.uses.push_back(FrameGraphResourceUse{
+    pass.uses.push_back(ResourceUse{
         .resource = resource,
         .state = FrameResourceState::DepthRead,
-        .kind = FrameGraphUseKind::DepthReadAttachment,
+        .kind = UseKind::DepthReadAttachment,
         .intent = FrameAccessIntent::Read,
         .stage = FrameAccessStage::DepthStencilAttachment,
         .queue = FrameQueueIntent::Graphics,
@@ -928,21 +928,21 @@ auto FrameGraphBuilder::SetDepthReadAttachment(ResourceHandle resource, rhi::Loa
     return Result<void>::Ok();
 }
 
-auto FrameGraphBuilder::BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
+auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
     -> Result<void> {
     return BeginPass(name, type, std::move(execute), {});
 }
 
-auto FrameGraphBuilder::BeginPass(const std::string& name, PassType type, ExecuteCallback execute,
+auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback execute,
                                   PassOptions options) -> Result<void> {
     if (name.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::BeginPass: pass name must not be empty",
+                                 "Builder::BeginPass: pass name must not be empty",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (!execute) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::BeginPass: pass '" + name +
+                                 "Builder::BeginPass: pass '" + name +
                                      "' has null callback",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -957,14 +957,14 @@ auto FrameGraphBuilder::BeginPass(const std::string& name, PassType type, Execut
     return Result<void>::Ok();
 }
 
-void FrameGraphBuilder::Reset() {
-    scope_ = FrameGraphScope{std::make_shared<const FrameGraphScope::Epoch>()};
+void Builder::Reset() {
+    scope_ = Scope{std::make_shared<const Scope::Epoch>()};
     declarations_.clear();
     resources_.clear();
     Touch();
 }
 
-auto FrameGraphBuilder::NextResourceHandle() const noexcept -> ResourceHandle {
+auto Builder::NextResourceHandle() const noexcept -> ResourceHandle {
     ResourceHandle next = 0;
     for (const auto& resource : resources_) {
         if (resource.handle >= next && resource.handle != kInvalidResourceHandle) {
@@ -974,7 +974,7 @@ auto FrameGraphBuilder::NextResourceHandle() const noexcept -> ResourceHandle {
     return next;
 }
 
-auto FrameGraphBuilder::FindResourceDeclaration(ResourceHandle resource) const noexcept
+auto Builder::FindResourceDeclaration(ResourceHandle resource) const noexcept
     -> const ResourceDeclaration* {
     for (const auto& declaration : resources_) {
         if (declaration.handle == resource) {
@@ -984,27 +984,27 @@ auto FrameGraphBuilder::FindResourceDeclaration(ResourceHandle resource) const n
     return nullptr;
 }
 
-auto FrameGraphBuilder::IsResourceDeclared(ResourceHandle resource) const noexcept -> bool {
+auto Builder::IsResourceDeclared(ResourceHandle resource) const noexcept -> bool {
     return FindResourceDeclaration(resource) != nullptr;
 }
 
-auto FrameGraphBuilder::FindResourceDeclarationFor(ResourceHandle resource) const noexcept
+auto Builder::FindResourceDeclarationFor(ResourceHandle resource) const noexcept
     -> const ResourceDeclaration* {
     return FindResourceDeclaration(resource);
 }
 
-auto FrameGraphBuilder::ValidateResourceHandle(ResourceHandle resource,
+auto Builder::ValidateResourceHandle(ResourceHandle resource,
                                                const char* accessKind) const -> Result<void> {
     const auto passName = declarations_.empty() ? std::string{} : declarations_.back().name;
     if (resource == kInvalidResourceHandle) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                 "Builder::" + std::string(accessKind) + ": pass '" +
                                      passName + "' references invalid resource handle",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (FindResourceDeclaration(resource) == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                 "Builder::" + std::string(accessKind) + ": pass '" +
                                      passName + "' references unknown resource handle " +
                                      std::to_string(resource),
                                  duct::ErrorSubsystem::Rendering);
@@ -1012,18 +1012,18 @@ auto FrameGraphBuilder::ValidateResourceHandle(ResourceHandle resource,
     return Result<void>::Ok();
 }
 
-auto FrameGraphBuilder::ValidateAccess(ResourceHandle resource, FrameResourceState state,
+auto Builder::ValidateAccess(ResourceHandle resource, FrameResourceState state,
                                        const char* accessKind, FrameAccessStage stage,
                                        FrameQueueIntent queue) const -> Result<void> {
     if (declarations_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) +
+                                 "Builder::" + std::string(accessKind) +
                                      ": no active pass for resource " + std::to_string(resource),
                                  duct::ErrorSubsystem::Rendering);
     }
     if (state == FrameResourceState::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                 "Builder::" + std::string(accessKind) + ": pass '" +
                                      declarations_.back().name +
                                      "' uses undefined resource state for resource " +
                                      std::to_string(resource),
@@ -1031,7 +1031,7 @@ auto FrameGraphBuilder::ValidateAccess(ResourceHandle resource, FrameResourceSta
     }
     if (stage == FrameAccessStage::Unknown) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                 "Builder::" + std::string(accessKind) + ": pass '" +
                                      declarations_.back().name +
                                      "' must declare a concrete access stage for resource " +
                                      std::to_string(resource),
@@ -1039,7 +1039,7 @@ auto FrameGraphBuilder::ValidateAccess(ResourceHandle resource, FrameResourceSta
     }
     if (queue == FrameQueueIntent::Unknown) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                 "Builder::" + std::string(accessKind) + ": pass '" +
                                      declarations_.back().name +
                                      "' must declare a concrete queue intent for resource " +
                                      std::to_string(resource),
@@ -1052,7 +1052,7 @@ auto FrameGraphBuilder::ValidateAccess(ResourceHandle resource, FrameResourceSta
     return ValidateNoPassConflict(declarations_.back(), resource, accessKind);
 }
 
-auto FrameGraphBuilder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle resource,
+auto Builder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle resource,
                                                const char* accessKind) const -> Result<void> {
     for (const auto& use : pass.uses) {
         if (use.resource != resource) {
@@ -1060,33 +1060,33 @@ auto FrameGraphBuilder::ValidateNoPassConflict(const PassDeclaration& pass, Reso
         }
         const char* existingKind = "Read";
         switch (use.kind) {
-        case FrameGraphUseKind::Read:
+        case UseKind::Read:
             existingKind = "Read";
             break;
-        case FrameGraphUseKind::Write:
+        case UseKind::Write:
             existingKind = "Write";
             break;
-        case FrameGraphUseKind::ColorAttachment:
+        case UseKind::ColorAttachment:
             existingKind = "ColorAttachment";
             break;
-        case FrameGraphUseKind::DepthAttachment:
+        case UseKind::DepthAttachment:
             existingKind = "DepthAttachment";
             break;
-        case FrameGraphUseKind::DepthReadAttachment:
+        case UseKind::DepthReadAttachment:
             existingKind = "DepthReadAttachment";
             break;
-        case FrameGraphUseKind::AccelerationStructureBuild:
+        case UseKind::AccelerationStructureBuild:
             existingKind = "AccelerationStructureBuild";
             break;
-        case FrameGraphUseKind::AccelerationStructureUpdate:
+        case UseKind::AccelerationStructureUpdate:
             existingKind = "AccelerationStructureUpdate";
             break;
-        case FrameGraphUseKind::AccelerationStructureRead:
+        case UseKind::AccelerationStructureRead:
             existingKind = "AccelerationStructureRead";
             break;
         }
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                 "Builder::" + std::string(accessKind) + ": pass '" +
                                      pass.name + "' already declares resource " +
                                      std::to_string(resource) + " as " + existingKind,
                                  duct::ErrorSubsystem::Rendering);
@@ -1097,13 +1097,13 @@ auto FrameGraphBuilder::ValidateNoPassConflict(const PassDeclaration& pass, Reso
 // ── FrameGraph ───────────────────────────────────────────────────
 
 auto FrameGraph::Compile() -> Result<void> {
-    auto plan = BuildFrameGraphCompilePlan(builder_);
+    auto plan = BuildCompilePlan(builder_);
     if (plan.IsErr()) {
         compiled_ = false;
-        FrameGraphCompilePlan failedPlan;
-        failedPlan.debugDump = FrameGraphDebugDump{
+        CompilePlan failedPlan;
+        failedPlan.debugDump = DebugDump{
             .text =
-                "FrameGraphDebugDump\nfailure: " + std::string(plan.GetError().Message()) + "\n"};
+                "DebugDump\nfailure: " + std::string(plan.GetError().Message()) + "\n"};
         compilePlan_ = failedPlan;
         lastDebugDump_ = failedPlan.debugDump;
         return Result<void>::Err(std::move(plan).TakeError());
@@ -1117,19 +1117,19 @@ auto FrameGraph::Compile() -> Result<void> {
 }
 
 auto FrameGraph::GetCompilePlan() const
-    -> Result<std::reference_wrapper<const FrameGraphCompilePlan>> {
+    -> Result<std::reference_wrapper<const CompilePlan>> {
     if (!compiled_) {
-        return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Err(
+        return Result<std::reference_wrapper<const CompilePlan>>::Err(
             ErrorCode::InvalidData,
             "FrameGraph::GetCompilePlan: graph must be compiled before querying the plan",
             duct::ErrorSubsystem::Rendering);
     }
     if (compiledBuilderGeneration_ != builder_.GetMutationGeneration()) {
-        return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Err(
+        return Result<std::reference_wrapper<const CompilePlan>>::Err(
             ErrorCode::InvalidData, "FrameGraph::GetCompilePlan: graph changed after compile",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Ok(std::cref(compilePlan_));
+    return Result<std::reference_wrapper<const CompilePlan>>::Ok(std::cref(compilePlan_));
 }
 
 auto FrameGraph::RequiresTransientPhysicalization() const -> Result<bool> {
@@ -1149,7 +1149,7 @@ auto FrameGraph::RequiresTransientPhysicalization() const -> Result<bool> {
 }
 
 auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList,
-                         const FrameGraphPhysicalization& physicalization) -> Result<void> {
+                         const Physicalization& physicalization) -> Result<void> {
     auto planResult = GetCompilePlan();
     if (planResult.IsErr()) {
         return Result<void>::Err(std::move(planResult).TakeError());
@@ -1160,7 +1160,7 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
         return Result<void>::Ok();
     }
     auto failWithDebugDump = [this, &plan](Error error) -> Result<void> {
-        lastDebugDump_ = BuildFrameGraphDebugDump(plan, FormatError(error));
+        lastDebugDump_ = BuildDebugDump(plan, FormatError(error));
         return Result<void>::Err(std::move(error));
     };
     if (!plan.queuePlan.syncPoints.empty()) {

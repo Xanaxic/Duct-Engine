@@ -395,7 +395,7 @@ auto VulkanFrameExecutor::IsGpuProgressRetired(GpuProgressValue value) const noe
     return value.value <= completedGpuProgress_.value;
 }
 
-auto VulkanFrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+auto VulkanFrameExecutor::IssueCompletedRetirementToken(
     GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized, "Device not initialized",

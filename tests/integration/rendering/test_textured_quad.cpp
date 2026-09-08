@@ -721,7 +721,7 @@ auto RunTexturedQuadIntegration() -> GpuTestOutcome {
         auto presentationResource = graph.GetBuilder().ImportPresentationTarget(
             "textured_quad_primary_presentation", acquired.target, acquired.info, active.frame);
         if (presentationResource.IsErr()) {
-            PrintResultError("FrameGraphBuilder::ImportPresentationTarget", presentationResource);
+            PrintResultError("Builder::ImportPresentationTarget", presentationResource);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
             return GpuTestOutcome::Failed("FrameGraph presentation-target import failed");
@@ -778,7 +778,7 @@ auto RunTexturedQuadIntegration() -> GpuTestOutcome {
                 presentationResource.Unwrap(), duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
         }
         if (passResult.IsErr()) {
-            PrintResultError("FrameGraphBuilder::BeginPass", passResult);
+            PrintResultError("Builder::BeginPass", passResult);
             (void)device->AbortPresentationBatch(std::move(active.batch));
             (void)duct::log::Shutdown();
             return GpuTestOutcome::Failed("FrameGraph textured-quad pass construction failed");

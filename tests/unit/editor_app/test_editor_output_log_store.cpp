@@ -12,7 +12,7 @@ namespace duct::editor {
 namespace {
 
 [[nodiscard]] auto MakeLog(std::uint64_t sequence, log::Level level, std::string category,
-                           std::string message) -> log::RecentLogEntry {
+                           std::string message) -> log::RecentEntry {
     return {.sequence = sequence,
             .entry = {.level = level,
                       .category = std::move(category),
@@ -26,7 +26,7 @@ namespace {
 } // namespace
 
 TEST(EditorOutputLogStore, IdleSyncReusesProjectionWithoutCopyOrFilterRebuild) {
-    log::RecentLogSnapshot source{
+    log::RecentSnapshot source{
         .entries = {MakeLog(1, log::Level::Info, "Editor", "opened scene"),
                     MakeLog(2, log::Level::Warn, "Resource", "missing thumbnail")},
         .capacity = 8,
@@ -53,12 +53,12 @@ TEST(EditorOutputLogStore, IdleSyncReusesProjectionWithoutCopyOrFilterRebuild) {
     EXPECT_FALSE(idle.formattedEntries);
     EXPECT_FALSE(idle.rebuiltFilter);
 
-    const auto quietSequence = log::SnapshotRecentLogEntries().nextSequence;
+    const auto quietSequence = log::SnapshotRecentEntries().nextSequence;
     for (int frame = 0; frame < 600; ++frame) {
         ASSERT_TRUE(live.Sync(state, true).IsOk());
         EXPECT_TRUE(live.LastSyncStats().reusedIdle);
     }
-    EXPECT_EQ(log::SnapshotRecentLogEntries().nextSequence, quietSequence);
+    EXPECT_EQ(log::SnapshotRecentEntries().nextSequence, quietSequence);
     EXPECT_TRUE(log::Shutdown().IsOk());
 }
 
@@ -100,7 +100,7 @@ TEST(EditorOutputLogStore, DeltaAppendRebuildsFilterAndClosedPaneSkipsFilter) {
 }
 
 TEST(EditorOutputLogStore, EvictionTrimsPrefixWithoutDroppingLiveEntries) {
-    log::RecentLogSnapshot source{
+    log::RecentSnapshot source{
         .entries = {MakeLog(1, log::Level::Info, "Editor", "first"),
                     MakeLog(2, log::Level::Info, "Editor", "second")},
         .capacity = 2,
@@ -141,7 +141,7 @@ TEST(EditorOutputLogStore, RepeatedLiveSyncKeepsEntriesWithinRecentLogCapacity) 
     }
     ASSERT_TRUE(store.Sync(state, true).IsOk());
     EXPECT_EQ(store.Projection().Model().entries.size(), 32U);
-    EXPECT_EQ(log::SnapshotRecentLogEntries().entries.size(), 32U);
+    EXPECT_EQ(log::SnapshotRecentEntries().entries.size(), 32U);
     EXPECT_TRUE(log::Shutdown().IsOk());
 }
 

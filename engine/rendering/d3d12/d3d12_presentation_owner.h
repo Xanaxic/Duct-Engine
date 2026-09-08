@@ -117,7 +117,7 @@ class D3D12PresentationOwner final {
     [[nodiscard]] auto IsAcquiredInActiveBatch(PresentationTargetHandle handle) const noexcept
         -> bool;
     [[nodiscard]] auto FinalizeRetirementService(
-        ::duct::rhi::detail::BackendPresentationRetirementServiceResult backendResult)
+        ::duct::rhi::detail::PresentationRetirementStatus backendResult)
         -> Result<PresentationRetirementServiceResult>;
 
     IDXGIFactory6* factory_ = nullptr;
@@ -129,7 +129,7 @@ class D3D12PresentationOwner final {
 
     std::vector<Record> targets_;
     ::duct::rhi::detail::BackendPresentationTargetRegistry targetRegistry_;
-    ::duct::rhi::detail::BackendPresentationResourceRetirementTracker retirementTracker_;
+    ::duct::rhi::detail::PresentationRetirementTracker retirementTracker_;
     std::vector<RetirementRecord> retirementRecords_;
     PresentationTargetHandle primaryTarget_{};
     std::vector<PresentationTargetHandle> activeTargets_;

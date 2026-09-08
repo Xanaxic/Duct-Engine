@@ -528,10 +528,10 @@ void D3D12FrameExecutor::MarkCompletedProgress(GpuProgressValue progress) noexce
     }
 }
 
-auto D3D12FrameExecutor::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+auto D3D12FrameExecutor::IssueCompletedRetirementToken(
     GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     auto init =
-        RequireInitialized("D3D12 IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork");
+        RequireInitialized("D3D12 IssueCompletedRetirementToken");
     if (init.IsErr()) {
         return Result<GpuRetirementToken>::Err(std::move(init).TakeError());
     }

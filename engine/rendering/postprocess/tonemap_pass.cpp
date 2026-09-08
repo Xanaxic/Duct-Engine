@@ -123,8 +123,8 @@ namespace {
 }
 
 [[nodiscard]] auto MakeFrameGraphTextureDesc(const PostProcessImage& image, const char* debugName)
-    -> frame_graph::FrameGraphTextureDesc {
-    return frame_graph::FrameGraphTextureDesc{
+    -> frame_graph::TextureDesc {
+    return frame_graph::TextureDesc{
         .width = image.width,
         .height = image.height,
         .format = image.format,
@@ -137,7 +137,7 @@ namespace {
     };
 }
 
-[[nodiscard]] auto ResolveInputResource(frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto ResolveInputResource(frame_graph::Builder& builder,
                                         const PostProcessImage& image)
     -> Result<frame_graph::ResourceHandle> {
     if (image.resource != frame_graph::kInvalidResourceHandle) {
@@ -154,7 +154,7 @@ namespace {
         "TonemapHDRInput", image.texture, MakeFrameGraphTextureDesc(image, "TonemapHDRInput")));
 }
 
-[[nodiscard]] auto ResolveOutputResource(frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto ResolveOutputResource(frame_graph::Builder& builder,
                                          const PostProcessImage& image)
     -> Result<frame_graph::ResourceHandle> {
     if (image.resource != frame_graph::kInvalidResourceHandle) {
@@ -216,7 +216,7 @@ auto CreateTonemapPassResources(gpu_runtime::GpuRuntime& runtime, const TonemapP
     resources.vertexShader = vertexShader.Unwrap();
 
     auto fail = [&runtime, &device, &resources](Error error) -> Result<TonemapPassResources> {
-        auto token = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        auto token = device.IssueCompletedRetirementToken(
             rhi::GpuQueueClass::Graphics, "tonemap_resource_create_failure");
         if (token.IsErr()) {
             error = std::move(error).WithRelated(std::move(token).TakeError().WithContext(

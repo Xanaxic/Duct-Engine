@@ -182,7 +182,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   editor-app `EditorViewportPicker` 拥有：pane overlay 先 tick Gizmo，pane 返回 chrome / preview
   事实后才 `RequestSelection`。`SelectTool` 仍只负责激活。
 - `EditorOutputLogStore` 是 Output Log 历史的产品 owner，挂在 `EditorProductSurface`。每帧先读
-  `log::QueryRecentLogRevision`，ring 前进时再 `ReadRecentLogDelta`；store 跨帧持有格式化条目、
+  `log::GetRecentRevision`，ring 前进时再 `ReadRecentDelta`；store 跨帧持有格式化条目、
   channel intern、counts 和预过滤 view。`DrawEditorOutputLog` 只消费该 model 的可见行窗口。
 - 正式 Editor 通过 `BuildFormalEditorProductUiHostDesc()` 强制选择
   `MultiViewportPolicy::Required`；缺少 CrossWindowDrag、supplemental surface/target 或 backend capability

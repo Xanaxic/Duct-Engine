@@ -129,7 +129,7 @@ TEST(RenderGraphSemantics, MatchingSceneColorAndDepthSucceed) {
 TEST(RenderGraphSemantics, GraphDeclarationMismatchFails) {
     const auto identity = MakeIdentity();
     duct::frame_graph::FrameGraph graph;
-    auto created = graph.GetBuilder().CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+    auto created = graph.GetBuilder().CreateTexture(duct::frame_graph::TextureDesc{
         .width = 1280,
         .height = 720,
         .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -224,7 +224,7 @@ TEST(RenderGraphSemantics, WrongFrameOrOutputObjectMaskFails) {
 TEST(RenderGraphSemantics, ForeignGraphWithIdenticalShapeAndHandleIsRejected) {
     duct::frame_graph::FrameGraph first;
     duct::frame_graph::FrameGraph second;
-    duct::frame_graph::FrameGraphTextureDesc desc{.width = 1280,
+    duct::frame_graph::TextureDesc desc{.width = 1280,
                                                   .height = 720,
                                                   .usage = duct::rhi::TextureUsage::ColorAttachment,
                                                   .samples = 1,

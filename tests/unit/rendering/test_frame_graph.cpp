@@ -102,8 +102,8 @@ auto OkCallback() -> duct::frame_graph::ExecuteCallback {
     return [](ExecuteContext&) { return duct::Result<void>::Ok(); };
 }
 
-auto MakeTextureDesc() -> duct::frame_graph::FrameGraphTextureDesc {
-    return duct::frame_graph::FrameGraphTextureDesc{
+auto MakeTextureDesc() -> duct::frame_graph::TextureDesc {
+    return duct::frame_graph::TextureDesc{
         .width = 1280,
         .height = 720,
         .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -114,7 +114,7 @@ auto MakeTextureDesc() -> duct::frame_graph::FrameGraphTextureDesc {
 
 auto MakeImportedTextureDesc(
     duct::frame_graph::FrameOutputKind outputKind = duct::frame_graph::FrameOutputKind::Offscreen)
-    -> duct::frame_graph::FrameGraphTextureDesc {
+    -> duct::frame_graph::TextureDesc {
     auto desc = MakeTextureDesc();
     desc.initialState = duct::rhi::ResourceState::Common;
     desc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
@@ -147,7 +147,7 @@ auto MakeFrameResourceContext() -> duct::rhi::FrameResourceContext {
     };
 }
 
-auto ImportPrimaryPresentationTarget(duct::frame_graph::FrameGraphBuilder& builder,
+auto ImportPrimaryPresentationTarget(duct::frame_graph::Builder& builder,
                                      const char* name = "primary_presentation_target")
     -> duct::Result<duct::frame_graph::ResourceHandle> {
     return builder.ImportPresentationTarget(name, MakePrimaryPresentationTarget(),
@@ -155,8 +155,8 @@ auto ImportPrimaryPresentationTarget(duct::frame_graph::FrameGraphBuilder& build
                                             MakeFrameResourceContext());
 }
 
-auto MakeBufferDesc() -> duct::frame_graph::FrameGraphBufferDesc {
-    duct::frame_graph::FrameGraphBufferDesc desc;
+auto MakeBufferDesc() -> duct::frame_graph::BufferDesc {
+    duct::frame_graph::BufferDesc desc;
     desc.sizeBytes = 4096;
     desc.usage = duct::rhi::BufferUsage::Storage | duct::rhi::BufferUsage::TransferDst;
     desc.memoryUsage = duct::rhi::MemoryUsage::GpuOnly;
@@ -165,7 +165,7 @@ auto MakeBufferDesc() -> duct::frame_graph::FrameGraphBufferDesc {
     return desc;
 }
 
-auto MakeImportedBufferDesc() -> duct::frame_graph::FrameGraphBufferDesc {
+auto MakeImportedBufferDesc() -> duct::frame_graph::BufferDesc {
     auto desc = MakeBufferDesc();
     desc.importedOwnership = duct::frame_graph::ImportedResourceOwnership::ExternalOwner;
     desc.lifetime = duct::frame_graph::FrameResourceLifetime::ImportedPersistent;
@@ -424,7 +424,7 @@ TEST(FrameGraph, ResetClearsCompiledPlan) {
 }
 
 TEST(FrameGraph, ReadWriteAndAttachmentWithoutActivePassFail) {
-    duct::frame_graph::FrameGraphBuilder builder;
+    duct::frame_graph::Builder builder;
 
     EXPECT_TRUE(builder
                     .Read(0, duct::rhi::ResourceState::ShaderRead,
@@ -441,7 +441,7 @@ TEST(FrameGraph, ReadWriteAndAttachmentWithoutActivePassFail) {
 }
 
 TEST(FrameGraph, BackbufferHandleRequiresExplicitImport) {
-    duct::frame_graph::FrameGraphBuilder builder;
+    duct::frame_graph::Builder builder;
     ASSERT_TRUE(
         builder.BeginPass("test", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
 
@@ -473,7 +473,7 @@ TEST(FrameGraph, ImportedPresentationTargetCanBeReferencedByPlan) {
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].handle, backbuffer);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
-              duct::frame_graph::FrameGraphResourceKind::ImportedPresentationTarget);
+              duct::frame_graph::ResourceKind::ImportedPresentationTarget);
     EXPECT_EQ(plan.Unwrap().get().resources[0].presentationTarget, MakePrimaryPresentationTarget());
     ASSERT_EQ(plan.Unwrap().get().passes.size(), 1U);
     EXPECT_EQ(duct::frame_graph::GetColorAttachments(plan.Unwrap().get().passes[0]).size(), 1U);
@@ -500,7 +500,7 @@ TEST(FrameGraph, ImportedTextureCanBeReferencedByPlan) {
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].handle, imported);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
-              duct::frame_graph::FrameGraphResourceKind::ImportedTexture);
+              duct::frame_graph::ResourceKind::ImportedTexture);
     EXPECT_EQ(plan.Unwrap().get().resources[0].name, "SceneColor");
     EXPECT_EQ(plan.Unwrap().get().resources[0].texture, texture);
     EXPECT_EQ(plan.Unwrap().get().resources[0].lastReaderPassIndex, 0U);
@@ -631,7 +631,7 @@ TEST(FrameGraph, TransientBufferCanBeDeclaredAndReferencedByPlan) {
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
-              duct::frame_graph::FrameGraphResourceKind::TransientBuffer);
+              duct::frame_graph::ResourceKind::TransientBuffer);
     EXPECT_EQ(plan.Unwrap().get().resources[0].sizeBytes, 4096U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].bufferUsage,
               duct::rhi::BufferUsage::Storage | duct::rhi::BufferUsage::TransferDst);
@@ -835,7 +835,7 @@ TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
     ASSERT_EQ(plan.Unwrap().get().passes.size(), 1U);
     const auto& uses = plan.Unwrap().get().passes[0].uses;
     ASSERT_EQ(uses.size(), 1U);
-    EXPECT_EQ(uses[0].kind, duct::frame_graph::FrameGraphUseKind::DepthAttachment);
+    EXPECT_EQ(uses[0].kind, duct::frame_graph::UseKind::DepthAttachment);
     EXPECT_EQ(uses[0].resource, depth);
     EXPECT_EQ(uses[0].state, duct::frame_graph::FrameResourceState::DepthWrite);
     EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
@@ -871,7 +871,7 @@ TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite
     ASSERT_EQ(plan.Unwrap().get().passes.size(), 2U);
     const auto& transparentUses = plan.Unwrap().get().passes[1].uses;
     ASSERT_EQ(transparentUses.size(), 1U);
-    EXPECT_EQ(transparentUses[0].kind, duct::frame_graph::FrameGraphUseKind::DepthReadAttachment);
+    EXPECT_EQ(transparentUses[0].kind, duct::frame_graph::UseKind::DepthReadAttachment);
     EXPECT_EQ(transparentUses[0].intent, duct::frame_graph::FrameAccessIntent::Read);
     EXPECT_EQ(transparentUses[0].state, duct::frame_graph::FrameResourceState::DepthRead);
     EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
@@ -894,7 +894,7 @@ TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite
 }
 
 TEST(FrameGraph, DepthReadAttachmentRejectsWriteLikeLoadStoreOps) {
-    duct::frame_graph::FrameGraphBuilder builder;
+    duct::frame_graph::Builder builder;
     const auto depth = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     ASSERT_TRUE(builder
                     .BeginPass("transparent_depth_read", duct::frame_graph::PassType::Graphics,
@@ -937,7 +937,7 @@ TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
     ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].handle, texture);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
-              duct::frame_graph::FrameGraphResourceKind::ImportedTexture);
+              duct::frame_graph::ResourceKind::ImportedTexture);
     const auto reads = duct::frame_graph::GetReads(plan.Unwrap().get().passes[0]);
     ASSERT_EQ(reads.size(), 1U);
     EXPECT_EQ(reads[0].resource, texture);
@@ -956,7 +956,7 @@ TEST(FrameGraph, InvalidTextureDescFailsDeclaration) {
 }
 
 TEST(FrameGraph, ReadRejectsInvalidState) {
-    duct::frame_graph::FrameGraphBuilder builder;
+    duct::frame_graph::Builder builder;
     const auto texture = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     ASSERT_TRUE(
         builder.BeginPass("test", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
@@ -970,7 +970,7 @@ TEST(FrameGraph, ReadRejectsInvalidState) {
 }
 
 TEST(FrameGraph, SamePassConflictingResourceAccessFailsFast) {
-    duct::frame_graph::FrameGraphBuilder builder;
+    duct::frame_graph::Builder builder;
     const auto texture = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     ASSERT_TRUE(
         builder.BeginPass("test", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
@@ -995,7 +995,7 @@ TEST(FrameGraph, ResourceHandleConstantIsInvalidSentinel) {
 }
 
 TEST(FrameGraph, ReadRequiresExplicitStageAndQueueIntent) {
-    duct::frame_graph::FrameGraphBuilder builder;
+    duct::frame_graph::Builder builder;
     const auto texture = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     ASSERT_TRUE(
         builder.BeginPass("sample", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
@@ -1345,7 +1345,7 @@ TEST(FrameGraph, ReusedTransientPhysicalStateReplacesLogicalUndefinedBarrierSour
             .IsOk());
     ASSERT_TRUE(graph.Compile().IsOk());
 
-    duct::frame_graph::FrameGraphPhysicalization physicalization;
+    duct::frame_graph::Physicalization physicalization;
     physicalization.textureHandles.emplace(transient, duct::rhi::TextureHandle{71, 3});
     physicalization.initialStates.emplace(transient, duct::rhi::ResourceState::ShaderRead);
 
@@ -1382,7 +1382,7 @@ TEST(FrameGraph, CompileProducesConservativeNoReuseAliasPolicy) {
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
 
-    EXPECT_EQ(plan.aliasPlan.policy, duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
+    EXPECT_EQ(plan.aliasPlan.policy, duct::frame_graph::AliasPolicy::ConservativeNoReuse);
     ASSERT_EQ(plan.aliasPlan.allocations.size(), 2U);
     EXPECT_EQ(plan.aliasPlan.allocations[0].resource, first);
     EXPECT_EQ(plan.aliasPlan.allocations[0].allocationIndex, 0U);
@@ -1445,7 +1445,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
     ASSERT_EQ(plan.resources.size(), 1U);
-    EXPECT_EQ(plan.resources[0].kind, duct::frame_graph::FrameGraphResourceKind::HistoryTexture);
+    EXPECT_EQ(plan.resources[0].kind, duct::frame_graph::ResourceKind::HistoryTexture);
     EXPECT_TRUE(plan.resources[0].historyInitialized);
     EXPECT_EQ(plan.resources[0].initialState, duct::frame_graph::FrameResourceState::ShaderRead);
 
@@ -1535,10 +1535,10 @@ TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExec
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
     ASSERT_EQ(plan.culling.size(), 3U);
-    EXPECT_EQ(plan.culling[0].reason, duct::frame_graph::FrameGraphPassCullReason::UnusedOutputs);
+    EXPECT_EQ(plan.culling[0].reason, duct::frame_graph::PassCullReason::UnusedOutputs);
     EXPECT_EQ(plan.culling[1].reason,
-              duct::frame_graph::FrameGraphPassCullReason::ExplicitSideEffect);
-    EXPECT_EQ(plan.culling[2].reason, duct::frame_graph::FrameGraphPassCullReason::PresentOutput);
+              duct::frame_graph::PassCullReason::ExplicitSideEffect);
+    EXPECT_EQ(plan.culling[2].reason, duct::frame_graph::PassCullReason::PresentOutput);
     ASSERT_EQ(plan.execution.passes.size(), 2U);
 
     MockDevice device;
@@ -1693,7 +1693,7 @@ TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingI
 
 // ── Physicalization planner tests ──────────────────────────────────────────
 
-TEST(FrameGraphPhysicalization, NonOverlappingTexturesShareAliasGroup) {
+TEST(Physicalization, NonOverlappingTexturesShareAliasGroup) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1719,12 +1719,12 @@ TEST(FrameGraphPhysicalization, NonOverlappingTexturesShareAliasGroup) {
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
-    EXPECT_EQ(physPlan.policy, duct::frame_graph::FrameGraphAliasPolicy::PhysicalAliasingEnabled);
+    EXPECT_EQ(physPlan.policy, duct::frame_graph::AliasPolicy::PhysicalAliasingEnabled);
     ASSERT_EQ(physPlan.aliasGroups.size(), 1U);
     EXPECT_EQ(physPlan.aliasGroups[0].members.size(), 2U);
     ASSERT_EQ(physPlan.allocations.size(), 2U);
@@ -1734,7 +1734,7 @@ TEST(FrameGraphPhysicalization, NonOverlappingTexturesShareAliasGroup) {
     EXPECT_TRUE(physPlan.allocations[1].aliasesPhysicalMemory);
 }
 
-TEST(FrameGraphPhysicalization, OverlappingTexturesDoNotShareAliasGroup) {
+TEST(Physicalization, OverlappingTexturesDoNotShareAliasGroup) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1768,7 +1768,7 @@ TEST(FrameGraphPhysicalization, OverlappingTexturesDoNotShareAliasGroup) {
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -1783,7 +1783,7 @@ TEST(FrameGraphPhysicalization, OverlappingTexturesDoNotShareAliasGroup) {
     }
 }
 
-TEST(FrameGraphPhysicalization, RhiMergeRejectionSplitsAliasGroup) {
+TEST(Physicalization, RhiMergeRejectionSplitsAliasGroup) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1818,7 +1818,7 @@ TEST(FrameGraphPhysicalization, RhiMergeRejectionSplitsAliasGroup) {
             return callCount == 1 ? std::uint32_t{0b0010} : std::uint32_t{0b0001};
         });
 
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -1830,7 +1830,7 @@ TEST(FrameGraphPhysicalization, RhiMergeRejectionSplitsAliasGroup) {
     }
 }
 
-TEST(FrameGraphPhysicalization, BudgetExceededFailsWithDiagnostic) {
+TEST(Physicalization, BudgetExceededFailsWithDiagnostic) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto tex = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1847,7 +1847,7 @@ TEST(FrameGraphPhysicalization, BudgetExceededFailsWithDiagnostic) {
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     budget.transientBudgetBytes = 1; // impossibly small
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
@@ -1855,7 +1855,7 @@ TEST(FrameGraphPhysicalization, BudgetExceededFailsWithDiagnostic) {
     EXPECT_NE(std::string(result.GetError().Message()).find("budget exceeded"), std::string::npos);
 }
 
-TEST(FrameGraphPhysicalization, AliasingDisabledProducesSoleOccupantGroups) {
+TEST(Physicalization, AliasingDisabledProducesSoleOccupantGroups) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
@@ -1881,12 +1881,12 @@ TEST(FrameGraphPhysicalization, AliasingDisabledProducesSoleOccupantGroups) {
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = false;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& physPlan = result.Unwrap();
-    EXPECT_EQ(physPlan.policy, duct::frame_graph::FrameGraphAliasPolicy::ConservativeNoReuse);
+    EXPECT_EQ(physPlan.policy, duct::frame_graph::AliasPolicy::ConservativeNoReuse);
     for (const auto& group : physPlan.aliasGroups) {
         EXPECT_EQ(group.members.size(), 1U);
     }
@@ -1895,7 +1895,7 @@ TEST(FrameGraphPhysicalization, AliasingDisabledProducesSoleOccupantGroups) {
     }
 }
 
-TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
+TEST(Physicalization, CulledPassDoesNotExtendAliasGrouping) {
     // A pass that writes to a texture but whose output is never consumed gets culled. The
     // surviving texture's lifetime interval must reflect only live passes, so it can alias with
     // another texture whose lifetime is in a different live pass range.
@@ -1930,14 +1930,14 @@ TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
     bool pass0Culled = false;
     for (const auto& diag : plan.culling) {
         if (diag.passIndex == 0 &&
-            diag.reason == duct::frame_graph::FrameGraphPassCullReason::UnusedOutputs) {
+            diag.reason == duct::frame_graph::PassCullReason::UnusedOutputs) {
             pass0Culled = true;
         }
     }
     EXPECT_TRUE(pass0Culled);
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -1950,7 +1950,7 @@ TEST(FrameGraphPhysicalization, CulledPassDoesNotExtendAliasGrouping) {
 
 // ── Alias initialization enforcement ────────────────────────────────────────
 
-TEST(FrameGraphPhysicalization, ClearLoadOpAllowsAliasing) {
+TEST(Physicalization, ClearLoadOpAllowsAliasing) {
     // Two non-overlapping color-attachment textures with LoadOp::Clear both prove their first
     // use fully initializes the backing range, so they can share an alias group.
     duct::frame_graph::FrameGraph graph;
@@ -1978,7 +1978,7 @@ TEST(FrameGraphPhysicalization, ClearLoadOpAllowsAliasing) {
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -1990,7 +1990,7 @@ TEST(FrameGraphPhysicalization, ClearLoadOpAllowsAliasing) {
     }
 }
 
-TEST(FrameGraphPhysicalization, LoadLoadOpRejectsAliasing) {
+TEST(Physicalization, LoadLoadOpRejectsAliasing) {
     // A color attachment with LoadOp::Load does NOT prove initialization — it reads prior
     // content. Two such resources cannot share an alias group even if lifetimes don't overlap.
     duct::frame_graph::FrameGraph graph;
@@ -2019,7 +2019,7 @@ TEST(FrameGraphPhysicalization, LoadLoadOpRejectsAliasing) {
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -2035,7 +2035,7 @@ TEST(FrameGraphPhysicalization, LoadLoadOpRejectsAliasing) {
     }
 }
 
-TEST(FrameGraphPhysicalization, LoadFirstThenClearSecondDoesNotAlias) {
+TEST(Physicalization, LoadFirstThenClearSecondDoesNotAlias) {
     // Alias eligibility is a property of every member in the group, not only the candidate being
     // inserted. A Load first-use member cannot become aliasable just because a later member clears.
     duct::frame_graph::FrameGraph graph;
@@ -2065,7 +2065,7 @@ TEST(FrameGraphPhysicalization, LoadFirstThenClearSecondDoesNotAlias) {
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -2081,7 +2081,7 @@ TEST(FrameGraphPhysicalization, LoadFirstThenClearSecondDoesNotAlias) {
     }
 }
 
-TEST(FrameGraphPhysicalization, GenericWriteDoesNotProveFullOverwrite) {
+TEST(Physicalization, GenericWriteDoesNotProveFullOverwrite) {
     // A generic Write use (not a color/depth attachment with clear/discard) cannot prove it
     // fully overwrites the backing range. The planner must reject aliasing for such resources.
     duct::frame_graph::FrameGraph graph;
@@ -2113,7 +2113,7 @@ TEST(FrameGraphPhysicalization, GenericWriteDoesNotProveFullOverwrite) {
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -2126,7 +2126,7 @@ TEST(FrameGraphPhysicalization, GenericWriteDoesNotProveFullOverwrite) {
     }
 }
 
-TEST(FrameGraphPhysicalization, DontCareLoadOpAllowsAliasing) {
+TEST(Physicalization, DontCareLoadOpAllowsAliasing) {
     // LoadOp::DontCare declares the backing range content is discarded — safe for aliasing.
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
@@ -2153,7 +2153,7 @@ TEST(FrameGraphPhysicalization, DontCareLoadOpAllowsAliasing) {
     const auto& plan = planResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{};
+    duct::frame_graph::TransientBudgetInput budget{};
     budget.enableAliasing = true;
     auto result = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();

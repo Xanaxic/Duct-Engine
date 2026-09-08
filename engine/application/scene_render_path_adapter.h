@@ -57,7 +57,7 @@ class SceneRenderPathAdapter final : public IRenderPath,
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                              RenderFrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
-        -> Result<frame_graph::FrameGraphPhysicalization> override;
+        -> Result<frame_graph::Physicalization> override;
     [[nodiscard]] auto SubmitPhysicalizedFrame(RenderFrameResourceContext frameResource,
                                                rhi::GpuRetirementToken token)
         -> Result<void> override;

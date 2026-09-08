@@ -11,7 +11,7 @@
 #include <string_view>
 
 namespace duct::frame_graph {
-class FrameGraphBuilder;
+class Builder;
 } // namespace duct::frame_graph
 
 namespace duct::render {
@@ -39,7 +39,7 @@ struct RenderGraphBindingIdentity {
 
 struct RenderGraphTextureBinding {
     RenderGraphBindingIdentity identity{};
-    frame_graph::FrameGraphScope scope{};
+    frame_graph::Scope scope{};
     frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
     RenderExtent2D extent{};
     rhi::Format format = rhi::Format::Undefined;
@@ -106,7 +106,7 @@ RequireDepthBinding(const std::optional<RenderDepthGraphBinding>& binding,
                     std::uint32_t expectedSampleCount, std::string_view semanticName)
     -> Result<RenderDepthGraphBinding>;
 
-[[nodiscard]] auto ValidateGraphTextureMatchesBinding(const frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto ValidateGraphTextureMatchesBinding(const frame_graph::Builder& builder,
                                                       const RenderGraphTextureBinding& binding,
                                                       std::string_view semanticName)
     -> Result<void>;

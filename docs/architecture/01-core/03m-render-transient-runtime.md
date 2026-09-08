@@ -22,7 +22,7 @@ standards:
 `duct_render_transient_runtime` is the reusable runtime bridge between the device-free FrameGraph
 physicalization plan and real RHI placed resources. It owns no product render policy and no native
 allocator object. A concrete render pipeline owns an instance of `TransientResourcePool`, calls
-`Physicalize()` after `FrameGraph::Compile()`, passes the returned `FrameGraphPhysicalization` into
+`Physicalize()` after `FrameGraph::Compile()`, passes the returned `Physicalization` into
 `FrameGraph::Execute()`, and then closes the frame through explicit submit or abort.
 
 The module exists so application/editor frame drivers never own transient pool state and never talk
@@ -36,7 +36,7 @@ path through the declared neutral service.
 ## 依赖
 
 - `rendering-rhi`：backing block、placed buffer/texture、requirements query 和 GPU retirement token。
-- `frame_graph`：`FrameGraphPhysicalizationPlan`、resource handles、alias barriers 和 execution
+- `frame_graph`：`PhysicalizationPlan`、resource handles、alias barriers 和 execution
   physicalization table。
 - `gpu-runtime`：runtime-only transient ledger records and leak accounting.
 - `render-core`：frame lifecycle retirement observation.

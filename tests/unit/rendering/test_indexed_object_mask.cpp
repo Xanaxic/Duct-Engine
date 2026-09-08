@@ -38,7 +38,7 @@ namespace {
     };
 }
 
-[[nodiscard]] auto HasNamedPass(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto HasNamedPass(const duct::frame_graph::Builder& builder,
                                 std::string_view name) -> bool {
     for (const auto& declaration : builder.GetDeclarations()) {
         if (declaration.name == name) {
@@ -48,7 +48,7 @@ namespace {
     return false;
 }
 
-[[nodiscard]] auto HasNamedResource(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto HasNamedResource(const duct::frame_graph::Builder& builder,
                                     std::string_view name) -> bool {
     for (const auto& resource : builder.GetResourceDeclarations()) {
         if (resource.name == name) {
@@ -58,7 +58,7 @@ namespace {
     return false;
 }
 
-[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderColorGraphBinding {
     return duct::render::RenderColorGraphBinding{
@@ -75,7 +75,7 @@ namespace {
     };
 }
 
-[[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderDepthGraphBinding {
     return duct::render::RenderDepthGraphBinding{
@@ -92,7 +92,7 @@ namespace {
     };
 }
 
-[[nodiscard]] auto MakeDisplayColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeDisplayColorBinding(const duct::frame_graph::Builder& builder,
                                            duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderColorGraphBinding {
     return duct::render::RenderColorGraphBinding{

@@ -15,20 +15,20 @@
 
 namespace duct::frame_graph {
 
-class FrameGraphBuilder;
+class Builder;
 
 // Opaque declaration-scope identity. Copies keep the epoch identity alive, not graph resources.
-class FrameGraphScope {
+class Scope {
   public:
-    FrameGraphScope() = default;
+    Scope() = default;
     [[nodiscard]] auto IsValid() const noexcept -> bool { return epoch_ != nullptr; }
-    auto operator==(const FrameGraphScope&) const noexcept -> bool = default;
+    auto operator==(const Scope&) const noexcept -> bool = default;
 
   private:
     struct Epoch {};
-    explicit FrameGraphScope(std::shared_ptr<const Epoch> epoch) : epoch_(std::move(epoch)) {}
+    explicit Scope(std::shared_ptr<const Epoch> epoch) : epoch_(std::move(epoch)) {}
     std::shared_ptr<const Epoch> epoch_;
-    friend class FrameGraphBuilder;
+    friend class Builder;
 };
 
 enum class PassType : std::uint8_t {
@@ -80,7 +80,7 @@ enum class FrameResourceLifetime : std::uint8_t {
     Scratch,
 };
 
-enum class FrameGraphTransientInitializationPolicy : std::uint8_t {
+enum class TransientInitializationPolicy : std::uint8_t {
     // No first-use initialization proof. Required to be Uninitialized only when the resource is
     // NOT aliasing a reused backing range. Aliasing a reused range requires FullOverwrite, Clear
     // or Discard — enforced by the physicalization planner, not by Compile().
@@ -110,7 +110,7 @@ enum class FrameOutputPolicy : std::uint8_t {
     OneFrameLatencyViewport,
 };
 
-enum class FrameGraphValidationErrorCode : std::uint8_t {
+enum class ValidationErrorCode : std::uint8_t {
     UndeclaredResource,
     ConflictingDeclaration,
     InvalidImportedOwnership,
@@ -124,14 +124,14 @@ enum class FrameGraphValidationErrorCode : std::uint8_t {
     InvalidScratchLifetime,
 };
 
-struct FrameGraphValidationError {
-    FrameGraphValidationErrorCode code = FrameGraphValidationErrorCode::UndeclaredResource;
+struct ValidationError {
+    ValidationErrorCode code = ValidationErrorCode::UndeclaredResource;
     ResourceHandle resource = kInvalidResourceHandle;
     std::string passName;
     std::string message;
 };
 
-struct FrameGraphTextureDesc {
+struct TextureDesc {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     // Full RHI texture dimension fields. These flow into the physicalize step's
@@ -164,9 +164,9 @@ struct FrameGraphTextureDesc {
     std::uint64_t lastProducedExtentSerial = 0;
 };
 
-using FrameTextureDesc = FrameGraphTextureDesc;
+using FrameTextureDesc = TextureDesc;
 
-struct FrameGraphBufferDesc {
+struct BufferDesc {
     std::uint64_t sizeBytes = 0;
     rhi::BufferUsage usage = rhi::BufferUsage::None;
     rhi::MemoryUsage memoryUsage = rhi::MemoryUsage::GpuOnly;
@@ -178,7 +178,7 @@ struct FrameGraphBufferDesc {
     std::uint32_t frameSlot = kInvalidFrameSlot;
 };
 
-using FrameBufferDesc = FrameGraphBufferDesc;
+using FrameBufferDesc = BufferDesc;
 
 struct AccelerationStructureResourceDesc {
     std::uint64_t sizeBytes = 0;
@@ -190,7 +190,7 @@ struct ScratchBufferLifetime {
     const char* debugName = nullptr;
 };
 
-enum class FrameGraphResourceKind : std::uint8_t {
+enum class ResourceKind : std::uint8_t {
     ImportedPresentationTarget,
     ImportedTexture,
     TransientTexture,
@@ -202,7 +202,7 @@ enum class FrameGraphResourceKind : std::uint8_t {
     ScratchBuffer,
 };
 
-enum class FrameGraphUseKind : std::uint8_t {
+enum class UseKind : std::uint8_t {
     Read,
     Write,
     ColorAttachment,
@@ -241,10 +241,10 @@ struct HistoryResourceDesc {
     std::uint64_t lastProducedExtentSerial = 0;
 };
 
-struct FrameGraphResourceUse {
+struct ResourceUse {
     ResourceHandle resource = kInvalidResourceHandle;
     FrameResourceState state = FrameResourceState::Undefined;
-    FrameGraphUseKind kind = FrameGraphUseKind::Read;
+    UseKind kind = UseKind::Read;
     FrameAccessIntent intent = FrameAccessIntent::Read;
     FrameAccessStage stage = FrameAccessStage::Unknown;
     FrameQueueIntent queue = FrameQueueIntent::Unknown;
@@ -253,7 +253,7 @@ struct FrameGraphResourceUse {
     ResourceHandle scratch = kInvalidResourceHandle;
 };
 
-enum class FrameGraphPassCullReason : std::uint8_t {
+enum class PassCullReason : std::uint8_t {
     NotCulled,
     UsedOutput,
     ImportedOutput,
@@ -262,34 +262,34 @@ enum class FrameGraphPassCullReason : std::uint8_t {
     UnusedOutputs,
 };
 
-struct FrameGraphPassCullingDiagnostic {
+struct PassCullingDiagnostic {
     std::uint32_t passIndex = kInvalidPassIndex;
-    FrameGraphPassCullReason reason = FrameGraphPassCullReason::NotCulled;
+    PassCullReason reason = PassCullReason::NotCulled;
     std::string message;
 };
 
-struct FrameGraphPassRecord {
+struct PassRecord {
     std::uint32_t passIndex = kInvalidPassIndex;
     std::uint32_t declarationIndex = kInvalidPassIndex;
     std::string name;
     PassType type = PassType::Graphics;
     bool hasSideEffects = false;
     bool culled = false;
-    std::vector<FrameGraphResourceUse> uses;
+    std::vector<ResourceUse> uses;
 };
 
-struct FrameGraphResourceLifetimeInterval {
+struct ResourceLifetimeInterval {
     std::uint32_t firstUsePassIndex = kInvalidPassIndex;
     std::uint32_t lastUsePassIndex = kInvalidPassIndex;
 };
 
-struct FrameGraphResourceRecord {
+struct ResourceRecord {
     ResourceHandle handle = kInvalidResourceHandle;
-    FrameGraphResourceKind kind = FrameGraphResourceKind::TransientTexture;
+    ResourceKind kind = ResourceKind::TransientTexture;
     std::string name;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-    // Full RHI texture dimension fields, mirrored from FrameGraphTextureDesc. Physicalize and the
+    // Full RHI texture dimension fields, mirrored from TextureDesc. Physicalize and the
     // transient pool read them to construct the real rhi::TextureDesc and to compute a stable
     // cross-frame reuse signature.
     std::uint32_t depth = 1;
@@ -319,14 +319,14 @@ struct FrameGraphResourceRecord {
     std::uint32_t lastReaderPassIndex = kInvalidPassIndex;
     FrameResourceState initialState = FrameResourceState::Undefined;
     FrameResourceState finalState = FrameResourceState::Undefined;
-    FrameGraphResourceLifetimeInterval lifetimeInterval{};
+    ResourceLifetimeInterval lifetimeInterval{};
     ResourceHandle scratchFor = kInvalidResourceHandle;
     bool historyInitialized = false;
     std::uint64_t historyLastProducedFrameSerial = 0;
     std::uint64_t historyLastProducedExtentSerial = 0;
 };
 
-struct FrameGraphBarrier {
+struct Barrier {
     ResourceHandle resource = kInvalidResourceHandle;
     std::uint32_t beforePassIndex = kInvalidPassIndex;
     FrameResourceState srcState = FrameResourceState::Undefined;
@@ -336,57 +336,57 @@ struct FrameGraphBarrier {
     std::string reason;
 };
 
-struct FrameGraphQueueSyncPoint {
+struct QueueSyncPoint {
     ResourceHandle resource = kInvalidResourceHandle;
     std::uint32_t beforePassIndex = kInvalidPassIndex;
     FrameQueueIntent srcQueue = FrameQueueIntent::Unknown;
     FrameQueueIntent dstQueue = FrameQueueIntent::Unknown;
 };
 
-struct FrameGraphQueuePlan {
-    std::vector<FrameGraphQueueSyncPoint> syncPoints;
+struct QueuePlan {
+    std::vector<QueueSyncPoint> syncPoints;
 };
 
-struct FrameGraphExecutionPlan {
+struct ExecutionPlan {
     std::vector<std::uint32_t> passes;
 };
 
-struct FrameGraphTransientAllocation {
+struct TransientAllocation {
     ResourceHandle resource = kInvalidResourceHandle;
     std::uint32_t allocationIndex = 0;
-    FrameGraphResourceLifetimeInterval lifetimeInterval{};
+    ResourceLifetimeInterval lifetimeInterval{};
     bool aliasesPhysicalMemory = false;
 
     // Logical physicalization fields. Populated by the physicalization planner (device-read-only),
     // not by Compile(). These describe the intended backing layout without holding any device
-    // handle — physical Texture/Buffer handles live in FrameGraphPhysicalization (created later by
+    // handle — physical Texture/Buffer handles live in Physicalization (created later by
     // the pool-backed Physicalize step).
     std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
     std::uint64_t backingBlockSize = 0;
     std::uint64_t backingBlockAlignment = 0;
     std::uint64_t backingBlockOffset = 0;
-    FrameGraphResourceKind placedResourceKind = FrameGraphResourceKind::TransientTexture;
+    ResourceKind placedResourceKind = ResourceKind::TransientTexture;
     rhi::GpuMemoryBudgetClass budgetClass = rhi::GpuMemoryBudgetClass::Transient;
-    FrameGraphTransientInitializationPolicy initializationPolicy =
-        FrameGraphTransientInitializationPolicy::Uninitialized;
+    TransientInitializationPolicy initializationPolicy =
+        TransientInitializationPolicy::Uninitialized;
     // Opaque compatibility token from RHIDevice::MergePlacedRequirements. FrameGraph round-trips
     // it for backing block allocation; it never interprets the bits.
     std::uint32_t compatibilityKey = 0;
 };
 
-struct FrameGraphPlacedResourceRequirement {
+struct PlacedResourceRequirement {
     ResourceHandle resource = kInvalidResourceHandle;
-    FrameGraphResourceKind kind = FrameGraphResourceKind::TransientTexture;
+    ResourceKind kind = ResourceKind::TransientTexture;
     rhi::RhiPlacedResourceRequirements requirements{};
-    FrameGraphResourceLifetimeInterval lifetimeInterval{};
-    FrameGraphTransientInitializationPolicy initializationPolicy =
-        FrameGraphTransientInitializationPolicy::Uninitialized;
+    ResourceLifetimeInterval lifetimeInterval{};
+    TransientInitializationPolicy initializationPolicy =
+        TransientInitializationPolicy::Uninitialized;
     rhi::TextureDesc textureDesc{};
     rhi::BufferDesc bufferDesc{};
     std::string debugName;
 };
 
-struct FrameGraphAliasGroup {
+struct AliasGroup {
     std::uint32_t groupIndex = 0;
     std::vector<ResourceHandle> members;
     std::uint64_t mergedBackingSize = 0;
@@ -398,7 +398,7 @@ struct FrameGraphAliasGroup {
     std::string rejectionReason{};
 };
 
-enum class FrameGraphAliasPolicy : std::uint8_t {
+enum class AliasPolicy : std::uint8_t {
     // Compile() default. Compile is pure CPU and cannot query device capabilities or budget, so it
     // cannot enable physical aliasing. Every transient resource gets a sole-occupant allocation.
     ConservativeNoReuse,
@@ -411,11 +411,11 @@ enum class FrameGraphAliasPolicy : std::uint8_t {
     PhysicalAliasingEnabled,
 };
 
-struct FrameGraphAliasPlan {
-    FrameGraphAliasPolicy policy = FrameGraphAliasPolicy::ConservativeNoReuse;
+struct AliasPlan {
+    AliasPolicy policy = AliasPolicy::ConservativeNoReuse;
     std::string policyReason;
-    std::vector<FrameGraphTransientAllocation> allocations;
-    std::vector<FrameGraphAliasGroup> aliasGroups;
+    std::vector<TransientAllocation> allocations;
+    std::vector<AliasGroup> aliasGroups;
 };
 
 struct AccelerationStructureBarrier {
@@ -425,51 +425,51 @@ struct AccelerationStructureBarrier {
     std::uint32_t readPassIndex = kInvalidPassIndex;
 };
 
-struct FrameGraphDebugDump {
+struct DebugDump {
     std::string text;
 };
 
-struct FrameGraphCompilePlan {
-    std::vector<FrameGraphPassRecord> passes;
-    std::vector<FrameGraphResourceRecord> resources;
+struct CompilePlan {
+    std::vector<PassRecord> passes;
+    std::vector<ResourceRecord> resources;
     std::vector<std::uint32_t> resourceIndexByHandle;
-    FrameGraphExecutionPlan execution;
-    FrameGraphQueuePlan queuePlan;
-    FrameGraphAliasPlan aliasPlan;
-    std::vector<FrameGraphBarrier> barriers;
+    ExecutionPlan execution;
+    QueuePlan queuePlan;
+    AliasPlan aliasPlan;
+    std::vector<Barrier> barriers;
     std::vector<AccelerationStructureBarrier> accelerationStructureBarriers;
-    std::vector<FrameGraphPassCullingDiagnostic> culling;
-    FrameGraphDebugDump debugDump;
+    std::vector<PassCullingDiagnostic> culling;
+    DebugDump debugDump;
     std::vector<std::string> diagnostics;
-    std::vector<FrameGraphValidationError> validationErrors;
+    std::vector<ValidationError> validationErrors;
 };
 
 [[nodiscard]] auto ToFrameResourceState(rhi::ResourceState state) noexcept -> FrameResourceState;
 [[nodiscard]] auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState;
-[[nodiscard]] auto BuildFrameGraphDebugDump(const FrameGraphCompilePlan& plan,
+[[nodiscard]] auto BuildDebugDump(const CompilePlan& plan,
                                             const std::string& failureReason = {})
-    -> FrameGraphDebugDump;
+    -> DebugDump;
 
-[[nodiscard]] auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
-    -> Result<FrameGraphCompilePlan>;
-[[nodiscard]] auto FindResourceRecord(FrameGraphCompilePlan& plan, ResourceHandle resource)
-    -> FrameGraphResourceRecord*;
-[[nodiscard]] auto FindResourceRecord(const FrameGraphCompilePlan& plan, ResourceHandle resource)
-    -> const FrameGraphResourceRecord*;
+[[nodiscard]] auto BuildCompilePlan(const Builder& builder)
+    -> Result<CompilePlan>;
+[[nodiscard]] auto FindResourceRecord(CompilePlan& plan, ResourceHandle resource)
+    -> ResourceRecord*;
+[[nodiscard]] auto FindResourceRecord(const CompilePlan& plan, ResourceHandle resource)
+    -> const ResourceRecord*;
 
-[[nodiscard]] auto GetReads(const FrameGraphPassRecord& pass) -> std::vector<FrameGraphResourceUse>;
-[[nodiscard]] auto GetWrites(const FrameGraphPassRecord& pass)
-    -> std::vector<FrameGraphResourceUse>;
-[[nodiscard]] auto GetColorAttachments(const FrameGraphPassRecord& pass)
-    -> std::vector<FrameGraphResourceUse>;
-[[nodiscard]] auto GetDepthAttachments(const FrameGraphPassRecord& pass)
-    -> std::vector<FrameGraphResourceUse>;
+[[nodiscard]] auto GetReads(const PassRecord& pass) -> std::vector<ResourceUse>;
+[[nodiscard]] auto GetWrites(const PassRecord& pass)
+    -> std::vector<ResourceUse>;
+[[nodiscard]] auto GetColorAttachments(const PassRecord& pass)
+    -> std::vector<ResourceUse>;
+[[nodiscard]] auto GetDepthAttachments(const PassRecord& pass)
+    -> std::vector<ResourceUse>;
 // Query resource uses in the live execution plan. Culled passes are intentionally ignored so
 // post-cull lifetime and physicalization decisions cannot be extended by dead work.
-[[nodiscard]] auto FindFirstUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
-    -> const FrameGraphResourceUse*;
-[[nodiscard]] auto FindLastUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
-    -> const FrameGraphResourceUse*;
+[[nodiscard]] auto FindFirstUse(const CompilePlan& plan, ResourceHandle resource)
+    -> const ResourceUse*;
+[[nodiscard]] auto FindLastUse(const CompilePlan& plan, ResourceHandle resource)
+    -> const ResourceUse*;
 
 // ── Physicalization planning (device-read-only, no GPU resources created) ──
 
@@ -477,7 +477,7 @@ struct FrameGraphCompilePlan {
 // frame and may be stale by the time physicalization runs; DXGI and VMA budget semantics differ.
 // The authoritative failure is the real RHI allocation failure at physicalization time, not this
 // snapshot. The planner treats the snapshot as a pressure hint, not as a hard gate.
-struct FrameGraphTransientBudgetInput {
+struct TransientBudgetInput {
     // Hard ceiling on total transient backing bytes the planner may reserve. Zero means
     // unbounded (planner will not reject on byte count alone; RHI allocation failure is
     // authoritative).
@@ -492,14 +492,14 @@ struct FrameGraphTransientBudgetInput {
 
 // Result of BuildPhysicalizationPlan. Describes alias groups, per-resource backing layout and
 // aliasing-barrier hazards WITHOUT creating any GPU resource. Physical Texture/Buffer handles are
-// materialized later by the pool-backed Physicalize step into a separate FrameGraphPhysicalization
+// materialized later by the pool-backed Physicalize step into a separate Physicalization
 // object. This plan is immutable once produced.
-struct FrameGraphPhysicalizationPlan {
-    FrameGraphAliasPolicy policy = FrameGraphAliasPolicy::ConservativeNoReuse;
+struct PhysicalizationPlan {
+    AliasPolicy policy = AliasPolicy::ConservativeNoReuse;
     std::string policyReason;
-    std::vector<FrameGraphAliasGroup> aliasGroups;
-    std::vector<FrameGraphTransientAllocation> allocations;
-    std::vector<FrameGraphPlacedResourceRequirement> placedResourceRequirements;
+    std::vector<AliasGroup> aliasGroups;
+    std::vector<TransientAllocation> allocations;
+    std::vector<PlacedResourceRequirement> placedResourceRequirements;
     std::uint64_t totalTransientBytes = 0;
     std::uint64_t budgetBytes = 0;
     bool budgetExceeded = false;

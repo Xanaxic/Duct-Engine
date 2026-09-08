@@ -224,8 +224,8 @@ class RecordingCommandList final : public RHICommandList {
 
 [[nodiscard]] auto MakeImportedImageDesc(const PostProcessImage& image,
                                          duct::frame_graph::FrameOutputKind outputKind)
-    -> duct::frame_graph::FrameGraphTextureDesc {
-    return duct::frame_graph::FrameGraphTextureDesc{
+    -> duct::frame_graph::TextureDesc {
+    return duct::frame_graph::TextureDesc{
         .width = image.width,
         .height = image.height,
         .format = image.format,
@@ -270,7 +270,7 @@ void DeclarePresentationOutput(FrameGraph& graph, TonemapPassDesc& desc) {
 void DestroyResourcesForTest(duct::gpu_runtime::GpuRuntime& runtime,
                              TonemapPassResources& resources) {
     auto token =
-        runtime.GetDevice().IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        runtime.GetDevice().IssueCompletedRetirementToken(
             duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
     ASSERT_TRUE(token.IsOk()) << token.GetError().Message();
     auto destroy = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
@@ -344,7 +344,7 @@ TEST(Postprocess, DeclaredHdrInputBindsAfterGraphBuildAndBeforeExecution) {
     auto& builder = graph.GetBuilder();
     auto desc = MakeDesc();
     desc.hdrInput.texture.Reset();
-    auto hdrResource = builder.CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+    auto hdrResource = builder.CreateTexture(duct::frame_graph::TextureDesc{
         .width = desc.hdrInput.width,
         .height = desc.hdrInput.height,
         .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
@@ -368,7 +368,7 @@ TEST(Postprocess, DeclaredHdrInputBindsAfterGraphBuildAndBeforeExecution) {
     ASSERT_TRUE(compileResult.IsOk()) << compileResult.GetError().Message();
 
     const auto physicalHdr = CreateMockSampledTexture(device);
-    duct::frame_graph::FrameGraphPhysicalization physicalization;
+    duct::frame_graph::Physicalization physicalization;
     physicalization.textureHandles.emplace(desc.hdrInput.resource, physicalHdr);
     RecordingCommandList commandList;
     auto unboundExecute = graph.Execute(device, commandList, physicalization);
@@ -871,7 +871,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     };
 }
 
-[[nodiscard]] auto MakeSceneLinearBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeSceneLinearBinding(const duct::frame_graph::Builder& builder,
                                           duct::frame_graph::ResourceHandle resource,
                                           std::uint32_t width, std::uint32_t height)
     -> duct::render::RenderColorGraphBinding {
@@ -889,7 +889,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     };
 }
 
-[[nodiscard]] auto MakeDisplayBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeDisplayBinding(const duct::frame_graph::Builder& builder,
                                       duct::frame_graph::ResourceHandle resource,
                                       std::uint32_t width, std::uint32_t height, Format format,
                                       duct::render::RenderColorDomain domain)
@@ -925,7 +925,7 @@ TEST(Postprocess, PostChainRequiresTonemapBytecode) {
 TEST(Postprocess, PostChainCannotBuildWithoutPreparedTonemap) {
     FrameGraph graph;
     auto& builder = graph.GetBuilder();
-    auto scene = builder.CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+    auto scene = builder.CreateTexture(duct::frame_graph::TextureDesc{
         .width = 64,
         .height = 64,
         .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
@@ -935,7 +935,7 @@ TEST(Postprocess, PostChainCannotBuildWithoutPreparedTonemap) {
     ASSERT_TRUE(scene.IsOk()) << scene.GetError().Message();
     auto display = builder.ImportTexture(
         "ViewportColor", TextureHandle{77, 1},
-        duct::frame_graph::FrameGraphTextureDesc{
+        duct::frame_graph::TextureDesc{
             .width = 64,
             .height = 64,
             .format = Format::R8G8B8A8_UNorm,
@@ -992,7 +992,7 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
 
     FrameGraph wrongDomainGraph;
     auto& wrongBuilder = wrongDomainGraph.GetBuilder();
-    auto wrongScene = wrongBuilder.CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+    auto wrongScene = wrongBuilder.CreateTexture(duct::frame_graph::TextureDesc{
         .width = 64,
         .height = 64,
         .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
@@ -1002,7 +1002,7 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
     ASSERT_TRUE(wrongScene.IsOk()) << wrongScene.GetError().Message();
     auto wrongDisplay = wrongBuilder.ImportTexture(
         "ViewportColor", TextureHandle{77, 1},
-        duct::frame_graph::FrameGraphTextureDesc{
+        duct::frame_graph::TextureDesc{
             .width = 64,
             .height = 64,
             .format = Format::R8G8B8A8_UNorm,
@@ -1033,7 +1033,7 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
 
     FrameGraph graph;
     auto& builder = graph.GetBuilder();
-    auto scene = builder.CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+    auto scene = builder.CreateTexture(duct::frame_graph::TextureDesc{
         .width = 64,
         .height = 64,
         .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
@@ -1043,7 +1043,7 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
     ASSERT_TRUE(scene.IsOk()) << scene.GetError().Message();
     auto display = builder.ImportTexture(
         "ViewportColor", TextureHandle{77, 1},
-        duct::frame_graph::FrameGraphTextureDesc{
+        duct::frame_graph::TextureDesc{
             .width = 64,
             .height = 64,
             .format = Format::R8G8B8A8_UNorm,

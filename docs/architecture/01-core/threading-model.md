@@ -45,7 +45,7 @@ standards:
 | ECS execution | ECS Scheduler 顺序版已落地（`duct_ecs` 的 `engine/ecs/scheduler.*`）：System 声明 access、scheduler 建 stage DAG、检测冲突/环、确定性分桶、**顺序执行**，并在 sync point 播放 multi-stream ECB。RF-05 forward runtime extraction 注册并在 pipeline `Extract()` 内运行这些 system。**并行 OFF**：scheduler 不调 `ParallelFor`，`duct_ecs` 不依赖 `duct_jobs`。 | 不能声称 parallel ECS bucket 已实现，或 scheduler 用 worker 执行 system。multi-stream ECB 当前只用 owner stream 0。 |
 | Resource loading | 当前 runtime state 拥有 VFS、AssetRegistry、ResourceRegistry；异步加载线程 contract 仍未落地。 | 不能声称资源加载已运行在 workers 或 fiber 上。 |
 | CVar config | `duct::config::CVarRegistry` is owner-thread only; workers read immutable `CVarSnapshot` values acquired from `CVarSnapshotStore`. | 不能让 worker 直接读 live CVar 或缓存 `CVarBase&` / `CVar<T>&` across frames. |
-| Logging async sink | `duct::log::AsyncLogSink` owns a private worker thread for draining copied log entries to its wrapped sink. | 不能把 logging worker 当作 JobSystem worker、general task runner、resource async substrate, or detached fire-and-forget thread. |
+| Logging async sink | `duct::log::AsyncSink` owns a private worker thread for draining copied log entries to its wrapped sink. | 不能把 logging worker 当作 JobSystem worker、general task runner、resource async substrate, or detached fire-and-forget thread. |
 | GPU work | RHI device、GpuRuntime、render path 由 Application 拥有/借用；关闭路径使用 `WaitIdle()` 作为 v0 简化。 | 不能把 `WaitIdle()` 当作长期每帧释放策略。 |
 | Audio/Network/Physics | 模块线程模型是后续 contract。 | 不能声称已有 engine-owned audio/network/physics threads。 |
 
@@ -59,7 +59,7 @@ standards:
 | Platform / Window / Input / Timer | Main | Main only | 事件和输入快照由 game loop 顺序更新。 |
 | JobSystem | Main owner; workers execute submitted jobs | Owner thread initializes, pumps main-thread jobs, waits at explicit sync points, and calls `Shutdown()` | Current consumers are scene preview culling and Project Manager folder discovery. Scan workers own copied path/index inputs and may publish only an operation result; they never borrow product/controller/context state. Other worker jobs must not touch ECS/resource/RHI directly unless a module contract says so. |
 | CVar registry / snapshots | Registry owner thread; snapshots shared read-only | Registry register/unregister/set/load/save/build-snapshot are owner-thread only; workers acquire `std::shared_ptr<const CVarSnapshot>` and read copied values | Publish uses release semantics; acquire uses acquire semantics. `LoadConfigFromTOML()` commits startup snapshot values; later runtime `RequiresRestart` changes do not enter the active runtime snapshot. |
-| Logging facade / sinks | Caller-owned; async sink owns its worker | `Init` / `AddSink` / `Flush` / `Shutdown` are synchronized; sink implementations must copy entries crossing thread boundaries | `AsyncLogSink` drains through explicit `Flush` / `Shutdown`; `EmergencyFlush()` is the crash path and must not rely only on the worker. |
+| Logging facade / sinks | Caller-owned; async sink owns its worker | `Init` / `AddSink` / `Flush` / `Shutdown` are synchronized; sink implementations must copy entries crossing thread boundaries | `AsyncSink` drains through explicit `Flush` / `Shutdown`; `EmergencyFlush()` is the crash path and must not rely only on the worker. |
 | ECS World / SceneWorld | Main | Main only | scheduler 顺序执行已落地但仍单线程；parallel scheduler 之前不提供跨线程 component access contract。 |
 | RHI Device | Main in v0 | Access through Application/render path call sequence | 当前没有独立 Render 线程；GPU backend-private 对象仍只能通过 RHI API 管理。 |
 | GpuRuntime | Main in v0 | Borrowed by render paths through `EngineContext` | 销毁前必须满足 GPU work 已完成；v0 关闭路径使用 `RHIDevice::WaitIdle()`。 |
@@ -146,7 +146,7 @@ This planned diagram is valid only after ECS Scheduler and render-thread ownersh
 4. Workers must read config through an acquired immutable `CVarSnapshot`; they must not call
    `CVarRegistry` or retain live `CVarBase&` / `CVar<T>&`.
 5. Logging async sinks must copy owned log-entry data before enqueue; they must not retain borrowed
-   `LogEntry::category` / `file` pointers across the worker boundary.
+   `Entry::category` / `file` pointers across the worker boundary.
 6. Do not modify ECS structure during system execution; planned mutation goes through ECB sync points.
 7. Do not call Vulkan/RHI backend-private APIs from workers unless the relevant RHI document explicitly defines external synchronization.
 8. Do not let audio realtime callbacks allocate, lock, perform blocking I/O, or call general engine services.

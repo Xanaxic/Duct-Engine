@@ -497,7 +497,7 @@ auto SceneRenderPathAdapter::CurrentRenderFrameSlot() const -> Result<std::uint3
 auto SceneRenderPathAdapter::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                       RenderFrameResourceContext frameResource,
                                                       rhi::GpuRetirementToken rollbackToken)
-    -> Result<frame_graph::FrameGraphPhysicalization> {
+    -> Result<frame_graph::Physicalization> {
     return impl_->renderRuntime->PhysicalizeFrameGraph(
         graph,
         rhi::FrameResourceContext{

@@ -1838,7 +1838,7 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
 auto EditorRenderPath::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                              app::RenderFrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
-    -> Result<frame_graph::FrameGraphPhysicalization> {
+    -> Result<frame_graph::Physicalization> {
     return impl_->scene->PhysicalizeFrameGraph(graph,
                                                rhi::FrameResourceContext{
                                                    .frameSlot = frameResource.frameSlot,

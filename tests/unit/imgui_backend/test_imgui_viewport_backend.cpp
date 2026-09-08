@@ -1544,7 +1544,7 @@ TEST(ImGuiViewportBackend, RequiredFrameGraphConsumesFinalizedPacketInOnePrepare
     ASSERT_TRUE(graph.Compile().IsOk());
     duct::tests::rendering::MockCommandList commandList;
     ASSERT_TRUE(
-        graph.Execute(device, commandList, duct::frame_graph::FrameGraphPhysicalization{}).IsOk());
+        graph.Execute(device, commandList, duct::frame_graph::Physicalization{}).IsOk());
     backend.NotifyRenderFrameRetired(1);
     backend.Shutdown();
 }

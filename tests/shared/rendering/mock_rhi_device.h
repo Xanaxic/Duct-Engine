@@ -624,7 +624,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     }
 
     [[nodiscard]] auto
-    IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(duct::rhi::GpuQueueClass queue,
+    IssueCompletedRetirementToken(duct::rhi::GpuQueueClass queue,
                                                                     const char* debugName)
         -> duct::Result<duct::rhi::GpuRetirementToken> override {
         if (failNextCompletedToken_) {

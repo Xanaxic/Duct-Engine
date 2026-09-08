@@ -17,9 +17,9 @@
 
 namespace {
 
-class CountingSink final : public duct::log::LogSink {
+class CountingSink final : public duct::log::Sink {
   public:
-    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+    [[nodiscard]] duct::Result<void> Write(const duct::log::Entry&) override {
         count_.fetch_add(1, std::memory_order_relaxed);
         return duct::Result<void>::Ok();
     }
@@ -32,9 +32,9 @@ class CountingSink final : public duct::log::LogSink {
     std::atomic<int> count_{0};
 };
 
-class FailingWriteSink final : public duct::log::LogSink {
+class FailingWriteSink final : public duct::log::Sink {
   public:
-    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+    [[nodiscard]] duct::Result<void> Write(const duct::log::Entry&) override {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "write failed",
                                        duct::ErrorSubsystem::Core);
     }
@@ -42,9 +42,9 @@ class FailingWriteSink final : public duct::log::LogSink {
     [[nodiscard]] duct::Result<void> Flush() override { return duct::Result<void>::Ok(); }
 };
 
-class FailingFlushSink final : public duct::log::LogSink {
+class FailingFlushSink final : public duct::log::Sink {
   public:
-    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+    [[nodiscard]] duct::Result<void> Write(const duct::log::Entry&) override {
         return duct::Result<void>::Ok();
     }
 
@@ -54,9 +54,9 @@ class FailingFlushSink final : public duct::log::LogSink {
     }
 };
 
-class CapturingSink final : public duct::log::LogSink {
+class CapturingSink final : public duct::log::Sink {
   public:
-    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry& entry) override {
+    [[nodiscard]] duct::Result<void> Write(const duct::log::Entry& entry) override {
         message = entry.message;
         return duct::Result<void>::Ok();
     }
@@ -74,11 +74,11 @@ struct BlockingSinkState {
     bool releaseWrite = false;
 };
 
-class BlockingSink final : public duct::log::LogSink {
+class BlockingSink final : public duct::log::Sink {
   public:
     explicit BlockingSink(std::shared_ptr<BlockingSinkState> state) : state_(std::move(state)) {}
 
-    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+    [[nodiscard]] duct::Result<void> Write(const duct::log::Entry&) override {
         std::unique_lock lock(state_->mutex);
         state_->enteredWrite = true;
         state_->entered.notify_all();
@@ -102,12 +102,12 @@ struct ConcurrentDetectingSinkState {
     bool concurrentWrite = false;
 };
 
-class ConcurrentDetectingBlockingSink final : public duct::log::LogSink {
+class ConcurrentDetectingBlockingSink final : public duct::log::Sink {
   public:
     explicit ConcurrentDetectingBlockingSink(std::shared_ptr<ConcurrentDetectingSinkState> state)
         : state_(std::move(state)) {}
 
-    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+    [[nodiscard]] duct::Result<void> Write(const duct::log::Entry&) override {
         std::unique_lock lock(state_->mutex);
         if (state_->activeWrites > 0) {
             state_->concurrentWrite = true;
@@ -126,8 +126,8 @@ class ConcurrentDetectingBlockingSink final : public duct::log::LogSink {
     std::shared_ptr<ConcurrentDetectingSinkState> state_;
 };
 
-[[nodiscard]] duct::log::LogEntry MakeEntry(const char* category, const char* message) {
-    return duct::log::LogEntry{
+[[nodiscard]] duct::log::Entry MakeEntry(const char* category, const char* message) {
+    return duct::log::Entry{
         .level = duct::log::Level::Info,
         .category = category,
         .message = message,
@@ -148,7 +148,7 @@ TEST(LogFailureModel, FileSinkCreateFailureReturnsErr) {
 TEST(LogFailureModel, InitWithFileSinkFailureReturnsErr) {
     (void)duct::log::Shutdown();
     const auto directoryPath = std::filesystem::temp_directory_path().string();
-    const duct::log::LogConfig config{
+    const duct::log::Config config{
         .enableConsoleSink = false,
         .enableFileSink = true,
         .filePath = directoryPath.c_str(),
@@ -166,7 +166,7 @@ TEST(LogFailureModel, InitWithFileSinkFailureReturnsErr) {
 
 TEST(LogFailureModel, ExplicitConsoleOnlyInitSucceedsWithInvalidFilePath) {
     (void)duct::log::Shutdown();
-    const duct::log::LogConfig config{
+    const duct::log::Config config{
         .enableConsoleSink = true,
         .enableFileSink = false,
         .filePath = "",
@@ -289,7 +289,7 @@ TEST(LogFailureModel, WriteBeforeInitUsesImplicitConsoleOnlyHealth) {
 }
 
 TEST(LogFailureModel, RingBufferKeepsLastEntriesWithOwnedStrings) {
-    duct::log::LogRingBuffer buffer(3);
+    duct::log::RingBuffer buffer(3);
 
     for (int i = 0; i < 5; ++i) {
         const std::string category = "Category" + std::to_string(i);
@@ -318,7 +318,7 @@ TEST(LogFailureModel, LoggerOwnsBoundedSequenceStableRecentHistory) {
     duct::log::Write(duct::log::Level::Warn, category, "second");
     duct::log::Write(duct::log::Level::Error, category, "third");
 
-    const auto snapshot = duct::log::SnapshotRecentLogEntries();
+    const auto snapshot = duct::log::SnapshotRecentEntries();
     ASSERT_EQ(snapshot.entries.size(), 2U);
     EXPECT_EQ(snapshot.entries[0].sequence, 2U);
     EXPECT_EQ(snapshot.entries[0].entry.message, "second");
@@ -336,38 +336,38 @@ TEST(LogFailureModel, RecentHistoryRevisionAndDeltaSkipUnchangedCopies) {
                     {.enableConsoleSink = false, .enableFileSink = false, .recentEntryCapacity = 2})
                     .IsOk());
 
-    const auto initialRevision = duct::log::QueryRecentLogRevision();
-    const auto firstSync = duct::log::ReadRecentLogDelta(0);
+    const auto initialRevision = duct::log::GetRecentRevision();
+    const auto firstSync = duct::log::ReadRecentDelta(0);
     EXPECT_TRUE(firstSync.resetRequired);
     EXPECT_TRUE(firstSync.entries.empty());
     EXPECT_EQ(firstSync.nextSequence, 1U);
 
     const duct::log::Category category{"Recent"};
     duct::log::Write(duct::log::Level::Info, category, "first");
-    const auto afterFirst = duct::log::QueryRecentLogRevision();
+    const auto afterFirst = duct::log::GetRecentRevision();
     EXPECT_NE(afterFirst.value, initialRevision.value);
 
-    const auto firstDelta = duct::log::ReadRecentLogDelta(0);
+    const auto firstDelta = duct::log::ReadRecentDelta(0);
     ASSERT_EQ(firstDelta.entries.size(), 1U);
     EXPECT_TRUE(firstDelta.resetRequired);
     EXPECT_EQ(firstDelta.entries[0].sequence, 1U);
     EXPECT_EQ(firstDelta.firstSequence, 1U);
 
     duct::log::Write(duct::log::Level::Warn, category, "second");
-    const auto append = duct::log::ReadRecentLogDelta(1);
+    const auto append = duct::log::ReadRecentDelta(1);
     ASSERT_EQ(append.entries.size(), 1U);
     EXPECT_FALSE(append.resetRequired);
     EXPECT_EQ(append.entries[0].sequence, 2U);
     EXPECT_EQ(append.entries[0].entry.message, "second");
 
-    const auto quietRevision = duct::log::QueryRecentLogRevision();
-    const auto quietDelta = duct::log::ReadRecentLogDelta(2);
-    EXPECT_EQ(duct::log::QueryRecentLogRevision().value, quietRevision.value);
+    const auto quietRevision = duct::log::GetRecentRevision();
+    const auto quietDelta = duct::log::ReadRecentDelta(2);
+    EXPECT_EQ(duct::log::GetRecentRevision().value, quietRevision.value);
     EXPECT_TRUE(quietDelta.entries.empty());
     EXPECT_FALSE(quietDelta.resetRequired);
 
     duct::log::Write(duct::log::Level::Error, category, "third");
-    const auto evicted = duct::log::ReadRecentLogDelta(2);
+    const auto evicted = duct::log::ReadRecentDelta(2);
     EXPECT_FALSE(evicted.resetRequired);
     ASSERT_EQ(evicted.entries.size(), 1U);
     EXPECT_EQ(evicted.firstSequence, 2U);
@@ -375,7 +375,7 @@ TEST(LogFailureModel, RecentHistoryRevisionAndDeltaSkipUnchangedCopies) {
     EXPECT_EQ(evicted.entries[0].entry.message, "third");
     EXPECT_EQ(evicted.evictedEntryCount, 1U);
 
-    const auto behind = duct::log::ReadRecentLogDelta(1);
+    const auto behind = duct::log::ReadRecentDelta(1);
     EXPECT_TRUE(behind.resetRequired);
     ASSERT_EQ(behind.entries.size(), 2U);
     EXPECT_EQ(behind.entries.front().sequence, 2U);
@@ -385,7 +385,7 @@ TEST(LogFailureModel, RecentHistoryRevisionAndDeltaSkipUnchangedCopies) {
 TEST(LogFailureModel, AsyncSinkDrainsOnShutdown) {
     auto countingSink = std::make_unique<CountingSink>();
     auto* rawCountingSink = countingSink.get();
-    auto async = duct::log::AsyncLogSink::Create(
+    auto async = duct::log::AsyncSink::Create(
         std::move(countingSink),
         {.queueCapacity = 16, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
     ASSERT_TRUE(async.IsOk()) << async.GetError().Message();
@@ -401,7 +401,7 @@ TEST(LogFailureModel, AsyncSinkDrainsOnShutdown) {
 
 TEST(LogFailureModel, AsyncSinkDropNewestReportsLostCount) {
     auto state = std::make_shared<BlockingSinkState>();
-    auto async = duct::log::AsyncLogSink::Create(
+    auto async = duct::log::AsyncSink::Create(
         std::make_unique<BlockingSink>(state),
         {.queueCapacity = 1, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
     ASSERT_TRUE(async.IsOk()) << async.GetError().Message();
@@ -428,7 +428,7 @@ TEST(LogFailureModel, AsyncSinkDropNewestReportsLostCount) {
 
 TEST(LogFailureModel, AsyncEmergencyFlushDoesNotWriteConcurrentlyWithWorker) {
     auto state = std::make_shared<ConcurrentDetectingSinkState>();
-    auto async = duct::log::AsyncLogSink::Create(
+    auto async = duct::log::AsyncSink::Create(
         std::make_unique<ConcurrentDetectingBlockingSink>(state),
         {.queueCapacity = 4, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
     ASSERT_TRUE(async.IsOk()) << async.GetError().Message();
@@ -471,7 +471,7 @@ TEST(LogFailureModel, AsyncWorkerWriteFailureIsRecordedAsWriteFailure) {
                                  .truncateFile = false})
                     .IsOk());
 
-    auto async = duct::log::AsyncLogSink::Create(
+    auto async = duct::log::AsyncSink::Create(
         std::make_unique<FailingWriteSink>(),
         {.queueCapacity = 4, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
     ASSERT_TRUE(async.IsOk()) << async.GetError().Message();

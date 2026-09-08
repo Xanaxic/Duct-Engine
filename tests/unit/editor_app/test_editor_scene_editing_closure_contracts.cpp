@@ -220,12 +220,12 @@ TEST(EditorSceneEditingClosure, UnchangedOutputLogDoesNotRebuildProjection) {
     EXPECT_FALSE(idle.copiedDelta);
     EXPECT_FALSE(idle.formattedEntries);
     EXPECT_FALSE(idle.rebuiltFilter);
-    const auto sequence = log::SnapshotRecentLogEntries().nextSequence;
+    const auto sequence = log::SnapshotRecentEntries().nextSequence;
     for (int frame = 0; frame < 600; ++frame) {
         ASSERT_TRUE(store.Sync(state, true).IsOk());
         EXPECT_TRUE(store.LastSyncStats().reusedIdle);
     }
-    EXPECT_EQ(log::SnapshotRecentLogEntries().nextSequence, sequence);
+    EXPECT_EQ(log::SnapshotRecentEntries().nextSequence, sequence);
     EXPECT_TRUE(log::Shutdown().IsOk());
 }
 

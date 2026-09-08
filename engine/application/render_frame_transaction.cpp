@@ -26,14 +26,14 @@ namespace {
 constexpr log::Category kLogCategory{"RenderFrameTransaction"};
 
 [[nodiscard]] auto HasPhysicalizedTransientResources(
-    const frame_graph::FrameGraphPhysicalization& physicalization) noexcept -> bool {
+    const frame_graph::Physicalization& physicalization) noexcept -> bool {
     return !physicalization.textureHandles.empty() || !physicalization.bufferHandles.empty() ||
            !physicalization.aliasBarriers.empty() || !physicalization.aliasHazards.empty();
 }
 
 [[nodiscard]] auto IssueCompletedToken(rhi::RHIDevice& device, const char* debugName)
     -> Result<rhi::GpuRetirementToken> {
-    return device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    return device.IssueCompletedRetirementToken(
         rhi::GpuQueueClass::Graphics, debugName);
 }
 
@@ -1090,7 +1090,7 @@ struct RenderFrameTransaction::Impl {
     std::vector<rhi::PresentationTargetRequest> presentationRequests;
     std::optional<RenderFrameResourceContext> frameResource;
     std::optional<rhi::GpuRetirementToken> physicalizeRollbackToken;
-    frame_graph::FrameGraphPhysicalization physicalization;
+    frame_graph::Physicalization physicalization;
 };
 
 auto RenderFrameTransaction::Begin(rhi::RHIDevice& device,

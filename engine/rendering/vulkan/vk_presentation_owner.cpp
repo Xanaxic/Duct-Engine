@@ -111,25 +111,25 @@ struct VulkanPresentationOwner::Record {
 
 struct VulkanPresentationOwner::RetirementRecord {
     ::duct::rhi::detail::BackendPresentationTargetRetirementKey key{};
-    ::duct::rhi::detail::BackendPresentationRetirementId retirementId{};
-    ::duct::rhi::detail::BackendPresentationWsiRetirementMode wsiMode =
-        ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete;
+    ::duct::rhi::detail::PresentationRetirementId retirementId{};
+    ::duct::rhi::detail::WsiRetirementMode wsiMode =
+        ::duct::rhi::detail::WsiRetirementMode::AlreadyComplete;
     std::uint64_t wsiCompletionIdentity = 0;
     bool retired = false;
 };
 
 struct VulkanPresentationOwner::RetiredGenerationRecord {
-    ::duct::rhi::detail::BackendPresentationRetirementId retirementId{};
+    ::duct::rhi::detail::PresentationRetirementId retirementId{};
     PresentationTargetHandle owner{};
     std::unique_ptr<Generation> generation;
-    ::duct::rhi::detail::BackendPresentationWsiRetirementMode wsiMode =
-        ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete;
+    ::duct::rhi::detail::WsiRetirementMode wsiMode =
+        ::duct::rhi::detail::WsiRetirementMode::AlreadyComplete;
     std::uint64_t wsiCompletionIdentity = 0;
 };
 
 struct VulkanPresentationOwner::Initialization {
     VulkanPresentationOwnerCreateInfo info;
-    ::duct::rhi::detail::BackendPresentationResourceRetirementTracker retirementTracker;
+    ::duct::rhi::detail::PresentationRetirementTracker retirementTracker;
 };
 
 auto VulkanPresentationRetirementPoll::PresentQueueDrainRequired() const noexcept -> bool {
@@ -162,7 +162,7 @@ auto VulkanPresentationOwner::Create(VulkanPresentationOwnerCreateInfo info)
             ErrorSubsystem::Rendering);
     }
     auto retirementTracker =
-        ::duct::rhi::detail::BackendPresentationResourceRetirementTracker::Create(
+        ::duct::rhi::detail::PresentationRetirementTracker::Create(
             kMaxOutstandingPresentationRetirements);
     if (retirementTracker.IsErr()) {
         return Result<std::unique_ptr<VulkanPresentationOwner>>::Err(
@@ -620,7 +620,7 @@ auto VulkanPresentationOwner::RecreateTarget(PresentationTargetHandle owner, Rec
         return Result<void>::Ok();
     }
 
-    auto wsiMode = ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete;
+    auto wsiMode = ::duct::rhi::detail::WsiRetirementMode::AlreadyComplete;
     std::uint64_t wsiCompletionIdentity = 0;
     if (active.hasQueuedPresent) {
         if (presentFenceEnabled_) {
@@ -641,12 +641,12 @@ auto VulkanPresentationOwner::RecreateTarget(PresentationTargetHandle owner, Rec
                         ErrorSubsystem::Rendering);
                 }
                 wsiMode =
-                    ::duct::rhi::detail::BackendPresentationWsiRetirementMode::PollableCompletion;
+                    ::duct::rhi::detail::WsiRetirementMode::PollableCompletion;
                 wsiCompletionIdentity = active.lastPresentSerial;
             }
         } else {
             wsiMode =
-                ::duct::rhi::detail::BackendPresentationWsiRetirementMode::SharedPresentQueueDrain;
+                ::duct::rhi::detail::WsiRetirementMode::SharedPresentQueueDrain;
         }
     }
 
@@ -663,7 +663,7 @@ auto VulkanPresentationOwner::RecreateTarget(PresentationTargetHandle owner, Rec
     }
 
     auto reservation = retirementTracker_.Reserve(
-        ::duct::rhi::detail::BackendPresentationResourceRetirementRequest{
+        ::duct::rhi::detail::PresentationRetirementRequest{
             .lastGpuProgress = active.lastGpuProgress,
             .wsiMode = wsiMode,
             .wsiCompletionIdentity = wsiCompletionIdentity,
@@ -1308,7 +1308,7 @@ auto VulkanPresentationOwner::ReleaseTarget(PresentationTargetHandle target)
         return Result<PresentationTargetRetirementTicket>::Err(std::move(record).TakeError());
     }
     const auto& native = record.Unwrap().get();
-    auto wsiMode = ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete;
+    auto wsiMode = ::duct::rhi::detail::WsiRetirementMode::AlreadyComplete;
     std::uint64_t wsiCompletionIdentity = 0;
     GpuProgressValue lastGpuProgress{};
     if (native.activeGeneration != nullptr) {
@@ -1333,17 +1333,17 @@ auto VulkanPresentationOwner::ReleaseTarget(PresentationTargetHandle target)
                         ErrorSubsystem::Rendering);
                 }
                 wsiMode =
-                    ::duct::rhi::detail::BackendPresentationWsiRetirementMode::PollableCompletion;
+                    ::duct::rhi::detail::WsiRetirementMode::PollableCompletion;
                 wsiCompletionIdentity = active.lastPresentSerial;
             }
         } else {
             wsiMode =
-                ::duct::rhi::detail::BackendPresentationWsiRetirementMode::SharedPresentQueueDrain;
+                ::duct::rhi::detail::WsiRetirementMode::SharedPresentQueueDrain;
         }
     }
 
     auto reservation = retirementTracker_.Reserve(
-        ::duct::rhi::detail::BackendPresentationResourceRetirementRequest{
+        ::duct::rhi::detail::PresentationRetirementRequest{
             .lastGpuProgress = lastGpuProgress,
             .wsiMode = wsiMode,
             .wsiCompletionIdentity = wsiCompletionIdentity,
@@ -1385,7 +1385,7 @@ auto VulkanPresentationOwner::PollRetirements(GpuProgressValue completedGpuProgr
         Generation* generation = nullptr;
         std::vector<std::uint32_t> fenceIndices;
     };
-    std::vector<::duct::rhi::detail::BackendPollablePresentCompletionEvidence>
+    std::vector<::duct::rhi::detail::PresentCompletionEvidence>
         completedPresentations;
     std::vector<CompletedPresentFencePool> completedPresentFencePools;
     const std::size_t pollableCapacity =
@@ -1393,7 +1393,7 @@ auto VulkanPresentationOwner::PollRetirements(GpuProgressValue completedGpuProgr
     completedPresentations.reserve(pollableCapacity);
     completedPresentFencePools.reserve(pollableCapacity);
 
-    auto pollGeneration = [&](::duct::rhi::detail::BackendPresentationRetirementId retirementId,
+    auto pollGeneration = [&](::duct::rhi::detail::PresentationRetirementId retirementId,
                               std::uint64_t completionIdentity,
                               Generation& generation) -> Result<void> {
         if (generation.presentFences.empty() ||
@@ -1452,7 +1452,7 @@ auto VulkanPresentationOwner::PollRetirements(GpuProgressValue completedGpuProgr
             return Result<void>::Ok();
         }
         completedPresentations.push_back(
-            ::duct::rhi::detail::BackendPollablePresentCompletionEvidence{
+            ::duct::rhi::detail::PresentCompletionEvidence{
                 .id = retirementId,
                 .completionIdentity = completionIdentity,
             });
@@ -1466,7 +1466,7 @@ auto VulkanPresentationOwner::PollRetirements(GpuProgressValue completedGpuProgr
     for (const auto& ticket : retirementRecords_) {
         if (ticket.retired ||
             ticket.wsiMode !=
-                ::duct::rhi::detail::BackendPresentationWsiRetirementMode::PollableCompletion) {
+                ::duct::rhi::detail::WsiRetirementMode::PollableCompletion) {
             continue;
         }
         auto registryRecord =
@@ -1496,7 +1496,7 @@ auto VulkanPresentationOwner::PollRetirements(GpuProgressValue completedGpuProgr
     }
     for (auto& retired : retiredGenerationRecords_) {
         if (retired.wsiMode !=
-            ::duct::rhi::detail::BackendPresentationWsiRetirementMode::PollableCompletion) {
+            ::duct::rhi::detail::WsiRetirementMode::PollableCompletion) {
             continue;
         }
         if (retired.generation == nullptr) {
@@ -1513,8 +1513,8 @@ auto VulkanPresentationOwner::PollRetirements(GpuProgressValue completedGpuProgr
     }
 
     auto service = retirementTracker_.Service(
-        ::duct::rhi::detail::BackendPresentationRetirementServiceMode::PollOnly,
-        ::duct::rhi::detail::BackendPresentationRetirementServiceEvidence{
+        ::duct::rhi::detail::PresentationRetirementMode::PollOnly,
+        ::duct::rhi::detail::PresentationRetirementEvidence{
             .completedGpuProgress = completedGpuProgress,
             .completedPollablePresentations = completedPresentations,
         });
@@ -1546,8 +1546,8 @@ auto VulkanPresentationOwner::DrainPresentQueue() -> Result<void> {
 auto VulkanPresentationOwner::CompleteSharedPresentQueueDrain(GpuProgressValue completedGpuProgress)
     -> Result<VulkanPresentationRetirementPoll> {
     auto drained = retirementTracker_.Service(
-        ::duct::rhi::detail::BackendPresentationRetirementServiceMode::AllowPresentQueueDrain,
-        ::duct::rhi::detail::BackendPresentationRetirementServiceEvidence{
+        ::duct::rhi::detail::PresentationRetirementMode::AllowPresentQueueDrain,
+        ::duct::rhi::detail::PresentationRetirementEvidence{
             .completedGpuProgress = completedGpuProgress,
             .sharedPresentQueueDrainCompleted = true,
         });

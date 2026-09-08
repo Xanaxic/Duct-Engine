@@ -19,15 +19,15 @@
 namespace {
 
 using duct::frame_graph::FrameGraph;
-using duct::frame_graph::FrameGraphUseKind;
+using duct::frame_graph::UseKind;
 using duct::frame_graph::FrameResourceState;
 using duct::frame_graph::ResourceHandle;
 using duct::render_overlays::AnalyticGridOverlayConfig;
 using duct::render_overlays::AnalyticGridOverlayPass;
 using duct::tests::rendering::MockDevice;
 
-[[nodiscard]] auto MakeSceneColorDesc() -> duct::frame_graph::FrameGraphTextureDesc {
-    return duct::frame_graph::FrameGraphTextureDesc{
+[[nodiscard]] auto MakeSceneColorDesc() -> duct::frame_graph::TextureDesc {
+    return duct::frame_graph::TextureDesc{
         .width = 1280,
         .height = 720,
         .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -36,8 +36,8 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-[[nodiscard]] auto MakeSceneDepthDesc() -> duct::frame_graph::FrameGraphTextureDesc {
-    return duct::frame_graph::FrameGraphTextureDesc{
+[[nodiscard]] auto MakeSceneDepthDesc() -> duct::frame_graph::TextureDesc {
+    return duct::frame_graph::TextureDesc{
         .width = 1280,
         .height = 720,
         .usage = duct::rhi::TextureUsage::DepthStencilAttachment,
@@ -53,7 +53,7 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderColorGraphBinding {
     return duct::render::RenderColorGraphBinding{
@@ -70,7 +70,7 @@ using duct::tests::rendering::MockDevice;
     };
 }
 
-[[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::FrameGraphBuilder& builder,
+[[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource)
     -> duct::render::RenderDepthGraphBinding {
     return duct::render::RenderDepthGraphBinding{
@@ -195,7 +195,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     const auto depthAttachments = duct::frame_graph::GetDepthAttachments(overlay);
     ASSERT_EQ(depthAttachments.size(), 1U);
     EXPECT_EQ(depthAttachments[0].resource, depth.Unwrap());
-    EXPECT_EQ(depthAttachments[0].kind, FrameGraphUseKind::DepthReadAttachment);
+    EXPECT_EQ(depthAttachments[0].kind, UseKind::DepthReadAttachment);
     EXPECT_EQ(depthAttachments[0].state, FrameResourceState::DepthRead);
     EXPECT_EQ(depthAttachments[0].loadOp, duct::rhi::LoadOp::Load);
     EXPECT_EQ(depthAttachments[0].storeOp, duct::rhi::StoreOp::None);

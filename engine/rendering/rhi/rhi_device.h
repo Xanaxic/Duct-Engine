@@ -136,7 +136,7 @@ class RHIDevice {
     // fake. Backends must reject this while a frame is in progress, because the current command
     // recording may already reference runtime-owned resources before submit/fence progress exists.
     // This is not a substitute for real last-use frame/submit progress.
-    [[nodiscard]] virtual auto IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    [[nodiscard]] virtual auto IssueCompletedRetirementToken(
         GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> = 0;
     [[nodiscard]] virtual auto CaptureResourceLeakReport() const -> RhiResourceLeakReport {
         return {};

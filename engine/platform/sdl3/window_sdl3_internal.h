@@ -114,7 +114,7 @@ struct Window::Impl {
     void AbandonWin32WindowSubclass() noexcept;
     void RefreshChromeMetrics() noexcept;
     [[nodiscard]] auto ApplyDwmCustomFrame() -> Result<void>;
-    [[nodiscard]] auto MaximizeOrRestoreWin32CustomChrome() -> Result<void>;
+    [[nodiscard]] auto ToggleWin32Maximize() -> Result<void>;
     [[nodiscard]] auto IsWin32CustomChromeMaximized() const noexcept -> bool;
     [[nodiscard]] auto GetWin32CustomChromePlacement() const -> Result<WindowPlacement>;
     [[nodiscard]] auto SetWin32CustomChromePlacement(const WindowPlacement& placement)

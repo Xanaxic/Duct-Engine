@@ -18,7 +18,7 @@ namespace {
 void RetireBufferOrFatal(duct::gpu_runtime::GpuRuntime& gpuRuntime, duct::rhi::BufferHandle handle,
                          const char* debugName) noexcept {
     auto retireResult =
-        duct::gpu_runtime::RetireAfterAlreadyCompletedWork(gpuRuntime, handle, debugName);
+        duct::gpu_runtime::RetireAfterCompletedWork(gpuRuntime, handle, debugName);
     if (retireResult.IsErr()) {
         Fatal("GpuMeshUpload", retireResult.GetError().Message());
     }
@@ -199,7 +199,7 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
 
     auto ibResult = gpuRuntime.CreateBuffer(ibDesc);
     if (ibResult.IsErr()) {
-        auto retireResult = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireResult = duct::gpu_runtime::RetireAfterCompletedWork(
             gpuRuntime, vb, "mesh_vertex_buffer_rollback");
         if (retireResult.IsErr()) {
             return duct::Result<GpuMeshBuffers>::Err(std::move(retireResult).TakeError());
@@ -226,12 +226,12 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
         .debugName = "mesh_vertex_buffer_upload",
     });
     if (uploadVbResult.IsErr()) {
-        auto retireVbResult = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireVbResult = duct::gpu_runtime::RetireAfterCompletedWork(
             gpuRuntime, vb, "mesh_vertex_buffer_rollback");
         if (retireVbResult.IsErr()) {
             return duct::Result<GpuMeshBuffers>::Err(std::move(retireVbResult).TakeError());
         }
-        auto retireIbResult = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireIbResult = duct::gpu_runtime::RetireAfterCompletedWork(
             gpuRuntime, ib, "mesh_index_buffer_rollback");
         if (retireIbResult.IsErr()) {
             return duct::Result<GpuMeshBuffers>::Err(std::move(retireIbResult).TakeError());
@@ -245,12 +245,12 @@ void DestroyMeshBuffers(duct::gpu_runtime::GpuRuntime& gpuRuntime,
         .debugName = "mesh_index_buffer_upload",
     });
     if (uploadIbResult.IsErr()) {
-        auto retireVbResult = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireVbResult = duct::gpu_runtime::RetireAfterCompletedWork(
             gpuRuntime, vb, "mesh_vertex_buffer_rollback");
         if (retireVbResult.IsErr()) {
             return duct::Result<GpuMeshBuffers>::Err(std::move(retireVbResult).TakeError());
         }
-        auto retireIbResult = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireIbResult = duct::gpu_runtime::RetireAfterCompletedWork(
             gpuRuntime, ib, "mesh_index_buffer_rollback");
         if (retireIbResult.IsErr()) {
             return duct::Result<GpuMeshBuffers>::Err(std::move(retireIbResult).TakeError());

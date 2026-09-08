@@ -74,10 +74,10 @@ class VulkanPresentationRetirementPoll final {
     friend class VulkanPresentationOwner;
 
     explicit VulkanPresentationRetirementPoll(
-        ::duct::rhi::detail::BackendPresentationRetirementServiceResult result)
+        ::duct::rhi::detail::PresentationRetirementStatus result)
         : result_(std::move(result)) {}
 
-    ::duct::rhi::detail::BackendPresentationRetirementServiceResult result_;
+    ::duct::rhi::detail::PresentationRetirementStatus result_;
 };
 
 // Backend-private owner for Vulkan surfaces, swapchain generations, acquire/present
@@ -205,7 +205,7 @@ class VulkanPresentationOwner final {
     VulkanPresentationOwnerCallbacks callbacks_;
 
     ::duct::rhi::detail::BackendPresentationTargetRegistry targetRegistry_;
-    ::duct::rhi::detail::BackendPresentationResourceRetirementTracker retirementTracker_;
+    ::duct::rhi::detail::PresentationRetirementTracker retirementTracker_;
     std::vector<Record> targets_;
     std::vector<RetirementRecord> retirementRecords_;
     std::vector<RetiredGenerationRecord> retiredGenerationRecords_;

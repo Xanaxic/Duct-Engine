@@ -12,7 +12,7 @@
 #include <optional>
 
 namespace duct::frame_graph {
-class FrameGraphBuilder;
+class Builder;
 } // namespace duct::frame_graph
 
 namespace duct::gpu_runtime {
@@ -60,11 +60,11 @@ class ForwardFrameTargetManager final {
     void SetSceneColorClearValue(rhi::ClearColor clearValue) noexcept;
 
     [[nodiscard]] auto EnsurePersistentTargets() -> Result<void>;
-    [[nodiscard]] auto DeclareSceneTargets(frame_graph::FrameGraphBuilder& builder,
+    [[nodiscard]] auto DeclareSceneTargets(frame_graph::Builder& builder,
                                            render::RenderGraphBindingIdentity identity)
         -> Result<void>;
     [[nodiscard]] auto
-    ImportDisplayOutput(frame_graph::FrameGraphBuilder& builder,
+    ImportDisplayOutput(frame_graph::Builder& builder,
                         render::RenderGraphBindingIdentity identity,
                         rhi::FrameResourceContext frameResource,
                         const rhi::AcquiredPresentationTarget* presentationTarget)

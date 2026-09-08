@@ -25,9 +25,9 @@ struct Category {
     Level minLevel = Level::Verbose;
 };
 
-class LogSink;
+class Sink;
 
-struct LogConfig {
+struct Config {
     bool enableConsoleSink = true;
     bool enableFileSink = true;
     const char* filePath = "duct_engine.log";
@@ -35,7 +35,7 @@ struct LogConfig {
     std::size_t recentEntryCapacity = 2048;
 };
 
-struct LogHealth {
+struct Health {
     bool initialized = false;
     bool implicitConsoleOnly = false;
     std::uint64_t implicitConsoleOnlyWriteCount = 0;
@@ -56,14 +56,14 @@ void WriteAt(Level level, const Category& category, const char* file, int line, 
 void WriteError(Level level, const Category& category, const Error& error);
 void WriteErrorAt(Level level, const Category& category, const char* file, int line,
                   const Error& error);
-[[nodiscard]] Result<void> Init(const LogConfig& config = {});
+[[nodiscard]] Result<void> Init(const Config& config = {});
 [[nodiscard]] Result<void> Shutdown();
 void SetLevel(Level level);
 void SetCategoryLevel(const char* categoryName, Level level);
-[[nodiscard]] Result<void> AddSink(std::unique_ptr<LogSink> sink);
+[[nodiscard]] Result<void> AddSink(std::unique_ptr<Sink> sink);
 [[nodiscard]] Result<void> Flush();
 [[nodiscard]] Result<void> EmergencyFlush();
-[[nodiscard]] LogHealth GetHealth();
+[[nodiscard]] Health GetHealth();
 
 } // namespace duct::log
 

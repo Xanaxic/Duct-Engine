@@ -127,7 +127,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
 | Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；公共工厂定义在 `duct_rhi_dispatch`。Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、通过同一 selected-adapter resolver 查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 public device path 创建 D3D12-backed resources、bind group descriptors、shader modules、pipeline layouts/root signatures 与 graphics PSO；D3D12 public device 已接通 D3D12MA-backed committed/placed buffer/texture/sampler 资源路径、阻塞 setup copy/readback helper、command-list recording、texture/buffer/swapchain barriers、SetBindGroup、draw、submit/present 和 feature profile 能力暴露。RF-00 后 D3D12 是 public backend parity target，不是 proof-only backend；shared RHI/rendering contract 的完成标准必须包含 D3D12 可解释结果或显式 unsupported gate，不能以 Vulkan-only 成功替代。 | 本文 RHI 章节 / D3D12 spike plan / RF-00 rendering foundation |
-| FrameGraph | 支持 builder-only pass 注册、显式 `FrameGraphCompilePlan`、backend-neutral state/barrier/queue/culling/debug/history/AS-scratch contract、conservative compile alias plan、RF-11.2 transient physicalization plan，以及按 live execution plan 执行；imported texture/buffer/presentation target 必须声明 concrete initial RHI state。`ImportPresentationTarget()` 要求显式 valid target、imported current-frame lifetime、`Present` initial state 与 current frame serial/slot；presentation resource 不参与 transient physicalization/aliasing。执行路径会在 live pass 前和 final-state 阶段把可解析的 texture/presentation target 与有物理 RHI handle 的 buffer/scratch/transient barrier 转为公共 `ResourceBarrierDesc` batch。 | 本文 Frame Graph 章节 / RF-00 rendering foundation |
+| FrameGraph | 支持 builder-only pass 注册、显式 `CompilePlan`、backend-neutral state/barrier/queue/culling/debug/history/AS-scratch contract、conservative compile alias plan、RF-11.2 transient physicalization plan，以及按 live execution plan 执行；imported texture/buffer/presentation target 必须声明 concrete initial RHI state。`ImportPresentationTarget()` 要求显式 valid target、imported current-frame lifetime、`Present` initial state 与 current frame serial/slot；presentation resource 不参与 transient physicalization/aliasing。执行路径会在 live pass 前和 final-state 阶段把可解析的 texture/presentation target 与有物理 RHI handle 的 buffer/scratch/transient barrier 转为公共 `ResourceBarrierDesc` batch。 | 本文 Frame Graph 章节 / RF-00 rendering foundation |
 | Barriers | 公共 RHI 暴露 backend-neutral `RHICommandList::TransitionResources(std::span<const ResourceBarrierDesc>)`，覆盖 presentation target、texture、buffer、acceleration structure barrier kind；`RenderingAttachmentTarget` 必须显式选择 `PresentationTarget` 或 `Texture`，默认值不再表示隐式输出。Vulkan 当前执行 texture/presentation-target barrier，非 texture batch 返回显式 unsupported；D3D12 command path 执行 presentation-target/texture/buffer barriers 并更新 tracked state。AS barrier 在缺 native AS resource owner 时返回显式 `InvalidData`；async queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Blocking copy batch | `RHIDevice::ExecuteBlockingCopyBatch()` 接收 backend-neutral buffer / buffer-to-texture command variant；整批 preflight 后在一个 native command buffer/list 中执行，一次 submit + 一次 wait，并返回 copy 数与 bytes。空批次不提交；active frame、device lost、无效 handle/range/usage/layout 或同一 buffer 同时作为 src/dst 均整批失败且无部分执行。既有单 copy/readback helper 保持兼容签名。 | `03b-gpu-runtime.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；D3D12 backend 已将 bounded CBV/SRV/UAV + SAMPLER descriptor storage 接入 public bind group layout/group/update/free 和 command-list `SetBindGroup`，root signature table 映射将 `UniformBuffer` 映射为 CBV table、`CombinedImageSampler` 拆成 SRV table + sampler table，未写 descriptor 在 bind 时显式失败；`duct_gpu_runtime` 已定义 backend-neutral descriptor/bindless runtime handle、固定容量记录、stale-safety、write-token 和 retirement data model；shader-visible bindless table、per-frame backend pool reset 和 reflection-owned layout 尚未接入。 | `03e-descriptor-bindless.md` |
@@ -485,13 +485,13 @@ struct ColorBlendState {
 
 **Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，目标能力是自动处理资源生命周期、Barrier 插入和内存别名。RF-00 锁定后，FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 和 queue scheduling 的最终 owner；局部 pass 只能声明资源需求和执行体，不能私自拥有跨 pass 状态转换、临时资源生命周期或 aliasing 策略。
 
-> 当前实现状态（RF-09/RF-11.2/RHI v5 foundation）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、transient/imported/history resource 声明、显式 presentation-target 导入、backend-neutral `FrameResourceState`、显式 `FrameGraphCompilePlan`、resource lifetime intervals、barrier synthesis、queue sync plan、conservative compile alias plan、RF-11.2 physicalization plan、pass culling diagnostics、debug dump、imported output final-state policy，以及 acceleration-structure build/update/read + scratch lifetime contract。`AddPass(PassDesc)` legacy path 已删除。当前产品路径在 Compile 后、Execute 前通过 selected render pipeline 执行 `BuildPhysicalizationPlan` + `Physicalize`，把 transient texture/buffer 绑定到真实 RHI placed resources；transient texture 的 creation-time optimized clear metadata 会经过 compile plan、physicalization plan 与 pool reuse key 完整透传；Execute 会消费可解析的 texture/presentation-target/history/imported/transient barriers、aliasing barriers，并在图末尾消费 final-state barriers。AS native backing/barrier execution 和 async queue execution 仍归后续批次。
+> 当前实现状态（RF-09/RF-11.2/RHI v5 foundation）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、transient/imported/history resource 声明、显式 presentation-target 导入、backend-neutral `FrameResourceState`、显式 `CompilePlan`、resource lifetime intervals、barrier synthesis、queue sync plan、conservative compile alias plan、RF-11.2 physicalization plan、pass culling diagnostics、debug dump、imported output final-state policy，以及 acceleration-structure build/update/read + scratch lifetime contract。`AddPass(PassDesc)` legacy path 已删除。当前产品路径在 Compile 后、Execute 前通过 selected render pipeline 执行 `BuildPhysicalizationPlan` + `Physicalize`，把 transient texture/buffer 绑定到真实 RHI placed resources；transient texture 的 creation-time optimized clear metadata 会经过 compile plan、physicalization plan 与 pool reuse key 完整透传；Execute 会消费可解析的 texture/presentation-target/history/imported/transient barriers、aliasing barriers，并在图末尾消费 final-state barriers。AS native backing/barrier execution 和 async queue execution 仍归后续批次。
 >
 > 合同边界：FrameGraph handle 是帧图编译期/执行期的虚拟资源引用，不是 RHI persistent resource handle，也不是可落盘 ID。`ImportTexture()` / `ImportBuffer()` / `ImportPresentationTarget()` 只把已有 RHI resource/target 的访问关系纳入 compile plan；imported texture 必须携带 backend-neutral ownership、extent、output kind/policy、concrete initial RHI state，以及 current-frame viewport 需要的 frame serial/slot；imported buffer 必须携带 ownership、size、usage、concrete initial RHI state 和 current-frame identity（如适用）；presentation target 必须携带 explicit `PresentationTargetHandle`、imported current-frame lifetime、`Present` initial state 和 current frame identity。history resource 必须通过 `ImportHistoryTexture()` / `ImportHistoryBuffer()` 显式导入并声明初始化状态。FrameGraph Compile 保持 device-free；真实 transient texture/buffer allocation、pool reuse、GPU Runtime ledger binding 和 retirement 由 `duct_render_transient_runtime` 与 concrete pipeline owner 驱动。没有物理 backing 的 transient barrier、AS/scratch physicalization、AS barrier 和 queue sync point 都是显式错误，不会 silently ignored。
 
 #### 2.1 编译流程 (Compilation Process)
 1. **Setup 阶段（RF-09 foundation 已实现）**：
-    - 每个 Pass 通过 `FrameGraphBuilder::BeginPass(name, type, execute)` 注册。
+    - 每个 Pass 通过 `Builder::BeginPass(name, type, execute)` 注册。
     - `builder.Read(resourceHandle, state, stage, queue)`：声明读取，必须提供 backend-neutral access stage 与 queue intent，返回 `Result<void>`。
     - `builder.Write(resourceHandle, state, stage, queue)`：声明写入，必须提供 backend-neutral access stage 与 queue intent，返回 `Result<void>`。
     - `builder.SetColorAttachment(resourceHandle, loadOp, storeOp)`：声明 color attachment，返回 `Result<void>`。
@@ -505,17 +505,17 @@ struct ColorBlendState {
     - `builder.ImportPresentationTarget(name, target, desc)`：显式导入有效 presentation target；desc 必须声明 imported current-frame lifetime、extent、format、output kind/policy、`Present` initial state 和 current-frame identity。
     - 无 active pass、空 pass 名、空 callback、无效 resource/target handle、`Undefined` state、缺失 stage/queue、invalid imported ownership、zero extent/zero size、missing buffer usage、missing imported initial state、presentation target 不是 current-frame lifetime、initial state 不是 `Present`、invalid viewport one-frame-latency policy 或同 pass 冲突访问都会返回显式错误，不再静默忽略。
 2. **Compile plan 构建（RF-09 foundation 已实现）**：
-    - `FrameGraph::Compile()` 构建并存储 backend-neutral `FrameGraphCompilePlan`。
+    - `FrameGraph::Compile()` 构建并存储 backend-neutral `CompilePlan`。
     - `FrameGraph::GetCompilePlan()` 在未 compile 或 compile 后 mutation 时返回 `Err(InvalidData)`。
     - plan 记录 pass 顺序、declaration index、canonical `uses` 向量、resource kind、imported texture/buffer handle、access intent/stage/queue、ownership/lifetime/output policy/frame serial/slot、buffer size/usage、first writer、last reader 和 lifetime interval 元数据，并提供 read/write/color/depth attachment accessor。
-    - plan 生成 `FrameGraphBarrier`、`FrameGraphQueuePlan`、`FrameGraphExecutionPlan`、`FrameGraphAliasPlan`、pass culling diagnostic 和 `FrameGraphDebugDump`；compile 失败时也能通过 dump 解释 pass/resource/failure reason。
+    - plan 生成 `Barrier`、`QueuePlan`、`ExecutionPlan`、`AliasPlan`、pass culling diagnostic 和 `DebugDump`；compile 失败时也能通过 dump 解释 pass/resource/failure reason。
     - transient resource read-before-write、同 pass 冲突访问、imported output final-state policy、queue transfer、AS build/update/read barrier 和 scratch lifetime 都在 compile 阶段显式校验或表达。
 3. **依赖/执行计划（RF-09 foundation 已实现）**：
     - 当前 plan 保持声明顺序作为稳定执行顺序，但会基于资源读写关系做 live root 传播。
     - 未使用输出 pass 可剔除；side-effect pass、present/imported-output pass 和 read-only inspection pass 会保留，避免 silent drop。
 4. **生命周期分析与物理化计划（RF-09/RF-11.2 foundation 已实现）**：
     - compile plan 记录 transient/imported/history/scratch/AS resources 的 first writer、last reader 和 lifetime interval。
-    - RF-11.2 后 aliasing/reuse 已从 conservative-no-reuse 升级为真实 physical aliasing：`FrameGraphPhysicalizationPlan` 由 device-read-only planner (`BuildPhysicalizationPlan`) 基于 post-cull lifetime intervals、RHI `MergePlacedRequirements` 和 initialization proof 生成 alias groups；`Physicalize` 步骤通过持久化 `TransientResourcePool` 将 plan 绑定到真实 backing block 和 placed resource。Compile 仍保持 device-free，`FrameGraphAliasPlan` 仍为 conservative-no-reuse（physical aliasing 由 planner 决定，不是 Compile）。
+    - RF-11.2 后 aliasing/reuse 已从 conservative-no-reuse 升级为真实 physical aliasing：`PhysicalizationPlan` 由 device-read-only planner (`BuildPhysicalizationPlan`) 基于 post-cull lifetime intervals、RHI `MergePlacedRequirements` 和 initialization proof 生成 alias groups；`Physicalize` 步骤通过持久化 `TransientResourcePool` 将 plan 绑定到真实 backing block 和 placed resource。Compile 仍保持 device-free，`AliasPlan` 仍为 conservative-no-reuse（physical aliasing 由 planner 决定，不是 Compile）。
 5. **内存别名计算（RF-11.2 已实现）**：
     - 基于生命周期区间，将不重叠的资源分配到同一块物理内存偏移上。
     - alias group 成员共享 offset=0 的 backing range（aliasing 语义，不是 sub-allocation）。
@@ -549,7 +549,7 @@ struct ColorBlendState {
     - 标记 Pass 是否可以在 Compute Queue 上异步执行。
 
 #### 2.4 内存别名算法 (Memory Aliasing)
-- RF-09 compile plan 仍输出 conservative `FrameGraphAliasPlan`：Compile 不读取 device，不分配 GPU resource，也不把 physical aliasing 写回 compile-time alias plan。
+- RF-09 compile plan 仍输出 conservative `AliasPlan`：Compile 不读取 device，不分配 GPU resource，也不把 physical aliasing 写回 compile-time alias plan。
 - RF-11.2 physicalization plan 已启用 texture/buffer physical aliasing：planner 在 Compile 后读取 RHI placed-resource requirements，基于 live lifetime interval、memory compatibility、full resource signature 和 initialization proof 生成 alias group；runtime physicalization 通过 `TransientResourcePool` 创建或复用 backing/placed resources，并把 aliasing barrier 交给 Execute。
 
 - **区间图着色算法**：
@@ -561,7 +561,7 @@ struct ColorBlendState {
     - 当前 RF-11.2 alias group 成员共享同一 backing offset=0，强调 aliasing 语义而非任意 sub-allocation。更复杂的 packed suballocation/budget policy 归后续 GPU memory 批次。
 
 #### 2.5 屏障自动生成 (Automatic Barrier Generation)
-- RF-11 Phase 1 后，FrameGraph compile plan 已生成 backend-neutral `FrameGraphBarrier`，不暴露 Vulkan-only public shape，也不排除 D3D12 resource-state model。当前执行路径通过 `RHICommandList::TransitionResources` 消费 backed texture/presentation target 和有物理 handle 的 buffer/scratch barrier batch；AS barrier 保留公共 kind，但在物理 AS backing owner 落地前执行时返回显式错误。backend 未支持的 barrier kind、缺失 physical backing 和 async queue sync 均返回显式错误。
+- RF-11 Phase 1 后，FrameGraph compile plan 已生成 backend-neutral `Barrier`，不暴露 Vulkan-only public shape，也不排除 D3D12 resource-state model。当前执行路径通过 `RHICommandList::TransitionResources` 消费 backed texture/presentation target 和有物理 handle 的 buffer/scratch barrier batch；AS barrier 保留公共 kind，但在物理 AS backing owner 落地前执行时返回显式错误。backend 未支持的 barrier kind、缺失 physical backing 和 async queue sync 均返回显式错误。
 - **状态机跟踪**：
     - Frame Graph 维护每个资源的 compile-time state；transient resource 从 `Undefined` 开始，imported texture/buffer/presentation target 从 desc 声明的 concrete initial RHI state 开始。
     - 在 Pass 切换时，对比当前状态与 Pass 所需状态，生成共享 barrier plan；当前 texture/presentation-target barriers 映射到显式 `RenderingAttachmentTarget` transition，buffer/AS barriers 使用同一 public contract。
@@ -570,7 +570,7 @@ struct ColorBlendState {
     - viewport/capture/offscreen color output 结束为 `ShaderRead`。
     - depth attachment 不被 offscreen color policy 强制转为 shader-read。
 - **队列同步**：
-    - Graphics/Compute/Copy queue intent 变化会生成 `FrameGraphQueuePlan` sync point；当前 `FrameGraph::Execute()` 对非空 sync point 返回 `Err(InvalidData)`，直到真实 async scheduling、timeline wait/signal 和 queue ownership transfer 落地。
+    - Graphics/Compute/Copy queue intent 变化会生成 `QueuePlan` sync point；当前 `FrameGraph::Execute()` 对非空 sync point 返回 `Err(InvalidData)`，直到真实 async scheduling、timeline wait/signal 和 queue ownership transfer 落地。
 
 #### 2.6 执行与录制 (Execution)
 - **动态渲染集成**：
@@ -844,17 +844,17 @@ struct ShaderReflection {
 ### 20. Frame Graph Builder 接口 (Frame Graph Builder API)
 
 ```cpp
-class FrameGraphBuilder {
+class Builder {
 public:
     // 资源声明
-    Result<ResourceHandle> CreateTexture(const FrameGraphTextureDesc& desc);
-    Result<ResourceHandle> CreateBuffer(const FrameGraphBufferDesc& desc);
+    Result<ResourceHandle> CreateTexture(const TextureDesc& desc);
+    Result<ResourceHandle> CreateBuffer(const BufferDesc& desc);
     Result<ResourceHandle> CreateAccelerationStructure(const FrameGraphAccelerationStructureDesc& desc);
     Result<ResourceHandle> CreateScratchBuffer(const FrameGraphScratchBufferDesc& desc);
     ResourceHandle ImportTexture(const char* name, rhi::TextureHandle texture,
-                                 const FrameGraphTextureDesc& desc);
+                                 const TextureDesc& desc);
     ResourceHandle ImportBuffer(const char* name, rhi::BufferHandle buffer,
-                                const FrameGraphBufferDesc& desc);
+                                const BufferDesc& desc);
     Result<ResourceHandle> ImportPresentationTarget(
         const char* name, rhi::PresentationTargetHandle target,
         const rhi::PresentationTargetInfo& acquiredInfo,
@@ -996,7 +996,7 @@ public:
 
 ### Graph declaration scope
 
-Each FrameGraphBuilder owns an opaque scope token. Graph-local texture bindings copy that token;
+Each Builder owns an opaque scope token. Graph-local texture bindings copy that token;
 validation rejects another builder or a prior Reset even when handle and texture shape match.
 Appending declarations preserves scope. Move transfers scope and declarations together; a moved-from
 builder requires Reset before reuse. Tokens keep only identity alive, not graph/GPU resources, and

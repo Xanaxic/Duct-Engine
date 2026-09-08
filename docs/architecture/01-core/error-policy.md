@@ -118,7 +118,7 @@ auto TakeError() && -> Error;
 
 `Err(Error)` 与 `PropagateError(Error)` 只接受 rvalue；普通传播必须消费失败
 `Result`，不得通过 `GetError()` 隐式复制。`Error` 本身仍可复制，供
-`LogHealth` 快照、持久失败记录等确有独立所有权的场景显式复制。
+`Health` 快照、持久失败记录等确有独立所有权的场景显式复制。
 
 `TakeError()` 仅能对 rvalue `Result` 调用。它先移出拥有型 `Error`，再立即把源对象切换为
 `ConsumedResultState`。提取错误后的 `Result` 只允许销毁或重新赋值；再次调用 `IsOk()`、
@@ -204,7 +204,7 @@ Debug 断言和 Release 返回错误不得表达同一个可达运行时分支�
 
 ## 8. Logging 边界
 
-Logging 的 sink failure 以完整 `Error` 保存并返回；`LogHealth::firstError/lastError`
+Logging 的 sink failure 以完整 `Error` 保存并返回；`Health::firstError/lastError`
 保存完整错误快照，不再拆成 code/message/boolean 三套状态。首个 sink failure 是返回错误的
 root，后续 failure 按发生顺序进入 `related`；结构化错误日志统一通过 `WriteErrorAt` /
 `DUCT_LOG_ERROR_OBJECT` 和 `FormatError` 输出。Fatal 路径只进行 emergency flush，不依赖异步

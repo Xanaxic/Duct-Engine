@@ -159,7 +159,7 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
         .debugName = "retire helper buffer",
     });
     ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
-    EXPECT_TRUE(duct::gpu_runtime::RetireAfterAlreadyCompletedWork(runtime, buffer.Unwrap(),
+    EXPECT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, buffer.Unwrap(),
                                                                    "retire helper buffer")
                     .IsOk());
     EXPECT_EQ(device.GetDestroyedCount(), 1u);
@@ -173,7 +173,7 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
     });
     ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
     const auto textureHandle = texture.Unwrap();
-    EXPECT_TRUE(duct::gpu_runtime::RetireAfterAlreadyCompletedWork(runtime, textureHandle,
+    EXPECT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, textureHandle,
                                                                    "retire helper texture")
                     .IsOk());
     EXPECT_TRUE(device.GetTextureDestroyed(textureHandle.index));
@@ -187,7 +187,7 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
     });
     ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetError().Message();
     const auto bindGroupHandle = bindGroup.Unwrap();
-    EXPECT_TRUE(duct::gpu_runtime::RetireAfterAlreadyCompletedWork(runtime, bindGroupHandle,
+    EXPECT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, bindGroupHandle,
                                                                    "retire helper bind group")
                     .IsOk());
     EXPECT_TRUE(device.GetBindGroupFreed(bindGroupHandle.index));
@@ -197,7 +197,7 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
     });
     ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
     const auto samplerHandle = sampler.Unwrap();
-    EXPECT_TRUE(duct::gpu_runtime::RetireAfterAlreadyCompletedWork(runtime, samplerHandle,
+    EXPECT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, samplerHandle,
                                                                    "retire helper sampler")
                     .IsOk());
     EXPECT_TRUE(device.GetSamplerDestroyed(samplerHandle.index));
@@ -220,13 +220,13 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkRejectsCurrentFrameHaza
     auto begin = device.BeginPrimaryPresentationBatchForTest();
     ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     auto active = std::move(begin).Unwrap();
-    auto duringFrame = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
+    auto duringFrame = duct::gpu_runtime::RetireAfterCompletedWork(
         runtime, buffer.Unwrap(), "active frame retire helper buffer");
     EXPECT_TRUE(duringFrame.IsErr());
     EXPECT_EQ(device.GetDestroyedCount(), 0u);
     ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 
-    auto afterAbort = duct::gpu_runtime::RetireAfterAlreadyCompletedWork(
+    auto afterAbort = duct::gpu_runtime::RetireAfterCompletedWork(
         runtime, buffer.Unwrap(), "active frame retire helper buffer");
     EXPECT_TRUE(afterAbort.IsOk()) << afterAbort.GetError().Message();
     EXPECT_EQ(device.GetDestroyedCount(), 1u);

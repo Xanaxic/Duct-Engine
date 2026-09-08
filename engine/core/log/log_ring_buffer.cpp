@@ -6,11 +6,11 @@
 
 namespace duct::log {
 
-LogRingBuffer::LogRingBuffer(std::size_t capacity) : capacity_(capacity) {
+RingBuffer::RingBuffer(std::size_t capacity) : capacity_(capacity) {
     entries_.reserve(capacity_);
 }
 
-Result<void> LogRingBuffer::Push(const LogEntry& entry) {
+Result<void> RingBuffer::Push(const Entry& entry) {
     std::scoped_lock lock(mutex_);
     if (capacity_ == 0U) {
         ++lostCount_;
@@ -19,19 +19,19 @@ Result<void> LogRingBuffer::Push(const LogEntry& entry) {
     }
 
     if (entries_.size() < capacity_) {
-        entries_.push_back(OwnedLogEntry::From(entry));
+        entries_.push_back(OwnedEntry::From(entry));
         return Result<void>::Ok();
     }
 
-    entries_[start_] = OwnedLogEntry::From(entry);
+    entries_[start_] = OwnedEntry::From(entry);
     start_ = (start_ + 1U) % capacity_;
     ++lostCount_;
     return Result<void>::Ok();
 }
 
-std::vector<OwnedLogEntry> LogRingBuffer::Snapshot() const {
+std::vector<OwnedEntry> RingBuffer::Snapshot() const {
     std::scoped_lock lock(mutex_);
-    std::vector<OwnedLogEntry> snapshot;
+    std::vector<OwnedEntry> snapshot;
     snapshot.reserve(entries_.size());
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         const std::size_t index = (start_ + i) % entries_.size();
@@ -40,17 +40,17 @@ std::vector<OwnedLogEntry> LogRingBuffer::Snapshot() const {
     return snapshot;
 }
 
-std::size_t LogRingBuffer::Size() const {
+std::size_t RingBuffer::Size() const {
     std::scoped_lock lock(mutex_);
     return entries_.size();
 }
 
-std::uint64_t LogRingBuffer::LostCount() const {
+std::uint64_t RingBuffer::LostCount() const {
     std::scoped_lock lock(mutex_);
     return lostCount_;
 }
 
-void LogRingBuffer::Clear() {
+void RingBuffer::Clear() {
     std::scoped_lock lock(mutex_);
     entries_.clear();
     start_ = 0;

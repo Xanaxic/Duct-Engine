@@ -58,7 +58,7 @@ constexpr std::string_view kEntryPrefix = "output:/entry/";
     return output.str();
 }
 
-[[nodiscard]] auto FormatDetail(const log::OwnedLogEntry& entry) -> std::string {
+[[nodiscard]] auto FormatDetail(const log::OwnedEntry& entry) -> std::string {
     if (entry.file.empty()) {
         return {};
     }
@@ -159,7 +159,7 @@ void EditorOutputLogStore::EnsureActiveChannel(const EditorOutputLogUiState& sta
         {.stableId = state.activeChannelId, .label = std::move(label), .allChannels = false});
 }
 
-auto EditorOutputLogStore::AppendFormatted(const log::RecentLogEntry& source) -> Result<void> {
+auto EditorOutputLogStore::AppendFormatted(const log::RecentEntry& source) -> Result<void> {
     if (source.sequence == 0 || source.entry.category.empty() || source.entry.message.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Recent log entries require ordered stable sequences",
@@ -300,7 +300,7 @@ void EditorOutputLogStore::BindProjection(const EditorOutputLogUiState& state) {
     projection_.model_.search = projection_.search_;
 }
 
-auto EditorOutputLogStore::ConsumeDelta(const log::RecentLogDelta& delta,
+auto EditorOutputLogStore::ConsumeDelta(const log::RecentDelta& delta,
                                         const EditorOutputLogUiState& state, bool paneOpen)
     -> Result<void> {
     if (delta.resetRequired) {
@@ -332,12 +332,12 @@ auto EditorOutputLogStore::ConsumeDelta(const log::RecentLogDelta& delta,
     return Result<void>::Ok();
 }
 
-auto EditorOutputLogStore::ApplySnapshot(const log::RecentLogSnapshot& source,
+auto EditorOutputLogStore::ApplySnapshot(const log::RecentSnapshot& source,
                                          const EditorOutputLogUiState& state, bool paneOpen)
     -> Result<void> {
     stats_ = {};
     DUCT_TRY(ValidateEditorOutputLogUiState(state));
-    log::RecentLogDelta delta{
+    log::RecentDelta delta{
         .entries = source.entries,
         .firstSequence = source.entries.empty() ? 0 : source.entries.front().sequence,
         .nextSequence = source.nextSequence,
@@ -360,7 +360,7 @@ auto EditorOutputLogStore::Sync(const EditorOutputLogUiState& state, bool paneOp
     -> Result<void> {
     stats_ = {};
     DUCT_TRY(ValidateEditorOutputLogUiState(state));
-    const auto revision = log::QueryRecentLogRevision();
+    const auto revision = log::GetRecentRevision();
     const auto nextKey = FilterKey{
         .sourceRevision = revision.value,
         .activeChannelId = state.activeChannelId,
@@ -392,7 +392,7 @@ auto EditorOutputLogStore::Sync(const EditorOutputLogUiState& state, bool paneOp
         return Result<void>::Ok();
     }
     if (!sourceUnchanged) {
-        const auto delta = log::ReadRecentLogDelta(lastSequence_);
+        const auto delta = log::ReadRecentDelta(lastSequence_);
         stats_.copiedDelta = true;
         sourceRevision_ = revision;
         DUCT_TRY(ConsumeDelta(delta, state, paneOpen));

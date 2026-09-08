@@ -38,7 +38,7 @@ void WriteFile(const std::filesystem::path& path, std::string_view contents) {
 }
 
 [[nodiscard]] auto MakeLog(std::uint64_t sequence, log::Level level, std::string category,
-                           std::string message) -> log::RecentLogEntry {
+                           std::string message) -> log::RecentEntry {
     return {.sequence = sequence,
             .entry = {.level = level,
                       .category = std::move(category),
@@ -281,7 +281,7 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserVisualReviewOwnsOverflowAndScroll
 }
 
 TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPauseClearState) {
-    log::RecentLogSnapshot source{
+    log::RecentSnapshot source{
         .entries = {MakeLog(1, log::Level::Info, "Editor", "opened scene"),
                     MakeLog(2, log::Level::Warn, "Resource", "missing thumbnail")},
         .capacity = 8,

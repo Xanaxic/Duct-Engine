@@ -32,14 +32,14 @@ Level gGlobalLevel =
 #endif
 
 std::unordered_map<std::string, Level> gCategoryLevels;
-std::vector<std::unique_ptr<LogSink>> gSinks;
+std::vector<std::unique_ptr<Sink>> gSinks;
 bool gInitialized = false;
 bool gImplicitConsoleOnly = false;
-LogHealth gHealth;
+Health gHealth;
 std::optional<Error> gPendingFailure;
 ConsoleSink gEmergencyConsoleSink;
-std::deque<RecentLogEntry> gRecentEntries;
-std::size_t gRecentEntryCapacity = LogConfig{}.recentEntryCapacity;
+std::deque<RecentEntry> gRecentEntries;
+std::size_t gRecentEntryCapacity = Config{}.recentEntryCapacity;
 std::uint64_t gRecentEvictedEntryCount = 0;
 std::uint64_t gRecentNextSequence = 1;
 std::atomic<std::uint64_t> gRecentRevision{0};
@@ -77,7 +77,7 @@ bool ShouldWrite(Level level, const Category& category) {
 }
 
 void ResetSessionHealth() {
-    gHealth = LogHealth{};
+    gHealth = Health{};
     gPendingFailure.reset();
 }
 
@@ -89,7 +89,7 @@ void ResetRecentEntries(std::size_t capacity) {
     BumpRecentRevision();
 }
 
-void RecordRecentEntry(const LogEntry& entry) {
+void RecordRecentEntry(const Entry& entry) {
     if (gRecentEntryCapacity == 0U ||
         gRecentNextSequence == std::numeric_limits<std::uint64_t>::max()) {
         ++gRecentEvictedEntryCount;
@@ -101,7 +101,7 @@ void RecordRecentEntry(const LogEntry& entry) {
         ++gRecentEvictedEntryCount;
     }
     gRecentEntries.push_back(
-        RecentLogEntry{.sequence = gRecentNextSequence++, .entry = OwnedLogEntry::From(entry)});
+        RecentEntry{.sequence = gRecentNextSequence++, .entry = OwnedEntry::From(entry)});
     BumpRecentRevision();
 }
 
@@ -161,7 +161,7 @@ Result<void> FlushSinks(bool emergency) {
     for (const auto& sink : gSinks) {
         auto result = emergency ? sink->EmergencyFlush() : sink->Flush();
         if (result.IsErr()) {
-            const bool isFlushFailure = sink->LastFailureSource() == LogSinkFailureSource::Flush;
+            const bool isFlushFailure = sink->LastFailureSource() == SinkFailureSource::Flush;
             RecordFailure(result, isFlushFailure);
         }
     }
@@ -178,7 +178,7 @@ void WriteEntry(Level level, const Category& category, const char* file, int lin
         return;
     }
 
-    const LogEntry entry{
+    const Entry entry{
         .level = level,
         .category = category.name,
         .message = message,
@@ -253,7 +253,7 @@ void WriteErrorAt(Level level, const Category& category, const char* file, int l
     WriteAt(level, category, file, line, "%s", formatted.c_str());
 }
 
-Result<void> Init(const LogConfig& config) {
+Result<void> Init(const Config& config) {
     std::scoped_lock lock(gLoggerMutex);
     if (gInitialized) {
         SyncHealthState();
@@ -300,7 +300,7 @@ Result<void> Shutdown() {
     gCategoryLevels.clear();
     gInitialized = false;
     gImplicitConsoleOnly = false;
-    ResetRecentEntries(LogConfig{}.recentEntryCapacity);
+    ResetRecentEntries(Config{}.recentEntryCapacity);
     SyncHealthState();
     if (result.IsErr()) {
         return result;
@@ -318,7 +318,7 @@ void SetCategoryLevel(const char* categoryName, Level level) {
     gCategoryLevels[categoryName] = level;
 }
 
-Result<void> AddSink(std::unique_ptr<LogSink> sink) {
+Result<void> AddSink(std::unique_ptr<Sink> sink) {
     std::scoped_lock lock(gLoggerMutex);
     if (sink == nullptr) {
         RecordError(
@@ -357,19 +357,19 @@ Result<void> EmergencyFlush() {
     return result;
 }
 
-LogHealth GetHealth() {
+Health GetHealth() {
     std::scoped_lock lock(gLoggerMutex);
     SyncHealthState();
     return gHealth;
 }
 
-RecentLogRevision QueryRecentLogRevision() noexcept {
-    return RecentLogRevision{.value = gRecentRevision.load(std::memory_order_acquire)};
+RecentRevision GetRecentRevision() noexcept {
+    return RecentRevision{.value = gRecentRevision.load(std::memory_order_acquire)};
 }
 
-RecentLogDelta ReadRecentLogDelta(std::uint64_t afterSequence) {
+RecentDelta ReadRecentDelta(std::uint64_t afterSequence) {
     std::scoped_lock lock(gLoggerMutex);
-    RecentLogDelta delta{
+    RecentDelta delta{
         .firstSequence = gRecentEntries.empty() ? 0 : gRecentEntries.front().sequence,
         .nextSequence = gRecentNextSequence,
         .evictedEntryCount = gRecentEvictedEntryCount,
@@ -390,9 +390,9 @@ RecentLogDelta ReadRecentLogDelta(std::uint64_t afterSequence) {
     return delta;
 }
 
-RecentLogSnapshot SnapshotRecentLogEntries() {
+RecentSnapshot SnapshotRecentEntries() {
     std::scoped_lock lock(gLoggerMutex);
-    return RecentLogSnapshot{
+    return RecentSnapshot{
         .entries = {gRecentEntries.begin(), gRecentEntries.end()},
         .capacity = gRecentEntryCapacity,
         .evictedEntryCount = gRecentEvictedEntryCount,

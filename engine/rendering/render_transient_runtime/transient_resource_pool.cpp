@@ -354,11 +354,11 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
         return Result<void>::Err(std::move(releaseLedger).TakeError());
     }
     for (auto& placed : entry.placedResources) {
-        if (placed.kind == frame_graph::FrameGraphResourceKind::TransientTexture &&
+        if (placed.kind == frame_graph::ResourceKind::TransientTexture &&
             placed.texture.IsValid()) {
             device.DestroyTexture(placed.texture);
             placed.texture = {};
-        } else if (placed.kind == frame_graph::FrameGraphResourceKind::TransientBuffer &&
+        } else if (placed.kind == frame_graph::ResourceKind::TransientBuffer &&
                    placed.buffer.IsValid()) {
             device.DestroyBuffer(placed.buffer);
             placed.buffer = {};

@@ -14,7 +14,7 @@
 
 namespace duct::frame_graph {
 class FrameGraph;
-struct FrameGraphPhysicalization;
+struct Physicalization;
 } // namespace duct::frame_graph
 
 namespace duct::app {
@@ -166,7 +166,7 @@ class IFramePhysicalizationPath {
     [[nodiscard]] virtual auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                      RenderFrameResourceContext frameResource,
                                                      rhi::GpuRetirementToken rollbackToken)
-        -> Result<frame_graph::FrameGraphPhysicalization> = 0;
+        -> Result<frame_graph::Physicalization> = 0;
 
     // Bind the physicalized frame's transient ledger records to the submitted GPU progress token.
     // The slot's cached resources become reusable only after RenderFrameLifecycle observes GPU

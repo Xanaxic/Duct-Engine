@@ -19,17 +19,17 @@ class RHICommandList;
 
 namespace duct::frame_graph {
 
-// Forward declaration: ExecuteContext references FrameGraphPhysicalization before its definition
+// Forward declaration: ExecuteContext references Physicalization before its definition
 // below. The struct is defined in this same header.
-struct FrameGraphPhysicalization;
+struct Physicalization;
 
 // Execution context passed to each pass callback.
 struct ExecuteContext {
     rhi::RHIDevice& device;
     rhi::RHICommandList& commandList;
-    const FrameGraphCompilePlan& plan;
-    const FrameGraphPassRecord& pass;
-    const FrameGraphPhysicalization& physicalization;
+    const CompilePlan& plan;
+    const PassRecord& pass;
+    const Physicalization& physicalization;
 
     [[nodiscard]] auto ResolveTexture(ResourceHandle resource, FrameAccessIntent intent) const
         -> Result<rhi::TextureHandle>;
@@ -47,7 +47,7 @@ using ExecuteCallback = std::function<Result<void>(ExecuteContext& ctx)>;
 
 // Aliasing hazard record for diagnostics. The actual barrier is emitted by Execute before the
 // after-resource's first use; this record is for debug dump and failure attribution.
-struct FrameGraphAliasHazard {
+struct AliasHazard {
     std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
     ResourceHandle beforeResource = kInvalidResourceHandle;
     ResourceHandle afterResource = kInvalidResourceHandle;
@@ -61,7 +61,7 @@ struct FrameGraphAliasHazard {
 // ResourceBarrierDesc{kind=Aliasing} per entry whose afterPassIndex matches the pass about to
 // run. beforeRef may be invalid (kind=None) when the slot is fresh (no prior content to alias
 // over). afterRef must always identify exactly one placed Texture or Buffer handle.
-struct FrameGraphAliasBarrier {
+struct AliasBarrier {
     std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
     rhi::RhiBackingBlockHandle backingBlock{};
     std::uint64_t offset = 0;
@@ -76,17 +76,17 @@ struct FrameGraphAliasBarrier {
 // Default-constructed (empty) state is valid: imported/history resources resolve from the compile
 // plan's embedded handles, and transient resources without a physical handle fail with an
 // explicit "requires a physical handle" error. Execute receives this as a mandatory parameter.
-struct FrameGraphPhysicalization {
+struct Physicalization {
     std::unordered_map<ResourceHandle, rhi::TextureHandle> textureHandles;
     std::unordered_map<ResourceHandle, rhi::BufferHandle> bufferHandles;
     // Physical resources cached by the transient pool retain their RHI state across frames even
     // though the new logical transient declaration starts with undefined contents. Execute uses
     // this map only to replace a logical Undefined source on the resource's first barrier.
     std::unordered_map<ResourceHandle, rhi::ResourceState> initialStates;
-    std::vector<FrameGraphAliasHazard> aliasHazards;
+    std::vector<AliasHazard> aliasHazards;
     // Ready-to-emit aliasing barriers. The physicalize step fills these when physical aliasing
     // is enabled; Execute emits them before first use of the after-resource.
-    std::vector<FrameGraphAliasBarrier> aliasBarriers;
+    std::vector<AliasBarrier> aliasBarriers;
 
     [[nodiscard]] auto IsEmpty() const noexcept -> bool {
         return textureHandles.empty() && bufferHandles.empty() && initialStates.empty() &&
@@ -94,22 +94,22 @@ struct FrameGraphPhysicalization {
     }
 };
 
-// ── FrameGraphBuilder — declares resources for the graph ─────────
+// ── Builder — declares resources for the graph ─────────
 
-class FrameGraphBuilder {
+class Builder {
   public:
-    FrameGraphBuilder() = default;
-    FrameGraphBuilder(const FrameGraphBuilder&) = delete;
-    auto operator=(const FrameGraphBuilder&) -> FrameGraphBuilder& = delete;
-    FrameGraphBuilder(FrameGraphBuilder&&) noexcept = default;
-    auto operator=(FrameGraphBuilder&&) noexcept -> FrameGraphBuilder& = default;
+    Builder() = default;
+    Builder(const Builder&) = delete;
+    auto operator=(const Builder&) -> Builder& = delete;
+    Builder(Builder&&) noexcept = default;
+    auto operator=(Builder&&) noexcept -> Builder& = default;
     // Moving transfers scope; Reset is required before reusing the moved-from builder.
-    [[nodiscard]] auto GetScope() const noexcept -> FrameGraphScope { return scope_; }
+    [[nodiscard]] auto GetScope() const noexcept -> Scope { return scope_; }
 
     // Create a transient texture declaration. C2 validates the descriptor and lifetime metadata;
     // Physicalize later binds compiled transient declarations to RHI placed resources.
-    auto CreateTexture(const FrameGraphTextureDesc& desc) -> Result<ResourceHandle>;
-    auto CreateBuffer(const FrameGraphBufferDesc& desc) -> Result<ResourceHandle>;
+    auto CreateTexture(const TextureDesc& desc) -> Result<ResourceHandle>;
+    auto CreateBuffer(const BufferDesc& desc) -> Result<ResourceHandle>;
     auto CreateAccelerationStructure(const AccelerationStructureResourceDesc& desc)
         -> Result<ResourceHandle>;
     auto CreateScratchBuffer(const ScratchBufferLifetime& desc) -> Result<ResourceHandle>;
@@ -125,14 +125,14 @@ class FrameGraphBuilder {
 
     // Import an externally owned texture so the compile plan can see persistent RHI resources.
     auto ImportTexture(const char* name, rhi::TextureHandle texture,
-                       const FrameGraphTextureDesc& desc) -> ResourceHandle;
-    auto ImportBuffer(const char* name, rhi::BufferHandle buffer, const FrameGraphBufferDesc& desc)
+                       const TextureDesc& desc) -> ResourceHandle;
+    auto ImportBuffer(const char* name, rhi::BufferHandle buffer, const BufferDesc& desc)
         -> ResourceHandle;
     auto ImportHistoryTexture(const char* name, rhi::TextureHandle texture,
-                              const FrameGraphTextureDesc& desc, const HistoryResourceDesc& history)
+                              const TextureDesc& desc, const HistoryResourceDesc& history)
         -> ResourceHandle;
     auto ImportHistoryBuffer(const char* name, rhi::BufferHandle buffer,
-                             const FrameGraphBufferDesc& desc, const HistoryResourceDesc& history)
+                             const BufferDesc& desc, const HistoryResourceDesc& history)
         -> ResourceHandle;
 
     // Declare that a pass reads from a resource in the given state.
@@ -168,10 +168,10 @@ class FrameGraphBuilder {
     // ── Internal: query declarations after building ────────────
     struct ResourceDeclaration {
         ResourceHandle handle = kInvalidResourceHandle;
-        FrameGraphResourceKind kind = FrameGraphResourceKind::TransientTexture;
+        ResourceKind kind = ResourceKind::TransientTexture;
         std::string name;
-        FrameGraphTextureDesc desc{};
-        FrameGraphBufferDesc bufferDesc{};
+        TextureDesc desc{};
+        BufferDesc bufferDesc{};
         AccelerationStructureResourceDesc accelerationStructureDesc{};
         ScratchBufferLifetime scratchDesc{};
         HistoryResourceDesc historyDesc{};
@@ -189,7 +189,7 @@ class FrameGraphBuilder {
         PassType type = PassType::Graphics;
         ExecuteCallback execute;
         PassOptions options{};
-        std::vector<FrameGraphResourceUse> uses;
+        std::vector<ResourceUse> uses;
     };
 
     [[nodiscard]] auto BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
@@ -221,7 +221,7 @@ class FrameGraphBuilder {
                                               const char* accessKind) const -> Result<void>;
     void Touch() noexcept { ++mutationGeneration_; }
 
-    FrameGraphScope scope_{std::make_shared<const FrameGraphScope::Epoch>()};
+    Scope scope_{std::make_shared<const Scope::Epoch>()};
     std::vector<PassDeclaration> declarations_;
     std::vector<ResourceDeclaration> resources_;
     std::uint64_t mutationGeneration_ = 0;
@@ -242,28 +242,28 @@ class FrameGraph {
     auto operator=(FrameGraph&&) -> FrameGraph& = default;
 
     // Access the builder for resource declarations (use during setup).
-    [[nodiscard]] auto GetBuilder() -> FrameGraphBuilder& { return builder_; }
-    [[nodiscard]] auto GetBuilder() const -> const FrameGraphBuilder& { return builder_; }
+    [[nodiscard]] auto GetBuilder() -> Builder& { return builder_; }
+    [[nodiscard]] auto GetBuilder() const -> const Builder& { return builder_; }
 
     // Validate all passes. Returns Err if any pass name is empty or duplicated,
     // or if resource handles are invalid.
     auto Compile() -> Result<void>;
 
     [[nodiscard]] auto GetCompilePlan() const
-        -> Result<std::reference_wrapper<const FrameGraphCompilePlan>>;
+        -> Result<std::reference_wrapper<const CompilePlan>>;
     // Query the compiled graph's live transient-resource demand without exposing alias-plan
     // internals to frame drivers. Imported/history-only graphs return false.
     [[nodiscard]] auto RequiresTransientPhysicalization() const -> Result<bool>;
-    [[nodiscard]] auto GetLastDebugDump() const noexcept -> const FrameGraphDebugDump& {
+    [[nodiscard]] auto GetLastDebugDump() const noexcept -> const DebugDump& {
         return lastDebugDump_;
     }
 
     // Execute all passes in order. Stops at the first pass that returns Err.
     // The physicalization parameter maps transient resource handles to real RHI handles;
-    // pass an empty FrameGraphPhysicalization{} when no transient resources have been
+    // pass an empty Physicalization{} when no transient resources have been
     // physicalized (imported/history resources resolve from the compile plan).
     auto Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList,
-                 const FrameGraphPhysicalization& physicalization) -> Result<void>;
+                 const Physicalization& physicalization) -> Result<void>;
 
     // Retain CPU objects borrowed by recorded callbacks until Reset/destruction.
     // GPU resource owners must additionally obey their submission retirement contract.
@@ -274,9 +274,9 @@ class FrameGraph {
 
   private:
     std::vector<std::shared_ptr<const void>> executionOwners_;
-    FrameGraphBuilder builder_;
-    FrameGraphCompilePlan compilePlan_;
-    FrameGraphDebugDump lastDebugDump_;
+    Builder builder_;
+    CompilePlan compilePlan_;
+    DebugDump lastDebugDump_;
     bool compiled_ = false;
     std::uint64_t compiledBuilderGeneration_ = 0;
 };

@@ -40,8 +40,8 @@ struct TransientPlanKey {
     // footprint), so we round-trip only the placed requirement + FrameGraph record fields — not
     // raw RHI texture desc fields that the compile plan does not expose.
     struct MemberSignature {
-        frame_graph::FrameGraphResourceKind kind =
-            frame_graph::FrameGraphResourceKind::TransientTexture;
+        frame_graph::ResourceKind kind =
+            frame_graph::ResourceKind::TransientTexture;
         std::uint64_t placedSize = 0;
         std::uint64_t placedAlignment = 1;
         std::uint64_t backingOffset = 0;
@@ -71,8 +71,8 @@ struct TransientPlanKey {
 // Placed resource cached for one member of a slot entry.
 struct TransientPlacedResource {
     frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
-    frame_graph::FrameGraphResourceKind kind =
-        frame_graph::FrameGraphResourceKind::TransientTexture;
+    frame_graph::ResourceKind kind =
+        frame_graph::ResourceKind::TransientTexture;
     rhi::TextureHandle texture{};
     rhi::BufferHandle buffer{};
     // committedState is the state reached by the last successfully submitted use of this
@@ -218,7 +218,7 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
     // this frame created, release ledger records, and reset the slot to everAllocated=false.
     // Reused (pool-cached) resources are NOT destroyed — they stay cached for future frames. The
     // token should be the already-completed token for never-submitted work; product driver obtains
-    // it from RHIDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork.
+    // it from RHIDevice::IssueCompletedRetirementToken.
     [[nodiscard]] auto AbortSlotResources(render::RenderFrameSlot slot, rhi::RHIDevice& device,
                                           ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
         -> Result<void>;

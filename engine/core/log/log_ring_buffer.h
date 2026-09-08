@@ -10,12 +10,12 @@
 
 namespace duct::log {
 
-class LogRingBuffer {
+class RingBuffer {
   public:
-    explicit LogRingBuffer(std::size_t capacity);
+    explicit RingBuffer(std::size_t capacity);
 
-    [[nodiscard]] Result<void> Push(const LogEntry& entry);
-    [[nodiscard]] std::vector<OwnedLogEntry> Snapshot() const;
+    [[nodiscard]] Result<void> Push(const Entry& entry);
+    [[nodiscard]] std::vector<OwnedEntry> Snapshot() const;
     [[nodiscard]] std::size_t Size() const;
     [[nodiscard]] std::size_t Capacity() const noexcept { return capacity_; }
     [[nodiscard]] std::uint64_t LostCount() const;
@@ -24,7 +24,7 @@ class LogRingBuffer {
   private:
     std::size_t capacity_ = 0;
     std::size_t start_ = 0;
-    std::vector<OwnedLogEntry> entries_;
+    std::vector<OwnedEntry> entries_;
     std::uint64_t lostCount_ = 0;
     mutable std::mutex mutex_;
 };

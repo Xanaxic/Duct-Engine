@@ -17,22 +17,22 @@ namespace {
     return operation != nullptr ? operation : "presentation target retirement";
 }
 
-[[nodiscard]] constexpr auto IsKnownWsiMode(BackendPresentationWsiRetirementMode mode) noexcept
+[[nodiscard]] constexpr auto IsKnownWsiMode(WsiRetirementMode mode) noexcept
     -> bool {
     switch (mode) {
-    case BackendPresentationWsiRetirementMode::AlreadyComplete:
-    case BackendPresentationWsiRetirementMode::PollableCompletion:
-    case BackendPresentationWsiRetirementMode::SharedPresentQueueDrain:
+    case WsiRetirementMode::AlreadyComplete:
+    case WsiRetirementMode::PollableCompletion:
+    case WsiRetirementMode::SharedPresentQueueDrain:
         return true;
     }
     return false;
 }
 
 [[nodiscard]] constexpr auto
-IsKnownServiceMode(BackendPresentationRetirementServiceMode mode) noexcept -> bool {
+IsKnownServiceMode(PresentationRetirementMode mode) noexcept -> bool {
     switch (mode) {
-    case BackendPresentationRetirementServiceMode::PollOnly:
-    case BackendPresentationRetirementServiceMode::AllowPresentQueueDrain:
+    case PresentationRetirementMode::PollOnly:
+    case PresentationRetirementMode::AllowPresentQueueDrain:
         return true;
     }
     return false;
@@ -40,42 +40,42 @@ IsKnownServiceMode(BackendPresentationRetirementServiceMode mode) noexcept -> bo
 
 } // namespace
 
-auto BackendPresentationResourceRetirementTracker::Create(std::uint32_t maxOutstandingRetirements)
-    -> Result<BackendPresentationResourceRetirementTracker> {
+auto PresentationRetirementTracker::Create(std::uint32_t maxOutstandingRetirements)
+    -> Result<PresentationRetirementTracker> {
     if (maxOutstandingRetirements == 0) {
-        return Result<BackendPresentationResourceRetirementTracker>::Err(RetirementError(
+        return Result<PresentationRetirementTracker>::Err(RetirementError(
             ErrorCode::InvalidData, "Presentation resource retirement capacity must be non-zero"));
     }
-    BackendPresentationResourceRetirementTracker tracker(maxOutstandingRetirements);
+    PresentationRetirementTracker tracker(maxOutstandingRetirements);
     try {
         tracker.entries_.reserve(maxOutstandingRetirements);
     } catch (const std::bad_alloc&) {
-        return Result<BackendPresentationResourceRetirementTracker>::Err(
+        return Result<PresentationRetirementTracker>::Err(
             RetirementError(ErrorCode::PoolExhausted,
                             "Presentation resource retirement storage allocation failed"));
     }
-    return Result<BackendPresentationResourceRetirementTracker>::Ok(std::move(tracker));
+    return Result<PresentationRetirementTracker>::Ok(std::move(tracker));
 }
 
-auto BackendPresentationResourceRetirementTracker::Reserve(
-    BackendPresentationResourceRetirementRequest request)
-    -> Result<BackendPresentationRetirementId> {
+auto PresentationRetirementTracker::Reserve(
+    PresentationRetirementRequest request)
+    -> Result<PresentationRetirementId> {
     if (!IsKnownWsiMode(request.wsiMode)) {
-        return Result<BackendPresentationRetirementId>::Err(RetirementError(
+        return Result<PresentationRetirementId>::Err(RetirementError(
             ErrorCode::InvalidData, "Presentation target retirement received an unknown WSI mode"));
     }
     switch (request.wsiMode) {
-    case BackendPresentationWsiRetirementMode::AlreadyComplete:
-    case BackendPresentationWsiRetirementMode::SharedPresentQueueDrain:
+    case WsiRetirementMode::AlreadyComplete:
+    case WsiRetirementMode::SharedPresentQueueDrain:
         if (request.wsiCompletionIdentity != 0) {
-            return Result<BackendPresentationRetirementId>::Err(RetirementError(
+            return Result<PresentationRetirementId>::Err(RetirementError(
                 ErrorCode::InvalidData,
                 "Only pollable presentation retirement may carry a WSI completion identity"));
         }
         break;
-    case BackendPresentationWsiRetirementMode::PollableCompletion:
+    case WsiRetirementMode::PollableCompletion:
         if (request.wsiCompletionIdentity == 0) {
-            return Result<BackendPresentationRetirementId>::Err(RetirementError(
+            return Result<PresentationRetirementId>::Err(RetirementError(
                 ErrorCode::InvalidData,
                 "Pollable presentation retirement requires a WSI completion identity"));
         }
@@ -83,11 +83,11 @@ auto BackendPresentationResourceRetirementTracker::Reserve(
     }
 
     if (entries_.size() >= maxOutstandingRetirements_ || nextRetirementId_ == 0) {
-        return Result<BackendPresentationRetirementId>::Err(RetirementError(
+        return Result<PresentationRetirementId>::Err(RetirementError(
             ErrorCode::PoolExhausted, "Presentation resource retirement budget is exhausted"));
     }
 
-    const BackendPresentationRetirementId id{nextRetirementId_};
+    const PresentationRetirementId id{nextRetirementId_};
     nextRetirementId_ =
         nextRetirementId_ == std::numeric_limits<std::uint64_t>::max() ? 0 : nextRetirementId_ + 1;
     Entry entry{
@@ -96,14 +96,14 @@ auto BackendPresentationResourceRetirementTracker::Reserve(
         .gpuComplete = !request.lastGpuProgress.IsValid() ||
                        (observedCompletedGpuProgress_.IsValid() &&
                         request.lastGpuProgress <= observedCompletedGpuProgress_),
-        .wsiComplete = request.wsiMode == BackendPresentationWsiRetirementMode::AlreadyComplete,
+        .wsiComplete = request.wsiMode == WsiRetirementMode::AlreadyComplete,
     };
     entries_.push_back(std::move(entry));
-    return Result<BackendPresentationRetirementId>::Ok(id);
+    return Result<PresentationRetirementId>::Ok(id);
 }
 
-auto BackendPresentationResourceRetirementTracker::CommitReservation(
-    BackendPresentationRetirementId id) -> Result<void> {
+auto PresentationRetirementTracker::CommitReservation(
+    PresentationRetirementId id) -> Result<void> {
     Entry* entry = FindEntry(id);
     if (entry == nullptr) {
         return Result<void>::Err(RetirementError(
@@ -118,8 +118,8 @@ auto BackendPresentationResourceRetirementTracker::CommitReservation(
     return Result<void>::Ok();
 }
 
-auto BackendPresentationResourceRetirementTracker::CancelReservation(
-    BackendPresentationRetirementId id) -> Result<void> {
+auto PresentationRetirementTracker::CancelReservation(
+    PresentationRetirementId id) -> Result<void> {
     const auto found = std::find_if(entries_.begin(), entries_.end(),
                                     [id](const Entry& entry) { return entry.id == id; });
     if (found == entries_.end()) {
@@ -134,24 +134,24 @@ auto BackendPresentationResourceRetirementTracker::CancelReservation(
     return Result<void>::Ok();
 }
 
-auto BackendPresentationResourceRetirementTracker::Service(
-    BackendPresentationRetirementServiceMode mode,
-    BackendPresentationRetirementServiceEvidence evidence)
-    -> Result<BackendPresentationRetirementServiceResult> {
+auto PresentationRetirementTracker::Service(
+    PresentationRetirementMode mode,
+    PresentationRetirementEvidence evidence)
+    -> Result<PresentationRetirementStatus> {
     if (!IsKnownServiceMode(mode)) {
-        return Result<BackendPresentationRetirementServiceResult>::Err(
+        return Result<PresentationRetirementStatus>::Err(
             RetirementError(ErrorCode::InvalidData,
                             "Presentation target retirement received an unknown service mode"));
     }
     if (evidence.completedGpuProgress.IsValid() && observedCompletedGpuProgress_.IsValid() &&
         evidence.completedGpuProgress < observedCompletedGpuProgress_) {
-        return Result<BackendPresentationRetirementServiceResult>::Err(
+        return Result<PresentationRetirementStatus>::Err(
             RetirementError(ErrorCode::InvalidData,
                             "Presentation target retirement GPU progress evidence regressed"));
     }
     if (evidence.sharedPresentQueueDrainCompleted &&
-        mode != BackendPresentationRetirementServiceMode::AllowPresentQueueDrain) {
-        return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
+        mode != PresentationRetirementMode::AllowPresentQueueDrain) {
+        return Result<PresentationRetirementStatus>::Err(RetirementError(
             ErrorCode::InvalidData,
             "PollOnly retirement service cannot accept shared present-queue drain evidence"));
     }
@@ -162,14 +162,14 @@ auto BackendPresentationResourceRetirementTracker::Service(
             continue;
         }
         if (entry.request.wsiMode ==
-                BackendPresentationWsiRetirementMode::SharedPresentQueueDrain &&
+                WsiRetirementMode::SharedPresentQueueDrain &&
             !entry.wsiComplete) {
             hasPendingSharedDrain = true;
             break;
         }
     }
     if (evidence.sharedPresentQueueDrainCompleted && !hasPendingSharedDrain) {
-        return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
+        return Result<PresentationRetirementStatus>::Err(RetirementError(
             ErrorCode::InvalidState,
             "Shared present-queue drain evidence has no pending retirement to satisfy"));
     }
@@ -179,34 +179,34 @@ auto BackendPresentationResourceRetirementTracker::Service(
     for (std::size_t index = 0; index < evidence.completedPollablePresentations.size(); ++index) {
         const auto& completion = evidence.completedPollablePresentations[index];
         if (!completion.id.IsValid() || completion.completionIdentity == 0) {
-            return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
+            return Result<PresentationRetirementStatus>::Err(RetirementError(
                 ErrorCode::InvalidData, "Pollable presentation completion evidence is invalid"));
         }
         for (std::size_t prior = 0; prior < index; ++prior) {
             if (evidence.completedPollablePresentations[prior].id == completion.id) {
-                return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
+                return Result<PresentationRetirementStatus>::Err(RetirementError(
                     ErrorCode::InvalidData,
                     "Pollable presentation completion evidence contains a duplicate key"));
             }
         }
         const Entry* entry = FindEntry(completion.id);
         if (entry == nullptr) {
-            return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
+            return Result<PresentationRetirementStatus>::Err(RetirementError(
                 ErrorCode::InvalidData,
                 "Pollable presentation completion references a stale retirement key"));
         }
         if (entry->state == EntryState::Reserved) {
-            return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
+            return Result<PresentationRetirementStatus>::Err(RetirementError(
                 ErrorCode::InvalidState,
                 "Pollable presentation completion references an uncommitted reservation"));
         }
-        if (entry->request.wsiMode != BackendPresentationWsiRetirementMode::PollableCompletion) {
-            return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
+        if (entry->request.wsiMode != WsiRetirementMode::PollableCompletion) {
+            return Result<PresentationRetirementStatus>::Err(RetirementError(
                 ErrorCode::InvalidData,
                 "Pollable presentation completion references a non-pollable retirement"));
         }
         if (entry->request.wsiCompletionIdentity != completion.completionIdentity) {
-            return Result<BackendPresentationRetirementServiceResult>::Err(RetirementError(
+            return Result<PresentationRetirementStatus>::Err(RetirementError(
                 ErrorCode::InvalidData,
                 "Pollable presentation completion identity does not match the retirement"));
         }
@@ -234,13 +234,13 @@ auto BackendPresentationResourceRetirementTracker::Service(
                 continue;
             }
             if (entry.request.wsiMode ==
-                BackendPresentationWsiRetirementMode::SharedPresentQueueDrain) {
+                WsiRetirementMode::SharedPresentQueueDrain) {
                 entry.wsiComplete = true;
             }
         }
     }
 
-    BackendPresentationRetirementServiceResult result;
+    PresentationRetirementStatus result;
     result.outstandingRetirementCount = static_cast<std::uint32_t>(entries_.size());
     result.readyForDestruction.reserve(entries_.size());
     for (Entry& entry : entries_) {
@@ -252,16 +252,16 @@ auto BackendPresentationResourceRetirementTracker::Service(
             result.readyForDestruction.push_back(entry.id);
         }
         if (entry.request.wsiMode ==
-                BackendPresentationWsiRetirementMode::SharedPresentQueueDrain &&
+                WsiRetirementMode::SharedPresentQueueDrain &&
             !entry.wsiComplete) {
             result.presentQueueDrainRequired = true;
         }
     }
-    return Result<BackendPresentationRetirementServiceResult>::Ok(std::move(result));
+    return Result<PresentationRetirementStatus>::Ok(std::move(result));
 }
 
-auto BackendPresentationResourceRetirementTracker::AcknowledgeDestruction(
-    BackendPresentationRetirementId id) -> Result<void> {
+auto PresentationRetirementTracker::AcknowledgeDestruction(
+    PresentationRetirementId id) -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(RetirementError(
             ErrorCode::InvalidData, "Presentation resource destruction requires a valid id"));
@@ -283,7 +283,7 @@ auto BackendPresentationResourceRetirementTracker::AcknowledgeDestruction(
     return Result<void>::Ok();
 }
 
-auto BackendPresentationResourceRetirementTracker::ValidateEmpty(const char* operation) const
+auto PresentationRetirementTracker::ValidateEmpty(const char* operation) const
     -> Result<void> {
     if (entries_.empty()) {
         return Result<void>::Ok();
@@ -294,26 +294,26 @@ auto BackendPresentationResourceRetirementTracker::ValidateEmpty(const char* ope
             std::to_string(entries_.size())));
 }
 
-auto BackendPresentationResourceRetirementTracker::OutstandingRetirementCount() const noexcept
+auto PresentationRetirementTracker::OutstandingRetirementCount() const noexcept
     -> std::uint32_t {
     return static_cast<std::uint32_t>(entries_.size());
 }
 
-auto BackendPresentationResourceRetirementTracker::FindEntry(
-    BackendPresentationRetirementId id) noexcept -> Entry* {
+auto PresentationRetirementTracker::FindEntry(
+    PresentationRetirementId id) noexcept -> Entry* {
     const auto found = std::find_if(entries_.begin(), entries_.end(),
                                     [id](const Entry& entry) { return entry.id == id; });
     return found != entries_.end() ? &*found : nullptr;
 }
 
-auto BackendPresentationResourceRetirementTracker::FindEntry(
-    BackendPresentationRetirementId id) const noexcept -> const Entry* {
+auto PresentationRetirementTracker::FindEntry(
+    PresentationRetirementId id) const noexcept -> const Entry* {
     const auto found = std::find_if(entries_.begin(), entries_.end(),
                                     [id](const Entry& entry) { return entry.id == id; });
     return found != entries_.end() ? &*found : nullptr;
 }
 
-void BackendPresentationResourceRetirementTracker::RefreshEntryState(Entry& entry) noexcept {
+void PresentationRetirementTracker::RefreshEntryState(Entry& entry) noexcept {
     if (entry.state == EntryState::Reserved) {
         return;
     }

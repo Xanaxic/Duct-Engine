@@ -185,7 +185,7 @@ MakeExternalViewRequest(duct::scene::SceneCameraView view = MakeActiveCameraView
     return duct::rhi::ClearColor{0.045F, 0.048F, 0.052F, 1.0F};
 }
 
-[[nodiscard]] auto FindPassIndexByName(const duct::frame_graph::FrameGraphCompilePlan& plan,
+[[nodiscard]] auto FindPassIndexByName(const duct::frame_graph::CompilePlan& plan,
                                        std::string_view name) -> std::uint32_t {
     for (const auto passIndex : plan.execution.passes) {
         if (passIndex < plan.passes.size() && plan.passes[passIndex].name == name) {
@@ -195,7 +195,7 @@ MakeExternalViewRequest(duct::scene::SceneCameraView view = MakeActiveCameraView
     return duct::frame_graph::kInvalidPassIndex;
 }
 
-[[nodiscard]] auto CountPassesByName(const duct::frame_graph::FrameGraphCompilePlan& plan,
+[[nodiscard]] auto CountPassesByName(const duct::frame_graph::CompilePlan& plan,
                                      std::string_view name) -> std::size_t {
     std::size_t count = 0;
     for (const auto& pass : plan.passes) {
@@ -575,8 +575,8 @@ class RecordingProvider final : public duct::render_runtime::RenderRuntimePipeli
         [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::FrameGraph&,
                                                  duct::rhi::FrameResourceContext,
                                                  duct::rhi::GpuRetirementToken)
-            -> duct::Result<duct::frame_graph::FrameGraphPhysicalization> override {
-            return duct::Result<duct::frame_graph::FrameGraphPhysicalization>::Ok({});
+            -> duct::Result<duct::frame_graph::Physicalization> override {
+            return duct::Result<duct::frame_graph::Physicalization>::Ok({});
         }
 
         [[nodiscard]] auto SubmitPhysicalizedFrame(duct::rhi::FrameResourceContext,
@@ -1176,7 +1176,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
 
     const auto overlayDepthUses = duct::frame_graph::GetDepthAttachments(plan.passes[overlayPass]);
     ASSERT_EQ(overlayDepthUses.size(), 1U);
-    EXPECT_EQ(overlayDepthUses[0].kind, duct::frame_graph::FrameGraphUseKind::DepthReadAttachment);
+    EXPECT_EQ(overlayDepthUses[0].kind, duct::frame_graph::UseKind::DepthReadAttachment);
     EXPECT_EQ(overlayDepthUses[0].state, duct::frame_graph::FrameResourceState::DepthRead);
 
     duct::frame_graph::FrameGraph foreignGraph;
@@ -1258,7 +1258,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     };
 
     ASSERT_TRUE(runtime->ClearOverlayPasses().IsOk());
-    buildFrameAndCheckPlan([&](const duct::frame_graph::FrameGraphCompilePlan& clearedPlan) {
+    buildFrameAndCheckPlan([&](const duct::frame_graph::CompilePlan& clearedPlan) {
         EXPECT_EQ(FindPassIndexByName(clearedPlan, "test_overlay"),
                   duct::frame_graph::kInvalidPassIndex);
         EXPECT_EQ(overlay->callCount, 1);
@@ -1268,7 +1268,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     auto replacementInstall = runtime->ConfigureOverlayPasses(
         MakeOverlaySet(replacementOverlay, "duct.test.overlay.reconfigured"));
     ASSERT_TRUE(replacementInstall.IsOk()) << replacementInstall.GetError().Message();
-    buildFrameAndCheckPlan([&](const duct::frame_graph::FrameGraphCompilePlan& reconfiguredPlan) {
+    buildFrameAndCheckPlan([&](const duct::frame_graph::CompilePlan& reconfiguredPlan) {
         EXPECT_EQ(overlay->callCount, 1);
         EXPECT_EQ(replacementOverlay->callCount, 1);
         EXPECT_NE(FindPassIndexByName(reconfiguredPlan, "test_overlay_reconfigured"),
@@ -1292,7 +1292,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
             },
     });
     ASSERT_TRUE(phasedInstall.IsOk()) << phasedInstall.GetError().Message();
-    buildFrameAndCheckPlan([&](const duct::frame_graph::FrameGraphCompilePlan& phasedPlan) {
+    buildFrameAndCheckPlan([&](const duct::frame_graph::CompilePlan& phasedPlan) {
         const auto pre = FindPassIndexByName(phasedPlan, "test_overlay_phased");
         const auto tonemap = FindPassIndexByName(phasedPlan, "tonemap");
         const auto post = FindPassIndexByName(phasedPlan, "test_overlay_phased_post");
@@ -2862,7 +2862,7 @@ TEST(RenderRuntimeInstance, RecordedOverlaySurvivesRejectedClearAndExecutesWithU
     EXPECT_EQ(destroyed, 0);
     ASSERT_TRUE(graph.Compile().IsOk());
     auto retirement =
-        harness.device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        harness.device.IssueCompletedRetirementToken(
             duct::rhi::GpuQueueClass::Graphics, "unsubmitted_callback_frame");
     ASSERT_TRUE(retirement.IsOk());
     auto physical = harness.runtime->PhysicalizeFrameGraph(graph, frame, retirement.Unwrap());

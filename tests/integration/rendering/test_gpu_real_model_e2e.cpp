@@ -415,8 +415,8 @@ ConfirmForwardGoldenRuntimeFrame(duct::render_runtime::RenderRuntimeInstance& ru
     return visibleCount;
 }
 
-auto FindForwardPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_view name)
-    -> const duct::frame_graph::FrameGraphPassRecord* {
+auto FindForwardPass(const duct::frame_graph::CompilePlan& plan, std::string_view name)
+    -> const duct::frame_graph::PassRecord* {
     for (const auto& pass : plan.passes) {
         if (pass.name == name) {
             return &pass;
@@ -481,7 +481,7 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::FrameGraph& graph,
 }
 
 [[nodiscard]] auto
-ValidateForwardGoldenCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan)
+ValidateForwardGoldenCompilePlan(const duct::frame_graph::CompilePlan& plan)
     -> duct::Result<void> {
     const auto* sceneColor = FindForwardPass(plan, "scene_color");
     if (sceneColor == nullptr) {
@@ -2392,7 +2392,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
                 duct::ErrorSubsystem::Rendering);
         }
 
-        auto rollbackToken = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        auto rollbackToken = device.IssueCompletedRetirementToken(
             duct::rhi::GpuQueueClass::Graphics, "forward_golden_physicalization_rollback");
         if (rollbackToken.IsErr()) {
             abortRuntimeFrame();
@@ -2415,7 +2415,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& 
         }
         auto active = std::move(beginRhiFrame).Unwrap();
 
-        std::optional<duct::frame_graph::FrameGraphPhysicalization> physicalization;
+        std::optional<duct::frame_graph::Physicalization> physicalization;
         auto abortRhiAndRuntimeFrame = [&device, &active, &abortRuntimeFrame, &runtime,
                                         &rollbackToken, &physicalization]() {
             if (physicalization.has_value() && !physicalization->IsEmpty()) {

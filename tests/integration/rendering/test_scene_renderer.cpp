@@ -271,8 +271,8 @@ struct TestRuntimeFrame {
     return duct::Result<void>::Ok();
 }
 
-auto FindPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_view name)
-    -> const duct::frame_graph::FrameGraphPassRecord* {
+auto FindPass(const duct::frame_graph::CompilePlan& plan, std::string_view name)
+    -> const duct::frame_graph::PassRecord* {
     for (const auto& pass : plan.passes) {
         if (pass.name == name) {
             return &pass;
@@ -281,9 +281,9 @@ auto FindPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_
     return nullptr;
 }
 
-auto FindResource(const duct::frame_graph::FrameGraphCompilePlan& plan,
+auto FindResource(const duct::frame_graph::CompilePlan& plan,
                   duct::frame_graph::ResourceHandle handle)
-    -> const duct::frame_graph::FrameGraphResourceRecord* {
+    -> const duct::frame_graph::ResourceRecord* {
     for (const auto& resource : plan.resources) {
         if (resource.handle == handle) {
             return &resource;
@@ -292,7 +292,7 @@ auto FindResource(const duct::frame_graph::FrameGraphCompilePlan& plan,
     return nullptr;
 }
 
-auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan,
+auto ValidateScenePreviewCompilePlan(const duct::frame_graph::CompilePlan& plan,
                                      duct::rhi::PresentationTargetHandle expectedPresentationTarget)
     -> duct::Result<void> {
     const auto* sceneColor = FindPass(plan, "scene_color");
@@ -337,7 +337,7 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
     const auto* presentationOutput = FindResource(plan, tonemapColorAttachments[0].resource);
     if (presentationOutput == nullptr ||
         presentationOutput->kind !=
-            duct::frame_graph::FrameGraphResourceKind::ImportedPresentationTarget ||
+            duct::frame_graph::ResourceKind::ImportedPresentationTarget ||
         presentationOutput->presentationTarget != expectedPresentationTarget ||
         presentationOutput->importedOwnership !=
             duct::frame_graph::ImportedResourceOwnership::PresentationTarget ||
@@ -883,7 +883,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
         }
 
         auto rollbackToken =
-            device->IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+            device->IssueCompletedRetirementToken(
                 duct::rhi::GpuQueueClass::Graphics, "scene_renderer_physicalization_rollback");
         if (rollbackToken.IsErr()) {
             PrintResultError("IssueAlreadyCompletedGpuRetirementToken", rollbackToken);
@@ -903,7 +903,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
                 "Presentation frame could not begin after GPU setup");
         }
         auto active = std::move(beginResult).Unwrap();
-        std::optional<duct::frame_graph::FrameGraphPhysicalization> physicalization;
+        std::optional<duct::frame_graph::Physicalization> physicalization;
 
         auto commandListResult = device->BeginCommandList();
         if (commandListResult.IsErr()) {

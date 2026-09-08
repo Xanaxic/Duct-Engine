@@ -31,8 +31,8 @@ static_assert(!std::is_move_assignable_v<duct::render_pipeline_forward::ForwardF
 namespace {
 
 using duct::frame_graph::FrameGraph;
-using duct::frame_graph::FrameGraphCompilePlan;
-using duct::frame_graph::FrameGraphPhysicalizationPlan;
+using duct::frame_graph::CompilePlan;
+using duct::frame_graph::PhysicalizationPlan;
 using duct::postprocess::PostChain;
 using duct::postprocess::PostChainConfig;
 using duct::render::RenderColorDomain;
@@ -102,7 +102,7 @@ using duct::tests::rendering::MockDevice;
     auto pass = builder.BeginPass(
         "forward_scene_targets_test", duct::frame_graph::PassType::Graphics,
         [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); },
-        duct::frame_graph::FrameGraphBuilder::PassOptions{.hasSideEffects = true});
+        duct::frame_graph::Builder::PassOptions{.hasSideEffects = true});
     if (pass.IsErr()) {
         return pass;
     }
@@ -115,12 +115,12 @@ using duct::tests::rendering::MockDevice;
                                       duct::rhi::StoreOp::Store);
 }
 
-[[nodiscard]] auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& compilePlan,
+[[nodiscard]] auto BuildPhysicalizationPlan(const CompilePlan& compilePlan,
                                             MockDevice& device)
-    -> duct::Result<FrameGraphPhysicalizationPlan> {
+    -> duct::Result<PhysicalizationPlan> {
     return duct::frame_graph::BuildPhysicalizationPlan(
         compilePlan, device,
-        duct::frame_graph::FrameGraphTransientBudgetInput{
+        duct::frame_graph::TransientBudgetInput{
             .transientBudgetBytes = 0,
             .enableAliasing = true,
             .debugNamePrefix = "forward_frame_target_test",
@@ -401,7 +401,7 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
     auto initialized = pool.Initialize(2);
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     GpuRuntimeLedgerSink ledger(runtime);
-    auto rollbackToken = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    auto rollbackToken = device.IssueCompletedRetirementToken(
         duct::rhi::GpuQueueClass::Graphics, "forward_frame_target_test_rollback");
     ASSERT_TRUE(rollbackToken.IsOk()) << rollbackToken.GetError().Message();
 

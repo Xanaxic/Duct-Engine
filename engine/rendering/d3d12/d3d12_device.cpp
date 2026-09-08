@@ -519,17 +519,17 @@ auto D3D12Device::IsGpuProgressRetired(GpuProgressValue value) const noexcept ->
     return impl_ ? impl_->frameExecutor_.IsGpuProgressRetired(value) : value.value == 0;
 }
 
-auto D3D12Device::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+auto D3D12Device::IssueCompletedRetirementToken(
     GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (!impl_) {
         return Result<GpuRetirementToken>::Err(
             ErrorCode::NotInitialized,
-            "D3D12 IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork requires an "
+            "D3D12 IssueCompletedRetirementToken requires an "
             "initialized device",
             duct::ErrorSubsystem::Rendering);
     }
     auto token =
-        impl_->frameExecutor_.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+        impl_->frameExecutor_.IssueCompletedRetirementToken(
             queue, debugName);
     if (token.IsOk()) {
         impl_->ReleaseCompletedRetirements();

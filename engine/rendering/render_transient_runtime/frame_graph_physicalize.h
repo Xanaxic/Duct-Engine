@@ -17,7 +17,7 @@ namespace duct::render_transient_runtime {
 // Policy for one Physicalize call. Controls whether multi-member alias groups request physical
 // aliasing and produce executable aliasing barriers.
 struct PhysicalizePolicy {
-    // When true, populated FrameGraphPhysicalization.aliasHazards and the physicalize step will
+    // When true, populated Physicalization.aliasHazards and the physicalize step will
     // request RHI placed resources with physicalAliasingEnabled=true for members of multi-member
     // alias groups. When false, all placed resources are created with physicalAliasingEnabled=false
     // and no alias hazards are recorded — execute will not emit aliasing barriers.
@@ -38,7 +38,7 @@ struct PhysicalizePolicy {
 // drivers. The pool slot this frame used is recorded so the product driver can drive retirement
 // and abort against the right slot.
 struct PhysicalizeResult {
-    frame_graph::FrameGraphPhysicalization physicalization;
+    frame_graph::Physicalization physicalization;
     render::RenderFrameSlot slot{};
     bool reusedAllFromPool = true; // false if any new AllocateBackingBlock/CreatePlaced* ran
     std::uint32_t newlyAllocatedBackingBlocks = 0;
@@ -46,7 +46,7 @@ struct PhysicalizeResult {
     std::vector<std::string> diagnostics;
 };
 
-// Bind an immutable FrameGraphPhysicalizationPlan to real RHI backing blocks and placed
+// Bind an immutable PhysicalizationPlan to real RHI backing blocks and placed
 // resources via the pool. On a pool hit (matching key + retired slot), the cached backing block
 // and placed resources are reused and re-tracked in the GPU runtime ledger (no new RHI alloc).
 // On a miss, the step calls MergePlacedRequirements (already done by the planner — we re-derive
@@ -70,8 +70,8 @@ struct PhysicalizeResult {
 //
 // The caller supplies the frame-in-flight slot already acquired for this frame. The pool must be
 // subscribed to the lifecycle before reuse is expected.
-[[nodiscard]] auto Physicalize(const frame_graph::FrameGraphCompilePlan& compilePlan,
-                               const frame_graph::FrameGraphPhysicalizationPlan& plan,
+[[nodiscard]] auto Physicalize(const frame_graph::CompilePlan& compilePlan,
+                               const frame_graph::PhysicalizationPlan& plan,
                                TransientResourcePool& pool, rhi::RHIDevice& device,
                                ITransientLedgerSink& sink, render::RenderFrameSlot slot,
                                rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy)

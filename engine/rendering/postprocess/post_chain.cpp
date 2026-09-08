@@ -27,7 +27,7 @@ namespace {
             ErrorCode::InvalidData, "PostChain: missing GpuRuntime for resource retirement",
             duct::ErrorSubsystem::Rendering);
     }
-    return gpuRuntime->GetDevice().IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    return gpuRuntime->GetDevice().IssueCompletedRetirementToken(
         rhi::GpuQueueClass::Graphics, debugName);
 }
 

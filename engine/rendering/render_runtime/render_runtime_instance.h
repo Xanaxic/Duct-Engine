@@ -23,7 +23,7 @@
 
 namespace duct::frame_graph {
 class FrameGraph;
-struct FrameGraphPhysicalization;
+struct Physicalization;
 } // namespace duct::frame_graph
 
 namespace duct::render {
@@ -104,7 +104,7 @@ class RenderRuntimeInstance final {
     [[nodiscard]] auto PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                              rhi::FrameResourceContext frameResource,
                                              rhi::GpuRetirementToken rollbackToken)
-        -> Result<frame_graph::FrameGraphPhysicalization>;
+        -> Result<frame_graph::Physicalization>;
     [[nodiscard]] auto SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
                                                rhi::GpuRetirementToken token) -> Result<void>;
     [[nodiscard]] auto AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,

@@ -6,35 +6,35 @@
 
 namespace duct::log {
 
-Result<std::unique_ptr<AsyncLogSink>> AsyncLogSink::Create(std::unique_ptr<LogSink> sink,
-                                                           const AsyncLogSinkConfig& config) {
+Result<std::unique_ptr<AsyncSink>> AsyncSink::Create(std::unique_ptr<Sink> sink,
+                                                           const AsyncSinkConfig& config) {
     if (sink == nullptr) {
-        return Result<std::unique_ptr<AsyncLogSink>>::Err(ErrorCode::InvalidData,
+        return Result<std::unique_ptr<AsyncSink>>::Err(ErrorCode::InvalidData,
                                                           "Async log sink requires a target sink",
                                                           duct::ErrorSubsystem::Core);
     }
     if (config.queueCapacity == 0U) {
-        return Result<std::unique_ptr<AsyncLogSink>>::Err(ErrorCode::InvalidData,
+        return Result<std::unique_ptr<AsyncSink>>::Err(ErrorCode::InvalidData,
                                                           "Async log sink queue capacity is zero",
                                                           duct::ErrorSubsystem::Core);
     }
 
-    return Result<std::unique_ptr<AsyncLogSink>>::Ok(
-        std::unique_ptr<AsyncLogSink>(new AsyncLogSink(std::move(sink), config)));
+    return Result<std::unique_ptr<AsyncSink>>::Ok(
+        std::unique_ptr<AsyncSink>(new AsyncSink(std::move(sink), config)));
 }
 
-AsyncLogSink::AsyncLogSink(std::unique_ptr<LogSink> sink, AsyncLogSinkConfig config)
-    : sink_(std::move(sink)), config_(config), worker_(&AsyncLogSink::WorkerMain, this) {}
+AsyncSink::AsyncSink(std::unique_ptr<Sink> sink, AsyncSinkConfig config)
+    : sink_(std::move(sink)), config_(config), worker_(&AsyncSink::WorkerMain, this) {}
 
-AsyncLogSink::~AsyncLogSink() {
+AsyncSink::~AsyncSink() {
     (void)Shutdown();
 }
 
-Result<void> AsyncLogSink::Write(const LogEntry& entry) {
+Result<void> AsyncSink::Write(const Entry& entry) {
     std::unique_lock lock(mutex_);
     if (stopping_ || stopped_) {
         ++lostCount_;
-        lastFailureSource_ = LogSinkFailureSource::Write;
+        lastFailureSource_ = SinkFailureSource::Write;
         return Result<void>::Err(ErrorCode::InvalidData, "Async log sink is stopping",
                                  duct::ErrorSubsystem::Core);
     }
@@ -42,7 +42,7 @@ Result<void> AsyncLogSink::Write(const LogEntry& entry) {
     if (queue_.size() >= config_.queueCapacity) {
         if (config_.fullPolicy == AsyncQueueFullPolicy::DropNewest) {
             ++lostCount_;
-            lastFailureSource_ = LogSinkFailureSource::Write;
+            lastFailureSource_ = SinkFailureSource::Write;
             return Result<void>::Err(ErrorCode::InvalidData, "Async log sink queue is full",
                                      duct::ErrorSubsystem::Core);
         }
@@ -52,19 +52,19 @@ Result<void> AsyncLogSink::Write(const LogEntry& entry) {
         });
         if (stopping_ || stopped_) {
             ++lostCount_;
-            lastFailureSource_ = LogSinkFailureSource::Write;
+            lastFailureSource_ = SinkFailureSource::Write;
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Async log sink stopped while waiting for queue space",
                                      duct::ErrorSubsystem::Core);
         }
     }
 
-    queue_.push_back(OwnedLogEntry::From(entry));
+    queue_.push_back(OwnedEntry::From(entry));
     notEmpty_.notify_one();
     return Result<void>::Ok();
 }
 
-Result<void> AsyncLogSink::Flush() {
+Result<void> AsyncSink::Flush() {
     std::unique_lock lock(mutex_);
     drained_.wait(lock, [this] { return queue_.empty() && !processing_; });
     lock.unlock();
@@ -76,7 +76,7 @@ Result<void> AsyncLogSink::Flush() {
     }
 
     lock.lock();
-    RecordFailureLocked(flushResult, LogSinkFailureSource::Flush);
+    RecordFailureLocked(flushResult, SinkFailureSource::Flush);
     auto pending = TakePendingFailureLocked();
     if (pending.IsErr()) {
         return pending;
@@ -84,8 +84,8 @@ Result<void> AsyncLogSink::Flush() {
     return Result<void>::Ok();
 }
 
-Result<void> AsyncLogSink::EmergencyFlush() {
-    std::deque<OwnedLogEntry> pending;
+Result<void> AsyncSink::EmergencyFlush() {
+    std::deque<OwnedEntry> pending;
     {
         std::unique_lock lock(mutex_);
         drained_.wait(lock, [this] { return !processing_; });
@@ -94,9 +94,9 @@ Result<void> AsyncLogSink::EmergencyFlush() {
     }
 
     std::optional<Error> failures;
-    LogSinkFailureSource firstFailureSource = LogSinkFailureSource::Flush;
+    SinkFailureSource firstFailureSource = SinkFailureSource::Flush;
     const auto appendFailure = [&failures, &firstFailureSource](const Error& error,
-                                                                LogSinkFailureSource source) {
+                                                                SinkFailureSource source) {
         if (!failures.has_value()) {
             failures = error;
             firstFailureSource = source;
@@ -106,17 +106,17 @@ Result<void> AsyncLogSink::EmergencyFlush() {
     };
     {
         std::scoped_lock sinkLock(sinkMutex_);
-        for (const OwnedLogEntry& owned : pending) {
+        for (const OwnedEntry& owned : pending) {
             auto entry = owned.AsEntry();
             auto writeResult = sink_->Write(entry);
             if (writeResult.IsErr()) {
-                appendFailure(writeResult.GetError(), LogSinkFailureSource::Write);
+                appendFailure(writeResult.GetError(), SinkFailureSource::Write);
             }
         }
 
         auto flushResult = sink_->Flush();
         if (flushResult.IsErr()) {
-            appendFailure(flushResult.GetError(), LogSinkFailureSource::Flush);
+            appendFailure(flushResult.GetError(), SinkFailureSource::Flush);
         }
     }
 
@@ -128,7 +128,7 @@ Result<void> AsyncLogSink::EmergencyFlush() {
     return TakePendingFailureLocked();
 }
 
-Result<void> AsyncLogSink::Shutdown() {
+Result<void> AsyncSink::Shutdown() {
     {
         std::scoped_lock lock(mutex_);
         if (stopped_) {
@@ -149,19 +149,19 @@ Result<void> AsyncLogSink::Shutdown() {
     return TakePendingFailureLocked();
 }
 
-std::uint64_t AsyncLogSink::LostCount() const {
+std::uint64_t AsyncSink::LostCount() const {
     std::scoped_lock lock(mutex_);
     return lostCount_;
 }
 
-LogSinkFailureSource AsyncLogSink::LastFailureSource() const {
+SinkFailureSource AsyncSink::LastFailureSource() const {
     std::scoped_lock lock(mutex_);
     return lastFailureSource_;
 }
 
-void AsyncLogSink::WorkerMain() {
+void AsyncSink::WorkerMain() {
     for (;;) {
-        OwnedLogEntry owned;
+        OwnedEntry owned;
         {
             std::unique_lock lock(mutex_);
             notEmpty_.wait(lock, [this] { return !queue_.empty() || stopping_; });
@@ -184,7 +184,7 @@ void AsyncLogSink::WorkerMain() {
 
         {
             std::scoped_lock lock(mutex_);
-            RecordFailureLocked(writeResult, LogSinkFailureSource::Write);
+            RecordFailureLocked(writeResult, SinkFailureSource::Write);
             processing_ = false;
             drained_.notify_all();
         }
@@ -196,11 +196,11 @@ void AsyncLogSink::WorkerMain() {
         flushResult = sink_->Flush();
     }
     std::scoped_lock lock(mutex_);
-    RecordFailureLocked(flushResult, LogSinkFailureSource::Flush);
+    RecordFailureLocked(flushResult, SinkFailureSource::Flush);
     drained_.notify_all();
 }
 
-void AsyncLogSink::RecordFailureLocked(const Result<void>& result, LogSinkFailureSource source) {
+void AsyncSink::RecordFailureLocked(const Result<void>& result, SinkFailureSource source) {
     if (result.IsOk()) {
         return;
     }
@@ -212,7 +212,7 @@ void AsyncLogSink::RecordFailureLocked(const Result<void>& result, LogSinkFailur
     pendingError_ = std::move(*pendingError_).WithRelated(result.GetError());
 }
 
-Result<void> AsyncLogSink::TakePendingFailureLocked() {
+Result<void> AsyncSink::TakePendingFailureLocked() {
     if (!pendingError_.has_value()) {
         return Result<void>::Ok();
     }

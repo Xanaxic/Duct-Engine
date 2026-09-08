@@ -586,13 +586,13 @@ class GpuRuntime {
     std::shared_ptr<State> state_;
 };
 
-[[nodiscard]] auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::BufferHandle handle,
+[[nodiscard]] auto RetireAfterCompletedWork(GpuRuntime& runtime, rhi::BufferHandle handle,
                                                    const char* debugName) -> Result<void>;
-[[nodiscard]] auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::TextureHandle handle,
+[[nodiscard]] auto RetireAfterCompletedWork(GpuRuntime& runtime, rhi::TextureHandle handle,
                                                    const char* debugName) -> Result<void>;
-[[nodiscard]] auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::BindGroupHandle handle,
+[[nodiscard]] auto RetireAfterCompletedWork(GpuRuntime& runtime, rhi::BindGroupHandle handle,
                                                    const char* debugName) -> Result<void>;
-[[nodiscard]] auto RetireAfterAlreadyCompletedWork(GpuRuntime& runtime, rhi::SamplerHandle handle,
+[[nodiscard]] auto RetireAfterCompletedWork(GpuRuntime& runtime, rhi::SamplerHandle handle,
                                                    const char* debugName) -> Result<void>;
 
 } // namespace duct::gpu_runtime

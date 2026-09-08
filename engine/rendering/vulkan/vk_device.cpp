@@ -640,13 +640,13 @@ auto VulkanDevice::IsGpuProgressRetired(GpuProgressValue value) const noexcept -
     return impl_ && impl_->frameExecutor_.IsGpuProgressRetired(value);
 }
 
-auto VulkanDevice::IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+auto VulkanDevice::IssueCompletedRetirementToken(
     GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                                duct::ErrorSubsystem::Rendering);
     }
-    return impl_->frameExecutor_.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    return impl_->frameExecutor_.IssueCompletedRetirementToken(
         queue, debugName);
 }
 

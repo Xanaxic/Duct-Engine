@@ -12,18 +12,18 @@ namespace duct::frame_graph {
 
 namespace {
 
-[[nodiscard]] auto IsPlacedAllocatableKind(FrameGraphResourceKind kind) noexcept -> bool {
-    return kind == FrameGraphResourceKind::TransientTexture ||
-           kind == FrameGraphResourceKind::TransientBuffer;
+[[nodiscard]] auto IsPlacedAllocatableKind(ResourceKind kind) noexcept -> bool {
+    return kind == ResourceKind::TransientTexture ||
+           kind == ResourceKind::TransientBuffer;
 }
 
-[[nodiscard]] auto IsUnsupportedTransientPhysicalizationKind(FrameGraphResourceKind kind) noexcept
+[[nodiscard]] auto IsUnsupportedTransientPhysicalizationKind(ResourceKind kind) noexcept
     -> bool {
-    return kind == FrameGraphResourceKind::ScratchBuffer ||
-           kind == FrameGraphResourceKind::AccelerationStructure;
+    return kind == ResourceKind::ScratchBuffer ||
+           kind == ResourceKind::AccelerationStructure;
 }
 
-[[nodiscard]] auto MakeRhiTextureDesc(const FrameGraphResourceRecord& resource)
+[[nodiscard]] auto MakeRhiTextureDesc(const ResourceRecord& resource)
     -> rhi::TextureDesc {
     rhi::TextureDesc desc{};
     desc.width = resource.width;
@@ -40,7 +40,7 @@ namespace {
     return desc;
 }
 
-[[nodiscard]] auto MakeRhiBufferDesc(const FrameGraphResourceRecord& resource) -> rhi::BufferDesc {
+[[nodiscard]] auto MakeRhiBufferDesc(const ResourceRecord& resource) -> rhi::BufferDesc {
     rhi::BufferDesc desc{};
     desc.size = resource.sizeBytes;
     desc.usage = resource.bufferUsage;
@@ -50,10 +50,10 @@ namespace {
 }
 
 [[nodiscard]] auto QueryPlacedRequirements(rhi::RHIDevice& device,
-                                           const FrameGraphResourceRecord& resource)
+                                           const ResourceRecord& resource)
     -> Result<rhi::RhiPlacedResourceRequirements> {
     const auto domain = rhi::GpuMemoryDomain::TransientFrame;
-    if (resource.kind == FrameGraphResourceKind::TransientTexture) {
+    if (resource.kind == ResourceKind::TransientTexture) {
         return device.GetPlacedTextureRequirements(MakeRhiTextureDesc(resource), domain);
     }
     return device.GetPlacedBufferRequirements(MakeRhiBufferDesc(resource), domain);
@@ -72,23 +72,23 @@ namespace {
 // Determine the first-use initialization policy for a resource by inspecting its first live use.
 // A resource aliasing a reused backing range must prove its first use fully overwrites, clears or
 // discards the range; otherwise it cannot join an alias group.
-[[nodiscard]] auto ComputeInitializationPolicy(const FrameGraphCompilePlan& plan,
-                                               const FrameGraphResourceRecord& resource)
-    -> FrameGraphTransientInitializationPolicy {
+[[nodiscard]] auto ComputeInitializationPolicy(const CompilePlan& plan,
+                                               const ResourceRecord& resource)
+    -> TransientInitializationPolicy {
     const auto firstUse = FindFirstUse(plan, resource.handle);
     if (firstUse == nullptr) {
-        return FrameGraphTransientInitializationPolicy::Uninitialized;
+        return TransientInitializationPolicy::Uninitialized;
     }
     switch (firstUse->kind) {
-    case FrameGraphUseKind::ColorAttachment:
+    case UseKind::ColorAttachment:
         if (firstUse->loadOp == rhi::LoadOp::Clear) {
-            return FrameGraphTransientInitializationPolicy::Clear;
+            return TransientInitializationPolicy::Clear;
         }
         if (firstUse->loadOp == rhi::LoadOp::DontCare) {
-            return FrameGraphTransientInitializationPolicy::Discard;
+            return TransientInitializationPolicy::Discard;
         }
-        return FrameGraphTransientInitializationPolicy::Uninitialized;
-    case FrameGraphUseKind::DepthAttachment:
+        return TransientInitializationPolicy::Uninitialized;
+    case UseKind::DepthAttachment:
         if (firstUse->loadOp == rhi::LoadOp::Clear) {
             // Depth-stencil dual-aspect rule: a clear on a depth-stencil format must cover BOTH
             // aspects. The current FrameGraph LoadOp/StoreOp model has no separate stencil
@@ -96,29 +96,29 @@ namespace {
             // stencil aspect. When stencil-bearing formats are added, a Clear that does not also
             // clear stencil must return Uninitialized (rejecting aliasing).
             if (FormatHasStencilAspect(resource.format)) {
-                return FrameGraphTransientInitializationPolicy::Uninitialized;
+                return TransientInitializationPolicy::Uninitialized;
             }
-            return FrameGraphTransientInitializationPolicy::Clear;
+            return TransientInitializationPolicy::Clear;
         }
         if (firstUse->loadOp == rhi::LoadOp::DontCare) {
             if (FormatHasStencilAspect(resource.format)) {
-                return FrameGraphTransientInitializationPolicy::Uninitialized;
+                return TransientInitializationPolicy::Uninitialized;
             }
-            return FrameGraphTransientInitializationPolicy::Discard;
+            return TransientInitializationPolicy::Discard;
         }
-        return FrameGraphTransientInitializationPolicy::Uninitialized;
-    case FrameGraphUseKind::Write:
-    case FrameGraphUseKind::AccelerationStructureBuild:
-    case FrameGraphUseKind::AccelerationStructureUpdate:
+        return TransientInitializationPolicy::Uninitialized;
+    case UseKind::Write:
+    case UseKind::AccelerationStructureBuild:
+    case UseKind::AccelerationStructureUpdate:
         // A generic Write/ASBuild/ASUpdate is only a safe aliasing initialization if the plan can
         // prove it fully overwrites the entire backing range. The current FrameGraph use record
         // does not carry a "full overwrite" proof flag, so we cannot prove full coverage and
-        // must reject aliasing. When a FullOverwrite proof is added to FrameGraphResourceUse
+        // must reject aliasing. When a FullOverwrite proof is added to ResourceUse
         // (e.g. a bool flag set by Copy/write-during-pass that covers the whole resource), this
         // branch can return FullOverwrite for proven cases.
-        return FrameGraphTransientInitializationPolicy::Uninitialized;
+        return TransientInitializationPolicy::Uninitialized;
     default:
-        return FrameGraphTransientInitializationPolicy::Uninitialized;
+        return TransientInitializationPolicy::Uninitialized;
     }
 }
 
@@ -129,13 +129,13 @@ struct PlannableResource {
     rhi::TextureDesc textureDesc{};
     rhi::BufferDesc bufferDesc{};
     std::string debugName;
-    FrameGraphResourceLifetimeInterval interval{};
-    FrameGraphTransientInitializationPolicy initPolicy =
-        FrameGraphTransientInitializationPolicy::Uninitialized;
+    ResourceLifetimeInterval interval{};
+    TransientInitializationPolicy initPolicy =
+        TransientInitializationPolicy::Uninitialized;
 };
 
-[[nodiscard]] auto IntervalsOverlap(const FrameGraphResourceLifetimeInterval& a,
-                                    const FrameGraphResourceLifetimeInterval& b) noexcept -> bool {
+[[nodiscard]] auto IntervalsOverlap(const ResourceLifetimeInterval& a,
+                                    const ResourceLifetimeInterval& b) noexcept -> bool {
     if (a.firstUsePassIndex == kInvalidPassIndex || b.firstUsePassIndex == kInvalidPassIndex) {
         return false;
     }
@@ -143,7 +143,7 @@ struct PlannableResource {
 }
 
 [[nodiscard]] auto CanAliasBackingRange(const PlannableResource& resource) noexcept -> bool {
-    return resource.initPolicy != FrameGraphTransientInitializationPolicy::Uninitialized;
+    return resource.initPolicy != TransientInitializationPolicy::Uninitialized;
 }
 
 // Check whether a candidate can join an existing alias group: intervals must not overlap with any
@@ -178,10 +178,10 @@ struct PlannableResource {
 
 } // namespace
 
-auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice& device,
-                              const FrameGraphTransientBudgetInput& budgetInput)
-    -> Result<FrameGraphPhysicalizationPlan> {
-    FrameGraphPhysicalizationPlan result;
+auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::RHIDevice& device,
+                              const TransientBudgetInput& budgetInput)
+    -> Result<PhysicalizationPlan> {
+    PhysicalizationPlan result;
 
     // Collect plannable resources with their RHI requirements and initialization proof.
     std::vector<PlannableResource> plannable;
@@ -191,7 +191,7 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
             continue;
         }
         if (IsUnsupportedTransientPhysicalizationKind(resource.kind)) {
-            return Result<FrameGraphPhysicalizationPlan>::Err(
+            return Result<PhysicalizationPlan>::Err(
                 ErrorCode::InvalidData,
                 "BuildPhysicalizationPlan: resource " + resource.name + " (" +
                     std::to_string(resource.handle) +
@@ -212,7 +212,7 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
         const auto initPolicy = ComputeInitializationPolicy(plan, resource);
         rhi::TextureDesc textureDesc{};
         rhi::BufferDesc bufferDesc{};
-        if (resource.kind == FrameGraphResourceKind::TransientTexture) {
+        if (resource.kind == ResourceKind::TransientTexture) {
             textureDesc = MakeRhiTextureDesc(resource);
         } else {
             bufferDesc = MakeRhiBufferDesc(resource);
@@ -275,7 +275,7 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
         }
 
         if (joinedGroupIndex == kInvalidResourceIndex) {
-            FrameGraphAliasGroup newGroup{
+            AliasGroup newGroup{
                 .groupIndex = nextGroupIndex++,
                 .members = {candidate.handle},
                 .mergedBackingSize = candidate.requirements.requiredAllocationSize,
@@ -317,7 +317,7 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
                 }
             }
             if (member == nullptr) {
-                return Result<FrameGraphPhysicalizationPlan>::Err(
+                return Result<PhysicalizationPlan>::Err(
                     ErrorCode::InvalidData,
                     "BuildPhysicalizationPlan: group " + std::to_string(group.groupIndex) +
                         " member " + std::to_string(memberHandle) +
@@ -336,7 +336,7 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
                 const auto memberAlignment = member->requirements.requiredAllocationAlignment;
                 offset = (offset + memberAlignment - 1) & ~(memberAlignment - 1);
             }
-            FrameGraphTransientAllocation allocation{
+            TransientAllocation allocation{
                 .resource = memberHandle,
                 .allocationIndex = allocIndex++,
                 .lifetimeInterval = resource->lifetimeInterval,
@@ -351,7 +351,7 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
                 .compatibilityKey = member->requirements.memoryCompatibilityMask,
             };
             result.allocations.push_back(allocation);
-            result.placedResourceRequirements.push_back(FrameGraphPlacedResourceRequirement{
+            result.placedResourceRequirements.push_back(PlacedResourceRequirement{
                 .resource = memberHandle,
                 .kind = resource->kind,
                 .requirements = member->requirements,
@@ -380,13 +380,13 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
             << " budget=" << budgetInput.transientBudgetBytes << " bytes";
         result.diagnostics.push_back(oss.str());
         if (budgetInput.enableAliasing) {
-            result.policy = FrameGraphAliasPolicy::AliasDisabledByCapabilityOrBudget;
+            result.policy = AliasPolicy::AliasDisabledByCapabilityOrBudget;
             result.policyReason = "transient budget exceeded";
         } else {
-            result.policy = FrameGraphAliasPolicy::ConservativeNoReuse;
+            result.policy = AliasPolicy::ConservativeNoReuse;
             result.policyReason = "aliasing disabled by policy";
         }
-        return Result<FrameGraphPhysicalizationPlan>::Err(ErrorCode::InvalidData, oss.str(),
+        return Result<PhysicalizationPlan>::Err(ErrorCode::InvalidData, oss.str(),
                                                           duct::ErrorSubsystem::Rendering);
     }
 
@@ -399,17 +399,17 @@ auto BuildPhysicalizationPlan(const FrameGraphCompilePlan& plan, rhi::RHIDevice&
         }
     }
     if (budgetInput.enableAliasing && anyAliased) {
-        result.policy = FrameGraphAliasPolicy::PhysicalAliasingEnabled;
+        result.policy = AliasPolicy::PhysicalAliasingEnabled;
         result.policyReason = "alias groups formed from non-overlapping lifetimes";
     } else if (budgetInput.enableAliasing) {
-        result.policy = FrameGraphAliasPolicy::PhysicalAliasingEnabled;
+        result.policy = AliasPolicy::PhysicalAliasingEnabled;
         result.policyReason = "aliasing enabled but no non-overlapping candidates found";
     } else {
-        result.policy = FrameGraphAliasPolicy::ConservativeNoReuse;
+        result.policy = AliasPolicy::ConservativeNoReuse;
         result.policyReason = "aliasing disabled by policy";
     }
 
-    return Result<FrameGraphPhysicalizationPlan>::Ok(std::move(result));
+    return Result<PhysicalizationPlan>::Ok(std::move(result));
 }
 
 } // namespace duct::frame_graph

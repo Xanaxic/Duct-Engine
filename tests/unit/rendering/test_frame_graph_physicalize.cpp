@@ -25,7 +25,7 @@
 
 namespace {
 
-using duct::frame_graph::FrameGraphPhysicalizationPlan;
+using duct::frame_graph::PhysicalizationPlan;
 using duct::frame_graph::ResourceHandle;
 using duct::render::RenderFrameSlot;
 using duct::render_transient_runtime::PhysicalizePolicy;
@@ -131,8 +131,8 @@ class FakeLedgerSink final : public duct::render_transient_runtime::ITransientLe
 // physicalization planner. Returns the compile plan + physicalization plan for feeding Physicalize.
 // `width`/`height` drive the texture desc; varying them between two frames exercises resize.
 struct BuiltGraph {
-    duct::frame_graph::FrameGraphCompilePlan compilePlan;
-    duct::frame_graph::FrameGraphPhysicalizationPlan physPlan;
+    duct::frame_graph::CompilePlan compilePlan;
+    duct::frame_graph::PhysicalizationPlan physPlan;
     ResourceHandle transient = duct::frame_graph::kInvalidResourceHandle;
 };
 
@@ -144,7 +144,7 @@ struct BuiltGraph {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder
-                               .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                               .CreateTexture(duct::frame_graph::TextureDesc{
                                    .width = width,
                                    .height = height,
                                    .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -169,7 +169,7 @@ struct BuiltGraph {
     EXPECT_TRUE(compilePlanResult.IsOk()) << compilePlanResult.GetError().Message();
     auto compilePlan = std::move(compilePlanResult).Unwrap().get();
 
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+    duct::frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = false, // single-member groups; aliasing off keeps the test focused
         .debugNamePrefix = "test",
@@ -188,7 +188,7 @@ struct BuiltGraph {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder
-                               .CreateBuffer(duct::frame_graph::FrameGraphBufferDesc{
+                               .CreateBuffer(duct::frame_graph::BufferDesc{
                                    .sizeBytes = 4096,
                                    .usage = usage,
                                    .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
@@ -213,7 +213,7 @@ struct BuiltGraph {
     EXPECT_TRUE(compilePlanResult.IsOk()) << compilePlanResult.GetError().Message();
     auto compilePlan = std::move(compilePlanResult).Unwrap().get();
 
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+    duct::frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = false,
         .debugNamePrefix = "buffer_test",
@@ -538,11 +538,11 @@ TEST(TransientResourcePool, CancelingNewerPreparedSlotDoesNotRetireOlderGpuSlot)
     pool->Destroy(*device, sink, CompletedToken());
 }
 
-TEST(FrameGraphPhysicalization, PoolHitStillEmitsAliasingBarrier) {
+TEST(Physicalization, PoolHitStillEmitsAliasingBarrier) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder
-                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                           .CreateTexture(duct::frame_graph::TextureDesc{
                                .width = 128,
                                .height = 128,
                                .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -551,7 +551,7 @@ TEST(FrameGraphPhysicalization, PoolHitStillEmitsAliasingBarrier) {
                            })
                            .Unwrap();
     const auto second = builder
-                            .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                            .CreateTexture(duct::frame_graph::TextureDesc{
                                 .width = 128,
                                 .height = 128,
                                 .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -584,7 +584,7 @@ TEST(FrameGraphPhysicalization, PoolHitStillEmitsAliasingBarrier) {
     const auto& compilePlan = compilePlanResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+    duct::frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = true,
         .debugNamePrefix = "pool_hit_alias",
@@ -620,7 +620,7 @@ TEST(FrameGraphPhysicalization, PoolHitStillEmitsAliasingBarrier) {
     (void)pool->Destroy(device, sink, CompletedToken());
 }
 
-TEST(FrameGraphPhysicalization, SameFootprintDifferentTextureFormatDoesNotReusePoolEntry) {
+TEST(Physicalization, SameFootprintDifferentTextureFormatDoesNotReusePoolEntry) {
     auto device = std::make_unique<MockDevice>();
     device->SetPlacedResourceCompatibilityMask(0x1);
     FakeLedgerSink sink;
@@ -651,7 +651,7 @@ TEST(FrameGraphPhysicalization, SameFootprintDifferentTextureFormatDoesNotReuseP
     (void)pool->Destroy(*device, sink, CompletedToken());
 }
 
-TEST(FrameGraphPhysicalization, OptimizedClearValueFlowsIntoPlacedTextureDesc) {
+TEST(Physicalization, OptimizedClearValueFlowsIntoPlacedTextureDesc) {
     MockDevice device;
     const duct::rhi::TextureOptimizedClearValue clearValue{
         .color = {0.125F, 0.25F, 0.5F, 1.0F},
@@ -685,7 +685,7 @@ TEST(FrameGraphPhysicalization, OptimizedClearValueFlowsIntoPlacedTextureDesc) {
     (void)pool->Destroy(device, sink, CompletedToken());
 }
 
-TEST(FrameGraphPhysicalization, SameTextureWithDifferentOptimizedClearDoesNotReusePoolEntry) {
+TEST(Physicalization, SameTextureWithDifferentOptimizedClearDoesNotReusePoolEntry) {
     MockDevice device;
     device.SetPlacedResourceCompatibilityMask(0x1);
     FakeLedgerSink sink;
@@ -712,7 +712,7 @@ TEST(FrameGraphPhysicalization, SameTextureWithDifferentOptimizedClearDoesNotReu
     (void)pool->Destroy(device, sink, CompletedToken());
 }
 
-TEST(FrameGraphPhysicalization, SameFootprintDifferentBufferUsageDoesNotReusePoolEntry) {
+TEST(Physicalization, SameFootprintDifferentBufferUsageDoesNotReusePoolEntry) {
     auto device = std::make_unique<MockDevice>();
     device->SetPlacedResourceCompatibilityMask(0x1);
     FakeLedgerSink sink;
@@ -741,11 +741,11 @@ TEST(FrameGraphPhysicalization, SameFootprintDifferentBufferUsageDoesNotReusePoo
     (void)pool->Destroy(*device, sink, CompletedToken());
 }
 
-TEST(FrameGraphPhysicalization, GroupMembersKeepExactPlacedRequirements) {
+TEST(Physicalization, GroupMembersKeepExactPlacedRequirements) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto small = builder
-                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                           .CreateTexture(duct::frame_graph::TextureDesc{
                                .width = 64,
                                .height = 64,
                                .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -754,7 +754,7 @@ TEST(FrameGraphPhysicalization, GroupMembersKeepExactPlacedRequirements) {
                            })
                            .Unwrap();
     const auto large = builder
-                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                           .CreateTexture(duct::frame_graph::TextureDesc{
                                .width = 128,
                                .height = 64,
                                .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -787,7 +787,7 @@ TEST(FrameGraphPhysicalization, GroupMembersKeepExactPlacedRequirements) {
     const auto& compilePlan = compilePlanResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+    duct::frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = true,
         .debugNamePrefix = "exact_requirements",
@@ -967,7 +967,7 @@ TEST(TransientResourcePool, ReusedGroupFailureDoesNotDestroyCachedResources) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto cached = builder
-                            .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                            .CreateTexture(duct::frame_graph::TextureDesc{
                                 .width = 64,
                                 .height = 64,
                                 .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -976,7 +976,7 @@ TEST(TransientResourcePool, ReusedGroupFailureDoesNotDestroyCachedResources) {
                             })
                             .Unwrap();
     const auto later = builder
-                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                           .CreateTexture(duct::frame_graph::TextureDesc{
                                .width = 32,
                                .height = 32,
                                .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -1009,7 +1009,7 @@ TEST(TransientResourcePool, ReusedGroupFailureDoesNotDestroyCachedResources) {
     const auto& compilePlan = compilePlanResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+    duct::frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = false,
         .debugNamePrefix = "reused_failure",
@@ -1019,7 +1019,7 @@ TEST(TransientResourcePool, ReusedGroupFailureDoesNotDestroyCachedResources) {
     auto fullPlan = std::move(fullPlanResult).Unwrap();
     ASSERT_GE(fullPlan.aliasGroups.size(), 2U);
 
-    FrameGraphPhysicalizationPlan cachedOnly;
+    PhysicalizationPlan cachedOnly;
     cachedOnly.policy = fullPlan.policy;
     cachedOnly.policyReason = fullPlan.policyReason;
     cachedOnly.aliasGroups.push_back(fullPlan.aliasGroups[0]);
@@ -1102,7 +1102,7 @@ TEST(EmptyPhysicalization, TransientTextureAccessFailsWithRequiresPhysicalHandle
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto transient = builder
-                               .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                               .CreateTexture(duct::frame_graph::TextureDesc{
                                    .width = 64,
                                    .height = 64,
                                    .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -1129,10 +1129,10 @@ TEST(EmptyPhysicalization, TransientTextureAccessFailsWithRequiresPhysicalHandle
 
     MockDevice device;
     MockCommandList cmdList;
-    auto execute = graph.Execute(device, cmdList, duct::frame_graph::FrameGraphPhysicalization{});
+    auto execute = graph.Execute(device, cmdList, duct::frame_graph::Physicalization{});
     // Empty physicalization: the transient color attachment has no backing handle. Execute
     // attempts to emit the attachment's transition barrier, which requires a physical handle,
-    // and must fail explicitly per the FrameGraphPhysicalization contract.
+    // and must fail explicitly per the Physicalization contract.
     ASSERT_TRUE(execute.IsErr());
     EXPECT_EQ(execute.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -1146,7 +1146,7 @@ TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceF
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     const auto first = builder
-                           .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                           .CreateTexture(duct::frame_graph::TextureDesc{
                                .width = 128,
                                .height = 128,
                                .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -1155,7 +1155,7 @@ TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceF
                            })
                            .Unwrap();
     const auto second = builder
-                            .CreateTexture(duct::frame_graph::FrameGraphTextureDesc{
+                            .CreateTexture(duct::frame_graph::TextureDesc{
                                 .width = 128,
                                 .height = 128,
                                 .usage = duct::rhi::TextureUsage::ColorAttachment,
@@ -1189,7 +1189,7 @@ TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceF
     auto& compilePlan = compilePlanResult.Unwrap().get();
 
     MockDevice device;
-    duct::frame_graph::FrameGraphTransientBudgetInput budget{
+    duct::frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = true,
         .debugNamePrefix = "alias_barrier_test",

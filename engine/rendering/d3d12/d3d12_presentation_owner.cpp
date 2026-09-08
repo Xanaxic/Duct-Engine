@@ -62,7 +62,7 @@ struct D3D12PresentationOwner::Record {
 
 struct D3D12PresentationOwner::RetirementRecord {
     ::duct::rhi::detail::BackendPresentationTargetRetirementKey key{};
-    ::duct::rhi::detail::BackendPresentationRetirementId retirementId{};
+    ::duct::rhi::detail::PresentationRetirementId retirementId{};
     bool retired = false;
 };
 
@@ -71,7 +71,7 @@ struct D3D12PresentationOwner::Initialization {
     ID3D12Device* device = nullptr;
     ID3D12CommandQueue* commandQueue = nullptr;
     D3D12DeviceLostTracker* deviceLostTracker = nullptr;
-    ::duct::rhi::detail::BackendPresentationResourceRetirementTracker retirementTracker;
+    ::duct::rhi::detail::PresentationRetirementTracker retirementTracker;
     std::uint32_t bufferCount = 0;
     bool enableDebugLabels = true;
 };
@@ -94,7 +94,7 @@ auto D3D12PresentationOwner::Create(D3D12PresentationOwnerCreateInfo info)
             ErrorSubsystem::Rendering);
     }
     auto retirementTracker =
-        ::duct::rhi::detail::BackendPresentationResourceRetirementTracker::Create(
+        ::duct::rhi::detail::PresentationRetirementTracker::Create(
             kMaxOutstandingPresentationRetirements);
     if (retirementTracker.IsErr()) {
         return Result<std::unique_ptr<D3D12PresentationOwner>>::Err(
@@ -552,13 +552,13 @@ auto D3D12PresentationOwner::ReleaseTarget(PresentationTargetHandle target)
     const bool requiresWsiRetirement =
         record.Unwrap().get().retirementState.RequiresSharedPresentQueueDrain();
     auto reservation = retirementTracker_.Reserve(
-        ::duct::rhi::detail::BackendPresentationResourceRetirementRequest{
+        ::duct::rhi::detail::PresentationRetirementRequest{
             .lastGpuProgress = lastGpuProgress,
             .wsiMode =
                 requiresWsiRetirement
-                    ? ::duct::rhi::detail::BackendPresentationWsiRetirementMode::
+                    ? ::duct::rhi::detail::WsiRetirementMode::
                           SharedPresentQueueDrain
-                    : ::duct::rhi::detail::BackendPresentationWsiRetirementMode::AlreadyComplete,
+                    : ::duct::rhi::detail::WsiRetirementMode::AlreadyComplete,
         });
     if (reservation.IsErr()) {
         return Result<PresentationTargetRetirementTicket>::Err(std::move(reservation).TakeError());
@@ -589,8 +589,8 @@ auto D3D12PresentationOwner::ReleaseTarget(PresentationTargetHandle target)
 auto D3D12PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgress)
     -> Result<PresentationRetirementServiceResult> {
     auto service = retirementTracker_.Service(
-        ::duct::rhi::detail::BackendPresentationRetirementServiceMode::PollOnly,
-        ::duct::rhi::detail::BackendPresentationRetirementServiceEvidence{
+        ::duct::rhi::detail::PresentationRetirementMode::PollOnly,
+        ::duct::rhi::detail::PresentationRetirementEvidence{
             .completedGpuProgress = completedGpuProgress,
         });
     if (service.IsErr()) {
@@ -638,8 +638,8 @@ auto D3D12PresentationOwner::CompleteSharedPresentQueueDrain(GpuProgressValue co
             ErrorSubsystem::Rendering, NativeErrorCode{NativeErrorDomain::HResult, flushResult}));
     }
     auto drained = retirementTracker_.Service(
-        ::duct::rhi::detail::BackendPresentationRetirementServiceMode::AllowPresentQueueDrain,
-        ::duct::rhi::detail::BackendPresentationRetirementServiceEvidence{
+        ::duct::rhi::detail::PresentationRetirementMode::AllowPresentQueueDrain,
+        ::duct::rhi::detail::PresentationRetirementEvidence{
             .completedGpuProgress = completedGpuProgress,
             .sharedPresentQueueDrainCompleted = true,
         });
@@ -650,7 +650,7 @@ auto D3D12PresentationOwner::CompleteSharedPresentQueueDrain(GpuProgressValue co
 }
 
 auto D3D12PresentationOwner::FinalizeRetirementService(
-    ::duct::rhi::detail::BackendPresentationRetirementServiceResult backendResult)
+    ::duct::rhi::detail::PresentationRetirementStatus backendResult)
     -> Result<PresentationRetirementServiceResult> {
     std::uint32_t retiredCount = 0;
     for (const auto retirementId : backendResult.readyForDestruction) {

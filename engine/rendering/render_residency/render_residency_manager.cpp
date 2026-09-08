@@ -222,7 +222,7 @@ static_assert(alignof(EnvironmentUniforms) == 16);
                 return gpuRuntime.ConsumeUpload(immediate.Unwrap());
             }();
             if (uploadResult.IsErr()) {
-                auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+                auto retireResult = gpu_runtime::RetireAfterCompletedWork(
                     gpuRuntime, residency.texture, "render_residency_cube_error");
                 return Result<EnvironmentTextureResidency>::Err(
                     AttachCleanupFailure(std::move(uploadResult).TakeError(),
@@ -255,7 +255,7 @@ static_assert(alignof(EnvironmentUniforms) == 16);
 
 void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BufferHandle handle,
                    const char* debugName) noexcept {
-    auto result = gpu_runtime::RetireAfterAlreadyCompletedWork(gpuRuntime, handle, debugName);
+    auto result = gpu_runtime::RetireAfterCompletedWork(gpuRuntime, handle, debugName);
     if (result.IsErr()) {
         Fatal("RenderResidency", result.GetError().Message());
     }
@@ -263,7 +263,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BufferHandle handle
 
 void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::TextureHandle handle,
                    const char* debugName) noexcept {
-    auto result = gpu_runtime::RetireAfterAlreadyCompletedWork(gpuRuntime, handle, debugName);
+    auto result = gpu_runtime::RetireAfterCompletedWork(gpuRuntime, handle, debugName);
     if (result.IsErr()) {
         Fatal("RenderResidency", result.GetError().Message());
     }
@@ -271,7 +271,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::TextureHandle handl
 
 void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::SamplerHandle handle,
                    const char* debugName) noexcept {
-    auto result = gpu_runtime::RetireAfterAlreadyCompletedWork(gpuRuntime, handle, debugName);
+    auto result = gpu_runtime::RetireAfterCompletedWork(gpuRuntime, handle, debugName);
     if (result.IsErr()) {
         Fatal("RenderResidency", result.GetError().Message());
     }
@@ -279,7 +279,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::SamplerHandle handl
 
 void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle handle,
                    const char* debugName) noexcept {
-    auto result = gpu_runtime::RetireAfterAlreadyCompletedWork(gpuRuntime, handle, debugName);
+    auto result = gpu_runtime::RetireAfterCompletedWork(gpuRuntime, handle, debugName);
     if (result.IsErr()) {
         Fatal("RenderResidency", result.GetError().Message());
     }
@@ -309,7 +309,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
     upload.data = std::as_bytes(std::span{&uniforms, 1});
     auto uploadResult = gpuRuntime.UploadBuffer(upload);
     if (uploadResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
             gpuRuntime, buffer, "render_residency_environment_params_error");
         return Result<rhi::BufferHandle>::Err(
             AttachCleanupFailure(std::move(uploadResult).TakeError(), std::move(retireResult),
@@ -317,7 +317,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
     }
     auto consumeResult = gpuRuntime.ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
             gpuRuntime, buffer, "render_residency_environment_params_error");
         return Result<rhi::BufferHandle>::Err(
             AttachCleanupFailure(std::move(consumeResult).TakeError(), std::move(retireResult),
@@ -384,7 +384,7 @@ void RetireOrFatal(gpu_runtime::GpuRuntime& gpuRuntime, rhi::BindGroupHandle han
 
     auto updateResult = gpuRuntime.UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
             gpuRuntime, record.bindGroup, "render_residency_environment_bind_group_error");
         record.bindGroup.Reset();
         return Result<void>::Err(
@@ -740,7 +740,7 @@ auto RenderResidencyManager::CreateTextureRecord(
         return gpuRuntime_->ConsumeUpload(immediate.Unwrap());
     }();
     if (uploadResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
             *gpuRuntime_, record.texture, "render_residency_texture_error");
         return Result<TextureResidencyRecord>::Err(
             AttachCleanupFailure(std::move(uploadResult).TakeError(), std::move(retireResult),
@@ -749,7 +749,7 @@ auto RenderResidencyManager::CreateTextureRecord(
     auto samplerResult = CreateSampler(*gpuRuntime_, "render_residency_texture_sampler",
                                        rhi::AddressMode::Repeat, 0.0F);
     if (samplerResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
             *gpuRuntime_, record.texture, "render_residency_texture_error");
         return Result<TextureResidencyRecord>::Err(
             AttachCleanupFailure(std::move(samplerResult).TakeError(), std::move(retireResult),
@@ -922,7 +922,7 @@ auto RenderResidencyManager::CreateMaterialRecord(
     upload.data = std::as_bytes(std::span{&uniforms, 1});
     auto uploadResult = gpuRuntime_->UploadBuffer(upload);
     if (uploadResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
             *gpuRuntime_, record.materialUBO, "render_residency_material_error");
         return Result<MaterialResidencyRecord>::Err(
             AttachCleanupFailure(std::move(uploadResult).TakeError(), std::move(retireResult),
@@ -930,7 +930,7 @@ auto RenderResidencyManager::CreateMaterialRecord(
     }
     auto consumeResult = gpuRuntime_->ConsumeUpload(uploadResult.Unwrap());
     if (consumeResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
             *gpuRuntime_, record.materialUBO, "render_residency_material_error");
         return Result<MaterialResidencyRecord>::Err(
             AttachCleanupFailure(std::move(consumeResult).TakeError(), std::move(retireResult),
@@ -944,7 +944,7 @@ auto RenderResidencyManager::CreateMaterialRecord(
         .debugName = "render_residency_material_bind_group",
     });
     if (bindGroupResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
             *gpuRuntime_, record.materialUBO, "render_residency_material_error");
         return Result<MaterialResidencyRecord>::Err(
             AttachCleanupFailure(std::move(bindGroupResult).TakeError(), std::move(retireResult),
@@ -995,9 +995,9 @@ auto RenderResidencyManager::CreateMaterialRecord(
     }};
     auto updateResult = gpuRuntime_->UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
-        auto retireBindGroupResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireBindGroupResult = gpu_runtime::RetireAfterCompletedWork(
             *gpuRuntime_, record.bindGroup, "render_residency_material_bind_group_error");
-        auto retireBufferResult = gpu_runtime::RetireAfterAlreadyCompletedWork(
+        auto retireBufferResult = gpu_runtime::RetireAfterCompletedWork(
             *gpuRuntime_, record.materialUBO, "render_residency_material_error");
         auto error = AttachCleanupFailure(std::move(updateResult).TakeError(),
                                           std::move(retireBindGroupResult),

@@ -314,7 +314,7 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
     }
 
     auto& builder = desc.frameGraph->GetBuilder();
-    auto depth = builder.CreateTexture(frame_graph::FrameGraphTextureDesc{
+    auto depth = builder.CreateTexture(frame_graph::TextureDesc{
         .width = desc.extent.width,
         .height = desc.extent.height,
         .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
@@ -327,7 +327,7 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
         diagnostics_ = {};
         return Result<render::ObjectMaskBindings>::Err(std::move(depth).TakeError());
     }
-    auto selectionClass = builder.CreateTexture(frame_graph::FrameGraphTextureDesc{
+    auto selectionClass = builder.CreateTexture(frame_graph::TextureDesc{
         .width = desc.extent.width,
         .height = desc.extent.height,
         .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled,

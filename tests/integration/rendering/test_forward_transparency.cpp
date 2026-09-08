@@ -351,8 +351,8 @@ void AddAmbientOnlyLight(duct::scene::SceneWorld& sceneWorld, duct::ecs::World& 
     return duct::Result<duct::scene::SceneCameraView>::Ok(camera);
 }
 
-auto FindPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_view name)
-    -> const duct::frame_graph::FrameGraphPassRecord* {
+auto FindPass(const duct::frame_graph::CompilePlan& plan, std::string_view name)
+    -> const duct::frame_graph::PassRecord* {
     for (const auto& pass : plan.passes) {
         if (pass.name == name) {
             return &pass;
@@ -361,8 +361,8 @@ auto FindPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_
     return nullptr;
 }
 
-auto FindResource(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_view name)
-    -> const duct::frame_graph::FrameGraphResourceRecord* {
+auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view name)
+    -> const duct::frame_graph::ResourceRecord* {
     for (const auto& resource : plan.resources) {
         if (resource.name == name) {
             return &resource;
@@ -372,7 +372,7 @@ auto FindResource(const duct::frame_graph::FrameGraphCompilePlan& plan, std::str
 }
 
 [[nodiscard]] auto
-ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan)
+ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
     -> duct::Result<void> {
     const auto* sceneColor = FindPass(plan, "scene_color");
     if (sceneColor == nullptr) {
@@ -411,7 +411,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
     const auto sceneColorDepth = duct::frame_graph::GetDepthAttachments(*sceneColor);
     if (sceneColorDepth.empty() ||
-        sceneColorDepth[0].kind != duct::frame_graph::FrameGraphUseKind::DepthAttachment ||
+        sceneColorDepth[0].kind != duct::frame_graph::UseKind::DepthAttachment ||
         sceneColorDepth[0].state != duct::frame_graph::FrameResourceState::DepthWrite) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
@@ -421,7 +421,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
 
     const auto transparentDepth = duct::frame_graph::GetDepthAttachments(*transparent);
     if (transparentDepth.empty() ||
-        transparentDepth[0].kind != duct::frame_graph::FrameGraphUseKind::DepthReadAttachment ||
+        transparentDepth[0].kind != duct::frame_graph::UseKind::DepthReadAttachment ||
         transparentDepth[0].state != duct::frame_graph::FrameResourceState::DepthRead ||
         transparentDepth[0].intent != duct::frame_graph::FrameAccessIntent::Read ||
         transparentDepth[0].loadOp != duct::rhi::LoadOp::Load ||
@@ -550,7 +550,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
                                  std::string(extract.GetError().Message()));
     }
 
-    auto rollbackToken = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    auto rollbackToken = device.IssueCompletedRetirementToken(
         duct::rhi::GpuQueueClass::Graphics, "forward_transparency_physicalization_rollback");
     if (rollbackToken.IsErr()) {
         return abortCpuFrame(rollbackToken.GetError().Code(),
@@ -566,7 +566,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
     }
     auto active = std::move(beginRhi).Unwrap();
 
-    std::optional<duct::frame_graph::FrameGraphPhysicalization> physicalization;
+    std::optional<duct::frame_graph::Physicalization> physicalization;
     auto abortFrame = [&device, &active, &abortCpuFrame, &runtime, &rollbackToken,
                        &physicalization](ErrorCode code,
                                          std::string message) -> duct::Result<ViewportReadback> {
@@ -633,7 +633,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         active.frame);
     if (presentationResource.IsErr()) {
         return abortFrame(presentationResource.GetError().Code(),
-                          "FrameGraphBuilder::ImportPresentationTarget: " +
+                          "Builder::ImportPresentationTarget: " +
                               std::string(presentationResource.GetError().Message()));
     }
     const auto backbuffer = presentationResource.Unwrap();
@@ -669,14 +669,14 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& 
         });
     if (presentationPass.IsErr()) {
         return abortFrame(presentationPass.GetError().Code(),
-                          "FrameGraphBuilder::BeginPass(presentation): " +
+                          "Builder::BeginPass(presentation): " +
                               std::string(presentationPass.GetError().Message()));
     }
     auto presentationAttachment = graph.GetBuilder().SetColorAttachment(
         backbuffer, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
     if (presentationAttachment.IsErr()) {
         return abortFrame(presentationAttachment.GetError().Code(),
-                          "FrameGraphBuilder::SetColorAttachment(presentation): " +
+                          "Builder::SetColorAttachment(presentation): " +
                               std::string(presentationAttachment.GetError().Message()));
     }
 
@@ -1251,7 +1251,7 @@ void VerifyReadOnlyDepthPreservation() {
     ASSERT_TRUE(depth.IsOk());
     auto nearest = gpu.AcquireSampler(rhi::SamplerDesc{});
     ASSERT_TRUE(nearest.IsOk());
-    auto initialRetired = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    auto initialRetired = device.IssueCompletedRetirementToken(
         rhi::GpuQueueClass::Graphics, "depth_sampler_setup");
     ASSERT_TRUE(initialRetired.IsOk());
     ASSERT_TRUE(gpu.ReleaseSampler(resources.sceneColorSampler, initialRetired.Unwrap()).IsOk());
@@ -1414,7 +1414,7 @@ void VerifyReadOnlyDepthPreservation() {
         }
     }
     device.DestroyGraphicsPipeline(writingPipeline.Unwrap());
-    auto retired = device.IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+    auto retired = device.IssueCompletedRetirementToken(
         rhi::GpuQueueClass::Graphics, "depth_probe_retirement");
     ASSERT_TRUE(retired.IsOk());
     EXPECT_TRUE(pp::DestroyTonemapPassResources(gpu, resources, retired.Unwrap()).IsOk());

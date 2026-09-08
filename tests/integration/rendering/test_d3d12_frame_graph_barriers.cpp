@@ -105,8 +105,8 @@ struct LiveD3D12Device {
     };
 }
 
-[[nodiscard]] auto MakeFrameGraphTextureDesc() -> duct::frame_graph::FrameGraphTextureDesc {
-    return duct::frame_graph::FrameGraphTextureDesc{
+[[nodiscard]] auto MakeFrameGraphTextureDesc() -> duct::frame_graph::TextureDesc {
+    return duct::frame_graph::TextureDesc{
         .width = 32,
         .height = 32,
         .format = duct::rhi::Format::R8G8B8A8_UNorm,
@@ -116,8 +116,8 @@ struct LiveD3D12Device {
     };
 }
 
-[[nodiscard]] auto MakeFrameGraphBufferDesc() -> duct::frame_graph::FrameGraphBufferDesc {
-    return duct::frame_graph::FrameGraphBufferDesc{
+[[nodiscard]] auto MakeFrameGraphBufferDesc() -> duct::frame_graph::BufferDesc {
+    return duct::frame_graph::BufferDesc{
         .sizeBytes = 4096,
         .usage = duct::rhi::BufferUsage::Storage | duct::rhi::BufferUsage::Uniform,
         .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
@@ -196,7 +196,7 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     bool hasTextureBarrier = false;
     bool hasBufferBarrier = false;
-    for (const duct::frame_graph::FrameGraphBarrier& barrier : plan.Unwrap().get().barriers) {
+    for (const duct::frame_graph::Barrier& barrier : plan.Unwrap().get().barriers) {
         hasTextureBarrier =
             hasTextureBarrier ||
             (barrier.resource == importedTexture &&

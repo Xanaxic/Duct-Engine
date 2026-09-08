@@ -12,12 +12,12 @@
 
 namespace duct::log {
 
-enum class LogSinkFailureSource : std::uint8_t {
+enum class SinkFailureSource : std::uint8_t {
     Write,
     Flush,
 };
 
-struct LogEntry {
+struct Entry {
     Level level = Level::Info;
     const char* category = "Default";
     std::string message{};
@@ -26,7 +26,7 @@ struct LogEntry {
     int line = 0;
 };
 
-struct OwnedLogEntry {
+struct OwnedEntry {
     Level level = Level::Info;
     std::string category = "Default";
     std::string message{};
@@ -34,33 +34,33 @@ struct OwnedLogEntry {
     std::string file{};
     int line = 0;
 
-    [[nodiscard]] static OwnedLogEntry From(const LogEntry& entry);
-    [[nodiscard]] LogEntry AsEntry() const;
+    [[nodiscard]] static OwnedEntry From(const Entry& entry);
+    [[nodiscard]] Entry AsEntry() const;
 };
 
-class LogSink {
+class Sink {
   public:
-    virtual ~LogSink() = default;
+    virtual ~Sink() = default;
 
-    [[nodiscard]] virtual Result<void> Write(const LogEntry& entry) = 0;
+    [[nodiscard]] virtual Result<void> Write(const Entry& entry) = 0;
     [[nodiscard]] virtual Result<void> Flush() = 0;
     [[nodiscard]] virtual Result<void> EmergencyFlush();
     [[nodiscard]] virtual std::uint64_t LostCount() const;
-    [[nodiscard]] virtual LogSinkFailureSource LastFailureSource() const;
+    [[nodiscard]] virtual SinkFailureSource LastFailureSource() const;
 };
 
-class ConsoleSink final : public LogSink {
+class ConsoleSink final : public Sink {
   public:
-    [[nodiscard]] Result<void> Write(const LogEntry& entry) override;
+    [[nodiscard]] Result<void> Write(const Entry& entry) override;
     [[nodiscard]] Result<void> Flush() override;
 };
 
-class FileSink final : public LogSink {
+class FileSink final : public Sink {
   public:
     [[nodiscard]] static Result<std::unique_ptr<FileSink>>
     Create(std::string_view path = "duct_engine.log", bool truncate = false);
 
-    [[nodiscard]] Result<void> Write(const LogEntry& entry) override;
+    [[nodiscard]] Result<void> Write(const Entry& entry) override;
     [[nodiscard]] Result<void> Flush() override;
 
   private:

@@ -36,7 +36,7 @@ void RetireBufferOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::BufferHandle 
         Fatal("ForwardMaterialBindings",
               "Forward material bindings: missing GpuRuntime for resource retirement");
     }
-    auto retired = gpu_runtime::RetireAfterAlreadyCompletedWork(*gpuRuntime, handle, debugName);
+    auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime, handle, debugName);
     if (retired.IsErr()) {
         Fatal("ForwardMaterialBindings", retired.GetError().Message());
     }
@@ -51,7 +51,7 @@ void RetireBindGroupOrFatal(gpu_runtime::GpuRuntime* gpuRuntime, rhi::BindGroupH
         Fatal("ForwardMaterialBindings",
               "Forward material bindings: missing GpuRuntime for resource retirement");
     }
-    auto retired = gpu_runtime::RetireAfterAlreadyCompletedWork(*gpuRuntime, handle, debugName);
+    auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime, handle, debugName);
     if (retired.IsErr()) {
         Fatal("ForwardMaterialBindings", retired.GetError().Message());
     }

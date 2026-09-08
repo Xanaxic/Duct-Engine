@@ -31,16 +31,16 @@ class LogSessionGuard {
     auto operator=(const LogSessionGuard&) -> LogSessionGuard& = delete;
 };
 
-class CapturingLogSink final : public duct::log::LogSink {
+class CapturingLogSink final : public duct::log::Sink {
   public:
-    auto Write(const duct::log::LogEntry& entry) -> duct::Result<void> override {
-        entries.push_back(duct::log::OwnedLogEntry::From(entry));
+    auto Write(const duct::log::Entry& entry) -> duct::Result<void> override {
+        entries.push_back(duct::log::OwnedEntry::From(entry));
         return duct::Result<void>::Ok();
     }
 
     auto Flush() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
 
-    std::vector<duct::log::OwnedLogEntry> entries;
+    std::vector<duct::log::OwnedEntry> entries;
 };
 
 class RecordingWorkspaceTransition final : public duct::editor::IProjectManagerWorkspaceTransition {

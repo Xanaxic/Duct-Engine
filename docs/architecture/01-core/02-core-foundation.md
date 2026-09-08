@@ -46,7 +46,7 @@ execution are split into dedicated docs so this file stays readable.
 | Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code, with stable type-name cross-checks, property collection invariants, property accessor get/set semantics, enforced `ReadOnly`/`Hidden`/`Transient` hints, and enum metadata lookup. |
 | Time | `duct::time` owns pure game-time and fixed-step contracts: `GameClock`, `FrameDelta`, and `FixedStepAccumulator`. Platform remains the physical steady-clock source. |
 | I/O | VFS path/mount/read helpers plus the fallible UTF-8/native filesystem path codec used at persistence, CLI, and platform boundaries. 当前 VFS 是 owner-thread v0，无内部同步，默认只读。 |
-| Logging | Explicit `Result<void>` lifecycle (`Init` / `AddSink` / `Flush` / `Shutdown`), non-throwing file sink factory, observable health counters, emergency console-only pre-init writes, bounded recent-entry ring (`QueryRecentLogRevision` / `ReadRecentLogDelta` / `SnapshotRecentLogEntries`), and owned-worker async sink. |
+| Logging | Explicit `Result<void>` lifecycle (`Init` / `AddSink` / `Flush` / `Shutdown`), non-throwing file sink factory, observable health counters, emergency console-only pre-init writes, bounded recent-entry ring (`GetRecentRevision` / `ReadRecentDelta` / `SnapshotRecentEntries`), and owned-worker async sink. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
 | Config | Shared hand-written key/value parser helpers, EngineConfig, versioned `.ductproj` Project manifests, owner-thread live CVar registry, immutable CVar snapshots, and publish/acquire snapshot store. |
 
@@ -95,7 +95,7 @@ users must either honor that alignment or reject unsupported storage at their ow
 | `duct::time` | `FrameDelta`, `GameClock`, `FixedStepAccumulator`. |
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
 | `duct::io` | `PathFromUtf8`, `PathToUtf8`, `PathToGenericUtf8`, atomic file/directory operations, and VFS support. |
-| `duct::log` | Category/level/sink basics, `LogConfig`, `LogHealth`, `LogRingBuffer`, `AsyncLogSink`, emergency flush. |
+| `duct::log` | Category/level/sink basics, `Config`, `Health`, `RingBuffer`, `AsyncSink`, emergency flush. |
 | `duct::profiler` | Profiling init/shutdown/frame/scope wrapper API. |
 | `duct::config` | Engine config, `.ductproj` Project manifests and path resolvers, CVar primitives, `CVarSnapshot`, and `CVarSnapshotStore`. |
 
@@ -260,27 +260,27 @@ content root and reject traversal/root escapes before callers write files.
 
 Core logging no longer treats initialization failure as an implicit console-only fallback:
 
-- `duct::log::Init(const LogConfig&)`, `AddSink`, `Flush`, `EmergencyFlush`, and `Shutdown`
+- `duct::log::Init(const Config&)`, `AddSink`, `Flush`, `EmergencyFlush`, and `Shutdown`
   return `Result<void>`.
 - `FileSink::Create(path, truncate)` reports open failure through `Result`; file sink open failure
   does not throw and does not auto-disable file logging.
 - `Write` / `WriteAt` and the `DUCT_LOG_*` macros remain `void` for call-site ergonomics. Sink
-  write failures are recorded in `LogHealth` and surfaced by the next `Flush` / `Shutdown`.
-- `LogHealth` retains full optional first/last `Error` snapshots. Multiple sink failures preserve
+  write failures are recorded in `Health` and surfaced by the next `Flush` / `Shutdown`.
+- `Health` retains full optional first/last `Error` snapshots. Multiple sink failures preserve
   the first failure as root and attach later failures through `related`; structured diagnostics use
   `WriteErrorAt` / `DUCT_LOG_ERROR_OBJECT` rather than logging only `Error::Message()`.
 - Writes before explicit `Init` use a minimal emergency console-only path and set
-  `LogHealth::implicitConsoleOnly`; this path does not attempt file sink creation and is not counted
+  `Health::implicitConsoleOnly`; this path does not attempt file sink creation and is not counted
   as a sink failure by itself.
 - `EmergencyFlush()` synchronously flushes current sinks and is the fatal/crash boundary; callers
   must not rely only on an async worker to persist fatal diagnostics.
-- `LogRingBuffer` stores owned log-entry snapshots and deterministically retains the last N entries.
-- The logger's bounded recent-entry ring exposes three read APIs: lock-free `QueryRecentLogRevision()`
-  for idle skip, `ReadRecentLogDelta(afterSequence)` for entries newer than a cursor (a cursor behind
+- `RingBuffer` stores owned log-entry snapshots and deterministically retains the last N entries.
+- The logger's bounded recent-entry ring exposes three read APIs: lock-free `GetRecentRevision()`
+  for idle skip, `ReadRecentDelta(afterSequence)` for entries newer than a cursor (a cursor behind
   the live window, including `0`, returns the current window with `resetRequired`), and
-  `SnapshotRecentLogEntries()` for a full current-window copy used by tests, benches, and callers
+  `SnapshotRecentEntries()` for a full current-window copy used by tests, benches, and callers
   that need the entire live window at once.
-- `AsyncLogSink` owns its worker thread, copies entries before enqueue, exposes lost-count, and
+- `AsyncSink` owns its worker thread, copies entries before enqueue, exposes lost-count, and
   reports queue-full drops through `Result` instead of silently discarding logs.
 
 ## Config Snapshot Contract

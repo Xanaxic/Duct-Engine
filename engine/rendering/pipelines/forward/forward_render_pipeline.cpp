@@ -1054,7 +1054,7 @@ void ForwardRenderPipelineInstance::Shutdown() {
     if (transientPool_.has_value()) {
         if (ledgerSink_.has_value() && device_.rhiDevice != nullptr) {
             auto token =
-                device_.rhiDevice->IssueAlreadyCompletedGpuRetirementTokenForIdleOrSynchronousWork(
+                device_.rhiDevice->IssueCompletedRetirementToken(
                     rhi::GpuQueueClass::Graphics, "forward_transient_pool_shutdown");
             if (token.IsOk()) {
                 transientPool_->Destroy(*device_.rhiDevice, *ledgerSink_, token.Unwrap());
@@ -1180,7 +1180,7 @@ auto ForwardRenderPipelineInstance::ClearOverlayPasses() -> Result<void> {
 }
 
 auto ForwardRenderPipelineInstance::PreparePhysicalizedFrame(
-    const frame_graph::FrameGraphPhysicalization& physicalization) -> Result<void> {
+    const frame_graph::Physicalization& physicalization) -> Result<void> {
     const auto publishedSceneColor = frameTargets_.PublishedSceneColor();
     if (!publishedSceneColor.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -1287,9 +1287,9 @@ auto ForwardRenderPipelineInstance::ReleaseQueuedTransientResources() -> Result<
 auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGraph& graph,
                                                           rhi::FrameResourceContext frameResource,
                                                           rhi::GpuRetirementToken rollbackToken)
-    -> Result<frame_graph::FrameGraphPhysicalization> {
+    -> Result<frame_graph::Physicalization> {
     if (frameState_.State() == ForwardPipelineFrameState::ShutDown) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+        return Result<frame_graph::Physicalization>::Err(
             ErrorCode::NotInitialized, "Forward physicalization: pipeline is shut down",
             duct::ErrorSubsystem::Rendering);
     }
@@ -1309,7 +1309,7 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
             "ForwardRenderPipeline physicalization requires a compiled frame graph");
     }
     const auto& compilePlan = planResult.Unwrap().get();
-    frame_graph::FrameGraphTransientBudgetInput budget{
+    frame_graph::TransientBudgetInput budget{
         .transientBudgetBytes = 0,
         .enableAliasing = true,
         .debugNamePrefix = "forward_transient",
@@ -1322,12 +1322,12 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
     }
     const auto& plan = physicalizationPlan.Unwrap();
     if (plan.aliasGroups.empty() && plan.allocations.empty()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Ok({});
+        return Result<frame_graph::Physicalization>::Ok({});
     }
 
     auto ensure = EnsureTransientRuntime(frameResource);
     if (ensure.IsErr()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(std::move(ensure).TakeError());
+        return Result<frame_graph::Physicalization>::Err(std::move(ensure).TakeError());
     }
 
     render_transient_runtime::PhysicalizePolicy policy{
@@ -1337,7 +1337,7 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
         .debugNamePrefix = "forward_transient",
     };
     if (!rollbackToken.IsValid()) {
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(
+        return Result<frame_graph::Physicalization>::Err(
             ErrorCode::InvalidData,
             "ForwardRenderPipeline physicalization requires a valid rollback token",
             duct::ErrorSubsystem::Rendering);
@@ -1369,9 +1369,9 @@ auto ForwardRenderPipelineInstance::PhysicalizeFrameGraph(frame_graph::FrameGrap
             error = std::move(error).WithRelated(std::move(abort).TakeError().WithContext(
                 "ForwardRenderPipeline physicalized frame deferred rollback failed"));
         }
-        return Result<frame_graph::FrameGraphPhysicalization>::Err(std::move(error));
+        return Result<frame_graph::Physicalization>::Err(std::move(error));
     }
-    return Result<frame_graph::FrameGraphPhysicalization>::Ok(std::move(physicalization));
+    return Result<frame_graph::Physicalization>::Ok(std::move(physicalization));
 }
 
 auto ForwardRenderPipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
